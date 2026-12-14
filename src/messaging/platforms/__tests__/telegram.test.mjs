@@ -1,0 +1,374 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { createPlatform } from '../telegram.mjs';
+import { platformOptions, record, tick } from './fixtures/fakes.mjs';
+
+const GROUP = '-1001234567890';
+const BOT = {
+  id: 999,
+  username: 'vespiary_bot',
+  is_bot: true,
+  first_name: 'Vespiary',
+};
+const ALICE = {
+  id: 4242,
+  is_bot: false,
+  first_name: 'Alice',
+  last_name: 'Example',
+};
+
+/** @param {{ initError?: any, pollError?: any, sendError?: any[] }} [options] */
+function fakeGrammy(options = {}) {
+  /** @type {any[]} */
+  const calls = [];
+  /** @type {any} */
+  let instance = null;
+  class Bot {
+    /** @param {string} token */
+    constructor(token) {
+      this.token = token;
+      /** @type {any} */
+      this.middleware = null;
+      this.running = false;
+      /** @type {(() => void) | null} */
+      this.finish = null;
+      this.botInfo = /** @type {any} */ (null);
+      this.api = {
+        /** @param {any[]} args */
+        sendMessage: async (...args) => {
+          calls.push(['sendMessage', ...args]);
+          const next = options.sendError?.shift();
+          if (next) {
+            throw next;
+          }
+          return { message_id: 100 + calls.length };
+        },
+        /** @param {any[]} args */
+        setMessageReaction: async (...args) => {
+          calls.push(['setMessageReaction', ...args]);
+          return true;
+        },
+        /** @param {string} id */
+        getFile: async id => {
+          if (id === 'BIG') {
+            throw Object.assign(new Error('Bad Request: file is too big'), {
+              error_code: 400,
+            });
+          }
+          return { file_id: id, file_path: `voice/${id}.oga` };
+        },
+        getChatAdministrators: async () => [{ user: ALICE }, { user: BOT }],
+      };
+      instance = this;
+    }
+    /** @param {any} fn */
+    catch(fn) {
+      this.onError = fn;
+    }
+    /** @param {any} fn */
+    use(fn) {
+      this.middleware = fn;
+    }
+    async init() {
+      if (options.initError) {
+        throw options.initError;
+      }
+      this.botInfo = BOT;
+    }
+    /** @param {any} opts */
+    start(opts) {
+      calls.push(['start', opts]);
+      if (options.pollError) {
+        return Promise.reject(options.pollError);
+      }
+      this.running = true;
+      opts.onStart?.(BOT);
+      return new Promise(resolve => {
+        this.finish = () => resolve(undefined);
+      });
+    }
+    async stop() {
+      this.running = false;
+      this.finish?.();
+    }
+    isRunning() {
+      return this.running;
+    }
+    /** @param {any} update */
+    async feed(update) {
+      await this.middleware({ update });
+    }
+  }
+  return { lib: { Bot }, calls, bot: () => instance };
+}
+
+/** @param {Parameters<typeof fakeGrammy>[0]} [options] */
+async function setup(options) {
+  const fake = fakeGrammy(options);
+  const opts = platformOptions(
+    { platform: 'telegram', group: GROUP },
+    { secrets: { botToken: '123:abc' }, lib: fake.lib }
+  );
+  const platform = createPlatform(opts);
+  const seen = record(platform);
+  await platform.start();
+  return { fake, platform, seen, kv: opts.kv };
+}
+
+describe('telegram platform', () => {
+  it('connects with long polling and reports the bot account', async () => {
+    const { fake, platform } = await setup();
+    assert.equal(platform.status().status, 'connected');
+    assert.equal(platform.status().account, '@vespiary_bot');
+    assert.deepEqual(fake.calls[0]?.[1].allowed_updates, [
+      'message',
+      'message_reaction',
+      'my_chat_member',
+    ]);
+    assert.equal(fake.bot().token, '123:abc');
+    await platform.stop();
+    assert.equal(platform.status().status, 'stopped');
+  });
+
+  it('reports an invalid token and a second poller', async () => {
+    const bad = await setup({
+      initError: Object.assign(new Error('Unauthorized'), { error_code: 401 }),
+    });
+    assert.deepEqual(
+      [bad.platform.status().status, bad.platform.status().detail],
+      ['error', 'invalid bot token (check it with @BotFather)']
+    );
+    const malformed = await setup({
+      initError: Object.assign(new Error('Not Found'), { error_code: 404 }),
+    });
+    assert.equal(
+      malformed.platform.status().detail,
+      'invalid bot token (check it with @BotFather)'
+    );
+    const twice = await setup({
+      pollError: Object.assign(new Error('Conflict'), { error_code: 409 }),
+    });
+    await tick();
+    assert.match(
+      twice.platform.status().detail ?? '',
+      /another process is polling/
+    );
+  });
+
+  it('normalizes group messages with mentions and replies to the bot', async () => {
+    const { fake, platform, seen, kv } = await setup();
+    await fake.bot().feed({
+      message: {
+        message_id: 7,
+        date: 1_765_000_000,
+        chat: { id: Number(GROUP), type: 'supergroup', title: 'Team' },
+        from: ALICE,
+        text: '@vespiary_bot yes K7Q2',
+        entities: [{ type: 'mention', offset: 0, length: 13 }],
+        reply_to_message: { message_id: 5, from: BOT, text: 'Approval needed' },
+      },
+    });
+    const [message] = seen.messages;
+    assert.equal(message.chatKind, 'group');
+    assert.equal(message.messageId, `${GROUP}:7`);
+    assert.equal(message.text, 'yes K7Q2');
+    assert.equal(message.mentionsBot, true);
+    assert.deepEqual(message.sender, {
+      platformId: '4242',
+      displayName: 'Alice Example',
+    });
+    assert.deepEqual(message.quoted, {
+      messageId: `${GROUP}:5`,
+      text: 'Approval needed',
+      fromBot: true,
+    });
+    const groups = await platform.listGroups();
+    assert.deepEqual(groups, [{ id: GROUP, name: 'Team', size: null }]);
+    const lastDate = await kv.get('chats');
+    assert.ok(lastDate);
+  });
+
+  it('ignores other groups and bots but remembers the groups it sees', async () => {
+    const { fake, platform, seen } = await setup();
+    await fake.bot().feed({
+      message: {
+        message_id: 1,
+        chat: { id: -100999, type: 'group', title: 'Other' },
+        from: ALICE,
+        text: 'hi',
+      },
+    });
+    await fake.bot().feed({
+      message: {
+        message_id: 2,
+        chat: { id: Number(GROUP), type: 'supergroup' },
+        from: BOT,
+      },
+    });
+    await fake.bot().feed({
+      my_chat_member: {
+        chat: { id: -100777, type: 'group', title: 'Added' },
+      },
+    });
+    assert.equal(seen.messages.length, 0);
+    const groups = await platform.listGroups();
+    assert.deepEqual(
+      groups.map(group => group.name),
+      ['Added', 'Other']
+    );
+  });
+
+  it('downloads files through the Bot API file endpoint', async t => {
+    const { fake, seen } = await setup();
+    /** @type {string[]} */
+    const urls = [];
+    t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
+      urls.push(String(url));
+      return new Response(Buffer.from('OggS-voice'));
+    });
+    await fake.bot().feed({
+      message: {
+        message_id: 3,
+        chat: { id: 4242, type: 'private' },
+        from: ALICE,
+        voice: { file_id: 'F1', mime_type: 'audio/ogg', file_size: 10 },
+      },
+    });
+    const [message] = seen.messages;
+    assert.equal(message.chatKind, 'dm');
+    assert.equal(message.attachments[0].kind, 'voice');
+    const data = await message.attachments[0].download(100);
+    assert.deepEqual(data, Buffer.from('OggS-voice'));
+    assert.deepEqual(urls, [
+      'https://api.telegram.org/file/bot123:abc/voice/F1.oga',
+    ]);
+  });
+
+  it('says why a file over 20 MB cannot be downloaded', async () => {
+    const { fake, seen } = await setup();
+    await fake.bot().feed({
+      message: {
+        message_id: 4,
+        chat: { id: 4242, type: 'private' },
+        from: ALICE,
+        document: {
+          file_id: 'F2',
+          file_name: 'big.zip',
+          file_size: 25 * 1024 * 1024,
+        },
+      },
+    });
+    await fake.bot().feed({
+      message: {
+        message_id: 5,
+        chat: { id: 4242, type: 'private' },
+        from: ALICE,
+        document: { file_id: 'BIG' },
+      },
+    });
+    for (const message of seen.messages) {
+      await assert.rejects(message.attachments[0].download(100 * 1024 * 1024), {
+        code: 'E_INVALID',
+        message: /over 20 MB/,
+      });
+    }
+    assert.equal(seen.messages.length, 2);
+  });
+
+  it('ignores the migration notice of a group that became a supergroup', async () => {
+    const { fake, seen } = await setup();
+    await fake.bot().feed({
+      message: {
+        message_id: 6,
+        chat: { id: Number(GROUP), type: 'group', title: 'Team' },
+        from: ALICE,
+        migrate_to_chat_id: -1009999999999,
+      },
+    });
+    assert.equal(seen.messages.length, 0);
+  });
+
+  it('turns new emoji reactions into reactions', async () => {
+    const { fake, seen } = await setup();
+    await fake.bot().feed({
+      message_reaction: {
+        chat: { id: Number(GROUP), type: 'supergroup' },
+        message_id: 5,
+        user: ALICE,
+        date: 1,
+        old_reaction: [],
+        new_reaction: [{ type: 'emoji', emoji: '\u{1F44D}' }],
+      },
+    });
+    assert.equal(seen.reactions[0]?.messageId, `${GROUP}:5`);
+    assert.equal(seen.reactions[0]?.emoji, '\u{1F44D}');
+  });
+
+  it('sends HTML with mentions and replies, falling back to plain text on markup errors', async () => {
+    const parseError = Object.assign(
+      new Error("Bad Request: can't parse entities"),
+      { error_code: 400 }
+    );
+    const { fake, platform } = await setup({ sendError: [null, parseError] });
+    const first = await platform.sendGroup({
+      text: '<b>hi</b>',
+      mentions: [{ platformId: '4242', name: 'Alice <x>' }],
+      replyTo: `${GROUP}:7`,
+    });
+    const [, chatId, text, extra] =
+      fake.calls.find(call => call[0] === 'sendMessage') ?? [];
+    assert.equal(chatId, GROUP);
+    assert.equal(text, '<b>hi</b>\n<a href="tg://user?id=4242">Alice x</a>');
+    assert.equal(extra.parse_mode, 'HTML');
+    assert.equal(extra.reply_parameters.message_id, 7);
+    assert.match(first.messageId, new RegExp(`^${GROUP}:\\d+$`));
+    await platform.sendGroup({ text: '<b>broken &amp; fine</b>' });
+    const fallback = fake.calls
+      .filter(call => call[0] === 'sendMessage')
+      .at(-1);
+    assert.equal(fallback?.[2], 'broken & fine');
+    assert.equal(fallback?.[3].parse_mode, undefined);
+  });
+
+  it('maps a refused private chat to E_FORBIDDEN', async () => {
+    const refused = Object.assign(
+      new Error("Forbidden: bot can't initiate conversation"),
+      { error_code: 403 }
+    );
+    const { platform } = await setup({ sendError: [refused] });
+    await assert.rejects(platform.sendDm({ to: '4242', text: 'x' }), {
+      code: 'E_FORBIDDEN',
+    });
+  });
+
+  it('reacts only with emoji Telegram allows bots to use', async () => {
+    const { fake, platform } = await setup();
+    const reacted = await platform.react({
+      chatId: GROUP,
+      messageId: `${GROUP}:7`,
+      emoji: '\u{1F4E8}',
+    });
+    assert.equal(reacted, true);
+    assert.deepEqual(fake.calls.at(-1), [
+      'setMessageReaction',
+      GROUP,
+      7,
+      [{ type: 'emoji', emoji: '\u{1F440}' }],
+    ]);
+    const unsupported = await platform.react({
+      chatId: GROUP,
+      messageId: `${GROUP}:7`,
+      emoji: '\u{1F9A9}',
+    });
+    assert.equal(unsupported, false);
+  });
+
+  it("lists the group's human administrators as members", async () => {
+    const { platform } = await setup();
+    const members = await platform.listMembers();
+    assert.deepEqual(members, [
+      { platformId: '4242', displayName: 'Alice Example', admin: true },
+    ]);
+  });
+});

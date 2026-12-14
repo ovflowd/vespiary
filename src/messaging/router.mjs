@@ -1,0 +1,208 @@
+import { tryApproval } from './chat-approvals.mjs';
+import { forwardToOrchestrator } from './chat-forward.mjs';
+import { linkAccount } from './chat-link.mjs';
+import { handleReaction } from './chat-reactions.mjs';
+import { recordInbound, replyTo } from './chat-utils.mjs';
+import { dispatchChatCommand } from './commands.mjs';
+import { parseCommand } from './intent.mjs';
+import { platformMessageSchema } from './model.mjs';
+
+/**
+ * @import {
+ *   Person,
+ *   Platform as PersonPlatform,
+ * } from '#services/types.d.ts'
+ */
+/**
+ * @import {
+ *   ChannelRuntime,
+ *   Command,
+ *   Inbound,
+ *   PlatformMessage,
+ *   Router,
+ *   RouterDeps,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Validates an inbound message; a malformed one is logged and dropped.
+ *
+ * @param {RouterDeps} deps - Logger
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {unknown} raw - What the platform emitted
+ * @returns {PlatformMessage | null} The message, or null when malformed
+ */
+const parseMessage = ({ log }, runtime, raw) => {
+  const parsed = platformMessageSchema.safeParse(raw);
+
+  if (parsed.success) {
+    return /** @type {PlatformMessage} */ (parsed.data);
+  }
+
+  log.warn(
+    { channel: runtime.id, issues: parsed.error.issues.length },
+    'malformed inbound message dropped'
+  );
+
+  return null;
+};
+
+/**
+ * Handles a message from someone no person is linked to: only `/link <code>` is
+ * read, the rest is dropped unread.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {Inbound} inbound - Channel and message
+ * @param {Command | null} command - The parsed command, if any
+ * @returns {Promise<void>}
+ */
+const fromStranger = async (deps, inbound, command) => {
+  const { runtime, message } = inbound;
+
+  if (command?.name === 'link') {
+    await linkAccount(deps, inbound, command.args[0]);
+
+    return;
+  }
+
+  runtime.stats.droppedUnknown += 1;
+  deps.log.debug(
+    { channel: runtime.id, chatKind: message.chatKind },
+    'message from an unknown sender dropped'
+  );
+};
+
+/**
+ * Runs a chat command and answers with its output.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @param {Command} command - The parsed command
+ * @returns {Promise<void>}
+ */
+const runCommand = async (deps, inbound, command) => {
+  const { runtime, person } = inbound;
+
+  if (command.name === 'link') {
+    await linkAccount(deps, inbound, command.args[0]);
+
+    return;
+  }
+
+  const output = await dispatchChatCommand(
+    {
+      services: deps.services,
+      person,
+      platform: runtime.config.platform,
+      channelId: runtime.id,
+      now: deps.clock.now(),
+    },
+    command
+  );
+
+  await replyTo(
+    deps,
+    inbound,
+    output ??
+      `Unknown command \`/${command.name}\`. Send \`/help\` for the list.`
+  );
+  runtime.stats.commands += 1;
+  await recordInbound(deps, inbound, { handledAs: 'command', person });
+};
+
+/**
+ * Tells whether a message is for the orchestrator: every private message, and
+ * group messages that mention the bot or quote one of its messages.
+ *
+ * @param {PlatformMessage} message - The message
+ * @returns {boolean} True when it should be forwarded
+ */
+const addressed = message =>
+  message.chatKind !== 'group' ||
+  message.mentionsBot ||
+  Boolean(message.quoted?.fromBot);
+
+/**
+ * Handles one platform message. Answers, commands and links are handled at
+ * once; a message for the orchestrator comes back as the work still to do
+ * (downloads, transcription, the request), which the hub runs off the channel's
+ * ordered lane.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {unknown} raw - What the platform emitted
+ * @returns {Promise<(() => Promise<void>) | undefined>} The forward still to
+ * run, if any
+ */
+const handleMessage = async (deps, runtime, raw) => {
+  runtime.stats.received += 1;
+
+  const message = parseMessage(deps, runtime, raw);
+
+  if (!message) {
+    return undefined;
+  }
+
+  const person = await deps.services.people.findByIdentity(
+    /** @type {PersonPlatform} */ (runtime.config.platform),
+    message.sender.platformId
+  );
+  const command = parseCommand(message.text);
+
+  if (!person) {
+    await fromStranger(deps, { runtime, message }, command);
+
+    return undefined;
+  }
+
+  if (message.chatKind === 'dm' && !runtime.config.dm) {
+    return undefined;
+  }
+
+  const sent = { runtime, message, person };
+  const answered = await tryApproval(deps, sent, command);
+
+  if (answered) {
+    return undefined;
+  }
+
+  if (command && runtime.config.commands) {
+    await runCommand(deps, sent, command);
+
+    return undefined;
+  }
+
+  return addressed(message)
+    ? () => forwardToOrchestrator(deps, sent)
+    : undefined;
+};
+
+/**
+ * Creates the router for everything that arrives from a chat: who sent it, then
+ * approvals, commands, and finally a request to the orchestrator. Unknown
+ * senders are dropped unread (only `/link <code>` is read). Chat text, quotes
+ * and files are data; nothing here ever runs what a message says.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @returns {Router} The router
+ */
+export const createRouter = deps => ({
+  /**
+   * Handles a platform message.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @param {unknown} raw - What the platform emitted
+   * @returns {Promise<(() => Promise<void>) | undefined>} The forward still to
+   * run, if any
+   */
+  handleMessage: (runtime, raw) => handleMessage(deps, runtime, raw),
+
+  /**
+   * Handles a platform reaction.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @param {unknown} raw - What the platform emitted
+   * @returns {Promise<void>}
+   */
+  handleReaction: (runtime, raw) => handleReaction(deps, runtime, raw),
+});

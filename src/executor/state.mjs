@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+
+import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { ExecJob, JobState, JobSummary, TrackedJob } from './types.d.ts' */
+
+/**
+ * The executor's per-job state (it holds the lease token) lives in the daemon's
+ * own directory, not the job directory: an agent that runs as another user
+ * writes there.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @returns {string} The directory holding every job's state
+ */
+export const stateDir = paths => join(paths.home, 'executor');
+
+/**
+ * Where one job's executor state is kept.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {string} jobId - The job
+ * @returns {string} Its state file
+ */
+export const stateFile = (paths, jobId) =>
+  join(stateDir(paths), `${jobId}.json`);
+
+/**
+ * A job's saved executor state.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {string} jobId - The job
+ * @returns {Promise<JobState | null>} Its state, or null when none was saved
+ */
+export const loadState = async (paths, jobId) => {
+  /** @type {JobState | null} */
+  const state = await readJson(stateFile(paths, jobId), null);
+
+  return state;
+};
+
+/**
+ * Persists a tracked job's state.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+export const saveState = (paths, item) =>
+  writeJsonAtomic(stateFile(paths, item.id), item.state);
+
+/**
+ * The state of a new attempt at a job, before anything is prepared.
+ *
+ * @param {ExecJob} job - The leased job
+ * @returns {JobState} Its state, with a fresh attempt id
+ */
+export const freshState = job => ({
+  job,
+  attempt: randomUUID(),
+  phase: 'preparing',
+  accountId: null,
+  model: job.model ?? null,
+  workspace: null,
+  guard: null,
+  push: false,
+  tokenId: null,
+  secretFiles: [],
+  lentLogin: null,
+  timeoutAt: null,
+  timeoutMin: 0,
+  launchedAt: null,
+  launcher: null,
+  usageRecorded: false,
+});
+
+/**
+ * The part of a job's executor state other modules may read (metrics): never
+ * the lease token or credentials.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {string} jobId - The job
+ * @returns {Promise<JobSummary | null>} Its phase, launcher and worktree, or
+ * null when it has no state
+ */
+export const readJobSummary = async (paths, jobId) => {
+  const state = await loadState(paths, jobId);
+  if (!state) {
+    return null;
+  }
+
+  return {
+    phase: state.phase,
+    launcher: state.launcher ?? null,
+    worktree: state.workspace?.cwd ?? null,
+  };
+};

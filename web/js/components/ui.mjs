@@ -1,0 +1,335 @@
+import { useId } from 'preact/hooks';
+
+import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
+import { useTick } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+
+/** @import { Column, Markup, Tone } from '../types.d.ts' */
+
+/** Share of a meter above which it shows as high. */
+const METER_HIGH = 0.9;
+
+/**
+ * Badge tone of each state of jobs, approvals, requests, the orchestrator and
+ * channels.
+ */
+const STATE_TONES = /** @type {Record<string, Tone>} */ ({
+  queued: 'neutral',
+  leased: 'info',
+  running: 'info',
+  succeeded: 'ok',
+  failed: 'danger',
+  cancelled: 'neutral',
+  parked: 'warn',
+  pending: 'warn',
+  approved: 'ok',
+  denied: 'danger',
+  expired: 'neutral',
+  open: 'warn',
+  closed: 'neutral',
+  working: 'info',
+  idle: 'ok',
+  starting: 'info',
+  stale: 'warn',
+  stopped: 'neutral',
+  connected: 'ok',
+  connecting: 'info',
+  needs_pairing: 'warn',
+  error: 'danger',
+  unknown: 'neutral',
+});
+
+/**
+ * A stable unique id for label and description wiring: Preact's `useId`
+ * behind a readable prefix.
+ *
+ * @param {string} [prefix] - Readable start of the id
+ * @returns {string} e.g. `f-P0-1`, the same on every render
+ */
+export const usePrefixedId = (prefix = 'f') => `${prefix}-${useId()}`;
+
+/**
+ * Title of a page, with an optional description and actions on the right.
+ *
+ * @param {{ title: string, description?: Markup, children?: Markup }} props
+ * - Title, description and actions
+ * @returns {Markup} The page header
+ */
+export const PageHeader = ({ title, description, children }) =>
+  html`<header class="page-header">
+    <div>
+      <h1 id="page-title" tabindex="-1">${title}</h1>
+      ${description ? html`<p>${description}</p>` : null}
+    </div>
+    ${children ? html`<div class="row">${children}</div>` : null}
+  </header>`;
+
+/**
+ * A titled section of a page.
+ *
+ * @param
+ * {{ title?: Markup, actions?: Markup, children?: Markup, flush?: boolean, id?: string, class?: string }}
+ * props - Heading, header actions, body, and `flush` for edge-to-edge content
+ * @returns {Markup} The card
+ */
+export const Card = ({ title, actions, children, flush, id, class: extra }) => {
+  const headingId = usePrefixedId('card');
+
+  return html`<section
+    class=${['card', flush ? 'flush' : '', extra ?? ''].join(' ').trim()}
+    id=${id}
+    aria-labelledby=${title ? headingId : undefined}
+  >
+    ${
+      title || actions
+        ? html`<header>
+            ${title ? html`<h2 id=${headingId}>${title}</h2>` : html`<span></span>`}
+            ${actions ? html`<div class="row">${actions}</div>` : null}
+          </header>`
+        : null
+    }
+    ${children}
+  </section>`;
+};
+
+/**
+ * A spinner for buttons and loading states.
+ *
+ * @returns {Markup} The spinner, hidden from assistive tech
+ */
+export const Spinner = () =>
+  html`<span class="spinner" aria-hidden="true"></span>`;
+
+/**
+ * Says that something is loading.
+ *
+ * @param {{ label?: string }} props - What is loading
+ * @returns {Markup} A status line with a spinner
+ */
+export const Loading = ({ label = 'Loading…' }) =>
+  html`<div class="loading" role="status"><${Spinner} />${label}</div>`;
+
+/**
+ * Shows a failed load, with a retry button when it can be retried.
+ *
+ * @param
+ * {{ error: Error | null | undefined, retry?: () => void, title?: string }}
+ * props - The error, a retry action and a heading
+ * @returns {Markup} An alert, or nothing without an error
+ */
+export const ErrorNotice = ({
+  error,
+  retry,
+  title = 'Something went wrong',
+}) => {
+  if (!error) {
+    return null;
+  }
+
+  return html`<div class="notice danger" role="alert">
+    <strong>${title}</strong>
+    <p>${error.message}</p>
+    ${retry ? html`<button type="button" class="small" onClick=${retry}>Try again</button>` : null}
+  </div>`;
+};
+
+/**
+ * The general error of a form.
+ *
+ * @param {{ message: string | null | undefined }} props - The error text
+ * @returns {Markup} An alert, or nothing without an error
+ */
+export const FormError = ({ message }) =>
+  message
+    ? html`<div class="notice danger" role="alert"><p>${message}</p></div>`
+    : null;
+
+/**
+ * Placeholder of an empty list.
+ *
+ * @param {{ title: string, children?: Markup }} props - Headline and
+ * explanation
+ * @returns {Markup} The empty state
+ */
+export const Empty = ({ title, children }) =>
+  html`<div class="empty"><strong>${title}</strong>${children}</div>`;
+
+/**
+ * The three states of a loaded list: a spinner while loading, the empty state,
+ * or the content.
+ *
+ * @param
+ * {{ loading: boolean, empty: boolean, fallback: Markup, children: Markup }}
+ * props - Whether it loads or is empty, the empty state and the content
+ * @returns {Markup} What fits the state
+ */
+export const Loaded = ({ loading, empty, fallback, children }) => {
+  if (loading) {
+    return html`<${Loading} />`;
+  }
+
+  return empty ? fallback : children;
+};
+
+/**
+ * A short label with a tone.
+ *
+ * @param {{ tone?: Tone, plain?: boolean, children: Markup, title?: string }}
+ * props - Tone, `plain` for an outline, text and tooltip
+ * @returns {Markup} The badge
+ */
+export const Badge = ({ tone = 'neutral', plain, children, title }) =>
+  html`<span class=${`badge ${tone}${plain ? ' plain' : ''}`} title=${title}
+    >${children}</span
+  >`;
+
+/**
+ * A state as a badge in the tone that state has everywhere.
+ *
+ * @param {{ state: string | null | undefined }} props - The state, `unknown`
+ * when missing
+ * @returns {Markup} The badge
+ */
+export const StateBadge = ({ state }) => {
+  const value = state ?? 'unknown';
+
+  return html`<${Badge} tone=${STATE_TONES[value] ?? 'neutral'}
+    >${value.replaceAll('_', ' ')}<//
+  >`;
+};
+
+/**
+ * A moment as relative time that stays current, with the exact time as tooltip.
+ *
+ * @param {{ at: number | null | undefined }} props - Milliseconds since the
+ * epoch
+ * @returns {Markup} A time element, or "never"
+ */
+export const Time = ({ at }) => {
+  useTick();
+
+  if (!at) {
+    return html`<span class="muted">never</span>`;
+  }
+
+  return html`<time datetime=${new Date(at).toISOString()} title=${dateTime(at)}
+    >${ago(at)}</time
+  >`;
+};
+
+/**
+ * A labelled progress bar that turns high above 90 %.
+ *
+ * @param
+ * {{ label: string, value: number | null | undefined, detail?: string, max?: number }}
+ * props - Label, value out of `max`, and text instead of the percentage
+ * @returns {Markup} The meter
+ */
+export const Meter = ({ label, value, detail, max = 100 }) => {
+  const known = typeof value === 'number' && !Number.isNaN(value);
+
+  return html`<div
+    class=${`meter${known && value / max > METER_HIGH ? ' high' : ''}`}
+  >
+    <div class="meter-head">
+      <span>${label}</span
+      ><span class="muted"
+        >${detail ?? (known ? pct((value / max) * 100) : DASH)}</span
+      >
+    </div>
+    <progress
+      max=${max}
+      value=${known ? value : 0}
+      aria-label=${label}
+    ></progress>
+  </div>`;
+};
+
+/**
+ * A key figure, optionally linking to where it comes from.
+ *
+ * @param {{ label: string, value: Markup, href?: string, hint?: string }} props
+ * - Label, figure, link and a small note
+ * @returns {Markup} The stat tile
+ */
+export const Stat = ({ label, value, href, hint }) => {
+  const body = html`<span class="label">${label}</span
+    ><span class="value">${value}</span>
+    ${hint ? html`<span class="muted small">${hint}</span>` : null}`;
+
+  return href
+    ? html`<a class="stat" href=${href}>${body}</a>`
+    : html`<div class="stat">${body}</div>`;
+};
+
+/**
+ * One column header of a data table.
+ *
+ * @param {{ column: Column }} props - The column
+ * @returns {Markup} The header cell
+ */
+const ColumnHeader = ({ column }) => {
+  if (typeof column === 'string') {
+    return html`<th scope="col">${column}</th>`;
+  }
+
+  const label = column.hidden
+    ? html`<span class="sr-only">${column.label}</span>`
+    : column.label;
+
+  return html`<th scope="col" class=${column.class}>${label}</th>`;
+};
+
+/** The header of a table's last column, which holds row actions. */
+export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
+
+/**
+ * A data table with an accessible caption, inside a scroll container.
+ *
+ * @param
+ * {{ caption: Markup, columns: (Column | null)[], class?: string, children: Markup }}
+ * props - Caption, column headers (null ones are skipped), wrapper classes and
+ * the rows
+ * @returns {Markup} The table
+ */
+export const DataTable = ({
+  caption,
+  columns,
+  class: wrapper = 'table-wrap',
+  children,
+}) =>
+  html`<div class=${wrapper}>
+    <table>
+      <caption class="sr-only">
+        ${caption}
+      </caption>
+      <thead>
+        <tr>
+          ${columns.map(column => (column ? html`<${ColumnHeader} column=${column} />` : null))}
+        </tr>
+      </thead>
+      <tbody>
+        ${children}
+      </tbody>
+    </table>
+  </div>`;
+
+/**
+ * A term and its value in a `dl.kv` list.
+ *
+ * @param {{ term: Markup, children: Markup, class?: string }} props - The term,
+ * its value and classes of the value
+ * @returns {Markup} The pair
+ */
+export const Entry = ({ term, children, class: valueClass }) =>
+  html`<dt>${term}</dt>
+    <dd class=${valueClass}>${children}</dd>`;
+
+/**
+ * Points to the CLI command that does the same as a panel.
+ *
+ * @param {{ cli: string }} props - The command
+ * @returns {Markup} A small note
+ */
+export const CliHint = ({ cli }) =>
+  html`<p class="muted small">From the CLI: <code>${cli}</code></p>`;

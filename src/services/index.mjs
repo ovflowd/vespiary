@@ -1,0 +1,72 @@
+import { pingStore } from '#store/index.mjs';
+
+import { createAccountsService } from './accounts.mjs';
+import { createApprovalsService } from './approvals.mjs';
+import { createAuditService } from './audit.mjs';
+import { createBoardService } from './board.mjs';
+import { createEventsLogService } from './events-log.mjs';
+import { createJobsService } from './jobs.mjs';
+import { createKvService } from './kv.mjs';
+import { createLeasesService } from './leases.mjs';
+import { createNodesService } from './nodes.mjs';
+import { createPeopleService } from './people.mjs';
+import { createProjectsService } from './projects.mjs';
+import { createQueueService } from './queue.mjs';
+import { createRequestsService } from './requests.mjs';
+import { createSamplesService } from './samples.mjs';
+import { createSecretsService } from './secrets.mjs';
+import { createSettingsService } from './settings.mjs';
+import { createTokensService } from './tokens.mjs';
+import { createTransactor } from './transactor.mjs';
+import { createUsageService } from './usage.mjs';
+import { createWebSessionsService } from './web-sessions.mjs';
+
+/** @import { CreateServicesOptions, Services } from './types.d.ts' */
+
+/**
+ * Wires every service over one store, event bus and transactor.
+ *
+ * @param {CreateServicesOptions} options - The store, event bus, logger,
+ * clock, master key, paths and node id, plus queue and approval tuning
+ * @returns {Services} The services
+ */
+export const createServices = options => {
+  const { store, events, log, clock, secrets, paths, nodeId } = options;
+  const tx = createTransactor({ store, events, nodeId, clock });
+  const deps = { store, events, log, clock, secrets, nodeId, tx };
+  const secretsService = createSecretsService(deps);
+  const settings = createSettingsService(deps, { secrets: secretsService });
+  const projects = createProjectsService(deps);
+
+  return {
+    settings,
+    secrets: secretsService,
+    accounts: createAccountsService(deps, { secrets: secretsService }),
+    projects,
+    queue: createQueueService(deps, { settings, projects }, options.queue),
+    jobs: createJobsService({ ...deps, paths }, { projects }),
+    requests: createRequestsService(deps),
+    board: createBoardService(deps),
+    people: createPeopleService(deps),
+    approvals: createApprovalsService(deps, { settings }, options.approvals),
+    usage: createUsageService(deps),
+    samples: createSamplesService(deps),
+    nodes: createNodesService(deps),
+    tokens: createTokensService(deps),
+    audit: createAuditService(deps),
+    eventsLog: createEventsLogService(deps),
+    webSessions: createWebSessionsService(deps),
+    kv: createKvService(deps),
+    leases: createLeasesService(deps),
+    health: {
+      /**
+       * Checks that the store answers.
+       *
+       * @returns {Promise<void>}
+       */
+      ping: async () => {
+        await pingStore(store);
+      },
+    },
+  };
+};

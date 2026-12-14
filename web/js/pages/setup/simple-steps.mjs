@@ -1,0 +1,140 @@
+import { AccountForm } from '../../components/forms/account-form.mjs';
+import { ProjectForm } from '../../components/forms/project-form.mjs';
+import { PeoplePanel } from '../../components/people.mjs';
+import { Card } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
+import { providerLabel } from '../../lib/format.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { StepFooter } from './steps.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * Adds provider accounts, listing the ones added so far.
+ *
+ * @returns {Markup} The step
+ */
+export const AccountsStep = () => {
+  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  /** @type {any[]} */
+  const list = accounts.data?.accounts ?? [];
+
+  return html`<div class="stack">
+    <p>
+      Give the agents credentials. Add one per provider you picked; add several
+      to spread rate limits.
+    </p>
+    ${
+      list.length > 0
+        ? html`<ul class="bar-list">
+            ${list.map(
+              account =>
+                html`<li class="row between">
+                  <span>${account.label}</span>
+                  <span class="muted small"
+                    >${providerLabel(account.provider)} ·
+                    ${AUTH_KIND_LABELS[account.authKind]}</span
+                  >
+                </li>`
+            )}
+          </ul>`
+        : null
+    }
+    <${Card}
+      title=${list.length > 0 ? 'Add another account' : 'Add an account'}
+    >
+      <${AccountForm} onDone=${() => void accounts.reload()} />
+    <//>
+    <${StepFooter}
+      step="accounts"
+      canContinue=${list.length > 0}
+      skippable=${true}
+    />
+  </div>`;
+};
+
+/**
+ * Registers projects, listing the ones added so far.
+ *
+ * @returns {Markup} The step
+ */
+export const ProjectStep = () => {
+  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  /** @type {any[]} */
+  const list = projects.data?.projects ?? [];
+
+  return html`<div class="stack">
+    <p>
+      A project is a git repository (cloned on each node) or a folder on the
+      node. Every job runs in its own worktree of it, on its own branch.
+    </p>
+    ${
+      list.length > 0
+        ? html`<ul class="bar-list">
+            ${list.map(project => html`<li class="row between"><strong>${project.name}</strong><code class="small">${project.source}</code></li>`)}
+          </ul>`
+        : null
+    }
+    <${Card}
+      title=${list.length > 0 ? 'Add another project' : 'Add your first project'}
+    >
+      <${ProjectForm} onDone=${() => void projects.reload()} />
+    <//>
+    <${StepFooter}
+      step="project"
+      canContinue=${list.length > 0}
+      skippable=${true}
+    />
+  </div>`;
+};
+
+/**
+ * Adds the people who talk to Vespiary.
+ *
+ * @returns {Markup} The step
+ */
+export const PeopleStep = () =>
+  html`<div class="stack">
+    <p>
+      Add yourself as <strong>owner</strong>, and anyone else who should talk to
+      Vespiary. Then press <em>Link code</em> and send
+      <code>/link CODE</code> from the chat app to prove the chat account is
+      yours.
+    </p>
+    <${PeoplePanel} compact=${true} />
+    <${StepFooter} step="people" nextLabel="Finish" />
+  </div>`;
+
+/**
+ * Where to go once setup is done.
+ *
+ * @returns {Markup} The step
+ */
+export const DoneStep = () =>
+  html`<div class="stack">
+    <div class="notice ok">
+      <strong>Vespiary is ready</strong>
+      <p>
+        The orchestrator picks up messages from chat and from the Requests page.
+        Queue work yourself from the Queue page.
+      </p>
+    </div>
+    <ul class="nav">
+      <li><a href=${href('/')}>Overview</a></li>
+      <li><a href=${href('/queue')}>Queue a job</a></li>
+      <li>
+        <a href=${href('/security?tab=invites')}
+          >Invite another passkey (phone, second laptop)</a
+        >
+      </li>
+      <li><a href=${href('/settings')}>Fine-tune settings</a></li>
+    </ul>
+    <p class="muted small">
+      Everything here is also scriptable:
+      <code>vespiary init --non-interactive …</code> sets up the same in one
+      command, and every page has a matching <code>vespiary</code> subcommand.
+    </p>
+  </div>`;

@@ -1,0 +1,247 @@
+import { styleText } from 'node:util';
+
+import { stringify as stringifyYaml } from 'yaml';
+
+import { COLUMN_FORMATS, formatCell, humanTimes } from './format.mjs';
+
+/** @import { Column, Io, Output, StyleFormat } from './types.d.ts' */
+
+/**
+ * The text of one table cell: the column's getter, field and formatter
+ * applied, then cut to the column's maximum width.
+ *
+ * @param {any} row - The row object
+ * @param {Column} column - The column
+ * @returns {string} The cell text
+ */
+const cellText = (row, column) => {
+  const raw = column.get ? column.get(row) : row[column.from ?? column.key];
+  const value = column.format ? COLUMN_FORMATS[column.format](raw) : raw;
+  const text = formatCell(value);
+
+  return column.max && text.length > column.max
+    ? `${text.slice(0, column.max - 1)}…`
+    : text;
+};
+
+/**
+ * Lays rows out as aligned text lines, headers first.
+ *
+ * @param {any[]} rows - The row objects
+ * @param {readonly Column[]} columns - The columns to show
+ * @returns {{ header: string, lines: string[] }} The header line and the row
+ * lines
+ */
+export const tableLines = (rows, columns) => {
+  const matrix = rows.map(row => columns.map(column => cellText(row, column)));
+  const headers = columns.map(column =>
+    (column.label ?? column.key).toUpperCase()
+  );
+  const widths = headers.map((header, index) =>
+    Math.max(header.length, ...matrix.map(cells => cells[index]?.length ?? 0))
+  );
+
+  /**
+   * One line of padded cells.
+   *
+   * @param {string[]} cells - The cell texts of a row
+   * @returns {string} The aligned line
+   */
+  const render = cells =>
+    cells
+      .map((text, index) =>
+        columns[index]?.align === 'right'
+          ? text.padStart(widths[index] ?? 0)
+          : text.padEnd(widths[index] ?? 0)
+      )
+      .join('  ')
+      .trimEnd();
+
+  return { header: render(headers), lines: matrix.map(render) };
+};
+
+/**
+ * Prints rows as an aligned table with a bold header, or a dim placeholder
+ * when there are none.
+ *
+ * @param {Pick<Output, 'line' | 'style'>} write - The output's line and style
+ * @param {any[]} rows - The row objects
+ * @param {readonly Column[]} columns - The columns to show
+ * @param {string} empty - What to print without rows
+ * @returns {void}
+ */
+const printTable = ({ line, style }, rows, columns, empty) => {
+  if (rows.length === 0) {
+    line(style('dim', empty));
+
+    return;
+  }
+
+  const { header, lines } = tableLines(rows, columns);
+
+  line(style('bold', header));
+
+  for (const text of lines) {
+    line(text);
+  }
+};
+
+/**
+ * Prints aligned `key: value` lines.
+ *
+ * @param {Pick<Output, 'line' | 'style'>} write - The output's line and style
+ * @param {[string, unknown][]} pairs - The keys and their values
+ * @returns {void}
+ */
+const printPairs = ({ line, style }, pairs) => {
+  const width = Math.max(...pairs.map(([key]) => key.length));
+
+  for (const [key, value] of pairs) {
+    line(`${style('dim', `${key}:`.padEnd(width + 1))} ${formatCell(value)}`);
+  }
+};
+
+/**
+ * Creates the CLI's single output layer: human text (colored only on a TTY)
+ * or stable JSON with `--json`.
+ *
+ * @param {Io} io - Where to write
+ * @param {{ json?: boolean }} [options] - Whether `--json` was given
+ * @returns {Output} The output layer
+ */
+export const createOutput = (io, options = {}) => {
+  const json = Boolean(options.json);
+
+  /**
+   * Colors text when the stream is a terminal that supports it.
+   *
+   * @param {StyleFormat} format - The style
+   * @param {string} text - The text to style
+   * @param {NodeJS.WritableStream} [stream] - The stream the text goes to
+   * @returns {string} The styled text
+   */
+  const style = (format, text, stream = io.stdout) =>
+    styleText(format, text, { stream });
+
+  /**
+   * Writes one line to stdout.
+   *
+   * @param {string} [text] - The line, without its newline
+   * @returns {void}
+   */
+  const line = (text = '') => {
+    io.stdout.write(`${text}\n`);
+  };
+
+  /**
+   * Prints a value as YAML, with readable timestamps.
+   *
+   * @param {unknown} value - The value
+   * @returns {void}
+   */
+  const yaml = value => {
+    io.stdout.write(stringifyYaml(humanTimes(value), { lineWidth: 0 }));
+  };
+
+  /**
+   * Writes a labelled message to stderr.
+   *
+   * @param {StyleFormat} color - The label color
+   * @param {string} label - The label, such as `error:`
+   * @param {string} text - The message
+   * @returns {void}
+   */
+  const report = (color, label, text) => {
+    io.stderr.write(`${style(color, label, io.stderr)} ${text}\n`);
+  };
+
+  return {
+    json,
+    style,
+    line,
+    yaml,
+    /**
+     * With `--json` prints `data`; otherwise runs the human renderer, or
+     * prints `data` as YAML without one.
+     *
+     * @template T
+     * @param {T} data - The command's result
+     * @param {(data: T) => void} [human] - Prints it for people
+     * @returns {void}
+     */
+    result(data, human) {
+      if (json) {
+        io.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      } else if (human) {
+        human(data);
+      } else {
+        yaml(data);
+      }
+    },
+    /**
+     * Prints a check-marked line, unless `--json`.
+     *
+     * @param {string} text - What succeeded
+     * @returns {void}
+     */
+    success(text) {
+      if (!json) {
+        line(`${style('green', '✓')} ${text}`);
+      }
+    },
+    /**
+     * Prints a plain line, unless `--json`.
+     *
+     * @param {string} text - The information
+     * @returns {void}
+     */
+    info(text) {
+      if (!json) {
+        line(text);
+      }
+    },
+    /**
+     * Prints a warning to stderr.
+     *
+     * @param {string} text - The warning
+     * @returns {void}
+     */
+    warn(text) {
+      report('yellow', 'warning:', text);
+    },
+    /**
+     * Prints an error to stderr.
+     *
+     * @param {string} text - The error
+     * @returns {void}
+     */
+    error(text) {
+      report('red', 'error:', text);
+    },
+    /**
+     * Prints rows as an aligned table.
+     *
+     * @param {any[]} rows - The row objects
+     * @param {readonly Column[]} columns - The columns to show
+     * @param {{ empty?: string }} [tableOptions] - What to print without rows
+     * @returns {void}
+     */
+    table(rows, columns, tableOptions = {}) {
+      printTable(
+        { line, style },
+        rows,
+        columns,
+        tableOptions.empty ?? '(none)'
+      );
+    },
+    /**
+     * Prints aligned `key: value` lines.
+     *
+     * @param {[string, unknown][]} pairs - The keys and their values
+     * @returns {void}
+     */
+    pairs(pairs) {
+      printPairs({ line, style }, pairs);
+    },
+  };
+};

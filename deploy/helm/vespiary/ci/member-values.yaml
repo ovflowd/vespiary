@@ -1,0 +1,32 @@
+replicaCount: 2
+cluster:
+  mode: member
+  labels: [linux, x64]
+  capacity: 4
+store:
+  existingSecret: vespiary-postgres
+masterKey:
+  existingSecret: vespiary-master-key
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    restrict: true
+    to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      - podSelector:
+          matchLabels:
+            cnpg.io/cluster: vespiary-pg
+seed:
+  settings:
+    swarm:
+      maxConcurrentJobs: 4
+  projects:
+    - name: website
+      sourceKind: git
+      source: https://github.com/example/website.git
+      defaultBranch: main

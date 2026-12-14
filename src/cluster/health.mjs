@@ -1,0 +1,199 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+import { every } from '#core/schedule.mjs';
+
+import {
+  KV_NAMESPACE,
+  KV_STALE_KEY,
+  MONITOR_MS,
+  STALE_AFTER_MS,
+} from './constants.mjs';
+
+/** @import { NodeInfo } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/**
+ * @import {
+ *   LeaderInfo,
+ *   MonitorOptions,
+ *   NodeHealth,
+ *   NodeView,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Whether a node still heartbeats.
+ *
+ * @param {NodeInfo} node - The node row
+ * @param {number} now - The current time in ms
+ * @param {number} [staleAfterMs] - How long without a heartbeat is stale
+ * @returns {NodeHealth} `stale` past the threshold, else `online`
+ */
+export const nodeHealth = (node, now, staleAfterMs = STALE_AFTER_MS) =>
+  now - node.lastSeenAt > staleAfterMs ? 'stale' : 'online';
+
+/**
+ * Every node with its health, the jobs it holds and whether it holds the
+ * leader lease (by the lease row, so it reads the same from any member).
+ *
+ * @param {Pick<ModuleContext, 'services' | 'clock'>} ctx - Services and clock
+ * @param {{ staleAfterMs?: number, leaseName?: string }} [options] - The
+ * stale threshold and the leader lease name
+ * @returns {Promise<{ nodes: NodeView[], leader: LeaderInfo | null }>} The
+ * cluster view
+ */
+export const clusterView = async (ctx, options = {}) => {
+  const now = ctx.clock.now();
+  const nodes = await ctx.services.nodes.list();
+  const held = await ctx.services.nodes.held();
+  const lease = await ctx.services.leases.get(options.leaseName ?? 'leader');
+  const leader =
+    lease && lease.expiresAt > now
+      ? { nodeId: lease.holder, epoch: lease.epoch, expiresAt: lease.expiresAt }
+      : null;
+
+  return {
+    leader,
+    nodes: nodes.map(node => {
+      const health = nodeHealth(node, now, options.staleAfterMs);
+
+      return {
+        ...node,
+        health: health === 'online' && node.draining ? 'draining' : health,
+        lastSeenAgoMs: Math.max(0, now - node.lastSeenAt),
+        leader: leader?.nodeId === node.id,
+        running: held.get(node.id) ?? 0,
+      };
+    }),
+  };
+};
+
+/**
+ * Appends a node alert event.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NodeInfo} node - The node the alert is about
+ * @param {{ level: string, kind: string, text: string }} alert - Its level,
+ * kind and text
+ * @returns {Promise<void>}
+ */
+const alertAbout = async (ctx, node, alert) => {
+  await ctx.services.eventsLog.append('alert', {
+    subject: { kind: 'node', id: node.id },
+    data: { ...alert, nodeId: node.id },
+  });
+};
+
+/**
+ * Raises alerts for nodes that went stale or came back since the last check,
+ * and stores the new stale set.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {number} staleAfterMs - How long without a heartbeat is stale
+ * @returns {Promise<void>}
+ */
+const checkNodes = async (ctx, staleAfterMs) => {
+  if (!ctx.isLeader()) {
+    return;
+  }
+
+  const now = ctx.clock.now();
+  const nodes = await ctx.services.nodes.list();
+  const stored = await ctx.services.kv.get(KV_NAMESPACE, KV_STALE_KEY);
+  const knownIds = new Set(Array.isArray(stored) ? stored : []);
+  const stale = nodes.filter(
+    node => nodeHealth(node, now, staleAfterMs) === 'stale'
+  );
+  const staleIds = new Set(stale.map(node => node.id));
+
+  for (const node of stale.filter(item => !knownIds.has(item.id))) {
+    const minutes = Math.round((now - node.lastSeenAt) / MINUTE_MS);
+
+    await alertAbout(ctx, node, {
+      level: 'warn',
+      kind: 'node.stale',
+      text: `Node ${node.name} stopped heartbeating (last seen ${minutes} min ago); its jobs are requeued once their leases expire.`,
+    });
+  }
+
+  for (const node of nodes) {
+    if (knownIds.has(node.id) && !staleIds.has(node.id)) {
+      await alertAbout(ctx, node, {
+        level: 'info',
+        kind: 'node.recovered',
+        text: `Node ${node.name} is back.`,
+      });
+    }
+  }
+
+  const next = [...staleIds].toSorted();
+
+  if (next.join(',') !== [...knownIds].toSorted().join(',')) {
+    await ctx.services.kv.set(KV_NAMESPACE, KV_STALE_KEY, next);
+  }
+};
+
+/**
+ * Leader-side watcher: raises an `alert` event when a node stops
+ * heartbeating and another when it comes back. The set of stale nodes lives
+ * in `kv`, so a new leader after failover does not repeat alerts the old one
+ * already sent.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {MonitorOptions} [options] - Check interval and stale threshold
+ * @returns
+ * {{ check: () => Promise<void>, start: () => void, stop: () => void }} The
+ * monitor
+ */
+export const createNodeMonitor = (ctx, options = {}) => {
+  const log = ctx.log.child({ component: 'node-monitor' });
+  const staleAfterMs = options.staleAfterMs ?? STALE_AFTER_MS;
+
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  let busy = false;
+
+  /**
+   * Runs one check unless one is running; failures are logged.
+   *
+   * @returns {Promise<void>}
+   */
+  const check = async () => {
+    if (busy) {
+      return;
+    }
+
+    busy = true;
+
+    try {
+      await checkNodes(ctx, staleAfterMs);
+    } catch (error) {
+      log.warn({ err: error }, 'node health check failed');
+    } finally {
+      busy = false;
+    }
+  };
+
+  return {
+    check,
+
+    /**
+     * Starts checking periodically.
+     *
+     * @returns {void}
+     */
+    start() {
+      timer = every(options.intervalMs ?? MONITOR_MS, check, error =>
+        log.warn({ err: error }, 'node health check failed')
+      );
+    },
+
+    /**
+     * Stops the periodic health check.
+     *
+     * @returns {void}
+     */
+    stop() {
+      clearInterval(timer);
+      timer = undefined;
+    },
+  };
+};

@@ -1,0 +1,68 @@
+import { agentChecks } from './agents.mjs';
+import { daemonChecks } from './daemon.mjs';
+import {
+  configCheck,
+  diskCheck,
+  nodeCheck,
+  permissionsCheck,
+  toolChecks,
+} from './environment.mjs';
+import { runtimeChecks } from './runtime.mjs';
+import { webauthnCheck } from './webauthn.mjs';
+
+/** @import { Check, Client } from '../types.d.ts' */
+
+/**
+ * @typedef {object} DoctorOptions
+ * @property {NodeJS.ProcessEnv} env - The environment to check
+ * @property {string} [home] - The data directory, when not the default
+ * @property {string} [configFile] - The bootstrap config file, when not the
+ * default
+ * @property {() => Promise<Client>} client - Connects to the daemon
+ */
+
+/**
+ * Runs every check of this installation, in a fixed order: the platform, the
+ * config and its files, the daemon and its store, the agent CLIs, what the
+ * daemon reports, and the passkey origins. Never throws: each failure becomes
+ * a `fail` check.
+ *
+ * @param {DoctorOptions} options - Where to look and how to reach the daemon
+ * @returns {Promise<Check[]>} The checks
+ */
+export const runDoctor = async ({ env, home, configFile, client }) => {
+  const tools = await toolChecks(env);
+  const { config, check } = await configCheck({ env, home, configFile });
+  const checks = [nodeCheck(), ...tools, check];
+
+  if (config) {
+    const permissions = await permissionsCheck(config);
+    const disk = await diskCheck(config.home);
+
+    checks.push(permissions, disk);
+  }
+
+  const daemon = await daemonChecks(client, config);
+  const agents = await agentChecks(daemon.settings, env);
+
+  checks.push(...daemon.checks, ...agents);
+
+  if (daemon.status && daemon.settings) {
+    checks.push(
+      ...runtimeChecks(daemon.status, daemon.settings, daemon.runtime)
+    );
+  }
+
+  if (daemon.settings && config) {
+    checks.push(webauthnCheck(daemon.settings, config.listen));
+  } else {
+    checks.push({
+      id: 'webauthn',
+      label: 'passkey origins',
+      status: 'skip',
+      detail: daemon.up ? 'settings unavailable' : 'needs the daemon',
+    });
+  }
+
+  return checks;
+};

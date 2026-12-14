@@ -1,0 +1,281 @@
+import { DAY_MS } from '#core/constants.mjs';
+import { truncate } from '#core/text.mjs';
+import { LEVELS } from '#janitor/constants.mjs';
+import { pressureLevel } from '#janitor/janitor.mjs';
+
+import {
+  BRIEF_BOARD_CHARS,
+  BRIEF_BOARD_LINES,
+  BRIEF_LATE_LIMIT_MS,
+  BRIEF_NAMESPACE,
+  BRIEF_JOBS_SCANNED,
+} from './constants.mjs';
+import { compact } from './format.mjs';
+import { enqueueInternal } from './outbox.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
+
+/** @typedef {Awaited<ReturnType<Services['nodes']['list']>>} NodeList */
+
+/**
+ * Reads the local date, minutes since midnight and a readable date in a time
+ * zone.
+ *
+ * @param {number} at - Epoch milliseconds
+ * @param {string} timezone - IANA time zone
+ * @returns {{ date: string, minutes: number, label: string }} `YYYY-MM-DD`,
+ * minutes, and "Mon YYYY-MM-DD"
+ */
+export const localTime = (at, timezone) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    weekday: 'short',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(at));
+  const { year, month, day, hour, minute, weekday } = Object.fromEntries(
+    parts.map(part => [part.type, part.value])
+  );
+  const date = `${year ?? ''}-${month ?? ''}-${day ?? ''}`;
+
+  return {
+    date,
+    minutes: Number(hour ?? '') * 60 + Number(minute ?? ''),
+    label: `${weekday ?? ''} ${date}`,
+  };
+};
+
+/**
+ * The at-a-glance lines the brief opens with and `/status` answers:
+ * orchestrator, queue, open asks, usage.
+ *
+ * @param {Services} services - Jobs, requests, approvals, usage and the event
+ * log
+ * @param {number} now - Current time
+ * @returns {Promise<{ orchestrator: string, lines: string[] }>} The
+ * orchestrator state and the lines
+ */
+export const statusLines = async (services, now) => {
+  const state = await services.eventsLog.latest('orchestrator.state');
+  const counts = await services.jobs.counts();
+  const requests = await services.requests.countOpen();
+  const approvals = await services.approvals.countPending();
+  const usage = await services.usage.totals({ since: now - DAY_MS });
+  const orchestrator =
+    typeof state?.data.state === 'string' ? state.data.state : 'unknown';
+  const cost = usage.costUsd > 0 ? ` · $${usage.costUsd.toFixed(2)}` : '';
+
+  return {
+    orchestrator,
+    lines: [
+      `\u{1F9E0} **Orchestrator** ${orchestrator}`,
+      `⚙️ **Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
+      `\u{1F4E8} **Requests** ${requests} open · \u{1F510} **Approvals** ${approvals} pending`,
+      `\u{1FA99} **Tokens (24 h)** ${compact(usage.inputTokens)} in, ${compact(usage.outputTokens)} out${cost}`,
+    ],
+  };
+};
+
+/**
+ * Describes data disk use per node and the janitor mode it puts the node in.
+ *
+ * @param {NodeList} nodes - Cluster nodes with their stats
+ * @param {{ diskPressurePct: number, diskCriticalPct: number }} thresholds
+ * - Janitor thresholds
+ * @returns {string} The disk line
+ */
+const diskLine = (nodes, thresholds) => {
+  const parts = nodes.flatMap(node => {
+    const pct = /** @type {{ dataDisk?: { pct?: unknown } | null }} */ (
+      node.stats
+    ).dataDisk?.pct;
+
+    if (typeof pct !== 'number') {
+      return [];
+    }
+
+    const level = pressureLevel(pct, thresholds);
+    const mode = level > 0 ? ` (⚠️ janitor in ${LEVELS[level]} mode)` : '';
+
+    return [`${node.name} ${Math.round(pct)}%${mode}`];
+  });
+
+  return `\u{1F4BE} **Disk** ${parts.length ? parts.join(', ') : 'no data yet'}`;
+};
+
+/**
+ * Counts alerts since a time by kind, for the brief's alert line.
+ *
+ * @param {Services} services - Event log access
+ * @param {number} since - Oldest alert counted
+ * @returns {Promise<string>} "kind xN" pairs, sorted, or "none"
+ */
+const alertSummary = async (services, since) => {
+  /** @type {VespiaryEvent[]} */
+  const alerts = await services.eventsLog.recent({
+    types: ['alert'],
+    limit: BRIEF_JOBS_SCANNED,
+  });
+  const recent = alerts.filter(event => event.at >= since);
+  const counts = Map.groupBy(recent, alert =>
+    String(alert.data.kind ?? alert.data.level ?? 'alert')
+  );
+
+  if (counts.size === 0) {
+    return 'none';
+  }
+
+  return [...counts]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([kind, list]) => `${kind} x${list.length}`)
+    .join(', ');
+};
+
+/**
+ * Counts the jobs that finished in the last day, by outcome.
+ *
+ * @param {Services} services - Jobs access
+ * @param {number} since - Oldest finish counted
+ * @returns {Promise<string>} The "last 24 h" line
+ */
+const finishedLine = async (services, since) => {
+  const finished = await services.jobs.list({
+    state: ['succeeded', 'failed', 'parked'],
+    limit: BRIEF_JOBS_SCANNED,
+  });
+  const recent = finished.filter(
+    job => (job.finishedAt ?? job.updatedAt) >= since
+  );
+  const by = Object.groupBy(recent, job => job.state);
+  const [done, failed, parked] = /** @type {const} */ ([
+    'succeeded',
+    'failed',
+    'parked',
+  ]).map(state => by[state]?.length ?? 0);
+
+  return `\u{1F4C5} **Last 24 h** ${done} done, ${failed} failed, ${parked} parked`;
+};
+
+/**
+ * The board's first lines, when the board has any text.
+ *
+ * @param {Services} services - Board access
+ * @returns {Promise<string[]>} A blank line, a heading and the excerpt, or
+ * nothing
+ */
+const boardSection = async services => {
+  const board = await services.board.get();
+  const text = board.text.trim();
+
+  if (!text) {
+    return [];
+  }
+
+  const excerpt = text.split('\n').slice(0, BRIEF_BOARD_LINES).join('\n');
+
+  return ['', '**Board**', truncate(excerpt, BRIEF_BOARD_CHARS)];
+};
+
+/**
+ * Builds the daily brief: orchestrator, queue, the last 24 hours of jobs, usage
+ * and alerts, cluster, disk and the board.
+ *
+ * @param {Services} services - Every service the brief reads
+ * @param {{ now: number, timezone: string }} options - Current time and the
+ * instance time zone
+ * @returns {Promise<string>} The brief as Markdown
+ */
+export const buildBrief = async (services, { now, timezone }) => {
+  const since = now - DAY_MS;
+  const status = await statusLines(services, now);
+  const finished = await finishedLine(services, since);
+  const nodes = await services.nodes.list();
+  const janitor = await services.settings.get('janitor');
+  const alerts = await alertSummary(services, since);
+  const board = await boardSection(services);
+  const { orchestrator } = status;
+  const draining = nodes.filter(node => node.draining).length;
+  const lines = [
+    `**${localTime(now, timezone).label}**`,
+    ...status.lines,
+    finished,
+    `\u{1F5A5}️ **Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
+    diskLine(nodes, janitor),
+    `\u{1F514} **Alerts (24 h)** ${alerts}`,
+  ];
+
+  if (orchestrator === 'stale' || orchestrator === 'failed') {
+    lines.push(
+      `⚠️ **The orchestrator is ${orchestrator}**: check it with \`vespiary orchestrator status\``
+    );
+  }
+
+  return [...lines, ...board].join('\n');
+};
+
+/**
+ * Tells whether the brief is due now: on or after `dailyBrief` local time, at
+ * most `BRIEF_LATE_LIMIT_MS` late, once per local day.
+ *
+ * @param
+ * {{ now: number, timezone: string, dailyBrief: string | null, lastDate: string | null }}
+ * options - Time, zone, `HH:MM`, last brief date
+ * @returns {{ due: boolean, date: string, skip: boolean }} `skip`: too late
+ * today, record the day without sending
+ */
+export const briefDue = ({ now, timezone, dailyBrief, lastDate }) => {
+  const local = localTime(now, timezone);
+
+  if (!dailyBrief || lastDate === local.date) {
+    return { due: false, date: local.date, skip: false };
+  }
+
+  const [hours, minutes] = dailyBrief.split(':').map(Number);
+  const target = Number(hours) * 60 + Number(minutes);
+
+  if (local.minutes < target) {
+    return { due: false, date: local.date, skip: false };
+  }
+
+  const late = (local.minutes - target) * 60_000 > BRIEF_LATE_LIMIT_MS;
+
+  return { due: !late, date: local.date, skip: late };
+};
+
+/**
+ * Queues the daily brief when it is due, and records the day it was sent (or
+ * skipped).
+ *
+ * @param {Services} services - Every service the brief reads, and the outbox
+ * @param {{ now: number, timezone: string, dailyBrief: string | null }} options
+ * - Current time, time zone and `HH:MM`
+ * @returns {Promise<boolean>} True when a brief was queued
+ */
+export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
+  const stored = await services.kv.get(BRIEF_NAMESPACE, 'lastDate');
+  const decision = briefDue({
+    now,
+    timezone,
+    dailyBrief,
+    lastDate: typeof stored === 'string' ? stored : null,
+  });
+
+  if (decision.due || decision.skip) {
+    await services.kv.set(BRIEF_NAMESPACE, 'lastDate', decision.date);
+  }
+
+  if (!decision.due) {
+    return false;
+  }
+
+  const text = await buildBrief(services, { now, timezone });
+
+  await enqueueInternal(services, { kind: 'brief', text }, now);
+
+  return true;
+};

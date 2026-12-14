@@ -1,0 +1,164 @@
+import {
+  RESTART_BASE_MS,
+  RESTART_MAX_DOUBLINGS,
+  RESTART_MAX_MS,
+} from './constants.mjs';
+import { runAfter } from './utils.mjs';
+
+/**
+ * @import {
+ *   ChannelConfig,
+ *   ChannelRuntime,
+ *   ChannelStats,
+ *   ChannelView,
+ *   StatusInfo,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Fresh counters for a channel.
+ *
+ * @returns {ChannelStats} Every counter at zero
+ */
+export const emptyStats = () => ({
+  received: 0,
+  droppedUnknown: 0,
+  requests: 0,
+  commands: 0,
+  approvals: 0,
+  links: 0,
+  sent: 0,
+  failed: 0,
+});
+
+/**
+ * What forces a reconnect when it changes: platform, group, secrets and options
+ * (not label or flags).
+ *
+ * @param {ChannelConfig} channel - Channel settings
+ * @returns {string} A comparable fingerprint
+ */
+export const fingerprintOf = channel =>
+  JSON.stringify({
+    platform: channel.platform,
+    group: channel.group,
+    secrets: channel.secrets,
+    options: channel.options,
+  });
+
+/**
+ * A channel's live status: the adapter's own while it runs, the last recorded
+ * one otherwise.
+ *
+ * @param {ChannelRuntime} runtime - The channel
+ * @returns {StatusInfo} Its status
+ */
+export const statusOf = runtime =>
+  runtime.platform ? runtime.platform.status() : runtime.status;
+
+/**
+ * Creates the runtime record of a channel that is not started yet.
+ *
+ * @param {ChannelConfig} config - Channel settings
+ * @param {number} now - Current time
+ * @returns {ChannelRuntime} The stopped runtime
+ */
+export const createRuntime = (config, now) => ({
+  id: config.id,
+  config,
+  platform: null,
+  fingerprint: fingerprintOf(config),
+  status: { status: 'stopped', detail: null, since: now, account: null },
+  stats: emptyStats(),
+  manualDown: false,
+  chain: Promise.resolve(),
+  forwards: Promise.resolve(),
+  restarts: 0,
+  restartAt: null,
+});
+
+/**
+ * How long the supervisor waits before restarting a channel in error: 30 s,
+ * then twice as long each time, up to 15 min.
+ *
+ * @param {number} restarts - Restarts since the channel last connected
+ * @returns {number} Delay in milliseconds
+ */
+export const restartDelay = restarts =>
+  Math.min(
+    RESTART_MAX_MS,
+    RESTART_BASE_MS * 2 ** Math.min(restarts, RESTART_MAX_DOUBLINGS)
+  );
+
+/**
+ * Queues a task on one of a channel's ordered lanes (`chain` for inbound
+ * events, `forwards` for the orchestrator).
+ *
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {'chain' | 'forwards'} lane - Which lane
+ * @param {() => Promise<void>} task - The task
+ * @param {(error: unknown) => void} onError - Receives the task's failure
+ * @returns {void}
+ */
+export const queueOn = (runtime, lane, task, onError) => {
+  runtime[lane] = runAfter(runtime[lane], task, onError);
+};
+
+/**
+ * The live part of a channel's view; a channel that is not running has none.
+ *
+ * @param {ChannelRuntime | undefined} runtime - The channel's runtime, if
+ * running
+ * @returns
+ * {Omit<ChannelView, keyof ChannelConfig | 'status'> & { state: string | null }}
+ * Status details and counters
+ */
+const liveFields = runtime => {
+  if (!runtime) {
+    return {
+      state: null,
+      detail: null,
+      account: null,
+      since: null,
+      manualDown: false,
+      capabilities: null,
+      stats: emptyStats(),
+    };
+  }
+
+  const status = statusOf(runtime);
+
+  return {
+    state: status.status,
+    detail: status.detail ?? null,
+    account: status.account ?? null,
+    since: status.since ?? null,
+    manualDown: runtime.manualDown,
+    capabilities: runtime.platform?.capabilities ?? null,
+    stats: runtime.stats,
+  };
+};
+
+/**
+ * A configured channel (enabled or not) with its live status.
+ *
+ * @param {ChannelConfig} config - Channel settings
+ * @param {ChannelRuntime | undefined} runtime - Its runtime, if running
+ * @returns {ChannelView} The view
+ */
+export const channelView = (config, runtime) => {
+  const { state, ...live } = liveFields(runtime);
+
+  return {
+    id: config.id,
+    platform: config.platform,
+    label: config.label,
+    enabled: config.enabled,
+    group: config.group,
+    progress: config.progress,
+    commands: config.commands,
+    dm: config.dm,
+    status: config.enabled ? (state ?? 'stopped') : 'disabled',
+    ...live,
+  };
+};

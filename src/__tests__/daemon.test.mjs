@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  access,
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  stat,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { promisify } from 'node:util';
+
+import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
+import { startDaemon } from '#src/daemon.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+
+/** @import { Readable } from 'node:stream' */
+
+const run = promisify(execFile);
+const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
+
+describe('daemon', () => {
+  it('writes a pidfile, keeps the socket and master key private and cleans up on stop', async () => {
+    await using test = await startTestDaemon();
+    const pidFile = join(test.home, 'run', 'vespiary.pid');
+    const pid = await readFile(pidFile, 'utf8');
+    assert.equal(pid.trim(), String(process.pid));
+    const socket = await stat(test.socket);
+    assert.equal(socket.mode & 0o777, 0o600);
+    const key = await stat(join(test.home, 'master.key'));
+    assert.equal(key.mode & 0o777, 0o600);
+    const nodes = await test.services.nodes.list();
+    assert.equal(nodes[0]?.version, VERSION);
+
+    await test.daemon.stop();
+
+    await assert.rejects(access(test.socket), { code: 'ENOENT' });
+    await assert.rejects(access(pidFile), { code: 'ENOENT' });
+  });
+
+  it('applies the seed and mounts module routes under /api/v1 and at the root', async () => {
+    await using test = await startTestDaemon({
+      seed: {
+        settings: { instance: { name: 'seeded' } },
+        projects: [
+          { name: 'seeded-project', sourceKind: 'path', source: '/srv/s' },
+        ],
+        people: [],
+        accounts: [],
+      },
+      modules: [
+        {
+          name: 'probe',
+          async routes(app) {
+            app.get('/probe', async () => ({ ok: 'api' }));
+          },
+          async rootRoutes(app) {
+            app.get('/probe-root', async () => ({ ok: 'root' }));
+          },
+        },
+      ],
+    });
+    const instance = await test.services.settings.get('instance');
+    assert.equal(instance.name, 'seeded');
+    const project = await test.services.projects.get('seeded-project');
+    assert.equal(project.sourceKind, 'path');
+    const api = await test.adminFetch('/api/v1/probe');
+    const apiBody = await api.json();
+    assert.deepEqual(apiBody, { ok: 'api' });
+    const root = await test.adminFetch('/probe-root');
+    const rootBody = await root.json();
+    assert.deepEqual(rootBody, { ok: 'root' });
+  });
+
+  it('reclaims expired leases on its timer', async () => {
+    await using test = await startTestDaemon({
+      intervals: { reclaimMs: 20 },
+      queue: { leaseTtlMs: 30 },
+    });
+    await test.services.projects.create({
+      name: 'p',
+      sourceKind: 'path',
+      source: '/srv/p',
+    });
+    const job = await test.services.queue.enqueue(
+      { project: 'p', title: 't', prompt: 'x' },
+      { by: 'test' }
+    );
+    await test.services.queue.lease({ nodeId: 'n_dead' });
+
+    const requeued = await test.daemon.ctx.events.waitFor(
+      'job.requeued',
+      event => event.subjectId === job.id,
+      2000
+    );
+
+    assert.equal(requeued?.data.reason, 'retry');
+  });
+
+  it('replaces a stale socket but refuses to start next to a live daemon', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+    await using other = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
+    await mkdir(join(home.path, 'run'), { recursive: true });
+    const socket = join(home.path, 'run', 'vespiary.sock');
+    const child = spawn(process.execPath, [
+      '-e',
+      `require('node:net').createServer().listen(${JSON.stringify(socket)}, () => process.stdout.write('up'))`,
+    ]);
+    await once(/** @type {Readable} */ (child.stdout), 'data');
+    child.kill('SIGKILL');
+    await once(child, 'exit');
+    await access(socket);
+    const config = await loadBootstrapConfig({ env });
+    const log = createLogger({ level: 'silent' });
+    const first = await startDaemon({
+      env,
+      config,
+      log,
+      modules: [],
+      handleSignals: false,
+    });
+    try {
+      await assert.rejects(
+        startDaemon({ env, config, log, modules: [], handleSignals: false }),
+        {
+          code: 'E_CONFLICT',
+          message: `a Vespiary daemon is already running for ${home.path} (pid ${process.pid})`,
+        }
+      );
+      const port = new URL(first.url).port;
+      const otherEnv = {
+        VESPIARY_HOME: other.path,
+        VESPIARY_LISTEN: `127.0.0.1:${port}`,
+      };
+      const otherConfig = await loadBootstrapConfig({ env: otherEnv });
+      await assert.rejects(
+        startDaemon({
+          env: otherEnv,
+          config: otherConfig,
+          log,
+          modules: [],
+          handleSignals: false,
+        }),
+        {
+          code: 'E_CONFLICT',
+          message: new RegExp(`127\\.0\\.0\\.1:${port} is already in use`),
+        }
+      );
+    } finally {
+      await first.stop();
+    }
+  });
+
+  it('prints its version from the CLI', async () => {
+    const { stdout } = await run(process.execPath, [BIN, 'version']);
+    assert.equal(stdout.trim(), VERSION);
+  });
+});

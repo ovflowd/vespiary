@@ -1,0 +1,202 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
+/** Defaults for the executor's timing options (see `ExecutorOptions`). */
+export const EXECUTOR_DEFAULTS = Object.freeze({
+  pollMs: 2000,
+  heartbeatMs: 15_000,
+  monitorMs: 1000,
+  cancelGraceMs: 10_000,
+  leaseTtlMs: 60_000,
+  retryMs: 1000,
+  accountCooldownMs: 15 * MINUTE_MS,
+});
+
+/**
+ * Time a stopped wrapper gets past its grace before it is killed, also kept
+ * free before the lease runs out.
+ */
+export const KILL_SLACK_MS = 2000;
+
+/**
+ * How long `stop()` waits for in-flight work before it lets go of the tracked
+ * jobs.
+ */
+export const STOP_DRAIN_MS = 8000;
+
+/** The most poll ticks a failed attempt to get ready backs off for. */
+export const READY_BACKOFF_MAX_TICKS = 30;
+
+/**
+ * A launched job whose wrapper never wrote a pidfile within this is treated as
+ * gone.
+ */
+export const NO_PID_GRACE_MS = 60_000;
+
+/** How the pidfile of a just-started wrapper is waited for. */
+export const PID_WAIT = Object.freeze({ tries: 200, intervalMs: 50 });
+
+/**
+ * How often the processes a dead wrapper left are checked while they get their
+ * grace.
+ */
+export const REAP_POLL_MS = 100;
+
+/**
+ * How many times recording a result is tried, and the longest wait between
+ * tries.
+ */
+export const SETTLE_ATTEMPTS = 8;
+export const SETTLE_MAX_DELAY_MS = 30_000;
+
+/**
+ * Answers to recording a result that a retry would get again: a lost lease or
+ * job, a rejected request or token.
+ */
+export const FINAL_SETTLE_ERRORS = new Set([
+  'E_CONFLICT',
+  'E_NOT_FOUND',
+  'E_INVALID',
+  'E_FORBIDDEN',
+  'E_UNAUTHENTICATED',
+]);
+
+export const SUMMARY_CHARS = 500;
+export const STDERR_TAIL = Object.freeze({
+  lines: 20,
+  maxBytes: 1024 * 1024,
+});
+export const FAILURE_TAIL = Object.freeze({ lines: 5, chars: 1500 });
+export const RATE_LIMIT_NOTE_CHARS = 300;
+export const RATE_LIMIT_PATTERN =
+  /rate.?limit|too many requests|\b429\b|usage limit|quota exceeded|overloaded/i;
+
+/** A job token outlives the job's timeout by this much. */
+export const TOKEN_TTL_SLACK_MS = 60 * MINUTE_MS;
+
+/**
+ * The wrapper's own timeout runs this much past the job's, which the executor
+ * enforces while it runs.
+ */
+export const WRAPPER_TIMEOUT_SLACK_MS = MINUTE_MS;
+
+export const SETUP_TIMEOUT_MS = 30 * MINUTE_MS;
+
+/**
+ * Variables the setup command gets besides the minimal environment: never the
+ * agent's token or credentials.
+ */
+export const SETUP_ENV = [
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'GIT_TERMINAL_PROMPT',
+  'VESPIARY_JOB_ID',
+  'VESPIARY_PROJECT',
+];
+
+export const SIGN_PROGRAM = 'vespiary-sign';
+
+/** An isolated job's own account home, in its job directory. */
+export const ACCOUNT_DIR = 'account';
+export const LOGIN_FILE_MAX_BYTES = 1024 * 1024;
+
+/** Permission bits of a mode, without the file type. */
+export const PERMISSION_BITS = 0o7777;
+
+/**
+ * Group rwx plus setgid, so new entries in a shared directory keep the group.
+ */
+export const SHARED_DIR_BITS = 0o2070;
+
+/** The owner's read and write bits, which `shareTree` copies to the group. */
+export const OWNER_RW_BITS = 0o600;
+
+/** Shifts owner permission bits onto the group ones. */
+export const OWNER_TO_GROUP_SHIFT = 3;
+
+export const LAUNCH_FILE = 'launch.json';
+/**
+ * Written by the daemon to stop a job whose processes it may not signal (they
+ * run as the agent user).
+ */
+export const STOP_FILE = 'stop';
+/** Holds the setup command once it has succeeded in the job's worktree. */
+export const SETUP_MARKER = 'setup.done';
+export const WRAPPER_LOG_FILE = 'wrapper.log';
+export const STATUS_ERROR_MAX = 2000;
+export const STOP_POLL_MS = 1000;
+export const DEFAULT_CANCEL_GRACE_MS = 10_000;
+
+export const DEFAULT_AGENT_SOCKET = '/run/vespiary-agent/launch.sock';
+export const AGENT_LINE_MAX_BYTES = 1024 * 1024;
+export const AGENT_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * systemd-run flags (systemd-run(1)): `--setenv=NAME` without a value copies
+ * NAME from systemd-run's own environment, which keeps credentials off the
+ * command line.
+ */
+export const SYSTEMD_RUN_FLAGS = Object.freeze({
+  user: '--user',
+  unit: '--unit',
+  collect: '--collect',
+  quiet: '--quiet',
+  workingDirectory: '--working-directory',
+  setenv: '--setenv',
+});
+export const SYSTEMD_PROBE_TIMEOUT_MS = 5000;
+export const SYSTEMD_RUN_TIMEOUT_MS = 30_000;
+export const COMMAND_PROBE_TIMEOUT_MS = 5000;
+
+/** `CLK_TCK` and the page size when getconf cannot tell. */
+export const SYSTEM_DEFAULTS = Object.freeze({
+  clockTicks: 100,
+  pageSize: 4096,
+});
+
+/**
+ * Variables git itself needs for authenticated pushes and fetches; kept when
+ * the rest of the env is reduced.
+ */
+export const GIT_AUTH_ENV = [
+  'SSH_AUTH_SOCK',
+  'GIT_SSH_COMMAND',
+  'GIT_SSH',
+  'GIT_ASKPASS',
+  'SSH_ASKPASS',
+];
+
+/**
+ * git options for commands the daemon runs where an agent can write: no hooks,
+ * no fsmonitor command.
+ */
+export const HARDENED_GIT = [
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'core.fsmonitor=false',
+];
+
+/** Keys a job must never change in the shared repository config. */
+export const PROTECTED_CONFIG = /^(user|core|remote|commit)\./;
+
+export const DEFAULT_BRANCH_PREFIX = 'vespiary/';
+export const FALLBACK_BRANCH_PREFIX = 'vespiary-';
+export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
+export const GIT_ERROR_MAX = 2000;
+
+export const GIT_TIMEOUTS = Object.freeze({
+  default: 2 * MINUTE_MS,
+  clone: 30 * MINUTE_MS,
+  fetch: 15 * MINUTE_MS,
+  worktreeAdd: 15 * MINUTE_MS,
+  commit: 5 * MINUTE_MS,
+  push: 10 * MINUTE_MS,
+  unshallow: 30 * MINUTE_MS,
+});
+
+/**
+ * Fields proc(5) lists before `starttime`, which every parsed stat line must
+ * reach.
+ */
+export const STAT_FIELDS = 22;

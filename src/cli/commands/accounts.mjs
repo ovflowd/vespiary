@@ -1,0 +1,266 @@
+import { PROVIDER_IDS } from '#config/constants.mjs';
+import { hasErrorCode, invalid } from '#core/errors.mjs';
+import { MAX_ACCOUNT_WEIGHT } from '#services/constants.mjs';
+
+import {
+  ACCOUNT_REF,
+  accountCredential,
+  accountId,
+  printLogin,
+} from '../accounts.mjs';
+import { choice, enc, examples, intArg } from '../arguments.mjs';
+import { bind, clientOptions } from '../context.mjs';
+import { readSecret } from '../input.mjs';
+import { registerAccountChecks } from './accounts-manage.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
+
+/**
+ * Whether an account has a secret, with its fingerprint.
+ *
+ * @param {any} row - The account
+ * @returns {string} `set (<fingerprint>)` or `-`
+ */
+const secretCell = row =>
+  row.secret?.set ? `set (${row.secret.fingerprint})` : '-';
+
+/** @type {Column[]} */
+const ACCOUNT_COLUMNS = [
+  { key: 'id' },
+  { key: 'provider' },
+  { key: 'label' },
+  { key: 'authKind', label: 'auth' },
+  { key: 'secret', get: secretCell },
+  { key: 'enabled', format: 'yesNo' },
+  { key: 'weight', align: 'right' },
+  { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
+  { key: 'lastError', label: 'last error', max: 40 },
+];
+
+/**
+ * The login command of a CLI-login account. A daemon without the providers
+ * module has no login route; the account is added all the same.
+ *
+ * @param {Client} client - The daemon
+ * @param {string} id - The account
+ * @returns {Promise<any>} The login command, or null without the route
+ */
+const loginCommand = async (client, id) => {
+  try {
+    const login = await client.get(`/accounts/${enc(id)}/login`);
+
+    return login;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Adds a provider account, printing how to sign a CLI login in.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} provider - The provider
+ * @returns {Promise<void>}
+ */
+const addAccount = async (ctx, provider) => {
+  const credential = await accountCredential(ctx, provider);
+  const client = await ctx.client();
+  const account = await client.post('/accounts', {
+    provider,
+    label: ctx.opts.label,
+    ...credential,
+    enabled: !ctx.opts.disabled,
+    ...(ctx.opts.weight ? { weight: ctx.opts.weight } : {}),
+  });
+  const added = `added ${account.provider}/${account.label} (${account.id})`;
+
+  if (account.authKind !== 'cli_login') {
+    ctx.out.result(account, () => ctx.out.success(added));
+
+    return;
+  }
+
+  const login = await loginCommand(client, account.id);
+
+  ctx.out.result({ ...account, login }, () => {
+    ctx.out.success(added);
+
+    if (login) {
+      printLogin(ctx.out, login);
+    }
+  });
+};
+
+/**
+ * The account changes the update flags ask for.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<Record<string, unknown>>} The account patch
+ */
+const accountPatch = async ctx => {
+  const { opts } = ctx;
+  /** @type {Record<string, unknown>} */
+  const patch = {};
+
+  if (opts.label) {
+    patch.label = opts.label;
+  }
+
+  if (opts.weight) {
+    patch.weight = opts.weight;
+  }
+
+  if (opts.limits) {
+    try {
+      patch.limits = JSON.parse(opts.limits);
+    } catch {
+      throw invalid('--limits must be JSON');
+    }
+  }
+
+  const flag = opts.apiKey === undefined ? '--oauth-token' : '--api-key';
+  const value = opts.apiKey ?? opts.oauthToken;
+
+  if (opts.apiKey !== undefined || opts.oauthToken !== undefined) {
+    patch.secret = await readSecret({ io: ctx.io, out: ctx.out, flag, value });
+  }
+
+  return patch;
+};
+
+/**
+ * Registers `accounts ls` and `accounts add`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} accounts - The `accounts` command
+ * @returns {void}
+ */
+const registerListAndAdd = (io, accounts) => {
+  const ls = accounts
+    .command('ls')
+    .alias('list')
+    .option(
+      '--provider <id>',
+      'only this provider',
+      choice(PROVIDER_IDS, 'provider')
+    )
+    .description('list accounts');
+
+  bind(io, clientOptions(ls), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/accounts', { provider: ctx.opts.provider });
+
+    ctx.out.result(body, data =>
+      ctx.out.table(data.accounts, ACCOUNT_COLUMNS, { empty: 'no accounts' })
+    );
+  });
+
+  const add = accounts
+    .command('add')
+    .argument(
+      '<provider>',
+      PROVIDER_IDS.join('|'),
+      choice(PROVIDER_IDS, 'provider')
+    )
+    .option('--label <label>', 'name to tell accounts apart', 'default')
+    .option(
+      '--api-key [value]',
+      'API key: - (stdin, or a hidden prompt), @file or env:NAME'
+    )
+    .option(
+      '--oauth-token [value]',
+      'OAuth token: - (stdin, or a hidden prompt), @file or env:NAME'
+    )
+    .option('--cli-login', "use the CLI's own login state on this machine")
+    .option(
+      '--weight <n>',
+      'share of jobs relative to other accounts',
+      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+    )
+    .option('--disabled', 'add it disabled')
+    .description('add a provider account');
+
+  examples(add, [
+    'vespiary accounts add claude --cli-login',
+    'vespiary accounts add codex --api-key env:OPENAI_API_KEY',
+    'claude setup-token | vespiary accounts add claude --label team --oauth-token -',
+  ]);
+  bind(io, clientOptions(add), addAccount);
+};
+
+/**
+ * Registers `accounts login` and `accounts update`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} accounts - The `accounts` command
+ * @returns {void}
+ */
+const registerLoginAndUpdate = (io, accounts) => {
+  const login = accounts
+    .command('login')
+    .argument('<account>', ACCOUNT_REF)
+    .description('the command that signs a CLI-login account in on a node');
+
+  bind(io, clientOptions(login), async (ctx, ref) => {
+    const client = await ctx.client();
+    const id = await accountId(client, ref);
+    const body = await client.get(`/accounts/${enc(id)}/login`);
+
+    ctx.out.result(body, data => printLogin(ctx.out, data));
+  });
+
+  const update = accounts
+    .command('update')
+    .argument('<account>', ACCOUNT_REF)
+    .option('--label <label>', 'new label')
+    .option('--api-key [value]', 'replace the API key: -, @file or env:NAME')
+    .option(
+      '--oauth-token [value]',
+      'replace the OAuth token: -, @file or env:NAME'
+    )
+    .option(
+      '--weight <n>',
+      'share of jobs',
+      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+    )
+    .option('--limits <json>', 'provider limits as JSON')
+    .description('change an account (label, credential, weight, limits)');
+
+  bind(io, clientOptions(update), async (ctx, ref) => {
+    const client = await ctx.client();
+    const id = await accountId(client, ref);
+    const patch = await accountPatch(ctx);
+
+    if (Object.keys(patch).length === 0) {
+      throw invalid('nothing to change');
+    }
+
+    const account = await client.patch(`/accounts/${enc(id)}`, patch);
+
+    ctx.out.result(account, () =>
+      ctx.out.success(`updated ${account.provider}/${account.label}`)
+    );
+  });
+};
+
+/**
+ * Registers `vespiary accounts`: provider credentials.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerAccountCommands = (io, program) => {
+  const accounts = program
+    .command('accounts')
+    .description('provider credentials the swarm and orchestrator use');
+
+  registerListAndAdd(io, accounts);
+  registerLoginAndUpdate(io, accounts);
+  registerAccountChecks(io, accounts);
+};

@@ -1,0 +1,127 @@
+import { z } from 'zod';
+
+import { TRUSTED_ROLES } from '#services/constants.mjs';
+
+const PLATFORM_LABELS = Object.freeze({
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  slack: 'Slack',
+  memory: 'Memory',
+});
+
+const sender = z.strictObject({
+  platformId: z.string().trim().min(1).max(200),
+  displayName: z.string().max(200).nullable(),
+});
+
+const platformAttachment = z.strictObject({
+  kind: z.enum(['file', 'image', 'audio', 'voice', 'video']),
+  mime: z.string().max(200).nullable(),
+  size: z.number().int().min(0).nullable(),
+  name: z.string().max(500).nullable(),
+  download: z.custom(
+    value => typeof value === 'function',
+    'download must be a function'
+  ),
+});
+
+/**
+ * Platform events are validated like any other boundary: a library update must
+ * not smuggle in odd shapes.
+ */
+export const platformMessageSchema = z.strictObject({
+  chatKind: z.enum(['group', 'dm']),
+  chatId: z.string().min(1).max(300),
+  messageId: z.string().min(1).max(300),
+  sender,
+  text: z.string().transform(text => text.slice(0, 8000)),
+  attachments: z.array(platformAttachment).max(10).default([]),
+  quoted: z
+    .strictObject({
+      messageId: z.string().max(300),
+      text: z.string().transform(text => text.slice(0, 2000)),
+      fromBot: z.boolean(),
+    })
+    .nullable()
+    .default(null),
+  mentionsBot: z.boolean().default(false),
+  at: z.number().int().min(0),
+});
+
+export const platformReactionSchema = z.strictObject({
+  chatKind: z.enum(['group', 'dm']),
+  chatId: z.string().min(1).max(300),
+  messageId: z.string().min(1).max(300),
+  sender,
+  emoji: z.string().min(1).max(32),
+  at: z.number().int().min(0),
+});
+
+/**
+ * No `approval` and no `ref`: a message bound to an approval is answerable by a
+ * quote or a reaction, so only Vespiary's own announcement may carry one, never
+ * text the orchestrator wrote.
+ */
+export const NOTIFY_KINDS = /** @type {const} */ ([
+  'info',
+  'question',
+  'blocked',
+  'alert',
+  'progress',
+]);
+
+/**
+ * What other slices (MCP `notify_humans`, the gate, the orchestrator) hand to
+ * messaging.
+ */
+export const notifySchema = z.strictObject({
+  kind: z.enum(NOTIFY_KINDS).default('info'),
+  text: z.string().trim().min(1).max(6000),
+  to: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
+  dm: z.boolean().default(false),
+  channel: z.string().min(1).max(64).nullable().default(null),
+  title: z.string().trim().min(1).max(120).nullable().default(null),
+});
+
+/**
+ * Tells whether a person may answer approvals, send files and manage the
+ * queue from chat.
+ *
+ * @param {{ roles: readonly string[] }} person - Person with their roles
+ * @returns {boolean} True for owners and approvers
+ */
+export const isTrusted = person =>
+  person.roles.some(role =>
+    /** @type {readonly string[]} */ (TRUSTED_ROLES).includes(role)
+  );
+
+/**
+ * Tells whether a person holds the owner role.
+ *
+ * @param {{ roles: readonly string[] }} person - Person with their roles
+ * @returns {boolean} True for owners
+ */
+export const isOwner = person => person.roles.includes('owner');
+
+/**
+ * The product name of a platform, as people know it.
+ *
+ * @param {string} platform - Platform id, such as `whatsapp`
+ * @returns {string} Its display name, or the id itself when unknown
+ */
+export const platformLabel = platform =>
+  Object.hasOwn(PLATFORM_LABELS, platform)
+    ? PLATFORM_LABELS[/** @type {keyof typeof PLATFORM_LABELS} */ (platform)]
+    : platform;
+
+/**
+ * The first id a person has on a platform, if any.
+ *
+ * @param {{ identities: Partial<Record<string, string[]>> } | null} person
+ * - Person, or null when unknown
+ * @param {string} platform - Platform id the identity is for
+ * @returns {string | null} Their platform id, or null when they have none there
+ */
+export const identityOn = (person, platform) =>
+  person?.identities[platform]?.[0] ?? null;

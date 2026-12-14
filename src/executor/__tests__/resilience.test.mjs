@@ -1,0 +1,424 @@
+import assert from 'node:assert/strict';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+import { unavailable, VespiaryError } from '#core/errors.mjs';
+import { pathExists, readJson } from '#core/fs.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  isAlive,
+  waitForState,
+} from '#test/executor.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { stateDir, stateFile } from '../state.mjs';
+
+/** @import { PidInfo } from '../types.d.ts' */
+
+const LEASE_TTL_MS = 60_000;
+
+/**
+ * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
+ * @param {Record<string, string>} agentEnv
+ * @param {{ maxAttempts?: number, setupCommand?: string }} [options]
+ */
+async function enqueueJob(h, agentEnv, options = {}) {
+  const source = await createSourceRepo();
+  h.track(source);
+  await h.agentEnv(agentEnv);
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+    setupCommand: options.setupCommand ?? null,
+  });
+  return h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Job',
+      prompt: 'x',
+      provider: 'claude',
+      maxAttempts: options.maxAttempts ?? 3,
+    },
+    { by: 'test' }
+  );
+}
+
+/**
+ * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
+ * @param {string} jobId
+ * @param {number} [notPid]  wait for an attempt other than this wrapper
+ */
+async function agentOf(h, jobId, notPid) {
+  /** @type {PidInfo | null} */
+  let info = null;
+  await waitUntil(
+    async () => {
+      info = await readJson(h.paths.job(jobId).pidfile, null);
+      return Boolean(info?.agentPid) && info?.pid !== notPid;
+    },
+    { what: 'agent pid' }
+  );
+  return /** @type {PidInfo & { agentPid: number }} */ (
+    /** @type {unknown} */ (info)
+  );
+}
+
+describe('executor resilience', () => {
+  it('starts a job leased again while its previous attempt still stops only once that attempt is gone', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '1500' });
+    const executor = h.executor({ heartbeatMs: 60_000 });
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    const first = await agentOf(h, job.id);
+
+    h.clock.advance(LEASE_TTL_MS + 1);
+    await h.services.queue.reclaimExpired();
+    // The requeue event starts a leasing pass of its own; poke may return while
+    // that one still runs.
+    await executor.poke();
+    await waitUntil(
+      async () => {
+        const status = await executor.status();
+        return status.deferred.includes(job.id);
+      },
+      { what: 'the new lease to wait for the old attempt' }
+    );
+    assert.ok(isAlive(first.agentPid));
+
+    await executor.beat();
+    const second = await agentOf(h, job.id, first.pid);
+    assert.equal(
+      isAlive(first.agentPid),
+      false,
+      'the first agent is gone before the second starts'
+    );
+    assert.notEqual(second.agentPid, first.agentPid);
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+  });
+
+  it('keeps renewing the lease while it commits and records the result', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, {});
+    const queue = h.services.queue;
+    const heartbeat = queue.heartbeat.bind(queue);
+    const complete = queue.complete.bind(queue);
+    let beats = 0;
+    let beatsWhileFinishing = 0;
+    queue.heartbeat = async (id, token) => {
+      beats += 1;
+      return heartbeat(id, token);
+    };
+    queue.complete = async (id, token, result) => {
+      const before = beats;
+      await waitUntil(async () => beats > before, {
+        what: 'a heartbeat while finishing',
+        timeoutMs: 3000,
+      });
+      beatsWhileFinishing = beats - before;
+      return complete(id, token, result);
+    };
+    const executor = h.executor({ heartbeatMs: 50 });
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.ok(beatsWhileFinishing > 0);
+  });
+
+  it('starts while the queue is unreachable and leases nothing until it has reattached', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, {});
+    const queue = h.services.queue;
+    const leasedBy = queue.leasedBy.bind(queue);
+    let failures = 2;
+    queue.leasedBy = async nodeId => {
+      if (failures > 0) {
+        failures -= 1;
+        throw unavailable('primary unreachable');
+      }
+      return leasedBy(nodeId);
+    };
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const before = await executor.status();
+    assert.equal(before.ready, false);
+    const queued = await h.services.jobs.get(job.id);
+    assert.equal(
+      queued.state,
+      'queued',
+      'nothing is leased before reattach succeeded'
+    );
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(failures, 0);
+  });
+
+  const outages = {
+    'while the queue is unreachable': () => unavailable('primary unreachable'),
+    "when the primary's database fails (E_INTERNAL)": () =>
+      new VespiaryError('E_INTERNAL', 'database is locked'),
+  };
+  for (const [when, outage] of Object.entries(outages)) {
+    it(`retries recording a result ${when}`, async t => {
+      const h = await createExecutorHarness();
+      const job = await enqueueJob(h, {});
+      const queue = h.services.queue;
+      const complete = queue.complete.bind(queue);
+      let failures = 2;
+      queue.complete = async (id, token, result) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw outage();
+        }
+        return complete(id, token, result);
+      };
+      const executor = h.executor({ retryMs: 20 });
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      await executor.start();
+      const done = await waitForState(h.services, job.id, [
+        'succeeded',
+        'failed',
+        'parked',
+      ]);
+      assert.equal(done.state, 'succeeded', done.error ?? '');
+      assert.equal(failures, 0);
+    });
+  }
+
+  it('does not retry recording a result the queue rejects as invalid', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, {});
+    let calls = 0;
+    h.services.queue.complete = async () => {
+      calls += 1;
+      throw new VespiaryError('E_INVALID', 'resultText: too long');
+    };
+    const executor = h.executor({ retryMs: 20 });
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitUntil(() => calls > 0, { what: 'the result to be recorded' });
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+        return !left;
+      },
+      { what: "the job's state to go" }
+    );
+    assert.equal(calls, 1, 'a rejected request is not sent again');
+  });
+
+  it('stops a job whose lease it could not renew before the lease runs out', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '5000' });
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    const info = await agentOf(h, job.id);
+    h.services.queue.heartbeat = async () => {
+      throw unavailable('primary unreachable');
+    };
+    h.clock.advance(LEASE_TTL_MS - 2000);
+    await executor.check();
+    await waitUntil(async () => !isAlive(info.agentPid), {
+      what: 'the fenced agent to stop',
+    });
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+        return !left;
+      },
+      { what: "the fenced job's state to go" }
+    );
+    const after = await h.services.jobs.get(job.id);
+    assert.equal(
+      after.state,
+      'running',
+      "nothing is recorded: the lease is not this node's any more"
+    );
+  });
+
+  it('stops an agent whose lease went elsewhere while the daemon was down', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '5000' });
+    const first = h.executor();
+    const second = h.executor();
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ['running']);
+    const orphan = await agentOf(h, job.id);
+    await first.stop();
+    h.clock.advance(LEASE_TTL_MS + 1);
+    await h.services.queue.reclaimExpired();
+    await h.services.queue.cancel(job.id, { by: 'test' });
+
+    await second.start();
+    await waitUntil(async () => !isAlive(orphan.agentPid), {
+      what: 'the orphaned agent to stop',
+    });
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+        return !left;
+      },
+      { what: "the orphan's state to go" }
+    );
+  });
+
+  it('fails a job whose state cannot be saved instead of leaving it tracked', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, {}, { maxAttempts: 1 });
+    await mkdir(stateDir(h.paths), { recursive: true });
+    await chmod(stateDir(h.paths), 0o500);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await chmod(stateDir(h.paths), 0o700);
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, ['failed', 'parked']);
+    assert.match(done.error ?? '', /EACCES|permission/i);
+    await waitUntil(
+      async () => {
+        const status = await executor.status();
+        return status.jobs.length === 0;
+      },
+      { what: 'the job to be untracked' }
+    );
+  });
+
+  it('runs the setup command again on a retry when it failed before', async t => {
+    const h = await createExecutorHarness();
+    const counter = join(h.paths.home, 'setup-runs');
+    const job = await enqueueJob(
+      h,
+      {},
+      {
+        setupCommand: `echo run >> '${counter}'; [ "$(wc -l < '${counter}')" -ge 2 ]`,
+        maxAttempts: 3,
+      }
+    );
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.attempts, 1, 'the first attempt failed in setup');
+    const runs = await readFile(counter, 'utf8');
+    assert.equal(runs.trim().split('\n').length, 2);
+  });
+
+  it('records usage once when a restart finishes the job again', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, {});
+    const queue = h.services.queue;
+    const complete = queue.complete.bind(queue);
+    const first = h.executor({ retryMs: 1000 });
+    const second = h.executor();
+    let blocked = true;
+    let attempted = false;
+    queue.complete = async (id, token, result) => {
+      if (blocked) {
+        attempted = true;
+        throw unavailable('primary unreachable');
+      }
+      return complete(id, token, result);
+    };
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitUntil(async () => attempted, {
+      what: 'the first attempt to record the result',
+    });
+    await first.stop();
+    const kept = await pathExists(stateFile(h.paths, job.id));
+    assert.ok(kept, 'an unsettled job stays on disk for the next start');
+
+    blocked = false;
+    await second.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const usage = await h.services.usage.summary({ jobId: job.id });
+    assert.equal(usage[0]?.inputTokens, 1500, 'usage is counted once');
+  });
+
+  it('stops the agent a dead wrapper left running', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(
+      h,
+      { FAKE_AGENT_SLEEP_MS: '20000' },
+      { maxAttempts: 1 }
+    );
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    const info = await agentOf(h, job.id);
+    process.kill(info.pid, 'SIGKILL');
+    await waitUntil(async () => !isAlive(info.agentPid), {
+      what: 'the agent to be stopped',
+      timeoutMs: 5000,
+    });
+    const done = await waitForState(h.services, job.id, ['failed', 'parked']);
+    assert.match(done.error ?? '', /without writing a status/);
+  });
+});

@@ -1,0 +1,223 @@
+/**
+ * Command-text rules of the PreToolUse gate.
+ *
+ * `deny`: credential access, never done by an agent. `ask`: administrative,
+ * destructive or history-rewriting actions that need a human's approval. This
+ * is a seatbelt, not a sandbox: it matches command text, so it stops mistakes
+ * and prompt-injected one-liners, not a deliberate bypass (obfuscation, another
+ * binary, a script). The real boundaries are the credentials' scopes and the
+ * user the agents run as.
+ */
+
+/**
+ * The reasons several rules share, so a verdict and the rule listing say the
+ * same thing.
+ */
+export const REASONS = Object.freeze({
+  envDump: 'dumping the environment (it holds tokens)',
+  secret: 'access to a credential, key or protected Vespiary file',
+  readSecret: 'reading a credential or key file',
+  writeSecret: 'writing a credential, key or protected Vespiary file',
+  configChange: 'changing a security or system configuration file',
+  configEdit: 'editing a security or system configuration file',
+  ghApiDelete: 'gh api DELETE',
+  ghApiChange:
+    'gh api change to an organization, repository setting, key, secret or permission',
+  ghApiListing: 'gh api DELETE or change to org/repo settings, keys, secrets',
+  rawGithubApi: 'raw GitHub API call with credentials',
+});
+
+const SECRET_ENV =
+  '(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY|' +
+  'XAI_API_KEY|PERPLEXITY_API_KEY|OPENROUTER_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|AWS_SECRET_ACCESS_KEY|' +
+  'AWS_SESSION_TOKEN|VESPIARY_[A-Z_]+|[A-Z0-9_]*(?:TOKEN|API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY)[A-Z0-9_]*)';
+
+export const SENSITIVE_PATH = new RegExp(
+  [
+    String.raw`hosts\.yml`,
+    String.raw`/\.config/gh(?:/|\b)`,
+    String.raw`\.git-credentials\b`,
+    String.raw`/\.netrc\b`,
+    String.raw`\.credentials\.json`,
+    String.raw`/\.codex/auth\.json`,
+    String.raw`/opencode/auth\.json`,
+    String.raw`/\.docker/config\.json`,
+    String.raw`/\.aws/credentials`,
+    String.raw`/\.config/gcloud/`,
+    String.raw`/\.ssh/id_[a-z0-9]+\b(?!\.pub)`,
+    String.raw`/lib/vespiary-signer\b`,
+    String.raw`vespiary[^\s]*/master\.key`,
+    String.raw`vespiary[^\s]*/gate\.json`,
+    String.raw`\$\{?VESPIARY_GATE_CONFIG\b`,
+    String.raw`/proc/[^\s/]+/environ`,
+  ].join('|')
+);
+
+/** Commands that only look at files (`ls`, `stat`, `test`, ...). */
+export const READONLY_START =
+  /^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:(?:ls|stat|test|file|wc|du|df)\b|\[\s)/;
+
+/**
+ * Options that make those commands read a file's content as a list of names or
+ * patterns, and print it in errors.
+ */
+export const READS_LISTED_FILE =
+  /\s--(?:[\w-]*from|magic-file)\b|^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:file\b.*\s-[a-zA-Z]*[fm]|du\b.*\s-[a-zA-Z]*X)/;
+
+/** @type {[RegExp, string][]} */
+export const DENY = [
+  [
+    /\bgh\s+auth\s+(?:token|login|logout|refresh|switch|setup-git)\b/,
+    'gh credential command (token/login/refresh)',
+  ],
+  [/\bgit\s+credential\s+(?:fill|approve|reject)\b/, 'git credential helper'],
+  [/\bgit\s+credential-[a-z]+\s+get\b/, 'git credential helper'],
+  [
+    new RegExp(
+      String.raw`(?<![\w.-])(?:printenv|env|set|export\s+-p|declare\s+-[a-z]*x)\b[^|;&]*\b${SECRET_ENV}\b|` +
+        String.raw`(?:echo|printf)\b[^|;&]*\$\{?${SECRET_ENV}\b`
+    ),
+    'reading a token from the environment',
+  ],
+  [
+    /\bvespiary\b[^|;&]*\bapprovals?\s+(?:approve|deny)\b/,
+    'deciding an approval (only a human may)',
+  ],
+  [
+    /\/api\/v1\/approvals\/[^/\s]+\/(?:approve|deny)\b/,
+    'deciding an approval (only a human may)',
+  ],
+  [/vespiary\.sock\b/, 'talking to the Vespiary admin socket'],
+];
+
+/**
+ * Whole-environment dumps, checked per command segment so `env FOO=1 cmd` and
+ * `/usr/bin/env node` stay allowed.
+ */
+export const ENV_DUMP =
+  /^(?:env|printenv|export(?:\s+-p)?|declare\s+-[a-z]*x|set)$/;
+
+export const GH_API = /\bgh\s+api\b/;
+export const GH_API_DELETE = /(?:-X|--method)[ =]+DELETE/;
+export const GH_API_SENSITIVE = new RegExp(
+  String.raw`(?:/?orgs/|/?user/(?:keys|gpg_keys|ssh_signing_keys|memberships|repos|emails)|` +
+    String.raw`/?repos/[^/\s]+/[^/\s]+/(?:collaborators|invitations|hooks|keys|actions/(?:secrets|variables|runners|permissions)|rulesets|` +
+    String.raw`branches/[^/\s]+/protection|environments|transfer|dependabot|codespaces|pages|autolinks|rename)|` +
+    String.raw`/?applications|/?admin/|/?enterprises|/?teams/|/?user/(?:blocks|following|starred))`
+);
+export const GH_API_MUTATION =
+  /(?:-X|--method)[ =]+(?:POST|PUT|PATCH|DELETE)|\s-[fF]\s|--(?:raw-)?field\b|--input\b/;
+
+/** An HTTP client, GitHub's API host and a credential in the same command. */
+export const RAW_GITHUB_API = [
+  /\b(?:curl|wget|http|httpie|xh)\b/,
+  /(?:api\.github\.com|github\.com)/,
+  /(?:Authorization|token\s|\s-u\s|--user|\bBearer\b)/,
+];
+
+/** @type {[RegExp, string][]} */
+export const ASK = [
+  [
+    /\bgh\s+repo\s+(?:create|delete|edit|rename|archive|unarchive|transfer|deploy-key|set-default|fork)\b/,
+    'gh repo administration',
+  ],
+  [/\bgh\s+(?:org|ruleset)\b/, 'gh org/ruleset administration'],
+  [/\bgh\s+(?:ssh-key|gpg-key)\s+(?:add|delete)\b/, 'gh key administration'],
+  [
+    /\bgh\s+(?:secret|variable)\s+(?:set|delete|remove)\b/,
+    'gh secret/variable change',
+  ],
+  [
+    /\bgh\s+(?:release\s+delete|workflow\s+(?:disable|enable)|cache\s+delete|codespace\s+delete|pr\s+merge|issue\s+delete)\b/,
+    'gh destructive/merge action',
+  ],
+  [
+    /\bgit\s+(?:-[Cc]\s+\S+\s+)*push\b[^|;&]*(?:\s-f\b|--force|--delete|\s-d\b|\s\+\S|\s:\S|--mirror|--tags|--prune)/,
+    'git push that forces, deletes or rewrites',
+  ],
+  [
+    /\bgit\s+(?:-[Cc]\s+\S+\s+)*(?:filter-repo|filter-branch|update-ref\s+-d|replace\b)/,
+    'git history rewrite',
+  ],
+  [
+    /\bgit\s+(?:-[Cc]\s+\S+\s+)*config\s+(?:--global|--system)\b(?!\s+(?:--get\b|--get-all\b|--get-regexp\b|--list\b|-l\b|--show-origin\b|--show-scope\b))/,
+    'global git configuration',
+  ],
+  [
+    /\bsudo\b[^|;&]*(?:visudo|\/etc\/sudoers|userdel|usermod|useradd|passwd|chpasswd|mkfs|iptables|nft\b|ufw|crontab\s+-r|setfacl\s+-R|chmod\s+-R|chown\s+-R\s+\S+\s+\/(?:\s|$))/,
+    'system administration',
+  ],
+  [
+    /\bsystemctl\s+(?:--user\s+)?(?:stop|disable|mask|kill)\b[^|;&]*(?:vespiary|docker|tailscale|sshd?)\b/,
+    'stopping an infrastructure service',
+  ],
+  [
+    /\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*\s+(?:--\s+)?(?:\/|~|\$HOME|\/home\/[^/\s]+|\/root|\/var\/lib\/vespiary)\/?(?:\s|$)/,
+    'recursive delete of a home or root directory',
+  ],
+  [
+    /\bdocker\s+(?:system\s+prune\s+[^|;&]*(?:-a|--all|--volumes)|volume\s+(?:rm|prune)\s+[^|;&]*(?:-a|--all)|rm\s+-f\s+\$\()/,
+    'docker bulk delete',
+  ],
+  [/\b(?:shred|wipefs)\b|\bdd\s+if=/, 'destructive disk command'],
+  [
+    /\bvespiary\b\s+(?:config\s+(?:set|edit|import)|tokens|accounts|secrets|people|auth|nodes\s+(?:rm|drain)|messaging\s+(?:add|rm|enable|disable|pair|use-group)|init|install|signer|orchestrator\s+(?:stop|restart|use)|projects\s+(?:rm|add|set)|queue\s+clear|swarm\s+use)\b/,
+    'Vespiary administration',
+  ],
+];
+
+const EDIT_ASK_SOURCES = [
+  String.raw`/\.claude/settings(?:\.local)?\.json$`,
+  String.raw`/\.codex/config\.toml$`,
+  String.raw`/opencode/opencode\.jsonc?$`,
+  String.raw`/etc/sudoers`,
+  String.raw`/etc/systemd/`,
+  String.raw`/\.config/systemd/user/`,
+  String.raw`/\.ssh/(?:authorized_keys|config)$`,
+  String.raw`/\.gitconfig$`,
+  String.raw`/\.config/git/config$`,
+  String.raw`/crontab`,
+];
+
+export const EDIT_ASK = new RegExp(EDIT_ASK_SOURCES.join('|'));
+
+/**
+ * The same files named inside a command, where the path ends at a word boundary
+ * of the shell, not the string.
+ */
+export const EDIT_ASK_IN_COMMAND = new RegExp(
+  EDIT_ASK_SOURCES.map(source =>
+    source.replace(/\$$/, String.raw`(?=$|[\s'"\`;|&)<>])`)
+  ).join('|')
+);
+
+/**
+ * Text tools that only read, so a quoted gated phrase in their arguments is a
+ * search pattern.
+ */
+export const READONLY_HEAD =
+  /^(?:grep|egrep|fgrep|rg|cut|head|tail|cat|less|jq|wc)\b/;
+export const AWK = /^awk\b/;
+export const AWK_EXECUTES = /system\s*\(|getline|\|\s*["']|\|&/;
+export const SAFE_SED =
+  /^sed\s+-n\s+(['"])((?:\d+|\$)?(?:,(?:\d+|\$))?p|\/[^/]*\/p)\1(?:\s|$)/;
+export const EXEC_CONSTRUCT = /\$\(|`|<\(|>\(/;
+
+/**
+ * Output redirections that write nothing a gate rule protects (`2>/dev/null`,
+ * `2>&1`).
+ */
+export const HARMLESS_REDIRECT = /\d*>>?\s*\/dev\/null\b|\d*>&\d/g;
+
+export const SEPARATOR = /(;|&&|\|\||\||\n)/;
+export const PRINTS = /^(?:echo|printf)\b/;
+export const SUBSTITUTION = /\$\(([^()]*)\)|`([^`]*)`/g;
+export const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g;
+export const GLOB_WILDCARD = /[*?[{]/;
+
+/**
+ * Masks token-looking strings before a command reaches an audit line or an
+ * approval summary.
+ */
+export const TOKEN_PATTERN =
+  /\b(gh[pousr]_|github_pat_|sk-ant-[a-z0-9]*-?|sk-proj-|sk-|xai-|pplx-|vsp_|glpat-|xox[abprs]-|AKIA)[A-Za-z0-9_-]{6,}/g;

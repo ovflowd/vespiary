@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "vespiary.fullname" . }}-test-healthz
+  # Not the chart's selector labels: the Service and the NetworkPolicy must not pick this pod up. The NetworkPolicy
+  # lets it in by these two.
+  labels:
+    helm.sh/chart: {{ include "vespiary.chart" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  containers:
+    - name: healthz
+      image: {{ include "vespiary.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command:
+        - node
+        - -e
+        - >-
+          fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))
+        - http://{{ include "vespiary.fullname" . }}:{{ .Values.service.port }}/readyz
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 128Mi

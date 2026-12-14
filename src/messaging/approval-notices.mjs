@@ -1,0 +1,199 @@
+import { truncate } from '#core/text.mjs';
+import { TRUSTED_ROLES } from '#services/constants.mjs';
+
+import {
+  APPROVAL_DETAIL_SHOWN,
+  APPROVAL_DETAILS_LISTED,
+  APPROVAL_MESSAGES_NAMESPACE,
+  SUMMARY_CHARS,
+  THUMBS_DOWN,
+  THUMBS_UP,
+} from './constants.mjs';
+import { stamp } from './format.mjs';
+import { enqueueInternal } from './outbox.mjs';
+import { short } from './progress-lines.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { Approval, Services } from '#services/types.d.ts' */
+/** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
+
+/** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
+
+/**
+ * Shows an approval detail as a code span. A backtick would end the span early
+ * (chat markup has no escape for it), so it becomes a look-alike; a cut is
+ * spelled out, so nobody approves a command believing they saw all of it.
+ *
+ * @param {unknown} value - The detail
+ * @returns {string} The detail as a code span
+ */
+const detailValue = value => {
+  const text = (
+    typeof value === 'string' ? value : JSON.stringify(value)
+  ).replaceAll('`', 'ˋ');
+
+  if (text.length <= APPROVAL_DETAIL_SHOWN) {
+    return `\`${text}\``;
+  }
+
+  return `\`${text.slice(0, APPROVAL_DETAIL_SHOWN)}\` … (+${text.length - APPROVAL_DETAIL_SHOWN} more characters)`;
+};
+
+/**
+ * Writes the announcement of a pending approval.
+ *
+ * @param {Approval} approval - The approval
+ * @param {{ timezone: string, reactions: boolean }} options - Instance time
+ * zone, and whether reactions answer it
+ * @returns {string} The announcement as Markdown
+ */
+const announcement = (approval, { timezone, reactions }) => {
+  const detail = Object.entries(approval.detail)
+    .filter(
+      ([, value]) => value !== null && value !== undefined && value !== ''
+    )
+    .slice(0, APPROVAL_DETAILS_LISTED)
+    .map(([key, value]) => `- ${key}: ${detailValue(value)}`);
+  const how = reactions
+    ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
+    : ' or quote this message with yes/no';
+  const job = approval.jobId ? ` for job ${short(approval.jobId)}` : '';
+
+  return [
+    `**${truncate(approval.summary, SUMMARY_CHARS)}**`,
+    `Requested by ${approval.requestedBy}${job} (${approval.kind}).`,
+    ...detail,
+    '',
+    `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. Expires at ${stamp(approval.expiresAt, timezone)}.`,
+  ].join('\n');
+};
+
+/**
+ * Announces a new approval to the owners and approvers.
+ *
+ * @param {HubDeps} deps - Services, hub and clock
+ * @param {VespiaryEvent} event - The `approval.requested` event
+ * @returns {Promise<void>}
+ */
+export const announceApproval = async ({ services, hub, clock }, event) => {
+  const approval = await services.approvals.get(
+    String(event.data.approvalId ?? event.subjectId)
+  );
+
+  if (approval.state !== 'pending') {
+    return;
+  }
+
+  const instance = await services.settings.get('instance');
+  const text = announcement(approval, {
+    timezone: instance.timezone,
+    reactions: hub.messagingSettings().approvals.reactions,
+  });
+
+  await enqueueInternal(
+    services,
+    { kind: 'approval', text, ref: approval.ref, to: [...TRUSTED_ROLES] },
+    clock.now()
+  );
+};
+
+/**
+ * Words how an approval ended.
+ *
+ * @param {VespiaryEvent} event - `approval.decided` or `approval.expired`
+ * @returns {Notice} The notice
+ */
+const outcomeNotice = event => {
+  const data = /** @type {Record<string, any>} */ (event.data);
+  const ref = `\`${String(data.ref)}\``;
+
+  if (event.type === 'approval.expired') {
+    return {
+      kind: 'expired',
+      text: `Ref ${ref} expired without an answer, so the action was denied.`,
+    };
+  }
+
+  if (data.state === 'cancelled') {
+    return {
+      kind: 'info',
+      text: `Ref ${ref} was withdrawn; nothing to answer.`,
+    };
+  }
+
+  const verdict = data.approved ? 'approved' : 'denied';
+  const via = typeof data.via === 'string' ? ` via ${data.via}` : '';
+
+  return {
+    kind: data.approved ? 'approved' : 'rejected',
+    text: `Ref ${ref} was ${verdict} by ${String(data.by ?? 'someone')}${via}.`,
+  };
+};
+
+/**
+ * Tells every channel that carried the approval how it ended, except the one it
+ * was answered in: that one has the answer's own acknowledgement already.
+ *
+ * @param {HubDeps} deps - Services, hub and clock
+ * @param {VespiaryEvent} event - `approval.decided` or `approval.expired`
+ * @returns {Promise<void>}
+ */
+export const announceOutcome = async ({ services, hub, clock }, event) => {
+  const data = /** @type {Record<string, any>} */ (event.data);
+  const via = typeof data.via === 'string' ? data.via : null;
+  const decidedIn =
+    event.type === 'approval.decided' && via
+      ? hub.runtime(via.split(':')[1] ?? '')
+      : null;
+  const approvalId = String(data.approvalId ?? event.subjectId);
+  const sentTo = await services.kv.get(APPROVAL_MESSAGES_NAMESPACE, approvalId);
+
+  if (!sentTo) {
+    return;
+  }
+
+  await enqueueInternal(
+    services,
+    { ...outcomeNotice(event), replyTo: sentTo },
+    clock.now(),
+    decidedIn ? [`group:${decidedIn.id}`] : []
+  );
+  await services.kv.delete(APPROVAL_MESSAGES_NAMESPACE, approvalId);
+};
+
+/**
+ * Remembers which chat message announced an approval, so quotes and reactions
+ * on it can answer it. Group messages are also remembered per channel, so the
+ * outcome can quote them.
+ *
+ * @param {Services} services - Approvals and kv
+ * @param
+ * {{ runtime: ChannelRuntime, message: OutboundMessage, messageId: string, dm: boolean }}
+ * sent - The send
+ * @returns {Promise<void>}
+ */
+export const recordApprovalMessage = async (services, sent) => {
+  const { runtime, message, messageId, dm } = sent;
+
+  if (message.kind !== 'approval' || !message.ref || !messageId) {
+    return;
+  }
+
+  const approval = await services.approvals.get(message.ref);
+
+  await services.approvals.addMessage(approval.id, runtime.id, messageId);
+
+  if (dm) {
+    return;
+  }
+
+  const existing = await services.kv.get(
+    APPROVAL_MESSAGES_NAMESPACE,
+    approval.id
+  );
+
+  await services.kv.set(APPROVAL_MESSAGES_NAMESPACE, approval.id, {
+    ...existing,
+    [runtime.id]: messageId,
+  });
+};

@@ -1,0 +1,130 @@
+import { z } from 'zod';
+
+import { requireAdmin } from '../auth/guard.mjs';
+import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+const createBody = z.strictObject({
+  kind: z.string().min(1).max(64).optional(),
+  label: z.string().max(200).optional(),
+  value: z.string().min(1),
+});
+
+const rotateBody = z.strictObject({ value: z.string().min(1) });
+
+/**
+ * Lists secrets (metadata only).
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<{ secrets: unknown[] }>} The secrets' metadata
+ */
+const listSecrets = async ctx => {
+  const secrets = await ctx.services.secrets.list();
+
+  return { secrets };
+};
+
+/**
+ * Reads one secret's metadata.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The metadata and fingerprint
+ */
+const getSecret = (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  return ctx.services.secrets.get(id);
+};
+
+/**
+ * Encrypts and stores a secret (admin only), answering with its metadata only.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The metadata (201)
+ */
+const createSecret = async (ctx, request, reply) => {
+  const body = validate(createBody, request.body, 'body');
+  const meta = await ctx.services.secrets.create(body);
+
+  await audit(ctx.services, request, {
+    action: 'secret.create',
+    target: meta.id,
+    data: { kind: meta.kind, label: meta.label },
+  });
+
+  reply.status(201);
+
+  return meta;
+};
+
+/**
+ * Replaces a secret's value.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The metadata
+ */
+const rotateSecret = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { value } = validate(rotateBody, request.body, 'body');
+  const meta = await ctx.services.secrets.update(id, value);
+
+  await audit(ctx.services, request, { action: 'secret.rotate', target: id });
+
+  return meta;
+};
+
+/**
+ * Deletes a secret (admin only) and audits it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const deleteSecret = async (ctx, request, reply) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  await ctx.services.secrets.remove(id);
+  await audit(ctx.services, request, { action: 'secret.delete', target: id });
+
+  reply.status(204);
+};
+
+const admin = requireAdmin();
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  { method: 'GET', url: '/secrets', preHandler: admin, handler: listSecrets },
+  { method: 'GET', url: '/secrets/:id', preHandler: admin, handler: getSecret },
+  { method: 'POST', url: '/secrets', preHandler: admin, handler: createSecret },
+  {
+    method: 'PUT',
+    url: '/secrets/:id',
+    preHandler: admin,
+    handler: rotateSecret,
+  },
+  {
+    method: 'DELETE',
+    url: '/secrets/:id',
+    preHandler: admin,
+    handler: deleteSecret,
+  },
+];
+
+/**
+ * Secrets, for admins. Responses carry metadata and a fingerprint only,
+ * never plaintext.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerSecretRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

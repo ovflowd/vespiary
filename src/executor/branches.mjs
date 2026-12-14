@@ -1,0 +1,176 @@
+import { DEFAULT_BRANCH_PREFIX, FALLBACK_BRANCH_PREFIX } from './constants.mjs';
+import { PermanentJobError } from './errors.mjs';
+
+/** @import { Job } from '#services/types.d.ts' */
+/** @import { WorkspaceContext } from './types.d.ts' */
+
+/**
+ * Refs on the path of `branch`: git keeps refs as files, so `a/b` cannot exist
+ * next to a branch `a` or below `a/b/`.
+ *
+ * @param {string} branch - The branch
+ * @returns {string[]} Its proper prefixes (`a`, `a/b` for `a/b/c`)
+ */
+const branchParents = branch => {
+  const parts = branch.split('/');
+
+  return parts
+    .slice(0, -1)
+    .map((_, index) => parts.slice(0, index + 1).join('/'));
+};
+
+/**
+ * The commit a ref or revision names.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The repository
+ * @param {string} candidate - A ref or revision
+ * @returns {Promise<string | null>} The commit, or null when it names none
+ */
+export const resolveCommit = async (context, repoDir, candidate) => {
+  const out = await context.probe(
+    ['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`],
+    context.at(repoDir)
+  );
+
+  return out?.trim() || null;
+};
+
+/**
+ * Where to look for the job's base, most specific first.
+ *
+ * @param {string | null} baseRef - The job's base ref, or null for the default
+ * branch
+ * @param {boolean} remote - A clone of a remote, whose branches are `origin/*`
+ * @returns {string[]} Refs to try
+ */
+const baseCandidates = (baseRef, remote) => {
+  if (baseRef) {
+    return remote
+      ? [`refs/remotes/origin/${baseRef}`, baseRef]
+      : [`refs/heads/${baseRef}`, baseRef];
+  }
+
+  return remote ? ['refs/remotes/origin/HEAD', 'HEAD'] : ['HEAD'];
+};
+
+/**
+ * The commit a job starts from.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The repository
+ * @param {{ baseRef: string | null, remote: boolean }} options - The job's base
+ * ref, and whether it is a clone
+ * @returns {Promise<string>} The base commit
+ * @throws {PermanentJobError} When the base ref does not exist
+ */
+export const resolveBase = async (context, repoDir, { baseRef, remote }) => {
+  for (const candidate of baseCandidates(baseRef, remote)) {
+    const commit = await resolveCommit(context, repoDir, candidate);
+    if (commit) {
+      return commit;
+    }
+  }
+
+  throw new PermanentJobError(
+    `base ref ${baseRef ?? 'HEAD'} not found in ${repoDir}`
+  );
+};
+
+/**
+ * The existing ref that keeps `branch` from being created in one namespace.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The repository
+ * @param {string} namespace - `refs/heads` or `refs/remotes/origin`
+ * @param {string} branch - The branch to create
+ * @returns {Promise<string | null>} The conflicting ref, or null
+ */
+const conflictIn = async (context, repoDir, namespace, branch) => {
+  for (const parent of branchParents(branch)) {
+    const found = await resolveCommit(
+      context,
+      repoDir,
+      `${namespace}/${parent}`
+    );
+    if (found) {
+      return `${namespace}/${parent}`;
+    }
+  }
+
+  const below = await context.probe(
+    [
+      'for-each-ref',
+      '--count=1',
+      '--format=%(refname)',
+      `${namespace}/${branch}/`,
+    ],
+    context.at(repoDir)
+  );
+
+  return below?.trim() || null;
+};
+
+/**
+ * The existing ref that keeps `branch` from being created, locally or (for a
+ * clone) on the remote.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The repository
+ * @param {string} branch - The branch to create
+ * @param {boolean} remote - A clone of a remote
+ * @returns {Promise<string | null>} The conflicting ref, or null
+ */
+const branchConflict = async (context, repoDir, branch, remote) => {
+  const namespaces = remote
+    ? ['refs/heads', 'refs/remotes/origin']
+    : ['refs/heads'];
+  for (const namespace of namespaces) {
+    const conflict = await conflictIn(context, repoDir, namespace, branch);
+    if (conflict) {
+      return conflict;
+    }
+  }
+
+  return null;
+};
+
+/**
+ * The job's branch: its own, else `vespiary/<id>`, or `vespiary-<id>` when a
+ * branch named `vespiary` exists.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {{ repoDir: string, remote: boolean }} repo - The repository, and
+ * whether it is a clone
+ * @returns {Promise<string>} The branch to create or reuse
+ * @throws {PermanentJobError} When neither name can be created
+ */
+export const chooseBranch = async (context, job, { repoDir, remote }) => {
+  const wanted = job.branch ?? `${DEFAULT_BRANCH_PREFIX}${job.id}`;
+  const conflict = await branchConflict(context, repoDir, wanted, remote);
+  if (!conflict) {
+    return wanted;
+  }
+
+  if (job.branch) {
+    throw new PermanentJobError(
+      `branch ${wanted} cannot be created next to ${conflict}: pick another --branch`
+    );
+  }
+
+  const fallback = `${FALLBACK_BRANCH_PREFIX}${job.id}`;
+  const other = await branchConflict(context, repoDir, fallback, remote);
+  if (other) {
+    throw new PermanentJobError(
+      `neither ${wanted} nor ${fallback} can be created (${conflict}, ${other})`
+    );
+  }
+
+  context.log.info(
+    { jobId: job.id, conflict, branch: fallback },
+    'default job branch name is taken; using another'
+  );
+
+  return fallback;
+};

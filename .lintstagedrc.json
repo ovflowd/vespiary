@@ -1,0 +1,4 @@
+{
+  "*.{mjs,js}": ["oxlint --deny-warnings --fix", "oxfmt"],
+  "*.{json,yml,yaml,md}": ["oxfmt"]
+}

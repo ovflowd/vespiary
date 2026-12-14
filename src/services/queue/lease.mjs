@@ -1,0 +1,434 @@
+import { conflict } from '#core/errors.mjs';
+import { randomToken } from '#core/ids.mjs';
+
+import {
+  ACTIVE_STATES_SQL,
+  LEASE_CANDIDATES,
+  LEASE_REQUESTS,
+  LEASE_TOKEN_BYTES,
+  RESULT_SUMMARY_MAX,
+  RESULT_TEXT_MAX,
+} from '../constants.mjs';
+import { toLeasedJob } from '../job-model.mjs';
+import { getValue, setValue } from '../kv.mjs';
+import { fromJson, sqlList, toJson } from '../utils.mjs';
+import { applyFailure } from './failure.mjs';
+import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
+
+/** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   Job,
+ *   JobFailure,
+ *   JobResult,
+ *   LeasedJob,
+ *   LeaseRequest,
+ *   QueueDeps,
+ * } from '../types.d.ts'
+ */
+
+/**
+ * Every label the job needs is one of the node's (bound as a JSON array).
+ *
+ * @type {Record<StoreDriver, string>}
+ */
+const LABELS_FIT = {
+  sqlite:
+    'NOT EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value NOT IN (SELECT value FROM json_each(?)))',
+  postgres: 'labels <@ ?::jsonb',
+};
+
+/**
+ * The job an earlier request with the same id leased, when the node still
+ * holds it: a request repeated because its response was lost gets that job.
+ *
+ * @param {QueueDeps} deps - The store and master key
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<Row | undefined>} The job's row, if it is still leased
+ */
+const replayedLease = async (deps, { nodeId, requestId }) => {
+  if (!requestId) {
+    return undefined;
+  }
+
+  const last = await getValue(deps, LEASE_REQUESTS, nodeId);
+
+  if (last?.requestId !== requestId) {
+    return undefined;
+  }
+
+  return deps.store.get(
+    "SELECT * FROM jobs WHERE id = ? AND lease_node = ? AND state = 'leased'",
+    [last.jobId, nodeId]
+  );
+};
+
+/**
+ * Whether a node may take another job: it is not draining and is below its
+ * capacity.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<boolean>} True when it may
+ */
+const hasRoom = async ({ store }, { nodeId, capacity }) => {
+  const node = await store.get('SELECT draining FROM nodes WHERE id = ?', [
+    nodeId,
+  ]);
+
+  if (node && Number(node.draining) === 1) {
+    return false;
+  }
+
+  if (capacity === undefined || capacity === null) {
+    return true;
+  }
+
+  const active = await store.get(
+    `SELECT COUNT(*) AS n FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}`,
+    [nodeId]
+  );
+
+  return Number(active?.n) < capacity;
+};
+
+/**
+ * The first queued jobs the node can take, in scheduling order. Eligibility
+ * is filtered here, not after the LIMIT, so jobs this node cannot take never
+ * hide ones it can.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @param {number} now - The current time
+ * @returns {Promise<Row[]>} The candidates
+ */
+const findCandidates = ({ store }, request, now) => {
+  /** @type {SqlValue[]} */
+  const params = [now, request.nodeId, toJson(request.labels ?? [])];
+  let projectFilter = '';
+
+  if (request.projects?.length) {
+    projectFilter = `AND project_id IN ${sqlList(request.projects)}`;
+    params.push(...request.projects);
+  }
+
+  return store.all(
+    `SELECT * FROM jobs
+     WHERE state = 'queued' AND (available_at IS NULL OR available_at <= ?)
+       AND (node_affinity IS NULL OR node_affinity = ?)
+       AND ${LABELS_FIT[store.driver]}
+       ${projectFilter}
+     ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES}`,
+    params
+  );
+};
+
+/**
+ * Claims the first candidate still queued. Candidates are read without
+ * locks; the guarded UPDATE claims one, and a row another node claimed first
+ * (Postgres re-checks the WHERE after waiting on its lock) just moves on to
+ * the next.
+ *
+ * @param {QueueDeps} deps - The store and lease TTL
+ * @param {Row[]} candidates - The candidates, best first
+ * @param {{ nodeId: string, now: number }} claim - The node and the time
+ * @returns {Promise<Row | undefined>} The claimed candidate
+ */
+const claimFirst = async (
+  { store, leaseTtlMs },
+  candidates,
+  { nodeId, now }
+) => {
+  const token = randomToken(LEASE_TOKEN_BYTES);
+
+  for (const candidate of candidates) {
+    const updated = await store.run(
+      `UPDATE jobs SET state = 'leased', lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
+       WHERE id = ? AND state = 'queued'`,
+      [nodeId, token, now + leaseTtlMs, now, candidate.id]
+    );
+
+    if (updated.changes === 1) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * Leases the best eligible job inside the caller's transaction.
+ *
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<LeasedJob | null>} The leased job, or null
+ */
+const leaseInTx = async (deps, request) => {
+  const { store, tx, clock } = deps;
+
+  // READ COMMITTED lets two concurrent leases for one node both pass the
+  // capacity count, and a retry miss the first request's record; sqlite's
+  // BEGIN IMMEDIATE already serializes them.
+  if (store.driver === 'postgres') {
+    await store.get(
+      "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
+      [request.nodeId]
+    );
+  }
+
+  const replayed = await replayedLease(deps, request);
+
+  if (replayed) {
+    return toLeasedJob(replayed);
+  }
+
+  const room = await hasRoom(deps, request);
+
+  if (!room) {
+    return null;
+  }
+
+  const now = clock.now();
+  const candidates = await findCandidates(deps, request, now);
+  const row = await claimFirst(deps, candidates, {
+    nodeId: request.nodeId,
+    now,
+  });
+
+  if (!row) {
+    return null;
+  }
+
+  await tx.append('job.leased', jobSubject(row), {
+    jobId: row.id,
+    projectId: row.project_id,
+    nodeId: request.nodeId,
+  });
+
+  const leased = await store.get('SELECT * FROM jobs WHERE id = ?', [row.id]);
+
+  if (request.requestId) {
+    await setValue(deps, {
+      namespace: LEASE_REQUESTS,
+      key: request.nodeId,
+      value: { requestId: request.requestId, jobId: row.id },
+    });
+  }
+
+  return toLeasedJob(/** @type {Row} */ (leased));
+};
+
+/**
+ * Atomically leases the first eligible queued job for a node. With a
+ * `requestId`, a request repeated because its response was lost gets the
+ * job the first one leased, as long as the node still holds it.
+ *
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {LeaseRequest} request - The node, its capacity, labels and
+ * projects, and the request id
+ * @returns {Promise<LeasedJob | null>} The leased job, or null when nothing
+ * is eligible or the node is at capacity or draining
+ */
+export const lease = (deps, request) =>
+  deps.tx.run(() => leaseInTx(deps, request));
+
+/**
+ * Extends a lease. The caller must stop the work on `E_CONFLICT`: its token
+ * no longer holds the job.
+ *
+ * @param {QueueDeps} deps - The store, clock and lease TTL
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @returns {Promise<{ leaseExpiresAt: number }>} The new expiry
+ */
+export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
+  const leaseExpiresAt = clock.now() + leaseTtlMs;
+  const result = await store.run(
+    `UPDATE jobs SET lease_expires_at = ? WHERE id = ? AND lease_token = ? AND state IN ${ACTIVE_STATES_SQL}`,
+    [leaseExpiresAt, id, token]
+  );
+
+  if (result.changes === 0) {
+    throw conflict(`job ${id} lease lost`);
+  }
+
+  return { leaseExpiresAt };
+};
+
+/**
+ * Marks a leased job running, with its process and branch.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @param {{ pid?: number | null, branch?: string | null }} [info] - The
+ * agent's pid and the branch it works on
+ * @returns {Promise<Job>} The job
+ */
+export const markRunning = async (deps, id, token, info = {}) => {
+  const { store, tx, clock, leaseTtlMs } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    assertHolder(row, token);
+
+    const now = clock.now();
+
+    await store.run(
+      `UPDATE jobs SET state = 'running', pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
+         lease_expires_at = ?, updated_at = ?
+       WHERE id = ? AND lease_token = ?`,
+      [
+        info.pid ?? null,
+        info.branch ?? null,
+        now,
+        now + leaseTtlMs,
+        now,
+        id,
+        token,
+      ]
+    );
+
+    if (row.state === 'leased') {
+      await tx.append('job.started', jobSubject(row), {
+        jobId: id,
+        projectId: row.project_id,
+        nodeId: row.lease_node,
+        pid: info.pid ?? null,
+      });
+    }
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Marks a job succeeded and keeps its result.md.
+ *
+ * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @param {JobResult} [result] - Exit code, summary, result.md and metadata
+ * to merge
+ * @returns {Promise<Job>} The job
+ */
+export const complete = async (deps, id, token, result = {}) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    assertHolder(row, token);
+
+    const now = clock.now();
+    const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+
+    await store.run(
+      `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
+         updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?
+       WHERE id = ? AND lease_token = ?`,
+      [
+        result.exitCode ?? 0,
+        result.resultSummary?.slice(0, RESULT_SUMMARY_MAX) ?? null,
+        now,
+        now,
+        toJson(metadata),
+        id,
+        token,
+      ]
+    );
+
+    if (result.resultText) {
+      await store.run(
+        `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
+         ON CONFLICT (job_id) DO UPDATE SET text = excluded.text, at = excluded.at`,
+        [id, result.resultText.slice(0, RESULT_TEXT_MAX), now]
+      );
+    }
+
+    await tx.append('job.succeeded', jobSubject(row), {
+      jobId: id,
+      projectId: row.project_id,
+      nodeId: row.lease_node,
+      title: row.title,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Records a failed attempt: requeued with backoff, parked once attempts run
+ * out, or failed when not retryable.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and backoff
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @param {JobFailure} failure - What went wrong; retryable by default
+ * @returns {Promise<Job>} The job
+ */
+export const fail = async (deps, id, token, failure) => {
+  await deps.tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    assertHolder(row, token);
+    await applyFailure(deps, row, {
+      error: failure.error,
+      retryable: failure.retryable ?? true,
+      exitCode: failure.exitCode,
+      guardToken: token,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Requeues (or parks) every leased or running job whose lease expired: its
+ * node crashed or lost contact. Safe to call from every node at any time.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and backoff
+ * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
+ * reclaimed, by outcome
+ */
+export const reclaimExpired = deps =>
+  deps.tx.run(async () => {
+    const skipLocked =
+      deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
+    const rows = await deps.store.all(
+      `SELECT * FROM jobs WHERE state IN ${ACTIVE_STATES_SQL} AND lease_expires_at < ?${skipLocked}`,
+      [deps.clock.now()]
+    );
+    /** @type {{ requeued: string[], parked: string[] }} */
+    const reclaimed = { requeued: [], parked: [] };
+
+    for (const row of rows) {
+      const outcome = await applyFailure(deps, row, {
+        error: `lease expired: node ${row.lease_node ?? '?'} stopped heartbeating`,
+        retryable: true,
+        guardToken: row.lease_token,
+      });
+
+      reclaimed[outcome === 'parked' ? 'parked' : 'requeued'].push(row.id);
+    }
+
+    return reclaimed;
+  });
+
+/**
+ * In-process (executor reattach): a node's leased and running jobs with
+ * their lease tokens.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {string} nodeId - The node id
+ * @returns {Promise<LeasedJob[]>} The jobs, oldest first
+ */
+export const leasedBy = async ({ store }, nodeId) => {
+  const rows = await store.all(
+    `SELECT * FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL} ORDER BY created_at`,
+    [nodeId]
+  );
+
+  return rows.map(toLeasedJob);
+};

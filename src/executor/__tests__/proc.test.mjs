@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  isProcessAlive,
+  parseProcStat,
+  processStartTime,
+  processTree,
+} from '../proc.mjs';
+
+/**
+ * @param {number} pid
+ * @param {number} ppid
+ */
+const proc = (pid, ppid) => ({
+  pid,
+  ppid,
+  state: 'S',
+  pgrp: pid,
+  utime: 0,
+  stime: 0,
+  startTime: 0,
+  rssPages: 0,
+});
+
+describe('parseProcStat', () => {
+  it('counts fields after the last parenthesis, whatever the command name holds', () => {
+    const fields = ['S', '1', '4242', '4242'];
+    while (fields.length < 19) {
+      fields.push('0');
+    }
+    fields[11] = '150';
+    fields[12] = '50';
+    fields.push('1234567', '0', '321');
+    const stat = parseProcStat(`4243 (weird ) (name) ${fields.join(' ')}`);
+    assert.deepEqual(stat, {
+      pid: 4243,
+      state: 'S',
+      ppid: 1,
+      pgrp: 4242,
+      utime: 150,
+      stime: 50,
+      startTime: 1234567,
+      rssPages: 321,
+    });
+  });
+
+  it('rejects a line without a command name or with too few fields', () => {
+    assert.equal(parseProcStat('4243 S 1 4242'), null);
+    assert.equal(parseProcStat('4243 (short) S 1 4242'), null);
+  });
+});
+
+describe('processTree', () => {
+  it('walks a process tree from its roots', () => {
+    const tree = processTree(
+      [proc(1, 0), proc(10, 1), proc(11, 10), proc(12, 11), proc(20, 1)],
+      [10]
+    );
+    assert.deepEqual(tree.map(entry => entry.pid).toSorted(), [10, 11, 12]);
+  });
+
+  it('ignores roots that are not running', () => {
+    assert.deepEqual(processTree([proc(1, 0)], [99]), []);
+  });
+});
+
+describe('isProcessAlive', () => {
+  it('tells a live process from a recycled pid', async t => {
+    const start = await processStartTime(process.pid);
+    if (start === null) {
+      t.skip('no /proc');
+      return;
+    }
+    const self = await isProcessAlive(process.pid, start);
+    assert.equal(self, true);
+    const reused = await isProcessAlive(process.pid, start + 1);
+    assert.equal(reused, false);
+    const none = await isProcessAlive(0, null);
+    assert.equal(none, false);
+  });
+});

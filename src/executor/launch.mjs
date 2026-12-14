@@ -1,0 +1,247 @@
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { hasErrorCode, VespiaryError } from '#core/errors.mjs';
+import { writeFileAtomic } from '#core/fs.mjs';
+
+import { cleanup, failPreparation } from './cleanup.mjs';
+import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
+import { requestAgent } from './isolation.mjs';
+import { newTrackedJob, readPid } from './job-files.mjs';
+import { launchWrapper, systemdAvailable } from './launcher.mjs';
+import { prepare } from './prepare.mjs';
+import { freshState, saveState } from './state.mjs';
+import { signalStop, stopJob } from './stop.mjs';
+
+/**
+ * @import {
+ *   ExecJob,
+ *   ExecutorRuntime,
+ *   LauncherKind,
+ *   PidInfo,
+ *   PreparedJob,
+ *   TrackedJob,
+ * } from './types.d.ts'
+ */
+
+/**
+ * How this node starts wrappers: through the agent launcher when isolated, else
+ * as `executor.launcher` says, falling back to detached when no user service
+ * manager is reachable.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Record<string, string>} env - The wrapper's environment (systemd-run
+ * needs its runtime directory)
+ * @returns {Promise<LauncherKind>} The launcher
+ */
+const chooseLauncher = async (runtime, env) => {
+  if (runtime.isolated) {
+    return 'isolated';
+  }
+
+  const executor = await runtime.ctx.services.settings.get('executor');
+  if (executor.launcher === 'detached') {
+    return 'detached';
+  }
+
+  if (runtime.flags.systemd === null) {
+    runtime.flags.systemd = await systemdAvailable(env);
+  }
+
+  const { systemd } = runtime.flags;
+  if (executor.launcher === 'systemd' && !systemd) {
+    runtime.log.warn(
+      'executor.launcher is systemd but no user service manager is reachable; launching detached'
+    );
+  }
+
+  return systemd ? 'systemd' : 'detached';
+};
+
+/**
+ * The wrapper's pid: the detached launcher knows it at once, under systemd the
+ * wrapper reports it through its pidfile.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {number | null} pid - The pid the launcher reported, if any
+ * @returns {Promise<PidInfo | null>} The pidfile once it names the wrapper,
+ * else what the launcher reported
+ */
+const waitForPid = async (runtime, item, pid) => {
+  for (let tries = 0; tries < PID_WAIT.tries; tries += 1) {
+    const info = await readPid(runtime.paths, item);
+    if (info && (pid === null || info.pid === pid)) {
+      return info;
+    }
+
+    await sleep(PID_WAIT.intervalMs);
+  }
+
+  return pid === null ? null : { pid, startTime: null };
+};
+
+/**
+ * Asks the agent launcher to start the wrapper as the agent user, and checks it
+ * did. Without a reply the wrapper may still have started: a stop request keeps
+ * it from running next to a retry.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Record<string, string>} env - The wrapper's environment
+ * @returns {Promise<PidInfo>} The wrapper's pid
+ */
+const startIsolated = async (runtime, item, env) => {
+  const { isolation, flags } = runtime;
+  const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
+  let reply;
+  try {
+    reply = await requestAgent(/** @type {string} */ (isolation?.socket), {
+      op: 'launch',
+      jobId: item.id,
+      env,
+    });
+  } catch (error) {
+    await writeFileAtomic(stopFile, 'no reply\n');
+    throw error;
+  }
+
+  if (reply.uid !== flags.agentUid) {
+    flags.ready = false;
+    await writeFileAtomic(stopFile, 'wrong user\n');
+    throw new VespiaryError(
+      'E_UNAVAILABLE',
+      `the agent launcher ran the job as uid ${reply.uid}, not ${flags.agentUid}`
+    );
+  }
+
+  return {
+    pid: reply.pid,
+    startTime: reply.startTime,
+    attempt: item.state.attempt,
+  };
+};
+
+/**
+ * Starts the job's wrapper.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ launcher: LauncherKind, env: Record<string, string> }} start - The
+ * launcher and the wrapper's environment
+ * @returns {Promise<PidInfo | null>} The wrapper's pid, or null when it never
+ * reported one
+ */
+const startWrapper = async (runtime, item, { launcher, env }) => {
+  if (launcher === 'isolated') {
+    return startIsolated(runtime, item, env);
+  }
+
+  const files = runtime.paths.job(item.id);
+  const started = await launchWrapper({
+    jobId: item.id,
+    argv: runtime.wrapperArgv(item.id, runtime.paths.home),
+    env,
+    cwd: files.dir,
+    logFile: join(files.dir, WRAPPER_LOG_FILE),
+    launcher,
+  });
+
+  return waitForPid(runtime, item, started.pid);
+};
+
+/**
+ * Prepares the job and starts its wrapper, unless it was stopped meanwhile.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<PreparedJob | null>} What was prepared, or null when the
+ * job stopped before it started
+ */
+const prepareAndStart = async (runtime, item) => {
+  const prepared = await prepare(runtime, item);
+  const launcher = await chooseLauncher(runtime, prepared.env);
+  if (item.stopping) {
+    runtime.log.info(
+      { jobId: item.id, reason: item.stopping },
+      'job stopped before it started'
+    );
+    await cleanup(runtime, item);
+
+    return null;
+  }
+
+  item.state.launcher = launcher;
+  item.state.phase = 'launched';
+  item.state.launchedAt = runtime.ctx.clock.now();
+  await saveState(runtime.paths, item);
+  item.pid = await startWrapper(runtime, item, { launcher, env: prepared.env });
+
+  return prepared;
+};
+
+/**
+ * Records that the job runs. A lost lease stops it; any other failure leaves it
+ * running and monitored.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {PreparedJob} prepared - Its account and workspace
+ * @returns {Promise<void>}
+ */
+const markStarted = async (runtime, item, prepared) => {
+  const { job, launcher } = item.state;
+  try {
+    if (item.stopping) {
+      signalStop(runtime, item);
+    }
+
+    await runtime.queue.markRunning(item.id, item.token, {
+      pid: item.pid?.pid ?? null,
+      branch: prepared.workspace.branch,
+    });
+
+    if (prepared.account) {
+      await runtime.ctx.services.accounts.markUsed(prepared.account.id);
+    }
+
+    runtime.log.info(
+      { jobId: item.id, provider: job.provider, launcher, pid: item.pid?.pid },
+      'job started'
+    );
+  } catch (error) {
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      stopJob(runtime, item, item.stopping ?? 'lost');
+    } else {
+      runtime.log.warn(
+        { jobId: item.id, err: error },
+        'job started, but recording it failed; monitoring it anyway'
+      );
+    }
+  }
+};
+
+/**
+ * Runs a newly leased job: tracks it, prepares it, starts its wrapper and
+ * records that it runs. A failure before the wrapper starts fails the lease.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {ExecJob} job - The leased job
+ * @returns {Promise<void>}
+ */
+export const launch = async (runtime, job) => {
+  const item = newTrackedJob(runtime.ctx.clock, job, freshState(job));
+  runtime.tracked.set(job.id, item);
+  let prepared;
+  try {
+    prepared = await prepareAndStart(runtime, item);
+  } catch (error) {
+    await failPreparation(runtime, item, error);
+
+    return;
+  }
+
+  if (prepared) {
+    await markStarted(runtime, item, prepared);
+  }
+};

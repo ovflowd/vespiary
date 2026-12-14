@@ -1,0 +1,270 @@
+import type { ChildProcess } from 'node:child_process';
+
+import type { Settings } from '#config/types.d.ts';
+import type {
+  AccountCredential,
+  BuildOptions,
+  Invocation,
+  ProviderAdapter,
+  UsageEntry,
+} from '#providers/types.d.ts';
+import type { Services } from '#services/types.d.ts';
+import type { ModuleContext } from '#src/types.d.ts';
+
+export type OrchestratorState =
+  | 'starting'
+  | 'working'
+  | 'idle'
+  | 'stale'
+  | 'stopped'
+  | 'failed';
+
+export type SessionMode = 'tmux' | 'headless';
+
+export interface Session {
+  provider: string;
+  model: string | null;
+  mode: SessionMode;
+  accountId: string | null;
+  startedAt: number;
+  reason: string;
+  /** Started with the PreToolUse gate, which only a new session can add or drop. */
+  gated: boolean;
+}
+
+/** What the last guard pass saw, for the status. */
+export interface Observation {
+  busy: boolean;
+  dialog: boolean;
+  idleMs: number;
+  pending: { requests: number; jobs: number; approvals: number };
+}
+
+export interface DecidedApproval {
+  ref: string;
+  state: string;
+  summary: string;
+  at: number;
+}
+
+export interface PendingWork {
+  /** Open requests nobody replied to. */
+  requests: { id: string; from: string; title: string }[];
+  /** Finished jobs not acknowledged (ack_jobs). */
+  jobs: { id: string; state: string; title: string }[];
+  /** Decided approvals it asked for. */
+  approvals: { ref: string; state: string; summary: string }[];
+}
+
+export type GuardSettings = Settings['orchestrator']['guard'];
+
+export interface GuardState {
+  /** Pane fingerprint at the last snapshot. */
+  signature: string | null;
+  /** Last change made by the agent itself (or seen busy), not by our typing. */
+  lastActivityAt: number;
+  /** We typed without a fresh snapshot: the next change is ours. */
+  selfTyped: boolean;
+  lastNudgeAt: number;
+  lastHeartbeatAt: number;
+  lastRestartAt: number;
+  /** Nudges since the agent last did something. */
+  nudgesInRow: number;
+  /** Heartbeats since work was last flagged. */
+  heartbeatsInRow: number;
+  /** Nudges that listed each unacknowledged job. */
+  jobNudges: Record<string, number>;
+  /** Last time each alert key fired. */
+  alerts: Record<string, number>;
+  dialog: { signature: string; since: number } | null;
+}
+
+/** What the guard sees of the session at one tick. */
+export interface PaneObservation {
+  alive: boolean;
+  busy: boolean;
+  dialog: boolean;
+  signature: string | null;
+}
+
+export type GuardAction =
+  | { type: 'nudge'; text: string; jobIds: string[] }
+  | { type: 'heartbeat'; text: string }
+  | { type: 'restart'; reason: string }
+  | { type: 'alert'; kind: string; level: 'warn' | 'error'; text: string };
+
+export type GuardStatus = 'working' | 'idle' | 'stale' | 'stopped';
+
+export interface GuardInput {
+  now: number;
+  state: GuardState;
+  observation: PaneObservation;
+  pending: PendingWork;
+  settings: GuardSettings;
+  /** A dialog open this long is reported to the humans. */
+  dialogAlertMs: number;
+}
+
+export interface GuardResult {
+  state: GuardState;
+  status: GuardStatus;
+  idleMs: number;
+  pending: PendingWork;
+  actions: GuardAction[];
+}
+
+export interface PaneView {
+  busy: boolean;
+  ready: boolean;
+  dialog: boolean;
+}
+
+/** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
+export type TmuxRunner = (args: string[]) => Promise<string>;
+
+export interface PaneState {
+  /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
+  dead: boolean;
+  exitStatus: number | null;
+}
+
+export interface Tmux {
+  socket: string;
+  session: string;
+  /** The session exists and its program still runs. */
+  hasSession: () => Promise<boolean>;
+  /** Null: no session. */
+  paneState: () => Promise<PaneState | null>;
+  newSession: (options: {
+    cwd: string;
+    argv: string[];
+    width?: number;
+    height?: number;
+  }) => Promise<void>;
+  killSession: () => Promise<void>;
+  capture: (options?: { lines?: number }) => Promise<string>;
+  sendLiteral: (text: string) => Promise<void>;
+  sendKeys: (...keys: string[]) => Promise<void>;
+}
+
+export interface TurnResult {
+  exitCode: number | null;
+  sessionId: string | null;
+  usage: UsageEntry[];
+  /** The turn's assistant text (for the pane view). */
+  text: string;
+  error: string | null;
+}
+
+export type Spawner = (
+  command: string,
+  args: string[],
+  options: {
+    cwd: string;
+    env: Record<string, string>;
+    stdio: ['pipe', 'pipe', 'pipe'];
+  }
+) => ChildProcess;
+
+export interface LastTurn {
+  at: number;
+  exitCode: number | null;
+  error: string | null;
+  text: string;
+}
+
+/** A headless session saved per provider. */
+export interface SavedSession {
+  id: string;
+  accountId: string | null;
+  /** The session's totals when its last turn ended (providers with `sessionUsage`). */
+  usage?: UsageEntry[];
+}
+
+export interface TranscriptCursor {
+  dir: string;
+  /** Bytes already read, per file name. */
+  offsets: Record<string, number>;
+  /** Recent message ids: one message spans several lines. */
+  seen: string[];
+}
+
+/** Where a tmux session's usage is counted from. */
+export interface UsageSource {
+  provider: string;
+  accountId: string | null;
+  parseLine: ProviderAdapter['parseOutputLine'];
+  cursor: TranscriptCursor;
+}
+
+/** What a session or a turn needs before it starts. */
+export interface Prepared {
+  all: Settings;
+  settings: Settings['orchestrator'];
+  adapter: ProviderAdapter;
+  account: AccountCredential | null;
+  build: BuildOptions;
+  envFor: (invocation: Invocation) => Record<string, string>;
+}
+
+export interface OrchestratorDeps {
+  ctx: ModuleContext;
+  tmux: Tmux;
+  getProvider?: (id: string) => ProviderAdapter;
+  spawn?: Spawner;
+  sleep?: (ms: number) => Promise<void>;
+  /** 0: no timer (tests call `tick`). */
+  tickMs?: number;
+  typeDelayMs?: number;
+  wakeDebounceMs?: number;
+  /** Base URL agents use for REST and MCP (default: from `listen`). */
+  apiUrl?: string;
+  nodePath?: string;
+  launcherPath?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Who asked for a session change. */
+export interface Actor {
+  by: string;
+}
+
+/** The orchestrator's status as the API reports it. */
+export interface OrchestratorStatus {
+  state: OrchestratorState;
+  since: number;
+  active: boolean;
+  leader: boolean;
+  node: string;
+  enabled: boolean;
+  stoppedManually: boolean;
+  provider: string;
+  model: string | null;
+  mode: SessionMode;
+  session: Session | null;
+  busy: boolean;
+  dialog: boolean;
+  idleSec: number;
+  pending: Observation['pending'];
+  lastNudgeAt: number | null;
+  lastHeartbeatAt: number | null;
+  lastRestartAt: number | null;
+  nudgesInRow: number;
+  error: string | null;
+  /** How the last headless turn ended. */
+  lastTurn?: Omit<LastTurn, 'text'>;
+  /** Where to attach to the tmux session. */
+  attach: { socket: string; session: string };
+}
+
+export interface ResumeOptions {
+  services: Services;
+  /** The current time. */
+  now: number;
+  /** Why it (re)started, e.g. "the daemon started", "failover to node x". */
+  reason: string;
+  /** The node it runs on. */
+  nodeName: string;
+  /** The provider resumes the previous conversation on this node. */
+  continued: boolean;
+}

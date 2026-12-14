@@ -1,0 +1,334 @@
+import { truncate } from '#core/text.mjs';
+
+import { announceApproval, announceOutcome } from './approval-notices.mjs';
+import {
+  ALERT_CHARS,
+  ALERT_LEVELS,
+  ANNOUNCED_KEPT,
+  CHAT_WAIT_MS,
+  DEFAULT_INTERVALS,
+  PROGRESS_EVENT_PATTERNS,
+  PROGRESS_LEVELS,
+  REQUEST_TITLE_CHARS,
+  REQUEST_WAIT_MS,
+  UNANSWERED_CHECK_MS,
+  UNANSWERED_GAP_MS,
+  UNANSWERED_SHOWN,
+} from './constants.mjs';
+import { enqueueInternal } from './outbox.mjs';
+import { createLineWriter, short } from './progress-lines.mjs';
+import { createLane, trimOldest } from './utils.mjs';
+
+/** @import { EventBus } from '#core/events.mjs' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { ProgressLine } from './progress-lines.mjs' */
+/** @import { HubDeps } from './types.d.ts' */
+
+/**
+ * @typedef {object} ReporterDeps
+ * @property {EventBus} events - Bus the reporter listens to
+ * @property {number} [batchMs] - How often progress lines go out
+ */
+
+/**
+ * @typedef {object} ReporterState
+ * @property {(event: VespiaryEvent) => Promise<ProgressLine | null>} describe
+ * - Turns an event into a progress line
+ * @property {string[]} lines - Progress lines waiting for the next batch
+ * @property {number} skipped - Lines the rate limit held back since the last
+ * batch that went out
+ * @property {Set<string>} announced - Requests already reported as waiting
+ * @property {number} lastUnansweredAt - When the last reminder went out
+ */
+
+/**
+ * @typedef {object} ProgressReporter
+ * @property {() => void} start - Subscribes and starts the timers
+ * @property {() => Promise<void>} stop - Unsubscribes, stops the timers and
+ * waits for pending work
+ * @property {() => Promise<void>} flush - Sends the batched lines now
+ * @property {() => Promise<void>} checkUnanswered - Runs the waiting-requests
+ * check now
+ * @property {() => Promise<void>} idle - Resolves once every event received so
+ * far has been handled
+ */
+
+/**
+ * The current progress level as a number.
+ *
+ * @param {HubDeps} deps - Hub with the settings
+ * @returns {number} 0 quiet, 1 normal, 2 verbose
+ */
+const levelOf = ({ hub }) =>
+  PROGRESS_LEVELS[hub.messagingSettings().progress.level];
+
+/**
+ * Queues an alert for the channels when the progress level wants it; the most
+ * severe ones mention the owners.
+ *
+ * @param {HubDeps} deps - Services, hub and clock
+ * @param {VespiaryEvent} event - The `alert` event
+ * @returns {Promise<void>}
+ */
+const onAlert = async (deps, event) => {
+  const data = /** @type {Record<string, any>} */ (event.data);
+  const name = String(data.level ?? 'warn');
+  const alertLevel = Object.hasOwn(ALERT_LEVELS, name)
+    ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]
+    : 1;
+
+  if (alertLevel > levelOf(deps)) {
+    return;
+  }
+
+  await enqueueInternal(
+    deps.services,
+    {
+      kind: 'alert',
+      text: truncate(String(data.text ?? data.kind ?? 'alert'), ALERT_CHARS),
+      title: data.kind ? `Alert: ${String(data.kind)}` : null,
+      to: alertLevel === 0 ? ['owner'] : [],
+    },
+    deps.clock.now()
+  );
+};
+
+/**
+ * Routes one bus event: approvals and alerts go out on their own, the rest
+ * joins the next progress batch.
+ *
+ * @param {HubDeps} deps - Hub dependencies
+ * @param {ReporterState} state - Reporter state
+ * @param {VespiaryEvent} event - The event
+ * @returns {Promise<void>}
+ */
+const handle = async (deps, state, event) => {
+  switch (event.type) {
+    case 'approval.requested':
+      return announceApproval(deps, event);
+    case 'approval.decided':
+    case 'approval.expired':
+      return announceOutcome(deps, event);
+    case 'alert':
+      return onAlert(deps, event);
+    default:
+      break;
+  }
+
+  const described = await state.describe(event);
+
+  if (described && described[0] <= levelOf(deps)) {
+    state.lines.push(described[1]);
+  }
+};
+
+/**
+ * Sends the batched progress lines as one message, counting what the rate limit
+ * holds back.
+ *
+ * @param {HubDeps} deps - Hub dependencies
+ * @param {ReporterState} state - Reporter state
+ * @returns {Promise<void>}
+ */
+const flush = async ({ hub }, state) => {
+  if (state.lines.length === 0) {
+    return;
+  }
+
+  const batch = state.lines;
+  const note =
+    state.skipped > 0
+      ? `\n_(${state.skipped} earlier update(s) skipped by the rate limit)_`
+      : '';
+
+  state.lines = [];
+
+  const result = await hub.notifyNow({
+    kind: 'progress',
+    text: `${batch.join('\n')}${note}`,
+  });
+
+  state.skipped = result.pending ? state.skipped + batch.length : 0;
+};
+
+/**
+ * Lists requests that waited too long for the orchestrator.
+ *
+ * @param {HubDeps} deps - Services and clock
+ * @param {Set<string>} announced - Requests already reported
+ * @returns {Promise<{ id: string, line: string }[]>} The waiting requests not
+ * reported yet
+ */
+const waitingRequests = async ({ services, clock }, announced) => {
+  const candidates = await services.requests.unanswered(CHAT_WAIT_MS);
+
+  return candidates
+    .filter(
+      request =>
+        !announced.has(request.id) &&
+        (request.source === 'chat' ||
+          clock.now() - request.createdAt >= REQUEST_WAIT_MS)
+    )
+    .map(request => ({
+      id: request.id,
+      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel})_`,
+    }));
+};
+
+/**
+ * Writes the "requests waiting" reminder.
+ *
+ * @param {{ line: string }[]} waiting - The waiting requests
+ * @returns {string} The reminder as Markdown
+ */
+const waitingText = waiting => {
+  const more =
+    waiting.length > UNANSWERED_SHOWN
+      ? [`_... and ${waiting.length - UNANSWERED_SHOWN} more_`]
+      : [];
+
+  return [
+    `**${waiting.length}** request(s) waiting for the orchestrator for 30 min or more:`,
+    ...waiting.slice(0, UNANSWERED_SHOWN).map(request => request.line),
+    ...more,
+  ].join('\n');
+};
+
+/**
+ * Reminds the channels of requests that waited 30 min or more, at most every 15
+ * min.
+ *
+ * @param {HubDeps} deps - Hub dependencies
+ * @param {ReporterState} state - Reporter state
+ * @returns {Promise<void>}
+ */
+const checkUnanswered = async (deps, state) => {
+  const { services, clock } = deps;
+  const quiet = levelOf(deps) < 1;
+
+  if (quiet || clock.now() - state.lastUnansweredAt < UNANSWERED_GAP_MS) {
+    return;
+  }
+
+  const waiting = await waitingRequests(deps, state.announced);
+
+  if (waiting.length === 0) {
+    return;
+  }
+
+  state.lastUnansweredAt = clock.now();
+  await enqueueInternal(
+    services,
+    { kind: 'request', text: waitingText(waiting) },
+    clock.now()
+  );
+
+  for (const request of waiting) {
+    state.announced.add(request.id);
+  }
+
+  trimOldest(state.announced, ANNOUNCED_KEPT);
+};
+
+/**
+ * Runs `task` at every tick of an unref'd interval until `signal` aborts.
+ *
+ * @param {number} ms - Interval
+ * @param {() => void} task - Work for each tick
+ * @param {AbortSignal} signal - Stops the interval
+ * @returns {void}
+ */
+const repeat = (ms, task, signal) => {
+  const timer = setInterval(task, ms);
+
+  timer.unref();
+  signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+};
+
+/**
+ * Creates the reporter that turns bus events into chat: job and orchestrator
+ * progress (batched, per `progress.level`, to channels with `progress: true`),
+ * alerts, approval announcements and outcomes, and the "requests waiting"
+ * reminder. Every step runs on one lane, in order.
+ *
+ * @param {HubDeps & ReporterDeps} deps - Hub dependencies, the bus and the
+ * batch interval
+ * @returns {ProgressReporter} The reporter
+ */
+export const createProgressReporter = deps => {
+  const lane = createLane(error =>
+    deps.log.warn({ err: error }, 'progress reporter step failed')
+  );
+  /** @type {ReporterState} */
+  const state = {
+    describe: createLineWriter(deps.services),
+    lines: [],
+    skipped: 0,
+    announced: new Set(),
+    lastUnansweredAt: 0,
+  };
+  let stopped = new AbortController();
+
+  return {
+    /**
+     * Subscribes to the bus and starts the batch and reminder timers.
+     *
+     * @returns {void}
+     */
+    start() {
+      stopped = new AbortController();
+
+      const { signal } = stopped;
+
+      for (const pattern of PROGRESS_EVENT_PATTERNS) {
+        const off = deps.events.on(pattern, event => {
+          void lane.run(() => handle(deps, state, event));
+        });
+
+        signal.addEventListener('abort', off, { once: true });
+      }
+
+      repeat(
+        deps.batchMs ?? DEFAULT_INTERVALS.batchMs,
+        () => void lane.run(() => flush(deps, state)),
+        signal
+      );
+      repeat(
+        UNANSWERED_CHECK_MS,
+        () => void lane.run(() => checkUnanswered(deps, state)),
+        signal
+      );
+    },
+
+    /**
+     * Unsubscribes, stops the timers and waits for the work already queued.
+     *
+     * @returns {Promise<void>}
+     */
+    async stop() {
+      stopped.abort();
+      await lane.idle();
+    },
+
+    /**
+     * Sends the batched lines now (tests, shutdown).
+     *
+     * @returns {Promise<void>}
+     */
+    flush: () => lane.run(() => flush(deps, state)),
+
+    /**
+     * Runs the waiting-requests check now.
+     *
+     * @returns {Promise<void>}
+     */
+    checkUnanswered: () => lane.run(() => checkUnanswered(deps, state)),
+
+    /**
+     * Waits until every event received so far has been handled.
+     *
+     * @returns {Promise<void>}
+     */
+    idle: () => lane.idle(),
+  };
+};

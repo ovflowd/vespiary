@@ -1,0 +1,415 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createConnection, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { createDefaultModules } from '#src/modules.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { apiCalls, webFiles } from '#test/web-sources.mjs';
+
+import { cli } from './fixtures/cli.mjs';
+
+/** @import { Server } from 'node:net' */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+/**
+ * Dashboard calls with no CLI counterpart on purpose: the WebAuthn ceremonies
+ * need a browser authenticator, and the CLI authenticates through the unix
+ * socket or a token instead of a passkey session.
+ */
+const FAKE_EDITOR = fileURLToPath(import.meta.resolve('#test/fake-editor.mjs'));
+
+const BROWSER_ONLY = new Set([
+  'GET /auth/state',
+  'POST /auth/setup/check',
+  'POST /auth/invites/check',
+  'POST /auth/register/options',
+  'POST /auth/register/verify',
+  'POST /auth/login/options',
+  'POST /auth/login/verify',
+  'POST /auth/logout',
+]);
+
+/**
+ * Dashboard calls the CLI covers through a richer route: the node list comes
+ * with cluster health from `/cluster/status`, and the setup wizard's one-shot
+ * multi-section patch is a patch per section.
+ */
+const EQUIVALENT = new Map([
+  ['GET /nodes', 'GET /cluster/status'],
+  ['PATCH /settings', 'PATCH /settings/x'],
+]);
+
+/**
+ * Modules whose `start` would reach real tools or the network; their routes are
+ * mounted, they are not started.
+ */
+const ROUTES_ONLY = new Set([
+  'executor',
+  'metrics',
+  'janitor',
+  'messaging',
+  'orchestrator',
+]);
+
+/** @type {TestDaemon} */
+let d;
+/** @type {Server} */
+let proxy;
+/** @type {string} */
+let dir;
+/** @type {Set<string>} */
+const requests = new Set();
+
+/**
+ * A unix socket in front of the daemon's that notes every request line the CLI
+ * sends.
+ * @param {string} listenPath
+ * @param {string} target
+ */
+async function recordingProxy(listenPath, target) {
+  const server = createServer(client => {
+    const upstream = createConnection(target);
+    let pending = '';
+    client.on('data', chunk => {
+      pending += chunk.toString('latin1');
+      // A request line can follow the previous request's body without a line
+      // break, so it is not anchored.
+      for (const found of pending.matchAll(
+        /(GET|POST|PUT|PATCH|DELETE) \/api\/v1(\/[^\s?]*)\S* HTTP\/1\.1\r\n/g
+      )) {
+        requests.add(`${found[1]} ${found[2]}`);
+      }
+      pending = pending.slice(-4096);
+      upstream.write(chunk);
+    });
+    upstream.pipe(client);
+    client.on('end', () => upstream.end());
+    client.on('error', () => upstream.destroy());
+    upstream.on('error', () => client.destroy());
+  });
+  server.listen(listenPath);
+  await once(server, 'listening');
+  return server;
+}
+
+/**
+ * Runs a command through the recording proxy. Commands may fail (a route that
+ * answers 503 on an idle node still proves the CLI reaches it); the setup steps
+ * that later commands depend on check their exit code.
+ * @param {string[]} args
+ * @param
+ * {{ stdin?: string, check?: boolean, env?: Record<string, string>, interactive?: boolean }}
+ * [options]
+ */
+async function run(args, options = {}) {
+  const result = await cli(args, {
+    env: {
+      VESPIARY_SOCKET: join(dir, 'proxy.sock'),
+      ADMIN_NOTE: 'from env',
+      ...options.env,
+    },
+    stdin: options.stdin,
+    cwd: d.home,
+    interactive: options.interactive,
+  });
+  if (options.check) {
+    assert.equal(
+      result.code,
+      0,
+      `vespiary ${args.join(' ')}\n${result.stderr}`
+    );
+  }
+  return result;
+}
+
+/**
+ * @param {string[]} args
+ * @param {{ stdin?: string }} [options]
+ */
+async function json(args, options) {
+  const result = await run([...args, '--json'], { ...options, check: true });
+  return result.json();
+}
+
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'vsp-parity-'));
+  const modules = createDefaultModules().map(module =>
+    ROUTES_ONLY.has(module.name)
+      ? {
+          name: module.name,
+          routes: module.routes,
+          rootRoutes: module.rootRoutes,
+        }
+      : module
+  );
+  d = await startTestDaemon({
+    modules,
+    seed: {
+      projects: [],
+      people: [],
+      accounts: [],
+      settings: {
+        providers: {
+          claude: { command: '/nonexistent/claude' },
+          codex: { command: '/nonexistent/codex' },
+          opencode: { command: '/nonexistent/opencode' },
+          grok: { command: '/nonexistent/grok', via: 'cli' },
+        },
+      },
+    },
+  });
+  proxy = await recordingProxy(join(dir, 'proxy.sock'), d.socket);
+});
+
+after(async () => {
+  await proxy[Symbol.asyncDispose]();
+  await d.stop();
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe('CLI parity with the dashboard', () => {
+  it(
+    'reaches every route the dashboard calls',
+    { timeout: 120_000 },
+    async () => {
+      await run(['status'], { check: true });
+      await run(['events', '--since', '0', '--limit', '1'], { check: true });
+      await run(
+        ['events', '--recent', '--limit', '5', '--type', 'job.queued'],
+        { check: true }
+      );
+      await run(['janitor', 'report']);
+      await run(['janitor', 'run']);
+      await run(['signer', 'status']);
+
+      await run(['config', 'get', 'swarm'], { check: true });
+      await run(['config', 'get', 'messaging'], { check: true });
+      await run(['config', 'schema'], { check: true });
+      await run(['config', 'set', 'swarm.maxAttempts', '4'], { check: true });
+      await run(['config', 'edit', 'instance'], {
+        check: true,
+        interactive: true,
+        env: {
+          EDITOR: `${process.execPath} ${FAKE_EDITOR} name edited-by-cli`,
+        },
+      });
+      const edited = await json(['config', 'get', 'instance.name']);
+      assert.equal(edited.value, 'edited-by-cli');
+      await run(['config', 'reset', 'janitor', '--yes'], { check: true });
+      await run(['config', 'import', '-'], {
+        stdin: 'seed:\n  settings:\n    swarm: { maxAttempts: 5 }\n',
+        check: true,
+      });
+
+      await run(['projects', 'add', 'demo', '--path', d.home], { check: true });
+      await run(['projects', 'ls'], { check: true });
+      await run(['projects', 'show', 'demo'], { check: true });
+      await run(['projects', 'set', 'demo', 'branch', 'main'], { check: true });
+
+      const account = await json(
+        ['accounts', 'add', 'opencode', '--api-key', '-'],
+        { stdin: 'sk-or-test\n' }
+      );
+      await run(['accounts', 'ls'], { check: true });
+      await run(['accounts', 'update', account.id, '--weight', '2'], {
+        check: true,
+      });
+      await run(['accounts', 'test', account.id]);
+      await run(['accounts', 'rm', account.id, '--yes'], { check: true });
+      const login = await json(['accounts', 'add', 'codex', '--cli-login']);
+      assert.match(
+        login.login.command,
+        /^CODEX_HOME=\S+ \/nonexistent\/codex login$/
+      );
+      await run(['accounts', 'login', login.id], { check: true });
+
+      await run(['people', 'add', 'alice', '--role', 'owner'], { check: true });
+      await run(['people', 'ls'], { check: true });
+      await run(['people', 'set', 'alice', 'prefer-dm', 'on'], { check: true });
+      await run(['people', 'link', 'alice', 'telegram', '12345'], {
+        check: true,
+      });
+      await run(['people', 'unlink', 'alice', 'telegram', '12345'], {
+        check: true,
+      });
+      await run(['people', 'link-code', 'alice'], { check: true });
+
+      const job = await json(
+        ['queue', 'add', '--project', 'demo', '--title', 'parity', '-'],
+        { stdin: 'do it\n' }
+      );
+      const second = await json(
+        ['queue', 'add', '--project', 'demo', '--title', 'second', '-'],
+        { stdin: 'more\n' }
+      );
+      await run(['queue', 'ls'], { check: true });
+      await run(['queue', 'move', second.id, 'top'], { check: true });
+      await run(['queue', 'prio', second.id, '5'], { check: true });
+      await run(['queue', 'park', second.id], { check: true });
+      await run(['queue', 'resume', second.id], { check: true });
+      await run(['queue', 'cancel', second.id], { check: true });
+      await run(['queue', 'retry', second.id], { check: true });
+      await run(['jobs', 'ls'], { check: true });
+      await run(['jobs', 'show', job.id], { check: true });
+      await run(['jobs', 'logs', job.id], { check: true });
+      await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
+      await run(['jobs', 'result', job.id]);
+      await run(['jobs', 'usage', job.id], { check: true });
+      await run(['jobs', 'samples', job.id], { check: true });
+      await run(['queue', 'clear', '--yes'], { check: true });
+
+      const request = await json(['requests', 'add', '-'], {
+        stdin: 'a question\n',
+      });
+      await run(['requests', 'ls'], { check: true });
+      await run(['requests', 'show', request.id], { check: true });
+      await run(['requests', 'reply', request.id, 'an answer'], {
+        check: true,
+      });
+      await run(['requests', 'close', request.id], { check: true });
+
+      /** @param {string} summary */
+      const approval = async summary => {
+        const response = await d.adminFetch('/api/v1/approvals', {
+          method: 'POST',
+          body: { kind: 'test', summary },
+        });
+        const body = await response.json();
+        return /** @type {string} */ (body.ref);
+      };
+      await run(['approvals', 'ls'], { check: true });
+      for (const [action, summary] of [
+        ['approve', 'one'],
+        ['deny', 'two'],
+        ['cancel', 'three'],
+      ]) {
+        const ref = await approval(summary);
+        await run(['approvals', action, ref], { check: true });
+      }
+
+      await run(['board', 'set', 'all quiet'], { check: true });
+      await run(['board'], { check: true });
+
+      const token = await json([
+        'tokens',
+        'create',
+        '--role',
+        'observer',
+        '--label',
+        'parity',
+      ]);
+      await run(['tokens', 'ls'], { check: true });
+      await run(['tokens', 'revoke', token.id], { check: true });
+
+      await run(['auth', 'passkeys'], { check: true });
+      await run(['auth', 'revoke', 'no-such-passkey', '--yes']);
+      await run(['auth', 'invite', '--label', 'phone'], { check: true });
+      const invites = await json(['auth', 'invites']);
+      await run(['auth', 'uninvite', invites.invites[0].idHash], {
+        check: true,
+      });
+      await run(['auth', 'sessions'], { check: true });
+      await run(['auth', 'logout', '0'.repeat(64)]);
+      await run(['auth', 'logout-all', '--yes'], { check: true });
+
+      await d.services.nodes.register({
+        id: 'n_paritytwo',
+        name: 'two',
+        role: 'member',
+        version: '0.0.0',
+      });
+      await run(['nodes', 'ls'], { check: true });
+      await run(['nodes', 'samples', d.daemon.ctx.nodeId], { check: true });
+      await run(['nodes', 'drain', 'n_paritytwo'], { check: true });
+      await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
+      await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
+
+      await run(['orchestrator', 'status'], { check: true });
+      await run(['orchestrator', 'pane']);
+      for (const action of ['start', 'stop', 'restart', 'nudge']) {
+        await run(['orchestrator', action]);
+      }
+
+      await run(
+        ['messaging', 'add', 'telegram', '--bot-token', '-', '--disabled'],
+        {
+          stdin: '123456:telegram-token\n',
+          check: true,
+        }
+      );
+      await run(['messaging', 'ls'], { check: true });
+      await run(['messaging', 'set', 'telegram', 'label', 'Team'], {
+        check: true,
+      });
+      await run(['messaging', 'use-group', 'telegram', '-1009876543210'], {
+        check: true,
+      });
+      for (const action of [
+        'test',
+        'groups',
+        'connect',
+        'disconnect',
+        'logout',
+      ]) {
+        await run(['messaging', action, 'telegram']);
+      }
+      await run(['messaging', 'pair', 'telegram', '--timeout', '1s']);
+      await run(['messaging', 'qr', 'telegram']);
+      await run(['messaging', 'progress', 'verbose'], { check: true });
+      await run(['messaging', 'rm', 'telegram', '--yes'], { check: true });
+
+      await run(['providers'], { check: true });
+      await run(['security', 'rules'], { check: true });
+      await run(['security', 'check', 'rm', '-rf', '/'], { check: true });
+      await run(['security', 'log'], { check: true });
+      await run(['usage'], { check: true });
+      await run(['audit'], { check: true });
+      await run(['projects', 'rm', 'demo', '--yes'], { check: true });
+      await run(['people', 'rm', 'alice', '--yes'], { check: true });
+
+      const recorded = [...requests].map(entry => {
+        const [method, path] = entry.split(' ');
+        return { method, path: /** @type {string} */ (path) };
+      });
+      const files = await webFiles();
+      const { calls } = apiCalls(files);
+      const wanted = new Set(calls.map(call => `${call.method} ${call.path}`));
+      const missing = [];
+      for (const call of wanted) {
+        if (BROWSER_ONLY.has(call)) {
+          continue;
+        }
+        const [method, path] = /** @type {[string, string]} */ (
+          (EQUIVALENT.get(call) ?? call).split(' ')
+        );
+        const segments = path.split('/');
+        const matches = (/** @type {string} */ other) => {
+          const parts = other.split('/');
+          return (
+            parts.length === segments.length &&
+            segments.every(
+              (part, index) => part === 'x' || part === parts[index]
+            )
+          );
+        };
+        if (
+          !recorded.some(
+            entry => entry.method === method && matches(entry.path)
+          )
+        ) {
+          missing.push(call);
+        }
+      }
+      assert.deepEqual(
+        missing.toSorted(),
+        [],
+        'dashboard routes no CLI command reaches'
+      );
+    }
+  );
+});

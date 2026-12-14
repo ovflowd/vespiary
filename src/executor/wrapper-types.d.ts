@@ -1,0 +1,163 @@
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import type { WriteStream } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
+
+import type { z } from 'zod';
+
+import type { Paths } from '#core/types.d.ts';
+import type { ProviderEvent, UsageEntry } from '#providers/types.d.ts';
+
+import type {
+  agentReplySchema,
+  agentRequestSchema,
+  launchSpecSchema,
+} from './schemas.mjs';
+
+export interface PidInfo {
+  /** The wrapper (its process group holds nothing else). */
+  pid: number;
+  startTime: number | null;
+  attempt?: string;
+  /** The agent (leader of its own process group). */
+  agentPid?: number | null;
+  agentStartTime?: number | null;
+}
+
+export type StatusReason =
+  | 'exit'
+  | 'timeout'
+  | 'cancelled'
+  | 'spawn-error'
+  | 'setup-error';
+
+export interface JobStatus {
+  /** The launch this status belongs to. */
+  attempt?: string;
+  exitCode: number | null;
+  signal: string | null;
+  reason: StatusReason;
+  error: string | null;
+  /** The agent reported a failed run (even with exit code 0). */
+  isError: boolean;
+  sessionId: string | null;
+  resultText: string;
+  usage: UsageEntry[];
+  startedAt: number;
+  finishedAt: number;
+}
+
+export type LaunchSpec = z.output<typeof launchSpecSchema>;
+
+export interface ChildExit {
+  code: number | null;
+  signal: string | null;
+  spawnError: string | null;
+}
+
+export interface ProcStat {
+  pid: number;
+  /** R, S, D, Z, ... */
+  state: string;
+  ppid: number;
+  pgrp: number;
+  /** Clock ticks. */
+  utime: number;
+  /** Clock ticks. */
+  stime: number;
+  /** Clock ticks after boot (stable identity of a pid). */
+  startTime: number;
+  rssPages: number;
+}
+
+export interface LaunchRequest {
+  jobId: string;
+  /** The wrapper command line (`node …/vespiary.mjs exec-wrapper --job <id>`). */
+  argv: string[];
+  env: Record<string, string>;
+  cwd: string;
+  /** The wrapper's own stdout/stderr (detached launcher). */
+  logFile: string;
+  launcher: 'systemd' | 'detached';
+}
+
+export interface LaunchResult {
+  launcher: 'systemd' | 'detached';
+  pid: number | null;
+  unit: string | null;
+}
+
+export type AgentRequest = z.input<typeof agentRequestSchema>;
+export type AgentReply = z.output<typeof agentReplySchema>;
+
+/** Text an agent's output stream carried so far. */
+export interface CollectedText {
+  sessionId: string | null;
+  /** The text of the result event, which wins over the streamed text. */
+  resultText: string | null;
+  /** Text since the last tool call. */
+  streamText: string;
+  lastError: string | null;
+  isError: boolean;
+}
+
+/** What an agent's output held once it exited. */
+export interface CollectedOutput {
+  sessionId: string | null;
+  finalText: string;
+  lastError: string | null;
+  isError: boolean;
+  usage: UsageEntry[];
+}
+
+export interface OutputCollector {
+  /** Takes the next chunk of stdout and handles every line it completes. */
+  push(chunk: Buffer): void;
+  /** Handles a last line the agent did not end with a newline. */
+  flush(): void;
+  /** Notes an error the wrapper ran into, unless the agent reported one. */
+  noteError(message: string): void;
+  result(): CollectedOutput;
+}
+
+/** Runs the exec wrapper's children and stops them on a cancel or timeout. */
+export interface Supervisor extends Disposable {
+  /** Why the children stopped: `exit` while nobody stopped them. */
+  readonly reason: 'exit' | 'timeout' | 'cancelled';
+  stop(why: 'timeout' | 'cancelled'): void;
+  kill(): void;
+  run(
+    command: string,
+    args: string[],
+    spawnOptions: SpawnOptions,
+    onStart?: (child: ChildProcess) => void
+  ): Promise<ChildExit>;
+}
+
+/** The job files `Paths.job()` names. */
+export type JobFiles = ReturnType<Paths['job']>;
+
+/** One exec wrapper run, from the launch the daemon wrote. */
+export interface WrapperRun {
+  spec: LaunchSpec;
+  files: JobFiles;
+  /** What the wrapper's files get: group-readable when it runs as the agent user. */
+  mode: number;
+  env: Record<string, string>;
+  pidInfo: PidInfo;
+  parseOutputLine: (line: string) => ProviderEvent | null;
+}
+
+/** The agent's streams, and the collector its stdout goes to. */
+export interface AgentIo {
+  stdin: FileHandle | null;
+  stderr: FileHandle;
+  output: WriteStream;
+  collector: OutputCollector;
+}
+
+/** How the exec wrapper's children ended. */
+export interface ChildrenEnd {
+  exit: ChildExit;
+  setupError: string | null;
+  reason: Supervisor['reason'];
+}

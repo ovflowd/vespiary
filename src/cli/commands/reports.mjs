@@ -1,0 +1,98 @@
+import { USAGE_GROUPS } from '#services/constants.mjs';
+
+import { choice, intArg } from '../arguments.mjs';
+import { USAGE_COLUMNS } from '../columns.mjs';
+import { DEFAULT_LIMIT } from '../constants.mjs';
+import { bind, clientOptions } from '../context.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Column, Io, Output } from '../types.d.ts' */
+
+/** @type {Column[]} */
+const AUDIT_COLUMNS = [
+  { key: 'at', format: 'time' },
+  { key: 'actor' },
+  { key: 'via' },
+  { key: 'action' },
+  { key: 'target' },
+  { key: 'data', max: 60 },
+];
+
+/**
+ * Prints usage rows and, when there are any, their total.
+ *
+ * @param {Output} out - The output
+ * @param {any} usage - `GET /usage`
+ * @returns {void}
+ */
+const printUsage = (out, usage) => {
+  out.table(usage.rows, USAGE_COLUMNS, { empty: 'no usage recorded' });
+
+  if (usage.rows.length === 0) {
+    return;
+  }
+
+  out.line();
+  out.table([{ ...usage.totals, key: 'total' }], USAGE_COLUMNS);
+};
+
+/**
+ * Registers `vespiary usage` and `vespiary audit`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerReportCommands = (io, program) => {
+  const usage = program
+    .command('usage')
+    .option(
+      '--by <group>',
+      USAGE_GROUPS.join('|'),
+      choice(USAGE_GROUPS, 'group'),
+      'provider'
+    )
+    .option(
+      '--since <when>',
+      'ms, ISO date or a duration like 24h, 7d (default 30d)'
+    )
+    .option('--until <when>', 'ms, ISO date or a duration')
+    .description('token usage and cost');
+
+  bind(io, clientOptions(usage), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/usage', {
+      by: ctx.opts.by,
+      since: ctx.opts.since,
+      until: ctx.opts.until,
+    });
+
+    ctx.out.result(body, data => printUsage(ctx.out, data));
+  });
+
+  const audit = program
+    .command('audit')
+    .option(
+      '--limit <n>',
+      'how many (default 50)',
+      intArg({ min: 1, max: 1000 })
+    )
+    .option('--action <action>', 'only this action, e.g. settings.update')
+    .option('--actor <actor>', 'only this actor')
+    .option('--before <id>', 'page: entries older than this id')
+    .description('the audit log of admin actions');
+
+  bind(io, clientOptions(audit), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/audit', {
+      limit: ctx.opts.limit ?? DEFAULT_LIMIT,
+      action: ctx.opts.action,
+      actor: ctx.opts.actor,
+      before: ctx.opts.before,
+    });
+
+    ctx.out.result(body, data =>
+      ctx.out.table(data.entries, AUDIT_COLUMNS, { empty: 'no entries' })
+    );
+  });
+};

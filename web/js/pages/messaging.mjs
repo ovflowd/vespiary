@@ -1,0 +1,107 @@
+import { useState } from 'preact/hooks';
+
+import { ChannelCard } from '../components/channels/channel-card.mjs';
+import { ChannelForm } from '../components/channels/channel-form.mjs';
+import { Modal } from '../components/dialog.mjs';
+import { Icon } from '../components/icons.mjs';
+import { PeoplePanel } from '../components/people.mjs';
+import { TabPanel, Tabs } from '../components/tabs.mjs';
+import {
+  Card,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  PageHeader,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+const TABS = [
+  { id: 'channels', label: 'Channels' },
+  { id: 'people', label: 'People & identities' },
+];
+
+/**
+ * The chat channels, each as a card, and a dialog to add one.
+ *
+ * @returns {Markup} The panel
+ */
+const ChannelsPanel = () => {
+  const messaging = useResource(
+    signal => api.get('/messaging/channels', { signal }),
+    [],
+    { events: ['messaging.status', 'settings.changed'] }
+  );
+  const [adding, setAdding] = useState(false);
+  /** @type {any[]} */
+  const channels = messaging.data?.channels ?? [];
+  const ids = channels.map(channel => channel.id);
+  /** Closes the dialog and reloads the channels. */
+  const added = () => {
+    setAdding(false);
+    void messaging.reload();
+  };
+
+  return html`<div class="stack">
+    <div class="row between">
+      <p class="muted">
+        WhatsApp, Telegram, Discord and Slack. Chat-wide options (progress
+        level, approvals, attachments, voice notes) are under
+        <a href=${href('/settings/messaging')}>Settings → messaging</a>.
+      </p>
+      <button type="button" class="primary" onClick=${() => setAdding(true)}>
+        <${Icon} name="plus" />Add channel
+      </button>
+    </div>
+    <${ErrorNotice} error=${messaging.error} retry=${messaging.reload} />
+    <${Loaded}
+      loading=${messaging.loading}
+      empty=${channels.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No channels yet">Add one to reach Vespiary from your phone.<//><//>`}
+    >
+      <div class="grid wide">
+        ${channels.map(channel => html`<${ChannelCard} channel=${channel} allIds=${ids} onChanged=${messaging.reload} />`)}
+      </div>
+    <//>
+    <${Modal}
+      open=${adding}
+      title="Add a channel"
+      onClose=${() => setAdding(false)}
+      wide=${true}
+    >
+      <${ChannelForm}
+        existingIds=${ids}
+        onDone=${added}
+        onCancel=${() => setAdding(false)}
+      />
+    <//>
+  </div>`;
+};
+
+/**
+ * Chat channels and the humans Vespiary talks to, one tab each.
+ *
+ * @returns {Markup} The page
+ */
+export const MessagingPage = () => {
+  const tab =
+    location.value.query.get('tab') === 'people' ? 'people' : 'channels';
+
+  return html`<${PageHeader}
+      title="Messaging & people"
+      description="Chat channels and the humans Vespiary talks to."
+    />
+    <${Tabs}
+      label="Messaging"
+      value=${tab}
+      onChange=${(/** @type {string} */ next) => setQuery({ tab: next === 'channels' ? null : next })}
+      tabs=${TABS}
+    />
+    <${TabPanel} id=${tab}
+      >${tab === 'people' ? html`<${PeoplePanel} />` : html`<${ChannelsPanel} />`}<//
+    >`;
+};

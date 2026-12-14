@@ -1,0 +1,513 @@
+import { z } from 'zod';
+
+import {
+  assertSection,
+  defaultSettings,
+  isSettingsSection,
+  secretPaths,
+  SECTION_SCHEMAS,
+  SETTINGS_SECTIONS,
+} from '#config/settings.mjs';
+import { isPlainObject, mergePatch } from '#config/utils.mjs';
+import {
+  conflict,
+  invalid,
+  isVespiaryError,
+  VespiaryError,
+} from '#core/errors.mjs';
+import { getAt, setAt } from '#core/value-path.mjs';
+
+import { isSecretRef, refToId } from './secrets.mjs';
+import { bindOperations, fromJson, toJson } from './utils.mjs';
+
+/** @import { Settings, SettingsSection } from '#config/types.d.ts' */
+/**
+ * @import {
+ *   SecretsService,
+ *   ServiceDeps,
+ *   SettingsDeps,
+ *   SettingsEntry,
+ *   SettingsService,
+ *   SettingsValidator,
+ *   SettingsWriteOptions,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The secret refs a section's value points to.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {any} value - The section's value
+ * @returns {Set<string>} The refs
+ */
+const collectRefs = (section, value) =>
+  new Set(
+    secretPaths(section, value)
+      .map(path => getAt(value, path))
+      .filter(isSecretRef)
+  );
+
+/**
+ * Reads a section from the store, falling back to its defaults. A row
+ * written by an older version may miss newer fields: parsing fills their
+ * defaults. If it no longer validates at all, defaults are used rather than
+ * refusing to start.
+ *
+ * @param {SettingsDeps} deps - The store
+ * @param {SettingsSection} section - The section
+ * @returns {Promise<SettingsEntry>} The section's entry
+ */
+const read = async ({ store }, section) => {
+  const schema = SECTION_SCHEMAS[section];
+  const row = await store.get('SELECT * FROM settings WHERE key = ?', [
+    section,
+  ]);
+
+  if (!row) {
+    return {
+      section,
+      value: schema.parse(undefined),
+      version: 0,
+      updatedAt: null,
+      updatedBy: null,
+    };
+  }
+
+  const parsed = schema.safeParse(fromJson(row.value, {}));
+
+  return {
+    section,
+    value: parsed.success ? parsed.data : schema.parse(undefined),
+    version: Number(row.version),
+    updatedAt: Number(row.updated_at),
+    updatedBy: row.updated_by ?? null,
+  };
+};
+
+/**
+ * Reads a section, through the cache outside transactions; inside one the
+ * store is always read, so the transaction sees its own writes.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @param {SettingsSection} section - The section
+ * @returns {Promise<SettingsEntry>} The section's entry
+ */
+const load = async (deps, section) => {
+  const inTx = deps.store.inTx();
+  const cached = inTx ? undefined : deps.cache.get(section);
+
+  if (cached) {
+    return cached;
+  }
+
+  const entry = await read(deps, section);
+
+  if (!inTx) {
+    deps.cache.set(section, entry);
+  }
+
+  return entry;
+};
+
+/**
+ * Reads every section.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @returns {Promise<Settings>} The settings
+ */
+const loadAll = async deps => {
+  const all = /** @type {any} */ ({});
+
+  for (const section of SETTINGS_SECTIONS) {
+    const entry = await load(deps, section);
+
+    all[section] = entry.value;
+  }
+
+  return all;
+};
+
+/**
+ * Moves plaintext in a section's secret fields to the secrets table,
+ * replacing it with a ref, checks that refs exist, and deletes the refs the
+ * previous value used that the next one does not.
+ *
+ * @param {SecretsService} secrets - The secrets service
+ * @param {SettingsSection} section - The section
+ * @param {{ previous: any, next: any }} values - The stored value and the
+ * value being written, which is changed in place
+ * @returns {Promise<void>}
+ */
+const storeSecrets = async (secrets, section, { previous, next }) => {
+  for (const path of secretPaths(section, next)) {
+    const item = getAt(next, path);
+
+    if (typeof item !== 'string' || item === '') {
+      continue;
+    }
+
+    if (isSecretRef(item)) {
+      await secrets.get(refToId(item));
+      continue;
+    }
+
+    const ref = await secrets.toRef(item, {
+      kind: `settings.${section}`,
+      label: path.join('.'),
+    });
+
+    setAt(next, path, ref);
+  }
+
+  const keep = collectRefs(section, next);
+
+  for (const ref of collectRefs(section, previous)) {
+    if (!keep.has(ref)) {
+      try {
+        await secrets.remove(refToId(ref));
+      } catch {
+        // Already gone: nothing left to clean up.
+      }
+    }
+  }
+};
+
+/**
+ * Validates a section's new value against its schema.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {unknown} value - The merged value
+ * @returns {any} The parsed value, with defaults filled in
+ */
+const parseSection = (section, value) => {
+  const result = SECTION_SCHEMAS[section].safeParse(value);
+
+  if (result.success) {
+    return result.data;
+  }
+
+  throw new VespiaryError(
+    'E_INVALID',
+    `invalid ${section} settings: ${z.prettifyError(result.error)}`,
+    {
+      details: result.error.issues.map(issue => ({
+        path: [section, ...issue.path.map(String)],
+        message: issue.message,
+      })),
+    }
+  );
+};
+
+/**
+ * Runs the cross-section validators on a section's new value. A validator
+ * rejects by returning a message or throwing; Vespiary errors pass through
+ * as they are.
+ *
+ * @param {SettingsDeps} deps - The store, cache and validators
+ * @param {SettingsSection} section - The section
+ * @param {any} value - The parsed value
+ * @returns {Promise<void>}
+ */
+const runValidators = async (deps, section, value) => {
+  const stored = await loadAll(deps);
+  const all = /** @type {Settings} */ ({ ...stored, [section]: value });
+
+  for (const validator of deps.validators) {
+    let message;
+
+    try {
+      message = await validator(section, value, all);
+    } catch (error) {
+      if (isVespiaryError(error)) {
+        throw error;
+      }
+
+      message = /** @type {Error} */ (error).message;
+    }
+
+    if (message) {
+      throw invalid(message);
+    }
+  }
+};
+
+/**
+ * Stores a section's new value, guarded by its current version.
+ *
+ * @param {SettingsDeps} deps - The store, transactor, clock and cache
+ * @param {SettingsEntry} current - The entry being replaced
+ * @param {{ value: any, by: string | null }} next - The new value, and who
+ * wrote it
+ * @returns {Promise<SettingsEntry>} The new entry
+ */
+const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
+  const { section } = current;
+  const now = clock.now();
+  const version = current.version + 1;
+  const [sql, params] =
+    current.version === 0
+      ? [
+          `INSERT INTO settings (key, value, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (key) DO NOTHING`,
+          [section, toJson(value), version, now, by],
+        ]
+      : [
+          'UPDATE settings SET value = ?, version = ?, updated_at = ?, updated_by = ? WHERE key = ? AND version = ?',
+          [toJson(value), version, now, by, section, current.version],
+        ];
+  const written = await store.run(sql, params);
+
+  if (written.changes === 0) {
+    throw conflict(`settings section ${section} changed concurrently`);
+  }
+
+  /** @type {SettingsEntry} */
+  const entry = { section, value, version, updatedAt: now, updatedBy: by };
+
+  tx.onCommit(() => cache.set(section, entry));
+  await tx.append(
+    'settings.changed',
+    { kind: 'settings', id: section },
+    { section, version, by }
+  );
+
+  return entry;
+};
+
+/**
+ * Merges, validates and stores one section, inside the caller's
+ * transaction.
+ *
+ * @param {SettingsDeps} deps - The store, transactor, clock, cache,
+ * validators and secrets service
+ * @param {SettingsSection} section - The section
+ * @param {{ patch: unknown, options: SettingsWriteOptions }} change - The
+ * patch and how to apply it
+ * @returns {Promise<SettingsEntry>} The new entry
+ */
+const write = async (deps, section, { patch, options }) => {
+  if (!options.replace && !isPlainObject(patch)) {
+    throw invalid(`settings patch for ${section} must be an object`);
+  }
+
+  const current = await load(deps, section);
+  const { expectedVersion } = options;
+
+  if (
+    expectedVersion !== undefined &&
+    expectedVersion !== null &&
+    expectedVersion !== current.version
+  ) {
+    throw conflict(
+      `settings section ${section} changed (version ${current.version}, expected ${expectedVersion})`,
+      { version: current.version }
+    );
+  }
+
+  const merged = options.replace
+    ? structuredClone(patch)
+    : mergePatch(current.value, patch);
+
+  await storeSecrets(deps.secretsService, section, {
+    previous: current.value,
+    next: merged,
+  });
+
+  const value = parseSection(section, merged);
+
+  await runValidators(deps, section, value);
+
+  return persist(deps, current, { value, by: options.by ?? null });
+};
+
+/**
+ * A copy of one section with its defaults applied, safe to change.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @param {SettingsSection} section - The section
+ * @returns {Promise<any>} A copy of its value
+ */
+const get = async (deps, section) => {
+  const entry = await load(deps, assertSection(section));
+
+  return structuredClone(entry.value);
+};
+
+/**
+ * Reads every section.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @returns {Promise<Settings>} A copy of the settings
+ */
+const getAll = async deps => {
+  const all = await loadAll(deps);
+
+  return structuredClone(all);
+};
+
+/**
+ * Reads one section with its version and who last wrote it.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @param {string} section - The section
+ * @returns {Promise<SettingsEntry>} A copy of its entry
+ */
+const entry = async (deps, section) => {
+  const found = await load(deps, assertSection(section));
+
+  return structuredClone(found);
+};
+
+/**
+ * Reads every section with its version and who last wrote it.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @returns {Promise<SettingsEntry[]>} Copies of the entries
+ */
+const entries = async deps => {
+  /** @type {SettingsEntry[]} */
+  const found = [];
+
+  for (const section of SETTINGS_SECTIONS) {
+    const loaded = await load(deps, section);
+
+    found.push(structuredClone(loaded));
+  }
+
+  return found;
+};
+
+/**
+ * Merge-patches one section (arrays replace), validates and stores it, and
+ * bumps its version. Plaintext in secret fields moves to the secrets table
+ * and is replaced by a ref; refs no longer used are deleted.
+ *
+ * @param {SettingsDeps} deps - The service's dependencies
+ * @param {string} section - The section
+ * @param {unknown} patch - The merge patch, or the whole value with
+ * `replace`
+ * @param {SettingsWriteOptions} [options] - Who writes, the expected
+ * version (`E_CONFLICT` on mismatch) and whether to replace
+ * @returns {Promise<SettingsEntry>} A copy of the new entry
+ */
+const update = async (deps, section, patch, options = {}) => {
+  const name = assertSection(section);
+  const written = await deps.tx.run(() =>
+    write(deps, name, { patch, options })
+  );
+
+  return structuredClone(written);
+};
+
+/**
+ * Updates several sections atomically, without a version check.
+ *
+ * @param {SettingsDeps} deps - The service's dependencies
+ * @param {Record<string, unknown>} patches - Patches by section
+ * @param {Omit<SettingsWriteOptions, 'expectedVersion'>} [options] - Who
+ * writes and whether to replace
+ * @returns {Promise<SettingsEntry[]>} Copies of the new entries
+ */
+const updateMany = async (deps, patches, options = {}) => {
+  const names = Object.keys(patches).map(assertSection);
+  const written = await deps.tx.run(async () => {
+    /** @type {SettingsEntry[]} */
+    const done = [];
+
+    for (const name of names) {
+      const next = await write(deps, name, { patch: patches[name], options });
+
+      done.push(next);
+    }
+
+    return done;
+  });
+
+  return structuredClone(written);
+};
+
+/**
+ * Whether a section was ever written; seeding only fills unwritten ones.
+ *
+ * @param {SettingsDeps} deps - The store
+ * @param {string} section - The section
+ * @returns {Promise<boolean>} True once written
+ */
+const isWritten = async ({ store }, section) => {
+  const row = await store.get('SELECT version FROM settings WHERE key = ?', [
+    assertSection(section),
+  ]);
+
+  return Boolean(row);
+};
+
+/**
+ * Adds a cross-section validator.
+ *
+ * @param {SettingsDeps} deps - The validators
+ * @param {SettingsValidator} validator - The validator
+ * @returns {() => void} Removes the validator again
+ */
+const registerValidator = ({ validators }, validator) => {
+  validators.add(validator);
+
+  return () => {
+    validators.delete(validator);
+  };
+};
+
+/**
+ * Drops the in-memory cache, for tests or after an out-of-band change to the
+ * store.
+ *
+ * @param {SettingsDeps} deps - The cache
+ * @returns {void}
+ */
+const invalidate = ({ cache }) => {
+  cache.clear();
+};
+
+/**
+ * Runtime settings, one versioned section per row, cached in memory and
+ * invalidated by other nodes' `settings.changed` events.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {{ secrets: SecretsService }} services - The secrets service
+ * @returns {SettingsService} The settings service
+ */
+export const createSettingsService = (deps, { secrets }) => {
+  /** @type {SettingsDeps} */
+  const settingsDeps = {
+    ...deps,
+    secretsService: secrets,
+    cache: new Map(),
+    validators: new Set(),
+  };
+
+  deps.events.on('settings.changed', event => {
+    const { section } = event.data;
+
+    if (
+      event.remote &&
+      typeof section === 'string' &&
+      isSettingsSection(section)
+    ) {
+      settingsDeps.cache.delete(section);
+    }
+  });
+
+  return /** @type {SettingsService} */ ({
+    ...bindOperations(settingsDeps, {
+      get,
+      getAll,
+      entry,
+      entries,
+      update,
+      updateMany,
+      isWritten,
+      registerValidator,
+      invalidate,
+    }),
+    defaults: defaultSettings,
+  });
+};

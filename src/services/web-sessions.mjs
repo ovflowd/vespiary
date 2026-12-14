@@ -1,0 +1,248 @@
+import { hash } from 'node:crypto';
+
+import { randomToken } from '#core/ids.mjs';
+
+import {
+  LAST_USED_RESOLUTION_MS,
+  SESSION_ID_BYTES,
+  SESSION_ID_MAX_LENGTH,
+  SESSION_MAX_AGE_MS,
+  USER_AGENT_MAX,
+} from './constants.mjs';
+import { bindOperations } from './utils.mjs';
+import {
+  addCredential,
+  getCredential,
+  listCredentials,
+  removeCredential,
+  touchCredential,
+} from './web-credentials.mjs';
+import {
+  checkInvite,
+  completeSetup,
+  consumeInvite,
+  createInvite,
+  createSetupCode,
+  listInvites,
+  revokeInvite,
+  setupState,
+  verifySetupCode,
+} from './web-setup.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   ServiceDeps,
+ *   WebAuthnCredential,
+ *   WebSession,
+ *   WebSessionsService,
+ * } from './types.d.ts'
+ */
+
+const SELECT_SESSIONS =
+  'SELECT s.*, c.user_label FROM web_sessions s LEFT JOIN webauthn_credentials c ON c.id = s.credential_id';
+
+/**
+ * Maps a `web_sessions` row joined with its credential's label.
+ *
+ * @param {Row} row - The row
+ * @returns {WebSession} The session
+ */
+const toSession = row => ({
+  idHash: row.id_hash,
+  credentialId: row.credential_id ?? null,
+  userLabel: row.user_label ?? null,
+  createdAt: Number(row.created_at),
+  expiresAt: Number(row.expires_at),
+  lastSeenAt: Number(row.last_seen_at),
+  ip: row.ip ?? null,
+  userAgent: row.user_agent ?? null,
+});
+
+/**
+ * Starts a dashboard session; only the SHA-256 of its id is stored.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {{ credentialId: string | null, ttlMs: number, ip?: string | null,
+ * userAgent?: string | null }} input - The passkey signed in with, the
+ * session's lifetime and the client
+ * @returns {Promise<{ sessionId: string, expiresAt: number }>} The raw id,
+ * which goes into the cookie only
+ */
+const create = async ({ store, clock }, input) => {
+  const sessionId = randomToken(SESSION_ID_BYTES);
+  const now = clock.now();
+  const expiresAt = now + Math.min(input.ttlMs, SESSION_MAX_AGE_MS);
+
+  await store.run(
+    `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      hash('sha256', sessionId),
+      input.credentialId,
+      now,
+      expiresAt,
+      now,
+      input.ip ?? null,
+      input.userAgent?.slice(0, USER_AGENT_MAX) ?? null,
+    ]
+  );
+
+  return { sessionId, expiresAt };
+};
+
+/**
+ * Checks a session cookie. A valid session's sliding expiry moves to now +
+ * `ttlMs`, never past `SESSION_MAX_AGE_MS` after it was created; an expired
+ * session is deleted.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} sessionId - The raw session id from the cookie
+ * @param {{ ttlMs: number }} options - The sliding lifetime
+ * @returns {Promise<WebSession | null>} The session, or null
+ */
+const verify = async ({ store, clock }, sessionId, options) => {
+  if (!sessionId || sessionId.length > SESSION_ID_MAX_LENGTH) {
+    return null;
+  }
+
+  const idHash = hash('sha256', sessionId);
+  const row = await store.get(`${SELECT_SESSIONS} WHERE s.id_hash = ?`, [
+    idHash,
+  ]);
+
+  if (!row) {
+    return null;
+  }
+
+  const now = clock.now();
+
+  if (Number(row.expires_at) <= now) {
+    await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [idHash]);
+
+    return null;
+  }
+
+  const session = toSession(row);
+
+  if (now - session.lastSeenAt < LAST_USED_RESOLUTION_MS) {
+    return session;
+  }
+
+  const expiresAt = Math.min(
+    now + options.ttlMs,
+    session.createdAt + SESSION_MAX_AGE_MS
+  );
+
+  await store.run(
+    'UPDATE web_sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?',
+    [now, expiresAt, idHash]
+  );
+
+  return { ...session, lastSeenAt: now, expiresAt };
+};
+
+/**
+ * Ends a session by the digest of its id.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idHash - The session id's SHA-256, hex
+ * @returns {Promise<boolean>} Whether the session existed
+ */
+const revokeByHash = async ({ store }, idHash) => {
+  const result = await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [
+    idHash,
+  ]);
+
+  return result.changes > 0;
+};
+
+/**
+ * Ends a session (sign-out).
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} sessionId - The raw session id
+ * @returns {Promise<boolean>} Whether the session existed
+ */
+const revoke = (deps, sessionId) =>
+  revokeByHash(deps, hash('sha256', sessionId));
+
+/**
+ * Ends every session.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<number>} How many sessions ended
+ */
+const revokeAll = async ({ store }) => {
+  const result = await store.run('DELETE FROM web_sessions');
+
+  return result.changes;
+};
+
+/**
+ * Lists the live sessions, most recently seen first.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @returns {Promise<WebSession[]>} The sessions
+ */
+const list = async ({ store, clock }) => {
+  const rows = await store.all(
+    `${SELECT_SESSIONS} WHERE s.expires_at > ? ORDER BY s.last_seen_at DESC`,
+    [clock.now()]
+  );
+
+  return rows.map(toSession);
+};
+
+/**
+ * Deletes expired sessions and invites.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @returns {Promise<number>} How many sessions were deleted
+ */
+const pruneExpired = async ({ store, clock }) => {
+  const now = clock.now();
+  const sessions = await store.run(
+    'DELETE FROM web_sessions WHERE expires_at <= ?',
+    [now]
+  );
+
+  await store.run('DELETE FROM registration_invites WHERE expires_at <= ?', [
+    now,
+  ]);
+
+  return sessions.changes;
+};
+
+/**
+ * Storage for the passkey dashboard: sessions (only SHA-256 of the session
+ * id is stored), the one-time setup code, registration invites and WebAuthn
+ * credentials. The WebAuthn ceremonies themselves live in `src/api/auth/`.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns The web sessions service
+ */
+export const createWebSessionsService = deps =>
+  bindOperations(deps, {
+    create,
+    verify,
+    revoke,
+    revokeByHash,
+    revokeAll,
+    list,
+    pruneExpired,
+    setupState,
+    createSetupCode,
+    verifySetupCode,
+    completeSetup,
+    createInvite,
+    checkInvite,
+    consumeInvite,
+    listInvites,
+    revokeInvite,
+    listCredentials,
+    getCredential,
+    addCredential,
+    touchCredential,
+    removeCredential,
+  });

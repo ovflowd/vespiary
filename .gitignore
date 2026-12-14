@@ -1,0 +1,17 @@
+node_modules/
+coverage/
+.terraform/
+.build/
+.dev/
+master.key
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+.DS_Store
+.idea/
+.vscode/

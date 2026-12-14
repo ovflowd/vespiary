@@ -1,0 +1,5 @@
+{
+  "all": true,
+  "include": ["bin/**", "scripts/**", "src/**"],
+  "exclude": ["**/__tests__/**", "**/*.d.ts", "scripts/oxlint-plugin.mjs"]
+}

@@ -1,0 +1,278 @@
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+
+import { createLogger } from '#core/logger.mjs';
+import { createSecrets } from '#core/secrets.mjs';
+import { createTestServices, TEST_KEY } from '#test/services.mjs';
+
+import { createOrchestrator } from '../../controller.mjs';
+
+/**
+ * @import {
+ *   BuildOptions,
+ *   DetectResult,
+ *   Invocation,
+ *   ProviderAdapter,
+ * } from '#providers/types.d.ts'
+ */
+/** @import { Tmux } from '../../types.d.ts' */
+
+export const READY_PANE = 'Claude\n\n> \n';
+export const DIALOG_PANE =
+  'Bash(git push --force)\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n';
+
+/**
+ * A tmux stand-in: one session, a pane whose text the test sets, and a log of
+ * what was typed.
+ */
+export function createFakeTmux() {
+  /** @type {(string | string[])[]} */
+  const typed = [];
+  /** @type {{ cwd: string, argv: string[] }[]} */
+  const sessions = [];
+  /** @type {string[]} */
+  const captures = [];
+  /**
+   * alive: the session exists; dead: its program exited and tmux keeps the pane
+   * (remain-on-exit).
+   */
+  const state = {
+    alive: false,
+    dead: false,
+    exitStatus: /** @type {number | null} */ (null),
+    pane: READY_PANE,
+    kills: 0,
+  };
+  /** @type {Tmux & { typed: typeof typed, sessions: typeof sessions, captures: string[], state: typeof state }} */
+  const tmux = {
+    socket: 'vespiary-test',
+    session: 'orch-test',
+    typed,
+    sessions,
+    captures,
+    state,
+    async hasSession() {
+      return state.alive && !state.dead;
+    },
+    async paneState() {
+      return state.alive
+        ? { dead: state.dead, exitStatus: state.dead ? state.exitStatus : null }
+        : null;
+    },
+    async newSession({ cwd, argv }) {
+      sessions.push({ cwd, argv });
+      state.alive = true;
+      state.dead = false;
+      state.pane = READY_PANE;
+    },
+    async killSession() {
+      if (state.alive) {
+        state.kills += 1;
+      }
+      state.alive = false;
+      state.dead = false;
+    },
+    async capture() {
+      if (!state.alive) {
+        throw new Error('tmux capture-pane failed: no such session');
+      }
+      return captures.shift() ?? state.pane;
+    },
+    async sendLiteral(text) {
+      typed.push(text);
+    },
+    async sendKeys(...keys) {
+      typed.push(keys);
+    },
+  };
+  return tmux;
+}
+
+/**
+ * A provider adapter that records its build options and runs a small node
+ * script for headless turns.
+ * @param {{ headlessScript?: string, interactive?: boolean, headless?: boolean, sessionUsage?: boolean,
+ *   detected?: DetectResult, interactiveEnv?: Record<string, string> }} [options]
+ */
+export function createFakeProvider(options = {}) {
+  /** @type {BuildOptions[]} */
+  const builds = [];
+  /** @type {BuildOptions[]} */
+  const turns = [];
+  /** @type {ProviderAdapter & { builds: BuildOptions[], turns: BuildOptions[] }} */
+  const adapter = {
+    id: 'claude',
+    label: 'Fake Claude',
+    capabilities: {
+      orchestrator: true,
+      swarm: true,
+      headless: options.headless ?? true,
+      interactive: options.interactive ?? true,
+      hooks: true,
+      sandbox: false,
+      mcp: true,
+    },
+    capabilitiesFor() {
+      return adapter.capabilities;
+    },
+    checkRole: () => null,
+    sessionUsage: options.sessionUsage,
+    detect: async () =>
+      options.detected ?? { installed: true, version: '1.0.0' },
+    buildExec() {
+      throw new Error('not used by the orchestrator');
+    },
+    buildInteractive(opts) {
+      builds.push(opts);
+      return {
+        command: '/opt/fake/agent',
+        args: [
+          '--model',
+          String(opts.model),
+          ...(opts.resume ? ['--continue'] : []),
+          String(opts.initialPrompt),
+        ],
+        env: { FAKE_PROVIDER_ENV: '1', ...options.interactiveEnv },
+        stdin: 'ignore',
+        files: [
+          {
+            path: join(String(opts.filesDir), 'settings.json'),
+            content: '{}\n',
+            mode: 0o600,
+          },
+          {
+            path: join(String(opts.filesDir), 'shared.json'),
+            content: 'new\n',
+            mode: 0o600,
+            onlyIfMissing: true,
+          },
+        ],
+        parser: 'fake',
+      };
+    },
+    buildHeadlessTurn(opts) {
+      turns.push(opts);
+      return /** @type {Invocation} */ ({
+        command: process.execPath,
+        args: [
+          '-e',
+          options.headlessScript ?? HEADLESS_SCRIPT,
+          String(opts.sessionId ?? ''),
+        ],
+        env: { FAKE_PROVIDER_ENV: '1' },
+        stdin: 'prompt',
+        files: [],
+        parser: 'fake',
+      });
+    },
+    parseOutputLine(line) {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    },
+    paneHints: {
+      busy: [/esc to interrupt/i],
+      ready: [/^>\s*$/m],
+      dialog: [/Do you want to proceed\?/],
+    },
+    credentialEnv: [],
+    credentialEnvFor: () => ({}),
+    instructionsFile: 'CLAUDE.md',
+    loginFiles: [],
+    login: null,
+    builds,
+    turns,
+  };
+  return adapter;
+}
+
+/**
+ * Echoes the prompt, reports a session id and usage, and the env names it got.
+ */
+export const HEADLESS_SCRIPT = `
+let input = "";
+process.stdin.on("data", (chunk) => { input += chunk; });
+process.stdin.on("end", () => {
+  const out = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+  out({ type: "session", sessionId: "sess-" + (process.argv[1] || "new") });
+  out({ type: "text", text: "prompt: " + input.split("\\n")[0] });
+  out({ type: "tool", name: "list_requests" });
+  out({ type: "text", text: "env: " + Object.keys(process.env).filter((name) => /^(VESPIARY_|FAKE_|SECRET)/.test(name)).sort().join(",") });
+  out({ type: "usage", usage: { scope: "total", entries: [{ model: "fake-1", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, costUsd: 0.01 }] } });
+  out({ type: "result", text: "done" });
+});
+`;
+
+/**
+ * Lets pending promise callbacks and event handlers run, one event-loop turn
+ * per round.
+ *
+ * @param {number} [rounds] - Event-loop turns to yield
+ * @returns {Promise<void>}
+ */
+export async function settle(rounds = 20) {
+  for (let round = 0; round < rounds; round += 1) {
+    await setImmediate();
+  }
+}
+
+/**
+ * An orchestrator over fresh services, a fake tmux, a fake provider and a
+ * manual clock; ticks run only when called.
+ * @param
+ * {{ provider?: ReturnType<typeof createFakeProvider>, leader?: boolean }}
+ * [options]
+ */
+export async function createHarness(options = {}) {
+  const t = await createTestServices();
+  const tmux = createFakeTmux();
+  const provider = options.provider ?? createFakeProvider();
+  const leader = { value: options.leader ?? true };
+  const ctx = {
+    config: /** @type {any} */ ({
+      listen: { host: '0.0.0.0', port: 7777 },
+      cluster: { nodeName: 'alpha' },
+    }),
+    services: t.services,
+    events: t.events,
+    log: createLogger({ level: process.env.TEST_LOG ?? 'silent' }),
+    paths: t.paths,
+    nodeId: t.nodeId,
+    isLeader: () => leader.value,
+    leaderEpoch: () => (leader.value ? 1 : 0),
+    verifyLeader: async () => leader.value,
+    url: () => null,
+    secrets: createSecrets(TEST_KEY),
+    clock: t.clock,
+  };
+  const orchestrator = createOrchestrator({
+    ctx,
+    tmux,
+    getProvider: () => provider,
+    sleep: async () => {},
+    tickMs: 0,
+    wakeDebounceMs: 0,
+    env: {
+      PATH: '/usr/bin:/bin',
+      HOME: '/home/test',
+      SECRET_DAEMON_TOKEN: 'must-not-leak',
+    },
+    nodePath: '/usr/bin/node',
+  });
+  return {
+    ...t,
+    ctx,
+    tmux,
+    provider,
+    leader,
+    orchestrator,
+    /** @param {string} type */
+    countOf: type => t.recorded.filter(event => event.type === type).length,
+    async close() {
+      await orchestrator.stop();
+      await t.cleanup();
+    },
+  };
+}

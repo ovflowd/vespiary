@@ -1,0 +1,188 @@
+import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+
+import {
+  PANE_LINES,
+  TMUX_HEIGHT,
+  TMUX_SESSION,
+  TMUX_SOCKET,
+  TMUX_TIMEOUT_MS,
+  TMUX_WIDTH,
+} from './constants.mjs';
+
+/** @import { PaneState, Tmux, TmuxRunner } from './types.d.ts' */
+
+/**
+ * The real runner. tmux forks its server from the first client, and the
+ * server's environment becomes the base of every pane, so clients get an
+ * explicit minimal environment rather than the daemon's (which may hold
+ * secrets).
+ *
+ * @param {{ socket?: string, env?: Record<string, string> }} [options] - The
+ * server's socket and the clients' environment
+ * @returns {TmuxRunner} The runner
+ */
+export const createTmuxRunner = (options = {}) => {
+  const socket = options.socket ?? TMUX_SOCKET;
+  const env = options.env ?? {
+    LANG: 'C.UTF-8',
+    ...minimalEnv(process.env),
+    TERM: 'xterm-256color',
+  };
+
+  return async args => {
+    const result = await runCommand('tmux', ['-L', socket, ...args], {
+      env,
+      timeoutMs: TMUX_TIMEOUT_MS,
+    });
+    if (result.code !== 0) {
+      throw new Error(`tmux ${args[0]} failed: ${commandFailure(result)}`);
+    }
+
+    return result.stdout;
+  };
+};
+
+/**
+ * tmux ends a command at an argument that ends with `;` (and turns a final `\;`
+ * into `;`), so a trailing `;` of a program argument is escaped.
+ *
+ * @param {string} arg - A program argument
+ * @returns {string} The argument as tmux must receive it
+ */
+const literalArg = arg => (arg.endsWith(';') ? `${arg.slice(0, -1)}\\;` : arg);
+
+/**
+ * The pane's state, or null when the session does not exist.
+ *
+ * @param {TmuxRunner} run - Runs tmux
+ * @param {string} pane - The pane's target
+ * @returns {Promise<PaneState | null>} Whether its program exited, and how
+ */
+const readPaneState = async (run, pane) => {
+  let text;
+  try {
+    text = await run([
+      'display-message',
+      '-p',
+      '-t',
+      pane,
+      '#{pane_dead} #{pane_dead_status}',
+    ]);
+  } catch {
+    return null;
+  }
+
+  const [dead, status] = text.trim().split(' ');
+
+  return { dead: dead === '1', exitStatus: status ? Number(status) : null };
+};
+
+/**
+ * The orchestrator's tmux session, driven through `run`.
+ *
+ * @param {{ run?: TmuxRunner, socket?: string, session?: string }} [options]
+ * - The runner, socket and session name
+ * @returns {Tmux} The session's operations
+ */
+export const createTmux = (options = {}) => {
+  const socket = options.socket ?? TMUX_SOCKET;
+  const session = options.session ?? TMUX_SESSION;
+  const run = options.run ?? createTmuxRunner({ socket });
+  // `=` makes tmux match the session name exactly instead of as a prefix.
+  const target = `=${session}`;
+  const pane = `${target}:`;
+
+  return {
+    socket,
+    session,
+
+    /**
+     * The pane's state.
+     *
+     * @returns {Promise<PaneState | null>} Null when there is no session
+     */
+    paneState: () => readPaneState(run, pane),
+
+    /**
+     * Whether the session exists and its program still runs.
+     *
+     * @returns {Promise<boolean>} True while it runs
+     */
+    async hasSession() {
+      const state = await readPaneState(run, pane);
+
+      return state !== null && !state.dead;
+    },
+
+    /**
+     * Starts the session. Several arguments after the options make tmux exec
+     * the command directly, without a shell. remain-on-exit is set in the same
+     * command list, before the server can see the program exit, so even an
+     * instant exit keeps its pane.
+     *
+     * @param {{ cwd: string, argv: string[], width?: number, height?: number }}
+     * options - The program and its window
+     * @returns {Promise<void>}
+     */
+    async newSession({ cwd, argv, width = TMUX_WIDTH, height = TMUX_HEIGHT }) {
+      await run([
+        'new-session',
+        '-d',
+        '-s',
+        session,
+        '-x',
+        String(width),
+        '-y',
+        String(height),
+        '-c',
+        cwd,
+        ...argv.map(literalArg),
+        ';',
+        'set-option',
+        '-w',
+        '-t',
+        pane,
+        'remain-on-exit',
+        'on',
+      ]);
+    },
+
+    /**
+     * Ends the session; one that is already gone is fine.
+     *
+     * @returns {Promise<void>}
+     */
+    async killSession() {
+      await run(['kill-session', '-t', target]).catch(() => '');
+    },
+
+    /**
+     * The pane's text.
+     *
+     * @param {{ lines?: number }} [options] - How many lines of history
+     * @returns {Promise<string>} The snapshot
+     */
+    capture: ({ lines = PANE_LINES } = {}) =>
+      run(['capture-pane', '-p', '-J', '-t', pane, '-S', `-${lines}`]),
+
+    /**
+     * Types text as is, without pressing Enter.
+     *
+     * @param {string} text - The text
+     * @returns {Promise<void>}
+     */
+    async sendLiteral(text) {
+      await run(['send-keys', '-t', pane, '-l', text]);
+    },
+
+    /**
+     * Presses keys by name (`Enter`, `C-u`).
+     *
+     * @param {...string} keys - The keys
+     * @returns {Promise<void>}
+     */
+    async sendKeys(...keys) {
+      await run(['send-keys', '-t', pane, ...keys]);
+    },
+  };
+};

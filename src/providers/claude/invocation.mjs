@@ -1,0 +1,248 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { claudeGateSettings } from '#security/gate.mjs';
+
+import { PRIVATE_FILE_MODE } from '../constants.mjs';
+import { accountEnv } from '../utils.mjs';
+import {
+  CLAUDE_FLAGS,
+  CLAUDE_MCP_ALLOW_RULE,
+  PRINT_ARGS,
+  PROJECT_MEMORY_FILES,
+} from './constants.mjs';
+
+/** @import { BuildOptions, FileToWrite, Invocation } from '../types.d.ts' */
+
+/**
+ * A 0600 JSON config file in the run's own directory.
+ *
+ * @param {string} path - Where the file goes
+ * @param {unknown} value - The config to write
+ * @returns {FileToWrite} The file to write before launch
+ */
+const jsonFile = (path, value) => ({
+  path,
+  content: `${JSON.stringify(value, null, 2)}\n`,
+  mode: PRIVATE_FILE_MODE,
+});
+
+/**
+ * `--mcp-config` file for the Vespiary MCP server. The token is written
+ * literally into a 0600 file of the run's own directory, which is removed when
+ * the run ends.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @param {string} name - File name inside `filesDir`
+ * @returns {FileToWrite | null} The file, or null without MCP or a files
+ * directory
+ */
+const mcpConfigFile = (opts, name) => {
+  if (!opts.mcp || !opts.filesDir) {
+    return null;
+  }
+
+  return jsonFile(join(opts.filesDir, name), {
+    mcpServers: {
+      vespiary: {
+        type: 'http',
+        url: opts.mcp.url,
+        headers: { Authorization: `Bearer ${opts.mcp.token}` },
+      },
+    },
+  });
+};
+
+/**
+ * `--settings` file: the gate as a PreToolUse hook on shell, edit and read
+ * tools, and an allow rule for the Vespiary MCP tools. In `-p` runs a call
+ * that needs approval is denied, and plan, default and acceptEdits modes ask
+ * for MCP calls. `disableAllHooks` is pinned because these settings override
+ * the same key from every other source.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @param {string} name - File name inside `filesDir`
+ * @returns {FileToWrite | null} The file, or null when there is nothing to
+ * configure
+ */
+const settingsFile = (opts, name) => {
+  const gateCommand = opts.gateCommand?.length ? opts.gateCommand : null;
+  if (!opts.filesDir || (!gateCommand && !opts.mcp)) {
+    return null;
+  }
+
+  const gate = gateCommand
+    ? {
+        ...claudeGateSettings({
+          argv: gateCommand,
+          approvalTimeoutSec: opts.approvalTimeoutSec,
+        }),
+        disableAllHooks: false,
+      }
+    : {};
+  const permissions = opts.mcp
+    ? { permissions: { allow: [CLAUDE_MCP_ALLOW_RULE] } }
+    : {};
+
+  return jsonFile(join(opts.filesDir, name), { ...gate, ...permissions });
+};
+
+/**
+ * Flags that keep a job's checkout from configuring Claude Code. In `-p` mode
+ * Claude Code skips the workspace trust dialog, so the worktree's
+ * `.claude/settings*.json` (hooks, env, permissions, `disableAllHooks`) and
+ * `.mcp.json` servers would apply unasked; only user settings, Vespiary's
+ * `--settings` file and its `--mcp-config` load. The project's CLAUDE.md is a
+ * setting source too, so it is passed back in as system prompt text.
+ *
+ * @param {BuildOptions} opts - The job's build options
+ * @returns {string[]} The isolation flags
+ */
+const jobIsolationFlags = opts => [
+  CLAUDE_FLAGS.settingSources,
+  CLAUDE_FLAGS.userSettingsOnly,
+  CLAUDE_FLAGS.strictMcpConfig,
+  ...PROJECT_MEMORY_FILES.flatMap(file => {
+    const path = join(opts.cwd, file);
+
+    return existsSync(path) ? [CLAUDE_FLAGS.appendSystemPromptFile, path] : [];
+  }),
+];
+
+/**
+ * Flags shared by every kind of run: permission mode, MCP, gate, model, extra
+ * directories.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @param {string} prefix - File name prefix inside `filesDir`
+ * @returns {{ args: string[], files: FileToWrite[] }} The flags and the config
+ * files they point at
+ */
+const commonFlags = (opts, prefix) => {
+  const permissionMode =
+    opts.mode === 'ro'
+      ? CLAUDE_FLAGS.readOnlyMode
+      : opts.settings.permissionMode;
+  const args = [CLAUDE_FLAGS.permissionMode, permissionMode];
+  /** @type {FileToWrite[]} */
+  const files = [];
+  const mcp = mcpConfigFile(opts, `${prefix}mcp.json`);
+  if (mcp) {
+    files.push(mcp);
+    args.push(CLAUDE_FLAGS.mcpConfig, mcp.path);
+  }
+
+  const settings = settingsFile(opts, `${prefix}claude-settings.json`);
+  if (settings) {
+    files.push(settings);
+    args.push(CLAUDE_FLAGS.settings, settings.path);
+  }
+
+  if (opts.model) {
+    args.push(CLAUDE_FLAGS.model, opts.model);
+  }
+
+  for (const dir of opts.writableRoots ?? []) {
+    args.push(CLAUDE_FLAGS.addDir, dir);
+  }
+
+  return { args, files };
+};
+
+/**
+ * The variables Claude Code reads an account's credential from.
+ *
+ * @param {string} authKind - How the account authenticates
+ * @param {string | null} secret - Its API key or OAuth token
+ * @param {string | null} home - Its config directory, for a CLI login
+ * @returns {Record<string, string>} The credential variables
+ */
+export const claudeCredentialEnv = (authKind, secret, home) => {
+  if (authKind === 'api_key' && secret) {
+    return { ANTHROPIC_API_KEY: secret };
+  }
+
+  if (authKind === 'oauth_token' && secret) {
+    return { CLAUDE_CODE_OAUTH_TOKEN: secret };
+  }
+
+  if (authKind === 'cli_login' && home) {
+    return { CLAUDE_CONFIG_DIR: home };
+  }
+
+  return {};
+};
+
+/**
+ * Assembles an invocation from the run's own arguments around the common
+ * flags.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @param {{ prefix: string, leading: string[], stdin: Invocation['stdin'] }}
+ * shape - Config file prefix, flags before the common ones and the stdin mode
+ * @returns {Invocation} The invocation, without a trailing prompt argument
+ */
+const invocation = (opts, shape) => {
+  const common = commonFlags(opts, shape.prefix);
+
+  return {
+    command: opts.settings.command,
+    args: [...shape.leading, ...common.args, ...opts.settings.extraArgs],
+    env: {
+      ...opts.settings.env,
+      ...accountEnv(claudeCredentialEnv, opts.account),
+    },
+    stdin: shape.stdin,
+    files: common.files,
+    parser: 'claude',
+  };
+};
+
+/**
+ * A swarm job: print mode with the prompt on stdin, isolated from the
+ * checkout's own Claude Code configuration.
+ *
+ * @param {BuildOptions} opts - The job's build options
+ * @returns {Invocation} The job's invocation
+ */
+export const buildClaudeExec = opts =>
+  invocation(opts, {
+    prefix: '',
+    leading: [...PRINT_ARGS, ...jobIsolationFlags(opts)],
+    stdin: 'prompt',
+  });
+
+/**
+ * The orchestrator's TUI, continuing its last conversation on request.
+ *
+ * @param {BuildOptions} opts - The orchestrator's build options
+ * @returns {Invocation} The TUI's invocation
+ */
+export const buildClaudeInteractive = opts => {
+  const run = invocation(opts, {
+    prefix: 'orchestrator-',
+    leading: opts.resume ? [CLAUDE_FLAGS.continue] : [],
+    stdin: 'ignore',
+  });
+  if (opts.initialPrompt) {
+    run.args.push(opts.initialPrompt);
+  }
+
+  return run;
+};
+
+/**
+ * One headless orchestrator turn, resuming its session by id.
+ *
+ * @param {BuildOptions} opts - The orchestrator's build options
+ * @returns {Invocation} The turn's invocation
+ */
+export const buildClaudeHeadlessTurn = opts =>
+  invocation(opts, {
+    prefix: 'orchestrator-',
+    leading: [
+      ...PRINT_ARGS,
+      ...(opts.sessionId ? [CLAUDE_FLAGS.resume, opts.sessionId] : []),
+    ],
+    stdin: 'prompt',
+  });

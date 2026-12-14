@@ -1,0 +1,186 @@
+import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
+import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
+import { isPlainObject } from '#config/utils.mjs';
+import { invalid } from '#core/errors.mjs';
+import { getAt, setAt } from '#core/value-path.mjs';
+import { isSecretRef } from '#services/secrets.mjs';
+
+/** @import { Client } from './types.d.ts' */
+
+/**
+ * An environment-variable placeholder for a secret that an export cannot
+ * contain (e.g. `messaging.channels.telegram.secrets.botToken` becomes
+ * `VESPIARY_MESSAGING_TELEGRAM_BOTTOKEN`), so the file can be imported
+ * elsewhere with `env:`.
+ *
+ * @param {string[]} parts - The name's parts
+ * @returns {string} The `env:` placeholder
+ */
+const envPlaceholder = parts => {
+  const name = parts
+    .join('_')
+    .toUpperCase()
+    .replaceAll(/[^A-Z0-9]+/g, '_')
+    .replaceAll(/^_|_$/g, '');
+
+  return `env:VESPIARY_${name}`;
+};
+
+/**
+ * The placeholder name parts of a secret: list positions become the item's
+ * id when it has one, and the `channels`/`secrets` keys are left out.
+ *
+ * @param {string} section - The settings section
+ * @param {unknown} value - The section's value
+ * @param {(string | number)[]} path - The secret's path in it
+ * @returns {string[]} The parts
+ */
+const secretName = (section, value, path) => {
+  const named = path.map((key, index) => {
+    if (typeof key !== 'number') {
+      return String(key);
+    }
+
+    const item = /** @type {any} */ (getAt(value, path.slice(0, index + 1)));
+
+    return item?.id ? String(item.id) : String(key);
+  });
+
+  return [
+    section,
+    ...named.filter(part => part !== 'channels' && part !== 'secrets'),
+  ];
+};
+
+/**
+ * Every written settings section, with stored secrets replaced by `env:`
+ * placeholders unless `withSecretRefs`.
+ *
+ * @param {Client} client - The daemon
+ * @param {boolean} withSecretRefs - Keeps `secret:<id>` refs
+ * @returns {Promise<Record<string, unknown>>} Section name → value
+ */
+const exportSettings = async (client, withSecretRefs) => {
+  const body = await client.get('/settings');
+  /** @type {Record<string, unknown>} */
+  const settings = {};
+
+  for (const section of SETTINGS_SECTIONS) {
+    const entry = body.sections?.[section];
+
+    if (!entry || entry.version === 0) {
+      continue;
+    }
+
+    const value = structuredClone(entry.value);
+
+    for (const path of secretPaths(section, value)) {
+      if (!withSecretRefs && isSecretRef(getAt(value, path))) {
+        setAt(value, path, envPlaceholder(secretName(section, value, path)));
+      }
+    }
+
+    settings[section] = value;
+  }
+
+  return settings;
+};
+
+/**
+ * A project as a seed entry.
+ *
+ * @param {any} project - The project
+ * @returns {Record<string, unknown>} The seed entry
+ */
+const projectSeed = project => ({
+  name: project.name,
+  sourceKind: project.sourceKind,
+  source: project.source,
+  defaultBranch: project.defaultBranch,
+  setupCommand: project.setupCommand,
+  pushBranches: project.pushBranches,
+  labels: project.labels,
+  providerOverrides: project.providerOverrides,
+});
+
+/**
+ * A person as a seed entry.
+ *
+ * @param {any} person - The person
+ * @returns {Record<string, unknown>} The seed entry
+ */
+const personSeed = person => ({
+  name: person.name,
+  roles: person.roles,
+  identities: person.identities,
+  preferDm: person.preferDm,
+});
+
+/**
+ * An account as a seed entry, its secret an `env:` placeholder.
+ *
+ * @param {any} account - The account
+ * @returns {Record<string, unknown>} The seed entry
+ */
+const accountSeed = account => ({
+  provider: account.provider,
+  label: account.label,
+  authKind: account.authKind,
+  enabled: account.enabled,
+  weight: account.weight,
+  limits: account.limits,
+  ...(account.authKind === 'cli_login'
+    ? {}
+    : {
+        secret: envPlaceholder(['account', account.provider, account.label]),
+      }),
+});
+
+/**
+ * A seed document (the `seed:` shape of config.yaml) describing this
+ * instance: written settings sections, projects, people and accounts.
+ * Secrets are never exported: they become `env:` placeholders, or stay
+ * `secret:<id>` refs (only meaningful on the same instance) with
+ * `withSecretRefs`.
+ *
+ * @param {Client} client - The daemon
+ * @param {{ withSecretRefs?: boolean }} options - Whether to keep secret refs
+ * @returns {Promise<Record<string, unknown>>} The seed document
+ */
+export const exportSeed = async (client, options) => {
+  const settings = await exportSettings(
+    client,
+    Boolean(options.withSecretRefs)
+  );
+  const projects = await client.get('/projects');
+  const people = await client.get('/people');
+  const accounts = await client.get('/accounts');
+
+  return {
+    settings,
+    projects: projects.projects.map(projectSeed),
+    people: people.people.map(personSeed),
+    accounts: accounts.accounts.map(accountSeed),
+  };
+};
+
+/**
+ * Accepts a seed document or a whole bootstrap config with a `seed:` key.
+ *
+ * @param {unknown} document - The parsed file
+ * @returns {any} The validated seed
+ */
+export const parseSeedDocument = document => {
+  if (!isPlainObject(document)) {
+    throw invalid('the import file must be a YAML/JSON mapping');
+  }
+
+  const seed = Object.hasOwn(document, 'seed') ? document.seed : document;
+  const result = bootstrapFileSchema.shape.seed.safeParse(seed);
+
+  if (!result.success) {
+    throw invalid(`invalid seed document: ${result.error.message}`);
+  }
+
+  return result.data;
+};

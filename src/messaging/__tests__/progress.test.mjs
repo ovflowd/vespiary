@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+
+import { createProject } from '#test/services.mjs';
+
+import { briefDue, buildBrief, localTime } from '../brief.mjs';
+import { BRIEF_NAMESPACE } from '../constants.mjs';
+import { createHarness } from './fixtures/harness.mjs';
+
+/** @import { Harness } from './fixtures/harness.mjs' */
+
+/** @type {Harness | null} */
+let h = null;
+
+afterEach(async () => {
+  await h?.stop();
+  h = null;
+});
+
+/** @param {Harness} harness */
+const groups = harness => harness.sent().filter(item => item.type === 'group');
+
+/**
+ * @param {Harness} harness
+ * @param {string} type
+ * @param {Record<string, unknown>} data
+ */
+const emit = (harness, type, data) =>
+  harness.services.eventsLog.append(type, { data });
+
+/**
+ * @param {number} hour
+ * @param {number} [minute]
+ */
+const utc = (hour, minute = 0) => Date.UTC(2026, 11, 12, hour, minute);
+
+describe('progress reporter', () => {
+  it('batches job events at the normal level and leaves out the chatty ones', async () => {
+    h = await createHarness();
+    await emit(h, 'job.queued', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
+      title: 'Queued thing',
+    });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
+      title: 'Fix the login',
+    });
+    await emit(h, 'job.failed', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAC3',
+      title: 'Broken',
+      error: 'exit 1',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    const [batch] = groups(h);
+    assert.ok(batch);
+    assert.match(batch.text, /^⏳|Progress/);
+    assert.match(batch.text, /Done `AAAAB2` Fix the login/);
+    assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
+    assert.doesNotMatch(batch.text, /Queued thing/);
+    assert.equal(groups(h).length, 1);
+  });
+
+  it('includes everything at the verbose level and only the essentials when quiet', async () => {
+    h = await createHarness({
+      messaging: { progress: { level: 'verbose', dailyBrief: null } },
+    });
+    await emit(h, 'job.queued', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
+      title: 'Queued thing',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    assert.match(groups(h)[0]?.text ?? '', /Queued `AAAAA1` Queued thing/);
+
+    await h.services.settings.update('messaging', {
+      progress: { level: 'quiet' },
+    });
+    await h.hub.reconcile();
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
+      title: 'quietly done',
+    });
+    await emit(h, 'job.parked', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAC3',
+      title: 'stuck',
+      reason: 'attempts',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    const last = groups(h).at(-1)?.text ?? '';
+    assert.match(last, /needs a human: `AAAAC3` stuck/);
+    assert.doesNotMatch(last, /quietly done/);
+  });
+
+  it('reports orchestrator state changes once', async () => {
+    h = await createHarness();
+    await emit(h, 'orchestrator.state', { state: 'stale' });
+    await emit(h, 'orchestrator.state', { state: 'stale' });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    assert.equal(
+      (groups(h)[0]?.text.match(/Orchestrator stale/g) ?? []).length,
+      1
+    );
+  });
+
+  it('notes updates lost to the rate limit', async () => {
+    h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
+      title: 'one',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB3',
+      title: 'two',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    assert.equal(groups(h).length, 1);
+    h.clock.advance(3_600_001);
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB4',
+      title: 'three',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    assert.match(groups(h)[1]?.text ?? '', /1 earlier update\(s\) skipped/);
+  });
+
+  it('sends alerts by level, mentioning owners only for errors', async () => {
+    h = await createHarness();
+    await emit(h, 'alert', {
+      level: 'error',
+      kind: 'disk',
+      text: 'Disk 95% full',
+    });
+    await emit(h, 'alert', { level: 'info', kind: 'chatter', text: 'fyi' });
+    await h.settle();
+    const alerts = groups(h);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0]?.text ?? '', /Alert: disk/);
+    assert.deepEqual(
+      alerts[0]?.mentions.map(mention => mention.name),
+      ['Alice']
+    );
+  });
+
+  it('reminds about requests waiting for the orchestrator, at most every 15 minutes', async () => {
+    h = await createHarness();
+    await h.services.requests.post({
+      text: 'help me',
+      source: 'chat',
+      fromLabel: 'Carol via WhatsApp',
+    });
+    await h.services.requests.post({
+      text: 'from the web',
+      source: 'web',
+      fromLabel: 'Alice',
+    });
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    const [reminder] = groups(h);
+    assert.match(reminder?.text ?? '', /\*1\* request\(s\) waiting/);
+    assert.match(reminder?.text ?? '', /Carol via WhatsApp/);
+    assert.deepEqual(reminder?.mentions, []);
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    assert.match(groups(h)[1]?.text ?? '', /from the web/);
+    assert.doesNotMatch(groups(h)[1]?.text ?? '', /help me/);
+  });
+});
+
+describe('daily brief', () => {
+  it('knows local dates and times', () => {
+    const at = Date.UTC(2026, 11, 12, 23, 30);
+    assert.deepEqual(localTime(at, 'UTC'), {
+      date: '2026-12-12',
+      minutes: 23 * 60 + 30,
+      label: 'Sat 2026-12-12',
+    });
+    assert.equal(localTime(at, 'Europe/Berlin').date, '2026-12-13');
+  });
+
+  it('is due once a day from its time, and skipped when more than two hours late', () => {
+    const options = { timezone: 'UTC', dailyBrief: '09:00', lastDate: null };
+    assert.equal(briefDue({ ...options, now: utc(8, 59) }).due, false);
+    assert.deepEqual(briefDue({ ...options, now: utc(9, 0) }), {
+      due: true,
+      date: '2026-12-12',
+      skip: false,
+    });
+    assert.equal(
+      briefDue({ ...options, now: utc(9, 30), lastDate: '2026-12-12' }).due,
+      false
+    );
+    assert.deepEqual(briefDue({ ...options, now: utc(11, 1) }), {
+      due: false,
+      date: '2026-12-12',
+      skip: true,
+    });
+    assert.equal(
+      briefDue({ ...options, dailyBrief: null, now: utc(9, 0) }).due,
+      false
+    );
+  });
+
+  it('summarizes the last day', async () => {
+    h = await createHarness();
+    await createProject(h.services, 'demo');
+    await h.services.queue.enqueue(
+      { project: 'demo', title: 'a job', prompt: 'x' },
+      { by: 'test' }
+    );
+    await h.services.board.set('Working on the release\nsecond line', {
+      by: 'orchestrator',
+    });
+    await emit(h, 'alert', {
+      level: 'warn',
+      kind: 'quota',
+      text: 'close to the limit',
+    });
+    await emit(h, 'orchestrator.state', { state: 'working' });
+    await h.services.nodes.register({
+      id: 'n1',
+      name: 'box',
+      role: 'standalone',
+      version: '0',
+    });
+    await h.services.nodes.register({
+      id: 'n2',
+      name: 'spare',
+      role: 'member',
+      version: '0',
+    });
+    await h.services.nodes.heartbeat('n1', {
+      stats: { dataDisk: { mount: '/', pct: 82.4 } },
+    });
+    await h.services.nodes.heartbeat('n2', {
+      stats: { dataDisk: { mount: '/', pct: 40 } },
+    });
+    const text = await buildBrief(h.services, {
+      now: h.clock.now(),
+      timezone: 'UTC',
+    });
+    assert.match(
+      text,
+      /\*\*Disk\*\* box 82% \(⚠️ janitor in pressure mode\), spare 40%/
+    );
+    assert.match(text, /\*\*Orchestrator\*\* working/);
+    assert.match(text, /0 running, 1 queued, 0 parked/);
+    assert.match(text, /\*\*Alerts \(24 h\)\*\* quota x1/);
+    assert.match(text, /Working on the release/);
+  });
+
+  it('is sent once per day by the scheduler', async () => {
+    h = await createHarness({
+      messaging: { progress: { level: 'normal', dailyBrief: '00:00' } },
+    });
+    const sent = await h.hub.sendBrief();
+    assert.equal(sent, true);
+    const again = await h.hub.sendBrief();
+    assert.equal(again, false);
+    await h.hub.drainOutbox();
+    assert.match(groups(h)[0]?.text ?? '', /Daily brief/);
+    const lastDate = await h.services.kv.get(BRIEF_NAMESPACE, 'lastDate');
+    assert.equal(typeof lastDate, 'string');
+  });
+});

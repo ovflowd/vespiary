@@ -1,0 +1,203 @@
+import { getQueue, getUsage } from '#cluster/queue.mjs';
+import { minimalEnv } from '#core/process.mjs';
+import { CLI_ENTRY } from '#core/shell.mjs';
+import { createDetector } from '#providers/detector.mjs';
+
+import {
+  EXECUTOR_DEFAULTS,
+  GIT_AUTH_ENV,
+  KILL_SLACK_MS,
+} from './constants.mjs';
+import { gitEnv } from './git.mjs';
+import { createWorkspaceManager } from './workspace.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/**
+ * @import {
+ *   ExecutorOptions,
+ *   ExecutorRuntime,
+ *   ExecutorTimings,
+ *   Isolation,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The executor's timings, with the fence: the lease can run out `leaseTtlMs`
+ * after the last renewal that went through was sent, and the agent must be gone
+ * by then (the grace, the kill, one monitor tick). A renewal never takes longer
+ * than a heartbeat period (the primary client times heartbeats out sooner) and
+ * every tracked job is renewed at once, so one slow or failed renewal is
+ * followed by another well before the fence.
+ *
+ * @param {ExecutorOptions} options - The executor's options
+ * @returns {ExecutorTimings} Every timing, defaults filled in
+ */
+const resolveTimings = options => {
+  const timings = {
+    pollMs: options.pollMs ?? EXECUTOR_DEFAULTS.pollMs,
+    heartbeatMs: options.heartbeatMs ?? EXECUTOR_DEFAULTS.heartbeatMs,
+    monitorMs: options.monitorMs ?? EXECUTOR_DEFAULTS.monitorMs,
+    cancelGraceMs: options.cancelGraceMs ?? EXECUTOR_DEFAULTS.cancelGraceMs,
+    leaseTtlMs: options.leaseTtlMs ?? EXECUTOR_DEFAULTS.leaseTtlMs,
+    retryMs: options.retryMs ?? EXECUTOR_DEFAULTS.retryMs,
+    accountCooldownMs:
+      options.accountCooldownMs ?? EXECUTOR_DEFAULTS.accountCooldownMs,
+  };
+  const fenceAfterMs = Math.max(
+    2 * timings.heartbeatMs,
+    timings.leaseTtlMs -
+      timings.cancelGraceMs -
+      KILL_SLACK_MS -
+      timings.monitorMs
+  );
+
+  return { ...timings, fenceAfterMs };
+};
+
+/**
+ * How jobs run as the agent user: as the options say, else as config.yaml's
+ * `executor.agentUser` says.
+ *
+ * @param {ModuleContext['config']} config - The bootstrap config
+ * @param {ExecutorOptions} options - The executor's options
+ * @returns {Isolation | null} The agent launcher to use, or null to run jobs as
+ * the daemon's user
+ */
+const resolveIsolation = (config, options) => {
+  if (options.isolation) {
+    return { ...options.isolation, user: null };
+  }
+
+  const { agentUser, agentSocket } = config.executor;
+
+  return agentUser ? { socket: agentSocket, user: agentUser, uid: null } : null;
+};
+
+/**
+ * The exec wrapper's command line by default: this install's CLI.
+ *
+ * @param {string} jobId - The job
+ * @param {string} home - Vespiary's home
+ * @returns {string[]} The command line
+ */
+const defaultWrapperArgv = (jobId, home) => [
+  process.execPath,
+  CLI_ENTRY,
+  'exec-wrapper',
+  '--job',
+  jobId,
+  '--home',
+  home,
+];
+
+/**
+ * The environment git runs with: the minimal one, plus what git needs to
+ * authenticate.
+ *
+ * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
+ * @returns {Record<string, string>} The git environment
+ */
+const gitEnvironmentFrom = baseEnv =>
+  gitEnv({
+    ...minimalEnv(baseEnv),
+    ...Object.fromEntries(
+      GIT_AUTH_ENV.filter(name => baseEnv[name]).map(name => [
+        name,
+        baseEnv[name],
+      ])
+    ),
+  });
+
+/**
+ * Everything the executor's modules share.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {ExecutorOptions} options - The executor's options
+ * @param {Pick<ExecutorRuntime, 'release'>} hooks - What the leasing loop does
+ * when a job lets go of its slot
+ * @returns {ExecutorRuntime} The runtime, with nothing tracked yet
+ */
+export const createRuntime = (ctx, options, { release }) => {
+  const log = ctx.log.child({ component: 'executor' });
+  const baseEnv = options.env ?? process.env;
+  const isolation = resolveIsolation(ctx.config, options);
+  const gitEnvironment = gitEnvironmentFrom(baseEnv);
+
+  return {
+    ctx,
+    paths: ctx.paths,
+    log,
+    queue: getQueue(ctx),
+    usage: getUsage(ctx),
+    baseEnv,
+    gitEnvironment,
+    workspaces: createWorkspaceManager({
+      paths: ctx.paths,
+      env: gitEnvironment,
+      log,
+      isolated: isolation !== null,
+    }),
+    detector: createDetector({ env: baseEnv }),
+    timings: resolveTimings(options),
+    apiUrl: options.apiUrl,
+    wrapperArgv: options.wrapperArgv ?? defaultWrapperArgv,
+    isolation,
+    isolated: isolation !== null,
+    tracked: new Map(),
+    deferred: new Map(),
+    inflight: new Set(),
+    flags: {
+      running: false,
+      ready: false,
+      filling: false,
+      readying: false,
+      readyFailures: 0,
+      readySkips: 0,
+      notReady: null,
+      agentUid: null,
+      systemd: null,
+    },
+    release,
+  };
+};
+
+/**
+ * Runs work in the background: `stop()` waits for it, and a failure is logged.
+ *
+ * @template T
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Promise<T>} promise - The work
+ * @returns {Promise<T>} The same promise
+ */
+export const track = (runtime, promise) => {
+  runtime.inflight.add(promise);
+  void (async () => {
+    try {
+      await promise;
+    } catch (error) {
+      runtime.log.error({ err: error }, 'executor task failed');
+    } finally {
+      runtime.inflight.delete(promise);
+    }
+  })();
+
+  return promise;
+};
+
+/**
+ * Runs a step whose failure must not stop what follows: it is logged and
+ * swallowed.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {{ what: string, jobId: string }} step - What the step does ("remove
+ * the scratch directory"), for which job
+ * @param {() => Promise<unknown>} fn - The step
+ * @returns {Promise<void>}
+ */
+export const bestEffort = async (runtime, { what, jobId }, fn) => {
+  try {
+    await fn();
+  } catch (error) {
+    runtime.log.warn({ jobId, err: error }, `could not ${what}`);
+  }
+};

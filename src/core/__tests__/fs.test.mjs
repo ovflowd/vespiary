@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {
+  appendFile,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
+
+import {
+  pathExists,
+  readFrom,
+  readJson,
+  readTail,
+  readTailOrGzipped,
+  writeFileAtomic,
+  writeJsonAtomic,
+} from '../fs.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'vespiary-fs-'));
+after(() => rm(dir, { recursive: true, force: true }));
+
+describe('fs helpers', () => {
+  it('writes atomically with the requested mode and leaves no temp files', async () => {
+    const file = join(dir, 'a', 'status.json');
+    await writeJsonAtomic(file, { ok: true });
+    await writeFileAtomic(file, 'second', { mode: 0o640 });
+    const text = await readFile(file, 'utf8');
+    assert.equal(text, 'second');
+    const info = await stat(file);
+    assert.equal(info.mode & 0o777, 0o640);
+    const entries = await readdir(join(dir, 'a'));
+    assert.deepEqual(entries, ['status.json']);
+  });
+
+  it('reads json with a fallback for missing files', async () => {
+    const file = join(dir, 'x.json');
+    await writeJsonAtomic(file, { a: 1 });
+    const value = await readJson(file, null);
+    assert.deepEqual(value, { a: 1 });
+    const missing = await readJson(join(dir, 'nope.json'), 'fallback');
+    assert.equal(missing, 'fallback');
+    const exists = await pathExists(file);
+    assert.equal(exists, true);
+  });
+
+  it('returns the last lines of a file', async () => {
+    const file = join(dir, 'log.txt');
+    await writeFile(file, 'one\ntwo\nthree\nfour\n');
+    const tail = await readTail(file, 2);
+    assert.equal(tail.text, 'three\nfour\n');
+    const all = await readTail(file, 0);
+    assert.equal(all.text, 'one\ntwo\nthree\nfour\n');
+    const missing = await readTail(join(dir, 'none'), 5);
+    assert.deepEqual(missing, { text: '', size: 0 });
+  });
+
+  it('falls back to the gzipped copy the janitor leaves', async () => {
+    const file = join(dir, 'output.jsonl');
+    await writeFile(`${file}.gz`, gzipSync('one\ntwo\nthree\n'));
+    const tail = await readTailOrGzipped(file, 2);
+    assert.deepEqual(tail, { text: 'two\nthree\n', size: 14 });
+    await writeFile(file, 'plain\n');
+    const plain = await readTailOrGzipped(file, 2);
+    assert.equal(plain.text, 'plain\n');
+    const missing = await readTailOrGzipped(join(dir, 'none.log'), 5);
+    assert.deepEqual(missing, { text: '', size: 0 });
+  });
+
+  it('reads only complete appended lines from an offset', async () => {
+    const file = join(dir, 'stream.jsonl');
+    await writeFile(file, 'a\nb');
+    const first = await readFrom(file, 0);
+    assert.deepEqual(first, { text: 'a\n', offset: 2 });
+    await appendFile(file, 'c\nd\n');
+    const second = await readFrom(file, first.offset);
+    assert.deepEqual(second, { text: 'bc\nd\n', offset: 7 });
+    const none = await readFrom(file, second.offset);
+    assert.equal(none.text, '');
+  });
+
+  it('reads nothing through a symlink, which an agent may plant in its job directory', async () => {
+    const secret = join(dir, 'secret.key');
+    await writeFile(secret, 'secret\n');
+    const link = join(dir, 'linked.jsonl');
+    await symlink(secret, link);
+    const tail = await readTail(link, 5);
+    assert.deepEqual(tail, { text: '', size: 0 });
+    const from = await readFrom(link, 0);
+    assert.deepEqual(from, { text: '', offset: 0 });
+    const dangling = join(dir, 'dangling.jsonl');
+    await symlink(join(dir, 'missing'), dangling);
+    await symlink(secret, `${dangling}.gz`);
+    const viaGz = await readTailOrGzipped(dangling, 5);
+    assert.deepEqual(viaGz, { text: '', size: 0 });
+  });
+});

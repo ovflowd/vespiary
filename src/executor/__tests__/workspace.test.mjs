@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { createPaths } from '#core/paths.mjs';
+import { createSourceRepo, git } from '#test/executor.mjs';
+
+import { PermanentJobError } from '../errors.mjs';
+import { gitEnv } from '../git.mjs';
+import { createWorkspaceManager } from '../workspace.mjs';
+
+/** @import { TestContext } from 'node:test' */
+/** @import { Job, Project } from '#services/types.d.ts' */
+
+/**
+ * @param {TestContext} t
+ */
+async function setup(t) {
+  const source = await createSourceRepo();
+  const home = await mkdtemp(join(tmpdir(), 'vespiary-ws-'));
+  t.after(async () => {
+    await rm(source, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  });
+  const manager = createWorkspaceManager({
+    paths: createPaths(home),
+    env: gitEnv({
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: '1',
+    }),
+    log: createLogger({ level: 'silent' }),
+  });
+  return { source, manager };
+}
+
+/**
+ * @param {string} id
+ * @param {Partial<Job>} [fields]
+ * @returns {Job}
+ */
+const job = (id, fields = {}) =>
+  /** @type {Job} */ ({
+    id,
+    mode: 'rw',
+    branch: null,
+    baseRef: null,
+    ...fields,
+  });
+
+/**
+ * @param {string} source
+ * @returns {Project}
+ */
+const project = source =>
+  /** @type {Project} */ ({
+    id: 'p_demo',
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+  });
+
+describe('job workspaces', () => {
+  it('runs a project that is a folder inside a repository in that folder of the worktree', async t => {
+    const { source, manager } = await setup(t);
+    await mkdir(join(source, 'pkg'));
+    await writeFile(join(source, 'pkg', 'index.js'), 'export {};\n');
+    git(source, ['add', 'pkg']);
+    git(source, ['commit', '--quiet', '-m', 'pkg']);
+
+    const workspace = await manager.prepare(
+      job('j_sub1'),
+      project(join(source, 'pkg'))
+    );
+    assert.equal(workspace.cwd, join(workspace.root, 'pkg'));
+    assert.equal(workspace.repoDir, source);
+    assert.equal(workspace.branch, 'vespiary/j_sub1');
+  });
+
+  it('treats an untracked folder inside a repository as a plain folder', async t => {
+    const { source, manager } = await setup(t);
+    await mkdir(join(source, 'scratch'));
+    const folder = join(source, 'scratch');
+    const ro = await manager.prepare(
+      job('j_plain1', { mode: 'ro' }),
+      project(folder)
+    );
+    assert.equal(ro.cwd, folder);
+    assert.equal(ro.isGit, false);
+    await assert.rejects(
+      manager.prepare(job('j_plain2'), project(folder)),
+      PermanentJobError
+    );
+  });
+
+  it('picks another job branch when a `vespiary` branch blocks the default one', async t => {
+    const { source, manager } = await setup(t);
+    git(source, ['branch', 'vespiary']);
+    const workspace = await manager.prepare(job('j_branch1'), project(source));
+    assert.equal(workspace.branch, 'vespiary-j_branch1');
+    await assert.rejects(
+      manager.prepare(
+        job('j_branch2', { branch: 'vespiary/mine' }),
+        project(source)
+      ),
+      PermanentJobError
+    );
+  });
+});

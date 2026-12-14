@@ -1,0 +1,11 @@
+# Only what the image needs. Everything else (tests, docs, .git, local data folders, secrets) stays out.
+*
+!package.json
+!package-lock.json
+!LICENSE
+!README.md
+!bin/
+!src/
+!web/
+!scripts/healthcheck.mjs
+**/__tests__

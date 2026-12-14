@@ -1,0 +1,250 @@
+import { useEffect, useState } from 'preact/hooks';
+
+import { api } from '../../lib/api.mjs';
+import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
+import { html } from '../../lib/html.mjs';
+import { subscribe } from '../../lib/live.mjs';
+import { TextField } from '../fields.mjs';
+import { ErrorNotice, Loading } from '../ui.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * Starts pairing and keeps the QR code fresh, polling and on status events,
+ * until `signal` aborts.
+ *
+ * @param
+ * {{ channelId: string, signal: AbortSignal, show: (pairing: any) => void, fail: (error: Error) => void }}
+ * options - The channel, what stops it, and receivers of each pairing state and
+ * error
+ * @returns {() => void} Stops listening for status events
+ */
+const followPairing = ({ channelId, signal, show, fail }) => {
+  const path = encodeURIComponent(channelId);
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  signal.addEventListener('abort', () => clearTimeout(timer));
+
+  /**
+   * Runs one pairing request and reports its result, unless pairing stopped
+   * meanwhile.
+   *
+   * @param {() => Promise<any>} load - The request
+   * @returns {Promise<void>}
+   */
+  const report = async load => {
+    try {
+      const next = await load();
+      if (!signal.aborted) {
+        show(next);
+      }
+    } catch (caught) {
+      if (!signal.aborted) {
+        fail(/** @type {Error} */ (caught));
+      }
+    }
+  };
+  /** Fetches the current QR code, then schedules the next poll. */
+  const poll = async () => {
+    if (signal.aborted) {
+      return;
+    }
+
+    await report(() =>
+      api.get(`/messaging/channels/${path}/qr?format=svg`, { signal })
+    );
+
+    if (!signal.aborted) {
+      timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+    }
+  };
+  /** Starts pairing, then polls. */
+  const start = async () => {
+    await report(() =>
+      api.post(`/messaging/channels/${path}/pair`, { format: 'svg' })
+    );
+    timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+  };
+
+  void start();
+
+  return subscribe('messaging.status', event => {
+    const eventChannel = event.data?.channelId ?? event.subject?.id;
+    if (eventChannel !== channelId || signal.aborted) {
+      return;
+    }
+
+    if (event.data.status === 'connected') {
+      show({ status: 'connected' });
+    } else {
+      clearTimeout(timer);
+      void poll();
+    }
+  });
+};
+
+/**
+ * The pairing state of a channel, followed while the component is mounted.
+ *
+ * @param {string} channelId - The WhatsApp channel
+ * @param {(() => void) | undefined} onPaired - Called once it is connected
+ * @returns
+ * {{ info: any, error: Error | null, paired: boolean, setInfo: (info: any) => void, setError: (error: Error | null) => void }}
+ * The latest pairing answer, the last error and whether it paired
+ */
+const usePairing = (channelId, onPaired) => {
+  const [info, setInfo] = useState(/** @type {any} */ (null));
+  const [error, setError] = useState(/** @type {Error | null} */ (null));
+  const [paired, setPaired] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    /** @param {any} next - A pairing answer or a status change */
+    const show = next => {
+      setInfo(next);
+      setError(null);
+
+      if (next?.status === 'connected') {
+        controller.abort();
+        setPaired(true);
+        onPaired?.();
+      }
+    };
+    const unsubscribe = followPairing({
+      channelId,
+      signal: controller.signal,
+      show,
+      fail: setError,
+    });
+
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, [channelId]);
+
+  return { info, error, paired, setInfo, setError };
+};
+
+/**
+ * The pairing code, the QR code, or a waiting state.
+ *
+ * @param {{ info: any, error: Error | null }} props - The latest pairing answer
+ * and the last error
+ * @returns {Markup} What to scan or type
+ */
+const PairingCode = ({ info, error }) => {
+  if (info?.code) {
+    return html`<div class="notice">
+      <strong>Pairing code</strong>
+      <p class="mono big">${info.code}</p>
+      <p class="small">
+        On the phone: WhatsApp → Linked devices → Link a device → Link with
+        phone number instead, and type this code.
+      </p>
+    </div>`;
+  }
+
+  if (info?.svg) {
+    return html`<div class="qr">
+        <img
+          src=${`data:image/svg+xml;charset=utf-8,${encodeURIComponent(info.svg)}`}
+          alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
+        />
+      </div>
+      <p class="muted small">
+        The code refreshes by itself. Scan it with the phone that should be
+        Vespiary's number.
+      </p>`;
+  }
+
+  return error ? null : html`<${Loading} label="Waiting for a QR code…" />`;
+};
+
+/**
+ * Asks for a pairing code by phone number, for phones that cannot scan.
+ *
+ * @param
+ * {{ channelId: string, onCode: (pairing: any) => void, onError: (error: Error) => void }}
+ * props - The channel and receivers of the answer and of an error
+ * @returns {Markup} A button that turns into the phone form
+ */
+const PhoneLink = ({ channelId, onCode, onError }) => {
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState('');
+
+  /** @param {SubmitEvent} event - The phone form's submit */
+  const requestCode = async event => {
+    event.preventDefault();
+
+    try {
+      const pairing = await api.post(
+        `/messaging/channels/${encodeURIComponent(channelId)}/pair`,
+        { phone: phone.trim(), format: 'svg' }
+      );
+      onCode(pairing);
+    } catch (caught) {
+      onError(/** @type {Error} */ (caught));
+    }
+  };
+
+  if (!open) {
+    return html`<button
+      type="button"
+      class="ghost small"
+      onClick=${() => setOpen(true)}
+    >
+      Can't scan? Link with a phone number
+    </button>`;
+  }
+
+  return html`<form class="row" onSubmit=${requestCode}>
+    <${TextField}
+      label="Phone number, with country code"
+      value=${phone}
+      onInput=${setPhone}
+      placeholder="+49 151 2345678"
+      type="tel"
+    />
+    <button type="submit" disabled=${!phone.trim()}>Get a code</button>
+  </form>`;
+};
+
+/**
+ * Live WhatsApp pairing: starts pairing, shows the QR code (rendered as SVG by
+ * the API) as the platform rotates it, until the channel reports `connected`.
+ * Alternatively links by phone number with an 8-character code.
+ *
+ * @param {{ channelId: string, onPaired?: () => void }} props - The WhatsApp
+ * channel, and what to do once paired
+ * @returns {Markup} The pairing panel
+ */
+export const PairingPanel = ({ channelId, onPaired }) => {
+  const { info, error, paired, setInfo, setError } = usePairing(
+    channelId,
+    onPaired
+  );
+
+  if (paired) {
+    return html`<div class="notice ok" role="status">
+      <strong>Paired</strong>
+      <p>WhatsApp is linked. Pick the group next.</p>
+    </div>`;
+  }
+
+  /** @param {any} pairing - The answer with the pairing code */
+  const showCode = pairing => {
+    setInfo(pairing);
+    setError(null);
+  };
+
+  return html`<div class="stack" aria-live="polite">
+    <${ErrorNotice} error=${error} title="Pairing is not available" />
+    <${PairingCode} info=${info} error=${error} />
+    <${PhoneLink}
+      channelId=${channelId}
+      onCode=${showCode}
+      onError=${setError}
+    />
+  </div>`;
+};

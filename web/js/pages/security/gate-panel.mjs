@@ -1,0 +1,180 @@
+import { useState } from 'preact/hooks';
+
+import { TextField } from '../../components/fields.mjs';
+import {
+  Badge,
+  Card,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  Time,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { toastError } from '../../lib/toast.mjs';
+
+/** @import { Markup, Tone } from '../../types.d.ts' */
+
+/** @type {Record<string, Tone>} */
+const DECISION_TONES = {
+  allow: 'ok',
+  ask: 'warn',
+  deny: 'danger',
+  error: 'danger',
+};
+
+/**
+ * Asks the gate what it would decide for a shell command.
+ *
+ * @returns {Markup} The card
+ */
+const TryCommand = () => {
+  const [command, setCommand] = useState('');
+  const [verdict, setVerdict] = useState(
+    /** @type {{ decision: string | null, why: string | null } | null} */ (null)
+  );
+
+  /** @param {SubmitEvent} event - The form's submit */
+  const check = async event => {
+    event.preventDefault();
+
+    try {
+      const result = await api.post('/security/gate/check', {
+        tool: 'Bash',
+        command: command.trim(),
+      });
+      setVerdict(result);
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  const decision = verdict?.decision ?? 'allow';
+
+  return html`<${Card} title="Try a command">
+    <p class="muted small">
+      Shows what the gate would decide for an agent's shell command, with the
+      built-in rules and your
+      <a href=${href('/settings/security')}>security.gate</a> patterns.
+    </p>
+    <form class="row" onSubmit=${check}>
+      <div class="spacer">
+        <${TextField}
+          label="Command"
+          value=${command}
+          onInput=${setCommand}
+          mono=${true}
+          placeholder="git push --force origin main"
+        />
+      </div>
+      <button type="submit" disabled=${!command.trim()}>Check</button>
+    </form>
+    ${
+      verdict
+        ? html`<p role="status">
+            <${Badge} tone=${DECISION_TONES[decision] ?? 'neutral'}
+              >${decision}<//
+            >
+            ${verdict.why ? html` ${verdict.why}` : ' no rule matches'}
+          </p>`
+        : null
+    }
+  <//>`;
+};
+
+/**
+ * One gated tool call.
+ *
+ * @param {{ entry: any }} props - An entry of the gate's audit log
+ * @returns {Markup} The table row
+ */
+const DecisionRow = ({ entry }) =>
+  html`<tr>
+    <td class="small nowrap"><${Time} at=${Date.parse(entry.t)} /></td>
+    <td class="small">${entry.scope}</td>
+    <td>
+      <${Badge} tone=${DECISION_TONES[entry.decision] ?? 'neutral'}
+        >${entry.decision}<//
+      >
+      ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? ` by ${entry.by}` : ''}</div>` : null}
+    </td>
+    <td class="small"><code>${entry.cmd}</code></td>
+    <td class="small">${entry.why}</td>
+  </tr>`;
+
+/**
+ * The gate's latest decisions, newest first.
+ *
+ * @returns {Markup} The card
+ */
+const RecentDecisions = () => {
+  const audit = useResource(
+    signal => api.get('/security/gate/audit?tail=200', { signal }),
+    []
+  );
+  /** @type {any[]} */
+  const entries = (audit.data?.entries ?? []).toReversed();
+
+  return html`<${Card} title="Recent decisions" flush=${true}>
+    <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
+    <${Loaded}
+      loading=${audit.loading}
+      empty=${entries.length === 0}
+      fallback=${html`<${Empty} title="No gated tool calls yet" />`}
+    >
+      <${DataTable}
+        caption="Command gate decisions"
+        columns=${['When', 'Scope', 'Decision', 'Call', 'Why']}
+      >
+        ${entries.map(entry => html`<${DecisionRow} entry=${entry} />`)}
+      <//>
+    <//>
+  <//>`;
+};
+
+/**
+ * The built-in deny and ask rules, folded.
+ *
+ * @param
+ * {{ rules: { deny: { why: string }[], ask: { why: string }[] } | undefined }}
+ * props - The rules from GET /security/gate
+ * @returns {Markup} The details element, or nothing before they loaded
+ */
+const BuiltInRules = ({ rules }) => {
+  if (!rules) {
+    return null;
+  }
+
+  return html`<details class="card">
+    <summary>
+      Built-in rules (${rules.deny.length} refused, ${rules.ask.length} need
+      approval)
+    </summary>
+    <h3>Always refused</h3>
+    <ul class="small">
+      ${rules.deny.map(rule => html`<li>${rule.why}</li>`)}
+    </ul>
+    <h3>Need a human approval</h3>
+    <ul class="small">
+      ${rules.ask.map(rule => html`<li>${rule.why}</li>`)}
+    </ul>
+  </details>`;
+};
+
+/**
+ * The command gate: try a command, recent decisions and the built-in rules.
+ *
+ * @returns {Markup} The panel
+ */
+export const GatePanel = () => {
+  const gate = useResource(signal => api.get('/security/gate', { signal }), []);
+
+  return html`<div class="stack">
+    <${TryCommand} />
+    <${RecentDecisions} />
+    <${BuiltInRules} rules=${gate.data?.rules} />
+  </div>`;
+};

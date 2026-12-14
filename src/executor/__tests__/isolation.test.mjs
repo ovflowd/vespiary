@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+import { pathExists } from '#core/fs.mjs';
+import { accountHome } from '#providers/accounts.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  isAlive,
+  waitForState,
+} from '#test/executor.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { STOP_FILE } from '../constants.mjs';
+
+const LAUNCHER_ENTRY = new URL(
+  './fixtures/agent-launcher-entry.mjs',
+  import.meta.url
+).pathname;
+
+/**
+ * Socket activation as `vespiary-agent.socket` (Accept=yes) does it: one
+ * launcher process per connection, with the connection as its stdin. It runs as
+ * the test's own user, which the executor is told is the agent user.
+ * @param {string} socket
+ * @param {string} home
+ */
+async function startAgentLauncher(socket, home) {
+  const server = createServer(connection => {
+    const child = spawn(process.execPath, [LAUNCHER_ENTRY, home], {
+      stdio: [connection, 'ignore', 'inherit'],
+      detached: true,
+    });
+    child.once('spawn', () => connection.destroy());
+    child.unref();
+  });
+  server.listen(socket);
+  await once(server, 'listening');
+  return server;
+}
+
+/**
+ * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
+ * @param {Record<string, string>} agentEnv
+ */
+async function enqueueJob(h, agentEnv) {
+  const source = await createSourceRepo();
+  h.track(source);
+  await h.agentEnv(agentEnv);
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+  });
+  return h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Isolated',
+      prompt: 'x',
+      provider: 'claude',
+      maxAttempts: 1,
+    },
+    { by: 'test' }
+  );
+}
+
+describe('isolated executor (executor.agentUser)', () => {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
+
+  it('runs a job through the agent launcher and shares only what the agent needs', async t => {
+    const h = await createExecutorHarness();
+    const socket = join(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const job = await enqueueJob(h, {});
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.launcher, 'isolated');
+    const jobDir = await stat(h.paths.job(job.id).dir);
+    assert.equal(
+      jobDir.mode & 0o7777,
+      0o1770,
+      "the agent writes its files there but cannot replace the daemon's"
+    );
+    const home = await stat(h.paths.home);
+    assert.equal(
+      home.mode & 0o777,
+      0o710,
+      "the agent's group may pass through the home, not list it"
+    );
+  });
+
+  it('lends a job its own account home and keeps only the login it refreshed', async t => {
+    const h = await createExecutorHarness();
+    const socket = join(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const refreshed = '{"claudeAiOauth":{"accessToken":"new"}}';
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    const own = accountHome(h.paths.home, account.id);
+    await mkdir(own, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(own, '.credentials.json'),
+      '{"claudeAiOauth":{"accessToken":"old"}}'
+    );
+    const job = await enqueueJob(h, { FAKE_AGENT_LOGIN: refreshed });
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const login = await readFile(join(own, '.credentials.json'), 'utf8');
+    assert.equal(login, refreshed);
+    const planted = await pathExists(join(own, 'settings.json'));
+    assert.equal(planted, false, 'nothing but the login comes back');
+    const ownHome = await stat(own);
+    assert.equal(
+      ownHome.mode & 0o077,
+      0,
+      "the account's own home stays the daemon's"
+    );
+    await waitUntil(
+      async () => {
+        const left = await pathExists(join(h.paths.job(job.id).dir, 'account'));
+        return !left;
+      },
+      { what: "the job's account home to be removed" }
+    );
+  });
+
+  it('runs its git in a shared clone with the git dir pinned, whatever an agent adds to it', async t => {
+    const h = await createExecutorHarness();
+    const socket = join(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const source = await createSourceRepo();
+    h.track(source);
+    const elsewhere = await createSourceRepo();
+    h.track(elsewhere);
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'cloned',
+      sourceKind: 'git',
+      source: `file://${source}`,
+    });
+    const enqueue = () =>
+      h.services.queue.enqueue(
+        {
+          project: 'cloned',
+          title: 'Clone',
+          prompt: 'x',
+          provider: 'claude',
+          maxAttempts: 1,
+        },
+        { by: 'test' }
+      );
+    await executor.start();
+    const first = await enqueue();
+    const cloned = await waitForState(h.services, first.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(cloned.state, 'succeeded', cloned.error ?? '');
+    const repoDir = h.paths.repo('cloned');
+    const repo = await stat(repoDir);
+    assert.equal(
+      repo.mode & 0o020,
+      0,
+      "the group cannot swap the clone's .git"
+    );
+    // A `commondir` the agent's group may add to the sticky git dir would send
+    // the daemon's fetch to its own repo.
+    await writeFile(
+      join(repoDir, '.git', 'commondir'),
+      `${join(elsewhere, '.git')}\n`
+    );
+    const second = await enqueue();
+    await executor.poke();
+    const done = await waitForState(h.services, second.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+  });
+
+  it('cancels an isolated job through its stop file', async t => {
+    const h = await createExecutorHarness();
+    const socket = join(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '20000' });
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    /** @type {number | null} */
+    let agentPid = null;
+    await waitUntil(
+      async () => {
+        const status = await executor.status();
+        agentPid = status.jobs[0]?.agentPid ?? null;
+        return agentPid !== null;
+      },
+      { what: "the agent's pid" }
+    );
+    await h.services.queue.cancel(job.id, { by: 'test' });
+    await waitUntil(
+      () => pathExists(join(h.paths.job(job.id).dir, STOP_FILE)),
+      { what: 'the stop request' }
+    );
+    await waitUntil(async () => !isAlive(/** @type {number} */ (agentPid)), {
+      what: 'the agent to stop',
+    });
+  });
+
+  it('leases nothing while the agent launcher runs as another user than configured', async t => {
+    const h = await createExecutorHarness();
+    const socket = join(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const job = await enqueueJob(h, {});
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid: uid + 1 } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    const status = await executor.status();
+    assert.equal(status.ready, false);
+    assert.match(
+      String(status.notReady),
+      /runs as uid \d+, not as the agent user/,
+      'doctor shows why'
+    );
+    await executor.poke();
+    const after = await h.services.jobs.get(job.id);
+    assert.equal(after.state, 'queued');
+  });
+});

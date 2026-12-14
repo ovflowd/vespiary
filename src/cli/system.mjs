@@ -1,0 +1,70 @@
+import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+
+import { runCommand } from '#core/process.mjs';
+
+import { VERSION_TIMEOUT_MS } from './constants.mjs';
+
+/**
+ * Whether a file exists and this process may execute it.
+ *
+ * @param {string} path - The file
+ * @returns {Promise<boolean>} True when it is executable
+ */
+const isExecutable = async path => {
+  try {
+    await access(path, constants.X_OK);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The first executable named `name` on `PATH`, or `name` itself when it
+ * contains a slash and is executable.
+ *
+ * @param {string} name - The command name or path
+ * @param {NodeJS.ProcessEnv} env - The environment whose PATH is searched
+ * @returns {Promise<string | null>} The executable's path, or null
+ */
+export const which = async (name, env) => {
+  const candidates = name.includes('/')
+    ? [name]
+    : (env.PATH ?? '')
+        .split(delimiter)
+        .filter(Boolean)
+        .map(dir => join(dir, name));
+
+  for (const candidate of candidates) {
+    const found = await isExecutable(candidate);
+
+    if (found) {
+      return candidate;
+    }
+  }
+
+  return null;
+};
+
+/**
+ * The first line `<binary> --version` prints.
+ *
+ * @param {string} binary - The executable
+ * @param {NodeJS.ProcessEnv} env - Its environment
+ * @returns {Promise<string | null>} The version line, or null when it fails
+ */
+export const versionOf = async (binary, env) => {
+  const result = await runCommand(binary, ['--version'], {
+    env,
+    timeoutMs: VERSION_TIMEOUT_MS,
+  });
+
+  if (result.code !== 0) {
+    return null;
+  }
+
+  return (result.stdout || result.stderr).trim().split('\n')[0] ?? null;
+};

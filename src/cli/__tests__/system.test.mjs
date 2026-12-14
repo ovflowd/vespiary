@@ -1,0 +1,532 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { promisify } from 'node:util';
+
+import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
+
+import { commandTree, completionScript } from '../completion.mjs';
+import { buildProgram } from '../index.mjs';
+import {
+  AGENTS,
+  parseAgentList,
+  planAgentInstall,
+  runAgentInstall,
+} from '../installers.mjs';
+import { processIo } from '../io.mjs';
+import { installService } from '../service.mjs';
+import { defaultServicePath, renderUnit, unitPath } from '../systemd.mjs';
+import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
+
+/** @import { Command } from 'commander' */
+
+const execFileAsync = promisify(execFile);
+
+describe('systemd unit', () => {
+  it('renders a user unit that keeps jobs alive across restarts', () => {
+    const unit = renderUnit({
+      scope: 'user',
+      home: '/home/alice/.vespiary',
+      userHome: '/home/alice',
+      nodePath: '/opt/node/bin/node',
+      entry: '/opt/vespiary/bin/vespiary.mjs',
+    });
+    assert.match(
+      unit,
+      /^ExecStart=\/opt\/node\/bin\/node \/opt\/vespiary\/bin\/vespiary\.mjs daemon$/m
+    );
+    assert.match(
+      unit,
+      /^Environment="VESPIARY_HOME=\/home\/alice\/\.vespiary"$/m
+    );
+    assert.match(
+      unit,
+      /^Environment="PATH=\/opt\/node\/bin:\/home\/alice\/\.local\/bin:/m
+    );
+    assert.match(unit, /^KillMode=process$/m);
+    assert.match(unit, /^UMask=0077$/m);
+    assert.match(unit, /^WantedBy=default\.target$/m);
+    assert.doesNotMatch(unit, /^User=/m);
+    assert.doesNotMatch(unit, /VESPIARY_CONFIG/);
+  });
+
+  it('renders a system unit with the account and a custom config', () => {
+    const unit = renderUnit({
+      scope: 'system',
+      home: '/var/lib/vespiary',
+      configFile: '/etc/vespiary/config.yaml',
+      user: 'vespiary',
+      userHome: '/var/lib/vespiary',
+    });
+    assert.match(unit, /^User=vespiary$/m);
+    assert.match(unit, /^Group=vespiary$/m);
+    assert.match(
+      unit,
+      /^Environment="VESPIARY_CONFIG=\/etc\/vespiary\/config\.yaml"$/m
+    );
+    assert.match(unit, /^WantedBy=multi-user\.target$/m);
+    assert.ok(unit.includes(systemdQuote(CLI_ENTRY)));
+    assert.doesNotMatch(
+      unit,
+      /VESPIARY_AGENT_USER/,
+      'no agent user unless its launcher is installed'
+    );
+    assert.match(unit, /^UMask=0077$/m);
+  });
+
+  it('runs jobs as the agent user only when asked to, with a group-open umask', () => {
+    const unit = renderUnit({
+      scope: 'system',
+      home: '/var/lib/vespiary',
+      user: 'vespiary',
+      userHome: '/var/lib/vespiary',
+      agentUser: 'vespiary-agent',
+    });
+    assert.match(unit, /^Environment="VESPIARY_AGENT_USER=vespiary-agent"$/m);
+    assert.match(unit, /^UMask=0007$/m);
+  });
+
+  it('quotes and escapes systemd values', () => {
+    assert.equal(systemdQuote('/usr/bin/node'), '/usr/bin/node');
+    assert.equal(systemdQuote('/opt/my app/node'), '"/opt/my app/node"');
+    assert.equal(systemdQuote('/x/100%'), '/x/100%%');
+    assert.equal(systemdQuote('/x/$HOME'), '"/x/$$HOME"');
+    assert.equal(
+      defaultServicePath('/h', '/usr/bin/node').split(':')[0],
+      '/usr/bin'
+    );
+  });
+
+  it('places user units under XDG_CONFIG_HOME', () => {
+    assert.equal(
+      unitPath('user', { XDG_CONFIG_HOME: '/c' }),
+      '/c/systemd/user/vespiary.service'
+    );
+    assert.equal(
+      unitPath('user', { HOME: '/h' }),
+      '/h/.config/systemd/user/vespiary.service'
+    );
+    assert.equal(
+      unitPath('system', {}),
+      '/etc/systemd/system/vespiary.service'
+    );
+  });
+});
+
+describe('install service', () => {
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  /** @type {Record<string, string>} */
+  let env;
+  const log = () => join(temp.dir, 'systemctl.log');
+
+  before(async () => {
+    temp = await tempDir();
+    const bin = await fakeBin(temp.dir, {
+      systemctl: `echo "$@" >> "${join(temp.dir, 'systemctl.log')}"`,
+    });
+    env = {
+      PATH: `${bin}:/usr/bin:/bin`,
+      XDG_CONFIG_HOME: join(temp.dir, 'config'),
+      HOME: temp.dir,
+    };
+  });
+  after(async () => {
+    await temp.cleanup();
+  });
+
+  it('prints the unit without touching the system', async () => {
+    const result = await cli(
+      [
+        'install',
+        'service',
+        '--systemd-user',
+        '--print',
+        '--home',
+        join(temp.dir, 'home'),
+      ],
+      {
+        env,
+      }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^\[Unit\]/);
+    assert.match(
+      result.stdout,
+      new RegExp(`VESPIARY_HOME=${join(temp.dir, 'home')}`)
+    );
+    await assert.rejects(
+      stat(join(temp.dir, 'config', 'systemd', 'user', 'vespiary.service'))
+    );
+  });
+
+  it('writes, enables and starts a user unit, then reports it unchanged', async () => {
+    const home = join(temp.dir, 'home');
+    const first = await installService({ scope: 'user', home, env });
+    assert.equal(first.file, 'created');
+    assert.deepEqual(first.systemctl, {
+      ok: true,
+      steps: [
+        'systemctl --user daemon-reload',
+        'systemctl --user enable vespiary.service',
+        'systemctl --user restart vespiary.service',
+      ],
+    });
+    const written = await readFile(first.path, 'utf8');
+    assert.equal(written, first.unit);
+    const mode = await stat(first.path);
+    assert.equal(mode.mode & 0o777, 0o644);
+
+    const second = await cli(
+      [
+        'install',
+        'service',
+        '--systemd-user',
+        '--no-start',
+        '--home',
+        home,
+        '--json',
+      ],
+      { env }
+    );
+    assert.equal(second.code, 0, second.stderr);
+    const report = second.json();
+    assert.equal(report.file, 'unchanged');
+    assert.deepEqual(report.systemctl.steps, [
+      'systemctl --user daemon-reload',
+      'systemctl --user enable vespiary.service',
+    ]);
+    const calls = await readFile(log(), 'utf8');
+    assert.equal(calls.trim().split('\n').length, 5);
+  });
+
+  it('explains how to install a system unit instead of escalating', async () => {
+    if (process.getuid?.() === 0) {
+      return;
+    }
+    await assert.rejects(
+      installService({ scope: 'system', home: join(temp.dir, 'home'), env }),
+      /needs root\. Run this as root to also install the agent launcher, or: vespiary install service --systemd-system --print \| sudo tee/
+    );
+  });
+
+  it('names the agent user in a system unit only once its user and launcher socket exist', async () => {
+    const me = userInfo().username;
+    const home = join(temp.dir, 'system-home');
+    const bare = await installService({
+      scope: 'system',
+      print: true,
+      user: me,
+      home,
+      env,
+    });
+    assert.doesNotMatch(bare.unit, /VESPIARY_AGENT_USER/);
+    assert.ok(
+      bare.hints.some(hint => hint.includes('docs/security.md#agent-user'))
+    );
+
+    const bin = await fakeBin(join(temp.dir, 'agent-ready'), {
+      getent: 'echo "vespiary-agent:x:990:990::/nonexistent:/usr/sbin/nologin"',
+      systemctl: 'echo loaded',
+    });
+    const ready = await installService({
+      scope: 'system',
+      print: true,
+      user: me,
+      home,
+      env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    assert.match(
+      ready.unit,
+      /^Environment="VESPIARY_AGENT_USER=vespiary-agent"$/m
+    );
+    assert.match(ready.unit, /^UMask=0007$/m);
+    assert.deepEqual(ready.hints, []);
+  });
+
+  it('reports a failing systemctl as a hint, not a crash', async () => {
+    const bin = await fakeBin(join(temp.dir, 'broken'), {
+      systemctl: 'echo "Failed to connect to bus" >&2; exit 1',
+    });
+    const result = await installService({
+      scope: 'user',
+      home: join(temp.dir, 'other-home'),
+      env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    assert.equal(result.systemctl?.ok, false);
+    assert.equal(result.systemctl?.detail, 'Failed to connect to bus');
+    assert.ok(result.hints.some(hint => hint.includes('vespiary daemon')));
+  });
+});
+
+describe('install agents', () => {
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  before(async () => {
+    temp = await tempDir();
+  });
+  after(async () => {
+    await temp.cleanup();
+  });
+
+  it('parses agent lists with pinned versions', () => {
+    assert.deepEqual(parseAgentList(['claude', 'codex@0.177.3']), [
+      { name: 'claude', version: 'latest' },
+      { name: 'codex', version: '0.177.3' },
+    ]);
+    assert.throws(() => parseAgentList(['cursor']), /unknown agent "cursor"/);
+    assert.throws(() => parseAgentList(['codex@;rm -rf']), /invalid version/);
+  });
+
+  it('accepts the stable channel only where the vendor publishes one', () => {
+    assert.deepEqual(parseAgentList(['claude@stable']), [
+      { name: 'claude', version: 'stable' },
+    ]);
+    for (const name of ['codex', 'opencode', 'grok']) {
+      assert.throws(
+        () => parseAgentList([`${name}@stable`]),
+        /invalid version stable/
+      );
+    }
+  });
+
+  it('passes a pinned version the way each native script reads it', () => {
+    const steps = planAgentInstall(
+      parseAgentList(['claude@2.1.346', 'opencode@2.5.1', 'grok@1.0.106']),
+      {
+        method: 'native',
+        prefix: '/p',
+        env: { HOME: '/h' },
+      }
+    );
+    assert.deepEqual(
+      steps.map(step => step.args),
+      [['2.1.346'], ['--version', '2.5.1'], ['1.0.106']]
+    );
+  });
+
+  it('plans npm and native installs with the official packages', () => {
+    const npm = planAgentInstall(
+      parseAgentList(['claude', 'codex', 'opencode', 'grok@1.0.106']),
+      {
+        method: 'npm',
+        prefix: '/p',
+        env: { HOME: '/h' },
+      }
+    );
+    assert.deepEqual(
+      npm.map(step => step.args.at(-1)),
+      [
+        '@anthropic-ai/claude-code@latest',
+        '@openai/codex@latest',
+        '@opencode/cli@latest',
+        '@xai-official/grok@1.0.106',
+      ]
+    );
+    assert.deepEqual(npm[0]?.args.slice(0, 4), [
+      'install',
+      '--global',
+      '--prefix',
+      '/p',
+    ]);
+    const native = planAgentInstall(parseAgentList(['claude@2.1.346']), {
+      method: 'native',
+      prefix: '/p',
+      env: { HOME: '/h' },
+    });
+    assert.deepEqual(native[0], {
+      agent: 'claude',
+      method: 'native',
+      command: 'bash',
+      args: ['2.1.346'],
+      script: AGENTS.claude.native,
+      binDir: '/h/.local/bin',
+    });
+    assert.throws(
+      () =>
+        planAgentInstall(parseAgentList(['codex']), {
+          method: 'native',
+          prefix: '/p',
+          env: {},
+        }),
+      /no official install script/
+    );
+  });
+
+  it('prints the plan with --print', async () => {
+    const result = await cli(
+      [
+        'install',
+        'agents',
+        'claude,grok',
+        '--prefix',
+        join(temp.dir, 'prefix'),
+        '--print',
+      ],
+      {
+        env: { HOME: temp.dir },
+      }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /npm install --global --prefix \S+ --no-fund --no-audit @anthropic-ai\/claude-code@latest/
+    );
+    assert.match(result.stdout, /@xai-official\/grok@latest/);
+    const json = await cli(
+      [
+        'install',
+        'agents',
+        'opencode',
+        '--method',
+        'native',
+        '--print',
+        '--json',
+        '--prefix',
+        '/p',
+      ],
+      {
+        env: { HOME: temp.dir },
+      }
+    );
+    assert.equal(json.json().steps[0].script, AGENTS.opencode.native);
+  });
+
+  it('installs through npm and verifies the binary answers --version', async () => {
+    const prefix = join(temp.dir, 'prefix');
+    const bin = await fakeBin(temp.dir, {
+      npm: [
+        'while [ "$1" != "--prefix" ]; do shift; done',
+        'mkdir -p "$2/bin"',
+        `printf '#!/bin/sh\\necho "0.177.3"\\n' > "$2/bin/codex"`,
+        'chmod +x "$2/bin/codex"',
+        'echo "added 1 package" >> "$2/npm.log"',
+      ].join('\n'),
+    });
+    const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
+    const result = await cli(
+      ['install', 'agents', 'codex', '--prefix', prefix, '--json'],
+      { env }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const [agent] = result.json().agents;
+    assert.equal(agent.ok, true);
+    assert.equal(agent.version, '0.177.3');
+    assert.equal(agent.binary, join(prefix, 'bin', 'codex'));
+    assert.match(agent.login, /codex login/);
+  });
+
+  it('fails when the installer fails', async () => {
+    const bin = await fakeBin(join(temp.dir, 'failing'), {
+      npm: "echo 'E404 not found' >&2; exit 1",
+    });
+    const steps = planAgentInstall(parseAgentList(['opencode']), {
+      method: 'npm',
+      prefix: join(temp.dir, 'p2'),
+      env: {},
+    });
+    const [result] = await runAgentInstall(steps, {
+      env: { HOME: temp.dir, PATH: `${bin}:/bin` },
+    });
+    assert.equal(result?.ok, false);
+    assert.equal(result?.error, 'E404 not found');
+  });
+});
+
+describe('shell completion', () => {
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  before(async () => {
+    temp = await tempDir();
+  });
+  after(async () => {
+    await temp.cleanup();
+  });
+
+  it('lists visible commands and hides internal ones', () => {
+    const tree = commandTree(buildProgram(processIo()));
+    const names = new Set(tree.map(node => node.path));
+    for (const expected of [
+      'queue add',
+      'config set',
+      'messaging pair',
+      'install agents',
+      'init',
+    ]) {
+      assert.ok(names.has(expected), expected);
+    }
+    for (const hidden of ['gate', 'exec-wrapper', 'sign', 'signer serve']) {
+      assert.ok(!names.has(hidden), hidden);
+    }
+  });
+
+  it('describes every visible command and argument in its help', () => {
+    /** @type {string[]} */
+    const missing = [];
+    /** @param {Command} command @param {string} path */
+    const walk = (command, path) => {
+      for (const sub of command.commands) {
+        const name = `${path} ${sub.name()}`.trim();
+        if (/** @type {any} */ (sub)._hidden) {
+          continue;
+        }
+        if (!sub.description()) {
+          missing.push(name);
+        }
+        for (const argument of sub.registeredArguments) {
+          if (!argument.description) {
+            missing.push(`${name} <${argument.name()}>`);
+          }
+        }
+        walk(sub, name);
+      }
+    };
+    walk(buildProgram(processIo()), '');
+    assert.deepEqual(missing, []);
+  });
+
+  it('prints scripts that the shells accept', async () => {
+    for (const shell of ['bash', 'zsh', 'fish']) {
+      const result = await cli(['install', 'completion', shell]);
+      assert.equal(result.code, 0, result.stderr);
+      assert.match(result.stdout, /vespiary/);
+      assert.equal(
+        result.stdout,
+        completionScript(buildProgram(processIo()), /** @type {any} */ (shell))
+      );
+    }
+    const bash = await cli(['install', 'completion', 'bash']);
+    const file = join(temp.dir, 'completion.bash');
+    await writeFile(file, bash.stdout);
+    const { stdout } = await execFileAsync('bash', [
+      '-c',
+      `source "${file}"; COMP_WORDS=(vespiary queue a); COMP_CWORD=2; _vespiary; printf '%s\\n' "\${COMPREPLY[@]}"`,
+    ]);
+    assert.ok(stdout.split('\n').includes('add'), stdout);
+    const unknown = await cli(['install', 'completion', 'tcsh']);
+    assert.notEqual(unknown.code, 0);
+  });
+});
+
+describe('vespiary in a pipeline', () => {
+  it('ends quietly when the reader closes the pipe early', async () => {
+    const child = spawn(
+      process.execPath,
+      [CLI_ENTRY, 'install', 'completion', 'zsh'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+    child.stdout.destroy();
+    /** @type {string[]} */
+    const stderr = [];
+    child.stderr.on('data', chunk => stderr.push(String(chunk)));
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0);
+    assert.equal(stderr.join(''), '');
+  });
+});

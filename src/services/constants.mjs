@@ -1,0 +1,189 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+
+export const JOB_STATES = /** @type {const} */ ([
+  'queued',
+  'leased',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'parked',
+]);
+export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
+/** ACTIVE_STATES as an SQL list, for `state IN ${ACTIVE_STATES_SQL}`. */
+export const ACTIVE_STATES_SQL = `(${ACTIVE_STATES.map(state => `'${state}'`).join(', ')})`;
+export const FINISHED_STATES = /** @type {const} */ ([
+  'succeeded',
+  'failed',
+  'cancelled',
+  'parked',
+]);
+/** States a job shows in the queue view by default. */
+export const QUEUE_STATES = /** @type {const} */ ([
+  'queued',
+  'leased',
+  'running',
+  'parked',
+]);
+export const QUEUE_MOVES = /** @type {const} */ ([
+  'up',
+  'down',
+  'top',
+  'bottom',
+]);
+
+export const PERSON_ROLES = /** @type {const} */ ([
+  'owner',
+  'approver',
+  'member',
+  'observer',
+]);
+/** Roles trusted to decide approvals and steer the queue from chat. */
+export const TRUSTED_ROLES = /** @type {const} */ (['owner', 'approver']);
+
+export const TOKEN_ROLES = /** @type {const} */ ([
+  'admin',
+  'orchestrator',
+  'agent',
+  'observer',
+  'node',
+]);
+
+export const AUTH_KINDS = /** @type {const} */ ([
+  'api_key',
+  'oauth_token',
+  'cli_login',
+]);
+
+export const USAGE_GROUPS = /** @type {const} */ ([
+  'provider',
+  'account',
+  'model',
+  'job',
+  'day',
+  'node',
+  'role',
+]);
+
+export const DEFAULT_LIST_LIMIT = 100;
+export const MAX_LIST_LIMIT = 1000;
+export const MIN_PRIORITY = -1000;
+export const MAX_PRIORITY = 1000;
+
+/** The heaviest share an account may get when accounts are picked. */
+export const MAX_ACCOUNT_WEIGHT = 1000;
+export const ACCOUNT_LABEL_MAX = 100;
+
+/**
+ * Arbitrary constant, shared by every schema in the database. Holding it from
+ * an event's INSERT until COMMIT makes postgres hand out event ids in commit
+ * order, so a reader paging with `id > cursor` never passes a row that
+ * commits later with a lower id.
+ */
+export const PG_EVENTS_LOCK = 770_002;
+
+/**
+ * kv namespace mapping a node token id to the node id it joined as; pruned
+ * along with its token.
+ */
+export const TOKEN_BINDINGS = 'cluster-tokens';
+export const TOKEN_PREFIX = 'vsp';
+export const TOKEN_SECRET_BYTES = 32;
+/**
+ * Revoked and expired tokens are kept this long before `prune` deletes them.
+ */
+export const TOKEN_RETENTION_MS = 7 * DAY_MS;
+/**
+ * `lastUsedAt` is only rewritten once it is this stale, so busy tokens do not
+ * write on every request.
+ */
+export const LAST_USED_RESOLUTION_MS = MINUTE_MS;
+
+export const SECRET_MAX_BYTES = 64 * 1024;
+
+export const LINK_CODE_TTL_MS = 15 * MINUTE_MS;
+export const LINK_CODE_LENGTH = 8;
+
+/**
+ * How often `waitFor` re-reads an approval, to see decisions taken on other
+ * nodes.
+ */
+export const APPROVAL_POLL_MS = 2000;
+/** Short refs are tried this many times before longer ones. */
+export const APPROVAL_SHORT_REF_ATTEMPTS = 8;
+export const APPROVAL_REF_ATTEMPTS = 12;
+export const APPROVAL_SHORT_REF_LENGTH = 4;
+export const APPROVAL_LONG_REF_LENGTH = 6;
+/** An approval `queue_clear` files for itself and then acts on. */
+export const QUEUE_CLEAR_KIND = 'queue.clear';
+
+/** How long an account that failed stays behind its healthy peers. */
+export const ACCOUNT_COOLDOWN_MS = 15 * MINUTE_MS;
+export const ACCOUNT_ERROR_MAX = 2000;
+
+export const SETUP_CODE_TTL_MS = 30 * MINUTE_MS;
+export const INVITE_TTL_MS = 24 * HOUR_MS;
+export const SESSION_ID_BYTES = 32;
+export const INVITE_CODE_BYTES = 24;
+/**
+ * However often it is used, a session ends this long after its passkey sign-in,
+ * so a stolen cookie does not last.
+ */
+export const SESSION_MAX_AGE_MS = 30 * DAY_MS;
+
+/**
+ * Open requests one caller (`accountRef`) may have at a time, so a looping
+ * agent cannot flood the orchestrator.
+ */
+export const MAX_OPEN_PER_ACCOUNT = 100;
+export const REQUEST_TITLE_MAX = 80;
+
+export const PROGRESS_TEXT_MAX = 2000;
+export const OUTPUT_TAIL_LINES = 200;
+/** Finished jobs `unacked` scans, newest first. */
+export const UNACKED_SCAN_LIMIT = 1000;
+
+export const EVENT_TAIL_INTERVAL_MS = 1000;
+export const EVENT_TAIL_BATCH = 1000;
+
+/**
+ * Gap between neighbouring ranks, so a job can move between two without
+ * renumbering.
+ */
+export const RANK_STEP = 1024;
+/** Ranks closer than this get renumbered before a job moves between them. */
+export const MIN_RANK_GAP = 1e-6;
+/** Queued jobs one lease tries to claim, in scheduling order. */
+export const LEASE_CANDIDATES = 50;
+export const LEASE_TTL_MS = MINUTE_MS;
+export const BACKOFF_BASE_MS = 30_000;
+export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
+/**
+ * kv namespace, per node: the last lease request
+ * `{ requestId, jobId, agentTokenId? }`.
+ */
+export const LEASE_REQUESTS = 'cluster-lease-requests';
+/** The most of a job's result.md the store keeps (characters). */
+export const RESULT_TEXT_MAX = 64 * 1024;
+export const JOB_ERROR_MAX = 4000;
+export const RESULT_SUMMARY_MAX = 4000;
+export const QUEUE_LIST_LIMIT = 5000;
+/** Job ids a `queue.cleared` event lists at most. */
+export const CLEAR_EVENT_IDS = 500;
+
+export const SAMPLE_LIMIT = 360;
+export const MAX_SAMPLE_LIMIT = 10_000;
+
+export const MINE_LIMIT = 50;
+export const MAX_MINE_LIMIT = 500;
+
+export const SETUP_CODE_GROUP = 4;
+
+export const SESSION_ID_MAX_LENGTH = 200;
+export const USER_AGENT_MAX = 500;
+
+export const EVENT_LIST_LIMIT = 500;
+export const MAX_EVENT_LIST_LIMIT = 5000;
+export const RECENT_LIMIT = 50;
+
+export const LEASE_TOKEN_BYTES = 24;

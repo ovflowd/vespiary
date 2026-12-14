@@ -1,0 +1,152 @@
+import { useState } from 'preact/hooks';
+
+import { Modal } from '../components/dialog.mjs';
+import { AccountForm } from '../components/forms/account-form.mjs';
+import { Icon } from '../components/icons.mjs';
+import { ProviderStatus } from '../components/providers.mjs';
+import {
+  ACTIONS_COLUMN,
+  Card,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  PageHeader,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { PROVIDERS } from '../lib/constants.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { LoginCommand, ReplaceSecret } from './accounts/account-dialogs.mjs';
+import { AccountRow } from './accounts/account-row.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+const COLUMNS = [
+  'Account',
+  'Provider',
+  'Credential',
+  'State',
+  { label: 'Weight', class: 'num' },
+  'Last used',
+  ACTIONS_COLUMN,
+];
+
+/**
+ * @typedef {object} AccountDialogsProps
+ * @property {boolean} adding - Whether the add dialog is open
+ * @property {any} replacing - The account whose credential is replaced
+ * @property {any} loggingIn - The account whose login command is shown
+ * @property
+ * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any }) => void}
+ * open - Opens a dialog, or closes them all with `{}`
+ * @property {() => Promise<void>} reload - Reloads the accounts
+ */
+
+/**
+ * The add, replace-credential and login-command dialogs.
+ *
+ * @param {AccountDialogsProps} props - Which dialog is open and with what, an
+ * opener and a reload
+ * @returns {Markup} The dialogs
+ */
+const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
+  /** Closes every dialog. */
+  const close = () => open({});
+  /** @param {any} account - The account just added */
+  const added = account => {
+    open(account?.authKind === 'cli_login' ? { loggingIn: account } : {});
+    void reload();
+  };
+  /** Closes the replace dialog and reloads. */
+  const replaced = () => {
+    close();
+    void reload();
+  };
+
+  return html`<${Modal}
+      open=${adding}
+      title="Add an account"
+      onClose=${close}
+      wide=${true}
+    >
+      ${adding ? html`<${AccountForm} onDone=${added} onCancel=${close} />` : null}
+    <//>
+    <${Modal}
+      open=${Boolean(replacing)}
+      title=${`Replace the credential of ${replacing?.label ?? ''}`}
+      onClose=${close}
+    >
+      ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${replaced} onCancel=${close} />` : null}
+    <//>
+    <${Modal}
+      open=${Boolean(loggingIn)}
+      title=${`Sign ${loggingIn?.label ?? ''} in`}
+      onClose=${close}
+    >
+      ${loggingIn ? html`<${LoginCommand} account=${loggingIn} onClose=${close} />` : null}
+    <//>`;
+};
+
+/**
+ * Credentials the agents run with, grouped by provider, and the CLIs installed
+ * on this node.
+ *
+ * @returns {Markup} The page
+ */
+export const AccountsPage = () => {
+  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const [dialog, setDialog] = useState(
+    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any }} */ ({})
+  );
+  /** @type {any[]} */
+  const list = accounts.data?.accounts ?? [];
+  const sorted = PROVIDERS.flatMap(provider =>
+    list.filter(account => account.provider === provider.id)
+  );
+
+  return html`<${PageHeader}
+      title="Accounts"
+      description="Credentials the agents run with. Several per provider are rotated by weight and skipped while rate-limited."
+    >
+      <button
+        type="button"
+        class="primary"
+        onClick=${() => setDialog({ adding: true })}
+      >
+        <${Icon} name="plus" />Add account
+      </button>
+    <//>
+    <div class="stack">
+      <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
+      <${Loaded}
+        loading=${accounts.loading}
+        empty=${sorted.length === 0}
+        fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key, an OAuth token, or use a CLI login on the nodes.<//><//>`}
+      >
+        <${DataTable}
+          class="card flush table-wrap"
+          caption="Accounts"
+          columns=${COLUMNS}
+        >
+          ${sorted.map(
+            account =>
+              html`<${AccountRow}
+                account=${account}
+                reload=${accounts.reload}
+                onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
+                onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
+              />`
+          )}
+        <//>
+      <//>
+      <${ProviderStatus} />
+    </div>
+    <${AccountDialogs}
+      adding=${Boolean(dialog.adding)}
+      replacing=${dialog.replacing}
+      loggingIn=${dialog.loggingIn}
+      open=${setDialog}
+      reload=${accounts.reload}
+    />`;
+};

@@ -1,0 +1,238 @@
+import { API_BASE } from './constants.mjs';
+
+/** @import { RequestOptions } from '../types.d.ts' */
+
+/** An error answer of the API, or the daemon being unreachable (`status` 0). */
+export class ApiError extends Error {
+  /**
+   * Creates an error from an API answer.
+   *
+   * @param {number} status - HTTP status, 0 when the request never got an
+   * answer
+   * @param {string} code - Stable error code, e.g. `E_INVALID`
+   * @param {string} message - Human-readable message
+   * @param {{ details?: unknown, cause?: unknown }} [extra] - Validation issues
+   * and the underlying error
+   */
+  constructor(status, code, message, extra = {}) {
+    super(message, { cause: extra.cause });
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = extra.details;
+  }
+}
+
+/** @type {Set<() => void>} */
+const unauthenticatedListeners = new Set();
+
+/**
+ * Registers a callback for every 401 answer (session expired or revoked
+ * elsewhere).
+ *
+ * @param {() => void} listener - Called without arguments
+ * @returns {() => boolean} Removes the listener again
+ */
+export const onUnauthenticated = listener => {
+  unauthenticatedListeners.add(listener);
+
+  return () => unauthenticatedListeners.delete(listener);
+};
+
+/**
+ * Turns zod issues from an E_INVALID response into
+ * `{ "path.to.field": "message" }` for inline form errors.
+ *
+ * @param {unknown} details - The `details` of an ApiError
+ * @returns {Record<string, string>} The first message per field path
+ */
+export const fieldErrors = details => {
+  /** @type {Record<string, string>} */
+  const errors = {};
+  if (!Array.isArray(details)) {
+    return errors;
+  }
+
+  for (const issue of details) {
+    if (issue && typeof issue === 'object' && Array.isArray(issue.path)) {
+      errors[issue.path.join('.')] ??= String(issue.message ?? 'invalid');
+    }
+  }
+
+  return errors;
+};
+
+/**
+ * The fetch options of one API request: JSON body when there is one, cookies of
+ * this origin only.
+ *
+ * @param {string} method - HTTP method
+ * @param {unknown} body - JSON body, or undefined for none
+ * @param {RequestOptions} options - Extra headers and an abort signal
+ * @returns {RequestInit} Options for `fetch`
+ */
+const requestInit = (method, body, options) => {
+  /** @type {Record<string, string>} */
+  const headers = {
+    accept: 'application/json, text/plain;q=0.9',
+    ...options.headers,
+  };
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+
+  return {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+    signal: options.signal,
+  };
+};
+
+/**
+ * Sends the request; an aborted request rethrows its AbortError, any other
+ * failure means the daemon is unreachable.
+ *
+ * @param {string} url - Absolute path of the request
+ * @param {RequestInit} init - Options for `fetch`
+ * @returns {Promise<Response>} The answer, whatever its status
+ */
+const send = async (url, init) => {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error;
+    }
+
+    throw new ApiError(
+      0,
+      'E_NETWORK',
+      'Vespiary is not reachable. Check that the daemon is running.',
+      { cause: error }
+    );
+  }
+};
+
+/**
+ * Whether an answer carries JSON.
+ *
+ * @param {Response} response - Any answer
+ * @returns {boolean} True for an `application/json` content type
+ */
+const isJson = response =>
+  (response.headers.get('content-type') ?? '').includes('application/json');
+
+/**
+ * Builds the ApiError of a failed answer, from its JSON error body when it has
+ * one.
+ *
+ * @param {Response} response - An answer whose status is not ok
+ * @returns {Promise<ApiError>} The error to throw
+ */
+const errorOf = async response => {
+  const fallback = `${response.status} ${response.statusText}`;
+  if (!isJson(response)) {
+    return new ApiError(response.status, 'E_HTTP', fallback);
+  }
+
+  const data = await response.json();
+
+  return new ApiError(
+    response.status,
+    data?.error?.code ?? 'E_HTTP',
+    data?.error?.message ?? fallback,
+    { details: data?.error?.details }
+  );
+};
+
+/**
+ * Sends one request to the API and decodes the answer.
+ *
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} body - JSON body, or undefined for none
+ * @param {RequestOptions} [options] - Extra headers and an abort signal
+ * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
+ */
+const request = async (method, path, body, options = {}) => {
+  const response = await send(
+    `${API_BASE}${path}`,
+    requestInit(method, body, options)
+  );
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    for (const listener of unauthenticatedListeners) {
+      listener();
+    }
+  }
+
+  if (response.status === 204 || response.status === 304) {
+    return null;
+  }
+
+  if (!response.ok) {
+    const error = await errorOf(response);
+    throw error;
+  }
+
+  return isJson(response) ? response.json() : response.text();
+};
+
+/**
+ * The dashboard's only way to talk to the daemon. Paths are relative to /api/v1
+ * and must be string literals at the call site: a test checks every one of them
+ * against the server's route table.
+ */
+export const api = {
+  /**
+   * Reads a resource with GET.
+   *
+   * @param {string} path - Path below /api/v1
+   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @returns {Promise<any>} The decoded answer
+   */
+  get: (path, options) => request('GET', path, undefined, options),
+  /**
+   * Creates something or runs an action.
+   *
+   * @param {string} path - Path below /api/v1
+   * @param {unknown} [body] - JSON body, `{}` by default
+   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @returns {Promise<any>} The decoded answer
+   */
+  post: (path, body = {}, options) => request('POST', path, body, options),
+  /**
+   * Replaces a resource with PUT.
+   *
+   * @param {string} path - Path below /api/v1
+   * @param {unknown} body - JSON body
+   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @returns {Promise<any>} The decoded answer
+   */
+  put: (path, body, options) => request('PUT', path, body, options),
+  /**
+   * Changes part of a resource.
+   *
+   * @param {string} path - Path below /api/v1
+   * @param {unknown} body - JSON merge patch
+   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @returns {Promise<any>} The decoded answer
+   */
+  patch: (path, body, options) => request('PATCH', path, body, options),
+  /**
+   * Deletes a resource with DELETE.
+   *
+   * @param {string} path - Path below /api/v1
+   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @returns {Promise<any>} The decoded answer
+   */
+  del: (path, options) => request('DELETE', path, undefined, options),
+  /**
+   * Opens a stream of server-sent events from a GET route.
+   *
+   * @param {string} path - Path below /api/v1
+   * @returns {EventSource} The open stream
+   */
+  stream: path => new EventSource(`${API_BASE}${path}`),
+};

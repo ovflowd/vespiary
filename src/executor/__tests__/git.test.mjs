@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { gitConfigEnv, gitEnv } from '../git.mjs';
+
+describe('gitEnv', () => {
+  it('drops inherited GIT_* variables except the ones choosing how to authenticate', () => {
+    const env = gitEnv({
+      PATH: '/bin',
+      GIT_DIR: '/elsewhere/.git',
+      GIT_WORK_TREE: '/elsewhere',
+      GIT_SSH_COMMAND: 'ssh -i key',
+      UNSET: undefined,
+    });
+    assert.deepEqual(env, {
+      PATH: '/bin',
+      GIT_SSH_COMMAND: 'ssh -i key',
+      GIT_TERMINAL_PROMPT: '0',
+    });
+  });
+});
+
+describe('gitConfigEnv', () => {
+  it('passes config pairs as numbered variables, in order', () => {
+    assert.deepEqual(
+      gitConfigEnv([
+        ['gpg.format', 'ssh'],
+        ['safe.directory', '*'],
+      ]),
+      {
+        GIT_CONFIG_COUNT: '2',
+        GIT_CONFIG_KEY_0: 'gpg.format',
+        GIT_CONFIG_VALUE_0: 'ssh',
+        GIT_CONFIG_KEY_1: 'safe.directory',
+        GIT_CONFIG_VALUE_1: '*',
+      }
+    );
+  });
+
+  it('sets nothing without pairs', () => {
+    assert.deepEqual(gitConfigEnv([]), {});
+  });
+});

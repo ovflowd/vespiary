@@ -1,0 +1,215 @@
+import { LineChart } from '../components/chart.mjs';
+import {
+  Card,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  Meter,
+  PageHeader,
+  Stat,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { USAGE_GROUPS } from '../lib/constants.mjs';
+import { compact, num, totalTokens, usd } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { location, setQuery } from '../lib/router.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+const RANGES = [
+  { value: '24h', label: 'Last 24 hours' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: '90d', label: 'Last 90 days' },
+];
+
+const GROUP_LABELS = /** @type {Record<string, string>} */ ({
+  provider: 'Provider',
+  account: 'Account',
+  model: 'Model',
+  day: 'Day',
+  job: 'Job',
+  node: 'Node',
+  role: 'Role',
+});
+
+const NUMBER_COLUMNS = [
+  'Input',
+  'Output',
+  'Cache r/w',
+  'Reasoning',
+  'Total',
+  'Cost',
+].map(label => ({ label, class: 'num' }));
+
+/**
+ * Token and cost totals of the period.
+ *
+ * @param {{ totals: any }} props - Totals of GET /usage
+ * @returns {Markup} The stat row, or nothing before they loaded
+ */
+const Totals = ({ totals }) => {
+  if (!totals) {
+    return null;
+  }
+
+  return html`<div class="stats">
+    <${Stat} label="Tokens" value=${compact(totalTokens(totals))} />
+    <${Stat} label="Input" value=${compact(totals.inputTokens)} />
+    <${Stat} label="Output" value=${compact(totals.outputTokens)} />
+    <${Stat} label="Cache read" value=${compact(totals.cacheReadTokens)} />
+    <${Stat}
+      label="Cost"
+      value=${usd(totals.costUsd)}
+      hint="where the provider reports it"
+    />
+  </div>`;
+};
+
+/**
+ * Input, output and cache-read tokens per day of the period.
+ *
+ * @param {{ since: string }} props - The period
+ * @returns {Markup} The card
+ */
+const PerDay = ({ since }) => {
+  const daily = useResource(
+    signal => api.get(`/usage?by=day&since=${since}`, { signal }),
+    [since]
+  );
+  /** @type {any[]} */
+  const days = (daily.data?.rows ?? []).toSorted(
+    (/** @type {any} */ a, /** @type {any} */ b) =>
+      String(a.key).localeCompare(String(b.key))
+  );
+  const total = days.reduce((sum, row) => sum + totalTokens(row), 0);
+
+  return html`<${Card} title="Per day">
+    <${ErrorNotice} error=${daily.error} />
+    ${
+      days.length < 2
+        ? html`<p class="muted small">
+            ${daily.loading ? 'Loading…' : 'Not enough days of data for a chart yet.'}
+          </p>`
+        : html`<${LineChart}
+            x=${days.map(row => Date.parse(`${row.key}T12:00:00Z`))}
+            series=${[
+              { label: 'Input', values: days.map(row => row.inputTokens) },
+              { label: 'Output', values: days.map(row => row.outputTokens) },
+              {
+                label: 'Cache read',
+                values: days.map(row => row.cacheReadTokens),
+              },
+            ]}
+            summary=${`Tokens per day over ${days.length} days, ${compact(total)} in total`}
+            format=${compact}
+          />`
+    }
+  <//>`;
+};
+
+/**
+ * One group's usage, with its share of the largest group.
+ *
+ * @param {{ row: any, by: string, maxTokens: number }} props - The row, the
+ * grouping, and the largest group's tokens
+ * @returns {Markup} The table row
+ */
+const UsageRow = ({ row, by, maxTokens }) =>
+  html`<tr>
+    <th scope="row">
+      ${by === 'job' && row.key ? html`<a href=${`#/jobs/${row.key}`}>${row.key}</a>` : (row.key ?? 'unknown')}
+    </th>
+    <td>
+      <${Meter}
+        label=${`${row.key ?? 'unknown'} share`}
+        value=${(totalTokens(row) / maxTokens) * 100}
+        detail=" "
+      />
+    </td>
+    <td class="num">${num(row.inputTokens)}</td>
+    <td class="num">${num(row.outputTokens)}</td>
+    <td class="num">
+      ${num(row.cacheReadTokens)} / ${num(row.cacheWriteTokens)}
+    </td>
+    <td class="num">${num(row.reasoningTokens)}</td>
+    <td class="num">${num(totalTokens(row))}</td>
+    <td class="num">${usd(row.costUsd)}</td>
+  </tr>`;
+
+/**
+ * The group-by and period pickers, kept in the URL.
+ *
+ * @param {{ by: string, since: string }} props - The picked grouping and period
+ * @returns {Markup} The two selects
+ */
+const UsagePickers = ({ by, since }) =>
+  html`<label class="row small">
+      Group by
+      <select
+        value=${by}
+        onChange=${(/** @type {any} */ event) => setQuery({ by: event.currentTarget.value })}
+      >
+        ${USAGE_GROUPS.map(group => html`<option value=${group}>${GROUP_LABELS[group] ?? group}</option>`)}
+      </select>
+    </label>
+    <label class="row small">
+      Period
+      <select
+        value=${since}
+        onChange=${(/** @type {any} */ event) => setQuery({ since: event.currentTarget.value })}
+      >
+        ${RANGES.map(range => html`<option value=${range.value}>${range.label}</option>`)}
+      </select>
+    </label>`;
+
+/**
+ * Tokens and cost by provider, account, model, day, job or node.
+ *
+ * @returns {Markup} The page
+ */
+export const UsagePage = () => {
+  const query = location.value.query;
+  const requestedBy = query.get('by') ?? '';
+  const by = USAGE_GROUPS.includes(requestedBy) ? requestedBy : 'provider';
+  const requestedSince = query.get('since') ?? '';
+  const since = RANGES.some(range => range.value === requestedSince)
+    ? requestedSince
+    : '7d';
+  const grouped = useResource(
+    signal => api.get(`/usage?by=${by}&since=${since}`, { signal }),
+    [by, since]
+  );
+  /** @type {any[]} */
+  const rows = grouped.data?.rows ?? [];
+  const maxTokens = Math.max(1, ...rows.map(row => totalTokens(row)));
+  const label = GROUP_LABELS[by] ?? by;
+
+  return html`<${PageHeader}
+      title="Usage"
+      description="Tokens and cost by provider, account, model, day, job or node."
+    >
+      <${UsagePickers} by=${by} since=${since} />
+    <//>
+    <div class="stack">
+      <${ErrorNotice} error=${grouped.error} retry=${grouped.reload} />
+      <${Totals} totals=${grouped.data?.totals} />
+      <${PerDay} since=${since} />
+      <${Card} title=${`By ${label.toLowerCase()}`} flush=${true}>
+        <${Loaded}
+          loading=${grouped.loading}
+          empty=${rows.length === 0}
+          fallback=${html`<${Empty} title="No usage recorded in this period" />`}
+        >
+          <${DataTable}
+            caption=${`Usage by ${by}`}
+            columns=${[label, 'Share', ...NUMBER_COLUMNS]}
+          >
+            ${rows.map(row => html`<${UsageRow} row=${row} by=${by} maxTokens=${maxTokens} />`)}
+          <//>
+        <//>
+      <//>
+    </div>`;
+};

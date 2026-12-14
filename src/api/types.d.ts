@@ -1,0 +1,76 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+import type { ModuleContext } from '#src/types.d.ts';
+
+import type { ROLES } from './constants.mjs';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth: Auth | null;
+    isSocket: boolean;
+  }
+}
+
+export type Role = (typeof ROLES)[number];
+
+export interface Auth {
+  role: Role;
+  /** A stable label for audit rows and `created_by`. */
+  actor: string;
+  via: 'socket' | 'token' | 'web';
+  tokenId?: string;
+  /** The token scope, e.g. `job:<id>`. */
+  scope?: string | null;
+  sessionHash?: string;
+  credentialId?: string | null;
+}
+
+export interface SseEvent {
+  id?: number | string;
+  event?: string;
+  data: unknown;
+}
+
+export interface SseStream {
+  /** Sends an event; false once closed or when the socket buffer is full. */
+  send(event: SseEvent): boolean;
+  comment(text: string): void;
+  close(): void;
+  /** Runs `listener` when the stream closes (at once when already closed). */
+  onClose(listener: () => void): void;
+  closed(): boolean;
+}
+
+export interface ApiServer {
+  app: FastifyInstance;
+  listen(): Promise<{ url: string; socket: string }>;
+  close(): Promise<void>;
+  streams: Set<SseStream>;
+}
+
+export type RouteContext = ModuleContext & { streams: Set<SseStream> };
+
+export type RouteHandler<C> = (
+  ctx: C,
+  request: FastifyRequest,
+  reply: FastifyReply
+) => unknown;
+
+export interface RouteSpec<C = RouteContext> {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  url: string;
+  preHandler?: (request: FastifyRequest) => Promise<void>;
+  config?: Record<string, unknown>;
+  handler: RouteHandler<C>;
+}
+
+export interface AuditEntry {
+  action: string;
+  target?: string | null;
+  data?: unknown;
+}
+
+export interface ErrorResponse {
+  status: number;
+  body: { error: { code: string; message: string; details?: unknown } };
+}

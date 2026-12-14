@@ -1,0 +1,196 @@
+import { z } from 'zod';
+
+import { createApprovalSchema } from '#services/approvals.mjs';
+
+import {
+  jobFor,
+  requireAdmin,
+  requireRead,
+  requireRole,
+} from '../auth/guard.mjs';
+import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
+import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
+
+const createBody = createApprovalSchema.omit({ requestedBy: true });
+
+const listQuery = z.object({
+  state: z
+    .enum(['pending', 'approved', 'denied', 'expired', 'cancelled'])
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+});
+
+const waitQuery = z.object({
+  wait: z.coerce.number().int().min(0).max(MAX_APPROVAL_WAIT_SEC).optional(),
+});
+
+/**
+ * Approvals filtered by state, newest first.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ approvals: unknown[] }>} The approvals
+ */
+const listApprovals = async (ctx, request) => {
+  const query = validate(listQuery, request.query, 'query');
+  const approvals = await ctx.services.approvals.list(query);
+
+  return { approvals };
+};
+
+/**
+ * Reads one approval by its reference.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The approval
+ */
+const getApproval = (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+
+  return ctx.services.approvals.get(ref);
+};
+
+/**
+ * Asks people for an approval. Long-poll: with `?wait=<sec>` the response is
+ * held until the approval is decided, expires, or the wait runs out.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The approval as created, or as it stands after
+ * the wait (201)
+ */
+const requestApproval = async (ctx, request, reply) => {
+  const { services, clock } = ctx;
+  const body = validate(createBody, request.body, 'body');
+  const { wait } = validate(waitQuery, request.query, 'query');
+  const auth = authOf(request);
+  const approval = await services.approvals.create({
+    ...body,
+    jobId: jobFor(auth, body.jobId),
+    requestedBy: auth.actor,
+  });
+
+  await audit(services, request, {
+    action: 'approval.request',
+    target: approval.ref,
+    data: { kind: approval.kind, summary: approval.summary },
+  });
+
+  reply.status(201);
+
+  if (!wait) {
+    return approval;
+  }
+
+  const remainingMs = Math.min(
+    wait * 1000,
+    Math.max(0, approval.expiresAt - clock.now()) + 1000
+  );
+
+  return services.approvals.waitFor(approval.id, remainingMs);
+};
+
+/**
+ * A handler that approves or denies an approval as its owner.
+ *
+ * @param {'approve' | 'deny'} action - The decision
+ * @returns {RouteSpec['handler']} The handler
+ */
+const decide = action =>
+  async function decideHandler(ctx, request) {
+    const { ref } = validate(refParams, request.params, 'params');
+    const auth = authOf(request);
+    const approval = await ctx.services.approvals.decide(ref, {
+      approve: action === 'approve',
+      by: auth.actor,
+      via: auth.via,
+      roles: ['owner'],
+    });
+
+    await audit(ctx.services, request, {
+      action: `approval.${action}`,
+      target: approval.ref,
+      data: { kind: approval.kind },
+    });
+
+    return approval;
+  };
+
+/**
+ * Cancels a pending approval.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The approval
+ */
+const cancelApproval = async (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+  const approval = await ctx.services.approvals.cancel(ref, {
+    by: authOf(request).actor,
+  });
+
+  await audit(ctx.services, request, {
+    action: 'approval.cancel',
+    target: approval.ref,
+  });
+
+  return approval;
+};
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/approvals',
+    preHandler: requireRead(),
+    handler: listApprovals,
+  },
+  {
+    method: 'GET',
+    url: '/approvals/:ref',
+    preHandler: requireRead(),
+    handler: getApproval,
+  },
+  {
+    method: 'POST',
+    url: '/approvals',
+    preHandler: requireRole('orchestrator', 'agent'),
+    handler: requestApproval,
+  },
+  {
+    method: 'POST',
+    url: '/approvals/:ref/approve',
+    preHandler: requireAdmin(),
+    handler: decide('approve'),
+  },
+  {
+    method: 'POST',
+    url: '/approvals/:ref/deny',
+    preHandler: requireAdmin(),
+    handler: decide('deny'),
+  },
+  {
+    method: 'POST',
+    url: '/approvals/:ref/cancel',
+    preHandler: requireAdmin(),
+    handler: cancelApproval,
+  },
+];
+
+/**
+ * Approvals: agents and the orchestrator ask, admins decide.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerApprovalRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

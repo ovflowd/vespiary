@@ -1,0 +1,188 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { isVespiaryError } from '#core/errors.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import {
+  HEARTBEAT_MS,
+  MAX_BACKOFF_STEPS,
+  RETRY_MAX_MS,
+  RETRY_MIN_MS,
+  WARN_EVERY_FAILURES,
+} from './constants.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { RemoteQueueClient, SatelliteOptions } from './types.d.ts' */
+
+/** Codes with which the primary says it does not know this node (anymore). */
+const FORGOTTEN = new Set(['E_NOT_FOUND', 'E_FORBIDDEN']);
+
+/**
+ * Registers this node on the primary.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {RemoteQueueClient} client - The primary's client
+ * @returns {Promise<string>} The primary's instance name
+ */
+const joinPrimary = async (ctx, client) => {
+  const result = await client.join({
+    nodeId: ctx.nodeId,
+    name: ctx.config.cluster.nodeName,
+    labels: ctx.config.cluster.labels,
+    capacity: ctx.config.cluster.capacity,
+    version: VERSION,
+  });
+
+  return result.primary.instance;
+};
+
+/**
+ * Heartbeats with the host stats and mirrors the primary's drain flag.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {RemoteQueueClient} client - The primary's client
+ * @returns {Promise<void>}
+ */
+const heartbeat = async (ctx, client) => {
+  const self = await ctx.services.nodes.get(ctx.nodeId);
+  const result = await client.nodeHeartbeat({ stats: self.stats });
+
+  if (result.draining !== self.draining) {
+    await ctx.services.nodes.setDraining(ctx.nodeId, result.draining, {
+      by: 'primary',
+    });
+  }
+};
+
+/**
+ * Runs rounds until aborted, waiting the delay each round asks for.
+ *
+ * @param {() => Promise<number>} round - Runs one round and returns the
+ * delay before the next
+ * @param {AbortSignal} signal - Aborted by `stop`
+ * @returns {Promise<void>}
+ */
+const runRounds = async (round, signal) => {
+  let delay = 0;
+
+  while (!signal.aborted) {
+    try {
+      await sleep(delay, undefined, { signal, ref: false });
+    } catch {
+      return;
+    }
+
+    delay = await round();
+  }
+};
+
+/**
+ * Keeps a satellite registered on its primary: joins (binding the node token
+ * to this node id), then heartbeats every 15 s with the host stats the local
+ * metrics module keeps on this node's row. Rejoins when the primary forgot
+ * the node, and mirrors the primary's drain flag locally so the executor
+ * stops leasing. Never throws: an unreachable primary is retried with
+ * backoff.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {SatelliteOptions & { client: RemoteQueueClient }} options - The
+ * primary's client, the heartbeat interval and the retry backoff
+ * @returns
+ * {{ runOnce: () => Promise<boolean>, isJoined: () => boolean, start: () => void, stop: () => Promise<void> }}
+ * The agent
+ */
+export const createSatelliteAgent = (ctx, options) => {
+  const { client } = options;
+  const log = ctx.log.child({ component: 'satellite' });
+  const intervalMs = options.intervalMs ?? HEARTBEAT_MS;
+  const retryMinMs = options.retryMinMs ?? RETRY_MIN_MS;
+  const retryMaxMs = options.retryMaxMs ?? RETRY_MAX_MS;
+  let joined = false;
+  let failures = 0;
+
+  /** @type {AbortController | null} */
+  let controller = null;
+
+  /** @type {Promise<void> | null} */
+  let running = null;
+
+  /**
+   * Joins if needed, then heartbeats. Failures are counted and logged.
+   *
+   * @returns {Promise<boolean>} True when the round reached the primary
+   */
+  const round = async () => {
+    try {
+      if (!joined) {
+        const instance = await joinPrimary(ctx, client);
+
+        joined = true;
+        log.info({ primary: client.baseUrl, instance }, 'joined the primary');
+      }
+
+      await heartbeat(ctx, client);
+      failures = 0;
+
+      return true;
+    } catch (error) {
+      failures += 1;
+
+      if (isVespiaryError(error) && FORGOTTEN.has(error.code)) {
+        joined = false;
+      }
+
+      const loud = failures === 1 || failures % WARN_EVERY_FAILURES === 0;
+
+      log[loud ? 'warn' : 'debug'](
+        { err: error, failures },
+        'satellite could not reach the primary'
+      );
+
+      return false;
+    }
+  };
+
+  /**
+   * Runs a round and works out the wait before the next: the interval, or a
+   * doubling backoff after failures.
+   *
+   * @returns {Promise<number>} The delay in ms
+   */
+  const timedRound = async () => {
+    const reached = await round();
+    const backoff = retryMinMs * 2 ** Math.min(failures - 1, MAX_BACKOFF_STEPS);
+
+    return reached ? intervalMs : Math.min(retryMaxMs, backoff);
+  };
+
+  return {
+    runOnce: round,
+
+    /**
+     * Whether this node is joined to the primary.
+     *
+     * @returns {boolean} True once a join succeeded and was not forgotten
+     */
+    isJoined: () => joined,
+
+    /**
+     * Starts joining and heartbeating in the background.
+     *
+     * @returns {void}
+     */
+    start() {
+      controller = new AbortController();
+      running = runRounds(timedRound, controller.signal);
+    },
+
+    /**
+     * Stops after the round in flight, if any.
+     *
+     * @returns {Promise<void>}
+     */
+    async stop() {
+      controller?.abort();
+      await running;
+    },
+  };
+};

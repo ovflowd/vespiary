@@ -1,0 +1,31 @@
+name: Feature request or question
+description: An idea, or something that is not clear from the docs
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like, or what is unclear?
+      description: Say what you are trying to do, not only the change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Queue and jobs
+        - Orchestrator
+        - Providers (Claude Code, Codex, OpenCode, Grok, Perplexity)
+        - Messaging (WhatsApp, Telegram, Discord, Slack)
+        - Dashboard and passkeys
+        - CLI
+        - MCP
+        - Cluster
+        - Deployment (container, chart, Coder, systemd)
+        - Docs
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried?

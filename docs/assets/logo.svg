@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 224" width="240" height="224" role="img" aria-labelledby="vespiary-title">
+  <title id="vespiary-title">Vespiary</title>
+  <defs>
+    <polygon id="cell" points="0,-35.5 30.74,-17.75 30.74,17.75 0,35.5 -30.74,17.75 -30.74,-17.75"/>
+    <clipPath id="abdomen">
+      <path d="M0 2C7.5 3 8.5 14 0 27C-8.5 14-7.5 3 0 2Z"/>
+    </clipPath>
+    <g id="wasp" stroke="#1C1917" stroke-linecap="round">
+      <path d="M-2.5-21Q-6-30-13-33M2.5-21Q6-30 13-33" fill="none"/>
+      <ellipse cx="-11" cy="-1" rx="15" ry="4.6" transform="rotate(-58 -11 -1)" fill="#FFFFFF" fill-opacity="0.92"/>
+      <ellipse cx="11" cy="-1" rx="15" ry="4.6" transform="rotate(58 11 -1)" fill="#FFFFFF" fill-opacity="0.92"/>
+      <g fill="#1C1917" stroke="none">
+        <circle cy="-17" r="5"/>
+        <ellipse cy="-6.5" rx="5.6" ry="6.6"/>
+        <path d="M0 2C7.5 3 8.5 14 0 27C-8.5 14-7.5 3 0 2Z"/>
+      </g>
+      <g clip-path="url(#abdomen)" fill="#F5B000" stroke="none">
+        <rect x="-10" y="7" width="20" height="3.4"/>
+        <rect x="-10" y="13.5" width="20" height="3.4"/>
+        <rect x="-10" y="20" width="20" height="2.8"/>
+      </g>
+    </g>
+  </defs>
+  <g fill="#FEF4DB" stroke="#F5B000" stroke-width="5" stroke-linejoin="round">
+    <use href="#cell" x="85.36" y="52"/>
+    <use href="#cell" x="154.64" y="52"/>
+    <use href="#cell" x="50.72" y="112"/>
+    <use href="#cell" x="189.28" y="112"/>
+    <use href="#cell" x="85.36" y="172"/>
+    <use href="#cell" x="154.64" y="172"/>
+  </g>
+  <polygon points="120,74.5 152.48,93.25 152.48,130.75 120,149.5 87.52,130.75 87.52,93.25" fill="#F5B000" stroke="#1C1917" stroke-width="5" stroke-linejoin="round"/>
+  <use href="#wasp" transform="translate(120 116) scale(0.86)" stroke-width="2"/>
+  <g stroke-width="2.55">
+    <use href="#wasp" transform="translate(154.64 53.5) rotate(210) scale(0.55)"/>
+    <use href="#wasp" transform="translate(189.28 113.5) rotate(270) scale(0.55)"/>
+    <use href="#wasp" transform="translate(85.36 173.5) rotate(30) scale(0.55)"/>
+  </g>
+</svg>

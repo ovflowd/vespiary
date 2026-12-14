@@ -1,0 +1,27 @@
+# User service: Vespiary runs as you, with its data in ~/.local/share/vespiary.
+#   install -D -m 0644 vespiary-user.service ~/.config/systemd/user/vespiary.service
+#   loginctl enable-linger "$USER"              # keeps it running after you log out
+#   systemctl --user daemon-reload && systemctl --user enable --now vespiary
+# `vespiary install service --systemd-user` writes this same unit for the Node.js and the package it finds.
+# The user manager has no network-online.target to wait for; Restart=on-failure covers a start before the network.
+
+[Unit]
+Description=Vespiary agent orchestrator
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env vespiary daemon
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# Only the daemon stops with the unit: jobs and the orchestrator's tmux session keep running through a restart or
+# an upgrade, and the daemon picks them up again when it starts.
+KillMode=process
+KillSignal=SIGTERM
+UMask=0077
+
+[Install]
+WantedBy=default.target

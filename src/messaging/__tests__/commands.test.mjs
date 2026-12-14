@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createProject, createTestServices } from '#test/services.mjs';
+
+import { dispatchChatCommand } from '../commands.mjs';
+
+/** @import { Person } from '#services/types.d.ts' */
+
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
+let t;
+/** @type {Record<string, Person>} */
+let people;
+
+/**
+ * @param {string} who
+ * @param {string} line
+ */
+const run = (who, line) => {
+  const [name = '', ...args] = line.split(/\s+/);
+  const person = people[who];
+  assert.ok(person);
+  return dispatchChatCommand(
+    {
+      services: t.services,
+      person,
+      platform: 'telegram',
+      channelId: 'tg',
+      now: t.clock.now(),
+    },
+    { name, args }
+  );
+};
+
+/**
+ * @param {string} who
+ * @param {string} line
+ * @param {RegExp} pattern
+ */
+async function expectReply(who, line, pattern) {
+  const output = await run(who, line);
+  assert.match(output ?? '', pattern);
+}
+
+/** @param {string} title */
+const enqueue = title =>
+  t.services.queue.enqueue(
+    { project: 'demo', title, prompt: 'do it' },
+    { by: 'test' }
+  );
+
+describe('chat commands', () => {
+  beforeEach(async () => {
+    t = await createTestServices();
+    await createProject(t.services, 'demo');
+    const olga = await t.services.people.create({
+      name: 'Olga',
+      roles: ['owner'],
+    });
+    const abe = await t.services.people.create({
+      name: 'Abe',
+      roles: ['approver'],
+    });
+    const mia = await t.services.people.create({
+      name: 'Mia',
+      roles: ['member'],
+    });
+    people = {
+      owner: olga,
+      approver: abe,
+      member: mia,
+    };
+  });
+  afterEach(async () => {
+    await t.cleanup();
+  });
+
+  it('returns null for unknown commands', async () => {
+    const output = await run('owner', 'frobnicate');
+    assert.equal(output, null);
+  });
+
+  it('lists only the commands a role may use', async () => {
+    const forMember = await run('member', 'help');
+    assert.match(forMember ?? '', /\/status/);
+    assert.doesNotMatch(forMember ?? '', /\/cancel/);
+    await expectReply('owner', 'help', /\/clear/);
+  });
+
+  it('shows status and the queue to any role', async () => {
+    await enqueue('first job');
+    await expectReply('member', 'status', /0 running, 1 queued/);
+    await expectReply('member', 'queue', /1\. `\w{6}` first job/);
+  });
+
+  it('finds a job by the short id shown in chat', async () => {
+    const job = await enqueue('look me up');
+    await expectReply('member', `job ${job.id.slice(-6)}`, /look me up/);
+    await expectReply('member', 'job xyz', /at least 4 characters/);
+  });
+
+  it('refuses queue changes to members', async () => {
+    const job = await enqueue('x');
+    await expectReply(
+      'member',
+      `cancel ${job.id}`,
+      /needs the owner or approver role/
+    );
+    const stored = await t.services.jobs.get(job.id);
+    assert.equal(stored.state, 'queued');
+  });
+
+  it('cancels, parks, resumes and reprioritizes for approvers, with an audit trail', async () => {
+    const job = await enqueue('x');
+    await enqueue('y');
+    await expectReply('approver', `prio ${job.id} 50`, /priority 50/);
+    await expectReply('approver', `park ${job.id}`, /Parked/);
+    const parked = await t.services.jobs.get(job.id);
+    assert.equal(parked.state, 'parked');
+    await expectReply('approver', `resume ${job.id}`, /Resumed/);
+    await expectReply('approver', `prio ${job.id} sideways`, /Usage/);
+    await expectReply('approver', `cancel ${job.id}`, /Cancelled/);
+    const cancelled = await t.services.jobs.get(job.id);
+    assert.equal(cancelled.state, 'cancelled');
+    const audit = await t.services.audit.list({ limit: 20 });
+    assert.ok(
+      audit.some(
+        entry => entry.action === 'queue.cancel' && entry.actor === 'chat:Abe'
+      )
+    );
+  });
+
+  it('asks for confirmation before clearing and only owners may clear', async () => {
+    await enqueue('a');
+    await enqueue('b');
+    await expectReply('approver', 'clear confirm', /needs the owner role/);
+    await expectReply(
+      'owner',
+      'clear',
+      /cancels 2 queued job\(s\).*\/clear confirm/
+    );
+    const unconfirmed = await t.services.queue.list({ state: 'queued' });
+    assert.equal(unconfirmed.length, 2);
+    await expectReply('owner', 'clear confirm', /Cleared 2/);
+    const cleared = await t.services.queue.list({ state: 'queued' });
+    assert.equal(cleared.length, 0);
+  });
+
+  it('turns service refusals into text', async () => {
+    const job = await enqueue('x');
+    await run('owner', `cancel ${job.id}`);
+    await expectReply('owner', `park ${job.id}`, /^Could not do that: /);
+  });
+});

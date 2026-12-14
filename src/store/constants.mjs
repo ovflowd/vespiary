@@ -1,0 +1,44 @@
+export const STORE_DRIVERS = /** @type {const} */ (['sqlite', 'postgres']);
+
+/**
+ * Prepared statements a SQLite store keeps, least recently used evicted first.
+ */
+export const STATEMENT_CACHE_SIZE = 200;
+
+/** How long SQLite waits on a lock held by another connection. */
+export const SQLITE_BUSY_TIMEOUT_MS = 5000;
+
+export const SQLITE_CONSTRAINT_UNIQUE = 2067;
+export const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
+
+/** Reads the database server's current time in epoch ms, per driver. */
+export const STORE_TIME_SQL = {
+  sqlite:
+    "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS now",
+  postgres:
+    'SELECT (extract(epoch from clock_timestamp()) * 1000)::bigint AS now',
+};
+
+export const PG_INT8_OID = 20;
+export const PG_NUMERIC_OID = 1700;
+export const PG_UNIQUE_VIOLATION = '23505';
+export const PG_SERIALIZATION_FAILURES = new Set(['40001', '40P01']);
+
+/** Connections a postgres store pools by default. */
+export const PG_POOL_SIZE = 10;
+
+/** Serialization failures a SERIALIZABLE transaction retries by default. */
+export const PG_TX_RETRIES = 10;
+
+/**
+ * The first retry waits about this long; each later one doubles it, up to the
+ * cap.
+ */
+export const PG_RETRY_BASE_MS = 10;
+export const PG_RETRY_MAX_MS = 500;
+
+/**
+ * Arbitrary constant: members migrating at the same time serialize on this
+ * advisory lock.
+ */
+export const PG_MIGRATION_LOCK = 770_001;

@@ -1,0 +1,128 @@
+import { useState } from 'preact/hooks';
+
+import { TextField } from '../../components/fields.mjs';
+import {
+  Card,
+  CliHint,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  Time,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { DASH, dateTime } from '../../lib/format.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** Most audit entries shown at once. */
+const AUDIT_LIMIT = '200';
+
+/**
+ * One audit entry, its data folded.
+ *
+ * @param {{ entry: any }} props - An entry of GET /audit
+ * @returns {Markup} The table row
+ */
+const AuditRow = ({ entry }) =>
+  html`<tr>
+    <td class="small nowrap" title=${dateTime(entry.at)}>
+      <${Time} at=${entry.at} />
+    </td>
+    <td class="small">
+      ${entry.actor}
+      <div class="muted">${entry.via}</div>
+    </td>
+    <td><code>${entry.action}</code></td>
+    <td class="small">${entry.target ?? DASH}</td>
+    <td class="small">
+      ${
+        entry.data && Object.keys(entry.data).length
+          ? html`<details>
+              <summary>show</summary>
+              <pre class="mono">${JSON.stringify(entry.data, null, 2)}</pre>
+            </details>`
+          : DASH
+      }
+    </td>
+  </tr>`;
+
+/**
+ * The action and actor filters of the audit log.
+ *
+ * @param {{ onApply: (filters: { action: string, actor: string }) => void }}
+ * props - Receives the filters on submit
+ * @returns {Markup} The filter form
+ */
+const AuditFilters = ({ onApply }) => {
+  const [action, setAction] = useState('');
+  const [actor, setActor] = useState('');
+  /** @param {SubmitEvent} event - The form's submit */
+  const apply = event => {
+    event.preventDefault();
+    onApply({ action: action.trim(), actor: actor.trim() });
+  };
+
+  return html`<form class="row" onSubmit=${apply}>
+    <${TextField}
+      label="Action"
+      value=${action}
+      onInput=${setAction}
+      placeholder="job.cancel"
+    />
+    <${TextField}
+      label="Actor"
+      value=${actor}
+      onInput=${setActor}
+      placeholder="passkey:laptop"
+    />
+    <button type="submit">Filter</button>
+  </form>`;
+};
+
+/**
+ * The audit trail of every change, filterable by action and actor.
+ *
+ * @returns {Markup} The panel
+ */
+export const AuditPanel = () => {
+  const [filters, setFilters] = useState({ action: '', actor: '' });
+  const audit = useResource(
+    signal => {
+      const params = new URLSearchParams({ limit: AUDIT_LIMIT });
+      if (filters.action) {
+        params.set('action', filters.action);
+      }
+
+      if (filters.actor) {
+        params.set('actor', filters.actor);
+      }
+
+      return api.get(`/audit?${params}`, { signal });
+    },
+    [filters.action, filters.actor]
+  );
+  /** @type {any[]} */
+  const entries = audit.data?.entries ?? [];
+
+  return html`<div class="stack">
+    <${AuditFilters} onApply=${setFilters} />
+    <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
+    <${Loaded}
+      loading=${audit.loading}
+      empty=${entries.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No matching audit entries" /><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="Audit log"
+        columns=${['When', 'Who', 'Action', 'Target', 'Data']}
+      >
+        ${entries.map(entry => html`<${AuditRow} entry=${entry} />`)}
+      <//>
+    <//>
+    <${CliHint} cli="vespiary audit --limit 200" />
+  </div>`;
+};

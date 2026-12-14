@@ -1,0 +1,193 @@
+import { stat } from 'node:fs/promises';
+
+import { invalid } from '#core/errors.mjs';
+
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+/**
+ * Whether a path is a directory.
+ *
+ * @param {string} path - The path to check
+ * @returns {Promise<boolean>} False for anything else, or a missing path
+ */
+const isDirectory = async path => {
+  try {
+    const found = await stat(path);
+
+    return found.isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A local-folder project must name a folder that exists, as `vespiary init`
+ * checks too. Only on a standalone node: in a cluster another node may run
+ * the job and have the folder.
+ *
+ * @param {RouteContext['config']} config - The bootstrap configuration
+ * @param {string | undefined} source - The project's folder
+ * @returns {Promise<void>}
+ */
+const assertFolder = async (config, source) => {
+  if (config.cluster.mode !== 'standalone' || typeof source !== 'string') {
+    return;
+  }
+
+  const found = await isDirectory(source);
+
+  if (!found) {
+    throw invalid(`${source} is not a folder on this machine`);
+  }
+};
+
+/**
+ * Every project, for readers.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<{ projects: unknown[] }>} The projects
+ */
+const listProjects = async ctx => {
+  const projects = await ctx.services.projects.list();
+
+  return { projects };
+};
+
+/**
+ * A project by id or name.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The project
+ */
+const getProject = (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  return ctx.services.projects.get(id);
+};
+
+/**
+ * Creates a project; the service validates the body.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The project (201)
+ */
+const createProject = async (ctx, request, reply) => {
+  const body = /** @type {any} */ (request.body ?? {});
+
+  if (body.sourceKind === 'path') {
+    await assertFolder(ctx.config, body.source);
+  }
+
+  const project = await ctx.services.projects.create(body);
+
+  await audit(ctx.services, request, {
+    action: 'project.create',
+    target: project.id,
+    data: request.body,
+  });
+
+  reply.status(201);
+
+  return project;
+};
+
+/**
+ * Updates a project; the service validates the body.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The project
+ */
+const updateProject = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const body = /** @type {any} */ (request.body ?? {});
+  const current = await ctx.services.projects.get(id);
+
+  if (current.sourceKind === 'path') {
+    await assertFolder(ctx.config, body.source);
+  }
+
+  const project = await ctx.services.projects.update(id, body);
+
+  await audit(ctx.services, request, {
+    action: 'project.update',
+    target: project.id,
+    data: request.body,
+  });
+
+  return project;
+};
+
+/**
+ * Deletes a project (admin only) and audits it under its name.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const deleteProject = async (ctx, request, reply) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const project = await ctx.services.projects.get(id);
+
+  await ctx.services.projects.remove(project.id);
+  await audit(ctx.services, request, {
+    action: 'project.delete',
+    target: project.id,
+    data: { name: project.name },
+  });
+
+  reply.status(204);
+};
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/projects',
+    preHandler: requireRead(),
+    handler: listProjects,
+  },
+  {
+    method: 'GET',
+    url: '/projects/:id',
+    preHandler: requireRead(),
+    handler: getProject,
+  },
+  {
+    method: 'POST',
+    url: '/projects',
+    preHandler: requireAdmin(),
+    handler: createProject,
+  },
+  {
+    method: 'PATCH',
+    url: '/projects/:id',
+    preHandler: requireAdmin(),
+    handler: updateProject,
+  },
+  {
+    method: 'DELETE',
+    url: '/projects/:id',
+    preHandler: requireAdmin(),
+    handler: deleteProject,
+  },
+];
+
+/**
+ * Projects: the repositories and folders jobs run in.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerProjectRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { describe, it } from 'node:test';
+import { promisify } from 'node:util';
+
+import { ROOT, listFiles, readText, readYaml } from '#test/repo.mjs';
+
+const run = promisify(execFile);
+
+const PINNED =
+  /^([\w.-]+\/[\w.-]+)(\/[\w./-]+)?@([0-9a-f]{40}) # v\d+(\.\d+)*$/;
+
+const workflows = await listFiles(
+  '.github/workflows',
+  name => name.endsWith('.yml') || name.endsWith('.yaml')
+);
+
+/**
+ * Lists a workflow's jobs.
+ *
+ * @param {any} workflow - The parsed workflow
+ * @returns {[string, any][]} Job id and job, in file order
+ */
+const jobsOf = workflow => {
+  return Object.entries(workflow.jobs ?? {});
+};
+
+/**
+ * Collects every `uses:` value with its trailing comment, which the YAML parser drops.
+ *
+ * @param {string} text - The workflow's text
+ * @returns {string[]} The values as written
+ */
+const usesLines = text => {
+  return [...text.matchAll(/^\s*(?:-\s+)?uses:\s*(.+?)\s*$/gm)].map(
+    match => /** @type {string} */ (match[1])
+  );
+};
+
+describe('GitHub workflows', () => {
+  it('exist for CI, CodeQL, Scorecard, dependency review, zizmor, the image and the release', () => {
+    for (const name of [
+      'ci',
+      'codeql',
+      'scorecard',
+      'dependency-review',
+      'zizmor',
+      'docker',
+      'release',
+    ]) {
+      assert.ok(
+        workflows.includes(`.github/workflows/${name}.yml`),
+        `${name}.yml is missing`
+      );
+    }
+  });
+
+  for (const path of workflows) {
+    describe(path, async () => {
+      const text = await readText(path);
+      const workflow = await readYaml(path);
+
+      it('pins every action by a full commit SHA with a version comment', () => {
+        const lines = usesLines(text);
+        assert.ok(lines.length > 0);
+        for (const line of lines) {
+          // A workflow of this repository runs at the same commit as its caller.
+          if (line.startsWith('./.github/workflows/')) {
+            continue;
+          }
+          assert.match(line, PINNED, `${line} is not pinned by SHA`);
+        }
+      });
+
+      it('sets read-only or empty default permissions, and permissions on every job', () => {
+        assert.notEqual(
+          workflow.permissions,
+          undefined,
+          'top-level permissions missing'
+        );
+        const top = workflow.permissions;
+        assert.ok(
+          (typeof top === 'object' && Object.keys(top).length === 0) ||
+            (typeof top === 'object' &&
+              Object.entries(top).every(([, level]) => level === 'read')),
+          'top-level permissions must be {} or read-only'
+        );
+        for (const [name, job] of jobsOf(workflow)) {
+          assert.notEqual(
+            job.permissions,
+            undefined,
+            `job ${name} has no permissions`
+          );
+        }
+      });
+
+      it('checks out without persisting credentials', () => {
+        for (const [name, job] of jobsOf(workflow)) {
+          for (const step of job.steps ?? []) {
+            if (
+              typeof step.uses === 'string' &&
+              step.uses.startsWith('actions/checkout@')
+            ) {
+              assert.equal(
+                step.with?.['persist-credentials'],
+                false,
+                `checkout in ${name} persists credentials`
+              );
+            }
+          }
+        }
+      });
+
+      it('never interpolates expressions into run scripts', () => {
+        for (const [name, job] of jobsOf(workflow)) {
+          for (const step of job.steps ?? []) {
+            if (typeof step.run === 'string') {
+              assert.doesNotMatch(
+                step.run,
+                /\$\{\{/,
+                `a run step in ${name} interpolates an expression; use env`
+              );
+            }
+          }
+        }
+      });
+
+      it('does not run on pull_request_target', () => {
+        const triggers =
+          typeof workflow.on === 'string'
+            ? [workflow.on]
+            : Object.keys(workflow.on ?? {});
+        assert.equal(triggers.includes('pull_request_target'), false);
+      });
+
+      it('has a timeout on every job', () => {
+        for (const [name, job] of jobsOf(workflow)) {
+          // A job that calls a reusable workflow cannot set one; the called workflow's jobs have their own.
+          if (job.uses) {
+            continue;
+          }
+          assert.equal(
+            typeof job['timeout-minutes'],
+            'number',
+            `job ${name} has no timeout-minutes`
+          );
+        }
+      });
+    });
+  }
+
+  it('uses one SHA per action across all workflows', async () => {
+    /** @type {Map<string, Set<string>>} */
+    const shas = new Map();
+    for (const path of workflows) {
+      const text = await readText(path);
+      for (const line of usesLines(text)) {
+        const match = PINNED.exec(line);
+        if (!match) {
+          continue;
+        }
+        const repo = /** @type {string} */ (match[1]);
+        const set = shas.get(repo) ?? new Set();
+        set.add(/** @type {string} */ (match[3]));
+        shas.set(repo, set);
+      }
+    }
+    for (const [repo, set] of shas) {
+      assert.equal(
+        set.size,
+        1,
+        `${repo} is pinned to ${set.size} different SHAs`
+      );
+    }
+  });
+
+  it('tests on Node 24 and 26 with the PostgreSQL image of the Compose file, which Dependabot bumps', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    assert.deepEqual(ci.jobs.test.strategy.matrix.node, ['24', '26']);
+    assert.equal(
+      ci.jobs.test.services,
+      undefined,
+      "Dependabot never bumps a job's services: images"
+    );
+    const start = ci.jobs.test.steps.find((/** @type {any} */ step) =>
+      /docker run\b/.test(step.run ?? '')
+    );
+    assert.ok(start, 'no step starts PostgreSQL');
+    assert.match(
+      start.run,
+      /docker compose --file deploy\/compose\/compose\.yaml config --images postgres/
+    );
+    assert.match(
+      ci.jobs.test.env.VESPIARY_TEST_PG_URL,
+      /^postgres:\/\/[^@]+@127\.0\.0\.1:5432\//
+    );
+    const runs = new Set(
+      ci.jobs.lint.steps.map((/** @type {any} */ step) => step.run)
+    );
+    for (const script of ['lint', 'format:check', 'typecheck']) {
+      assert.ok(runs.has(`node --run ${script}`), `CI does not run ${script}`);
+    }
+  });
+
+  it('releases only after the whole of CI passed on the tag: npm, then the image, then the GitHub release', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    assert.ok(
+      'workflow_call' in ci.on,
+      'ci.yml cannot be called from the release'
+    );
+    const release = await readYaml('.github/workflows/release.yml');
+    assert.deepEqual(Object.keys(release.on), ['push']);
+    assert.deepEqual(release.on.push.tags, ['v*']);
+    assert.equal(release.jobs.ci.uses, './.github/workflows/ci.yml');
+    assert.equal(release.jobs.npm.needs, 'ci');
+    assert.equal(release.jobs.image.needs, 'npm');
+    assert.equal(release.jobs['github-release'].needs, 'image');
+    const notes = release.jobs['github-release'].steps
+      .map((/** @type {any} */ step) => step.run)
+      .join('\n');
+    assert.match(notes, /gh release create "\$TAG" .*--generate-notes/);
+  });
+
+  it('publishes to npm through trusted publishing only', async () => {
+    const release = await readYaml('.github/workflows/release.yml');
+    const job = release.jobs.npm;
+    assert.equal(job.permissions['id-token'], 'write');
+    const text = JSON.stringify(job);
+    assert.doesNotMatch(text, /NODE_AUTH_TOKEN|NPM_TOKEN/);
+    assert.ok(
+      job.steps.some((/** @type {any} */ step) =>
+        /\bnpm publish --access public\b/.test(step.run ?? '')
+      )
+    );
+  });
+
+  it('builds and starts the image on pull requests and main without any write permission', async () => {
+    const docker = await readYaml('.github/workflows/docker.yml');
+    assert.equal(
+      docker.on.push.tags,
+      undefined,
+      'tags publish through release.yml'
+    );
+    for (const [name, job] of jobsOf(docker)) {
+      assert.deepEqual(job.permissions, { contents: 'read' }, name);
+      const build = job.steps.find((/** @type {any} */ step) =>
+        step.uses?.startsWith('docker/build-push-action@')
+      );
+      assert.equal(build.with.push, false, name);
+      assert.ok(
+        job.steps.some((/** @type {any} */ step) =>
+          /State\.Health\.Status/.test(step.run ?? '')
+        ),
+        `${name} does not wait for the daemon to turn healthy`
+      );
+    }
+  });
+
+  it('pushes the image from the release with provenance, an SBOM and an attestation', async () => {
+    const release = await readYaml('.github/workflows/release.yml');
+    const steps = release.jobs.image.steps;
+    const build = steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('docker/build-push-action@')
+    );
+    assert.equal(build.with.push, true);
+    assert.equal(build.with.provenance, 'mode=max');
+    assert.equal(build.with.sbom, true);
+    assert.ok(
+      steps.some((/** @type {any} */ step) =>
+        step.uses?.startsWith('actions/attest@')
+      )
+    );
+  });
+});
+
+describe('dependabot', () => {
+  it('updates npm, actions, the base image, compose and Terraform with a cooldown and groups', async () => {
+    const config = await readYaml('.github/dependabot.yml');
+    const ecosystems = new Set(
+      config.updates.map(
+        (/** @type {any} */ update) => update['package-ecosystem']
+      )
+    );
+    for (const ecosystem of [
+      'npm',
+      'github-actions',
+      'docker',
+      'docker-compose',
+      'terraform',
+    ]) {
+      assert.ok(ecosystems.has(ecosystem), `${ecosystem} is not updated`);
+    }
+    for (const update of config.updates) {
+      assert.ok(
+        update.cooldown?.['default-days'] >= 3,
+        `${update['package-ecosystem']} has no cooldown`
+      );
+      assert.ok(
+        update.groups && Object.keys(update.groups).length > 0,
+        `${update['package-ecosystem']} has no group`
+      );
+    }
+  });
+});
+
+describe('repository files', () => {
+  it('has issue forms with blank issues off, a pull request template and code owners', async () => {
+    const config = await readYaml('.github/ISSUE_TEMPLATE/config.yml');
+    assert.equal(config.blank_issues_enabled, false);
+    for (const form of ['bug_report.yml', 'feature_request.yml']) {
+      const parsed = await readYaml(`.github/ISSUE_TEMPLATE/${form}`);
+      assert.ok(
+        parsed.name && parsed.description && Array.isArray(parsed.body)
+      );
+    }
+    const template = await readText('.github/PULL_REQUEST_TEMPLATE.md');
+    assert.match(template, /node --run test/);
+    const owners = await readText('.github/CODEOWNERS');
+    assert.match(owners, /^\* @ovflowd$/m);
+  });
+
+  it('keeps the master key and the database of a home inside the checkout out of commits', async () => {
+    const paths = [
+      '.dev/master.key',
+      '.dev/vespiary.db',
+      'other/master.key',
+      'other/vespiary.db-wal',
+    ];
+    const { stdout } = await run(
+      'git',
+      ['check-ignore', '--no-index', ...paths],
+      { cwd: ROOT }
+    );
+    assert.deepEqual(stdout.trim().split('\n'), paths);
+  });
+
+  it('is licensed by Claudio Wunder under BUSL-1.1', async () => {
+    const license = await readText('LICENSE');
+    assert.match(
+      license,
+      /^Business Source License 1\.1\n[\s\S]*\nLicensor:\s+Claudio Wunder\n/
+    );
+    const manifest = await readText('package.json');
+    const pkg = JSON.parse(manifest);
+    assert.equal(pkg.license, 'BUSL-1.1');
+  });
+});

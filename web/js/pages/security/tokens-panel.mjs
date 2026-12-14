@@ -1,0 +1,266 @@
+import { useState } from 'preact/hooks';
+
+import { ActionButton, SecretOnce } from '../../components/buttons.mjs';
+import {
+  confirmAction,
+  DialogActions,
+  Modal,
+} from '../../components/dialog.mjs';
+import {
+  CheckField,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
+import {
+  ACTIONS_COLUMN,
+  Badge,
+  Card,
+  CliHint,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  Time,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { TOKEN_ROLES } from '../../lib/constants.mjs';
+import { useDraft, useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+const SECONDS_PER_HOUR = 3600;
+
+const ROLE_HINTS = /** @type {Record<string, string>} */ ({
+  admin: 'Everything, like a passkey session. Keep it on a password manager.',
+  orchestrator:
+    'What the orchestrator agent may do: queue, reply, board, approvals.',
+  agent:
+    'What a worker may do: post requests, ask for approvals, report progress.',
+  observer:
+    'Read-only: status, queue, usage, metrics. Good for dashboards and Prometheus.',
+  node: 'For satellite nodes joining this one (vespiary init --join).',
+});
+
+/**
+ * One token row, with a revoke button unless it is revoked.
+ *
+ * @param {{ token: any, onRevoke: (token: any) => Promise<void> }} props - The
+ * token and the revoke action
+ * @returns {Markup} The table row
+ */
+const TokenRow = ({ token, onRevoke }) =>
+  html`<tr>
+    <th scope="row">
+      ${token.label}${token.scope ? html`<div class="muted small">${token.scope}</div>` : null}
+    </th>
+    <td>
+      <${Badge}
+        plain=${true}
+        tone=${token.role === 'admin' ? 'warn' : 'neutral'}
+        >${token.role}<//
+      >
+    </td>
+    <td><${Time} at=${token.createdAt} /></td>
+    <td><${Time} at=${token.lastUsedAt} /></td>
+    <td>
+      ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
+    </td>
+    <td class="actions-cell">
+      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}>Revoke<//>`}
+    </td>
+  </tr>`;
+
+/**
+ * A just created token, with how to use it.
+ *
+ * @param {{ token: string }} props - The token value
+ * @returns {Markup} The token and usage
+ */
+const CreatedToken = ({ token }) =>
+  html`<${SecretOnce} value=${token} />
+    <p class="small">
+      Use it as <code>Authorization: Bearer …</code>, or with the CLI:
+      <code
+        >VESPIARY_URL=${window.location.origin} VESPIARY_TOKEN=… vespiary
+        status</code
+      >.
+    </p>
+    <div class="actions">
+      <button type="submit" class="primary">Done</button>
+    </div>`;
+
+/** @typedef {{ label: string, role: string, ttl: string }} TokenDraft */
+
+/**
+ * Label, role and lifetime of a new token.
+ *
+ * @param
+ * {{ draft: TokenDraft, set: (key: keyof TokenDraft) => (value: string) => void, onCancel: () => void }}
+ * props - Field values, a setter factory, and the cancel handler
+ * @returns {Markup} The fields and dialog buttons
+ */
+const TokenFields = ({ draft, set, onCancel }) =>
+  html`<${TextField}
+      label="Label"
+      value=${draft.label}
+      onInput=${set('label')}
+      required=${true}
+      placeholder="grafana"
+    />
+    <${SelectField}
+      label="Role"
+      value=${draft.role}
+      onChange=${set('role')}
+      options=${TOKEN_ROLES}
+      hint=${ROLE_HINTS[draft.role]}
+    />
+    <${TextField}
+      label="Expires after (hours)"
+      type="number"
+      value=${draft.ttl}
+      onInput=${set('ttl')}
+      placeholder="never"
+    />
+    <${DialogActions}
+      onCancel=${onCancel}
+      label="Create"
+      disabled=${!draft.label.trim()}
+    />`;
+
+/**
+ * Creates an API token, then shows it once.
+ *
+ * @param
+ * {{ open: boolean, onClose: () => void, onCreated: () => Promise<void> }}
+ * props - Whether the dialog is open, its close handler, and what to do after a
+ * token was created
+ * @returns {Markup} The dialog
+ */
+const CreateTokenDialog = ({ open, onClose, onCreated }) => {
+  const [draft, set] = useDraft({ label: '', role: 'observer', ttl: '' });
+  const [created, setCreated] = useState(/** @type {any} */ (null));
+  /** Closes the dialog and forgets the shown token. */
+  const close = () => {
+    onClose();
+    setCreated(null);
+  };
+  /** Creates the token, or closes once it is shown. */
+  const submit = async () => {
+    if (created) {
+      close();
+
+      return;
+    }
+
+    try {
+      const hours = Number(draft.ttl);
+      const result = await api.post('/tokens', {
+        label: draft.label.trim(),
+        role: draft.role,
+        ...(hours > 0 ? { ttlSec: Math.round(hours * SECONDS_PER_HOUR) } : {}),
+      });
+      setCreated(result);
+      set('label')('');
+      await onCreated();
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  return html`<${Modal}
+    open=${open}
+    title=${created ? 'Token created' : 'Create an API token'}
+    onClose=${close}
+    onSubmit=${submit}
+  >
+    ${
+      created
+        ? html`<${CreatedToken} token=${created.token} />`
+        : html`<${TokenFields} draft=${draft} set=${set} onCancel=${onClose} />`
+    }
+  <//>`;
+};
+
+/**
+ * Revokes a token after a confirmation.
+ *
+ * @param {any} token - The token
+ * @returns {Promise<boolean>} False when the user backed out
+ */
+const revokeToken = async token => {
+  const ok = await confirmAction({
+    title: `Revoke token “${token.label}”?`,
+    body: 'Anything using it loses access immediately.',
+    confirmLabel: 'Revoke',
+    danger: true,
+  });
+  if (ok) {
+    await api.del(`/tokens/${encodeURIComponent(token.id)}`);
+    toast('Token revoked.', 'ok');
+  }
+
+  return ok;
+};
+
+/**
+ * API tokens for scripts, MCP clients and other nodes.
+ *
+ * @returns {Markup} The panel
+ */
+export const TokensPanel = () => {
+  const [showRevoked, setShowRevoked] = useState(false);
+  const tokens = useResource(
+    signal =>
+      showRevoked
+        ? api.get('/tokens?all=1', { signal })
+        : api.get('/tokens', { signal }),
+    [showRevoked]
+  );
+  const [open, setOpen] = useState(false);
+  /** @type {any[]} */
+  const list = tokens.data?.tokens ?? [];
+
+  /** @param {any} token - The token to revoke after a confirmation */
+  const revoke = async token => {
+    const revoked = await revokeToken(token);
+    if (revoked) {
+      await tokens.reload();
+    }
+  };
+
+  return html`<div class="stack">
+    <div class="row between">
+      <${CheckField}
+        label="Show revoked and expired tokens"
+        checked=${showRevoked}
+        onChange=${setShowRevoked}
+      />
+      <button type="button" class="primary" onClick=${() => setOpen(true)}>
+        <${Icon} name="plus" />Create token
+      </button>
+    </div>
+    <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
+    <${Loaded}
+      loading=${tokens.loading}
+      empty=${list.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No API tokens">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="API tokens"
+        columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
+      >
+        ${list.map(token => html`<${TokenRow} token=${token} onRevoke=${revoke} />`)}
+      <//>
+    <//>
+    <${CliHint} cli="vespiary tokens create --role observer --label grafana" />
+    <${CreateTokenDialog}
+      open=${open}
+      onClose=${() => setOpen(false)}
+      onCreated=${tokens.reload}
+    />
+  </div>`;
+};

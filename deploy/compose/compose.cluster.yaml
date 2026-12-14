@@ -1,0 +1,78 @@
+# Two member nodes sharing one PostgreSQL: either can hold the orchestrator, and both run jobs. It shows the moving
+# parts on one machine; on real hardware each node runs on its own box and Postgres somewhere both reach
+# (docs/cluster.md).
+#   cp .env.example .env    (set POSTGRES_PASSWORD and VESPIARY_MASTER_KEY)
+#   docker compose -f compose.cluster.yaml up -d
+#   docker compose -f compose.cluster.yaml exec node-a vespiary setup-code
+# Node A answers on http://localhost:7700 and node B on http://localhost:7701.
+name: vespiary-cluster
+
+x-node: &node
+  image: ${VESPIARY_IMAGE:-ghcr.io/ovflowd/vespiary:latest}
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=1g
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 30s
+  depends_on:
+    postgres:
+      condition: service_healthy
+  configs:
+    - source: bootstrap
+      target: /etc/vespiary/config.yaml
+
+x-node-env: &node-env
+  VESPIARY_LOG_LEVEL: ${VESPIARY_LOG_LEVEL:-info}
+  VESPIARY_CLUSTER_MODE: member
+  VESPIARY_CONFIG: /etc/vespiary/config.yaml
+  VESPIARY_STORE_URL: postgres://vespiary:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/vespiary
+  # Every member decrypts the same secrets table, so they share one master key: `openssl rand -base64 32`.
+  VESPIARY_MASTER_KEY: ${VESPIARY_MASTER_KEY:?set VESPIARY_MASTER_KEY in .env (openssl rand -base64 32)}
+
+services:
+  node-a:
+    <<: *node
+    ports:
+      - '127.0.0.1:7700:7700'
+    environment:
+      <<: *node-env
+      VESPIARY_NODE_NAME: node-a
+    volumes:
+      - node-a-data:/var/lib/vespiary
+
+  node-b:
+    <<: *node
+    ports:
+      - '127.0.0.1:7701:7700'
+    environment:
+      <<: *node-env
+      VESPIARY_NODE_NAME: node-b
+    volumes:
+      - node-b-data:/var/lib/vespiary
+
+  postgres:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vespiary
+      POSTGRES_DB: vespiary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vespiary -d vespiary']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+configs:
+  bootstrap:
+    file: ./config.cluster.yaml
+
+volumes:
+  node-a-data:
+  node-b-data:
+  postgres-data:

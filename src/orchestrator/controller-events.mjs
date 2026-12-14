@@ -1,0 +1,289 @@
+import {
+  ADOPTED,
+  FINISHED_JOB_EVENTS,
+  ORCHESTRATOR_ACTOR,
+  WATCHED_SECTIONS,
+} from './constants.mjs';
+import { ownerChatLine } from './messages.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { HeadlessDriver } from './headless-driver.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+/** @import { SessionSetup } from './setup.mjs' */
+/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { Tmux } from './types.d.ts' */
+
+/**
+ * @typedef {object} Wiring
+ * @property {OrchestratorRuntime} runtime - The shared runtime
+ * @property {SessionSetup} setup - Prepares sessions
+ * @property {Tmux} tmux - The tmux session
+ * @property {TmuxDriver} tmuxDriver - The tmux driver
+ * @property {HeadlessDriver} headless - The headless driver
+ * @property {() => Promise<void>} stopCurrent - Ends the running session or
+ * turn; called as a method
+ */
+
+/**
+ * Types an owner's chat message into the tmux session, unless a dialog is open
+ * there.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {string} requestId - The request the message became
+ * @param {string} line - The line to type
+ * @returns {Promise<void>}
+ */
+const typeOwnerLine = async (
+  { runtime, tmux, tmuxDriver },
+  requestId,
+  line
+) => {
+  await runtime.serial(async () => {
+    if (!runtime.active || !runtime.session) {
+      return;
+    }
+
+    const alive = await tmux.hasSession();
+    if (!alive) {
+      return;
+    }
+
+    const typed = await tmuxDriver.typeLine(line);
+    runtime.log.info(
+      { requestId, typed },
+      typed
+        ? 'owner message typed in'
+        : 'dialog open: owner message left as a request'
+    );
+  });
+};
+
+/**
+ * A new request: the owner's chat messages are typed into a tmux session (or
+ * wake a headless one); anything else only wakes a headless orchestrator.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `request.posted` event
+ * @returns {Promise<void>}
+ */
+const onRequestPosted = async (wiring, event) => {
+  const { runtime, headless } = wiring;
+  const { services } = runtime;
+  const { data } = event;
+  if (
+    data.source !== 'chat' ||
+    typeof data.personId !== 'string' ||
+    typeof data.requestId !== 'string'
+  ) {
+    if (typeof data.requestId === 'string') {
+      headless.wake(`new request ${data.requestId} from ${String(data.from)}`);
+    }
+
+    return;
+  }
+
+  const person = await services.people.get(data.personId).catch(() => null);
+  const request = await services.requests.get(data.requestId);
+  if (!person?.roles.includes('owner')) {
+    headless.wake(`new request ${request.id} from ${request.fromLabel}`);
+
+    return;
+  }
+
+  const messaging = await services.settings.get('messaging');
+  const channel = messaging.channels.find(
+    candidate => candidate.id === request.channelId
+  );
+  const line = ownerChatLine({
+    requestId: request.id,
+    name: person.name,
+    platform: channel?.platform ?? 'chat',
+    dm: request.chatKind === 'dm',
+    text: request.text,
+  });
+  const settings = await services.settings.get('orchestrator');
+  if (settings.mode === 'headless') {
+    headless.wake(line);
+
+    return;
+  }
+
+  await typeOwnerLine(wiring, request.id, line);
+};
+
+/**
+ * An approval the orchestrator asked for was decided or expired: it joins the
+ * waiting work.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `approval.decided` or `approval.expired`
+ * event
+ * @returns {Promise<void>}
+ */
+const onApproval = async ({ runtime, headless }, event) => {
+  if (event.data.kind === 'gate' || typeof event.data.ref !== 'string') {
+    return;
+  }
+
+  const approval = await runtime.services.approvals.get(event.data.ref);
+  if (approval.requestedBy !== ORCHESTRATOR_ACTOR) {
+    return;
+  }
+
+  runtime.decidedApprovals.set(approval.ref, {
+    ref: approval.ref,
+    state: approval.state,
+    summary: approval.summary,
+    at: runtime.clock.now(),
+  });
+  headless.wake(
+    `approval ${approval.ref} ${approval.state}: ${approval.summary}`
+  );
+};
+
+/**
+ * A job finished: a headless orchestrator wakes for its result.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - A `job.*` event
+ * @returns {void}
+ */
+const onJobFinished = ({ headless }, event) => {
+  if (!FINISHED_JOB_EVENTS.has(event.type)) {
+    return;
+  }
+
+  const id =
+    typeof event.data.jobId === 'string' ? event.data.jobId : event.subjectId;
+  headless.wake(`job ${id} ${event.type.slice(4)}`);
+};
+
+/**
+ * Refreshes the instructions after a settings change, then stops or restarts a
+ * session the change affects.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {string} by - Who changed the settings
+ * @returns {Promise<void>}
+ */
+const applySettings = async (wiring, by) => {
+  const { runtime, setup, tmuxDriver } = wiring;
+  if (!runtime.active) {
+    return;
+  }
+
+  const settings = await runtime.services.settings.get('orchestrator');
+  try {
+    await setup.refreshInstructions();
+  } catch (error) {
+    runtime.log.warn(
+      { err: error },
+      'could not refresh the orchestrator instructions'
+    );
+  }
+
+  const session = runtime.session;
+  if (!session) {
+    return;
+  }
+
+  if (!settings.enabled) {
+    await wiring.stopCurrent();
+    await runtime.setState('stopped', { reason: 'disabled in the settings' });
+
+    return;
+  }
+
+  const providerChanged = settings.provider !== session.provider;
+  const changed =
+    providerChanged ||
+    settings.mode !== session.mode ||
+    (session.reason !== ADOPTED && settings.model !== session.model);
+  if (!changed) {
+    return;
+  }
+
+  await wiring.stopCurrent();
+  await runtime.logRestart('settings changed', by);
+
+  if (settings.mode === 'tmux') {
+    await tmuxDriver.launch({
+      reason: 'its provider, model or mode changed in the settings',
+      resume: !providerChanged,
+    });
+  }
+};
+
+/**
+ * A settings change: sections the orchestrator depends on refresh its
+ * instructions and may restart it.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `settings.changed` event
+ * @returns {Promise<void>}
+ */
+const onSettings = async (wiring, event) => {
+  if (!WATCHED_SECTIONS.has(String(event.data.section))) {
+    return;
+  }
+
+  const by = String(event.data.by ?? 'settings');
+  try {
+    await wiring.runtime.serial(() => applySettings(wiring, by));
+  } catch (error) {
+    wiring.runtime.log.error(
+      { err: error },
+      'could not apply orchestrator settings'
+    );
+  }
+};
+
+/**
+ * Runs an event handler while the controller is active, logging its failure.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {(wiring: Wiring, event: VespiaryEvent) => unknown} handler - The
+ * handler
+ * @param {VespiaryEvent} event - The event
+ * @returns {Promise<void>}
+ */
+const handle = async (wiring, handler, event) => {
+  try {
+    await handler(wiring, event);
+  } catch (error) {
+    wiring.runtime.log.warn(
+      { err: error, type: event.type },
+      'orchestrator event handler failed'
+    );
+  }
+};
+
+/**
+ * Follows the events the orchestrator reacts to.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @returns {(() => void)[]} Unsubscribes each handler
+ */
+export const subscribeEvents = wiring => {
+  const { events } = wiring.runtime.ctx;
+  /**
+   * Wraps a handler so it runs only while the controller is active.
+   *
+   * @param {(wiring: Wiring, event: VespiaryEvent) => unknown} handler - The
+   * handler
+   * @returns {(event: VespiaryEvent) => void} The listener
+   */
+  const guarded = handler => event => {
+    if (wiring.runtime.active) {
+      void handle(wiring, handler, event);
+    }
+  };
+
+  return [
+    events.on('request.posted', guarded(onRequestPosted)),
+    events.on('approval.decided', guarded(onApproval)),
+    events.on('approval.expired', guarded(onApproval)),
+    events.on('job.*', guarded(onJobFinished)),
+    events.on('settings.changed', guarded(onSettings)),
+  ];
+};

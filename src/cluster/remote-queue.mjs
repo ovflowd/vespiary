@@ -1,0 +1,219 @@
+import { randomUUID } from 'node:crypto';
+
+import { LEASE_HEARTBEAT_TIMEOUT_MS } from './constants.mjs';
+import { createPrimaryClient } from './primary.mjs';
+
+/** @import { Job, NodeInfo } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   CompleteResult,
+ *   Failure,
+ *   JoinInfo,
+ *   LeaseRequest,
+ *   PrimaryClient,
+ *   PrimaryClientOptions,
+ *   PrimaryInfo,
+ *   RemoteAgentAccess,
+ *   RemoteLeasedJob,
+ *   RemoteQueueClient,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The body of a fenced call on a leased job.
+ *
+ * @param {string} jobId - The job
+ * @param {string} leaseToken - The lease's fencing token
+ * @param {object} [extra] - More fields for the call
+ * @returns {Record<string, unknown>} The request body
+ */
+const leaseBody = (jobId, leaseToken, extra = {}) => ({
+  jobId,
+  leaseToken,
+  ...extra,
+});
+
+/**
+ * A recorder that sends one row to a cluster collection on the primary.
+ *
+ * @param {PrimaryClient} primary - The primary's client
+ * @param {string} path - The collection path, e.g. `/cluster/usage`
+ * @returns {{ record: (input: unknown) => Promise<string> }} The recorder
+ */
+const remoteRecorder = (primary, path) => ({
+  /**
+   * Records one row on the primary.
+   *
+   * @param {unknown} input - The row, validated by the primary
+   * @returns {Promise<string>} The new row's id
+   */
+  async record(input) {
+    const result = await primary.request('POST', path, { records: [input] });
+
+    return result.ids[0];
+  },
+});
+
+/**
+ * The fenced calls on a leased job, which fail with E_CONFLICT once the
+ * lease is lost.
+ *
+ * @param {PrimaryClient} primary - The primary's client
+ * @returns
+ * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
+ * The calls
+ */
+const leaseCalls = primary => ({
+  /**
+   * Extends a lease on the primary, with the heartbeat's short timeout.
+   *
+   * @param {string} id - The job
+   * @param {string} leaseToken - The lease's fencing token
+   * @returns {Promise<{ leaseExpiresAt: number }>} The new lease expiry
+   */
+  heartbeat: (id, leaseToken) =>
+    primary.request('POST', '/cluster/heartbeat', leaseBody(id, leaseToken), {
+      timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
+    }),
+
+  /**
+   * Marks a leased job as running.
+   *
+   * @param {string} id - The job
+   * @param {string} leaseToken - The lease's fencing token
+   * @param {{ pid?: number | null, branch?: string | null }} [info] - The
+   * agent's pid and branch
+   * @returns {Promise<Job>} The job
+   */
+  markRunning: (id, leaseToken, info = {}) =>
+    primary.request(
+      'POST',
+      '/cluster/running',
+      leaseBody(id, leaseToken, info)
+    ),
+
+  /**
+   * Completes a leased job.
+   *
+   * @param {string} id - The job
+   * @param {string} leaseToken - The lease's fencing token
+   * @param {CompleteResult} [result] - The outcome
+   * @returns {Promise<Job>} The job
+   */
+  complete: (id, leaseToken, result = {}) =>
+    primary.request(
+      'POST',
+      '/cluster/complete',
+      leaseBody(id, leaseToken, result)
+    ),
+
+  /**
+   * Fails a leased job.
+   *
+   * @param {string} id - The job
+   * @param {string} leaseToken - The lease's fencing token
+   * @param {Failure} failure - The error and whether
+   * to retry
+   * @returns {Promise<Job>} The job
+   */
+  fail: (id, leaseToken, failure) =>
+    primary.request(
+      'POST',
+      '/cluster/fail',
+      leaseBody(id, leaseToken, failure)
+    ),
+});
+
+/**
+ * Satellite side of the cluster API: the queue methods the executor uses,
+ * with the same names and fencing semantics as the queue service (E_CONFLICT
+ * when the lease is lost), carried over HTTPS to the primary's
+ * `/api/v1/cluster/*`. The node id comes from the token binding on the
+ * primary, never from the request.
+ *
+ * @param {PrimaryClientOptions} options - The primary URL and node token
+ * @returns {RemoteQueueClient} The client
+ */
+export const createRemoteQueueClient = options => {
+  const primary = createPrimaryClient(options);
+
+  // A lease call whose response never arrived may still have leased a job:
+  // its retry carries the same id.
+  /** @type {string | null} */
+  let pendingLease = null;
+
+  return {
+    remote: true,
+    baseUrl: primary.baseUrl,
+
+    /**
+     * Reads the primary's identity and this token's binding.
+     *
+     * @returns {Promise<PrimaryInfo>} The primary's info
+     */
+    info: () => primary.request('GET', '/cluster/info'),
+
+    /**
+     * Registers (or re-registers) this node on the primary and binds the
+     * token to its id.
+     *
+     * @param {JoinInfo} info - This node's identity and capacity
+     * @returns {Promise<{ node: NodeInfo, primary: PrimaryInfo }>} The node
+     * row and the primary's info
+     */
+    join: info => primary.request('POST', '/cluster/join', info),
+
+    /**
+     * Node liveness for the primary's registry, with the latest host stats.
+     *
+     * @param {{ stats?: Record<string, unknown> }} [update] - The host stats
+     * @returns {Promise<{ draining: boolean }>} Whether the node is draining
+     */
+    nodeHeartbeat: (update = {}) =>
+      primary.request('POST', '/cluster/node', update),
+
+    /**
+     * Leases the next job this node may run.
+     *
+     * @param {LeaseRequest} request - Capacity,
+     * labels and projects; `nodeId` is ignored
+     * @returns {Promise<RemoteLeasedJob | null>} The job with its project and
+     * agent access, or null
+     */
+    async lease(request) {
+      pendingLease ??= randomUUID();
+
+      const result = await primary.request('POST', '/cluster/lease', {
+        requestId: pendingLease,
+        capacity: request.capacity ?? null,
+        labels: request.labels,
+        projects: request.projects,
+      });
+
+      pendingLease = null;
+
+      if (!result?.job) {
+        return null;
+      }
+
+      return { ...result.job, project: result.project, agent: result.agent };
+    },
+
+    ...leaseCalls(primary),
+
+    /**
+     * This node's leased and running jobs with their lease tokens (executor
+     * reattach after a restart).
+     *
+     * @returns {Promise<RemoteLeasedJob[]>} The jobs
+     */
+    async leasedBy() {
+      const result = await primary.request('GET', '/cluster/leased');
+
+      return result.jobs;
+    },
+
+    usage: remoteRecorder(primary, '/cluster/usage'),
+    samples: remoteRecorder(primary, '/cluster/samples'),
+  };
+};

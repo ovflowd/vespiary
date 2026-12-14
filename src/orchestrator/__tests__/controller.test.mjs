@@ -1,0 +1,907 @@
+import assert from 'node:assert/strict';
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { waitUntil } from '#test/wait.mjs';
+
+import { LAUNCHER_PATH } from '../launch.mjs';
+import {
+  createFakeProvider,
+  createHarness,
+  DIALOG_PANE,
+  settle,
+} from './fixtures/fakes.mjs';
+
+const MIN = 60_000;
+
+/** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
+
+/** @param {Harness} h */
+const enterPresses = h =>
+  h.tmux.typed.filter(entry => Array.isArray(entry) && entry.includes('Enter'))
+    .length;
+
+/** @param {Harness} h */
+const typedLines = h => h.tmux.typed.filter(entry => typeof entry === 'string');
+
+/** @param {Harness} h */
+async function postRequest(h, text = 'What is the status?') {
+  return h.services.requests.post({ text, source: 'mcp', fromLabel: 'worker' });
+}
+
+describe('orchestrator controller (tmux mode)', () => {
+  /** @type {Harness} */
+  let h;
+  beforeEach(async () => {
+    h = await createHarness();
+    await h.orchestrator.start();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('starts a session through the launcher with a private env file and the resume prompt', async () => {
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    const [session] = h.tmux.sessions;
+    assert.ok(session);
+    assert.equal(session.cwd, h.paths.orchestrator);
+    const [node, launcher, envFile, command, ...args] = session.argv;
+    assert.equal(node, '/usr/bin/node');
+    assert.equal(launcher, LAUNCHER_PATH);
+    assert.equal(command, '/opt/fake/agent');
+    assert.ok(
+      !args.includes('--continue'),
+      'a first start has nothing to continue'
+    );
+    assert.match(
+      String(args.at(-1)),
+      /^AUTOMATIC RESUME: .* on node alpha because the Vespiary daemon started/
+    );
+    assert.ok(envFile?.startsWith(h.paths.run));
+
+    const envInfo = await stat(String(envFile));
+    assert.equal(envInfo.mode & 0o777, 0o600);
+    const envText = await readFile(String(envFile), 'utf8');
+    const env = JSON.parse(envText);
+    assert.equal(env.VESPIARY_URL, 'http://127.0.0.1:7777');
+    assert.equal(env.FAKE_PROVIDER_ENV, '1');
+    assert.equal(env.PATH, '/usr/bin:/bin');
+    assert.equal(
+      env.SECRET_DAEMON_TOKEN,
+      undefined,
+      "the daemon's environment does not leak"
+    );
+    const verified = await h.services.tokens.verify(env.VESPIARY_TOKEN);
+    assert.equal(verified?.role, 'orchestrator');
+
+    const [build] = h.provider.builds;
+    assert.equal(build?.mcp?.url, 'http://127.0.0.1:7777/mcp');
+    assert.equal(build?.mcp?.token, env.VESPIARY_TOKEN);
+    assert.deepEqual(build?.gateCommand?.slice(2), [
+      'gate',
+      '--scope',
+      'orchestrator',
+      '--config',
+      join(h.paths.home, 'gate.json'),
+    ]);
+    const instructions = await readFile(
+      join(h.paths.orchestrator, 'CLAUDE.md'),
+      'utf8'
+    );
+    assert.match(instructions, /^# Orchestrator of /);
+    const settingsFile = await readFile(
+      join(h.paths.orchestrator, '.vespiary', 'settings.json'),
+      'utf8'
+    );
+    assert.equal(settingsFile, '{}\n');
+
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'starting');
+    assert.deepEqual(status.attach, {
+      socket: 'vespiary-test',
+      session: 'orch-test',
+    });
+  });
+
+  it('leaves shared provider files alone when they exist', async () => {
+    await mkdir(join(h.paths.orchestrator, '.vespiary'), { recursive: true });
+    await writeFile(
+      join(h.paths.orchestrator, '.vespiary', 'shared.json'),
+      'mine\n'
+    );
+    await h.orchestrator.tick();
+    const shared = await readFile(
+      join(h.paths.orchestrator, '.vespiary', 'shared.json'),
+      'utf8'
+    );
+    assert.equal(shared, 'mine\n');
+  });
+
+  it('restarts a session that ended, continuing the conversation, and revokes the previous token', async () => {
+    await h.orchestrator.tick();
+    const firstToken = h.provider.builds[0]?.mcp?.token;
+    h.clock.advance(5 * MIN);
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.ok(h.tmux.sessions[1]?.argv.includes('--continue'));
+    assert.match(
+      String(h.tmux.sessions[1]?.argv.at(-1)),
+      /because its session ended/
+    );
+    assert.equal(
+      h.provider.builds[1]?.mcp?.token,
+      firstToken,
+      'same daemon run, same token'
+    );
+  });
+
+  it('backs off and alerts when the session keeps exiting right after starting', async () => {
+    await h.orchestrator.tick();
+    const backoffs = [30_000, 60_000, 120_000];
+    for (const [index, backoff] of backoffs.entries()) {
+      h.tmux.state.alive = false;
+      h.clock.advance(10_000);
+      await h.orchestrator.tick();
+      const failed = await h.orchestrator.status();
+      assert.equal(failed.state, 'failed');
+      assert.equal(h.tmux.sessions.length, index + 1, 'waits for the back-off');
+      h.clock.advance(backoff - 1000);
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.sessions.length, index + 1, 'still waiting');
+      h.clock.advance(1000);
+      await h.orchestrator.tick();
+      assert.equal(
+        h.tmux.sessions.length,
+        index + 2,
+        `restarted after ${backoff} ms`
+      );
+    }
+    const alerts = h.recorded.filter(
+      event =>
+        event.type === 'alert' && event.data.kind === 'orchestrator.failed'
+    );
+    assert.equal(alerts.length, 1);
+    h.clock.advance(5 * MIN);
+    await h.orchestrator.tick();
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.equal(
+      h.tmux.sessions.length,
+      5,
+      'a session that ran for minutes restarts at once'
+    );
+  });
+
+  it('adopts a session that is already running instead of starting another', async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.reason, 'adopted a running session');
+  });
+
+  it('restarts a running session it has no record of starting while the gate is on', async () => {
+    await h.orchestrator.stop();
+    h.tmux.state.alive = true;
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    assert.ok(h.provider.builds[0]?.gateCommand);
+  });
+
+  it('nudges an idle orchestrator with waiting work: clear, literal text, Enter', async () => {
+    await h.orchestrator.tick();
+    const request = await postRequest(h);
+    await settle();
+    for (let minute = 0; minute < 6; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.deepEqual(h.tmux.typed[0], ['C-u']);
+    assert.match(
+      String(h.tmux.typed[1]),
+      new RegExp(
+        `Resume your loop: 1 open request\\(s\\).*${request.id} from worker`
+      )
+    );
+    assert.deepEqual(h.tmux.typed[2], ['Enter']);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+    const status = await h.orchestrator.status();
+    assert.equal(status.pending.requests, 1);
+    assert.ok(status.lastNudgeAt);
+  });
+
+  it('never types while a dialog is open, and reports a dialog left open', async () => {
+    await h.orchestrator.tick();
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane = DIALOG_PANE;
+    for (let minute = 0; minute < 60; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.sessions.length, 1, 'no restart either');
+    const alerts = h.recorded.filter(
+      event =>
+        event.type === 'alert' && event.data.kind === 'orchestrator.dialog'
+    );
+    assert.equal(alerts.length, 1);
+    const status = await h.orchestrator.status();
+    assert.equal(status.dialog, true);
+  });
+
+  it('re-checks for a dialog right before typing and right before pressing Enter', async () => {
+    await h.orchestrator.tick();
+    await postRequest(h);
+    await settle();
+    h.clock.advance(6 * MIN);
+    h.tmux.captures.push('> \n', DIALOG_PANE);
+    await h.orchestrator.tick();
+    assert.deepEqual(
+      h.tmux.typed,
+      [],
+      "a dialog appeared between the guard's look and typing"
+    );
+
+    h.clock.advance(20 * MIN);
+    h.tmux.captures.push('> \n', '> \n', DIALOG_PANE);
+    await h.orchestrator.tick();
+    assert.equal(typedLines(h).length, 1, 'the text went in');
+    assert.equal(enterPresses(h), 0, 'but Enter is not pressed into a dialog');
+  });
+
+  it('restarts after two ignored nudges, keeping the conversation', async () => {
+    await h.services.settings.update('orchestrator', {
+      guard: {
+        nudgeAfterIdleSec: 60,
+        nudgeCooldownSec: 60,
+        restartAfterIdleSec: 150,
+        restartMinIntervalSec: 600,
+      },
+    });
+    await settle();
+    await h.orchestrator.tick();
+    await postRequest(h);
+    await settle();
+    for (let minute = 0; minute < 3; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.equal(h.countOf('orchestrator.nudged'), 2);
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.equal(h.tmux.state.kills, 1);
+    const restarted = h.recorded.find(
+      event => event.type === 'orchestrator.restarted'
+    );
+    assert.equal(restarted?.data.by, 'guard');
+    assert.ok(h.tmux.sessions[1]?.argv.includes('--continue'));
+  });
+
+  it("types the owner's chat message in at once, and nobody else's", async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    const member = await h.services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+    });
+    await h.services.requests.post({
+      text: 'queue the docs fix\nnow',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+      chatKind: 'dm',
+    });
+    await waitUntil(() => enterPresses(h) === 1, { what: "the owner's line" });
+    assert.match(
+      String(typedLines(h)[0]),
+      /^\[chat from Alice via chat DM, request r_\w+: .*\] queue the docs fix now$/
+    );
+    await h.services.requests.post({
+      text: 'do it',
+      source: 'chat',
+      fromLabel: 'Bob',
+      personId: member.id,
+    });
+    await settle();
+    assert.equal(enterPresses(h), 1);
+  });
+
+  it('does not type or start a session once the lease says another node leads', async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    h.leader.value = false;
+    await h.services.requests.post({
+      text: 'hello',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    await settle(50);
+    assert.deepEqual(
+      h.tmux.typed,
+      [],
+      'a deposed leader types nothing before its module stops'
+    );
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1, 'nor starts a second orchestrator');
+  });
+
+  it("leaves the owner's message as a request while a dialog is open", async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    h.tmux.state.pane = DIALOG_PANE;
+    await h.services.requests.post({
+      text: 'hello',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    await settle(50);
+    assert.deepEqual(h.tmux.typed, []);
+  });
+
+  it('stops on request and stays stopped across ticks until started again', async () => {
+    await h.orchestrator.tick();
+    const stopped = await h.orchestrator.stopSession({ by: 'user:admin' });
+    assert.equal(stopped.state, 'stopped');
+    assert.equal(h.tmux.state.alive, false);
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    const started = await h.orchestrator.startSession({ by: 'user:admin' });
+    assert.equal(started.state, 'starting');
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.match(
+      String(h.tmux.sessions[1]?.argv.at(-1)),
+      /because user:admin started it/
+    );
+  });
+
+  it('restarts on request and on a provider or model change', async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.restart({ by: 'user:admin' });
+    assert.equal(h.tmux.sessions.length, 2);
+    await h.services.settings.update('orchestrator', { model: 'fake-2' });
+    await waitUntil(() => h.tmux.sessions.length === 3, {
+      what: 'a restart for the new model',
+    });
+    assert.equal(h.provider.builds[2]?.model, 'fake-2');
+    assert.equal(h.countOf('orchestrator.restarted'), 2);
+  });
+
+  it('starts a new session when the gate is switched off or on, since a running one keeps its hooks', async () => {
+    await h.orchestrator.tick();
+    await h.services.settings.update('security', { gate: { enabled: false } });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.equal(h.provider.builds[1]?.gateCommand, null);
+    await h.orchestrator.tick();
+    assert.equal(
+      h.tmux.sessions.length,
+      2,
+      'an ungated session matches the settings'
+    );
+    await h.services.settings.update('security', { gate: { enabled: true } });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 3);
+    assert.ok(h.provider.builds[2]?.gateCommand);
+    assert.equal(h.countOf('orchestrator.restarted'), 2);
+  });
+
+  it('restarts an adopted session started without the gate once the gate is on', async () => {
+    await h.services.settings.update('security', { gate: { enabled: false } });
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    await h.services.settings.update('security', { gate: { enabled: true } });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.ok(h.provider.builds[1]?.gateCommand);
+  });
+
+  it('stops the session when disabled in the settings and refuses a manual start', async () => {
+    await h.orchestrator.tick();
+    await h.services.settings.update('orchestrator', { enabled: false });
+    await waitUntil(() => !h.tmux.state.alive, { what: 'the session to stop' });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    await assert.rejects(
+      h.orchestrator.startSession({ by: 'user:admin' }),
+      /disabled/
+    );
+  });
+
+  it("sends a manual nudge or an admin's message, but not into a dialog", async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.nudge({ by: 'user:admin' });
+    assert.match(String(typedLines(h)[0]), /^Heartbeat from Vespiary/);
+    await h.orchestrator.nudge({
+      by: 'user:admin',
+      text: 'look at the failing build',
+    });
+    assert.match(
+      String(typedLines(h)[1]),
+      /^\[message from user:admin via Vespiary admin\] look at the failing build$/
+    );
+    h.tmux.state.pane = DIALOG_PANE;
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin' }),
+      /dialog is open/
+    );
+    const pane = await h.orchestrator.pane({ lines: 10 });
+    assert.equal(pane.text, DIALOG_PANE);
+  });
+
+  it('keeps the session on a daemon shutdown while leader, and kills it on leadership loss', async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    assert.equal(h.tmux.state.alive, true);
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1, 'adopted');
+    h.leader.value = false;
+    await h.orchestrator.stop();
+    assert.equal(h.tmux.state.alive, false);
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin' }),
+      /cluster leader/
+    );
+  });
+
+  it('starts after a failover with the previous node named in the resume prompt', async () => {
+    await h.services.kv.set('orchestrator', 'node', 'n_previous');
+    await h.orchestrator.stop();
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.match(
+      String(h.tmux.sessions[0]?.argv.at(-1)),
+      /because of a leader failover from node n_previous/
+    );
+  });
+});
+
+describe('orchestrator controller (headless mode)', () => {
+  /** @type {Harness} */
+  let h;
+  beforeEach(async () => {
+    h = await createHarness({
+      provider: createFakeProvider({ interactive: false }),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('runs the resume prompt as a first turn, keeps the session id and records usage', async () => {
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'idle';
+      },
+      { what: 'the first turn' }
+    );
+    assert.equal(h.tmux.sessions.length, 0);
+    const pane = await h.orchestrator.pane();
+    assert.match(pane.text, /^prompt: AUTOMATIC RESUME/);
+    assert.match(pane.text, /\[tool list_requests\]/);
+    assert.match(
+      pane.text,
+      /env: FAKE_PROVIDER_ENV,VESPIARY_GATE_CONFIG,VESPIARY_HOME,VESPIARY_TOKEN,VESPIARY_URL$/m
+    );
+    const saved = await h.services.kv.get(
+      'orchestrator',
+      `session:${h.nodeId}:claude`
+    );
+    assert.deepEqual(saved, { id: 'sess-new', accountId: null });
+    const usage = await h.services.usage.summary({ by: 'role' });
+    assert.equal(usage[0]?.key, 'orchestrator');
+    assert.equal(usage[0]?.inputTokens, 10);
+  });
+
+  it('wakes on events with a turn that resumes the session', async () => {
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'idle';
+      },
+      { what: 'the first turn' }
+    );
+    await postRequest(h, 'ship it?');
+    await waitUntil(() => h.provider.turns.length === 2, {
+      what: 'the wake turn',
+    });
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'idle';
+      },
+      { what: 'the wake turn to end' }
+    );
+    assert.equal(h.provider.turns[1]?.sessionId, 'sess-new');
+    const pane = await h.orchestrator.pane();
+    assert.match(
+      pane.text,
+      /^prompt: Vespiary woke you because something changed:/
+    );
+  });
+
+  it('reports a failing turn and records the error on the status', async () => {
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: false,
+        headlessScript:
+          'process.stderr.write("auth expired\\n"); process.exit(3);',
+      }),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'failed';
+      },
+      { what: 'the failed turn' }
+    );
+    const status = await h.orchestrator.status();
+    assert.equal(status.error, 'auth expired');
+    assert.equal(status.lastTurn?.exitCode, 3);
+  });
+
+  it('refuses headless mode for a provider without it', async () => {
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({ headless: false }),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'failed';
+      },
+      { what: 'the refusal' }
+    );
+    const status = await h.orchestrator.status();
+    assert.match(String(status.error), /no headless mode/);
+  });
+});
+
+/** @param {Harness} h @param {string} label */
+const addAccount = (h, label) =>
+  h.services.accounts.create({
+    provider: 'claude',
+    label,
+    authKind: 'api_key',
+    secret: `sk-ant-${label}`,
+  });
+
+/** @param {Harness} h */
+const idle = h =>
+  waitUntil(
+    async () => {
+      const status = await h.orchestrator.status();
+      return status.state === 'idle' || status.state === 'failed';
+    },
+    { what: 'the turn to end' }
+  );
+
+/** @param {string} id @param {number} input */
+const transcriptLine = (id, input) =>
+  `${JSON.stringify({
+    type: 'text',
+    usage: {
+      scope: 'partial',
+      id,
+      entries: [
+        {
+          model: 'fake-1',
+          inputTokens: input,
+          outputTokens: 1,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          costUsd: null,
+        },
+      ],
+    },
+  })}\n`;
+
+describe('orchestrator controller (accounts, detection and diagnostics)', () => {
+  /** @type {Harness} */
+  let h;
+  afterEach(async () => {
+    await h.close();
+  });
+
+  /** @param {Parameters<typeof createFakeProvider>[0]} [providerOptions] @param {'tmux' | 'headless'} [mode] */
+  const open = async (providerOptions = {}, mode = 'headless') => {
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: mode === 'tmux',
+        ...providerOptions,
+      }),
+    });
+    await h.services.settings.update('orchestrator', { mode });
+    await h.orchestrator.start();
+  };
+
+  it('passes what detection found to the builder and refuses a provider that is not installed', async () => {
+    await open({
+      detected: { installed: true, version: '1.2.3', via: 'opencode' },
+    });
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.deepEqual(h.provider.turns[0]?.detected, {
+      installed: true,
+      version: '1.2.3',
+      via: 'opencode',
+    });
+    await h.close();
+
+    await open({ detected: { installed: false, detail: 'spawn fake ENOENT' } });
+    await h.orchestrator.tick();
+    await idle(h);
+    const status = await h.orchestrator.status();
+    assert.equal(
+      status.error,
+      'Fake Claude is not installed: spawn fake ENOENT'
+    );
+    assert.equal(h.provider.turns.length, 0);
+  });
+
+  it('keeps a headless session on the account it was made with, and starts afresh when that account goes', async () => {
+    await open();
+    const first = await addAccount(h, 'a');
+    const second = await addAccount(h, 'b');
+    await h.orchestrator.tick();
+    await idle(h);
+    await postRequest(h, 'one');
+    await waitUntil(() => h.provider.turns.length === 2, {
+      what: 'the second turn',
+    });
+    await idle(h);
+    assert.equal(h.provider.turns[0]?.account?.id, first.id);
+    assert.equal(
+      h.provider.turns[1]?.account?.id,
+      first.id,
+      "no rotation away from the session's home"
+    );
+    assert.equal(h.provider.turns[1]?.sessionId, 'sess-new');
+
+    await h.services.accounts.update(first.id, { enabled: false });
+    await postRequest(h, 'two');
+    await waitUntil(() => h.provider.turns.length === 3, {
+      what: 'the third turn',
+    });
+    await idle(h);
+    const third = h.provider.turns[2];
+    assert.equal(third?.account?.id, second.id);
+    assert.equal(
+      third?.sessionId,
+      undefined,
+      "a session from another account's home is not resumed"
+    );
+    assert.match(
+      String(third?.initialPrompt),
+      /^AUTOMATIC RESUME: .*previous session could not be resumed/
+    );
+    assert.match(
+      String(third?.initialPrompt),
+      /Vespiary woke you because something changed/
+    );
+  });
+
+  it('drops a session the CLI cannot resume without blaming the account', async () => {
+    await open({
+      headlessScript: `
+        if (process.argv[1]) { process.stderr.write("No conversation found\\n"); process.exit(1); }
+        process.stdin.resume();
+        process.stdin.on("end", () => {
+          process.stdout.write(JSON.stringify({ type: "session", sessionId: "sess-fresh" }) + "\\n");
+        });
+      `,
+    });
+    const account = await addAccount(h, 'a');
+    await h.services.kv.set('orchestrator', `session:${h.nodeId}:claude`, {
+      id: 'sess-gone',
+      accountId: account.id,
+    });
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.equal(h.provider.turns[0]?.sessionId, 'sess-gone');
+    const saved = await h.services.kv.get(
+      'orchestrator',
+      `session:${h.nodeId}:claude`
+    );
+    assert.equal(saved, undefined, 'the next turn starts a fresh session');
+    const after = await h.services.accounts.get(account.id);
+    assert.equal(after.lastError, null);
+  });
+
+  it("records only a resumed turn's own spend when the provider reports session totals", async () => {
+    await open({
+      sessionUsage: true,
+      headlessScript: `
+        process.stdin.resume();
+        process.stdin.on("end", () => {
+          const out = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+          const inputTokens = process.argv[1] ? 25 : 10;
+          out({ type: "session", sessionId: "sess-1" });
+          out({ type: "usage", usage: { scope: "total", entries: [{ model: "fake-1", inputTokens, outputTokens: 0,
+            cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, costUsd: null }] } });
+        });
+      `,
+    });
+    await h.orchestrator.tick();
+    await idle(h);
+    await postRequest(h, 'one');
+    await waitUntil(() => h.provider.turns.length === 2, {
+      what: 'the resumed turn',
+    });
+    await idle(h);
+    assert.equal(h.provider.turns[1]?.sessionId, 'sess-1');
+    const usage = await h.services.usage.summary({ by: 'role' });
+    assert.equal(usage[0]?.inputTokens, 25);
+  });
+
+  it('refuses a disabled pinned account and falls back to the oldest error when every account cools down', async () => {
+    await open({}, 'tmux');
+    const pinned = await addAccount(h, 'pinned');
+    await h.services.accounts.update(pinned.id, { enabled: false });
+    await h.services.settings.update('orchestrator', { account: pinned.id });
+    await h.orchestrator.tick();
+    const refused = await h.orchestrator.status();
+    assert.equal(refused.state, 'failed');
+    assert.match(String(refused.error), /account pinned is disabled/);
+    assert.equal(h.tmux.sessions.length, 0);
+
+    await h.services.settings.update('orchestrator', { account: null });
+    const older = await addAccount(h, 'older');
+    const newer = await addAccount(h, 'newer');
+    await h.services.accounts.setError(older.id, 'rate limited');
+    h.clock.advance(60_000);
+    await h.services.accounts.setError(newer.id, 'rate limited');
+    await h.orchestrator.startSession({ by: 'user:admin' });
+    assert.equal(h.provider.builds[0]?.account?.id, older.id);
+  });
+
+  it('continues a tmux conversation only under the account that holds it', async () => {
+    await open({}, 'tmux');
+    const first = await addAccount(h, 'a');
+    await h.orchestrator.tick();
+    h.clock.advance(5 * MIN);
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.ok(h.tmux.sessions[1]?.argv.includes('--continue'));
+    assert.equal(h.provider.builds[1]?.account?.id, first.id);
+
+    await h.services.accounts.update(first.id, { enabled: false });
+    await addAccount(h, 'b');
+    h.clock.advance(5 * MIN);
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.ok(
+      !h.tmux.sessions[2]?.argv.includes('--continue'),
+      "the other account's home has no conversation"
+    );
+  });
+
+  it('refuses a nudge while the orchestrator is stopped or disabled, without running a turn', async () => {
+    await open();
+    await h.orchestrator.tick();
+    await idle(h);
+    await h.orchestrator.stopSession({ by: 'user:admin' });
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin' }),
+      /stopped by hand/
+    );
+    await h.orchestrator.startSession({ by: 'user:admin' });
+    await idle(h);
+    await h.services.settings.update('orchestrator', { enabled: false });
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin', text: 'hi' }),
+      /disabled/
+    );
+    await postRequest(h, 'while disabled');
+    await settle();
+    const turns = h.provider.turns.length;
+    await settle();
+    assert.equal(h.provider.turns.length, turns, 'events start no turn either');
+  });
+
+  it('keeps the output and exit status of a session that exits at once', async () => {
+    await open({}, 'tmux');
+    await h.orchestrator.tick();
+    Object.assign(h.tmux.state, {
+      dead: true,
+      exitStatus: 1,
+      pane: 'Invalid API key · run /login\n\nPane is dead\n',
+    });
+    h.clock.advance(5000);
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'failed');
+    assert.equal(status.active, true);
+    assert.equal(
+      status.error,
+      'the session exited right after it started with status 1: Invalid API key · run /login'
+    );
+    assert.equal(
+      h.tmux.state.alive,
+      false,
+      'the kept pane is closed once read'
+    );
+    const pane = await h.orchestrator.pane();
+    assert.match(pane.text, /Invalid API key/);
+  });
+
+  it("records a tmux session's tokens from its transcripts, once per message and not from before it started", async () => {
+    const configDir = join(
+      tmpdir(),
+      `vsp-transcripts-${process.pid}-${Date.now()}`
+    );
+    await open({ interactiveEnv: { CLAUDE_CONFIG_DIR: configDir } }, 'tmux');
+    const dir = join(
+      configDir,
+      'projects',
+      h.paths.orchestrator.replaceAll(/[^a-zA-Z0-9]/g, '-')
+    );
+    await mkdir(dir, { recursive: true });
+    try {
+      await writeFile(join(dir, 'old.jsonl'), transcriptLine('m_old', 1000));
+      await h.orchestrator.tick();
+      await appendFile(
+        join(dir, 'old.jsonl'),
+        transcriptLine('m_1', 10) + transcriptLine('m_1', 10)
+      );
+      await writeFile(
+        join(dir, 'new.jsonl'),
+        `${transcriptLine('m_2', 20)}{"partial`
+      );
+      h.clock.advance(10_000);
+      await h.orchestrator.tick();
+      await appendFile(
+        join(dir, 'new.jsonl'),
+        ` line"}\n${transcriptLine('m_2', 20)}${transcriptLine('m_3', 30)}`
+      );
+      h.clock.advance(10_000);
+      await h.orchestrator.tick();
+      const usage = await h.services.usage.summary({ by: 'role' });
+      assert.equal(usage[0]?.key, 'orchestrator');
+      assert.equal(usage[0]?.inputTokens, 60);
+    } finally {
+      await rm(configDir, { recursive: true, force: true });
+    }
+  });
+});

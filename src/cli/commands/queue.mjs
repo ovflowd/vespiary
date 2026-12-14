@@ -1,0 +1,171 @@
+import { MAX_JOB_ATTEMPTS } from '#config/constants.mjs';
+import { invalid } from '#core/errors.mjs';
+import { JOB_STATES, MAX_PRIORITY } from '#services/constants.mjs';
+
+import { choice, collect, enc, examples, intArg } from '../arguments.mjs';
+import { QUEUE_TITLE_LENGTH } from '../constants.mjs';
+import { bind, clientOptions } from '../context.mjs';
+import { readValueArg } from '../input.mjs';
+import { printJobTable, fetchProjectNames, showJob } from '../jobs.mjs';
+import { parseProviderSpec } from '../values.mjs';
+import { JOB_ID, registerQueueChanges } from './queue-changes.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
+
+/**
+ * The provider and model fields of a new job.
+ *
+ * @param {{ provider: string, model: string | null } | undefined} spec - The
+ * `--provider` value
+ * @returns {Record<string, string>} The fields, empty without `--provider`
+ */
+const providerFields = spec => {
+  if (!spec) {
+    return {};
+  }
+
+  return spec.model
+    ? { provider: spec.provider, model: spec.model }
+    : { provider: spec.provider };
+};
+
+/**
+ * The optional job fields the flags set.
+ *
+ * @param {Record<string, any>} opts - The parsed options
+ * @returns {Record<string, unknown>} The fields given
+ */
+const optionalFields = opts => ({
+  ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
+  ...providerFields(opts.provider),
+  ...(opts.priority === undefined ? {} : { priority: opts.priority }),
+  ...(opts.mode ? { mode: opts.mode } : {}),
+  ...(opts.label ? { labels: opts.label } : {}),
+  ...(opts.baseRef ? { baseRef: opts.baseRef } : {}),
+  ...(opts.branch ? { branch: opts.branch } : {}),
+  ...(opts.node ? { nodeAffinity: opts.node } : {}),
+  ...(opts.maxAttempts ? { maxAttempts: opts.maxAttempts } : {}),
+});
+
+/**
+ * Enqueues a job from a prompt argument, a file or stdin.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string | undefined} promptArg - The prompt, `-` or `@file`
+ * @returns {Promise<void>}
+ */
+const addJob = async (ctx, promptArg) => {
+  const prompt = await readValueArg(ctx.io, promptArg ?? '-');
+
+  if (!prompt.trim()) {
+    throw invalid('the prompt is empty');
+  }
+
+  const firstLine = prompt.trim().split('\n')[0] ?? '';
+  const title = ctx.opts.title ?? firstLine.slice(0, QUEUE_TITLE_LENGTH);
+  const client = await ctx.client();
+  const job = await client.post('/queue', {
+    project: ctx.opts.project,
+    title,
+    prompt,
+    ...optionalFields(ctx.opts),
+  });
+
+  ctx.out.result(job, () => ctx.out.success(`queued ${job.id}: ${job.title}`));
+};
+
+/**
+ * Registers `queue add`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} queue - The `queue` command
+ * @returns {void}
+ */
+const registerAdd = (io, queue) => {
+  const add = queue
+    .command('add')
+    .argument('[prompt]', 'the task; - reads stdin, @file reads a file')
+    .requiredOption('-p, --project <name>', 'project name')
+    .option(
+      '-t, --title <title>',
+      'short title (default: first line of the prompt)'
+    )
+    .option(
+      '--priority <n>',
+      'higher runs first (-1000..1000)',
+      intArg({ min: -MAX_PRIORITY, max: MAX_PRIORITY })
+    )
+    .option(
+      '--provider <provider[:model]>',
+      'agent for this job (default: swarm.provider)',
+      parseProviderSpec
+    )
+    .option(
+      '--mode <mode>',
+      'rw (worktree on a branch) or ro (read-only)',
+      choice(['rw', 'ro'], 'mode')
+    )
+    .option('--label <label>', 'node label the job needs (repeatable)', collect)
+    .option('--base-ref <ref>', 'branch, tag or commit to start from')
+    .option('--branch <name>', 'branch to create (default: vespiary/<job-id>)')
+    .option('--node <id>', 'run only on this node')
+    .option(
+      '--max-attempts <n>',
+      'retries before parking',
+      intArg({ min: 1, max: MAX_JOB_ATTEMPTS })
+    )
+    .option('--review-of <job-id>', 'make this a review job of another job')
+    .description('enqueue a job');
+
+  examples(add, [
+    'vespiary queue add -p web "Fix the flaky login test"',
+    "vespiary queue add -p web --mode ro --title 'Audit deps' @task.md",
+    'git diff | vespiary queue add -p web -',
+  ]);
+  bind(io, clientOptions(add), addJob);
+};
+
+/**
+ * Registers `vespiary queue` and its subcommands.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerQueueCommands = (io, program) => {
+  const queue = program.command('queue').description("the swarm's job queue");
+  const ls = queue
+    .command('ls')
+    .alias('list')
+    .option(
+      '--state <state>',
+      'only this state (default: queued, leased, running and parked)',
+      choice(JOB_STATES, 'state')
+    )
+    .option('--project <name>', 'only this project')
+    .description('list waiting, running and parked jobs in scheduling order');
+
+  bind(io, clientOptions(ls), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/queue', {
+      state: ctx.opts.state,
+      project: ctx.opts.project,
+    });
+    const names = await fetchProjectNames(client);
+
+    ctx.out.result(body, data =>
+      printJobTable(ctx.out, { jobs: data.jobs, names, position: true })
+    );
+  });
+
+  registerAdd(io, queue);
+
+  const show = queue
+    .command('show')
+    .argument('<id>', JOB_ID)
+    .description('show one job');
+
+  bind(io, clientOptions(show), (ctx, id) => showJob(ctx, `/jobs/${enc(id)}`));
+  registerQueueChanges(io, queue);
+};

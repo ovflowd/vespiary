@@ -1,0 +1,68 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      # The chat libraries follow their platforms' protocol changes and break in their own ways, so they
+      # stay out of the groups: one pull request each keeps a bad bump easy to spot and revert.
+      runtime:
+        dependency-type: production
+        exclude-patterns:
+          - '@whiskeysockets/baileys'
+          - 'grammy'
+          - 'discord.js'
+          - '@slack/bolt'
+      development:
+        dependency-type: development
+    ignore:
+      # The types follow the oldest Node Vespiary supports, not the newest.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns:
+          - '*'
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      base-image:
+        patterns:
+          - '*'
+  # CI starts its PostgreSQL from compose.yaml, so these bumps reach the tests' database too.
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    groups:
+      compose:
+        patterns:
+          - '*'
+  - package-ecosystem: terraform
+    directories:
+      - /deploy/coder/docker
+      - /deploy/coder/vm-azure
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    groups:
+      terraform:
+        patterns:
+          - '*'

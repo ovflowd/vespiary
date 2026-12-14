@@ -1,0 +1,118 @@
+import type { Logger } from 'pino';
+
+import type { Paths } from '#core/types.d.ts';
+import type { Job, Project } from '#services/types.d.ts';
+
+export type GitConfigPair = [string, string];
+
+export interface Workspace {
+  /** Where the agent runs. */
+  cwd: string;
+  /** The worktree's top level (cwd is below it for a folder inside a repository). */
+  root: string;
+  isGit: boolean;
+  /** A clone of a remote (git project), not the operator's own folder. */
+  remote: boolean;
+  /** The shared clone (git) or the repository's top level (path). */
+  repoDir: string | null;
+  /** Shared git dir every worktree writes objects into. */
+  commonDir: string | null;
+  /** The worktree's own git dir (`<commonDir>/worktrees/<name>`). */
+  gitDir: string | null;
+  /** Null for detached (ro) worktrees and plain folders. */
+  branch: string | null;
+  baseCommit: string | null;
+  /** False when an earlier attempt's worktree was reused. */
+  created: boolean;
+}
+
+export type WorktreeRef = Pick<Workspace, 'root' | 'commonDir' | 'gitDir'>;
+
+export interface AddedWorktree {
+  branch: string | null;
+  baseCommit: string;
+  created: boolean;
+  gitDir: string;
+}
+
+export interface WorktreeRequest {
+  job: Job;
+  repoDir: string;
+  worktree: string;
+  remote: boolean;
+  commonDir: string;
+}
+
+export interface GuardSnapshot {
+  /** Protected keys of the shared repository config, in file order. */
+  config: GitConfigPair[];
+  shallow: boolean;
+}
+
+export interface RepairInput {
+  commonDir: string | null;
+  snapshot: GuardSnapshot | null;
+  evidenceDir: string;
+  remote: boolean;
+}
+
+export interface FinalizeInput {
+  workspace: Workspace;
+  job: Job;
+  push: boolean;
+  gitUser: { name: string; email: string | null };
+  /** git config pairs that sign commits, or null. */
+  signing: GitConfigPair[] | null;
+  pushEnv: Record<string, string>;
+}
+
+export interface FinalizeResult {
+  commit: string | null;
+  commits: number;
+  committed: boolean;
+  pushed: boolean;
+  error: string | null;
+}
+
+export interface WorkspaceManagerDeps {
+  paths: Paths;
+  /** The git environment (see `gitEnv`). */
+  env: Record<string, string>;
+  log: Logger;
+  /**
+   * Agents run as another user and can write the shared repositories and worktrees, so the daemon's own git
+   * commands never run hooks or an fsmonitor, and never trust what a worktree's `.git` file or a `commondir` file
+   * point at.
+   */
+  isolated?: boolean;
+}
+
+export interface WorkspaceManager {
+  prepare(job: Job, project: Project): Promise<Workspace>;
+  snapshot(commonDir: string | null): Promise<GuardSnapshot | null>;
+  repair(input: RepairInput): Promise<string[]>;
+  finalize(input: FinalizeInput): Promise<FinalizeResult>;
+}
+
+export interface GitOptions {
+  cwd?: string;
+  env: Record<string, string>;
+  timeoutMs?: number;
+}
+
+/** What the workspace modules share (see `createWorkspaceContext`). */
+export interface WorkspaceContext {
+  paths: Paths;
+  env: Record<string, string>;
+  log: Logger;
+  isolated: boolean;
+  /** The git dir of each repository the daemon runs git in, by its directory. */
+  gitDirs: Map<string, string>;
+  run(args: string[], options: GitOptions): Promise<string>;
+  probe(args: string[], options: GitOptions): Promise<string | null>;
+  at(repoDir: string, timeoutMs?: number): GitOptions;
+  worktreeEnv(
+    workspace: WorktreeRef,
+    base?: Record<string, string>
+  ): Record<string, string>;
+}

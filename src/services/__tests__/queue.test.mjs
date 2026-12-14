@@ -1,0 +1,596 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createProject, createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+/** @import { Project } from '../types.d.ts' */
+
+const by = { by: 'tester' };
+
+for (const driver of DRIVERS) {
+  describe(`queue (${driver})`, () => {
+    /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+    let t;
+    /** @type {Project} */
+    let project;
+
+    beforeEach(async () => {
+      t = await createTestServices({
+        driver,
+        queue: { leaseTtlMs: 60_000, backoffMs: () => 30_000 },
+      });
+      project = await createProject(t.services);
+    });
+    afterEach(() => t.cleanup());
+
+    /**
+     * @param {string} title
+     * @param {Record<string, unknown>} [extra]
+     */
+    const enqueue = (title, extra = {}) =>
+      t.services.queue.enqueue(
+        { project: project.name, title, prompt: `do ${title}`, ...extra },
+        by
+      );
+
+    /** @param {string[]} expected titles of queued jobs in scheduling order */
+    const expectOrder = async expected => {
+      const jobs = await t.services.queue.list({ state: 'queued' });
+      assert.deepEqual(
+        jobs.map(job => job.title),
+        expected
+      );
+    };
+
+    it('enqueues with defaults from settings and the project', async () => {
+      await t.services.settings.update('swarm', {
+        provider: 'opencode',
+        model: 'x/y',
+        maxAttempts: 4,
+        defaultMode: 'ro',
+      });
+      await t.services.projects.update(project.id, { defaultBranch: 'main' });
+      const job = await enqueue('first');
+      assert.match(job.id, /^j_/);
+      assert.equal(job.state, 'queued');
+      assert.equal(job.provider, 'opencode');
+      assert.equal(job.model, 'x/y');
+      assert.equal(job.maxAttempts, 4);
+      assert.equal(job.mode, 'ro');
+      assert.equal(job.baseRef, 'main');
+      assert.equal(job.createdBy, 'tester');
+      assert.equal(job.attempts, 0);
+      assert.equal(/** @type {any} */ (job).leaseToken, undefined);
+      const [queued] = t.eventsOf('job.queued');
+      assert.equal(queued?.subjectId, job.id);
+      assert.equal(queued?.data.title, 'first');
+    });
+
+    it('validates input and the project', async () => {
+      await assert.rejects(enqueue(''), { code: 'E_INVALID' });
+      await assert.rejects(
+        t.services.queue.enqueue(
+          { project: 'missing', title: 'x', prompt: 'y' },
+          by
+        ),
+        {
+          code: 'E_NOT_FOUND',
+        }
+      );
+      await assert.rejects(enqueue('x', { parentId: 'j_nope' }), {
+        code: 'E_INVALID',
+      });
+      await assert.rejects(enqueue('x', { branch: '-rf' }), {
+        code: 'E_INVALID',
+      });
+    });
+
+    it('orders by priority, then rank, then creation', async () => {
+      await enqueue('a');
+      await enqueue('b');
+      await enqueue('urgent', { priority: 5 });
+      await enqueue('c');
+      await enqueue('low', { priority: -1 });
+      await expectOrder(['urgent', 'a', 'b', 'c', 'low']);
+      const listed = await t.services.queue.list({ state: 'queued' });
+      assert.deepEqual(
+        listed.map(job => job.position),
+        [1, 2, 3, 4, 5]
+      );
+    });
+
+    it('moves jobs up, down, to the top and to the bottom', async () => {
+      const a = await enqueue('a');
+      const b = await enqueue('b');
+      const c = await enqueue('c');
+      await t.services.queue.move(c.id, 'up', by);
+      await expectOrder(['a', 'c', 'b']);
+      await t.services.queue.move(c.id, 'top', by);
+      await expectOrder(['c', 'a', 'b']);
+      await t.services.queue.move(c.id, 'bottom', by);
+      await expectOrder(['a', 'b', 'c']);
+      await t.services.queue.move(a.id, 'down', by);
+      await expectOrder(['b', 'a', 'c']);
+      await t.services.queue.move(b.id, 'up', by);
+      await expectOrder(['b', 'a', 'c']);
+      const moved = t.eventsOf('job.moved');
+      assert.equal(moved.length, 4);
+      assert.equal(moved[0]?.data.to, 'up');
+    });
+
+    it('takes the neighbour priority when a move crosses a priority boundary', async () => {
+      await enqueue('high', { priority: 10 });
+      const normal = await enqueue('normal');
+      const low = await enqueue('low', { priority: -5 });
+      const up = await t.services.queue.move(normal.id, 'up', by);
+      assert.equal(up.priority, 10);
+      await expectOrder(['normal', 'high', 'low']);
+      const down = await t.services.queue.move(normal.id, 'bottom', by);
+      assert.equal(down.priority, -5);
+      await expectOrder(['high', 'low', 'normal']);
+      await t.services.queue.move(low.id, 'down', by);
+      await expectOrder(['high', 'normal', 'low']);
+    });
+
+    it('renumbers ranks when the gap between neighbours runs out', async () => {
+      const jobs = [];
+      for (const title of ['a', 'b', 'c']) {
+        const job = await enqueue(title);
+        jobs.push(job);
+      }
+      const last = /** @type {(typeof jobs)[number]} */ (jobs.at(-1));
+      // Repeatedly squeezing the last job between the first two halves the gap
+      // each time.
+      for (let i = 0; i < 60; i++) {
+        await t.services.queue.move(last.id, 'top', by);
+        await t.services.queue.move(last.id, 'down', by);
+      }
+      await expectOrder(['a', 'c', 'b']);
+      const listed = await t.services.queue.list({ state: 'queued' });
+      const ranks = listed.map(job => job.rank);
+      assert.ok(
+        ranks[1] - ranks[0] > 1e-6 && ranks[2] - ranks[1] > 1e-6,
+        String(ranks)
+      );
+    });
+
+    it('refuses to move or re-prioritise jobs that are not queued', async () => {
+      const job = await enqueue('a');
+      await t.services.queue.cancel(job.id, by);
+      await assert.rejects(t.services.queue.move(job.id, 'up', by), {
+        code: 'E_CONFLICT',
+      });
+      await assert.rejects(t.services.queue.setPriority(job.id, 3, by), {
+        code: 'E_CONFLICT',
+      });
+      await assert.rejects(
+        t.services.queue.move(job.id, /** @type {any} */ ('sideways'), by),
+        { code: 'E_INVALID' }
+      );
+    });
+
+    it('sets priority and places the job at the end of its new priority', async () => {
+      await enqueue('x', { priority: 3 });
+      const a = await enqueue('a');
+      await enqueue('b');
+      const updated = await t.services.queue.setPriority(a.id, 3, by);
+      assert.equal(updated.priority, 3);
+      await expectOrder(['x', 'a', 'b']);
+      await assert.rejects(t.services.queue.setPriority(a.id, 5000, by), {
+        code: 'E_INVALID',
+      });
+    });
+
+    it('clears queued jobs, optionally of one project only', async () => {
+      const other = await createProject(t.services, 'other');
+      await enqueue('a');
+      await enqueue('b');
+      const keep = await t.services.queue.enqueue(
+        { project: other.id, title: 'c', prompt: 'p' },
+        by
+      );
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(leased);
+      const result = await t.services.queue.clear(
+        { project: project.name },
+        by
+      );
+      assert.equal(result.cancelled, 1);
+      await expectOrder(['c']);
+      const stillLeased = await t.services.jobs.get(leased.id);
+      assert.equal(stillLeased.state, 'leased');
+      const [cleared] = t.eventsOf('queue.cleared');
+      assert.equal(cleared?.data.count, 1);
+      const all = await t.services.queue.clear({}, by);
+      assert.deepEqual(all.ids, [keep.id]);
+    });
+
+    it('parks (holds), resumes in place and retries at the end', async () => {
+      const a = await enqueue('a');
+      await enqueue('b');
+      await enqueue('c');
+      const held = await t.services.queue.park(a.id, by);
+      assert.equal(held.state, 'parked');
+      assert.equal(held.metadata.parkReason, 'held');
+      await expectOrder(['b', 'c']);
+      const resumed = await t.services.queue.resume(a.id, by);
+      assert.equal(resumed.state, 'queued');
+      assert.equal(resumed.metadata.parkReason, undefined);
+      await expectOrder(['a', 'b', 'c']);
+      await t.services.queue.cancel(a.id, by);
+      const retried = await t.services.queue.retry(a.id, by);
+      assert.equal(retried.state, 'queued');
+      await expectOrder(['b', 'c', 'a']);
+      await assert.rejects(
+        t.services.queue
+          .park(a.id, by)
+          .then(() => t.services.queue.park(a.id, by)),
+        {
+          code: 'E_CONFLICT',
+        }
+      );
+      const fresh = await enqueue('d');
+      await assert.rejects(t.services.queue.retry(fresh.id, by), {
+        code: 'E_CONFLICT',
+      });
+    });
+
+    it('leases the first eligible job and honours labels, affinity, capacity and draining', async () => {
+      await enqueue('gpu', { labels: ['gpu'], priority: 9 });
+      await enqueue('pinned', { nodeAffinity: 'n2', priority: 8 });
+      await enqueue('plain');
+      const first = await t.services.queue.lease({ nodeId: 'n1', labels: [] });
+      assert.equal(first?.title, 'plain');
+      assert.equal(first?.state, 'leased');
+      assert.equal(first?.leaseNode, 'n1');
+      assert.equal(typeof first?.leaseToken, 'string');
+      assert.equal(first?.leaseExpiresAt, t.clock.now() + 60_000);
+      const none = await t.services.queue.lease({ nodeId: 'n1', labels: [] });
+      assert.equal(none, null);
+      const gpu = await t.services.queue.lease({
+        nodeId: 'n1',
+        labels: ['gpu'],
+      });
+      assert.equal(gpu?.title, 'gpu');
+      const full = await t.services.queue.lease({ nodeId: 'n2', capacity: 0 });
+      assert.equal(full, null);
+      await t.services.nodes.register({
+        id: 'n2',
+        name: 'two',
+        role: 'member',
+        version: '0',
+      });
+      await t.services.nodes.setDraining('n2', true, by);
+      const draining = await t.services.queue.lease({ nodeId: 'n2' });
+      assert.equal(draining, null);
+      await t.services.nodes.setDraining('n2', false, by);
+      const pinned = await t.services.queue.lease({
+        nodeId: 'n2',
+        capacity: 1,
+      });
+      assert.equal(pinned?.title, 'pinned');
+      const [leasedEvent] = t.eventsOf('job.leased');
+      assert.equal(leasedEvent?.data.nodeId, 'n1');
+    });
+
+    it("keeps concurrent leases within the node's capacity and repeats a request's lease", async () => {
+      for (let i = 0; i < 8; i++) {
+        await enqueue(`job-${i}`);
+      }
+      const racing = Array.from({ length: 8 }, () =>
+        t.services.queue.lease({ nodeId: 'n_race', capacity: 2 })
+      );
+      const leased = await Promise.all(racing);
+      assert.equal(leased.filter(Boolean).length, 2);
+
+      const retries = Array.from({ length: 4 }, () =>
+        t.services.queue.lease({
+          nodeId: 'n_retry',
+          capacity: 5,
+          requestId: 'req-1',
+        })
+      );
+      const repeated = await Promise.all(retries);
+      const ids = new Set(repeated.map(job => job?.id));
+      assert.equal(ids.size, 1, 'every retry of one request gets the same job');
+      const fresh = await t.services.queue.lease({
+        nodeId: 'n_retry',
+        capacity: 5,
+        requestId: 'req-2',
+      });
+      assert.ok(fresh && !ids.has(fresh.id));
+    });
+
+    it('finds an eligible job behind any number of jobs this node cannot take', async () => {
+      const other = await createProject(t.services, 'other');
+      for (let i = 0; i < 60; i++) {
+        await enqueue(`gpu-${i}`, { labels: ['gpu'], priority: 5 });
+      }
+      for (let i = 0; i < 60; i++) {
+        await t.services.queue.enqueue(
+          {
+            project: other.name,
+            title: `other-${i}`,
+            prompt: 'p',
+            priority: 5,
+          },
+          by
+        );
+      }
+      await enqueue('cpu');
+      const leased = await t.services.queue.lease({
+        nodeId: 'n_cpu',
+        labels: ['arm'],
+        projects: [project.id],
+      });
+      assert.equal(leased?.title, 'cpu');
+    });
+
+    it('never leases one job twice under concurrency', async () => {
+      for (let i = 0; i < 5; i++) {
+        await enqueue(`job-${i}`);
+      }
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          t.services.queue.lease({ nodeId: `n${index % 3}` })
+        )
+      );
+      const ids = results.filter(Boolean).map(job => job?.id);
+      assert.equal(ids.length, 5);
+      assert.equal(new Set(ids).size, 5);
+    });
+
+    it('runs a job to success with heartbeats, fenced by the lease token', async () => {
+      await enqueue('a');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(leased);
+      const token = leased.leaseToken;
+      t.clock.advance(30_000);
+      const beat = await t.services.queue.heartbeat(leased.id, token);
+      assert.equal(beat.leaseExpiresAt, t.clock.now() + 60_000);
+      const running = await t.services.queue.markRunning(leased.id, token, {
+        pid: 4242,
+        branch: 'vespiary/a',
+      });
+      assert.equal(running.state, 'running');
+      assert.equal(running.pid, 4242);
+      assert.equal(running.branch, 'vespiary/a');
+      assert.equal(running.startedAt, t.clock.now());
+      await assert.rejects(
+        t.services.queue.complete(leased.id, 'stale-token', {}),
+        { code: 'E_CONFLICT' }
+      );
+      await assert.rejects(
+        t.services.queue.heartbeat(leased.id, 'stale-token'),
+        { code: 'E_CONFLICT' }
+      );
+      const done = await t.services.queue.complete(leased.id, token, {
+        exitCode: 0,
+        resultSummary: 'all good',
+      });
+      assert.equal(done.state, 'succeeded');
+      assert.equal(done.resultSummary, 'all good');
+      assert.equal(done.finishedAt, t.clock.now());
+      await assert.rejects(t.services.queue.heartbeat(leased.id, token), {
+        code: 'E_CONFLICT',
+      });
+      await assert.rejects(
+        t.services.queue.fail(leased.id, token, { error: 'late' }),
+        { code: 'E_CONFLICT' }
+      );
+      assert.deepEqual(
+        t.recorded
+          .filter(event => event.subjectId === leased.id)
+          .map(event => event.type),
+        ['job.queued', 'job.leased', 'job.started', 'job.succeeded']
+      );
+    });
+
+    it("keeps a succeeded job's result in the store for nodes that did not run it", async () => {
+      await enqueue('remote');
+      const leased = await t.services.queue.lease({ nodeId: 'n_elsewhere' });
+      const missing = await t.services.jobs.readResult(String(leased?.id));
+      assert.equal(missing, null);
+      const report = `# Review\n${'details '.repeat(5_000)}\nVerdict: reject`;
+      await t.services.queue.complete(
+        String(leased?.id),
+        String(leased?.leaseToken),
+        {
+          resultSummary: report.slice(0, 500),
+          resultText: report,
+        }
+      );
+      const stored = await t.services.jobs.readResult(String(leased?.id));
+      assert.equal(stored, report);
+    });
+
+    it('requeues retryable failures with backoff and parks them when attempts run out', async () => {
+      const job = await enqueue('flaky', { maxAttempts: 2 });
+      const first = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, job.id);
+      const requeued = await t.services.queue.fail(
+        job.id,
+        String(first?.leaseToken),
+        { error: 'boom', exitCode: 1 }
+      );
+      assert.equal(requeued.state, 'queued');
+      assert.equal(requeued.attempts, 1);
+      assert.equal(requeued.rank, job.rank);
+      assert.equal(requeued.availableAt, t.clock.now() + 30_000);
+      const tooEarly = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(tooEarly, null);
+      t.clock.advance(30_000);
+      const second = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(second?.id, job.id);
+      const parked = await t.services.queue.fail(
+        job.id,
+        String(second?.leaseToken),
+        { error: 'boom again' }
+      );
+      assert.equal(parked.state, 'parked');
+      assert.equal(parked.attempts, 2);
+      assert.equal(parked.metadata.parkReason, 'attempts');
+      assert.equal(parked.error, 'boom again');
+      const [parkedEvent] = t.eventsOf('job.parked');
+      assert.equal(parkedEvent?.data.reason, 'attempts');
+      const resumed = await t.services.queue.resume(job.id, by);
+      assert.equal(resumed.attempts, 0);
+      assert.equal(resumed.availableAt, null);
+    });
+
+    it('settles jobs whose agent output carries NUL characters', async () => {
+      await enqueue('nul-fail');
+      await enqueue('nul-done');
+      const failing = await t.services.queue.lease({ nodeId: 'n1' });
+      const failed = await t.services.queue.fail(
+        String(failing?.id),
+        String(failing?.leaseToken),
+        {
+          error: 'crash\u0000junk',
+          retryable: false,
+        }
+      );
+      assert.equal(failed.state, 'failed');
+      assert.equal(failed.error?.replaceAll('\u0000', ''), 'crashjunk');
+      const passing = await t.services.queue.lease({ nodeId: 'n1' });
+      await t.services.jobs.progress(String(passing?.id), 'half\u0000way', {
+        by: 'agent',
+      });
+      const done = await t.services.queue.complete(
+        String(passing?.id),
+        String(passing?.leaseToken),
+        {
+          resultSummary: 'done\u0000',
+          metadata: { note: 'a\u0000b' },
+        }
+      );
+      assert.equal(done.state, 'succeeded');
+      assert.equal(done.resultSummary?.replaceAll('\u0000', ''), 'done');
+      assert.equal(done.metadata.note, 'ab');
+    });
+
+    it('fails non-retryable errors terminally', async () => {
+      await enqueue('broken');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      const failed = await t.services.queue.fail(
+        String(leased?.id),
+        String(leased?.leaseToken),
+        {
+          error: 'bad prompt',
+          retryable: false,
+        }
+      );
+      assert.equal(failed.state, 'failed');
+      assert.equal(t.eventsOf('job.failed').length, 1);
+      const retried = await t.services.queue.retry(failed.id, by);
+      assert.equal(retried.state, 'queued');
+      assert.equal(retried.error, null);
+    });
+
+    it('reclaims expired leases after a simulated node crash, without double ownership', async () => {
+      const job = await enqueue('a', { maxAttempts: 2 });
+      const crashed = await t.services.queue.lease({ nodeId: 'n-crashed' });
+      assert.ok(crashed);
+      await t.services.queue.markRunning(job.id, crashed.leaseToken, {
+        pid: 1,
+      });
+      t.clock.advance(59_000);
+      const early = await t.services.queue.reclaimExpired();
+      assert.deepEqual(early, { requeued: [], parked: [] });
+      t.clock.advance(2_000);
+      const reclaimed = await t.services.queue.reclaimExpired();
+      assert.deepEqual(reclaimed, { requeued: [job.id], parked: [] });
+      const again = await t.services.queue.reclaimExpired();
+      assert.deepEqual(again, { requeued: [], parked: [] });
+      const requeued = await t.services.jobs.get(job.id);
+      assert.equal(requeued.state, 'queued');
+      assert.equal(requeued.attempts, 1);
+      assert.equal(requeued.leaseNode, null);
+      assert.equal(requeued.pid, null);
+      assert.match(String(requeued.error), /lease expired/);
+
+      t.clock.advance(30_000);
+      const takeover = await t.services.queue.lease({ nodeId: 'n-healthy' });
+      assert.equal(takeover?.id, job.id);
+      // The crashed node comes back and tries to report: every write is
+      // refused.
+      await assert.rejects(
+        t.services.queue.heartbeat(job.id, crashed.leaseToken),
+        { code: 'E_CONFLICT' }
+      );
+      await assert.rejects(
+        t.services.queue.complete(job.id, crashed.leaseToken, {}),
+        { code: 'E_CONFLICT' }
+      );
+      await assert.rejects(
+        t.services.queue.markRunning(job.id, crashed.leaseToken, {}),
+        { code: 'E_CONFLICT' }
+      );
+      const owned = await t.services.jobs.get(job.id);
+      assert.equal(owned.leaseNode, 'n-healthy');
+
+      t.clock.advance(61_000);
+      const parked = await t.services.queue.reclaimExpired();
+      assert.deepEqual(parked, { requeued: [], parked: [job.id] });
+      assert.equal(t.eventsOf('job.requeued').length, 1);
+      assert.equal(t.eventsOf('job.parked').length, 1);
+    });
+
+    it('lists leased jobs with tokens for reattach on the owning node only', async () => {
+      await enqueue('a');
+      await enqueue('b');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      await t.services.queue.lease({ nodeId: 'n2' });
+      const mine = await t.services.queue.leasedBy('n1');
+      assert.deepEqual(
+        mine.map(job => [job.id, job.leaseToken]),
+        [[leased?.id, leased?.leaseToken]]
+      );
+    });
+
+    it('cancels running jobs and tells the owning node through the event', async () => {
+      await enqueue('a');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(leased);
+      await t.services.queue.markRunning(leased.id, leased.leaseToken, {
+        pid: 99,
+      });
+      const cancelled = await t.services.queue.cancel(leased.id, {
+        by: 'admin',
+        reason: 'not needed',
+      });
+      assert.equal(cancelled.state, 'cancelled');
+      assert.equal(cancelled.error, 'not needed');
+      const [event] = t.eventsOf('job.cancelled');
+      assert.deepEqual(
+        {
+          nodeId: event?.data.nodeId,
+          previousState: event?.data.previousState,
+          pid: event?.data.pid,
+        },
+        { nodeId: 'n1', previousState: 'running', pid: 99 }
+      );
+      await assert.rejects(
+        t.services.queue.complete(leased.id, leased.leaseToken, {}),
+        { code: 'E_CONFLICT' }
+      );
+      await assert.rejects(t.services.queue.cancel(leased.id, by), {
+        code: 'E_CONFLICT',
+      });
+    });
+
+    it('emits events only after commit', async () => {
+      const events = [];
+      t.events.on('job.queued', event => {
+        events.push(event);
+      });
+      await assert.rejects(enqueue('x', { parentId: 'j_missing' }));
+      assert.equal(events.length, 0);
+      const rows = await t.services.eventsLog.list({ types: ['job.queued'] });
+      assert.equal(rows.length, 0);
+      await enqueue('y');
+      assert.equal(events.length, 1);
+    });
+  });
+}

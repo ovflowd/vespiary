@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+
+import { createTestStore, DRIVERS } from '#test/stores.mjs';
+
+import { readStoreTime } from '../index.mjs';
+import { migrate } from '../migrate.mjs';
+import { MIGRATIONS } from '../migrations/index.mjs';
+
+const TABLES = [
+  'settings',
+  'secrets',
+  'accounts',
+  'projects',
+  'jobs',
+  'job_results',
+  'events',
+  'usage',
+  'samples',
+  'nodes',
+  'leases',
+  'requests',
+  'replies',
+  'board',
+  'people',
+  'link_codes',
+  'approvals',
+  'approval_messages',
+  'webauthn_credentials',
+  'web_sessions',
+  'setup_state',
+  'registration_invites',
+  'api_tokens',
+  'audit',
+  'kv',
+];
+
+for (const driver of DRIVERS) {
+  describe(`store (${driver})`, () => {
+    /** @type {Awaited<ReturnType<typeof createTestStore>>} */
+    let t;
+    beforeEach(async () => {
+      t = await createTestStore(driver);
+    });
+    afterEach(() => t.cleanup());
+
+    it('applies every migration once', async () => {
+      const fresh = await createTestStore(driver, { migrate: false });
+      await t.cleanup();
+      t = fresh;
+      const first = await migrate(t.store);
+      assert.deepEqual(
+        first,
+        MIGRATIONS.map(migration => migration.id)
+      );
+      const second = await migrate(t.store);
+      assert.deepEqual(second, []);
+      for (const table of TABLES) {
+        const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
+        assert.equal(row?.n, 0, table);
+      }
+    });
+
+    it('commits a transaction and rolls back on error', async () => {
+      await t.store.tx(async db => {
+        await db.run(
+          'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)',
+          ['t', 'a', '1', 1]
+        );
+      });
+      await assert.rejects(
+        t.store.tx(async db => {
+          await db.run(
+            'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)',
+            ['t', 'b', '2', 1]
+          );
+          throw new Error('abort');
+        }),
+        /abort/
+      );
+      const rows = await t.store.all(
+        'SELECT key FROM kv WHERE namespace = ? ORDER BY key',
+        ['t']
+      );
+      assert.deepEqual(
+        rows.map(row => row.key),
+        ['a']
+      );
+    });
+
+    it('routes plain calls inside a transaction onto it and flattens nested transactions', async () => {
+      await assert.rejects(
+        t.store.tx(async () => {
+          assert.equal(t.store.inTx(), true);
+          await t.store.run(
+            'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)',
+            ['n', 'x', '1', 1]
+          );
+          await t.store.tx(async inner => {
+            await inner.run(
+              'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)',
+              ['n', 'y', '1', 1]
+            );
+          });
+          const seen = await t.store.get(
+            'SELECT COUNT(*) AS n FROM kv WHERE namespace = ?',
+            ['n']
+          );
+          assert.equal(seen?.n, 2);
+          throw new Error('rollback');
+        }),
+        /rollback/
+      );
+      assert.equal(t.store.inTx(), false);
+      const row = await t.store.get(
+        'SELECT COUNT(*) AS n FROM kv WHERE namespace = ?',
+        ['n']
+      );
+      assert.equal(row?.n, 0);
+    });
+
+    it('serializes concurrent transactions', async () => {
+      await t.store.run(
+        'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)',
+        ['c', 'n', '0', 1]
+      );
+      const increment = () =>
+        t.store.tx(
+          async db => {
+            const row = await db.get(
+              `SELECT value FROM kv WHERE namespace = ? AND key = ?${driver === 'postgres' ? ' FOR UPDATE' : ''}`,
+              ['c', 'n']
+            );
+            // Yields inside the transaction, so the others get to run against
+            // it.
+            await setImmediate();
+            await db.run(
+              'UPDATE kv SET value = ? WHERE namespace = ? AND key = ?',
+              [String(Number(row?.value) + 1), 'c', 'n']
+            );
+          },
+          { serializable: true }
+        );
+      await Promise.all(Array.from({ length: 10 }, increment));
+      const row = await t.store.get(
+        'SELECT value FROM kv WHERE namespace = ? AND key = ?',
+        ['c', 'n']
+      );
+      assert.equal(row?.value, '10');
+    });
+
+    it('returns numbers for BIGINT columns and ids from RETURNING', async () => {
+      const at = Date.UTC(2030, 0, 1);
+      const inserted = await t.store.get(
+        'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?) RETURNING id',
+        [at, 'alert', 'n', '{"a":1}']
+      );
+      assert.equal(typeof inserted?.id, 'number');
+      const row = await t.store.get(
+        'SELECT at, COUNT(*) AS n FROM events WHERE id = ? GROUP BY at',
+        [inserted?.id ?? 0]
+      );
+      assert.equal(row?.at, at);
+      assert.equal(row?.n, 1);
+    });
+
+    it('reports a duplicate key as E_CONFLICT and drops NUL characters postgres cannot store', async () => {
+      const insert =
+        'INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)';
+      await t.store.run(insert, ['ns', 'k', 'a\u0000b', 1]);
+      await assert.rejects(t.store.run(insert, ['ns', 'k', 'c', 2]), {
+        code: 'E_CONFLICT',
+      });
+      const row = await t.store.get(
+        'SELECT value FROM kv WHERE namespace = ? AND key = ?',
+        ['ns', 'k']
+      );
+      assert.equal(row?.value, driver === 'postgres' ? 'ab' : 'a\u0000b');
+    });
+
+    it("reads the database server's clock in epoch ms", async () => {
+      const before = Date.now();
+      const now = await readStoreTime(t.store);
+      const after = Date.now();
+      assert.ok(Number.isInteger(now));
+      assert.ok(now >= before - 1_000 && now <= after + 1_000);
+    });
+
+    it('enforces foreign keys', async () => {
+      await assert.rejects(
+        t.store.run(
+          'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
+          ['rp', 'r_none', 'x', 'y', 1]
+        )
+      );
+    });
+  });
+}

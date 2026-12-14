@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+import { pathExists } from '#core/fs.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  git,
+  isAlive,
+  waitForState,
+} from '#test/executor.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { stateFile } from '../state.mjs';
+
+describe('executor lifecycle', () => {
+  it('runs a rw job on a git project end to end: worktree, agent, usage, commit, push, cleanup', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Add a file',
+        prompt: 'Please do the thing.',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.resultSummary, 'Done: all good.');
+    assert.equal(done.metadata.sessionId, 'sess-1');
+    assert.equal(done.metadata.committed, true);
+    assert.equal(done.metadata.pushed, true);
+    assert.equal(done.metadata.commits, 1);
+
+    const branch = `vespiary/${job.id}`;
+    assert.equal(git(source, ['rev-parse', branch]), done.metadata.commit);
+    assert.match(
+      git(source, ['log', '-1', '--format=%B', branch]),
+      new RegExp(`Vespiary-Job: ${job.id}`)
+    );
+    assert.equal(
+      git(source, ['show', `${branch}:setup-output.txt`]),
+      'generated'
+    );
+
+    const files = h.paths.job(job.id);
+    const output = await readFile(files.output, 'utf8');
+    const args = JSON.parse(output.split('\n')[0] ?? '{}');
+    assert.equal(args.cwd, h.paths.worktree('demo', job.id));
+    assert.ok(
+      args.env.includes('VESPIARY_TOKEN'),
+      'agent gets its token through the environment'
+    );
+    assert.ok(
+      !args.argv.some((/** @type {string} */ arg) => arg.startsWith('vsp_')),
+      'no token on argv'
+    );
+    const prompt = await readFile(files.prompt, 'utf8');
+    assert.match(prompt, /never set GIT_DIR/);
+    assert.match(prompt, /Please do the thing\./);
+    const result = await readFile(files.result, 'utf8');
+    assert.equal(result, 'Done: all good.\n');
+
+    const usage = await h.services.usage.summary({
+      by: 'model',
+      jobId: job.id,
+    });
+    assert.deepEqual(
+      usage.map(row => [
+        row.key,
+        row.inputTokens,
+        row.outputTokens,
+        row.cacheReadTokens,
+        row.costUsd,
+      ]),
+      [['claude-sonnet-5', 1500, 300, 40, 0.25]]
+    );
+
+    // The job is succeeded once the queue has the result; the executor cleans
+    // up right after.
+    await waitUntil(
+      async () => {
+        const status = await executor.status();
+        return !status.jobs.some(tracked => tracked.id === job.id);
+      },
+      { what: 'the executor to let the job go' }
+    );
+    const stateLeft = await pathExists(stateFile(h.paths, job.id));
+    assert.equal(stateLeft, false, 'state file with the lease token is gone');
+    const mcpLeft = await pathExists(join(files.dir, 'mcp.json'));
+    assert.equal(mcpLeft, false, 'MCP config with the token is gone');
+    const scratchLeft = await pathExists(files.scratch);
+    assert.equal(scratchLeft, false);
+    const tokens = await h.services.tokens.list();
+    assert.equal(
+      tokens.filter(token => token.scope === `job:${job.id}`).length,
+      0,
+      'job token revoked'
+    );
+  });
+
+  it('runs a read-only job in a detached worktree and makes no commit', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'local',
+        title: 'Look around',
+        prompt: 'Read only.',
+        provider: 'claude',
+        mode: 'ro',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.commit, undefined);
+    const worktree = h.paths.worktree('local', job.id);
+    assert.equal(
+      git(worktree, ['rev-parse', 'HEAD']),
+      git(source, ['rev-parse', 'main'])
+    );
+    assert.equal(git(source, ['branch', '--list', `vespiary/${job.id}`]), '');
+  });
+
+  it('fails jobs it can never run without retrying them', async t => {
+    const h = await createExecutorHarness();
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'plain',
+      sourceKind: 'path',
+      source: '/nonexistent/vespiary-folder',
+    });
+    const missing = await h.services.queue.enqueue(
+      {
+        project: 'plain',
+        title: 'x',
+        prompt: 'x',
+        provider: 'claude',
+        maxAttempts: 3,
+      },
+      { by: 'test' }
+    );
+    const research = await h.services.queue.enqueue(
+      {
+        project: 'plain',
+        title: 'y',
+        prompt: 'y',
+        provider: 'perplexity',
+        mode: 'rw',
+        maxAttempts: 3,
+      },
+      { by: 'test' }
+    );
+    await h.services.settings.update('providers', {
+      grok: { command: '/nonexistent/grok', via: 'auto', model: null },
+      opencode: { command: process.execPath },
+    });
+    const grok = await h.services.queue.enqueue(
+      {
+        project: 'plain',
+        title: 'z',
+        prompt: 'z',
+        provider: 'grok',
+        maxAttempts: 3,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const first = await waitForState(h.services, missing.id, [
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+    assert.equal(first.state, 'failed');
+    assert.equal(first.attempts, 1);
+    assert.match(first.error ?? '', /missing/);
+    const second = await waitForState(h.services, research.id, [
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+    assert.equal(second.state, 'failed');
+    assert.match(second.error ?? '', /read-only|tool/i);
+    const fallback = await waitForState(h.services, grok.id, [
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+    assert.equal(fallback.state, 'failed');
+    assert.equal(fallback.attempts, 1);
+    assert.match(fallback.error ?? '', /through OpenCode needs a model/);
+  });
+
+  it('retries a crashing agent and parks the job after maxAttempts', async t => {
+    const h = await createExecutorHarness({
+      agentEnv: { FAKE_AGENT_CRASH: '1' },
+    });
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Crash',
+        prompt: 'x',
+        provider: 'claude',
+        maxAttempts: 2,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const parked = await waitForState(h.services, job.id, [
+      'parked',
+      'failed',
+      'succeeded',
+    ]);
+    assert.equal(parked.state, 'parked');
+    assert.equal(parked.attempts, 2);
+    assert.match(parked.error ?? '', /SIGKILL/);
+    const requeued = h
+      .eventsOf('job.requeued')
+      .filter(event => event.subjectId === job.id);
+    assert.equal(requeued.length, 1);
+  });
+
+  it('marks the account rate limited when the agent says so', async t => {
+    const h = await createExecutorHarness({
+      agentEnv: {
+        FAKE_AGENT_EXIT: '1',
+        FAKE_AGENT_STDERR: 'Error: 429 Too Many Requests (rate limit)',
+      },
+    });
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'main',
+      authKind: 'api_key',
+      secret: 'sk-ant-test',
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Limited',
+        prompt: 'x',
+        provider: 'claude',
+        maxAttempts: 1,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'parked',
+      'failed',
+      'succeeded',
+    ]);
+    assert.notEqual(done.state, 'succeeded');
+    const after = await h.services.accounts.get(account.id);
+    assert.match(after.lastError ?? '', /rate limited/);
+  });
+
+  it("cancels a running job: the agent's process group is killed and nothing is recorded", async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const pidfile = join(h.paths.home, 'agent.pid');
+    await h.agentEnv({
+      FAKE_AGENT_SLEEP_MS: '30000',
+      FAKE_AGENT_PIDFILE: pidfile,
+    });
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', title: 'Long', prompt: 'x', provider: 'claude' },
+      { by: 'test' }
+    );
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    await waitUntil(() => pathExists(pidfile), { what: 'agent pidfile' });
+    const pidText = await readFile(pidfile, 'utf8');
+    const agentPid = Number(pidText.trim());
+    assert.ok(isAlive(agentPid));
+    await h.services.queue.cancel(job.id, { by: 'test' });
+    await waitUntil(async () => !isAlive(agentPid), { what: 'agent to exit' });
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+        return !left;
+      },
+      {
+        what: 'executor cleanup',
+      }
+    );
+    const final = await h.services.jobs.get(job.id);
+    assert.equal(final.state, 'cancelled');
+    const statusText = await readFile(h.paths.job(job.id).status, 'utf8');
+    const status = JSON.parse(statusText);
+    assert.equal(status.reason, 'cancelled');
+  });
+});

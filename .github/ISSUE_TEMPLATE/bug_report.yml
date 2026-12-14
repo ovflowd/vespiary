@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste tokens, API keys, `master.key`, WhatsApp session files, prompts or job
+        output from private repositories. A description is enough.
+  - type: input
+    id: version
+    attributes:
+      label: Vespiary version
+      description: The output of `vespiary version`, or the image tag or chart version.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - npm package (systemd or by hand)
+        - Container (Docker, Compose, Podman)
+        - Helm chart
+        - Coder template
+        - From a checkout
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node version, operating system and cluster mode
+      placeholder: Node 24.12, Debian 13, standalone
+    validations:
+      required: true
+  - type: input
+    id: providers
+    attributes:
+      label: Orchestrator and swarm providers, with their CLI versions
+      placeholder: claude 2.1.346 as orchestrator, codex 0.177.3 as swarm
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `vespiary doctor`
+      description: Check it for anything private before you paste it.
+      render: text

@@ -1,0 +1,67 @@
+import { z } from 'zod';
+
+import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { sampleSchema } from '#services/samples.mjs';
+import { usageSchema } from '#services/usage.mjs';
+
+import { MAX_RECORDS } from './constants.mjs';
+
+const nodeIdSchema = z.string().regex(/^n_[0-9a-z]{4,60}$/, 'not a node id');
+
+export const joinBody = z.strictObject({
+  nodeId: nodeIdSchema,
+  name: z.string().trim().min(1).max(64),
+  labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  capacity: z.number().int().min(0).max(1000).nullable().default(null),
+  version: z.string().min(1).max(64),
+  address: z.string().min(1).max(500).nullable().optional(),
+});
+
+export const leaseBody = z.strictObject({
+  // The same id on a retry returns the lease the lost response carried
+  // instead of leasing another job.
+  requestId: z.string().min(8).max(100).optional(),
+  capacity: z.number().int().min(0).max(1000).nullable().optional(),
+  labels: z.array(z.string().min(1).max(64)).max(32).optional(),
+  projects: z.array(z.string().min(1).max(100)).max(500).optional(),
+});
+
+const leaseRef = {
+  jobId: z.string().min(1).max(100),
+  leaseToken: z.string().min(1).max(200),
+};
+
+export const leaseRefBody = z.strictObject(leaseRef);
+
+export const runningBody = z.strictObject({
+  ...leaseRef,
+  pid: z.number().int().min(0).nullable().optional(),
+  branch: z.string().min(1).max(200).nullable().optional(),
+});
+
+export const completeBody = z.strictObject({
+  ...leaseRef,
+  exitCode: z.number().int().nullable().optional(),
+  resultSummary: z.string().max(4000).nullable().optional(),
+  resultText: z.string().max(RESULT_TEXT_MAX).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const failBody = z.strictObject({
+  ...leaseRef,
+  error: z.string().min(1).max(4000),
+  retryable: z.boolean().optional(),
+  exitCode: z.number().int().nullable().optional(),
+});
+
+export const usageBody = z.strictObject({
+  records: z.array(usageSchema).min(1).max(MAX_RECORDS),
+});
+
+export const samplesBody = z.strictObject({
+  records: z.array(sampleSchema).min(1).max(MAX_RECORDS),
+});
+
+export const nodeBody = z.strictObject({
+  stats: z.record(z.string(), z.unknown()).optional(),
+});

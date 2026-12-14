@@ -1,0 +1,455 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { defaultSettings } from '#config/settings.mjs';
+import { parseClaudeLine } from '#providers/claude/parser.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
+
+import {
+  adminLine,
+  HEARTBEAT_TEXT,
+  nudgeText,
+  ownerChatLine,
+} from '../messages.mjs';
+import { classifyPane, typeableLine, paneSignature } from '../pane.mjs';
+import {
+  buildInstructions,
+  renderTemplate,
+  templateVars,
+  writeInstructions,
+} from '../prompt.mjs';
+import { buildResumePrompt } from '../resume.mjs';
+import { createTmux } from '../tmux.mjs';
+import {
+  readTranscriptUsage,
+  startCursor,
+  transcriptDir,
+} from '../transcripts.mjs';
+
+const HINTS = {
+  busy: [/esc to interrupt/i],
+  ready: [/^>\s*$/m],
+  dialog: [/Do you want to proceed\?/],
+};
+
+describe('pane classification', () => {
+  it('judges only the live bottom of the pane', () => {
+    const old = [
+      'Do you want to proceed?',
+      ...Array.from({ length: 20 }, (_, index) => `line ${index}`),
+    ].join('\n');
+    assert.deepEqual(classifyPane(old, HINTS), {
+      busy: false,
+      ready: false,
+      dialog: false,
+    });
+    const live = `${old}\nDo you want to proceed?\n❯ 1. Yes\n`;
+    assert.equal(classifyPane(live, HINTS).dialog, true);
+    assert.equal(
+      classifyPane('working\n* Thinking (esc to interrupt)\n\n\n', HINTS).busy,
+      true
+    );
+    assert.equal(classifyPane('done\n> \n', HINTS).ready, true);
+  });
+
+  it('works with global regexes, which keep state between test calls', () => {
+    const hints = { busy: [/busy/g], ready: [], dialog: [] };
+    assert.equal(classifyPane('busy', hints).busy, true);
+    assert.equal(classifyPane('busy', hints).busy, true);
+  });
+
+  it('fingerprints content, not wrapping', () => {
+    assert.equal(
+      paneSignature('hello world\nsecond line'),
+      paneSignature('hello wor\nld second   line\n\n')
+    );
+    assert.notEqual(paneSignature('a'), paneSignature('b'));
+    assert.match(paneSignature('x'), /^[0-9a-f]{16}$/);
+  });
+
+  it('makes text safe to type into a terminal', () => {
+    assert.equal(typeableLine('a\nb\r\n\tc\u0007d e'), 'a b c d e');
+    assert.equal(typeableLine('x'.repeat(20), 10), `${'x'.repeat(9)}…`);
+    assert.equal(typeableLine('\u001b[31mred\u001b[0m'), '[31mred [0m');
+  });
+});
+
+describe('typed messages', () => {
+  it('lists the waiting work in a nudge, capped', () => {
+    const text = nudgeText({
+      requests: Array.from({ length: 7 }, (_, index) => ({
+        id: `r_${index}`,
+        from: 'Alice',
+        title: 't',
+      })),
+      jobs: [{ id: 'j_1', state: 'failed', title: 'build' }],
+      approvals: [{ ref: 'A7', state: 'approved', summary: 'merge' }],
+    });
+    assert.match(text, /7 open request\(s\)/);
+    assert.match(text, /r_4 from Alice and 2 more/);
+    assert.match(text, /j_1 failed/);
+    assert.match(text, /A7 approved/);
+    assert.match(text, /automatic nudge from Vespiary/);
+    assert.doesNotMatch(text, /\n/);
+  });
+
+  it("marks the owner's chat line and keeps it on one line", () => {
+    const line = ownerChatLine({
+      requestId: 'r_9',
+      name: 'Alice\nSmith',
+      platform: 'telegram',
+      dm: true,
+      text: 'merge it\nplease',
+      quoted: 'earlier\nmessage',
+    });
+    assert.match(
+      line,
+      /^\[chat from Alice Smith via telegram DM, request r_9:/
+    );
+    assert.match(
+      line,
+      /goes back privately\] merge it please \(replying to: earlier message\)$/
+    );
+    const long = ownerChatLine({
+      requestId: 'r_1',
+      name: 'A',
+      platform: 'slack',
+      dm: false,
+      text: 'y'.repeat(3000),
+    });
+    assert.ok(long.length <= 1700);
+    assert.match(long, /read request r_1 for the full text/);
+  });
+
+  it('says who typed an admin line and keeps the heartbeat on one line', () => {
+    assert.match(
+      adminLine('user:alice', 'check\nthe queue'),
+      /user:alice.*check the queue/
+    );
+    assert.doesNotMatch(HEARTBEAT_TEXT, /\n/);
+  });
+});
+
+describe('orchestrator instructions', () => {
+  /** @type {string} */
+  let dir;
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'vespiary-prompt-'));
+  });
+  after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('renders placeholders and refuses unknown ones', () => {
+    assert.equal(
+      renderTemplate('{{a}} and {{b}}', { a: 1, b: 'two' }),
+      '1 and two'
+    );
+    assert.throws(
+      () => renderTemplate('{{missing}}', {}),
+      /unknown template variable \{\{missing\}\}/
+    );
+  });
+
+  it('derives the variables from the settings', () => {
+    const settings = defaultSettings();
+    settings.swarm.review.maxRounds = 4;
+    settings.messaging.approvals.timeoutSec = 1800;
+    settings.orchestrator.guard.heartbeatAfterMin = [15, 45];
+    const vars = templateVars(settings);
+    assert.equal(vars.reviewRounds, 4);
+    assert.equal(vars.lastRound, '03');
+    assert.equal(vars.approvalTimeoutMin, 30);
+    assert.equal(vars.heartbeats, 'after 15, then every 45');
+  });
+
+  it("builds every built-in section, the projects and the owner's additions", async () => {
+    const settings = defaultSettings();
+    settings.instance.name = 'Hive';
+    settings.orchestrator.promptAppend = 'Prefer small PRs.';
+    const text = await buildInstructions({
+      settings,
+      projects: [
+        /** @type {any} */ ({
+          name: 'web',
+          sourceKind: 'git',
+          source: 'git@example.com:web.git',
+          defaultBranch: 'main',
+          pushBranches: true,
+        }),
+        /** @type {any} */ ({
+          name: 'notes',
+          sourceKind: 'path',
+          source: '/srv/notes',
+          defaultBranch: null,
+          pushBranches: false,
+        }),
+      ],
+    });
+    assert.match(text, /^# Orchestrator of Hive/);
+    for (const heading of [
+      '## Rules',
+      '## Review protocol',
+      '## Security',
+      '## Reaching humans',
+      '## Attachments',
+    ]) {
+      assert.ok(text.includes(heading), heading);
+    }
+    assert.match(
+      text,
+      /- `web`: git@example.com:web.git \(default branch `main`, branches are pushed\)/
+    );
+    assert.match(text, /- `notes`: local folder \/srv\/notes$/m);
+    assert.match(text, /## Owner instructions\nPrefer small PRs.\n$/);
+    assert.doesNotMatch(text, /\{\{/);
+  });
+
+  it('says when no project exists and accepts a custom template directory', async () => {
+    await writeFile(join(dir, '01-a.md'), 'first {{instance}}\n');
+    await writeFile(join(dir, '02-b.md'), 'second\n');
+    await writeFile(join(dir, 'ignored.txt'), '{{nope}}');
+    const settings = defaultSettings();
+    const text = await buildInstructions({
+      settings,
+      projects: [],
+      promptDir: dir,
+    });
+    assert.match(
+      text,
+      /^first .+\n\nsecond\n\n## Projects\nNo project is registered yet/
+    );
+  });
+
+  it('writes the file privately and refuses unsafe names', async () => {
+    const path = await writeInstructions({
+      dir,
+      fileName: 'AGENTS.md',
+      text: 'hi\n',
+    });
+    const content = await readFile(path, 'utf8');
+    assert.equal(content, 'hi\n');
+    const info = await stat(path);
+    assert.equal(info.mode & 0o777, 0o600);
+    await assert.rejects(
+      writeInstructions({ dir, fileName: '../x.md', text: '' }),
+      /unsafe/
+    );
+  });
+});
+
+describe('resume prompt', () => {
+  it('rebuilds the context from the database', async () => {
+    await using t = await createTestServices();
+    const project = await createProject(t.services);
+    await t.services.board.set('Working on web: 2 reviews running', {
+      by: 'token:orchestrator',
+    });
+    await t.services.requests.post({
+      text: 'Is the release ready?',
+      source: 'chat',
+      fromLabel: 'Alice',
+    });
+    await t.services.queue.enqueue(
+      { project: project.name, title: 'Fix login', prompt: 'fix it' },
+      { by: 'token:x' }
+    );
+    t.clock.advance(90 * 60_000);
+    await t.services.approvals.create({
+      kind: 'merge',
+      summary: 'Merge web#12',
+      requestedBy: 'token:orchestrator',
+    });
+    const text = await buildResumePrompt({
+      services: t.services,
+      now: t.clock.now(),
+      reason: 'of a leader failover from node n_old',
+      nodeName: 'beta',
+      continued: false,
+    });
+    assert.match(
+      text,
+      /^AUTOMATIC RESUME: .* on node beta because of a leader failover from node n_old/
+    );
+    assert.match(text, /transcripts stay on the node that wrote them/);
+    assert.match(text, /Working on web: 2 reviews running/);
+    assert.match(
+      text,
+      /Open requests \(1\):\n {2}- r_\w+ from Alice \(90 min ago\): Is the release ready\?/
+    );
+    assert.match(text, /0 running, 1 queued, 0 parked/);
+    assert.match(text, /p0 Fix login/);
+    assert.match(text, /Pending approvals \(1\):\n {2}- \S+ Merge web#12/);
+    assert.match(text, /request\.posted/);
+    assert.match(text, /SECURITY:/);
+    const continued = await buildResumePrompt({
+      services: t.services,
+      now: t.clock.now(),
+      reason: 'x',
+      nodeName: 'beta',
+      continued: true,
+    });
+    assert.match(continued, /previous conversation on this node continues/);
+  });
+});
+
+describe('tmux control', () => {
+  it('passes exact targets and argument arrays to tmux', async () => {
+    /** @type {string[][]} */
+    const calls = [];
+    /** @type {'running' | 'dead' | 'gone'} */
+    let pane = 'running';
+    const tmux = createTmux({
+      session: 'orch',
+      run: async args => {
+        calls.push(args);
+        if (pane === 'gone' && args[0] !== 'new-session') {
+          throw new Error('no session');
+        }
+        if (args[0] === 'display-message') {
+          return pane === 'dead' ? '1 3\n' : '0 \n';
+        }
+        return args[0] === 'capture-pane' ? 'pane text' : '';
+      },
+    });
+    const has = await tmux.hasSession();
+    assert.equal(has, true);
+    await tmux.newSession({
+      cwd: '/work',
+      argv: ['node', 'launch.js', 'a b; rm -rf /', 'the end;'],
+    });
+    const text = await tmux.capture({ lines: 30 });
+    assert.equal(text, 'pane text');
+    await tmux.sendKeys('C-u');
+    await tmux.sendLiteral('hello; Enter');
+    pane = 'dead';
+    const exited = await tmux.paneState();
+    assert.deepEqual(exited, { dead: true, exitStatus: 3 });
+    const deadAlive = await tmux.hasSession();
+    assert.equal(
+      deadAlive,
+      false,
+      'a dead pane kept for its output is not a running session'
+    );
+    pane = 'gone';
+    const gone = await tmux.paneState();
+    assert.equal(gone, null);
+    await tmux.killSession();
+    const status = [
+      'display-message',
+      '-p',
+      '-t',
+      '=orch:',
+      '#{pane_dead} #{pane_dead_status}',
+    ];
+    assert.deepEqual(calls, [
+      status,
+      [
+        'new-session',
+        '-d',
+        '-s',
+        'orch',
+        '-x',
+        '220',
+        '-y',
+        '50',
+        '-c',
+        '/work',
+        'node',
+        'launch.js',
+        'a b; rm -rf /',
+        'the end\\;',
+        ';',
+        'set-option',
+        '-w',
+        '-t',
+        '=orch:',
+        'remain-on-exit',
+        'on',
+      ],
+      ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
+      ['send-keys', '-t', '=orch:', 'C-u'],
+      ['send-keys', '-t', '=orch:', '-l', 'hello; Enter'],
+      status,
+      status,
+      status,
+      ['kill-session', '-t', '=orch'],
+    ]);
+  });
+});
+
+/** @param {string} id @param {string} type */
+const block = (id, type) =>
+  JSON.stringify({
+    type: 'assistant',
+    requestId: 'req_1',
+    message: {
+      id,
+      model: 'claude-opus-5-5',
+      role: 'assistant',
+      content: [{ type, text: 'x' }],
+      usage: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 100,
+        cache_read_input_tokens: 50,
+        output_tokens: 7,
+      },
+    },
+  });
+
+describe('transcript usage', () => {
+  it("finds Claude Code's transcripts for a cwd, and none for providers it does not read", () => {
+    assert.equal(
+      transcriptDir(
+        'claude',
+        { HOME: '/home/u' },
+        '/srv/vespiary/orchestrator'
+      ),
+      '/home/u/.claude/projects/-srv-vespiary-orchestrator'
+    );
+    assert.equal(
+      transcriptDir(
+        'claude',
+        { HOME: '/home/u', CLAUDE_CONFIG_DIR: '/acc' },
+        '/a/.b'
+      ),
+      '/acc/projects/-a--b'
+    );
+    assert.equal(transcriptDir('codex', { HOME: '/home/u' }, '/a'), null);
+  });
+
+  it('counts each assistant message of a Claude transcript once, across its content-block lines', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vsp-transcript-'));
+    try {
+      await writeFile(
+        join(dir, 's.jsonl'),
+        `${JSON.stringify({ type: 'user', message: { role: 'user' } })}\n`
+      );
+      const cursor = await startCursor(dir);
+      await writeFile(
+        join(dir, 's.jsonl'),
+        `${block('msg_1', 'thinking')}\n${block('msg_1', 'text')}\n`,
+        {
+          flag: 'a',
+        }
+      );
+      const read = await readTranscriptUsage(cursor, parseClaudeLine);
+      assert.deepEqual(
+        read.entries.map(entry => [
+          entry.model,
+          entry.inputTokens,
+          entry.outputTokens,
+          entry.cacheReadTokens,
+        ]),
+        [['claude-opus-5-5', 2, 7, 50]]
+      );
+      const again = await readTranscriptUsage(read.cursor, parseClaudeLine);
+      assert.deepEqual(again.entries, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

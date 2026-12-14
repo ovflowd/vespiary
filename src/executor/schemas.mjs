@@ -1,0 +1,94 @@
+import { z } from 'zod';
+
+import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+
+import { DEFAULT_CANCEL_GRACE_MS, STATUS_ERROR_MAX } from './constants.mjs';
+
+/**
+ * `launch.json`: what the exec wrapper runs, written by the daemon before it
+ * starts the wrapper.
+ */
+export const launchSpecSchema = z.strictObject({
+  version: z.literal(1),
+  jobId: z.string().min(1),
+  attempt: z.string().min(1),
+  provider: z.string().min(1),
+  parser: z.string().min(1),
+  model: z.string().nullable(),
+  command: z.string().min(1),
+  args: z.array(z.string()),
+  cwd: z.string().min(1),
+  stdin: z.enum(['prompt', 'ignore']),
+  timeoutMs: z.number().int().positive(),
+  cancelGraceMs: z.number().int().positive().default(DEFAULT_CANCEL_GRACE_MS),
+  // The wrapper runs as the agent user: what it writes must stay readable by
+  // the daemon's group.
+  shared: z.boolean().default(false),
+  setup: z
+    .strictObject({
+      command: z.string().min(1),
+      env: z.array(z.string()),
+      timeoutMs: z.number().int().positive(),
+    })
+    .nullable()
+    .default(null),
+});
+
+const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * status.json as the daemon reads it: the wrapper runs as the agent's user, so
+ * the file is checked rather than trusted, and its text is cut to what the
+ * queue stores.
+ */
+export const jobStatusSchema = z.object({
+  attempt: z.string().optional(),
+  exitCode: z.number().int().nullable(),
+  signal: z.string().max(32).nullable(),
+  reason: z.enum([
+    'exit',
+    'timeout',
+    'cancelled',
+    'spawn-error',
+    'setup-error',
+  ]),
+  error: z
+    .string()
+    .nullable()
+    .transform(text => text?.slice(0, STATUS_ERROR_MAX) ?? null),
+  isError: z.boolean(),
+  sessionId: z.string().max(200).nullable(),
+  resultText: z.string().transform(text => text.slice(0, RESULT_TEXT_MAX)),
+  usage: z
+    .array(
+      z.object({
+        model: z.string().min(1).max(200).nullable(),
+        inputTokens: tokenCount,
+        outputTokens: tokenCount,
+        cacheReadTokens: tokenCount,
+        cacheWriteTokens: tokenCount,
+        reasoningTokens: tokenCount,
+        costUsd: z.number().min(0).nullable(),
+      })
+    )
+    .max(1000),
+  startedAt: z.number(),
+  finishedAt: z.number(),
+});
+
+/** What the daemon asks the agent launcher over its socket. */
+export const agentRequestSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('probe') }),
+  z.strictObject({
+    op: z.literal('launch'),
+    jobId: z.string().min(1).max(128),
+    env: z.record(z.string(), z.string()),
+  }),
+]);
+
+/** The agent launcher's answer: who runs the job, as which process. */
+export const agentReplySchema = z.strictObject({
+  pid: z.number().int().positive(),
+  startTime: z.number().int().nullable(),
+  uid: z.number().int().nullable(),
+});
