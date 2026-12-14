@@ -11,10 +11,9 @@
 Run a team of coding agents on your own machines: one orchestrator, a swarm of
 workers, and a queue that survives crashes.
 
-Coding agents get more done in parallel, each on its own branch, but someone has
-to hand out the work, keep it going while you're away and ask before anything
-risky happens. Vespiary does that. It's a daemon you run on a VM, in a container
-or on a few boxes at home.
+Coding agents get more done in parallel, but someone has to hand out the work,
+keep it going while you're away and ask before anything risky happens. Vespiary
+is a daemon that does that, on a VM, in a container or on a few boxes at home.
 
 - An **orchestrator** agent stays running, plans the work and talks to Vespiary
   through its MCP server.
@@ -29,13 +28,33 @@ roles can use different ones. Perplexity runs read-only research jobs, or either
 role with a Perplexity Agent API model ([docs/providers.md](docs/providers.md)).
 
 > [!WARNING]
-> Vespiary runs coding agents with your provider accounts and git credentials,
-> and lets the people in your chat groups steer them. Its confirmation gate and
-> approvals stop mistakes and prompt injection, not a determined attacker who
-> already runs code as the agents' user. Read [docs/security.md](docs/security.md)
-> before you give it a token. The WhatsApp bridge uses an unofficial protocol, so
-> the number can be banned. Vespiary is not affiliated with Anthropic, OpenAI,
-> xAI, Perplexity, the OpenCode project or any chat platform.
+> Vespiary runs coding agents with your accounts and git credentials, and lets
+> people in your chat groups steer them. Its confirmation gate and approvals stop
+> mistakes and prompt injection, not an attacker who already runs code as the
+> agents' user. Read [docs/security.md](docs/security.md) before you give it a
+> token. The WhatsApp bridge uses an unofficial protocol, so the number can be
+> banned.
+
+## Dashboard
+
+The queue, the orchestrator, requests, approvals and usage, live
+([docs/dashboard.md](docs/dashboard.md)):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/overview-dark.png">
+  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: job and approval counts, the orchestrator, the running jobs and live activity">
+</picture>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queue-dark.png">
+    <img src="docs/assets/screenshots/queue-light.png" alt="The Queue page: running, queued and parked jobs with their priority and actions" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/usage-dark.png">
+    <img src="docs/assets/screenshots/usage-light.png" alt="The Usage page: tokens and cost per day and per model over 30 days" width="49%">
+  </picture>
+</p>
 
 ## What you need
 
@@ -55,21 +74,21 @@ npm ci --omit=dev
 npm install --global .
 ```
 
-Then set up this machine. `init` asks for the orchestrator and swarm providers,
-your first project and who owns the instance, and offers to install the agent
-CLIs and a systemd user service. It prints the dashboard URL and, when it started
-the service, a one-time setup code:
+Then set up the machine. `init` asks for the orchestrator and swarm providers,
+your first project and the owner, and offers to install the agent CLIs and a
+systemd user service. It prints the dashboard URL and, if it started the service,
+a one-time setup code:
 
 ```sh
 vespiary init
 loginctl enable-linger "$USER"   # keep the service running after you log out
 ```
 
-If you skipped the service, run `vespiary daemon`, then `vespiary setup-code`.
-Open the dashboard, enter the setup code and register a passkey.
+Without the service, run `vespiary daemon`, then `vespiary setup-code`. Open the
+dashboard, enter the code and register a passkey.
 [docs/getting-started.md](docs/getting-started.md) walks through it, including
-the first chat channel. `vespiary init --help` lists the flags for an unattended
-setup.
+the first chat channel, and `vespiary init --help` lists the flags for an
+unattended setup.
 
 | Where                                             | Guide                                                          |
 | ------------------------------------------------- | -------------------------------------------------------------- |
@@ -91,19 +110,9 @@ vespiary swarm use codex                   # and the workers'
 vespiary doctor                            # check everything, with the fix for what's missing
 ```
 
-| Commands                                                                 | What they cover                                                        |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `init`, `daemon`, `status`, `doctor`, `install`, `setup-code`, `version` | Setting up and running a node                                          |
-| `queue`, `jobs`, `requests`, `approvals`, `board`, `events`              | The work: what's queued, running, parked or waiting                    |
-| `orchestrator`, `swarm`, `providers`, `accounts`                         | Which agents run, with which credentials                               |
-| `projects`, `people`, `messaging`                                        | Repositories, humans and their roles, chat channels                    |
-| `config`, `secrets`, `tokens`, `auth`, `security`, `signer`              | Every setting, credentials, API tokens, passkeys, gate, commit signing |
-| `nodes`, `executor`, `metrics`, `usage`, `audit`, `janitor`              | Cluster nodes, load, tokens and cost, the audit log, disk cleanup      |
-| `mcp`                                                                    | The tools Vespiary's MCP server offers each token role                 |
-
-Every read takes `--json`, and every command that talks to the daemon works over
-the local socket or, with `--url` and a token, from another machine. [docs/cli.md](docs/cli.md) has the
-full reference and [docs/dashboard.md](docs/dashboard.md) the dashboard.
+`vespiary --help` lists every command. Reads take `--json`, and commands that
+talk to the daemon work over the local socket or, with `--url` and a token, from
+another machine. [docs/cli.md](docs/cli.md) is the full reference.
 
 ## How it works
 
@@ -111,31 +120,30 @@ full reference and [docs/dashboard.md](docs/dashboard.md) the dashboard.
 flowchart LR
   people[Chat, dashboard, CLI] <--> api[Vespiary daemon:<br/>API, MCP, queue]
   api <--> store[(SQLite or<br/>PostgreSQL)]
-  orchestrator[Orchestrator agent<br/>in tmux] -- MCP --> api
+  orchestrator[Orchestrator agent] -- MCP --> api
   api -- starts --> workers[Worker agents,<br/>one worktree each]
   workers -- MCP: progress, questions --> api
 ```
 
 One daemon per machine runs the API, the MCP server, the dashboard and the queue.
-The orchestrator never runs shell scripts to manage work: it reads requests,
-queues jobs, reads results and asks people through MCP tools. Jobs run as their
-own processes, so restarting or upgrading the daemon never stops them. When the
-orchestrator goes quiet with work waiting, Vespiary wakes it up, and restarts it
-if that doesn't help.
+The orchestrator manages work only through MCP tools: it reads requests, queues
+jobs, reads results and asks people. Jobs run as their own processes, so
+restarting or upgrading the daemon never stops them. If the orchestrator goes
+quiet with work waiting, Vespiary wakes it, then restarts it.
 
-On several machines, the nodes share a PostgreSQL database and one of them runs
-the orchestrator; if it goes down, another takes over. Or a main machine runs
-everything and the others only take jobs.
-[docs/architecture.md](docs/architecture.md) and [docs/cluster.md](docs/cluster.md)
-have the details, and [docs/mcp.md](docs/mcp.md) and [docs/api.md](docs/api.md)
-the interfaces.
+Several machines can share a PostgreSQL database, with one running the
+orchestrator and another taking over if it goes down. Or a main machine runs
+everything and the others only take jobs. See
+[docs/architecture.md](docs/architecture.md) and [docs/cluster.md](docs/cluster.md).
 
-## Something not working?
+## Documentation
 
-`vespiary doctor` checks the node and prints the fix for what's missing, and
-`vespiary status` shows what the orchestrator and the queue are doing. To report
-a bug, see [CONTRIBUTING.md](CONTRIBUTING.md), and for a security problem,
-[SECURITY.md](SECURITY.md).
+[docs/](docs/README.md) has everything else: configuration, providers, chat
+platforms, security, deployment, the MCP server and the REST API.
+
+Something not working? `vespiary doctor` checks the node and prints the fix for
+what's missing. To report a bug, see [CONTRIBUTING.md](CONTRIBUTING.md); for a
+security problem, [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -152,7 +160,7 @@ account, network or real agent. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-The code in this repository is under the [MIT license](LICENSE). The agent CLIs
-Vespiary runs are installed separately, under their vendors' terms, and you need
-your own accounts with them. Claude, Codex, Grok, Perplexity, WhatsApp,
-Telegram, Discord and Slack are trademarks of their owners.
+[MIT](LICENSE). The agent CLIs Vespiary runs are installed separately, under
+their vendors' terms, with your own accounts. Vespiary is not affiliated with
+Anthropic, OpenAI, xAI, Perplexity, the OpenCode project or any chat platform,
+and their names are trademarks of their owners.

@@ -15,6 +15,7 @@ const SPEC_DOCS = [
   'CONTRIBUTING.md',
   'SECURITY.md',
   'CODE_OF_CONDUCT.md',
+  'docs/README.md',
   'docs/getting-started.md',
   'docs/configuration.md',
   'docs/cli.md',
