@@ -1,0 +1,6 @@
+# Bootstrap config for compose.cluster.yaml. Settings live in the shared database, so both nodes' dashboard origins are
+# listed once.
+seed:
+  settings:
+    dashboard:
+      origins: ["http://localhost:7700", "http://localhost:7701"]

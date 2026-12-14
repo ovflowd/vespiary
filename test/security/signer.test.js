@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { execFile, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { promisify } from "node:util";
+
+import {
+  allowedSignersLine,
+  ensureSigningKey,
+  renderSignerUnit,
+  requestSignature,
+  runSign,
+  serveSigner,
+  signerGitConfig,
+  signerStatus,
+  SIGNATURE_PREFIX,
+  writeSignProgram,
+} from "../../src/security/signer.js";
+
+const execFileAsync = promisify(execFile);
+const hasSshKeygen = spawnSync("ssh-keygen", ["-?"], { stdio: "ignore" }).error === undefined;
+
+describe("signer", { skip: hasSshKeygen ? false : "ssh-keygen not installed" }, () => {
+  /** @type {string} */
+  let dir;
+  /** @type {import('../../src/security/signer.js').SignerServer} */
+  let server;
+  /** @type {string} */
+  let publicKey;
+  /** @type {string} */
+  let socketPath;
+
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), "vsp-sign-"));
+    const key = await ensureSigningKey({ keyDir: join(dir, "keys"), comment: "test" });
+    publicKey = key.publicKey;
+    socketPath = join(dir, "run", "sign.sock");
+    server = await serveSigner({ socket: socketPath, keyFile: key.keyFile, maxBytes: 1024 * 1024 });
+  });
+
+  after(async () => {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("creates the key once, with private permissions and a public key next to it", async () => {
+    const again = await ensureSigningKey({ keyDir: join(dir, "keys") });
+    assert.equal(again.created, false);
+    assert.equal(again.publicKey, publicKey);
+    assert.match(publicKey, /^ssh-ed25519 /);
+    const info = await stat(join(dir, "keys", "key"));
+    assert.equal(info.mode & 0o777, 0o600);
+  });
+
+  it("signs a buffer as git would ask and the signature verifies", async () => {
+    const buffer = join(dir, "commit.txt");
+    const payload = "tree 0000\nauthor a <a@b> 1 +0000\n\nmessage\n";
+    await writeFile(buffer, payload);
+    const code = await runSign({
+      args: ["-Y", "sign", "-n", "git", "-f", "/ignored.pub", buffer],
+      env: { VESPIARY_SIGNER_SOCKET: socketPath },
+    });
+    assert.equal(code, 0);
+    const signature = await readFile(`${buffer}.sig`, "utf8");
+    assert.ok(signature.startsWith(SIGNATURE_PREFIX));
+    const allowed = join(dir, "allowed_signers");
+    await writeFile(allowed, allowedSignersLine("bot@example.com", publicKey));
+    const verify = execFileAsync("ssh-keygen", [
+      "-Y",
+      "verify",
+      "-f",
+      allowed,
+      "-I",
+      "bot@example.com",
+      "-n",
+      "git",
+      "-s",
+      `${buffer}.sig`,
+    ]);
+    verify.child.stdin?.end(payload);
+    const { stdout } = await verify;
+    assert.match(stdout, /Good "git" signature for bot@example.com/);
+  });
+
+  it("refuses other namespaces and missing buffers with an exit code and a message", async () => {
+    /** @type {string[]} */
+    const messages = [];
+    const stderr = /** @type {NodeJS.WritableStream} */ (
+      /** @type {unknown} */ ({ write: (/** @type {string} */ text) => messages.push(text) })
+    );
+    const otherNamespace = await runSign({ args: ["-Y", "sign", "-n", "file", "x"], socket: socketPath, stderr });
+    assert.equal(otherNamespace, 1);
+    const noBuffer = await runSign({ args: ["-Y", "sign", "-n", "git", "-f"], socket: socketPath, stderr });
+    assert.equal(noBuffer, 1);
+    const missingFile = await runSign({ args: ["-Y", "sign", join(dir, "missing")], socket: socketPath, stderr });
+    assert.equal(missingFile, 1);
+    assert.match(messages[0] ?? "", /only signs the git namespace/);
+    assert.match(messages[1] ?? "", /missing the file/);
+    assert.match(messages[2] ?? "", /ENOENT/);
+  });
+
+  it("closes without a signature for oversized requests", async () => {
+    await assert.rejects(requestSignature(socketPath, Buffer.alloc(2 * 1024 * 1024, 1)));
+  });
+
+  it("passes non-sign operations to ssh-keygen", async () => {
+    const code = await runSign({ args: ["-l", "-f", join(dir, "keys", "key.pub")] });
+    assert.equal(code, 0);
+  });
+
+  it("reports whether the signer answers", async () => {
+    const up = await signerStatus({ socket: socketPath });
+    assert.equal(up.reachable, true);
+    const down = await signerStatus({ socket: join(dir, "nope.sock") });
+    assert.equal(down.reachable, false);
+  });
+
+  it("writes an executable gpg.ssh.program wrapper and the git config to use it", async () => {
+    const program = await writeSignProgram({
+      path: join(dir, "bin", "vespiary-ssh-sign"),
+      socket: socketPath,
+      nodePath: "/usr/bin/node",
+      cliPath: "/opt/v/bin/vespiary.js",
+    });
+    const text = await readFile(program, "utf8");
+    assert.equal(
+      text,
+      `#!/bin/sh\nVESPIARY_SIGNER_SOCKET=${socketPath} exec /usr/bin/node /opt/v/bin/vespiary.js sign "$@"\n`,
+    );
+    const info = await stat(program);
+    assert.equal(info.mode & 0o777, 0o755);
+    const config = Object.fromEntries(signerGitConfig({ program, signingKey: "/k.pub", allowedSignersFile: "/a" }));
+    assert.equal(config["gpg.format"], "ssh");
+    assert.equal(config["gpg.ssh.program"], program);
+    assert.equal(config["gpg.ssh.allowedSignersFile"], "/a");
+  });
+});
+
+describe("signer unit", () => {
+  it("renders a hardened unit for the signer user with the daemon's group", () => {
+    const unit = renderSignerUnit({ group: "vespiary", nodePath: "/usr/bin/node", cliPath: "/opt/v/bin/vespiary.js" });
+    assert.match(unit, /^User=vespiary-signer$/m);
+    assert.match(unit, /^Group=vespiary$/m);
+    assert.match(unit, /^StateDirectory=vespiary-signer$/m);
+    assert.match(unit, /^RuntimeDirectory=vespiary-signer$/m);
+    assert.match(
+      unit,
+      /^ExecStart=\/usr\/bin\/node \/opt\/v\/bin\/vespiary.js signer serve --socket \/run\/vespiary-signer\/sign.sock --key \/var\/lib\/vespiary-signer\/key$/m,
+    );
+  });
+
+  it("rejects unsafe names and locations", () => {
+    assert.throws(() => renderSignerUnit({ group: "a b" }), /system account names/);
+    assert.throws(() => renderSignerUnit({ group: "g", keyDir: "/home/x" }), /under \/var\/lib/);
+    assert.throws(() => allowedSignersLine("nope", "ssh-ed25519 AAAA"), /not an email/);
+  });
+});

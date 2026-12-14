@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { createTestServices } from "../helpers/services.js";
+import { DRIVERS } from "../helpers/stores.js";
+
+for (const driver of DRIVERS) {
+  describe(`approvals service (${driver})`, () => {
+    /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+    let t;
+    beforeEach(async () => {
+      t = await createTestServices({ driver, approvals: { pollMs: 20 } });
+    });
+    afterEach(() => t.cleanup());
+
+    const request = () =>
+      t.services.approvals.create({
+        kind: "git.push",
+        summary: "push to main",
+        requestedBy: "token:orch",
+        timeoutSec: 60,
+      });
+
+    it("creates a pending approval with a short ref and the configured timeout", async () => {
+      await t.services.settings.update("messaging", { approvals: { timeoutSec: 120 } });
+      const approval = await t.services.approvals.create({ kind: "k", summary: "s", requestedBy: "x" });
+      assert.match(approval.ref, /^[A-Z2-9]{4}$/);
+      assert.equal(approval.state, "pending");
+      assert.equal(approval.expiresAt - approval.createdAt, 120_000);
+      const [event] = t.eventsOf("approval.requested");
+      assert.equal(event?.data.ref, approval.ref);
+      const byRef = await t.services.approvals.get(approval.ref.toLowerCase());
+      assert.equal(byRef.id, approval.id);
+    });
+
+    it("lets only owners and approvers decide, once", async () => {
+      const approval = await request();
+      await assert.rejects(
+        t.services.approvals.decide(approval.ref, { approve: true, by: "bob", via: "telegram", roles: ["member"] }),
+        { code: "E_FORBIDDEN" },
+      );
+      const decided = await t.services.approvals.decide(approval.ref, {
+        approve: true,
+        by: "ana",
+        via: "whatsapp",
+        roles: ["approver"],
+      });
+      assert.equal(decided.state, "approved");
+      assert.equal(decided.decidedBy, "ana");
+      assert.equal(decided.decidedVia, "whatsapp");
+      await assert.rejects(
+        t.services.approvals.decide(approval.ref, { approve: false, by: "ana", via: "web", roles: ["owner"] }),
+        { code: "E_CONFLICT" },
+      );
+      const [event] = t.eventsOf("approval.decided");
+      assert.equal(event?.data.approved, true);
+    });
+
+    it("expires due approvals and refuses decisions after expiry", async () => {
+      const late = await request();
+      const due = await request();
+      t.clock.advance(60_000);
+      await assert.rejects(
+        t.services.approvals.decide(late.ref, { approve: true, by: "ana", via: "web", roles: ["owner"] }),
+        /expired/,
+      );
+      const state = await t.services.approvals.get(late.id);
+      assert.equal(state.state, "expired");
+      const expired = await t.services.approvals.expireDue();
+      assert.deepEqual(expired, [due.id]);
+      const again = await t.services.approvals.expireDue();
+      assert.deepEqual(again, []);
+      assert.equal(t.eventsOf("approval.expired").length, 2);
+      const pending = await t.services.approvals.pending();
+      assert.equal(pending.length, 0);
+    });
+
+    it("waitFor resolves on a decision and times out while pending", async () => {
+      const approval = await request();
+      const timedOut = await t.services.approvals.waitFor(approval.id, 30);
+      assert.equal(timedOut.state, "pending");
+      const waiting = t.services.approvals.waitFor(approval.ref, 5000);
+      setTimeout(() => {
+        void t.services.approvals.decide(approval.ref, { approve: false, by: "ana", via: "web", roles: ["owner"] });
+      }, 10);
+      const decided = await waiting;
+      assert.equal(decided.state, "denied");
+    });
+
+    it("waitFor sees decisions written by another node by polling the row", async () => {
+      const approval = await request();
+      const waiting = t.services.approvals.waitFor(approval.id, 5000);
+      await t.store.run("UPDATE approvals SET state = 'approved', decided_by = 'remote' WHERE id = ?", [approval.id]);
+      const decided = await waiting;
+      assert.equal(decided.state, "approved");
+    });
+
+    it("cancels and maps chat messages back to approvals", async () => {
+      const approval = await request();
+      await t.services.approvals.addMessage(approval.id, "wa", "msg-1");
+      await t.services.approvals.addMessage(approval.id, "wa", "msg-1");
+      const found = await t.services.approvals.findByMessage("wa", "msg-1");
+      assert.equal(found?.id, approval.id);
+      const missing = await t.services.approvals.findByMessage("wa", "other");
+      assert.equal(missing, null);
+      const cancelled = await t.services.approvals.cancel(approval.ref, { by: "admin" });
+      assert.equal(cancelled.state, "cancelled");
+      await assert.rejects(t.services.approvals.cancel(approval.ref, { by: "admin" }), { code: "E_CONFLICT" });
+      const count = await t.services.approvals.countPending();
+      assert.equal(count, 0);
+    });
+  });
+}

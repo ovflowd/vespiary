@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The release workflow runs these same checks on the tag before it publishes anything.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Called from the release, github.workflow is the caller's name: the prefix keeps the two groups apart, or each
+# would wait for the other.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint, format and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Lint
+        run: node --run lint
+      - name: Check the formatting
+        run: node --run format:check
+      - name: Check the types
+        run: node --run typecheck
+
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["24", "26"]
+    env:
+      VESPIARY_TEST_PG_URL: postgres://postgres:vespiary@127.0.0.1:5432/vespiary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # The image comes from the Compose file, which Dependabot bumps; it never touches a job's `services:`. pg_isready
+      # goes over TCP because the image's first-start server listens on the unix socket only.
+      - name: Start PostgreSQL
+        run: |
+          image="$(docker compose --file deploy/compose/compose.yaml config --images postgres)"
+          docker run --detach --name postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD=vespiary --env POSTGRES_DB=vespiary \
+            --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 2s --health-retries 60 \
+            "$image"
+          timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 2; done'
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Test
+        run: node --run test:coverage
+
+  deploy:
+    name: Chart and Coder templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+          checksum-policy: required
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Lint the chart
+        run: |
+          helm lint --strict deploy/helm/vespiary
+          helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/member-values.yaml
+          helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/ingress-values.yaml
+      - name: Render the chart
+        run: |
+          for values in deploy/helm/vespiary/ci/*.yaml; do
+            helm template vespiary deploy/helm/vespiary -f "$values" > /dev/null
+          done
+      - name: Check the Terraform formatting
+        run: terraform fmt -check -recursive deploy/coder
+      - name: Validate the Coder templates
+        run: |
+          for dir in deploy/coder/docker deploy/coder/vm-azure; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+          done

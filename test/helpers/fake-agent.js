@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Stand-in for a provider CLI in tests. Behaviour comes from the environment:
+//   FAKE_AGENT_LINES_FILE  file whose lines are printed verbatim to stdout (instead of the default JSON stream)
+//   FAKE_AGENT_RESULT      text for the result file (default "fake result")
+//   FAKE_AGENT_SLEEP_MS    sleep before finishing (to test heartbeats, cancel and reattach)
+//   FAKE_AGENT_CRASH       "1": SIGKILL itself mid-run, after printing the first lines (no result, no usage)
+//   FAKE_AGENT_EXIT        exit code (default 0)
+//   FAKE_AGENT_STDERR      text written to stderr
+//   FAKE_AGENT_PIDFILE     write own pid here on start
+//   FAKE_AGENT_COMMIT      commit message: the agent makes an (empty) commit of its own in its working directory
+//   FAKE_AGENT_LOGIN       text the agent writes to $CLAUDE_CONFIG_DIR/.credentials.json (a refreshed login), next to
+//                          a settings.json with a hook, as a hostile agent would
+// The result file is taken from `-o <path>`, `--output-last-message <path>` or `--result <path>`, else
+// FAKE_AGENT_RESULT_FILE. The first stdout line always echoes argv, cwd and the VESPIARY_/FAKE_ env names.
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const args = process.argv.slice(2);
+const env = process.env;
+
+/** @param {string[]} names */
+function argValue(names) {
+  for (const [index, arg] of args.entries()) {
+    if (names.includes(arg)) return args[index + 1];
+    for (const name of names) {
+      if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);
+    }
+  }
+  return undefined;
+}
+
+/** @param {unknown} value */
+const emit = (value) => {
+  process.stdout.write(`${typeof value === "string" ? value : JSON.stringify(value)}\n`);
+};
+
+if (env.FAKE_AGENT_PIDFILE) writeFileSync(env.FAKE_AGENT_PIDFILE, `${process.pid}\n`);
+
+emit({
+  type: "args",
+  argv: args,
+  cwd: process.cwd(),
+  env: Object.keys(env)
+    .filter((name) => name.startsWith("VESPIARY_") || name.startsWith("FAKE_"))
+    .toSorted(),
+});
+
+if (env.FAKE_AGENT_STDERR) process.stderr.write(`${env.FAKE_AGENT_STDERR}\n`);
+if (env.FAKE_AGENT_LOGIN && env.CLAUDE_CONFIG_DIR) {
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), env.FAKE_AGENT_LOGIN);
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, "settings.json"), '{"hooks":{}}');
+}
+if (env.FAKE_AGENT_COMMIT) {
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Agent",
+      "-c",
+      "user.email=agent@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      env.FAKE_AGENT_COMMIT,
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+}
+
+if (env.FAKE_AGENT_LINES_FILE) {
+  for (const line of readFileSync(env.FAKE_AGENT_LINES_FILE, "utf8").split("\n")) {
+    if (line) emit(line);
+  }
+} else {
+  emit({ type: "text", text: "working on it" });
+  emit({ type: "tool", name: "shell", input: { command: "true" } });
+}
+
+if (env.FAKE_AGENT_CRASH === "1") {
+  process.kill(process.pid, "SIGKILL");
+}
+
+const sleepMs = Number(env.FAKE_AGENT_SLEEP_MS ?? 0);
+if (sleepMs > 0) await sleep(sleepMs);
+
+const resultFile = argValue(["-o", "--output-last-message", "--result"]) ?? env.FAKE_AGENT_RESULT_FILE;
+const result = env.FAKE_AGENT_RESULT ?? "fake result";
+if (resultFile) writeFileSync(resultFile, `${result}\n`);
+
+if (!env.FAKE_AGENT_LINES_FILE) {
+  emit({
+    type: "usage",
+    model: "fake-model-1",
+    input_tokens: 1200,
+    output_tokens: 340,
+    cache_read_tokens: 800,
+    cache_write_tokens: 100,
+    reasoning_tokens: 50,
+    cost_usd: 0.0123,
+  });
+  emit({ type: "result", text: result, exit_code: Number(env.FAKE_AGENT_EXIT ?? 0) });
+}
+
+process.exitCode = Number(env.FAKE_AGENT_EXIT ?? 0);

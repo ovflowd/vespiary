@@ -1,0 +1,207 @@
+#cloud-config
+# Runs on every boot: the OS disk is new each time, and /home (the managed disk) keeps the state. Everything here is
+# idempotent, and nothing secret is in it: Azure shows custom data in the portal, so the template's credential
+# parameters reach `vespiary init` through the Coder agent instead (main.tf, coder_script.credentials).
+# scripts-user runs runcmd on every boot. This list replaces the image's final modules, package_update_upgrade_install
+# among them, so `packages:` would never run: runcmd installs the packages itself.
+cloud_final_modules:
+  - [scripts-user, always]
+hostname: ${hostname}
+users:
+  # The human's account: the Coder terminal, with sudo for maintenance.
+  - name: coder
+    uid: "1000"
+    groups: sudo
+    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
+    shell: /bin/bash
+  # The daemon and the orchestrator. No sudo: an agent that can become root defeats the gate and the approvals.
+  - name: vespiary
+    uid: "1001"
+    shell: /bin/bash
+    no_create_home: true
+  # Jobs, in vespiary's group: they reach what the daemon opens to the group, never master.key, the database, the
+  # admin socket or the git credentials (docs/security.md#agent-user).
+  - name: vespiary-agent
+    uid: "1002"
+    primary_group: vespiary
+    no_user_group: true
+    homedir: /nonexistent
+    no_create_home: true
+    shell: /usr/sbin/nologin
+bootcmd:
+  # https://github.com/hashicorp/terraform-provider-azurerm/issues/6117
+  - until [ -e /dev/disk/azure/scsi1/lun10 ]; do sleep 1; done
+device_aliases:
+  homedisk: /dev/disk/azure/scsi1/lun10
+disk_setup:
+  homedisk:
+    table_type: gpt
+    layout: true
+fs_setup:
+  - label: vespiary_home
+    filesystem: ext4
+    device: homedisk.1
+mounts:
+  # The whole of /home is the managed disk, so both users' homes survive a rebuild without bind mounts.
+  - ["LABEL=vespiary_home", "/home"]
+write_files:
+  - path: /opt/coder/init
+    permissions: "0755"
+    encoding: b64
+    content: ${init_script}
+  - path: /etc/systemd/system/coder-agent.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Coder Agent
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      User=coder
+      ExecStart=/opt/coder/init
+      Restart=always
+      RestartSec=10
+      TimeoutStopSec=90
+      KillMode=process
+      OOMScoreAdjust=-900
+      SyslogIdentifier=coder-agent
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/vespiary/bootstrap.yaml
+    permissions: "0644"
+    encoding: b64
+    content: ${bootstrap}
+  - path: /etc/systemd/system/vespiary.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Vespiary agent orchestrator
+      Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/coder.md
+      After=network-online.target home.mount
+      Wants=network-online.target
+      RequiresMountsFor=/home/vespiary
+      [Service]
+      Type=simple
+      User=vespiary
+      Group=vespiary
+      Environment=HOME=/home/vespiary
+      Environment=VESPIARY_HOME=/home/vespiary
+      Environment=PATH=/home/vespiary/.local/bin:/home/vespiary/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+      Environment=NODE_ENV=production
+      # Jobs start through vespiary-agent.socket as vespiary-agent; until it answers, no job is leased.
+      Environment=VESPIARY_AGENT_USER=vespiary-agent
+      WorkingDirectory=/home/vespiary
+      ExecStart=/usr/local/bin/vespiary daemon
+      Restart=on-failure
+      RestartSec=5
+      TimeoutStopSec=30
+      # Jobs and the orchestrator's tmux session outlive a daemon restart; the daemon picks them up again.
+      KillMode=process
+      # What the daemon makes for a job stays open to its group; master.key, the database and the socket stay private.
+      UMask=0007
+      LimitNOFILE=65536
+      NoNewPrivileges=yes
+      ProtectSystem=full
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      RestrictSUIDSGID=yes
+      RestrictRealtime=yes
+      LockPersonality=yes
+      [Install]
+      WantedBy=multi-user.target
+  # deploy/systemd/vespiary-agent.socket and vespiary-agent@.service, with this VM's home.
+  - path: /etc/systemd/system/vespiary-agent.socket
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Vespiary agent launcher (starts jobs as the agent user)
+      Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#agent-user
+      [Socket]
+      ListenStream=/run/vespiary-agent/launch.sock
+      SocketUser=vespiary
+      SocketGroup=vespiary
+      SocketMode=0600
+      DirectoryMode=0755
+      Accept=yes
+      MaxConnections=256
+      [Install]
+      WantedBy=sockets.target
+  - path: /etc/systemd/system/vespiary-agent@.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Vespiary job (as the agent user)
+      Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#agent-user
+      CollectMode=inactive-or-failed
+      RequiresMountsFor=/home/vespiary
+      [Service]
+      Type=simple
+      User=vespiary-agent
+      Group=vespiary
+      Environment=VESPIARY_HOME=/home/vespiary
+      Environment=PATH=/home/vespiary/.local/bin:/home/vespiary/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+      Environment=NODE_ENV=production
+      ExecStart=/usr/local/bin/vespiary exec-wrapper --socket
+      StandardInput=socket
+      StandardOutput=journal
+      StandardError=journal
+      UMask=0007
+      KillMode=control-group
+      TimeoutStopSec=30
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      ProtectSystem=full
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      RestrictSUIDSGID=yes
+      RestrictRealtime=yes
+      LockPersonality=yes
+      InaccessiblePaths=-/home/vespiary/master.key -/home/vespiary/vespiary.db -/home/vespiary/vespiary.db-wal -/home/vespiary/vespiary.db-shm
+      InaccessiblePaths=-/home/vespiary/config.yaml -/home/vespiary/run -/home/vespiary/executor -/home/vespiary/messaging -/home/vespiary/backups -/home/vespiary/files -/home/vespiary/logs -/home/vespiary/orchestrator -/home/vespiary/accounts
+      InaccessiblePaths=-/home/vespiary/.claude -/home/vespiary/.claude.json -/home/vespiary/.codex -/home/vespiary/.grok -/home/vespiary/.config -/home/vespiary/.gitconfig -/home/vespiary/.git-credentials -/home/vespiary/.ssh -/home/vespiary/.gnupg -/home/vespiary/.npmrc -/home/vespiary/.bashrc -/home/vespiary/.profile
+      InaccessiblePaths=-/run/vespiary-agent
+      ReadOnlyPaths=-/home/vespiary/.local -/home/vespiary/.opencode
+  # The Coder terminal logs in as coder; this runs the CLI as vespiary, over the daemon's unix socket.
+  - path: /etc/profile.d/vespiary.sh
+    permissions: "0644"
+    content: |
+      if [ "$(id -un)" != vespiary ]; then
+        vespiary() { sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary "$@"; }
+      else
+        export VESPIARY_HOME=/home/vespiary
+      fi
+runcmd:
+  # bubblewrap is Codex's sandbox; xz-utils unpacks Node.js.
+  - DEBIAN_FRONTEND=noninteractive apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client tmux xz-utils
+  # A new disk hides the homes the users module made on the OS disk: create them once.
+  - '[ -d /home/coder ] || { install -d -o coder -g coder -m 0750 /home/coder; cp -rT /etc/skel /home/coder; chown -R coder:coder /home/coder; }'
+  - '[ -d /home/vespiary ] || install -d -o vespiary -g vespiary -m 0700 /home/vespiary'
+  - systemctl enable --now coder-agent
+  # Node.js from nodejs.org, checked against the release's SHASUMS256.txt, into /usr/local (on the OS disk, so on
+  # every boot).
+  - |
+    set -eu
+    version=${node_version}
+    case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) echo "unsupported architecture"; exit 1 ;; esac
+    tarball="node-v$version-linux-$arch.tar.xz"
+    work=$(mktemp -d)
+    curl -fsSL -o "$work/$tarball" "https://nodejs.org/dist/v$version/$tarball"
+    curl -fsSL -o "$work/SHASUMS256.txt" "https://nodejs.org/dist/v$version/SHASUMS256.txt"
+    (cd "$work" && grep " $tarball\$" SHASUMS256.txt | sha256sum -c -)
+    tar -xJf "$work/$tarball" -C /usr/local --strip-components=1 --no-same-owner
+    rm -rf "$work"
+  - npm install --global --prefix /usr/local --no-fund --no-audit '${vespiary_package}'
+  # The owner, the dashboard URL and the projects go in on the first boot only.
+  - |
+    set --
+    [ -e /home/vespiary/config.yaml ] || set -- ${first_start_args}
+    sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary init --config /etc/vespiary/bootstrap.yaml --non-interactive "$@" ${init_args}
+  - '[ -z "${agents}" ] || sudo -u vespiary -H /usr/local/bin/vespiary install agents "${agents}"'
+  - systemctl daemon-reload
+  - systemctl enable --now vespiary-agent.socket
+  - systemctl enable --now vespiary

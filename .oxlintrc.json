@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "import", "node", "promise", "unicorn", "jsdoc"],
+  "jsPlugins": ["./scripts/oxlint-plugin.js"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": {
+    "builtin": true,
+    "node": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["node_modules", "coverage", ".build"],
+  "rules": {
+    "curly": ["error", "multi-line"],
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "object-shorthand": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "import/no-default-export": "error",
+    "no-console": "error",
+    "jsdoc/require-property-description": "off",
+    "no-underscore-dangle": "off",
+    "vespiary/await-statement": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/cli/**", "bin/**", "test/helpers/fake-agent.js"],
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
+      "files": ["scripts/oxlint-plugin.js"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    },
+    {
+      "files": ["src/orchestrator/**", "src/security/**", "src/janitor/**"],
+      "rules": {
+        "complexity": ["error", 25]
+      }
+    }
+  ]
+}

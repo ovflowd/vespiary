@@ -1,0 +1,297 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+
+import { createModule as createClusterModule } from "../../src/cluster/index.js";
+import { prepareJoin } from "../../src/cluster/join.js";
+import { getQueue, getRemoteQueue } from "../../src/cluster/queue.js";
+import { createRemoteQueueClient } from "../../src/cluster/remote-queue.js";
+import { VERSION } from "../../src/core/version.js";
+import { startTestDaemon } from "../helpers/daemon.js";
+import { createProject } from "../helpers/services.js";
+import { waitUntil } from "../helpers/wait.js";
+
+/**
+ * @param {Promise<unknown>} promise
+ * @param {string} code
+ */
+async function rejectsWith(promise, code) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(/** @type {any} */ (error).code, code);
+    return true;
+  });
+}
+
+describe("satellite cluster API", () => {
+  /** @type {import('../helpers/daemon.js').TestDaemon} */
+  let primary;
+
+  before(async () => {
+    primary = await startTestDaemon({ modules: [createClusterModule()] });
+    await createProject(primary.services, "demo");
+  });
+
+  after(async () => {
+    await primary.stop();
+  });
+
+  /** @param {string} label */
+  const nodeToken = async (label) => {
+    const created = await primary.services.tokens.create({ label, role: "node" });
+    return created.token;
+  };
+
+  it("leases, runs and completes a job end to end with fencing and usage", async () => {
+    const token = await nodeToken("sat-a");
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    const queued = await primary.services.queue.enqueue(
+      { project: "demo", title: "build it", prompt: "do the thing" },
+      { by: "test" },
+    );
+
+    await rejectsWith(client.lease({ capacity: 1 }), "E_FORBIDDEN");
+
+    const joined = await client.join({ nodeId: "n_sata", name: "sat-a", labels: [], capacity: 2, version: VERSION });
+    assert.equal(joined.node.role, "satellite");
+    assert.equal(joined.primary.boundNode, "n_sata");
+    const info = await client.info();
+    assert.equal(info.boundNode, "n_sata");
+    await rejectsWith(
+      client.join({ nodeId: "n_other", name: "sat-x", labels: [], capacity: 1, version: VERSION }),
+      "E_CONFLICT",
+    );
+
+    const leased = await client.lease({ nodeId: "n_spoofed", capacity: 2 });
+    assert.ok(leased);
+    assert.equal(leased.id, queued.id);
+    assert.equal(leased.leaseNode, "n_sata", "the primary uses the token's node, not the claimed one");
+    assert.equal(leased.project.name, "demo");
+    assert.equal(leased.agent.mcpUrl, `${primary.url}/mcp`);
+    const agent = await primary.services.tokens.verify(leased.agent.token);
+    assert.deepEqual({ role: agent?.role, scope: agent?.scope }, { role: "agent", scope: `job:${queued.id}` });
+
+    await rejectsWith(client.heartbeat(queued.id, "not-the-token"), "E_CONFLICT");
+    const beat = await client.heartbeat(queued.id, leased.leaseToken);
+    assert.ok(beat.leaseExpiresAt > Date.now());
+    const running = await client.markRunning(queued.id, leased.leaseToken, { pid: 4242, branch: "vespiary/x" });
+    assert.equal(running.state, "running");
+    const mine = await client.leasedBy();
+    assert.deepEqual(
+      mine.map((job) => job.id),
+      [queued.id],
+    );
+
+    const usageId = await client.usage.record({ provider: "codex", role: "swarm", jobId: queued.id, inputTokens: 7 });
+    assert.ok(usageId);
+    const sampleId = await client.samples.record({ subjectKind: "job", subjectId: queued.id, cpuPct: 12 });
+    assert.ok(sampleId);
+
+    const done = await client.complete(queued.id, leased.leaseToken, {
+      exitCode: 0,
+      resultSummary: "all good",
+      resultText: "# Report\n\nall good",
+    });
+    assert.equal(done.state, "succeeded");
+    assert.equal(done.resultSummary, "all good");
+    const result = await primary.services.jobs.readResult(queued.id);
+    assert.equal(result, "# Report\n\nall good", "the primary serves the result the satellite ran");
+    const revoked = await primary.services.tokens.verify(leased.agent.token);
+    assert.equal(revoked, null, "the job's agent token dies with the job");
+    await rejectsWith(client.complete(queued.id, leased.leaseToken, {}), "E_CONFLICT");
+
+    const usage = await primary.services.usage.summary({ by: "node" });
+    assert.deepEqual(
+      usage.map((row) => [row.key, row.inputTokens]),
+      [["n_sata", 7]],
+    );
+    const samples = await primary.services.samples.list({ subjectKind: "job", subjectId: queued.id });
+    assert.equal(samples[0]?.nodeId, "n_sata");
+  });
+
+  it("refuses lease operations on jobs another node holds and requeues failures", async () => {
+    const tokenA = await nodeToken("sat-b");
+    const tokenB = await nodeToken("sat-c");
+    const a = createRemoteQueueClient({ primaryUrl: primary.url, token: tokenA });
+    const b = createRemoteQueueClient({ primaryUrl: primary.url, token: tokenB });
+    await a.join({ nodeId: "n_satb", name: "sat-b", version: VERSION });
+    await b.join({ nodeId: "n_satc", name: "sat-c", version: VERSION });
+    const queued = await primary.services.queue.enqueue(
+      { project: "demo", title: "flaky", prompt: "p" },
+      { by: "test" },
+    );
+    const leased = await a.lease({});
+    assert.equal(leased?.id, queued.id);
+    const nothing = await b.lease({});
+    assert.equal(nothing, null);
+    await rejectsWith(b.fail(queued.id, leased.leaseToken, { error: "hijack" }), "E_CONFLICT");
+
+    const failed = await a.fail(queued.id, leased.leaseToken, { error: "exit 1", retryable: true });
+    assert.equal(failed.state, "queued");
+    assert.equal(failed.attempts, 1);
+  });
+
+  it("keeps a node id with the token that holds it until that token is revoked or expires", async () => {
+    const first = await primary.services.tokens.create({ label: "sat-own", role: "node" });
+    const owner = createRemoteQueueClient({ primaryUrl: primary.url, token: first.token });
+    await owner.join({ nodeId: "n_satown", name: "sat-own", version: VERSION });
+
+    const thiefToken = await nodeToken("sat-thief");
+    const second = createRemoteQueueClient({ primaryUrl: primary.url, token: thiefToken });
+    await rejectsWith(second.join({ nodeId: "n_satown", name: "thief", version: VERSION }), "E_CONFLICT");
+    const scoped = await primary.services.tokens.create({ label: "sat-scoped", role: "node", scope: "node:n_satscp" });
+    const otherThiefToken = await nodeToken("sat-thief2");
+    const third = createRemoteQueueClient({ primaryUrl: primary.url, token: otherThiefToken });
+    await rejectsWith(third.join({ nodeId: "n_satscp", name: "thief", version: VERSION }), "E_CONFLICT");
+    const viaScope = createRemoteQueueClient({ primaryUrl: primary.url, token: scoped.token });
+    const joined = await viaScope.join({ nodeId: "n_satscp", name: "sat-scoped", version: VERSION });
+    assert.equal(joined.node.id, "n_satscp");
+
+    await primary.services.tokens.revoke(first.id);
+    const rotated = await second.join({ nodeId: "n_satown", name: "sat-own", version: VERSION });
+    assert.equal(rotated.primary.boundNode, "n_satown", "a revoked token gives its node id up");
+  });
+
+  it("answers a retried lease request with the lease the first one took", async () => {
+    const token = await nodeToken("sat-retry");
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({ nodeId: "n_satretry", name: "sat-retry", version: VERSION });
+    const queued = await primary.services.queue.enqueue(
+      { project: "demo", title: "once", prompt: "p" },
+      { by: "test" },
+    );
+    const other = await primary.services.queue.enqueue(
+      { project: "demo", title: "twice", prompt: "p" },
+      { by: "test" },
+    );
+    /** @param {string} requestId */
+    const lease = async (requestId) => {
+      const response = await primary.httpFetch("/api/v1/cluster/lease", {
+        method: "POST",
+        token,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId, capacity: 5 }),
+      });
+      assert.equal(response.status, 200);
+      /** @type {any} */
+      const body = await response.json();
+      return body;
+    };
+    const lost = await lease("req-00000001");
+    assert.equal(lost.job.id, queued.id);
+    const retried = await lease("req-00000001");
+    assert.equal(retried.job.id, queued.id, "the retry does not lease a second job");
+    assert.equal(retried.job.leaseToken, lost.job.leaseToken);
+    const oldAgent = await primary.services.tokens.verify(lost.agent.token);
+    assert.equal(oldAgent, null, "the agent token of the lost response is revoked");
+    const newAgent = await primary.services.tokens.verify(retried.agent.token);
+    assert.equal(newAgent?.scope, `job:${queued.id}`);
+    const next = await lease("req-00000002");
+    assert.equal(next.job.id, other.id);
+    for (const leased of [retried.job, next.job]) {
+      await client.fail(leased.id, leased.leaseToken, { error: "test over", retryable: false });
+    }
+  });
+
+  it("serves satellites only to node tokens and exposes a read-only cluster view", async () => {
+    const lease = await primary.adminFetch("/api/v1/cluster/lease", { method: "POST", body: {} });
+    assert.equal(lease.status, 403);
+    const observer = await primary.services.tokens.create({ label: "watch", role: "observer" });
+    const denied = await primary.httpFetch("/api/v1/cluster/lease", {
+      method: "POST",
+      token: observer.token,
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(denied.status, 403);
+    const view = await primary.httpFetch("/api/v1/cluster/status", { token: observer.token });
+    assert.equal(view.status, 200);
+    /** @type {any} */
+    const body = await view.json();
+    assert.equal(body.leader.nodeId, primary.daemon.ctx.nodeId);
+    const self = body.nodes.find((/** @type {any} */ node) => node.id === primary.daemon.ctx.nodeId);
+    assert.equal(self.leader, true);
+    assert.equal(self.health, "online");
+    const anonymous = await primary.httpFetch("/api/v1/cluster/info");
+    assert.equal(anonymous.status, 401);
+  });
+
+  it("prepares `init --join`: checks the token's role and returns the satellite config block", async () => {
+    const token = await nodeToken("sat-join");
+    const plan = await prepareJoin({ url: `${primary.url}/`, token, nodeName: "helper", labels: ["gpu"], capacity: 2 });
+    assert.deepEqual(plan.cluster, {
+      mode: "satellite",
+      primaryUrl: primary.url,
+      nodeToken: token,
+      nodeName: "helper",
+      labels: ["gpu"],
+      capacity: 2,
+    });
+    assert.equal(plan.primary.role, "node");
+    assert.deepEqual(plan.warnings, ["the node token travels over plain http; prefer https"]);
+
+    const observer = await primary.services.tokens.create({ label: "not-a-node", role: "observer" });
+    await rejectsWith(prepareJoin({ url: primary.url, token: observer.token }), "E_INVALID");
+    await rejectsWith(
+      prepareJoin({ url: primary.url, token: `vsp_t_0000000000aaaaaaaaaaaa_${"x".repeat(43)}` }),
+      "E_UNAUTHENTICATED",
+    );
+    await rejectsWith(prepareJoin({ url: "http://192.0.2.10:7700", token }), "E_INVALID");
+    await rejectsWith(prepareJoin({ url: "ftp://primary", token }), "E_INVALID");
+    await rejectsWith(prepareJoin({ url: "http://127.0.0.1:1", token }), "E_UNAVAILABLE");
+
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({ nodeId: "n_satjoin", name: "helper", version: VERSION });
+    const again = await prepareJoin({ url: primary.url, token });
+    assert.match(again.warnings.join("\n"), /already joined as node n_satjoin/);
+  });
+
+  it("runs a satellite daemon that joins, heartbeats, mirrors draining and leases through the primary", async () => {
+    const token = await nodeToken("sat-daemon");
+    const satellite = await startTestDaemon({
+      env: {
+        VESPIARY_CLUSTER_MODE: "satellite",
+        VESPIARY_PRIMARY_URL: primary.url,
+        VESPIARY_NODE_TOKEN: token,
+        VESPIARY_NODE_NAME: "helper-1",
+        VESPIARY_NODE_LABELS: "arm64",
+      },
+      modules: [createClusterModule({ satellite: { intervalMs: 50, retryMinMs: 50 } })],
+    });
+    try {
+      const nodeId = satellite.daemon.ctx.nodeId;
+      assert.equal(satellite.daemon.ctx.isLeader(), false, "a satellite never leads");
+      await waitUntil(async () => {
+        const nodes = await primary.services.nodes.list();
+        return nodes.some((node) => node.id === nodeId);
+      });
+      const registered = await primary.services.nodes.get(nodeId);
+      assert.deepEqual(
+        { role: registered.role, name: registered.name, labels: registered.labels },
+        { role: "satellite", name: "helper-1", labels: ["arm64"] },
+      );
+
+      await primary.services.nodes.setDraining(nodeId, true, { by: "test" });
+      await waitUntil(async () => {
+        const local = await satellite.services.nodes.get(nodeId);
+        return local.draining;
+      });
+
+      const queue = getQueue(satellite.daemon.ctx);
+      assert.equal(queue, getRemoteQueue(satellite.daemon.ctx));
+      await primary.services.queue.enqueue(
+        { project: "demo", title: "arm job", prompt: "p", labels: ["arm64"] },
+        { by: "test" },
+      );
+      const blocked = await queue.lease({ nodeId, capacity: 1 });
+      assert.equal(blocked, null, "a drained node gets nothing");
+      await primary.services.nodes.setDraining(nodeId, false, { by: "test" });
+      const leased = await queue.lease({ nodeId, capacity: 1 });
+      assert.equal(leased?.title, "arm job");
+      assert.equal(leased?.leaseNode, nodeId);
+
+      const local = getQueue(primary.daemon.ctx);
+      assert.equal(local, primary.services.queue);
+    } finally {
+      await satellite.stop();
+    }
+  });
+});

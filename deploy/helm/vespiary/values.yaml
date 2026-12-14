@@ -1,0 +1,173 @@
+# Default values for the Vespiary chart. README.md in this folder explains each group.
+
+image:
+  repository: ghcr.io/ovflowd/vespiary
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # sha256:... pins the exact image; it wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# More than one replica needs cluster.mode member and a PostgreSQL store.
+replicaCount: 1
+
+cluster:
+  # standalone: one node, SQLite on its volume (or PostgreSQL).
+  # member: every replica shares PostgreSQL; one holds the orchestrator, all run jobs, and another takes over.
+  # satellite: worker nodes that lease jobs from a primary over HTTPS.
+  mode: standalone
+  # Job labels this node accepts, for example [gpu, arm64].
+  labels: []
+  # Jobs this node runs at once. null uses the swarm.maxConcurrentJobs setting.
+  capacity: null
+  # satellite only.
+  primaryUrl: ""
+  nodeToken:
+    # A Secret holding a `node` token from `vespiary tokens create --role node` on the primary.
+    existingSecret: ""
+    key: node-token
+
+store:
+  # Empty: SQLite on the pod's volume. Otherwise a postgres:// URL. Prefer existingSecret: the URL holds a password.
+  url: ""
+  # A Secret with the URL under existingSecretKey, for example the `uri` key of a CloudNativePG app secret.
+  existingSecret: ""
+  existingSecretKey: uri
+
+masterKey:
+  # A Secret holding the 32-byte master key (base64 or hex) under `key`. Empty: the daemon writes one to its volume on
+  # the first start, which the chart never renders, so Argo CD and `helm template` cannot replace it. Required for
+  # member mode, and for a PostgreSQL store without persistence. Back it up either way: without it the stored secrets
+  # cannot be read.
+  existingSecret: ""
+  key: master.key
+
+# fatal, error, warn, info, debug or trace.
+logLevel: info
+
+# The addresses or CIDRs of the proxies to trust, comma-separated, when an ingress terminates TLS: the ingress
+# controller's pods. Needed for passkeys behind it. "true" trusts any peer's X-Forwarded-For.
+trustProxy: "false"
+
+# The `seed:` part of config.yaml: settings sections, projects, people and accounts. It fills only what is empty, so
+# changes made later in the dashboard or the CLI are kept; `vespiary config import --force` re-applies it.
+# Secret values may be `env:NAME` (with NAME from extraEnv) or `file:/path`. docs/configuration.md has the shape.
+seed: {}
+
+# Extra environment variables, for example provider keys from a Secret to reference as `env:NAME` in seed.
+extraEnv: []
+extraEnvFrom: []
+
+persistence:
+  enabled: true
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # Repositories, worktrees and job logs live here; size it for your projects.
+  size: 20Gi
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 7700
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The dashboard host. When set and seed.settings.dashboard is not, the chart seeds dashboard.rpId and
+  # dashboard.origins and instance.publicUrl from it, so passkeys work on first start.
+  host: ""
+  path: /
+  pathType: Prefix
+  tls:
+    enabled: true
+    # Defaults to <fullname>-tls, for example for cert-manager to fill.
+    secretName: ""
+
+networkPolicy:
+  enabled: true
+  # Who may reach port 7700, as NetworkPolicy peers. Empty: anyone, so any ingress controller works. With an ingress,
+  # name its namespace here, so nothing else in the cluster can reach the pod or forge X-Forwarded-For.
+  ingressFrom: []
+  egress:
+    # false: open to the internet and the cluster, because agents reach provider APIs, git hosts and chat platforms,
+    # except the ranges in `except`.
+    # true: only DNS and the peers in `to`.
+    restrict: false
+    # Link-local addresses, where cloud metadata endpoints (169.254.169.254, fd00:ec2::254) hand out the node's
+    # credentials to any pod that asks.
+    except: [169.254.0.0/16, fe80::/10, fd00:ec2::254/128]
+    to: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podDisruptionBudget:
+  # Applies only with more than one replica.
+  enabled: true
+  maxUnavailable: 1
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 8Gi
+
+# /tmp for the daemon and the agents; job scratch folders live on the volume.
+tmpSizeLimit: 1Gi
+
+# Jobs run in the same pod as the daemon, so they end with it and go back to the queue (the attempt counts).
+# `vespiary nodes drain <node>` before a planned restart lets them finish first.
+terminationGracePeriodSeconds: 60
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3

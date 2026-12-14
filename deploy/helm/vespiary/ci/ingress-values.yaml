@@ -1,0 +1,21 @@
+ingress:
+  enabled: true
+  className: nginx
+  host: vespiary.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    enabled: true
+trustProxy: "true"
+extraEnv:
+  - name: ANTHROPIC_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: vespiary-providers
+        key: anthropic
+seed:
+  accounts:
+    - provider: claude
+      label: team
+      authKind: api_key
+      secret: env:ANTHROPIC_API_KEY

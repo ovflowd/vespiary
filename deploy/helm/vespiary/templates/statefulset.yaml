@@ -1,0 +1,191 @@
+{{- include "vespiary.validate" . }}
+{{- $seed := include "vespiary.seed" . | fromYaml }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "vespiary.fullname" . }}
+  labels:
+    {{- include "vespiary.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "vespiary.fullname" . }}-headless
+  replicas: {{ .Values.replicaCount }}
+  # Members coordinate through PostgreSQL, not through start order.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "vespiary.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vespiary.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "vespiary.seed" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "vespiary.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: vespiary
+          image: {{ include "vespiary.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [daemon]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 7700
+              protocol: TCP
+          env:
+            - name: VESPIARY_HOME
+              value: /var/lib/vespiary
+            - name: VESPIARY_LISTEN
+              value: "0.0.0.0:7700"
+            - name: VESPIARY_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: VESPIARY_TRUST_PROXY
+              value: {{ .Values.trustProxy | quote }}
+            - name: VESPIARY_CLUSTER_MODE
+              value: {{ .Values.cluster.mode | quote }}
+            - name: VESPIARY_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: VESPIARY_NODE_LABELS
+              value: {{ join "," .Values.cluster.labels | quote }}
+            {{- if not (kindIs "invalid" .Values.cluster.capacity) }}
+            - name: VESPIARY_NODE_CAPACITY
+              value: {{ .Values.cluster.capacity | quote }}
+            {{- end }}
+            {{- if .Values.masterKey.existingSecret }}
+            - name: VESPIARY_MASTER_KEY_FILE
+              value: /etc/vespiary/master-key/{{ .Values.masterKey.key }}
+            {{- end }}
+            {{- if include "vespiary.hasStore" . }}
+            - name: VESPIARY_STORE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vespiary.storeSecret" . }}
+                  key: {{ .Values.store.existingSecretKey }}
+            {{- end }}
+            {{- if eq .Values.cluster.mode "satellite" }}
+            - name: VESPIARY_PRIMARY_URL
+              value: {{ .Values.cluster.primaryUrl | quote }}
+            - name: VESPIARY_NODE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cluster.nodeToken.existingSecret }}
+                  key: {{ .Values.cluster.nodeToken.key }}
+            {{- end }}
+            {{- if $seed }}
+            - name: VESPIARY_CONFIG
+              value: /etc/vespiary/config/config.yaml
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/vespiary
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.masterKey.existingSecret }}
+            - name: master-key
+              mountPath: /etc/vespiary/master-key
+              readOnly: true
+            {{- end }}
+            {{- if $seed }}
+            - name: config
+              mountPath: /etc/vespiary/config
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+        {{- if .Values.masterKey.existingSecret }}
+        - name: master-key
+          secret:
+            secretName: {{ .Values.masterKey.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.masterKey.key }}
+                path: {{ .Values.masterKey.key }}
+        {{- end }}
+        {{- if $seed }}
+        - name: config
+          secret:
+            secretName: {{ include "vespiary.fullname" . }}-config
+            defaultMode: 0440
+        {{- end }}
+        {{- if not .Values.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        {{- with .Values.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

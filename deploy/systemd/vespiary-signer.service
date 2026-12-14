@@ -1,0 +1,36 @@
+# Optional commit signer: holds the SSH signing key under its own user, so agents and the daemon get signatures
+# but can never read the key. See docs/deployment/bare-metal.md#commit-signing.
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin vespiary-signer
+#   sudo vespiary signer setup --email <committer email>     (creates /var/lib/vespiary-signer/key)
+#   sudo install -m 0644 vespiary-signer.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary-signer
+# Vespiary must be installed where this user can read it (npm's global prefix, not a home folder).
+
+[Unit]
+Description=Vespiary commit signer (holds the signing key; agents only get signatures)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md#commit-signing
+ConditionPathExists=/var/lib/vespiary-signer/key
+
+[Service]
+Type=simple
+User=vespiary-signer
+# The daemon's group: the socket is 0660, so members of this group can ask for signatures.
+Group=vespiary
+ExecStart=/usr/bin/env vespiary signer serve --socket /run/vespiary-signer/sign.sock --key /var/lib/vespiary-signer/key
+StateDirectory=vespiary-signer
+StateDirectoryMode=0700
+RuntimeDirectory=vespiary-signer
+RuntimeDirectoryMode=0750
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

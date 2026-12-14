@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { clusterView, createNodeMonitor, nodeHealth, STALE_AFTER_MS } from "../../src/cluster/health.js";
+import { createLogger } from "../../src/core/logger.js";
+import { createTestServices } from "../helpers/services.js";
+
+/**
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t
+ * @param {{ leader: boolean }} state
+ */
+const contextFor = (t, state) =>
+  /** @type {import('../../src/modules.js').ModuleContext} */ (
+    /** @type {unknown} */ ({
+      services: t.services,
+      clock: t.clock,
+      log: createLogger({ level: "silent" }),
+      nodeId: t.nodeId,
+      isLeader: () => state.leader,
+    })
+  );
+
+describe("node health", () => {
+  it("classifies nodes by their last heartbeat", () => {
+    const node = /** @type {any} */ ({ lastSeenAt: 1_000 });
+    assert.equal(nodeHealth(node, 1_000 + STALE_AFTER_MS), "online");
+    assert.equal(nodeHealth(node, 1_001 + STALE_AFTER_MS), "stale");
+  });
+
+  it("alerts once when a node goes stale and once when it is back, only while leader", async () => {
+    const t = await createTestServices();
+    const state = { leader: false };
+    const ctx = contextFor(t, state);
+    try {
+      await t.services.nodes.register({ id: "n_one", name: "one", role: "member", version: "1.0.0" });
+      await t.services.nodes.register({ id: "n_two", name: "two", role: "member", version: "1.0.0" });
+      const monitor = createNodeMonitor(ctx);
+      t.clock.advance(STALE_AFTER_MS + 1);
+      await t.services.nodes.heartbeat("n_one");
+
+      await monitor.check();
+      assert.equal(t.eventsOf("alert").length, 0, "followers do not watch");
+
+      state.leader = true;
+      await monitor.check();
+      await monitor.check();
+      const stale = t.eventsOf("alert").map((event) => event.data);
+      assert.deepEqual(
+        stale.map((data) => [data.kind, data.nodeId, data.level]),
+        [["node.stale", "n_two", "warn"]],
+      );
+
+      const view = await clusterView(ctx);
+      assert.deepEqual(
+        view.nodes.map((node) => [node.id, node.health]),
+        [
+          ["n_one", "online"],
+          ["n_two", "stale"],
+        ],
+      );
+
+      const failover = createNodeMonitor(ctx);
+      await failover.check();
+      assert.equal(t.eventsOf("alert").length, 1, "a new leader remembers what was already reported");
+
+      await t.services.nodes.heartbeat("n_two");
+      await t.services.nodes.setDraining("n_two", true, { by: "test" });
+      await failover.check();
+      const all = t.eventsOf("alert").map((event) => [event.data.kind, event.data.nodeId]);
+      assert.deepEqual(all, [
+        ["node.stale", "n_two"],
+        ["node.recovered", "n_two"],
+      ]);
+      const drained = await clusterView(ctx);
+      assert.equal(drained.nodes.find((node) => node.id === "n_two")?.health, "draining");
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

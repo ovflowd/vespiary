@@ -1,0 +1,416 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { lstat, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { promisify } from "node:util";
+
+import { stateFile } from "../../src/executor/state.js";
+import { createCommandRunner, newestMtime, pressureLevel, runJanitor, treeSize } from "../../src/janitor/janitor.js";
+import { createProject, createTestServices } from "../helpers/services.js";
+
+const execFileAsync = promisify(execFile);
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+// Hermetic git: no user or system config (signing, hooks, templates) leaks into the fixture repositories.
+const GIT_ENV = {
+  PATH: process.env.PATH ?? "/usr/bin:/bin",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  HOME: "/nonexistent",
+};
+
+/** @param {string[]} args @param {{ cwd?: string, input?: string }} [options] */
+async function git(args, options = {}) {
+  const child = execFileAsync("git", args, { cwd: options.cwd, env: GIT_ENV });
+  if (options.input !== undefined) child.child.stdin?.end(options.input);
+  const { stdout } = await child;
+  return stdout.trim();
+}
+
+/**
+ * A commit object written with plumbing, so the fixture needs no identity or signing configuration.
+ * @param {string} repo
+ * @param {string} message
+ * @param {string} [parent]
+ */
+async function makeCommit(repo, message, parent) {
+  const tree = await git(["-C", repo, "mktree"], { input: "" });
+  const body = [
+    `tree ${tree}`,
+    ...(parent ? [`parent ${parent}`] : []),
+    "author Test <test@example.com> 1700000000 +0000",
+    "committer Test <test@example.com> 1700000000 +0000",
+    "",
+    message,
+    "",
+  ].join("\n");
+  return git(["-C", repo, "hash-object", "-t", "commit", "-w", "--stdin"], { input: body });
+}
+
+/** Sets every mtime under `path` (and `path` itself) to `at`. @param {string} path @param {number} at */
+async function age(path, at) {
+  const info = await lstat(path);
+  if (info.isDirectory()) {
+    const names = await readdir(path);
+    for (const name of names) await age(join(path, name), at);
+  }
+  await utimes(path, at / 1000, at / 1000);
+}
+
+/** @param {string} path */
+async function exists(path) {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {import('../../src/janitor/janitor.js').JanitorReport} report
+ * @param {string} path
+ */
+const actionFor = (report, path) => report.actions.find((action) => action.path === path);
+
+describe("janitor", () => {
+  /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+  let t;
+  /** @type {string} */
+  let repo;
+  /** @type {Record<string, string>} */
+  let jobs;
+  const now = Date.now();
+  /** @type {string[][]} */
+  let dockerCalls;
+
+  /** @param {string} state @param {number} [finishedAt] */
+  const addJob = async (state, finishedAt = now - 2 * DAY) => {
+    const job = await t.services.queue.enqueue({ project: "demo", title: state, prompt: "p" }, { by: "test" });
+    await t.store.run("UPDATE jobs SET state = ?, finished_at = ? WHERE id = ?", [state, finishedAt, job.id]);
+    return job.id;
+  };
+
+  /** @param {string} jobId @param {string} branch @param {string} [ref] */
+  const addWorktree = async (jobId, branch, ref = "main") => {
+    const dir = t.paths.worktree("demo", jobId);
+    await git(["-C", repo, "worktree", "add", "-q", "-b", branch, dir, ref]);
+    return dir;
+  };
+
+  /** @param {Partial<import('../../src/janitor/janitor.js').JanitorDeps> & { usedPct?: number }} [overrides] */
+  const deps = (overrides = {}) => ({
+    git: createCommandRunner("git", GIT_ENV),
+    docker: async (/** @type {string[]} */ args) => {
+      dockerCalls.push(args);
+      return { code: 0, stdout: "Total reclaimed space: 1.5GB\n", stderr: "" };
+    },
+    busyPaths: async () => new Set(),
+    diskUsage: async () => ({ usedPct: overrides.usedPct ?? 40, freeBytes: 10e9 }),
+    ...overrides,
+  });
+
+  beforeEach(async () => {
+    t = await createTestServices();
+    dockerCalls = [];
+    await createProject(t.services, "demo");
+    repo = t.paths.repo("demo");
+    await mkdir(repo, { recursive: true });
+    await git(["init", "-q", "-b", "main", repo]);
+    const base = await makeCommit(repo, "base");
+    await git(["-C", repo, "update-ref", "refs/heads/main", base]);
+    const stray = await makeCommit(repo, "stray", base);
+
+    const clean = await addJob("succeeded");
+    const dirty = await addJob("failed");
+    const unreferenced = await addJob("cancelled");
+    const running = await addJob("running", 0);
+    const fresh = await addJob("succeeded");
+    const busy = await addJob("succeeded");
+    jobs = { clean, dirty, unreferenced, running, fresh, busy };
+    /** @type {Record<string, string>} */
+    const dirs = {};
+    for (const [name, id] of Object.entries(jobs)) dirs[name] = await addWorktree(id, `vespiary/${id}`);
+    await writeFile(join(dirs.dirty, "notes.txt"), "uncommitted work\n");
+    await git(["-C", dirs.unreferenced, "checkout", "-q", "--detach", stray]);
+    await git(["-C", repo, "branch", "-q", "-D", `vespiary/${jobs.unreferenced}`]);
+    const orphan = t.paths.worktree("demo", "j_orphan_plain");
+    await mkdir(join(orphan, "sub"), { recursive: true });
+    await writeFile(join(orphan, "sub", "file.txt"), "x".repeat(1000));
+
+    for (const [name, dir] of Object.entries(dirs)) {
+      if (name !== "fresh") await age(dir, now - 2 * DAY);
+    }
+    await age(orphan, now - 2 * DAY);
+
+    const finished = t.paths.job(jobs.clean);
+    await mkdir(join(finished.scratch, "deep"), { recursive: true });
+    await writeFile(join(finished.scratch, "deep", "tmp.bin"), Buffer.alloc(2048));
+    await writeFile(finished.output, "x".repeat(10_000));
+    await writeFile(finished.stderr, "small");
+    await writeFile(finished.result, "verdict: approved\n");
+    await age(finished.dir, now - 2 * DAY);
+    const old = t.paths.job(jobs.dirty);
+    await mkdir(old.dir, { recursive: true });
+    await writeFile(old.output, "y".repeat(10_000));
+    await writeFile(old.result, "kept forever\n");
+    await age(old.dir, now - 40 * DAY);
+    const active = t.paths.job(jobs.running);
+    await mkdir(active.scratch, { recursive: true });
+    await writeFile(active.output, "z".repeat(10_000));
+    await age(active.dir, now - 2 * DAY);
+
+    await mkdir(t.paths.logs, { recursive: true });
+    await writeFile(join(t.paths.logs, "gate-audit.jsonl"), "{}\n".repeat(3000));
+    await age(join(t.paths.logs, "gate-audit.jsonl"), now - 2 * DAY);
+  });
+
+  afterEach(async () => {
+    await t.cleanup();
+  });
+
+  /** @param {Partial<Parameters<typeof runJanitor>[0]>} [options] */
+  const run = (options = {}) =>
+    runJanitor({
+      services: t.services,
+      paths: t.paths,
+      nodeId: t.nodeId,
+      now,
+      apply: false,
+      leader: true,
+      deps: deps(),
+      ...options,
+    });
+
+  it("dry run reports what it would do and changes nothing", async () => {
+    const report = await run();
+    assert.equal(report.apply, false);
+    assert.equal(report.level, "normal");
+    assert.equal(report.ranFull, true);
+    const clean = actionFor(report, t.paths.worktree("demo", jobs.clean));
+    assert.equal(clean?.done, false);
+    assert.match(clean?.note ?? "", /idle \d+h, clean, branch kept/);
+    assert.ok((clean?.bytes ?? 0) > 0);
+    assert.equal(actionFor(report, t.paths.worktree("demo", jobs.dirty))?.note, "kept: uncommitted changes");
+    assert.equal(
+      actionFor(report, t.paths.worktree("demo", jobs.unreferenced))?.note,
+      "kept: HEAD is on no branch or tag (unreferenced commits)",
+    );
+    assert.equal(actionFor(report, t.paths.worktree("demo", jobs.running)), undefined);
+    assert.equal(actionFor(report, t.paths.worktree("demo", jobs.fresh)), undefined);
+    assert.ok(report.reclaimableBytes > 0);
+    const worktreeLeft = await exists(t.paths.worktree("demo", jobs.clean));
+    assert.ok(worktreeLeft);
+    const scratchLeft = await exists(t.paths.job(jobs.clean).scratch);
+    assert.ok(scratchLeft);
+    const outputLeft = await exists(t.paths.job(jobs.clean).output);
+    assert.ok(outputLeft);
+    assert.equal(report.pruned?.events, null);
+    assert.ok(report.actions.some((action) => action.what === "events" && /would delete/.test(action.note)));
+  });
+
+  it("applies: removes idle clean worktrees and keeps dirty, unreferenced, active, fresh and busy ones", async () => {
+    const busyDir = t.paths.worktree("demo", jobs.busy);
+    const report = await run({ apply: true, deps: deps({ busyPaths: async () => new Set([join(busyDir, "src")]) }) });
+    const cleanLeft = await exists(t.paths.worktree("demo", jobs.clean));
+    assert.equal(cleanLeft, false);
+    const branches = await git(["-C", repo, "branch", "--list", `vespiary/${jobs.clean}`]);
+    assert.match(branches, new RegExp(jobs.clean), "the branch survives its worktree");
+    const listed = await git(["-C", repo, "worktree", "list", "--porcelain"]);
+    assert.doesNotMatch(listed, new RegExp(jobs.clean));
+    for (const kept of ["dirty", "unreferenced", "running", "fresh", "busy"]) {
+      const keptLeft = await exists(t.paths.worktree("demo", jobs[kept]));
+      assert.ok(keptLeft, `${kept} worktree is kept`);
+    }
+    assert.equal(actionFor(report, busyDir)?.note, "kept: a process uses it");
+    const notesLeft = await exists(join(t.paths.worktree("demo", jobs.dirty), "notes.txt"));
+    assert.ok(notesLeft);
+    const orphanLeft = await exists(t.paths.worktree("demo", "j_orphan_plain"));
+    assert.equal(orphanLeft, false);
+    assert.equal(actionFor(report, t.paths.worktree("demo", jobs.clean))?.done, true);
+    assert.equal(report.lastFullAt, now);
+  });
+
+  it("gzips idle job logs, deletes logs past retention, removes idle scratch and keeps results", async () => {
+    await run({ apply: true });
+    const finished = t.paths.job(jobs.clean);
+    const finishedScratch = await exists(finished.scratch);
+    assert.equal(finishedScratch, false);
+    const finishedOutput = await exists(finished.output);
+    assert.equal(finishedOutput, false);
+    const finishedGz = await exists(`${finished.output}.gz`);
+    assert.ok(finishedGz);
+    const finishedStderr = await exists(finished.stderr);
+    assert.ok(finishedStderr, "small logs are not worth compressing");
+    const finishedResult = await readFile(finished.result, "utf8");
+    assert.equal(finishedResult, "verdict: approved\n");
+    const old = t.paths.job(jobs.dirty);
+    const oldOutput = await exists(old.output);
+    assert.equal(oldOutput, false);
+    const oldGz = await exists(`${old.output}.gz`);
+    assert.equal(oldGz, false);
+    const oldResult = await readFile(old.result, "utf8");
+    assert.equal(oldResult, "kept forever\n");
+    const active = t.paths.job(jobs.running);
+    const activeScratch = await exists(active.scratch);
+    assert.ok(activeScratch);
+    const activeOutput = await exists(active.output);
+    assert.ok(activeOutput);
+    const auditGz = await exists(join(t.paths.logs, "gate-audit.jsonl.gz"));
+    assert.ok(auditGz);
+  });
+
+  it("runs nothing an agent planted in a worktree's git dir", async () => {
+    const dir = t.paths.worktree("demo", jobs.clean);
+    const gitDir = join(repo, ".git", "worktrees", jobs.clean);
+    const pwned = join(t.paths.home, "PWNED");
+    await rm(join(gitDir, "commondir"));
+    await mkdir(join(gitDir, "objects"), { recursive: true });
+    await mkdir(join(gitDir, "refs"), { recursive: true });
+    await writeFile(join(gitDir, "config"), `[core]\n\tfsmonitor = "touch ${pwned}; false"\n`);
+    await age(dir, now - 2 * DAY);
+    const report = await run({ apply: true });
+    const ran = await exists(pwned);
+    assert.equal(ran, false, "the planted fsmonitor never runs as the daemon");
+    assert.equal(actionFor(report, dir)?.done, false, "a worktree git cannot read is kept");
+  });
+
+  it("never writes a log's compressed copy through a symlink", async () => {
+    const finished = t.paths.job(jobs.clean);
+    const victim = join(t.paths.home, "victim.txt");
+    await writeFile(victim, "daemon data\n");
+    await symlink(victim, `${finished.output}.gz`);
+    const report = await run({ apply: true });
+    const kept = await readFile(victim, "utf8");
+    assert.equal(kept, "daemon data\n");
+    const outputLeft = await exists(finished.output);
+    assert.ok(outputLeft, "the log stays when its copy cannot be written");
+    assert.match(actionFor(report, finished.output)?.note ?? "", /^kept: /);
+  });
+
+  it("keeps the dirs of a job only the local executor tracks, as on a satellite", async () => {
+    const satellite = "j_satellite_only";
+    const dirs = t.paths.job(satellite);
+    await mkdir(dirs.scratch, { recursive: true });
+    await mkdir(join(t.paths.home, "executor"), { recursive: true });
+    await writeFile(stateFile(t.paths, satellite), "{}");
+    await age(dirs.dir, now - 2 * DAY);
+    await run({ apply: true });
+    const scratchLeft = await exists(dirs.scratch);
+    assert.ok(scratchLeft, "a job the store does not know is still running here");
+  });
+
+  it("aborts the pass when the store cannot say whether a job is finished", async () => {
+    const services = {
+      ...t.services,
+      jobs: {
+        ...t.services.jobs,
+        get: async () => {
+          throw new Error("SQLITE_BUSY: database is locked");
+        },
+      },
+    };
+    await assert.rejects(run({ apply: true, services }), /SQLITE_BUSY/);
+    const scratchLeft = await exists(t.paths.job(jobs.clean).scratch);
+    assert.ok(scratchLeft, "nothing is deleted on a guess");
+  });
+
+  it("prunes shared tables only on the leader", async () => {
+    await t.services.eventsLog.append("alert", { data: { level: "info", kind: "test", text: "old" } });
+    t.clock.advance(40 * DAY);
+    const follower = await run({ apply: true, leader: false, now: t.clock.now() });
+    assert.equal(follower.pruned, null);
+    const leader = await run({ apply: true, leader: true, now: t.clock.now(), full: true });
+    assert.ok((leader.pruned?.events ?? 0) >= 1);
+  });
+
+  it("skips the full pass when it is not due and nothing presses on the disk", async () => {
+    const report = await run({ apply: true, lastFullAt: now - HOUR });
+    assert.equal(report.ranFull, false);
+    assert.equal(report.actions.length, 0);
+    assert.equal(report.lastFullAt, now - HOUR);
+  });
+
+  it("runs every time under disk pressure with shorter ages and raises an alert", async () => {
+    const freshish = await addJob("succeeded");
+    const dir = await addWorktree(freshish, `vespiary/${freshish}`);
+    await age(dir, now - 8 * HOUR);
+    const normal = await run({ lastFullAt: null });
+    assert.equal(actionFor(normal, dir), undefined, "8 h idle is not idle at normal level (12 h)");
+    const pressure = await run({ lastFullAt: now - HOUR, deps: deps({ usedPct: 80 }) });
+    assert.equal(pressure.level, "pressure");
+    assert.equal(pressure.ranFull, true);
+    assert.match(actionFor(pressure, dir)?.note ?? "", /clean, branch kept/, "6 h threshold under pressure");
+    assert.match(pressure.alert, /80% used/);
+  });
+
+  it("prunes docker only when enabled, with the build cache capped and volumes only under pressure", async () => {
+    await run({ apply: true });
+    assert.equal(dockerCalls.length, 0);
+    await t.services.settings.update("janitor", { docker: { enabled: true, buildCacheMaxGb: 10 } }, { by: "test" });
+    const normal = await run({ apply: true });
+    assert.deepEqual(dockerCalls, [
+      ["container", "prune", "-f", "--filter", "until=8h"],
+      ["image", "prune", "-f", "--filter", "until=8h"],
+      ["builder", "prune", "-f", "--max-used-space", "10GB"],
+    ]);
+    assert.equal(normal.actions.find((action) => action.what === "docker-images")?.note, "1.5GB");
+    dockerCalls = [];
+    await run({ apply: true, deps: deps({ usedPct: 95 }) });
+    assert.deepEqual(dockerCalls, [
+      ["container", "prune", "-f", "--filter", "until=1h"],
+      ["image", "prune", "-f", "-a", "--filter", "until=1h"],
+      ["builder", "prune", "-f"],
+      ["volume", "prune", "-f"],
+    ]);
+    dockerCalls = [];
+    const dry = await run({ apply: false });
+    assert.equal(dockerCalls.length, 0);
+    assert.ok(dry.actions.some((action) => action.note === "would run: docker builder prune -f --max-used-space 10GB"));
+  });
+
+  it("falls back to --keep-storage on older docker", async () => {
+    await t.services.settings.update("janitor", { docker: { enabled: true } }, { by: "test" });
+    const old = deps({
+      docker: async (args) => {
+        dockerCalls.push(args);
+        if (args.includes("--max-used-space")) {
+          return { code: 125, stdout: "", stderr: "unknown flag: --max-used-space" };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    await run({ apply: true, deps: old });
+    assert.deepEqual(dockerCalls.at(-1), ["builder", "prune", "-f", "--keep-storage", "10GB"]);
+  });
+});
+
+describe("janitor helpers", () => {
+  it("maps disk usage to levels", () => {
+    assert.equal(pressureLevel(10), 0);
+    assert.equal(pressureLevel(75), 1);
+    assert.equal(pressureLevel(90), 2);
+  });
+
+  it("measures the newest mtime below a tree, ignoring node_modules, and its size", async () => {
+    const t = await createTestServices();
+    try {
+      const dir = join(t.paths.home, "tree");
+      await mkdir(join(dir, "a", "node_modules"), { recursive: true });
+      await writeFile(join(dir, "a", "f.txt"), "12345");
+      await writeFile(join(dir, "a", "node_modules", "big"), "x");
+      await age(dir, Date.now() - DAY);
+      await utimes(join(dir, "a", "node_modules", "big"), new Date(), new Date());
+      const newest = await newestMtime(dir);
+      assert.ok(Date.now() - newest > DAY - 60_000);
+      await utimes(join(dir, "a", "f.txt"), new Date(), new Date());
+      const touched = await newestMtime(dir);
+      assert.ok(Date.now() - touched < 60_000);
+      const size = await treeSize(dir);
+      assert.ok(size >= 6);
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

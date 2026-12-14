@@ -1,0 +1,465 @@
+import assert from "node:assert/strict";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+import { createModule as createMcpModule, TOOLS } from "../../src/mcp/index.js";
+import { startTestDaemon } from "../helpers/daemon.js";
+import { createProject } from "../helpers/services.js";
+
+/** @import { TestDaemon } from '../helpers/daemon.js' */
+
+const ORCHESTRATOR_ONLY = [
+  "set_status",
+  "list_requests",
+  "reply",
+  "queue_enqueue",
+  "queue_cancel",
+  "queue_move",
+  "queue_set_priority",
+  "queue_park",
+  "queue_resume",
+  "queue_clear",
+  "job_retry",
+  "ack_jobs",
+  "notify_humans",
+];
+const AGENT_PLUS = ["post_request", "request_approval", "report_progress"];
+/** Read tools a job's agent shares, limited to its own job and requests. */
+const WORKER = ["get_status", "my_requests", "get_replies", "job_get", "job_output", "job_result"];
+const READ = [
+  ...WORKER,
+  "get_live_status",
+  "queue_list",
+  "jobs_unacked",
+  "list_projects",
+  "list_people",
+  "approvals_pending",
+  "usage_summary",
+  "nodes_list",
+];
+
+/**
+ * @param {string} url
+ * @param {string} [token]
+ */
+async function connect(url, token) {
+  const client = new Client({ name: "vespiary-test", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+    requestInit: token ? { headers: { authorization: `Bearer ${token}` } } : {},
+  });
+  await client.connect(transport);
+  return client;
+}
+
+/**
+ * @param {Client} client
+ * @param {string} name
+ * @param {Record<string, unknown>} [args]
+ * @returns {Promise<{ text: string, data: any, isError: boolean }>}
+ */
+async function call(client, name, args = {}) {
+  const response = await client.callTool({ name, arguments: args });
+  const content = /** @type {{ type: string, text: string }[]} */ (response.content);
+  return {
+    text: content.map((part) => part.text).join("\n"),
+    data: response.structuredContent,
+    isError: Boolean(response.isError),
+  };
+}
+
+/**
+ * @param {Client} client
+ * @param {string} name
+ * @param {Record<string, unknown>} [args]
+ */
+async function ok(client, name, args = {}) {
+  const response = await call(client, name, args);
+  assert.equal(response.isError, false, `${name} failed: ${response.text}`);
+  return response;
+}
+
+/** @param {Client} client */
+async function toolNames(client) {
+  const listed = await client.listTools();
+  return listed.tools.map((tool) => tool.name).toSorted();
+}
+
+/**
+ * @param {{ contents: ({ text: string } | { blob: string })[] }} resource
+ */
+const resourceText = (resource) => {
+  const first = resource.contents[0];
+  return first && "text" in first ? first.text : "";
+};
+
+describe("MCP server", () => {
+  /** @type {TestDaemon} */
+  let d;
+  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'node', string>} */
+  const tokens = /** @type {any} */ ({});
+  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer', Client>} */
+  const clients = /** @type {any} */ ({});
+
+  before(async () => {
+    d = await startTestDaemon({ modules: [createMcpModule()] });
+    await createProject(d.services, "demo");
+    for (const role of /** @type {const} */ (["admin", "orchestrator", "agent", "observer", "node"])) {
+      const created = await d.services.tokens.create({ label: role, role });
+      tokens[role] = created.token;
+    }
+    for (const role of /** @type {const} */ (["admin", "orchestrator", "agent", "observer"])) {
+      clients[role] = await connect(d.url, tokens[role]);
+    }
+  });
+
+  after(async () => {
+    for (const client of Object.values(clients)) await client.close();
+    await d.stop();
+  });
+
+  it("lists exactly the tools each role may use", async () => {
+    const admin = await toolNames(clients.admin);
+    assert.deepEqual(admin, TOOLS.map((tool) => tool.name).toSorted());
+    assert.deepEqual(admin, [...ORCHESTRATOR_ONLY, ...AGENT_PLUS, ...READ].toSorted());
+    const orchestrator = await toolNames(clients.orchestrator);
+    assert.deepEqual(orchestrator, admin);
+    const agent = await toolNames(clients.agent);
+    assert.deepEqual(agent, [...AGENT_PLUS, ...WORKER].toSorted());
+    const observer = await toolNames(clients.observer);
+    assert.deepEqual(observer, [...READ].toSorted());
+
+    const listed = await clients.agent.listTools();
+    const post = listed.tools.find((tool) => tool.name === "post_request");
+    assert.equal(post?.inputSchema.additionalProperties, false);
+    assert.deepEqual(post?.inputSchema.required, ["text"]);
+  });
+
+  it("refuses forbidden tools, unauthenticated callers and node tokens", async () => {
+    const enqueue = await call(clients.agent, "queue_enqueue", { project: "demo", title: "x", prompt: "y" });
+    assert.equal(enqueue.isError, true);
+    assert.match(enqueue.text, /not found/);
+    const post = await call(clients.observer, "post_request", { text: "hi" });
+    assert.equal(post.isError, true);
+    const jobs = await d.services.queue.list();
+    assert.equal(jobs.length, 0);
+
+    await assert.rejects(connect(d.url), /E_UNAUTHENTICATED/);
+    await assert.rejects(connect(d.url, tokens.node), /E_FORBIDDEN/);
+    await assert.rejects(connect(d.url, "vsp_t_0000000000aaaaaaaaaaaa_xxxxxxxxxxxxxxxxxxxxxxxx"), /E_UNAUTHENTICATED/);
+
+    const get = await d.httpFetch("/mcp", { token: tokens.observer });
+    assert.equal(get.status, 405);
+  });
+
+  it("validates tool input with zod and reports service errors as tool errors", async () => {
+    const extra = await call(clients.orchestrator, "queue_move", { id: "j_x", to: "sideways" });
+    assert.equal(extra.isError, true);
+    assert.match(extra.text, /Invalid arguments|invalid/i);
+    const missing = await call(clients.orchestrator, "job_get", { id: "j_missing" });
+    assert.equal(missing.isError, true);
+    assert.match(missing.text, /^E_NOT_FOUND: job j_missing not found/);
+    const unknownField = await call(clients.agent, "post_request", { text: "hi", sudo: true });
+    assert.equal(unknownField.isError, true);
+  });
+
+  it("lets the orchestrator steer the queue, audited, while observers watch", async () => {
+    const first = await ok(clients.orchestrator, "queue_enqueue", {
+      project: "demo",
+      title: "first",
+      prompt: "do one",
+    });
+    const second = await ok(clients.orchestrator, "queue_enqueue", {
+      project: "demo",
+      title: "second",
+      prompt: "do two",
+      priority: 0,
+    });
+    const firstId = first.data.job.id;
+    const secondId = second.data.job.id;
+    assert.equal(first.data.job.prompt, undefined, "listings leave prompts out");
+
+    await ok(clients.orchestrator, "queue_move", { id: secondId, to: "top" });
+    const listed = await ok(clients.observer, "queue_list");
+    assert.deepEqual(
+      listed.data.jobs.map((/** @type {any} */ job) => job.id),
+      [secondId, firstId],
+    );
+    assert.match(listed.text, new RegExp(`${secondId} \\[queued #1, p0\\] second \\(demo\\)`));
+
+    await ok(clients.orchestrator, "queue_set_priority", { id: firstId, priority: 5 });
+    await ok(clients.orchestrator, "queue_park", { id: secondId });
+    const parked = await d.services.jobs.get(secondId);
+    assert.equal(parked.state, "parked");
+    await ok(clients.orchestrator, "queue_resume", { id: secondId });
+    await ok(clients.orchestrator, "queue_cancel", { id: secondId, reason: "not needed" });
+    await ok(clients.orchestrator, "job_retry", { id: secondId });
+    const retried = await d.services.jobs.get(secondId);
+    assert.equal(retried.state, "queued");
+
+    const details = await ok(clients.observer, "job_get", { id: firstId });
+    assert.match(details.text, /prompt:\ndo one/);
+    assert.equal(details.data.job.priority, 5);
+
+    const audit = await d.services.audit.list({ action: "queue.enqueue" });
+    assert.equal(audit.length, 2);
+    assert.equal(audit[0]?.actor, "token:orchestrator");
+
+    await d.services.queue.clear({}, { by: "test" });
+  });
+
+  it("carries requests from agents to the orchestrator and replies back, tracking unread replies", async () => {
+    const posted = await ok(clients.agent, "post_request", {
+      title: "Need a review",
+      text: "Please review branch feature/x",
+      from: "worker",
+      session_id: "cse_1",
+    });
+    const id = posted.data.id;
+    const open = await ok(clients.orchestrator, "list_requests");
+    assert.match(open.text, /Need a review/);
+    assert.match(open.text, /from worker via token:agent/);
+    await ok(clients.orchestrator, "reply", { id, text: "Queued a review", close: true });
+
+    const mine = await ok(clients.agent, "my_requests");
+    assert.equal(mine.data.requests.length, 1);
+    assert.equal(mine.data.requests[0].newReplies, 1);
+    assert.equal(mine.data.requests[0].status, "closed");
+    const bySession = await ok(clients.observer, "my_requests", { session_id: "cse_1" });
+    assert.equal(bySession.data.requests[0].id, id);
+
+    const replies = await ok(clients.agent, "get_replies", { id });
+    assert.match(replies.text, /Queued a review/);
+    assert.equal(replies.data.request.accountRef, undefined);
+    const reread = await ok(clients.agent, "my_requests");
+    assert.equal(reread.data.requests[0].newReplies, 0);
+
+    const observerMine = await ok(clients.observer, "my_requests");
+    assert.equal(observerMine.data.requests.length, 0, "requests are scoped to the token by default");
+
+    const owner = await d.services.requests.post({
+      text: "private: my bank pin is 1234",
+      source: "chat",
+      chatKind: "dm",
+      fromLabel: "Ana",
+      accountRef: "acct-ana",
+    });
+    const job = await d.services.queue.enqueue({ project: "demo", title: "nosy", prompt: "p" }, { by: "test" });
+    const scoped = await d.services.tokens.create({ label: "nosy", role: "agent", scope: `job:${job.id}` });
+    const nosy = await connect(d.url, scoped.token);
+    try {
+      const named = await ok(nosy, "my_requests", { account_id: "acct-ana" });
+      assert.equal(named.data.requests.length, 0);
+      const read = await call(nosy, "get_replies", { id: owner.id });
+      assert.match(read.text, /E_FORBIDDEN/);
+      const filed = await ok(nosy, "post_request", { text: "as Ana", account_id: "acct-ana" });
+      const stored = await d.services.requests.get(filed.data.id);
+      assert.equal(stored.accountRef, `token:${scoped.id}`);
+    } finally {
+      await nosy.close();
+      await d.services.queue.cancel(job.id, { by: "test" });
+    }
+  });
+
+  it("publishes the board as a tool result and as a resource", async () => {
+    await ok(clients.orchestrator, "set_status", { text: "## Now\n- reviewing feature/x" });
+    const board = await ok(clients.observer, "get_status");
+    assert.match(board.text, /reviewing feature\/x/);
+    assert.equal(board.data.updatedBy, "token:orchestrator");
+
+    const resources = await clients.observer.listResources();
+    assert.deepEqual(resources.resources.map((resource) => resource.uri).toSorted(), [
+      "vespiary://board",
+      "vespiary://queue",
+    ]);
+    const read = await clients.observer.readResource({ uri: "vespiary://board" });
+    assert.match(resourceText(read), /reviewing feature/);
+    const queue = await clients.observer.readResource({ uri: "vespiary://queue" });
+    assert.deepEqual(JSON.parse(resourceText(queue)), { jobs: [] });
+    const agentResources = await clients.agent.listResources();
+    assert.deepEqual(
+      agentResources.resources.map((resource) => resource.uri),
+      ["vespiary://board"],
+    );
+  });
+
+  it("lets a job's agent report progress for its own job only, and acks finished jobs", async () => {
+    const job = await d.services.queue.enqueue({ project: "demo", title: "work", prompt: "p" }, { by: "test" });
+    const nodeId = d.daemon.ctx.nodeId;
+    const leased = await d.services.queue.lease({ nodeId });
+    assert.equal(leased?.id, job.id);
+    await d.services.queue.markRunning(job.id, leased.leaseToken, { pid: 1 });
+    const scoped = await d.services.tokens.create({ label: `job ${job.id}`, role: "agent", scope: `job:${job.id}` });
+    const worker = await connect(d.url, scoped.token);
+    try {
+      await ok(worker, "report_progress", { text: "tests green, writing docs" });
+      const other = await call(worker, "report_progress", { text: "x", job_id: "j_other" });
+      assert.equal(other.isError, true);
+      assert.match(other.text, /E_FORBIDDEN/);
+      const unscoped = await call(clients.agent, "report_progress", { text: "x" });
+      assert.match(unscoped.text, /E_INVALID: job_id is required/);
+
+      const live = await ok(clients.observer, "get_live_status");
+      assert.match(live.text, /## Running/);
+      assert.match(live.text, /progress: tests green, writing docs/);
+      const json = await ok(clients.observer, "get_live_status", { format: "json" });
+      assert.equal(json.data.running[0].progress, "tests green, writing docs");
+      assert.equal(json.data.leader.nodeId, nodeId);
+
+      const files = d.daemon.ctx.paths.job(job.id);
+      await mkdir(dirname(files.output), { recursive: true });
+      await writeFile(files.output, '{"type":"text"}\n{"type":"result"}\n');
+      await writeFile(files.result, "# Done\nAll good.\n");
+      const output = await ok(clients.observer, "job_output", { id: job.id, tail: 1 });
+      assert.equal(output.text, '{"type":"result"}\n');
+      const resultFile = await ok(clients.observer, "job_result", { id: job.id });
+      assert.match(resultFile.text, /All good/);
+      const own = await ok(worker, "job_result", { id: job.id });
+      assert.match(own.text, /All good/);
+      const elsewhere = await call(clients.agent, "job_get", { id: job.id });
+      assert.match(elsewhere.text, /E_FORBIDDEN/);
+
+      await d.services.queue.complete(job.id, leased.leaseToken, { resultSummary: "done" });
+      const late = await call(worker, "report_progress", { text: "x" });
+      assert.match(late.text, /E_CONFLICT/);
+      const unacked = await ok(clients.orchestrator, "jobs_unacked");
+      assert.match(unacked.text, new RegExp(`${job.id} \\[succeeded`));
+      const ids = unacked.data.jobs.map((/** @type {any} */ item) => item.id);
+      const acked = await ok(clients.orchestrator, "ack_jobs", { ids });
+      assert.ok(acked.data.acked.includes(job.id));
+      const none = await ok(clients.orchestrator, "jobs_unacked");
+      assert.equal(none.text, "Every finished job is acknowledged.");
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it("never follows a symlink an agent plants in its job directory", async () => {
+    const job = await d.services.queue.enqueue({ project: "demo", title: "plant", prompt: "p" }, { by: "test" });
+    const scoped = await d.services.tokens.create({ label: `job ${job.id}`, role: "agent", scope: `job:${job.id}` });
+    const worker = await connect(d.url, scoped.token);
+    try {
+      const secret = join(d.daemon.ctx.paths.home, "planted-secret");
+      await writeFile(secret, "TOP SECRET\n");
+      const files = d.daemon.ctx.paths.job(job.id);
+      await mkdir(dirname(files.output), { recursive: true });
+      await symlink(secret, files.result);
+      await symlink(secret, files.output);
+      await symlink(secret, `${files.output}.gz`);
+      const result = await ok(worker, "job_result", { id: job.id });
+      assert.doesNotMatch(result.text, /TOP SECRET/);
+      assert.equal(result.data.text, null);
+      const output = await ok(worker, "job_output", { id: job.id });
+      assert.doesNotMatch(output.text, /TOP SECRET/);
+      assert.equal(output.data.size, 0);
+    } finally {
+      await worker.close();
+      await d.services.queue.cancel(job.id, { by: "test" });
+    }
+  });
+
+  it("asks humans for approval and returns the decision when waiting", async () => {
+    const waiting = call(clients.agent, "request_approval", {
+      kind: "git.push",
+      summary: "Force push feature/x",
+      wait_sec: 10,
+    });
+    /** @type {import('../../src/services/approvals.js').Approval[]} */
+    let pending = [];
+    while (pending.length === 0) {
+      await sleep(10);
+      pending = await d.services.approvals.pending();
+    }
+    const listed = await ok(clients.observer, "approvals_pending");
+    assert.match(listed.text, /Force push feature\/x/);
+    await d.services.approvals.decide(pending[0].ref, { approve: true, by: "owner", via: "test", roles: ["owner"] });
+    const decided = await waiting;
+    assert.equal(decided.isError, false);
+    assert.equal(decided.data.approval.state, "approved");
+    assert.match(decided.text, /was approved by owner/);
+  });
+
+  it("needs an approval, used once, before the orchestrator may clear the queue", async () => {
+    await d.services.queue.enqueue({ project: "demo", title: "a", prompt: "p" }, { by: "test" });
+    await d.services.queue.enqueue({ project: "demo", title: "b", prompt: "p" }, { by: "test" });
+    const asked = await ok(clients.orchestrator, "queue_clear", { project: "demo" });
+    assert.equal(asked.data.status, "pending");
+    const ref = asked.data.ref;
+    const approval = await d.services.approvals.get(ref);
+    assert.match(approval.summary, /cancel 2 queued job\(s\) of project demo/);
+
+    const early = await ok(clients.orchestrator, "queue_clear", { project: "demo", approval_ref: ref });
+    assert.equal(early.data.status, "pending");
+    const mismatch = await call(clients.orchestrator, "queue_clear", { approval_ref: ref });
+    assert.match(mismatch.text, /E_FORBIDDEN: .*different clear/);
+
+    await d.services.approvals.decide(ref, { approve: true, by: "owner", via: "test", roles: ["owner"] });
+    const cleared = await ok(clients.orchestrator, "queue_clear", { project: "demo", approval_ref: ref });
+    assert.equal(cleared.data.cancelled, 2);
+    const reused = await call(clients.orchestrator, "queue_clear", { project: "demo", approval_ref: ref });
+    assert.match(reused.text, /E_CONFLICT: approval .* already used/);
+
+    await d.services.queue.enqueue({ project: "demo", title: "c", prompt: "p" }, { by: "test" });
+    const direct = await ok(clients.admin, "queue_clear", {});
+    assert.equal(direct.data.cancelled, 1, "admins (humans) clear directly");
+  });
+
+  it("queues chat notifications for the messaging module", async () => {
+    await d.services.people.create({
+      name: "Ana",
+      roles: ["owner"],
+      identities: { telegram: ["12345"] },
+    });
+    const unknown = await call(clients.orchestrator, "notify_humans", { text: "hi", to: ["Nobody"] });
+    assert.match(unknown.text, /E_NOT_FOUND/);
+    const sent = await ok(clients.orchestrator, "notify_humans", {
+      text: "Blocked on a decision",
+      kind: "blocked",
+      to: ["Ana", "approver"],
+    });
+    assert.match(sent.text, /No messaging channel is enabled/);
+    const event = await d.services.eventsLog.latest("messaging.notify");
+    assert.deepEqual(event?.data, {
+      kind: "blocked",
+      text: "Blocked on a decision",
+      to: ["Ana", "approver"],
+      dm: false,
+      channel: null,
+      by: "token:orchestrator",
+    });
+
+    const people = await ok(clients.observer, "list_people");
+    assert.deepEqual(people.data.people[0].platforms, ["telegram"]);
+    assert.equal(people.data.people[0].identities, undefined, "chat ids stay private");
+    const full = await ok(clients.admin, "list_people");
+    assert.deepEqual(full.data.people[0].identities, { telegram: ["12345"] });
+  });
+
+  it("reports projects without embedded credentials, usage and nodes", async () => {
+    await d.services.projects.create({
+      name: "secret-repo",
+      sourceKind: "git",
+      source: "https://user:hunter2@git.example.com/org/repo.git",
+    });
+    const projects = await ok(clients.observer, "list_projects");
+    assert.doesNotMatch(projects.text, /hunter2/);
+    assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);
+
+    await d.services.usage.record({ provider: "codex", role: "swarm", inputTokens: 1200, outputTokens: 300 });
+    const usage = await ok(clients.observer, "usage_summary", { by: "provider", since: "1h" });
+    assert.deepEqual(
+      usage.data.rows.map((/** @type {any} */ row) => [row.key, row.inputTokens]),
+      [["codex", 1200]],
+    );
+    const badSince = await call(clients.observer, "usage_summary", { since: "yesterday-ish" });
+    assert.equal(badSince.isError, true);
+
+    const nodes = await ok(clients.observer, "nodes_list");
+    assert.equal(nodes.data.nodes.length, 1);
+    assert.match(nodes.text, /, leader\): online/);
+  });
+});

@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { pathExists, readJson } from "../../src/core/fs.js";
+import { processStartTime } from "../../src/executor/proc.js";
+import { stateFile } from "../../src/executor/state.js";
+import { waitUntil } from "../helpers/wait.js";
+import { createExecutorHarness, createSourceRepo, isAlive, waitForState } from "./setup.js";
+
+/** @import { PidInfo } from '../../src/executor/wrapper.js' */
+
+/**
+ * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
+ * @param {Record<string, string>} agentEnv
+ * @param {number} [maxAttempts]
+ */
+async function startLongJob(h, agentEnv, maxAttempts = 3) {
+  const source = await createSourceRepo();
+  h.track(source);
+  await h.agentEnv(agentEnv);
+  await h.services.projects.create({ name: "demo", sourceKind: "path", source });
+  return h.services.queue.enqueue(
+    { project: "demo", title: "Long", prompt: "x", provider: "claude", maxAttempts },
+    { by: "test" },
+  );
+}
+
+/**
+ * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
+ * @param {string} jobId
+ */
+async function pidInfo(h, jobId) {
+  const file = h.paths.job(jobId).pidfile;
+  await waitUntil(
+    async () => {
+      const raw = await readJson(file, null);
+      const info = /** @type {PidInfo | null} */ (raw);
+      return Boolean(info?.agentPid);
+    },
+    { what: "agent pid" },
+  );
+  const info = await readJson(file, null);
+  return /** @type {PidInfo} */ (info);
+}
+
+describe("executor restart", () => {
+  it("keeps agents running across a daemon restart and reattaches to them", async (t) => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: "1500" });
+    const first = h.executor();
+    const second = h.executor();
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ["running"]);
+    const info = await pidInfo(h, job.id);
+    await first.stop();
+    assert.ok(isAlive(info.pid), "the wrapper outlives the executor");
+    assert.ok(isAlive(/** @type {number} */ (info.agentPid)), "the agent outlives the executor");
+
+    await second.start();
+    const status = await second.status();
+    assert.deepEqual(
+      status.jobs.map((entry) => [entry.id, entry.pid]),
+      [[job.id, info.pid]],
+    );
+    const done = await waitForState(h.services, job.id, ["succeeded", "failed", "parked"]);
+    assert.equal(done.state, "succeeded", done.error ?? "");
+    assert.equal(done.attempts, 0, "no failed attempt: the agent ran once");
+    const usage = await h.services.usage.summary({ jobId: job.id });
+    assert.equal(usage[0]?.inputTokens, 1500);
+  });
+
+  it("settles a job that finished while the daemon was down", async (t) => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: "300" });
+    const first = h.executor();
+    const second = h.executor();
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ["running"]);
+    await first.stop();
+    await waitUntil(() => pathExists(h.paths.job(job.id).status), { what: "status.json" });
+    const running = await h.services.jobs.get(job.id);
+    assert.equal(running.state, "running");
+    await second.start();
+    const done = await waitForState(h.services, job.id, ["succeeded", "failed", "parked"]);
+    assert.equal(done.state, "succeeded");
+    assert.equal(done.resultSummary, "Done: all good.");
+  });
+
+  it("fails (retryably) a job whose processes died with the machine", async (t) => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: "30000" }, 1);
+    const first = h.executor();
+    const second = h.executor();
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ["running"]);
+    const info = await pidInfo(h, job.id);
+    await first.stop();
+    process.kill(-info.pid, "SIGKILL");
+    process.kill(-(/** @type {number} */ (info.agentPid)), "SIGKILL");
+    await waitUntil(async () => !isAlive(info.pid) && !isAlive(/** @type {number} */ (info.agentPid)), {
+      what: "processes to die",
+    });
+    const statusLeft = await pathExists(h.paths.job(job.id).status);
+    assert.equal(statusLeft, false);
+
+    await second.start();
+    const done = await waitForState(h.services, job.id, ["parked", "failed", "succeeded"]);
+    assert.equal(done.state, "parked", "retryable failure on the last attempt parks the job");
+    assert.match(done.error ?? "", /died without writing a status/);
+  });
+
+  it("never signals a pid from a stale pidfile that now leads another process group", async (t) => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: "30000" }, 1);
+    const first = h.executor();
+    const second = h.executor();
+    const bystander = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    t.after(async () => {
+      bystander.kill("SIGKILL");
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ["running"]);
+    const info = await pidInfo(h, job.id);
+    await first.stop();
+    process.kill(-info.pid, "SIGKILL");
+    process.kill(-(/** @type {number} */ (info.agentPid)), "SIGKILL");
+    const pid = /** @type {number} */ (bystander.pid);
+    const reused = await processStartTime(pid);
+    await writeFile(
+      h.paths.job(job.id).pidfile,
+      JSON.stringify({ ...info, pid, startTime: (reused ?? 0) + 1000, agentPid: null, agentStartTime: null }),
+    );
+    await h.services.queue.cancel(job.id, { by: "test" });
+
+    await second.start();
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+        return !left;
+      },
+      { what: "the stale job to be cleaned up" },
+    );
+    await sleep(2600);
+    assert.ok(isAlive(pid), "a process that only reuses the pid is left alone");
+  });
+
+  it("requeues a job the daemon was still preparing when it stopped", async (t) => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, {});
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const leased = await h.services.queue.lease({ nodeId: h.nodeId });
+    assert.equal(leased?.id, job.id);
+    await executor.start();
+    const done = await waitForState(h.services, job.id, ["succeeded", "failed", "parked"]);
+    assert.equal(done.state, "succeeded");
+    assert.equal(done.attempts, 1, "one failed attempt");
+    const output = await readFile(h.paths.job(job.id).output, "utf8");
+    assert.match(output, /"type":"args"/);
+  });
+});

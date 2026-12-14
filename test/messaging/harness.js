@@ -1,0 +1,134 @@
+import { createLogger } from "../../src/core/logger.js";
+import { createHub } from "../../src/messaging/hub.js";
+import { createPlatform as createMemoryPlatform } from "../../src/messaging/platforms/memory.js";
+import { createTestServices } from "../helpers/services.js";
+import { waitUntil } from "../helpers/wait.js";
+
+/** @import { MemoryPlatform } from '../../src/messaging/platforms/memory.js' */
+
+export const GROUP = "120363000000000001@g.us";
+export const PHONES = Object.freeze({
+  alice: "15555550100",
+  bob: "15555550101",
+  carol: "15555550102",
+  dave: "15555550103",
+  stranger: "15555550199",
+});
+
+const HOUR = 3_600_000;
+
+/**
+ * A hub over real services (sqlite, manual clock) whose every platform is the in-memory one. People: Alice (owner),
+ * Bob (approver), Carol (member, prefers DMs), Dave (observer), all on WhatsApp.
+ * @param {{ channels?: any[], messaging?: Record<string, unknown>, people?: boolean,
+ *   transcriber?: import('../../src/messaging/voice.js').Transcriber }} [options]
+ */
+export async function createHarness(options = {}) {
+  const t = await createTestServices({ approvals: { pollMs: 20 } });
+  /** @type {Map<string, MemoryPlatform>} */
+  const instances = new Map();
+  /** @param {import('../../src/messaging/model.js').PlatformOptions} platformOptions */
+  const factory = (platformOptions) => {
+    const platform = createMemoryPlatform(platformOptions);
+    instances.set(platformOptions.channel.id, platform);
+    return platform;
+  };
+  if (options.people !== false) {
+    await t.services.people.create({ name: "Alice", roles: ["owner"], identities: { whatsapp: [PHONES.alice] } });
+    await t.services.people.create({ name: "Bob", roles: ["approver"], identities: { whatsapp: [PHONES.bob] } });
+    await t.services.people.create({
+      name: "Carol",
+      roles: ["member"],
+      identities: { whatsapp: [PHONES.carol] },
+      preferDm: true,
+    });
+    await t.services.people.create({ name: "Dave", roles: ["observer"], identities: { whatsapp: [PHONES.dave] } });
+  }
+  let leader = true;
+  await t.services.settings.update("messaging", {
+    channels: options.channels ?? [{ id: "wa", platform: "whatsapp", group: GROUP }],
+    ...options.messaging,
+  });
+  const ctx = {
+    config: /** @type {any} */ ({}),
+    services: t.services,
+    events: t.events,
+    log: createLogger({ level: "silent" }),
+    paths: t.paths,
+    nodeId: t.nodeId,
+    isLeader: () => true,
+    leaderEpoch: () => 1,
+    verifyLeader: async () => leader,
+    url: () => null,
+    secrets: /** @type {any} */ ({}),
+    clock: t.clock,
+  };
+  const factories = { whatsapp: factory, telegram: factory, discord: factory, slack: factory };
+  const hub = createHub(ctx, {
+    factories,
+    intervals: { outboxMs: HOUR, repliesMs: HOUR, briefMs: HOUR, batchMs: HOUR, superviseMs: HOUR },
+    transcriber: options.transcriber,
+  });
+  await hub.start();
+  await waitUntil(
+    () => [...instances.values()].every((platform) => platform.status().status !== "stopped") && instances.size > 0,
+  );
+
+  /**
+   * Waits for the channel's inbound lane, then for the forwards it queued.
+   * @param {string} id
+   */
+  const settleInbound = async (id) => {
+    const runtime = hub.runtime(id);
+    await runtime?.chain;
+    await runtime?.forwards;
+  };
+
+  /** @param {string} [id] */
+  const platform = (id = "wa") => {
+    const found = instances.get(id);
+    if (!found) throw new Error(`no platform ${id}`);
+    return found;
+  };
+
+  return {
+    ...t,
+    hub,
+    instances,
+    platform,
+    /** @param {boolean} value  false: this node was deposed and has not stopped its modules yet */
+    setLeader(value) {
+      leader = value;
+    },
+    /** @param {string} [id] */
+    sent: (id = "wa") => platform(id).memory.sent,
+    /**
+     * Delivers an inbound message and waits until the router has handled it.
+     * @param {Parameters<MemoryPlatform['memory']['receive']>[0]} message
+     * @param {string} [id]
+     */
+    async receive(message, id = "wa") {
+      platform(id).memory.receive(message);
+      await settleInbound(id);
+    },
+    /**
+     * @param {Parameters<MemoryPlatform['memory']['reactTo']>[0]} reaction
+     * @param {string} [id]
+     */
+    async react(reaction, id = "wa") {
+      platform(id).memory.reactTo(reaction);
+      await settleInbound(id);
+    },
+    /** Lets event handlers run, then delivers the outbox. */
+    async settle() {
+      await hub.progress.idle();
+      await hub.drainOutbox();
+    },
+    async stop() {
+      await hub.stop();
+      await t.cleanup();
+    },
+  };
+}
+
+/** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */

@@ -1,0 +1,7 @@
+# Bootstrap config for compose.yaml (docs/configuration.md). Requests through Docker's port mapping do not come from
+# loopback, so the dashboard needs its origin spelled out; with another VESPIARY_PORT, change it here too. The seed
+# fills empty settings only: later changes in the dashboard or the CLI win.
+seed:
+  settings:
+    dashboard:
+      origins: ["http://localhost:7700"]

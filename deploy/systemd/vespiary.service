@@ -1,0 +1,52 @@
+# System service: Vespiary runs as the dedicated `vespiary` user with its data in /var/lib/vespiary.
+#   sudo useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
+#   sudo install -m 0644 vespiary.service /etc/systemd/system/
+# Jobs run as the separate `vespiary-agent` user (VESPIARY_AGENT_USER below): install vespiary-agent.socket and
+# vespiary-agent@.service as their header says, or the daemon leases no jobs. Remove the line to run jobs as vespiary.
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary
+# `sudo vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary` writes this same unit for
+# the Node.js and the package it finds; test/deploy keeps the two in step.
+
+[Unit]
+Description=Vespiary agent orchestrator
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vespiary
+Group=vespiary
+Environment=VESPIARY_HOME=/var/lib/vespiary
+Environment=HOME=/var/lib/vespiary
+Environment=PATH=/var/lib/vespiary/.local/bin:/var/lib/vespiary/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+Environment=VESPIARY_AGENT_USER=vespiary-agent
+# Without VESPIARY_AGENT_USER and with lingering on (`loginctl enable-linger vespiary`), jobs start as transient
+# units of vespiary's user manager; the executor finds it at /run/user/<uid> by itself.
+WorkingDirectory=~
+ExecStart=/usr/bin/env vespiary daemon
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# Only the daemon stops with the unit: jobs and the orchestrator's tmux session keep running through a restart or
+# an upgrade, and the daemon picks them up again when it starts.
+KillMode=process
+KillSignal=SIGTERM
+# 0007: what the daemon creates for jobs stays open to its group, which the agent user is in. The daemon itself keeps
+# master.key, the database and its socket private.
+UMask=0007
+LimitNOFILE=65536
+
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

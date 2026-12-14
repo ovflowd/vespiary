@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable, Writable } from "node:stream";
+import { after, before, describe, it } from "node:test";
+
+import {
+  parseAccountArg,
+  parseListen,
+  parsePersonArg,
+  parseProjectArg,
+  splitBranch,
+} from "../../src/cli/commands/init.js";
+import { readSecret, readValueArg } from "../../src/cli/input.js";
+import { createOutput } from "../../src/cli/io.js";
+import { tempDir } from "./helpers.js";
+
+describe("init flag parsers", () => {
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  before(async () => {
+    temp = await tempDir();
+  });
+  after(async () => {
+    await temp.cleanup();
+  });
+
+  it("parses --listen", () => {
+    assert.deepEqual(parseListen("7700"), { host: "127.0.0.1", port: 7700 });
+    assert.deepEqual(parseListen("0.0.0.0:8080"), { host: "0.0.0.0", port: 8080 });
+    assert.deepEqual(parseListen("[::1]:7700"), { host: "::1", port: 7700 });
+    assert.throws(() => parseListen("70000"), /expected \[host:\]port/);
+    assert.throws(() => parseListen("host:"), /expected \[host:\]port/);
+  });
+
+  it("splits a branch without breaking scp-style or URL user info", () => {
+    assert.deepEqual(splitBranch("git@github.com:org/repo.git"), {
+      source: "git@github.com:org/repo.git",
+      branch: null,
+    });
+    assert.deepEqual(splitBranch("git@github.com:org/repo.git@main"), {
+      source: "git@github.com:org/repo.git",
+      branch: "main",
+    });
+    assert.deepEqual(splitBranch("https://user@host/repo.git"), { source: "https://user@host/repo.git", branch: null });
+    assert.deepEqual(splitBranch("https://user@host/repo.git@dev"), {
+      source: "https://user@host/repo.git",
+      branch: "dev",
+    });
+    assert.deepEqual(splitBranch("/srv/repo@release/1.x"), { source: "/srv/repo", branch: "release/1.x" });
+    assert.deepEqual(splitBranch("./repo"), { source: "./repo", branch: null });
+  });
+
+  it("parses --project for git and path sources", () => {
+    assert.deepEqual(parseProjectArg("web=git@github.com:org/web.git@main", "/"), {
+      name: "web",
+      sourceKind: "git",
+      source: "git@github.com:org/web.git",
+      defaultBranch: "main",
+    });
+    assert.deepEqual(parseProjectArg("api=https://example.com/api.git", "/"), {
+      name: "api",
+      sourceKind: "git",
+      source: "https://example.com/api.git",
+    });
+    assert.deepEqual(parseProjectArg("local=.", temp.dir), { name: "local", sourceKind: "path", source: temp.dir });
+    assert.throws(() => parseProjectArg("gone=./missing", temp.dir), /does not exist/);
+    assert.throws(() => parseProjectArg("Bad Name=.", temp.dir), /lower-case/);
+    assert.throws(() => parseProjectArg("noequals", temp.dir), /name=<git-url\|path>/);
+  });
+
+  it("parses --person with roles after the last colon", () => {
+    assert.deepEqual(parsePersonArg("Ana Clara:owner"), { name: "Ana Clara", roles: ["owner"] });
+    assert.throws(() => parsePersonArg("Ana Clara"), /expects name:role.*--owner/);
+    assert.throws(() => parsePersonArg("Ana:"), /expects name:role/);
+    assert.deepEqual(parsePersonArg("Bob:approver,observer"), { name: "Bob", roles: ["approver", "observer"] });
+    assert.throws(() => parsePersonArg("Eve:emperor"), /role/);
+    assert.throws(() => parsePersonArg(":owner"), /needs a name/);
+  });
+
+  it("parses --account kinds and sources", () => {
+    assert.deepEqual(parseAccountArg("claude=env:ANTHROPIC_API_KEY"), {
+      provider: "claude",
+      kind: "api_key",
+      source: "env:ANTHROPIC_API_KEY",
+    });
+    assert.deepEqual(parseAccountArg("claude:oauth=-"), { provider: "claude", kind: "oauth_token", source: "-" });
+    assert.deepEqual(parseAccountArg("codex:login"), { provider: "codex", kind: "cli_login", source: null });
+    assert.deepEqual(parseAccountArg("grok=login"), { provider: "grok", kind: "cli_login", source: null });
+    assert.throws(() => parseAccountArg("gemini=env:X"), /unknown provider/);
+    assert.throws(() => parseAccountArg("claude:magic=env:X"), /kind must be/);
+    assert.throws(() => parseAccountArg("claude"), /needs =<env:VAR/);
+  });
+});
+
+describe("secret and value arguments", () => {
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  before(async () => {
+    temp = await tempDir();
+    await writeFile(join(temp.dir, "token"), "s3cret\n");
+    await writeFile(join(temp.dir, "empty"), "\n");
+    await writeFile(join(temp.dir, "prompt.md"), "line one\nline two\n");
+  });
+  after(async () => {
+    await temp.cleanup();
+  });
+
+  /** @param {string} [stdin] @param {Record<string, string>} [env] */
+  const setup = (stdin, env = {}) => {
+    /** @type {string[]} */
+    const err = [];
+    const io = {
+      stdin: Object.assign(Readable.from(stdin === undefined ? [] : [stdin]), { isTTY: false }),
+      stdout: new Writable({ write: (_chunk, _encoding, callback) => callback() }),
+      stderr: new Writable({
+        write(chunk, _encoding, callback) {
+          err.push(String(chunk));
+          callback();
+        },
+      }),
+      env,
+      cwd: temp.dir,
+      interactive: false,
+    };
+    return { io, out: createOutput(io), err };
+  };
+
+  it("reads secrets from stdin, files and the environment without warnings", async () => {
+    const piped = setup("from-stdin\n");
+    const fromStdin = await readSecret({ ...piped, flag: "--api-key", value: "-" });
+    assert.equal(fromStdin, "from-stdin");
+    const bare = setup("bare\n");
+    const fromBareFlag = await readSecret({ ...bare, flag: "--api-key", value: true });
+    assert.equal(fromBareFlag, "bare");
+    const files = setup();
+    const fromAt = await readSecret({ ...files, flag: "--api-key", value: "@token" });
+    const fromFile = await readSecret({ ...files, flag: "--api-key", value: `file:${join(temp.dir, "token")}` });
+    assert.equal(fromAt, "s3cret");
+    assert.equal(fromFile, "s3cret");
+    const envs = setup(undefined, { KEY: "from-env" });
+    const fromEnv = await readSecret({ ...envs, flag: "--api-key", value: "env:KEY" });
+    assert.equal(fromEnv, "from-env");
+    assert.deepEqual([...piped.err, ...bare.err, ...files.err, ...envs.err], []);
+  });
+
+  it("warns about literal secrets and rejects empty or missing sources", async () => {
+    const literal = setup();
+    const value = await readSecret({ ...literal, flag: "--api-key", value: "sk-literal" });
+    assert.equal(value, "sk-literal");
+    assert.match(literal.err.join(""), /--api-key was given on the command line/);
+    await assert.rejects(readSecret({ ...setup(""), flag: "--token", value: "-" }), /nothing on stdin/);
+    await assert.rejects(readSecret({ ...setup(), flag: "--token", value: "@empty" }), /the file is empty/);
+    await assert.rejects(readSecret({ ...setup(), flag: "--token", value: "@nope" }), /cannot read/);
+    await assert.rejects(readSecret({ ...setup(), flag: "--token", value: "env:UNSET" }), /UNSET is not set/);
+  });
+
+  it("reads stdin only once per invocation", async () => {
+    const { io, out } = setup("once");
+    await readSecret({ io, out, flag: "--a", value: "-" });
+    await assert.rejects(readSecret({ io, out, flag: "--b", value: "-" }), /already read/);
+  });
+
+  it("reads plain values from stdin, @file or the argument", async () => {
+    const piped = setup("multi\nline\n");
+    const fromStdin = await readValueArg(piped.io, "-");
+    assert.equal(fromStdin, "multi\nline");
+    const fromFile = await readValueArg(setup().io, "@prompt.md");
+    assert.equal(fromFile, "line one\nline two");
+    const literal = await readValueArg(setup().io, "fix the bug");
+    assert.equal(literal, "fix the bug");
+  });
+});
