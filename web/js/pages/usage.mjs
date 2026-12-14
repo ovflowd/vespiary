@@ -5,13 +5,13 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  Meter,
   PageHeader,
+  ShareBar,
   Stat,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
-import { compact, num, totalTokens, usd } from '../lib/format.mjs';
+import { compact, num, percentOf, totalTokens, usd } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { location, setQuery } from '../lib/router.mjs';
@@ -60,11 +60,7 @@ const Totals = ({ totals }) => {
     <${Stat} label="Input" value=${compact(totals.inputTokens)} />
     <${Stat} label="Output" value=${compact(totals.outputTokens)} />
     <${Stat} label="Cache read" value=${compact(totals.cacheReadTokens)} />
-    <${Stat}
-      label="Cost"
-      value=${usd(totals.costUsd)}
-      hint="where the provider reports it"
-    />
+    <${Stat} label="Reported cost" value=${usd(totals.costUsd)} />
   </div>`;
 };
 
@@ -111,22 +107,21 @@ const PerDay = ({ since }) => {
 };
 
 /**
- * One group's usage, with its share of the largest group.
+ * One group's usage, with its share of the period's tokens.
  *
- * @param {{ row: any, by: string, maxTokens: number }} props - The row, the
- * grouping, and the largest group's tokens
+ * @param {{ row: any, by: string, total: number }} props - The row, the
+ * grouping, and the tokens of the period
  * @returns {Markup} The table row
  */
-const UsageRow = ({ row, by, maxTokens }) =>
+const UsageRow = ({ row, by, total }) =>
   html`<tr>
     <th scope="row">
       ${by === 'job' && row.key ? html`<a href=${`#/jobs/${row.key}`}>${row.key}</a>` : (row.key ?? 'unknown')}
     </th>
     <td>
-      <${Meter}
-        label=${`${row.key ?? 'unknown'} share`}
-        value=${(totalTokens(row) / maxTokens) * 100}
-        detail=" "
+      <${ShareBar}
+        label=${`Share of ${row.key ?? 'unknown'} in all tokens`}
+        value=${percentOf(totalTokens(row), total)}
       />
     </td>
     <td class="num">${num(row.inputTokens)}</td>
@@ -184,7 +179,9 @@ export const UsagePage = () => {
   );
   /** @type {any[]} */
   const rows = grouped.data?.rows ?? [];
-  const maxTokens = Math.max(1, ...rows.map(row => totalTokens(row)));
+  const total =
+    totalTokens(grouped.data?.totals) ||
+    rows.reduce((sum, row) => sum + totalTokens(row), 0);
   const label = GROUP_LABELS[by] ?? by;
 
   return html`<${PageHeader}
@@ -207,7 +204,7 @@ export const UsagePage = () => {
             caption=${`Usage by ${by}`}
             columns=${[label, 'Share', ...NUMBER_COLUMNS]}
           >
-            ${rows.map(row => html`<${UsageRow} row=${row} by=${by} maxTokens=${maxTokens} />`)}
+            ${rows.map(row => html`<${UsageRow} row=${row} by=${by} total=${total} />`)}
           <//>
         <//>
       <//>

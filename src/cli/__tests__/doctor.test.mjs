@@ -311,6 +311,23 @@ describe('doctor runtime checks', () => {
       'fail'
     );
   });
+
+  it('reports an agent CLI that is not executable instead of telling to install it', () => {
+    const check = agentCheck(
+      'codex',
+      {
+        installed: false,
+        errorCode: 'EACCES',
+        detail: '/usr/bin/codex is not executable (EACCES)',
+      },
+      ['swarm']
+    );
+    assert.equal(check.status, 'fail');
+    assert.equal(
+      check.detail,
+      'not executable, the swarm provider (/usr/bin/codex is not executable (EACCES))'
+    );
+  });
 });
 
 describe('parseSse', () => {

@@ -121,6 +121,7 @@ export const applyFailure = async (deps, row, failure) => {
   await deps.tx.append(change.event, jobSubject(row), {
     jobId: row.id,
     projectId: row.project_id,
+    title: row.title,
     nodeId: row.lease_node,
     attempts,
     error,

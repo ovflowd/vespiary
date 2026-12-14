@@ -26,7 +26,7 @@ export const DIALOG_PANE =
  * what was typed.
  */
 export function createFakeTmux() {
-  /** @type {(string | string[])[]} */
+  /** @type {(string | string[] | { paste: string })[]} */
   const typed = [];
   /** @type {{ cwd: string, argv: string[] }[]} */
   const sessions = [];
@@ -80,6 +80,9 @@ export function createFakeTmux() {
     },
     async sendLiteral(text) {
       typed.push(text);
+    },
+    async pasteText(text) {
+      typed.push({ paste: text });
     },
     async sendKeys(...keys) {
       typed.push(keys);

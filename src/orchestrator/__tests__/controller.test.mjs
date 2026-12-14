@@ -33,6 +33,17 @@ const enterPresses = h =>
 /** @param {Harness} h */
 const typedLines = h => h.tmux.typed.filter(entry => typeof entry === 'string');
 
+/**
+ * The texts pasted into the fake pane.
+ *
+ * @param {Harness} h - The harness
+ * @returns {string[]} The pasted texts
+ */
+const pastedTexts = h =>
+  h.tmux.typed.flatMap(entry =>
+    entry && typeof entry === 'object' && 'paste' in entry ? [entry.paste] : []
+  );
+
 /** @param {Harness} h */
 async function postRequest(h, text = 'What is the status?') {
   return h.services.requests.post({ text, source: 'mcp', fromLabel: 'worker' });
@@ -310,8 +321,8 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     await waitUntil(() => enterPresses(h) === 1, { what: "the owner's line" });
     assert.match(
-      String(typedLines(h)[0]),
-      /^\[chat from Alice via chat DM, request r_\w+: .*\] queue the docs fix now$/
+      pastedTexts(h)[0] ?? '',
+      /^\[chat from Alice via chat DM, request r_\w+: .*\]\n\nqueue the docs fix\nnow$/
     );
     await h.services.requests.post({
       text: 'do it',
@@ -321,6 +332,31 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     await settle();
     assert.equal(enterPresses(h), 1);
+  });
+
+  it('pastes a long owner message whole, line breaks included', async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    const paragraphs = Array.from(
+      { length: 12 },
+      (_, index) => `Paragraph ${index + 1}: ${'detail '.repeat(60).trim()}`
+    );
+    const text = paragraphs.join('\n\n');
+    await h.services.requests.post({
+      text,
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+      chatKind: 'group',
+    });
+    await waitUntil(() => enterPresses(h) === 1, { what: "the owner's paste" });
+    const [pasted] = pastedTexts(h);
+    assert.ok(text.length > 4000);
+    assert.ok(pasted?.endsWith(`]\n\n${text}`), 'nothing cut, nothing joined');
+    assert.deepEqual(typedLines(h), [], 'a long message is never typed');
   });
 
   it('does not type or start a session once the lease says another node leads', async () => {
@@ -525,6 +561,20 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(usage[0]?.inputTokens, 10);
   });
 
+  it('names the provider and model in its state changes, for the status card', async () => {
+    await h.services.settings.update('orchestrator', { model: 'fake-2' });
+    await h.orchestrator.tick();
+    await idle(h);
+    const states = h.eventsOf('orchestrator.state');
+    const last = states.at(-1);
+    assert.equal(last?.data.state, 'idle');
+    assert.equal(last?.data.provider, 'claude');
+    assert.equal(last?.data.model, 'fake-2');
+    assert.equal(last?.data.mode, 'headless');
+    const latest = await h.services.eventsLog.latest('orchestrator.state');
+    assert.equal(latest?.data.model, 'fake-2');
+  });
+
   it('wakes on events with a turn that resumes the session', async () => {
     await h.orchestrator.tick();
     await waitUntil(
@@ -678,6 +728,42 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
       'Fake Claude is not installed: spawn fake ENOENT'
     );
     assert.equal(h.provider.turns.length, 0);
+  });
+
+  it('detects the provider again on a manual restart, and says when its CLI is not executable', async () => {
+    /** @type {{ detected: import('#providers/types.d.ts').DetectResult }} */
+    const options = {
+      detected: {
+        installed: false,
+        errorCode: 'EACCES',
+        detail: '/opt/fake/agent is not executable (EACCES)',
+      },
+    };
+    h = await createHarness({
+      provider: createFakeProvider(options),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await idle(h);
+    const failed = await h.orchestrator.status();
+    assert.equal(
+      failed.error,
+      'Fake Claude cannot be run: /opt/fake/agent is not executable (EACCES)'
+    );
+
+    options.detected = { installed: true, version: '1.0.0' };
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.equal(h.provider.turns.length, 0, 'a tick reuses the detection');
+
+    await h.orchestrator.restart({ by: 'user:admin' });
+    await waitUntil(() => h.provider.turns.length === 1, {
+      what: 'a turn after the restart',
+    });
+    await idle(h);
+    const fixed = await h.orchestrator.status();
+    assert.equal(fixed.error, null);
   });
 
   it('keeps a headless session on the account it was made with, and starts afresh when that account goes', async () => {

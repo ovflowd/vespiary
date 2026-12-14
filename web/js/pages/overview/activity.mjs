@@ -5,108 +5,28 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
+import {
+  ACTIVITY_LIMIT,
+  ACTIVITY_TYPES,
+  describeEvent,
+  mergeActivity,
+} from './feed.mjs';
 
 /** @import { LiveEvent, Markup } from '../../types.d.ts' */
 
-const ACTIVITY_TYPES = [
-  'job.queued',
-  'job.started',
-  'job.succeeded',
-  'job.failed',
-  'job.parked',
-  'request.posted',
-  'approval.requested',
-  'approval.decided',
-  'approval.expired',
-  'orchestrator.state',
-  'alert',
-];
-
-/** Most events shown. */
-const ACTIVITY_LIMIT = 12;
-
-/** How each job event starts its line. */
-const JOB_EVENTS = /** @type {Record<string, string>} */ ({
-  'job.queued': 'Job queued',
-  'job.started': 'Job started',
-  'job.succeeded': 'Job finished',
-  'job.failed': 'Job failed',
-  'job.parked': 'Job parked',
-});
-
 /**
- * One line for a job event.
+ * One event of the feed on one line, the full text as its tooltip.
  *
- * @param {LiveEvent} event - A `job.*` event
- * @returns {string} e.g. `Job failed: Fix login (exit 1)`
+ * @param {{ event: LiveEvent }} props - The event
+ * @returns {Markup} The list item
  */
-const describeJob = event => {
-  const data = event.data ?? {};
-  const reason =
-    event.type === 'job.failed' && data.error ? ` (${data.error})` : '';
+const ActivityItem = ({ event }) => {
+  const text = describeEvent(event);
 
-  return `${JOB_EVENTS[event.type]}: ${data.title ?? event.subject?.id ?? ''}${reason}`;
-};
-
-/**
- * One line for an approval event.
- *
- * @param {LiveEvent} event - An `approval.*` event
- * @returns {string} e.g. `Approval A3 approved`
- */
-const describeApproval = event => {
-  const data = event.data ?? {};
-  if (event.type === 'approval.requested') {
-    return `Approval ${data.ref ?? ''} requested${data.summary ? `: ${data.summary}` : ''}`;
-  }
-
-  return `Approval ${data.ref ?? ''} ${data.state ?? 'decided'}`;
-};
-
-/**
- * One line of the activity feed for an event.
- *
- * @param {LiveEvent} event - The event
- * @returns {string} What happened
- */
-const describe = event => {
-  const data = event.data ?? {};
-  switch (event.type) {
-    case 'request.posted':
-      return `New request${data.title ? `: ${data.title}` : ''}`;
-    case 'approval.requested':
-    case 'approval.decided':
-      return describeApproval(event);
-    case 'orchestrator.state':
-      return `Orchestrator is ${data.state}`;
-    case 'alert':
-      return data.text ?? 'Alert';
-    default: {
-      if (Object.hasOwn(JOB_EVENTS, event.type)) {
-        return describeJob(event);
-      }
-
-      const subject = event.subject?.id ?? '';
-
-      return `${event.type}${subject ? ` · ${subject}` : ''}`;
-    }
-  }
-};
-
-/**
- * Newest first, each event once: the recent events loaded on mount and the live
- * ones can overlap.
- *
- * @param {LiveEvent[]} recent - Events loaded on mount
- * @param {LiveEvent[]} live - Events received since
- * @returns {LiveEvent[]} The newest `ACTIVITY_LIMIT` events
- */
-const mergeActivity = (recent, live) => {
-  const byId = new Map([...recent, ...live].map(event => [event.id, event]));
-
-  return [...byId.values()]
-    .toSorted((a, b) => b.id - a.id)
-    .slice(0, ACTIVITY_LIMIT);
+  return html`<li class="small">
+    <span class="truncate" title=${text}>${text}</span
+    ><span class="muted nowrap"><${Time} at=${event.at} /></span>
+  </li>`;
 };
 
 /**
@@ -138,14 +58,8 @@ export const Activity = () => {
     ${
       events.length === 0
         ? html`<p class="muted small">Events appear here as they happen.</p>`
-        : html`<ul class="bar-list" aria-live="polite">
-            ${events.map(
-              event =>
-                html`<li class="row between small">
-                  <span>${describe(event)}</span
-                  ><span class="muted"><${Time} at=${event.at} /></span>
-                </li>`
-            )}
+        : html`<ul class="bar-list activity-list" aria-live="polite">
+            ${events.map(event => html`<${ActivityItem} event=${event} />`)}
           </ul>`
     }
   <//>`;

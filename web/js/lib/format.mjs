@@ -7,6 +7,7 @@ import {
   PLATFORMS,
   PROVIDERS,
   SECOND_MS,
+  STOPPED_STATES,
 } from './constants.mjs';
 
 const numberFormat = new Intl.NumberFormat();
@@ -94,6 +95,16 @@ export const pct = value =>
   missing(value) || Number.isNaN(value)
     ? DASH
     : `${value.toFixed(value < 10 ? 1 : 0)}%`;
+
+/**
+ * What share of a whole a part is.
+ *
+ * @param {number} part - The part
+ * @param {number} whole - The whole
+ * @returns {number} The share in percent (0..100), 0 when the whole is empty
+ */
+export const percentOf = (part, whole) =>
+  whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0;
 
 /**
  * A byte count in binary units.
@@ -226,6 +237,26 @@ export const totalTokens = totals =>
       (totals.cacheWriteTokens ?? 0) +
       (totals.reasoningTokens ?? 0)
     : 0;
+
+/**
+ * Where a job stands in its attempts. `attempts` counts the failed ones, so a
+ * running, queued or finished job is on the attempt after them, and a stopped
+ * one (failed, cancelled, parked) has used them.
+ *
+ * @param {{ state: string, attempts: number, maxAttempts: number }} job - The
+ * job
+ * @returns {string | null} e.g. `attempt 2 of 3` or `3 of 3 attempts failed`,
+ * or null before any attempt failed
+ */
+export const attemptLabel = ({ state, attempts, maxAttempts }) => {
+  if (attempts <= 0) {
+    return null;
+  }
+
+  return STOPPED_STATES.includes(state)
+    ? `${attempts} of ${maxAttempts} attempts failed`
+    : `attempt ${attempts + 1} of ${maxAttempts}`;
+};
 
 /**
  * The value of a numeric form field: `blank` when it is empty, otherwise the

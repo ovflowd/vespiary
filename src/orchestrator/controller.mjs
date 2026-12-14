@@ -382,6 +382,7 @@ export class Orchestrator {
     this.#ensureActive();
     const settings = await this.#enabledSettings();
     await this.#setManualStop(false);
+    this.setup.redetectNext();
     await this.runtime.serial(async () => {
       if (settings.mode === 'headless') {
         return;
@@ -436,6 +437,7 @@ export class Orchestrator {
     this.#ensureActive();
     const settings = await this.#enabledSettings();
     await this.#setManualStop(false);
+    this.setup.redetectNext();
     await runtime.serial(async () => {
       await this.stopCurrent();
       await runtime.logRestart('manual', actor.by);

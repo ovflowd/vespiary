@@ -414,6 +414,12 @@ hr {
 .grid.wide {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
 }
+/* Overview: the orchestrator and running jobs beside the activity feed. */
+.overview-panels {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
 .stack {
   display: flex;
   flex-direction: column;
@@ -454,7 +460,28 @@ hr {
 .stats {
   display: grid;
   gap: var(--gap);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+/* The overview's seven tiles: one row on a desktop, else 4 + 3 or 2 + 2 + 2 + 1
+   with the last tile filling its row. */
+.overview-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.overview-stats > :last-child {
+  grid-column: span 2;
+}
+@media (min-width: 1360px) {
+  .overview-stats {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .overview-stats > :last-child {
+    grid-column: auto;
+  }
+}
+@media (max-width: 600px) {
+  .overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .stat {
   background: var(--surface);
@@ -507,7 +534,8 @@ a.stat:hover {
   justify-content: space-between;
   font-size: 0.85rem;
 }
-.meter progress {
+.meter progress,
+.share-bar progress {
   width: 100%;
   height: 0.55rem;
   appearance: none;
@@ -516,14 +544,17 @@ a.stat:hover {
   background: var(--surface-2);
   overflow: hidden;
 }
-.meter progress::-webkit-progress-bar {
+.meter progress::-webkit-progress-bar,
+.share-bar progress::-webkit-progress-bar {
   background: var(--surface-2);
 }
-.meter progress::-webkit-progress-value {
+.meter progress::-webkit-progress-value,
+.share-bar progress::-webkit-progress-value {
   background: var(--accent);
   border-radius: 999px;
 }
-.meter progress::-moz-progress-bar {
+.meter progress::-moz-progress-bar,
+.share-bar progress::-moz-progress-bar {
   background: var(--accent);
   border-radius: 999px;
 }
@@ -532,6 +563,17 @@ a.stat:hover {
 }
 .meter.high progress::-moz-progress-bar {
   background: var(--danger);
+}
+
+.share-bar {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) 3.2rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+.share-bar span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Badges */
@@ -713,6 +755,9 @@ textarea {
 textarea {
   min-height: 6rem;
   resize: vertical;
+}
+.priority-input {
+  width: 5.5rem;
 }
 input[type='checkbox'],
 input[type='radio'] {
@@ -1199,6 +1244,11 @@ ol.guide {
 .bar-list li {
   display: grid;
   gap: 0.2rem;
+}
+.activity-list li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: baseline;
 }
 
 .uplot,

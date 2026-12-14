@@ -4,7 +4,7 @@ import {
   ORCHESTRATOR_ACTOR,
   WATCHED_SECTIONS,
 } from './constants.mjs';
-import { ownerChatLine } from './messages.mjs';
+import { ownerChatMessage } from './messages.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
@@ -94,7 +94,7 @@ const onRequestPosted = async (wiring, event) => {
   const channel = messaging.channels.find(
     candidate => candidate.id === request.channelId
   );
-  const line = ownerChatLine({
+  const line = ownerChatMessage({
     requestId: request.id,
     name: person.name,
     platform: channel?.platform ?? 'chat',

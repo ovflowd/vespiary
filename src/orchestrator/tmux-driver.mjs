@@ -5,6 +5,7 @@ import {
   EXIT_LINES,
   FAILED_STARTS_ALERT,
   KV,
+  MAX_TYPED_LINE,
   PANE_LINES,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
@@ -214,13 +215,15 @@ export class TmuxDriver {
   }
 
   /**
-   * Types one line and presses Enter, unless a dialog is (or becomes) visible:
-   * a keypress could answer it.
+   * Types a message and presses Enter, unless a dialog is (or becomes)
+   * visible: a keypress could answer it. A short single line is typed; longer
+   * or multi-line text is pasted whole, so newlines don't press Enter early
+   * and nothing is cut.
    *
-   * @param {string} line - The line
+   * @param {string} text - The message
    * @returns {Promise<boolean>} True when it was sent
    */
-  async typeLine(line) {
+  async typeLine(text) {
     const before = await this.tmux.capture({ lines: PANE_LINES });
     if (this.#classify(before).dialog) {
       return false;
@@ -234,7 +237,12 @@ export class TmuxDriver {
     }
 
     await this.tmux.sendKeys('C-u');
-    await this.tmux.sendLiteral(line);
+    if (text.includes('\n') || text.length > MAX_TYPED_LINE) {
+      await this.tmux.pasteText(text);
+    } else {
+      await this.tmux.sendLiteral(text);
+    }
+
     await this.sleep(this.typeDelayMs);
     const typed = await this.tmux.capture({ lines: PANE_LINES });
     if (this.#classify(typed).dialog) {

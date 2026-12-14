@@ -200,6 +200,12 @@ export const EVENT_TYPES = [
 /** Job states after which a job no longer changes on its own. */
 export const FINISHED_STATES = ['succeeded', 'failed', 'cancelled', 'parked'];
 
+/**
+ * Job states that leave a job's attempts as they are: no attempt is under way
+ * or about to start, so `attempts` counts every failed one.
+ */
+export const STOPPED_STATES = ['failed', 'cancelled', 'parked'];
+
 /** Live events after which the cluster view is reloaded. */
 export const CLUSTER_EVENTS = ['node.*', 'leader.changed', 'job.*'];
 

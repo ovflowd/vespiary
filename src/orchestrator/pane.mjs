@@ -59,6 +59,20 @@ export const paneSignature = text =>
   hash('sha1', text.replaceAll(/\s+/g, ''), 'hex').slice(0, 16);
 
 /**
+ * Text that is safe to paste into a TUI as one bracketed paste: line breaks
+ * and tabs kept (as `\n`), every other control character dropped, since an
+ * escape sequence could end the paste early.
+ *
+ * @param {string} text - Any text
+ * @returns {string} The text, trimmed
+ */
+export const pasteableText = text =>
+  text
+    .replaceAll(/\r\n?|[\u2028\u2029]/gu, '\n')
+    .replaceAll(/[^\P{Cc}\n\t]/gu, '')
+    .trim();
+
+/**
  * One line that is safe to type into a TUI: no control characters (a newline
  * would press Enter early), collapsed whitespace, bounded length.
  *

@@ -103,3 +103,24 @@ describe('dashboard stylesheet on narrow screens', () => {
     }
   });
 });
+
+describe('dashboard stylesheet layout', () => {
+  it('fits the seven overview tiles in one row at desktop widths', () => {
+    const wide = css.match(
+      /@media \(min-width: (\d+)px\)\s*\{\s*\.overview-stats\s*\{([^}]*)\}/
+    );
+    assert.ok(wide, 'a desktop rule for the overview tiles');
+    assert.ok(Number(wide[1]) <= 1440, 'it applies at 1440px');
+    assert.deepEqual(declared(wide[2], 'grid-template-columns'), [
+      'repeat(7, minmax(0, 1fr))',
+    ]);
+  });
+
+  it('paints a share bar in a calm colour: a large share is not a warning', () => {
+    const share = rules.filter(rule => rule.selector.includes('.share-bar'));
+    assert.ok(share.length > 0);
+    for (const { selector, body } of share) {
+      assert.doesNotMatch(body, /--danger/, selector);
+    }
+  });
+});

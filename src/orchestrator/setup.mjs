@@ -33,13 +33,20 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
  * @param {Settings} options.all - All settings
  * @param {SessionMode} options.mode - How the orchestrator runs
  * @param {Detector} options.detector - Finds what is installed
+ * @param {boolean} options.redetect - Whether to look again instead of
+ * trusting a cached result
  * @returns {Promise<DetectResult>} What is installed
  */
-const detectProvider = async ({ adapter, all, mode, detector }) => {
-  const detected = await detector.detect(adapter.id, all.providers);
+const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
+  const detected = await detector.detect(adapter.id, all.providers, {
+    force: redetect,
+  });
   if (!detected.installed) {
+    const what =
+      detected.errorCode === 'EACCES' ? 'cannot be run' : 'is not installed';
+
     throw invalid(
-      `${adapter.label} is not installed${detected.detail ? `: ${detected.detail}` : ''}`
+      `${adapter.label} ${what}${detected.detail ? `: ${detected.detail}` : ''}`
     );
   }
 
@@ -89,6 +96,9 @@ const sessionEnv = ({ env, providerEnv, invocation, vespiary }) => ({
 export class SessionSetup {
   /** @type {string | null} */
   #token = null;
+
+  /** The next `prepare` detects the provider afresh. */
+  #redetect = false;
 
   /**
    * Creates the setup of one controller.
@@ -172,6 +182,17 @@ export class SessionSetup {
   }
 
   /**
+   * Makes the next session or turn detect its provider again instead of
+   * reusing a cached result, so a fix (an installed or now executable CLI)
+   * takes effect on a manual start or restart.
+   *
+   * @returns {void}
+   */
+  redetectNext() {
+    this.#redetect = true;
+  }
+
+  /**
    * Prepares a session or a turn.
    *
    * @param {SessionMode} mode - How the orchestrator runs
@@ -184,11 +205,14 @@ export class SessionSetup {
     const all = await this.services.settings.getAll();
     const settings = all.orchestrator;
     const adapter = this.getProvider(settings.provider);
+    const redetect = this.#redetect;
+    this.#redetect = false;
     const detected = await detectProvider({
       adapter,
       all,
       mode,
       detector: this.detector,
+      redetect,
     });
     const account = await this.#account(adapter, {
       pinned: settings.account,

@@ -148,8 +148,8 @@ export const enqueue = async (deps, input, actor) => {
 };
 
 /**
- * The queue view in scheduling order; queued jobs carry their 1-based
- * position.
+ * The queue view: jobs a node holds first, then queued jobs in scheduling
+ * order, then parked ones; queued jobs carry their 1-based position.
  *
  * @param {QueueDeps} deps - The store and projects
  * @param {{ state?: JobState | JobState[], project?: string }} [query]
@@ -171,7 +171,9 @@ export const list = async (deps, query = {}) => {
   }
 
   const rows = await deps.store.all(
-    `SELECT * FROM jobs WHERE ${where} ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${QUEUE_LIST_LIMIT}`,
+    `SELECT * FROM jobs WHERE ${where}
+     ORDER BY CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END, priority DESC, rank ASC, created_at ASC
+     LIMIT ${QUEUE_LIST_LIMIT}`,
     params
   );
   const queued = await queuedOrder(deps);
@@ -254,6 +256,7 @@ export const park = async (deps, id, actor) => {
     await tx.append('job.parked', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
+      title: row.title,
       reason: 'held',
       by: actor.by,
     });
