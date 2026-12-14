@@ -1,61 +1,52 @@
 # Architecture
 
-Vespiary is one Node.js daemon per machine, a store, and the processes the daemon starts: the
-orchestrator agent and one process per job. This page explains how they fit together.
+Vespiary runs one Node.js daemon per machine. The daemon keeps its state in a store, runs the
+orchestrator agent and starts one process per job.
 
 ## The daemon
 
-`vespiary daemon` runs one Fastify app on two listeners:
+`vespiary daemon` listens in two places:
 
-- TCP, `listen.host:listen.port` (default `127.0.0.1:7700`): the REST API under `/api/v1`, server-sent
-  events at `/api/v1/events`, MCP at `/mcp`, the dashboard at `/`, `/healthz`, `/readyz` and
-  Prometheus metrics at `/metrics`. The API, the event stream and MCP need a passkey session or a
-  bearer token. `/healthz`, `/readyz` and the dashboard's files are open, and `/metrics` is open to
-  requests made directly from this host.
-- A unix socket, `$VESPIARY_HOME/run/vespiary.sock`, mode 0600. Whoever can open it is the admin.
-  This is how the local CLI talks to the daemon, with no password and no token.
+- **TCP** on `listen.host:listen.port` (default `127.0.0.1:7700`): the REST API at `/api/v1`, its
+  event stream at `/api/v1/events`, MCP at `/mcp`, the dashboard at `/`, health checks at
+  `/healthz` and `/readyz`, and Prometheus metrics at `/metrics`. The API, the events and MCP need a
+  passkey session or a bearer token. The health checks and the dashboard's files are open.
+  `/metrics` is open to requests made directly from this host and needs a read token from anywhere
+  else.
+- **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
+  open it is the admin, with no password or token.
 
-Inside, the daemon starts modules in this order: providers, security, auth, mcp, cluster, metrics,
-executor, janitor, messaging, orchestrator. It stops them in reverse. A module that fails to start is
-logged and left stopped; the rest keep running. Two modules run only on the cluster leader: the
-orchestrator and messaging, because there must be exactly one orchestrator and one connection per
-chat bot. Everything else runs on every node.
+The daemon starts the modules below in order and stops them in reverse. A module that fails to
+start is logged and left stopped, and the rest keep running. The orchestrator and messaging run
+only on the cluster leader, so there is one orchestrator and one connection per chat bot.
 
-| Module       | Job                                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| providers    | Adapters for Claude Code, Codex, OpenCode, Grok and Perplexity: how to run each, parse its output and count its tokens. |
-| security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer.                             |
-| auth         | Passkeys, setup code, invites and web sessions.                                                                         |
-| mcp          | The MCP server at `/mcp`.                                                                                               |
-| cluster      | Leader election, node health, and the routes satellites use.                                                            |
-| metrics      | Host and per-job CPU, memory and disk, and `/metrics`.                                                                  |
-| executor     | Leases jobs, prepares worktrees, starts agents, watches them and reports the result.                                    |
-| janitor      | Removes idle worktrees, compresses and deletes old logs, prunes events and samples, and Docker if asked.                |
-| messaging    | Chat platforms, the router for inbound messages, notifications, progress and the daily brief.                           |
-| orchestrator | Starts the orchestrator agent, watches its pane, wakes it, restarts it.                                                 |
+| Module       | What it does                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| providers    | Runs Claude Code, Codex, OpenCode, Grok and Perplexity, parses their output and counts tokens |
+| security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer    |
+| auth         | Passkeys, the setup code, invites and web sessions                                            |
+| mcp          | The MCP server at `/mcp`                                                                      |
+| cluster      | Leader election, node health and the routes satellites use                                    |
+| metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                         |
+| executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                   |
+| janitor      | Cleans up idle worktrees, old logs, events and samples, and Docker if asked                   |
+| messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief          |
+| orchestrator | Starts the orchestrator agent, watches its pane, wakes it and restarts it                     |
 
 ## The store
 
-SQLite (`$VESPIARY_HOME/vespiary.db`, WAL, synchronous writes) for one node, PostgreSQL when several
-nodes share state. Both hold the same tables: settings, encrypted secrets, accounts, projects, jobs,
-events, usage, samples, nodes, leases, requests and replies, the board, people, approvals, passkeys
-and sessions, API tokens, the audit log and a key-value table for module state (for example the
-WhatsApp session). Apart from one query that reads the database's clock, no SQL lives outside
-`src/store` and `src/services`. The REST routes, MCP tools, chat commands, CLI and modules all call
-the same services, so an action does the same thing from the CLI, the dashboard, chat or MCP.
+The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL when several nodes
+share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
+action does the same thing wherever you start it.
 
-Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key`, or
-`VESPIARY_MASTER_KEY`). Everything else stores a `secret:<id>` reference. The API never returns a
-plaintext secret, only whether it is set and a fingerprint (an HMAC keyed from the master key, HKDF
-info `vespiary:secret-fingerprint`).
+Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
+`VESPIARY_MASTER_KEY`). Everything else refers to them as `secret:<id>`, and the API never returns
+their values ([Secrets](security.md#secrets)).
 
-## Events
-
-Every state change appends a row to `events` in the same transaction as the change, and goes out on
-an in-process bus after the commit. The dashboard follows them over SSE (`GET /api/v1/events`, which
-replays from an id and then streams), chat progress subscribes to them, and on PostgreSQL each member
-tails the table every second, so events from other nodes arrive too. Event payloads carry ids, never
-secrets.
+Every state change writes a row to `events` in the same transaction. The dashboard follows events
+over SSE (`GET /api/v1/events`, which replays from an id and then streams), and chat progress
+messages subscribe to them. On PostgreSQL, each member polls the table every second to see events
+from other nodes. Events carry ids, never secrets.
 
 ## The queue
 
@@ -77,103 +68,88 @@ stateDiagram-v2
   failed --> queued: retry
 ```
 
-A `leased` job fails, expires and is cancelled the same ways as a `running` one. `failed` is final
-unless someone retries the job.
+A `leased` job can fail, expire or be cancelled like a `running` one. `failed` is final unless
+someone retries the job. Jobs run by priority (highest first), then rank, then age. Moving a job up
+or down changes its rank, and moving it past a job of another priority gives it that priority.
 
-Jobs are ordered by priority (higher first), then by rank, then by age. Moving a job up, down, to the
-top or to the bottom changes its rank; crossing into another priority takes that priority. Leasing
-is atomic (SQLite `BEGIN IMMEDIATE`; on PostgreSQL a guarded `UPDATE ... WHERE state = 'queued'`, so
-a job another node claimed first is skipped), and every lease carries a random token. Every later
-call (heartbeat, running, complete, fail) must present it, so a node that lost its lease, for
-example after a network split, can never overwrite a job another node now holds.
+Leasing is atomic, and each lease carries a random token that every later call (heartbeat, running,
+complete, fail) must present. A node that lost its lease, after a network split for example, can
+never overwrite a job another node now holds. Every 15 seconds, each node sends jobs whose lease ran
+out back to the queue with the attempt counted, or parks them when no attempts are left.
 
-Each node calls `reclaimExpired` every 15 seconds: a leased or running job whose lease ran out goes
-back to the queue with the attempt counted, or to `parked` when attempts are used up.
-
-The token stops a node that lost its lease from writing. The executor also stops it from running
-the job: when it cannot renew a lease for `max(2 × heartbeat, lease TTL − cancel grace − 2 s − 1 s)`
-(47 seconds with the defaults), it stops the agent, so the agent is gone before the lease runs out.
-On start, it also stops anything left over from jobs this node no longer holds. Together with
-reattaching live jobs after a restart (see [Jobs](#jobs)), this means no job is lost and no job runs
-on two nodes at once.
+The token stops a node that lost its lease from writing, and the executor stops it from running the
+job. When it cannot renew a lease for 47 seconds, it stops the agent, before the 60-second lease
+runs out. On start, it stops anything left from jobs this node no longer holds. With [reattaching
+after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 ## Jobs
 
-For each job the executor:
+For each job, the executor:
 
-1. picks an account for the job's provider: enabled ones by weight and least recent use, skipping
-   accounts that hit a rate limit within the cooldown;
-2. fetches the project (a blobless clone in `repos/<project>`, shared by its jobs) and creates a
-   worktree in `worktrees/<project>/<job>` on a branch `vespiary/<job-id>` from the job's base ref,
-   with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees from
-   the folder itself; a plain folder allows read-only jobs only;
-3. creates an `agent` token for the job, so the worker can report progress and ask questions over
-   MCP, and nothing more;
-4. starts `vespiary exec-wrapper --job <id>` as a detached process in its own process group. It
-   runs as a transient systemd user unit (`vespiary-job-<id>`) when `executor.launcher` allows it,
-   or as the agent user through the agent launcher ([security.md](security.md#agent-user)). A job
-   leased again on the same node first waits for its previous attempt to stop. The wrapper runs the
-   project's setup command in a new worktree, then the agent CLI, streams its output to
-   `jobs/<id>/output.jsonl`, counts tokens, and writes `status.json` when the agent exits;
-5. heartbeats the lease every 15 seconds while the process lives, then records usage, keeps the first
-   lines of `result.md` as the job's summary, pushes the branch if the project says so, and completes
-   or fails the job, retrying the result for up to about a minute and a half while it holds the
-   lease and the queue is unreachable. The job's token is revoked.
+1. Picks an enabled account for the job's provider, by weight and least recent use, skipping
+   accounts that hit a rate limit within the cooldown.
+2. Fetches the project into a blobless clone in `repos/<project>`, shared by its jobs, and creates
+   a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
+   ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
+   from the folder itself. A plain folder allows read-only jobs only.
+3. Creates an `agent` token that lets the worker report progress and ask questions over MCP, and
+   nothing more.
+4. Starts `vespiary exec-wrapper --job <id>` in its own process group, as a transient systemd user
+   unit (`vespiary-job-<id>`) when `executor.launcher` allows it, or as the
+   [agent user](security.md#agent-user). A job leased again on the same node first waits for its
+   previous attempt to stop. The wrapper runs the project's setup command in a new worktree, then
+   the agent CLI. It streams the output to `jobs/<id>/output.jsonl`, counts tokens and writes
+   `status.json` when the agent exits.
+5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
+   lines of `result.md` as the summary, pushes the branch if the project says so, completes or
+   fails the job, and revokes its token. If the queue is unreachable, it retries the result for up
+   to about a minute and a half while it holds the lease.
 
-The executor keeps its own state for each job (lease token, attempt, phase) in `executor/<id>.json`,
-out of the job's folder, which the agent can write.
+Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
+them when it starts. A job that died in between finishes from its `status.json`, or fails as
+retryable without one. In a container, a restart ends the jobs and the queue gives them back.
 
-Jobs are not children of the daemon. When the daemon stops, they keep running; when it starts, it
-finds this node's leased and running jobs, checks each pid against `/proc/<pid>/stat` (start time
-included, so a reused pid does not count), and resumes watching the live ones. A job whose process
-died while the daemon was down finishes from its `status.json`, or fails as retryable without one.
-In a container the jobs share the container's life, so a container restart ends them and the queue
-gives them back.
-
-Worktrees share their project's repository, so one job can break the next: a test that runs
-`git config` with an inherited `GIT_DIR` rewrites the shared config, and a shallow fetch makes the
-shared repository shallow. The executor snapshots the shared repository's protected config keys
-and shallow state before each job. After the job, it restores both, saves a copy of what the job
-changed in the job's folder, and reports it with the result.
+A project's worktrees share one repository, so one job can break the next, for example by running
+`git config` with an inherited `GIT_DIR` or by a shallow fetch. The executor snapshots the
+repository's protected config keys and shallow state before each job. Afterwards it restores both,
+saves what the job changed in the job's folder and reports it with the result.
 
 ## The orchestrator
 
-The orchestrator agent runs in a tmux session `vespiary-orchestrator` on a dedicated tmux socket
-(`tmux -L vespiary`), in `$VESPIARY_HOME/orchestrator`, which holds its instructions file
-(`CLAUDE.md` or `AGENTS.md`, built from Vespiary's prompt plus `orchestrator.promptAppend` and the
-project list). It reaches Vespiary only through MCP, with an `orchestrator` token.
+The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its own socket
+(`tmux -L vespiary`), in `$VESPIARY_HOME/orchestrator`. Its instructions file (`CLAUDE.md` or
+`AGENTS.md`) is built from Vespiary's prompt, `orchestrator.promptAppend` and the project list. It
+reaches Vespiary only through MCP, with an `orchestrator` token.
 
-Its loop is MCP calls: read the live status and open requests, reply, read finished jobs and their
-results, acknowledge them, queue new jobs and reviews, publish the board, and ask people with
-`notify_humans` or `request_approval`. Reviews are jobs of kind `review` with a parent; the
-instructions cap the rounds (`swarm.review.maxRounds`) and sort findings into blockers and minor
-notes, so a review never loops forever.
+It plans and delegates through MCP: it reads requests and finished jobs, queues jobs and reviews,
+publishes the board, and asks people with `notify_humans` or `request_approval`. Reviews are jobs of
+kind `review` with a parent. Its instructions cap the rounds at `swarm.review.maxRounds`, so a
+review never loops forever.
 
-A guard watches the pane. When the pane has not changed for `orchestrator.guard.nudgeAfterIdleSec`,
-no busy hint shows, and work is waiting (an open request, a finished job not acknowledged, a decided
-approval), it types a one-line nudge, never while a dialog is open. When the pane stays idle for
-`restartAfterIdleSec`, it restarts the agent with its session continued, at most once per
-`restartMinIntervalSec`. An idle orchestrator with nothing to do gets heartbeats on the
-`heartbeatAfterMin` schedule. All of these are under `orchestrator.guard`. Messages from an
-owner are typed into the pane right away, marked `[chat from <name> via <platform>]`.
+A guard watches the pane. When the pane sits idle while work is waiting, the guard types a
+one-line nudge, never while a dialog is open. If it stays idle, the guard restarts the agent with
+its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The
+timings are under [`orchestrator.guard`](configuration.md#orchestrator). Messages from an owner are
+typed in right away, marked `[chat from <name> via <platform>]`.
 
-To watch or answer it yourself, `vespiary orchestrator attach` (or `tmux -L vespiary attach -t
-vespiary-orchestrator`; detach with Ctrl-b d). Vespiary never answers a dialog in the pane; one left
-open longer than the approval timeout raises an alert.
+To watch or answer it yourself, run `vespiary orchestrator attach` (add `--read-only` to only
+watch) or `tmux -L vespiary attach -t vespiary-orchestrator`, and detach with Ctrl-b d. Vespiary
+never answers a dialog in the pane, and raises an alert when one stays open longer than the
+approval timeout.
 
-With `orchestrator.mode: headless` there is no tmux: each wake runs one non-interactive turn of
-the provider with the batched events, resuming the same session.
+With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
+the batched events, resuming the same session.
 
 ## Leadership and failover
 
 One node at a time holds the leader lease and runs the orchestrator and messaging. If it dies,
 another node takes over and restarts the orchestrator from the board, the queue and recent events.
-[cluster.md](cluster.md#how-leadership-works) has the timings, the fencing and the modes.
+[How leadership works](cluster.md#how-leadership-works) has the timings, the fencing and the modes.
 
 ## Where things live
 
-`VESPIARY_HOME` is `$XDG_DATA_HOME/vespiary` (`~/.local/share/vespiary`) by default and
-`/var/lib/vespiary` in the container:
+`VESPIARY_HOME` is `$XDG_DATA_HOME/vespiary` (`~/.local/share/vespiary`) by default, and
+`/var/lib/vespiary` in the container.
 
 | Path                         | What                                                                                     |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |

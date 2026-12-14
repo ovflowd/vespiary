@@ -2,16 +2,15 @@
 
 Vespiary has two kinds of configuration:
 
-- the **bootstrap config**, `config.yaml` plus `VESPIARY_*` variables: what a node needs before it can
-  open its store (where its data lives, where it listens, which database, which cluster). It is read
-  once at start; change it and restart the daemon.
-- **settings**: everything else (providers, swarm, chat, dashboard, janitor...). They live in the
-  store, are versioned per section, take effect without a restart, and are the same on every node of
-  a cluster. The dashboard, the CLI (`vespiary config ...`) and the REST API all edit them.
+- The [bootstrap config](#bootstrap-config), `config.yaml` plus `VESPIARY_*` variables, says where a
+  node keeps its data, where it listens, and which database and cluster it uses. Restart the daemon
+  after you change it.
+- [Settings](#settings) cover everything else. They live in the store, apply without a restart and
+  are shared by every node of a cluster. Edit them in the dashboard, the CLI or the REST API.
 
 ## Bootstrap config
 
-`vespiary init` writes `$VESPIARY_HOME/config.yaml` (mode 0600). Every key is optional:
+`vespiary init` writes `$VESPIARY_HOME/config.yaml` with mode 0600. Every key is optional:
 
 ```yaml
 home: /var/lib/vespiary # data folder; default $XDG_DATA_HOME/vespiary, or ~/.local/share/vespiary
@@ -36,19 +35,18 @@ executor:
   agentSocket: /run/vespiary-agent/launch.sock # the agent launcher (vespiary-agent.socket)
 masterKey:
   file: master.key # or { env: VESPIARY_MASTER_KEY }
-seed: {} # below
+seed: {} # see Seed below
 ```
 
-Values that hold secrets (`store.url`, `cluster.nodeToken`) may be `env:NAME` or `file:/path`, so
-`config.yaml` itself holds no password.
-
-`member` mode needs a PostgreSQL store, and `satellite` mode needs `primaryUrl` and `nodeToken`;
-the daemon refuses to start otherwise. [cluster.md](cluster.md) explains the modes.
+- `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
+  password.
+- `member` mode needs a PostgreSQL store, and `satellite` mode needs `primaryUrl` and `nodeToken`.
+  Without them the daemon refuses to start. [cluster.md](cluster.md) explains the modes.
 
 ### Environment variables
 
-Each one overrides the file. `VESPIARY_STORE_URL` and `VESPIARY_NODE_TOKEN` may hold `env:NAME` or
-`file:/path`, like their keys in the file.
+Each variable overrides its key in the file. `VESPIARY_STORE_URL` and `VESPIARY_NODE_TOKEN` also
+take `env:NAME` or `file:/path`.
 
 | Variable                   | Overrides                                                                        |
 | -------------------------- | -------------------------------------------------------------------------------- |
@@ -78,19 +76,21 @@ The CLI also reads `VESPIARY_URL` and `VESPIARY_TOKEN` to talk to a remote daemo
 
 ### The master key
 
-`vespiary init`, or the daemon if it starts first, creates `master.key` (32 random bytes, base64,
-mode 0600) and warns you to back it up. Every secret in the store is encrypted with it: lose it and the secrets are
-gone, though everything else still works and you can enter the secrets again. Every member of a
-cluster needs the same key; generate one with `openssl rand -base64 32` and give it to each node
-with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
+Every secret in the store is encrypted with the master key. `vespiary init`, or the daemon if it
+starts first, creates `master.key` (32 random bytes, base64, mode 0600) and warns you to back it up.
+If you lose it, you lose the stored secrets. Everything else keeps working, and you can enter the
+secrets again.
+
+Every member of a cluster needs the same key. Generate one with `openssl rand -base64 32` and give
+it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
 
 ### Seed
 
-`seed:` declares settings, projects, people and accounts in the config file, for GitOps and for
-unattended installs. On every start it fills only what is empty: a settings section nobody wrote
-yet, a project, person or account (provider and label) that does not exist. Changes made later in
-the dashboard or the CLI are never overwritten. `vespiary config import <file> --force` applies a
-seed over what exists.
+Use `seed:` to declare settings, projects, people and accounts in the config file, for GitOps or
+unattended installs. On every start, the daemon adds only what is missing: settings sections nobody
+has written yet, and projects, people and accounts (by provider and label) that do not exist. It
+never overwrites later changes. To apply a seed over what exists, run
+`vespiary config import <file> --force`.
 
 ```yaml
 seed:
@@ -108,55 +108,51 @@ seed:
     - { provider: codex, label: me, authKind: cli_login }
 ```
 
-Secret values in a seed (account secrets, channel secrets, the voice API key) may be `env:NAME` or
-`file:/path`. `vespiary config export` prints the current state in this shape, with an
-`env:VESPIARY_...` placeholder for each secret, so the file imports elsewhere. `--with-secret-refs`
+Secrets in a seed (account secrets, channel secrets, the voice API key) take `env:NAME` or
+`file:/path`. `vespiary config export` prints the current state in this shape. Each secret becomes
+an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`
 keeps this instance's `secret:<id>` references instead.
 
 ## Settings
 
-Change a setting with `vespiary config set <section>.<key> <value>`, the dashboard's Settings page,
-or `PATCH /api/v1/settings/<section>`. Every change is validated against the section's schema
-(`vespiary config schema` prints it), checked against the section's version so two editors cannot
-overwrite each other, audited, and announced as a `settings.changed` event.
+Change a setting with `vespiary config set <section>.<key> <value>`, the dashboard's Settings page
+or `PATCH /api/v1/settings/<section>`. Every change is checked against the section's schema
+(`vespiary config schema` prints it), audited and announced as a `settings.changed` event. Each
+section has a version, so two people editing at once cannot overwrite each other.
 
-Secret fields take the plain value on input ([cli.md](cli.md#conventions) has the CLI forms). The
-value is stored encrypted, and the setting keeps only a `secret:<id>` reference.
+Secret fields take the plain value. Vespiary stores it encrypted, and the setting keeps only a
+`secret:<id>` reference. [cli.md](cli.md#conventions) has the CLI forms.
 
 ### instance
 
-| Key                  | Default    | Meaning                                                                                                                                     |
-| -------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instance.name`      | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator in its instructions                                              |
-| `instance.publicUrl` | `null`     | The URL people and agents reach this instance at. Used for invite links and the MCP URL given to agents.                                    |
-| `instance.timezone`  | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                        |
-| `instance.issueBase` | `null`     | `https` URL that `#123` in chat messages links to, like `https://github.com/org/repo/issues/`; a channel's `options.issueBase` overrides it |
+| Key                  | Default    | Meaning                                                                                                                             |
+| -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `instance.name`      | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
+| `instance.publicUrl` | `null`     | The URL people and agents reach this instance at, used for invite links and the agents' MCP URL                                     |
+| `instance.timezone`  | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
+| `instance.issueBase` | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
 
 ### orchestrator
 
 | Key                                        | Default              | Meaning                                                                              |
 | ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------ |
 | `orchestrator.provider`                    | `claude`             | `claude`, `codex`, `opencode`, `grok` or `perplexity` ([providers.md](providers.md)) |
-| `orchestrator.model`                       | `null`               | Model id for the provider; `null` uses the CLI's default                             |
-| `orchestrator.account`                     | `null`               | Account id to use; `null` picks one like a job does                                  |
+| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                              |
+| `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                      |
 | `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                   |
 | `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                               |
-| `orchestrator.promptAppend`                | `''`                 | Your text, appended to the built-in instructions (house rules, project notes)        |
+| `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)           |
 | `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                       |
 | `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                         |
-| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Still idle with work waiting after this: restart it, continuing the session          |
+| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                 |
 | `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                       |
 | `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row     |
 
-Provider changes take effect on the next restart (`vespiary orchestrator restart`).
-
-The orchestrator stays on the account its session was made with while that account is enabled and
-not cooling down after an error: the CLI keeps its conversations in the account's home, so another
-account could not continue them. When it has to move, it starts a fresh session with a resume prompt.
-
-Its token usage (role `orchestrator` in `vespiary usage --by role`) is recorded for every headless turn.
-In `tmux` mode the interactive CLI prints no usage, so Vespiary reads it from Claude Code's session
-transcripts; a tmux orchestrator on another provider is not counted.
+- Changing `provider`, `model` or `mode` restarts it. A new provider starts a fresh session.
+- It keeps the account its session started on while that account is enabled and not cooling down
+  after an error. When it has to switch, it starts a fresh session with a resume prompt.
+- `vespiary usage --by role` counts its tokens as role `orchestrator`. In `tmux` mode only a Claude
+  Code orchestrator is counted; headless turns are counted for every provider.
 
 ### swarm
 
@@ -174,50 +170,49 @@ transcripts; a tmux orchestrator on another provider is not counted.
 
 ### providers
 
-One block per adapter. Every block has these keys, written here for `<id>`:
+Each provider has a block. The `<id>` rows apply to every provider:
 
-| Key                        | Default | Meaning                                                              |
-| -------------------------- | ------- | -------------------------------------------------------------------- |
-| `providers.<id>.enabled`   | `true`  | `false` refuses jobs and the orchestrator role for this provider     |
-| `providers.<id>.extraArgs` | `[]`    | Arguments added to every run                                         |
-| `providers.<id>.env`       | `{}`    | Non-secret environment variables for every run (keys go in accounts) |
-
-And their own:
-
-| Key                               | Default           | Meaning                                                                                                                         |
-| --------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `providers.claude.command`        | `claude`          | Claude Code binary                                                                                                              |
-| `providers.claude.permissionMode` | `auto`            | Claude Code `--permission-mode` for read-write jobs: `auto`, `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
-| `providers.codex.command`         | `codex`           | Codex binary                                                                                                                    |
-| `providers.codex.sandbox`         | `workspace-write` | Codex `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                                   |
-| `providers.codex.networkAccess`   | `true`            | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                                       |
-| `providers.opencode.command`      | `opencode`        | OpenCode binary                                                                                                                 |
-| `providers.grok.command`          | `grok`            | xAI's Grok CLI binary                                                                                                           |
-| `providers.grok.via`              | `auto`            | `cli` (xAI's Grok CLI), `opencode` (OpenCode with `xai/<model>`), or `auto` (the CLI when installed)                            |
-| `providers.grok.model`            | `null`            | Grok model                                                                                                                      |
-| `providers.perplexity.model`      | `sonar-pro`       | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                                |
+| Key                               | Default           | Meaning                                                                                                             |
+| --------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `providers.<id>.enabled`          | `true`            | `false` refuses jobs and the orchestrator role for this provider                                                    |
+| `providers.<id>.extraArgs`        | `[]`              | Arguments added to every run                                                                                        |
+| `providers.<id>.env`              | `{}`              | Non-secret environment variables for every run (keys go in accounts)                                                |
+| `providers.claude.command`        | `claude`          | Claude Code binary                                                                                                  |
+| `providers.claude.permissionMode` | `auto`            | `--permission-mode` for read-write jobs: `auto`, `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
+| `providers.codex.command`         | `codex`           | Codex binary                                                                                                        |
+| `providers.codex.sandbox`         | `workspace-write` | `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                             |
+| `providers.codex.networkAccess`   | `true`            | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                           |
+| `providers.opencode.command`      | `opencode`        | OpenCode binary                                                                                                     |
+| `providers.grok.command`          | `grok`            | xAI's Grok CLI binary                                                                                               |
+| `providers.grok.via`              | `auto`            | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
+| `providers.grok.model`            | `null`            | Grok model                                                                                                          |
+| `providers.perplexity.model`      | `sonar-pro`       | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                    |
 
 ### messaging
 
-| Key                                 | Default                                                                         | Meaning                                                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `messaging.channels`                | `[]`                                                                            | Chat channels, below                                                                                                                                                             |
-| `messaging.progress.level`          | `normal`                                                                        | Job progress posted to groups: `quiet`, `normal` or `verbose`                                                                                                                    |
-| `messaging.progress.dailyBrief`     | `11:00`                                                                         | Time (`instance.timezone`) of the daily summary; `null` turns it off                                                                                                             |
-| `messaging.approvals.timeoutSec`    | `600`                                                                           | An approval nobody answers expires, which means no                                                                                                                               |
-| `messaging.approvals.inDm`          | `false`                                                                         | Accept approval answers in direct messages, not only in the group                                                                                                                |
-| `messaging.approvals.reactions`     | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message as an answer                                                                                                  |
-| `messaging.attachments.maxBytes`    | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                                                                                                         |
-| `messaging.attachments.types`       | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                                                                                                             |
-| `messaging.voice.transcriber`       | `none`                                                                          | `none`, `openai` (any OpenAI-compatible `/audio/transcriptions`) or `whisperCpp` (local)                                                                                         |
-| `messaging.voice.openai.model`      | `whisper-1`                                                                     | Transcription model                                                                                                                                                              |
-| `messaging.voice.openai.baseUrl`    | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI                                                                                                                             |
-| `messaging.voice.openai.apiKey`     | `null`                                                                          | Secret                                                                                                                                                                           |
-| `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                                                                                                               |
-| `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                                                                                                           |
-| `messaging.rateLimit.perHour`       | `30`                                                                            | Messages a channel posts to its group per hour, counted separately for progress and for the rest. Extra messages wait for a free slot. Alerts and approvals are never held back. |
+| Key                                 | Default                                                                         | Meaning                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `messaging.channels`                | `[]`                                                                            | Chat channels, below                                                                     |
+| `messaging.progress.level`          | `normal`                                                                        | Job progress posted to groups: `quiet`, `normal` or `verbose`                            |
+| `messaging.progress.dailyBrief`     | `11:00`                                                                         | Time of the daily summary, in `instance.timezone`; `null` turns it off                   |
+| `messaging.approvals.timeoutSec`    | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
+| `messaging.approvals.inDm`          | `false`                                                                         | Also accept approval answers in direct messages                                          |
+| `messaging.approvals.reactions`     | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
+| `messaging.attachments.maxBytes`    | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                 |
+| `messaging.attachments.types`       | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
+| `messaging.voice.transcriber`       | `none`                                                                          | `none`, `openai` (any OpenAI-compatible `/audio/transcriptions`) or `whisperCpp` (local) |
+| `messaging.voice.openai.model`      | `whisper-1`                                                                     | Transcription model                                                                      |
+| `messaging.voice.openai.baseUrl`    | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI                                     |
+| `messaging.voice.openai.apiKey`     | `null`                                                                          | Secret                                                                                   |
+| `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
+| `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                   |
+| `messaging.rateLimit.perHour`       | `30`                                                                            | Messages per hour a channel posts to its group                                           |
 
-A channel:
+The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
+alerts and approvals never wait.
+
+A channel looks like this. [messaging.md](messaging.md) has the setup for each platform and the
+[channel options](messaging.md#channel-options).
 
 ```yaml
 - id: telegram # lower-case; the CLI uses the platform name by default
@@ -232,32 +227,30 @@ A channel:
   options: {} # issueBase; apiRoot (telegram); phone (whatsapp)
 ```
 
-[messaging.md](messaging.md) has the setup for each platform and the
-[channel options](messaging.md#channel-options).
-
 ### dashboard
 
-| Key                         | Default    | Meaning                                                                                                                                                           |
-| --------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dashboard.rpId`            | `null`     | WebAuthn relying party id: the dashboard's host name, or a parent domain of it. `null` uses the host of the request.                                              |
-| `dashboard.rpName`          | `Vespiary` | The name passkey prompts show                                                                                                                                     |
-| `dashboard.origins`         | `[]`       | Origins the dashboard is served from, such as `https://vespiary.example.com`. Empty allows only the request's own origin, and only for connections from loopback. |
-| `dashboard.sessionTtlHours` | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                                                                               |
+| Key                         | Default    | Meaning                                                                                                  |
+| --------------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `dashboard.rpId`            | `null`     | WebAuthn relying party id: the dashboard's host name or a parent domain. `null` uses the request's host. |
+| `dashboard.rpName`          | `Vespiary` | The name passkey prompts show                                                                            |
+| `dashboard.origins`         | `[]`       | Origins the dashboard is served from, like `https://vespiary.example.com`                                |
+| `dashboard.sessionTtlHours` | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                      |
 
-Passkeys need HTTPS or `localhost`. Behind a reverse proxy, a Kubernetes ingress or Docker's port
-mapping, the connection does not come from loopback, so set `dashboard.origins` (the chart and the
-Compose files do it for you). [dashboard.md](dashboard.md#reaching-it) has the options.
+With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
+Behind a reverse proxy, a Kubernetes ingress or Docker's port mapping, connections don't come from
+loopback, so set `dashboard.origins`. The Helm chart and the Compose files set it for you. Passkeys
+need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 
 ### executor
 
-| Key                          | Default                          | Meaning                                                                                                                                                    |
-| ---------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `executor.launcher`          | `auto`                           | `systemd` (each job a transient user unit, with cgroup accounting), `detached` (a detached process group), or `auto` (systemd when a user manager answers) |
-| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes                                                                                      |
-| `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`                                                                                                                |
-| `executor.signing.enabled`   | `false`                          | Sign those commits (`commit.gpgsign`); set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                     |
-| `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket; git reaches it through a small program the executor writes, so jobs never see the key                                            |
-| `executor.signing.publicKey` | `null`                           | The signer's public key (`ssh-ed25519 ...`, printed by `vespiary signer setup`); required when signing is on                                               |
+| Key                          | Default                          | Meaning                                                                                                                                       |
+| ---------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `executor.launcher`          | `auto`                           | `systemd` (a transient user unit per job, with cgroup accounting), `detached` (a process group) or `auto` (systemd if a user manager answers) |
+| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes                                                                         |
+| `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`                                                                                                   |
+| `executor.signing.enabled`   | `false`                          | Sign those commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                           |
+| `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |
+| `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
 
 ### security
 
@@ -269,18 +262,29 @@ Compose files do it for you). [dashboard.md](dashboard.md#reaching-it) has the o
 
 ### janitor
 
-| Key                              | Default      | Meaning                                                                                                                                      |
-| -------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `janitor.worktreeIdleHours`      | `[12, 6, 3]` | Remove a finished job's worktree after it has been idle this long, at normal, pressure and critical disk levels                              |
-| `janitor.logRetentionDays`       | `21`         | Job logs are compressed after 8 hours (4 under pressure, 2 critical) and deleted after this many days (at most 7 under pressure, 2 critical) |
-| `janitor.eventRetentionDays`     | `30`         | Events older than this are pruned                                                                                                            |
-| `janitor.sampleRetentionDays`    | `7`          | CPU and memory samples older than this are pruned                                                                                            |
-| `janitor.auditRetentionDays`     | `365`        | Audit log entries older than this are pruned                                                                                                 |
-| `janitor.diskPressurePct`        | `75`         | Disk use (percent) at which the janitor switches to its pressure level                                                                       |
-| `janitor.diskCriticalPct`        | `90`         | Disk use (percent) at which it switches to its critical level; must be above `diskPressurePct`                                               |
-| `janitor.docker.enabled`         | `false`      | Also prune Docker: stopped containers, unused images, build cache                                                                            |
-| `janitor.docker.buildCacheMaxGb` | `10`         | Build cache kept                                                                                                                             |
+| Key                              | Default      | Meaning                                                                                |
+| -------------------------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `janitor.worktreeIdleHours`      | `[12, 6, 3]` | Hours a finished job's worktree may sit idle, per disk level                           |
+| `janitor.logRetentionDays`       | `21`         | Days job logs are kept; at most 7 under pressure and 2 at critical                     |
+| `janitor.eventRetentionDays`     | `30`         | Events older than this are pruned                                                      |
+| `janitor.sampleRetentionDays`    | `7`          | CPU and memory samples older than this are pruned                                      |
+| `janitor.auditRetentionDays`     | `365`        | Audit log entries older than this are pruned                                           |
+| `janitor.diskPressurePct`        | `75`         | Disk use, in percent, where the pressure level starts                                  |
+| `janitor.diskCriticalPct`        | `90`         | Disk use, in percent, where the critical level starts; must be above `diskPressurePct` |
+| `janitor.docker.enabled`         | `false`      | Also prune Docker: stopped containers, unused images, build cache                      |
+| `janitor.docker.buildCacheMaxGb` | `10`         | Build cache kept, in GB; at most 3 under pressure and none at critical                 |
 
-The janitor removes worktrees with `git worktree remove`, never with `--force`: a worktree with
+The fuller the disk, the sooner the janitor cleans up. With the defaults:
+
+| Level    | Idle worktrees removed after | Job logs compressed after | Job logs deleted after | Docker build cache kept (if enabled) |
+| -------- | ---------------------------- | ------------------------- | ---------------------- | ------------------------------------ |
+| Normal   | 12 hours                     | 8 hours                   | 21 days                | 10 GB                                |
+| Pressure | 6 hours                      | 4 hours                   | 7 days                 | 3 GB                                 |
+| Critical | 3 hours                      | 2 hours                   | 2 days                 | none                                 |
+
+The worktree hours, the normal log retention and the normal build cache come from settings. The
+compression times and the caps under pressure and at critical are fixed.
+
+It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. Named Docker volumes are
 never pruned.

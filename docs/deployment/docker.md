@@ -1,17 +1,12 @@
 # Docker
 
-The image `ghcr.io/ovflowd/vespiary` runs the daemon as user 10001 with its data in the volume
-`/var/lib/vespiary`. It works the same on Docker Engine, Docker Desktop, Rancher Desktop (with the
-dockerd engine or nerdctl) and OrbStack, on amd64 and arm64.
+The image `ghcr.io/ovflowd/vespiary` runs the daemon as user 10001, with its data in the volume
+`/var/lib/vespiary`. It works on Docker Engine, Docker Desktop, Rancher Desktop (dockerd or
+nerdctl) and OrbStack, on amd64 and arm64.
 
-There is no published image before the first release. Until then, build it in the root of a clone
-and use `vespiary:local` wherever this page says `ghcr.io/ovflowd/vespiary`:
-
-```sh
-docker build -t vespiary:local .
-```
-
-With Compose, set `VESPIARY_IMAGE=vespiary:local` in `.env`.
+No image is published before the first release. Until then, build one in the root of a clone with
+`docker build -t vespiary:local .` and use `vespiary:local` wherever this page says
+`ghcr.io/ovflowd/vespiary`. With Compose, set `VESPIARY_IMAGE=vespiary:local` in `.env`.
 
 ## Compose
 
@@ -24,61 +19,57 @@ docker compose exec vespiary vespiary setup-code
 ```
 
 Open `http://localhost:7700`, enter the code and register a passkey. The setup wizard does the rest,
-or the CLI inside the container:
+or use the CLI inside the container:
 
 ```sh
-docker compose exec vespiary vespiary install agents claude,codex
-docker compose exec vespiary vespiary accounts add codex --api-key -
-docker compose exec vespiary vespiary projects add web --git https://github.com/me/web.git
-docker compose exec vespiary vespiary status
+alias vsp='docker compose exec vespiary vespiary'
+vsp install agents claude,codex
+vsp accounts add codex --api-key -
+vsp projects add web --git https://github.com/me/web.git
+vsp status
 ```
 
-An alias saves typing: `alias vsp='docker compose exec vespiary vespiary'`.
+The Compose file:
 
-What the Compose file sets up:
+- Publishes the port on `127.0.0.1` only. Passkeys work on `http://localhost`. To reach Vespiary
+  from other machines, put a TLS reverse proxy in front ([dashboard.md](../dashboard.md#reaching-it)).
+- Seeds `dashboard.origins` with `http://localhost:7700` from `config.yaml`. Requests through
+  Docker's port mapping do not come from loopback, so Vespiary needs the origin spelled out. If you
+  change `VESPIARY_PORT` or add a proxy, change the origin too: in `config.yaml` before the first
+  start, or with `vespiary config set dashboard.origins` after.
+- Runs with a read-only root filesystem, no capabilities, `no-new-privileges` and a 1 GiB `/tmp`.
+- Keeps SQLite in the volume. For PostgreSQL, uncomment `COMPOSE_PROFILES`, `POSTGRES_PASSWORD`
+  and `VESPIARY_STORE_URL` in `.env` and start again.
 
-- the port on `127.0.0.1` only. Passkeys work on `http://localhost`; anything reachable from other
-  machines belongs behind a TLS reverse proxy ([dashboard.md](../dashboard.md#reaching-it)).
-- `config.yaml` as the bootstrap config, which seeds `dashboard.origins` with
-  `http://localhost:7700`. Docker's port mapping means requests do not come from loopback inside the
-  container, so Vespiary needs the origin spelled out. If you change `VESPIARY_PORT`, or put a
-  proxy in front, change the origin too, either in `config.yaml` before the first start or with
-  `vespiary config set dashboard.origins` after.
-- a read-only root filesystem, no capabilities, `no-new-privileges`, and a 1 GiB `/tmp`.
-- SQLite in the volume. For PostgreSQL, uncomment the three lines in `.env` (`COMPOSE_PROFILES`,
-  `POSTGRES_PASSWORD`, `VESPIARY_STORE_URL`) and start again.
+`.env.example` documents every variable.
 
-`.env.example` documents every variable. To try a cluster on one machine,
-`compose.cluster.yaml` runs two members on ports 7700 and 7701 with a shared PostgreSQL:
+To try a cluster on one machine, set `POSTGRES_PASSWORD` and `VESPIARY_MASTER_KEY` in `.env`.
+`compose.cluster.yaml` runs two members, on ports 7700 and 7701, with a shared PostgreSQL:
 
 ```sh
-docker compose -f compose.cluster.yaml up -d     # needs POSTGRES_PASSWORD and VESPIARY_MASTER_KEY in .env
+docker compose -f compose.cluster.yaml up -d
 docker compose -f compose.cluster.yaml exec node-a vespiary setup-code
 ```
 
-Then open `http://localhost:7700` (node A) or `http://localhost:7701` (node B).
-
 ## Agent CLIs
 
-The published image has no agent CLI, because their licenses and release pace are their vendors'.
-Three ways to add them:
+The image has no agent CLIs, because their licenses and release pace are their vendors'. Add them
+in one of three ways:
 
-- **At runtime:** `vespiary install agents claude,codex` inside the container installs them into the
-  volume (`/var/lib/vespiary/.local`), so they survive restarts and image upgrades. This is the
-  simplest.
-- **Built in:** uncomment `COMPOSE_FILE` in `.env`, which adds `compose.build.yaml`, set exact
-  versions (`CLAUDE_CODE_VERSION=2.1.346`, ...) and `docker compose up -d`. Compose builds the image
-  from the checkout under the local name `vespiary:local`, so `docker compose pull` never replaces
-  it with the published image. The CLIs then move only when you change their versions.
-- **Your own image:** `FROM ghcr.io/ovflowd/vespiary:<version>` plus your tools (language runtimes,
-  build dependencies your projects need), installed as root and then `USER 10001:10001`.
+- **At runtime**, the simplest: `vespiary install agents claude,codex` in the container installs
+  them into the volume (`/var/lib/vespiary/.local`), where they survive restarts and upgrades.
+- **Built in:** uncomment `COMPOSE_FILE` in `.env` to add `compose.build.yaml`, set exact versions
+  (`CLAUDE_CODE_VERSION=2.1.346`, ...) and run `docker compose up -d`. Compose builds the image as
+  `vespiary:local`, which `docker compose pull` never replaces, so the CLIs change only when you
+  change their versions.
+- **Your own image:** `FROM ghcr.io/ovflowd/vespiary:<version>`, install your tools as root, then
+  `USER 10001:10001`.
 
-Jobs run inside the container, so the image (or the volume) needs whatever your projects need to
-build and test: compilers, package managers, browsers for end-to-end tests. A derived image is the
-usual answer.
+Jobs run inside the container, so it needs whatever your projects need to build and test:
+compilers, package managers, browsers for end-to-end tests. A derived image is the usual answer.
 
-Log in `--cli-login` accounts inside the container, in the account's folder. `vespiary accounts
-login <id>` prints the command. Device-code logins need no browser:
+Log in `--cli-login` accounts inside the container, in the account's folder.
+`vespiary accounts login <id>` prints the command. Device-code logins need no browser:
 
 ```sh
 docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac_... codex login --device-auth'
@@ -86,24 +77,24 @@ docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac
 
 ## Things to know
 
-- **Jobs end with the container.** Stopping or recreating it stops running jobs; the queue gives
-  them back when it starts again. Drain first (`vespiary nodes drain <id>`) to let them finish.
+- **Jobs end with the container.** Stopping or recreating it stops running jobs, and the queue
+  gives them back when it starts again. To let them finish, drain first with
+  `vespiary nodes drain <id>`.
 - **Codex's sandbox** needs Linux user namespaces, which the default seccomp profile of many
-  runtimes blocks for unprivileged containers. If Codex jobs fail with sandbox errors, run the
-  container with a seccomp profile that allows user namespaces, or set `providers.codex.sandbox` to
-  `danger-full-access` and let the container be the boundary. Read-only jobs always use Codex's
-  `read-only` sandbox, so only the profile fixes them ([providers.md](../providers.md#codex)).
+  runtimes blocks. If Codex jobs fail with sandbox errors, use a seccomp profile that allows user
+  namespaces, or set `providers.codex.sandbox` to `danger-full-access` and let the container be the
+  boundary. Read-only jobs always use Codex's `read-only` sandbox, so only the profile fixes those
+  ([providers.md](../providers.md#codex)).
 - **Git credentials** come from the projects' URLs, a credential helper, or SSH keys in
-  `/var/lib/vespiary/.ssh`; mount them read-only or create them in the volume. Prefer a fine-grained
-  token or a deploy key per repository.
-- **Docker inside jobs** is not available: the image has no Docker CLI and no socket. Mounting the
-  host's Docker socket gives every agent root on the host; do not.
-- **Back up** the data volume (`vespiary_vespiary-data` with Compose, `vespiary-data` with plain
-  `docker run`), and `master.key` in it separately.
-- **Upgrades:** `docker compose pull && docker compose up -d`. With an image built from the
-  checkout, update the checkout instead (`git pull`) and build again: `docker build` as above, or
-  `docker compose build --pull` with the agent CLIs built in, then `docker compose up -d`.
-  Migrations run on start.
+  `/var/lib/vespiary/.ssh`. Mount them read-only or create them in the volume. Prefer a
+  fine-grained token or a deploy key per repository.
+- **No Docker inside jobs.** The image has no Docker CLI or socket. Do not mount the host's Docker
+  socket: it gives every agent root on the host.
+- **Back up** the data volume (`vespiary_vespiary-data` with Compose, `vespiary-data` with
+  `docker run`), and keep a separate copy of the `master.key` in it.
+- **Upgrade** with `docker compose pull && docker compose up -d`. Migrations run on start. With an
+  image built from the checkout, run `git pull`, build again (`docker build` as above, or
+  `docker compose build --pull` with the CLIs built in), then `docker compose up -d`.
 
 ## Plain `docker run`
 

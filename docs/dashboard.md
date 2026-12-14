@@ -5,6 +5,11 @@ only. It updates live over server-sent events, works on a phone, and follows the
 dark theme unless you pick one. Everything it does, the CLI does too
 ([cli.md](cli.md#the-dashboard-in-commands)).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
+  <img src="assets/screenshots/overview-light.png" alt="The Overview page: job and approval counts, the orchestrator, the running jobs and live activity">
+</picture>
+
 ## Pages
 
 | Page               | What it is for                                                                                                                       |
