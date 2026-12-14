@@ -100,6 +100,26 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('lists held jobs first, then queued ones in run order, then parked ones', async () => {
+      const leased = await enqueue('leased', { priority: -5 });
+      await t.services.queue.lease({ nodeId: 'n1' });
+      const held = await enqueue('held', { priority: 50 });
+      await t.services.queue.park(held.id, by);
+      await enqueue('normal');
+      await enqueue('urgent', { priority: 10 });
+      const listed = await t.services.queue.list();
+      assert.deepEqual(
+        listed.map(job => [job.title, job.state, job.position]),
+        [
+          ['leased', 'leased', undefined],
+          ['urgent', 'queued', 1],
+          ['normal', 'queued', 2],
+          ['held', 'parked', undefined],
+        ]
+      );
+      assert.equal(listed[0]?.id, leased.id);
+    });
+
     it('moves jobs up, down, to the top and to the bottom', async () => {
       const a = await enqueue('a');
       const b = await enqueue('b');
@@ -213,6 +233,7 @@ for (const driver of DRIVERS) {
       const held = await t.services.queue.park(a.id, by);
       assert.equal(held.state, 'parked');
       assert.equal(held.metadata.parkReason, 'held');
+      assert.equal(t.eventsOf('job.parked')[0]?.data.title, 'a');
       await expectOrder(['b', 'c']);
       const resumed = await t.services.queue.resume(a.id, by);
       assert.equal(resumed.state, 'queued');
@@ -357,6 +378,7 @@ for (const driver of DRIVERS) {
       assert.equal(running.pid, 4242);
       assert.equal(running.branch, 'vespiary/a');
       assert.equal(running.startedAt, t.clock.now());
+      assert.equal(t.eventsOf('job.started')[0]?.data.title, 'a');
       await assert.rejects(
         t.services.queue.complete(leased.id, 'stale-token', {}),
         { code: 'E_CONFLICT' }
@@ -434,6 +456,8 @@ for (const driver of DRIVERS) {
       assert.equal(parked.error, 'boom again');
       const [parkedEvent] = t.eventsOf('job.parked');
       assert.equal(parkedEvent?.data.reason, 'attempts');
+      assert.equal(parkedEvent?.data.title, 'flaky');
+      assert.equal(t.eventsOf('job.requeued')[0]?.data.title, 'flaky');
       const resumed = await t.services.queue.resume(job.id, by);
       assert.equal(resumed.attempts, 0);
       assert.equal(resumed.availableAt, null);

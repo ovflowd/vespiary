@@ -4,8 +4,8 @@
  * for a human.
  */
 
-import { MAX_LISTED, MAX_OWNER_TEXT, MAX_TYPED_LINE } from './constants.mjs';
-import { typeableLine } from './pane.mjs';
+import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
+import { pasteableText, typeableLine } from './pane.mjs';
 
 /** @import { PendingWork } from './types.d.ts' */
 
@@ -65,8 +65,10 @@ export const HEARTBEAT_TEXT = typeableLine(
 );
 
 /**
- * A message from the owner over chat, typed in as their own words in this
- * session. Everyone else's messages stay requests (information only).
+ * A message from the owner over chat, given to the session as their own words.
+ * Everyone else's messages stay requests (information only). The header is one
+ * line; the message follows it whole, with its line breaks, so nothing the
+ * owner wrote is cut.
  *
  * @param {object} message - The owner's message
  * @param {string} message.requestId - The request it was saved as
@@ -75,9 +77,9 @@ export const HEARTBEAT_TEXT = typeableLine(
  * @param {boolean} message.dm - Whether it came privately
  * @param {string} message.text - What they wrote
  * @param {string | null} [message.quoted] - The message they replied to
- * @returns {string} The line to type
+ * @returns {string} The text to paste or send
  */
-export const ownerChatLine = ({
+export const ownerChatMessage = ({
   requestId,
   name,
   platform,
@@ -85,18 +87,15 @@ export const ownerChatLine = ({
   text,
   quoted,
 }) => {
-  const body = typeableLine(text, MAX_OWNER_TEXT);
-  const truncated = body.endsWith('…')
-    ? ` (truncated: read request ${requestId} for the full text)`
-    : '';
-  const quote = quoted ? ` (replying to: ${typeableLine(quoted, 200)})` : '';
   const where = dm ? `${platform} DM` : platform;
-
-  return typeableLine(
+  const header = typeableLine(
     `[chat from ${typeableLine(name, 80)} via ${where}, request ${requestId}: this is the owner's own message in this ` +
-      `session; answer with reply on that request${dm ? ', it goes back privately' : ''}] ${body}${quote}${truncated}`,
+      `session; answer with reply on that request${dm ? ', it goes back privately' : ''}]`,
     MAX_TYPED_LINE
   );
+  const quote = quoted ? `\n\n(replying to: ${typeableLine(quoted, 200)})` : '';
+
+  return `${header}\n\n${pasteableText(text)}${quote}`;
 };
 
 /**

@@ -75,7 +75,14 @@ const getStatus = async ctx => {
           at: orchestrator.at,
           nodeId: orchestrator.nodeId,
         }
-      : { state: 'unknown', at: null, nodeId: null },
+      : {
+          state: 'unknown',
+          at: null,
+          nodeId: null,
+          provider: null,
+          model: null,
+          mode: null,
+        },
     jobs: counts,
     requests: { open: openRequests },
     approvals: { pending: pendingApprovals },

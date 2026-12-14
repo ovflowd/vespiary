@@ -6,6 +6,7 @@ import { ACTIVE_STATES } from '#services/constants.mjs';
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
 import { clip, isoTime, jobLine, jobSummary } from './shared.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Job, UsageTotals } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -96,6 +97,29 @@ const readParts = async ({ services, ctx }) => {
 };
 
 /**
+ * The orchestrator's latest state change, as GET /status reports it: state,
+ * when, where, and the provider, model and mode it ran with.
+ *
+ * @param {VespiaryEvent | null} event - The latest `orchestrator.state` event
+ * @returns {{ state: string, at: number | null, nodeId: string | null, provider: string | null, model: string | null, mode: string | null }}
+ * The summary, `unknown` before the first change
+ */
+const orchestratorSummary = event => {
+  const data = /** @type {Record<string, string | null | undefined>} */ (
+    event?.data ?? {}
+  );
+
+  return {
+    state: data.state ?? 'unknown',
+    at: event?.at ?? null,
+    nodeId: event?.nodeId ?? null,
+    provider: data.provider ?? null,
+    model: data.model ?? null,
+    mode: data.mode ?? null,
+  };
+};
+
+/**
  * Everything an orchestrator or a human needs at a glance, read live from
  * the store.
  *
@@ -115,13 +139,7 @@ export const liveSnapshot = async call => {
       leader: ctx.isLeader(),
     },
     leader: cluster.leader,
-    orchestrator: orchestrator
-      ? {
-          state: orchestrator.data.state ?? 'unknown',
-          at: orchestrator.at,
-          nodeId: orchestrator.nodeId,
-        }
-      : { state: 'unknown', at: null, nodeId: null },
+    orchestrator: orchestratorSummary(orchestrator),
     jobs: parts.counts,
     running: parts.active.map(job => ({
       ...jobSummary(job),

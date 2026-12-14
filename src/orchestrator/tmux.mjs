@@ -3,6 +3,7 @@ import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import {
   PANE_LINES,
   TMUX_HEIGHT,
+  TMUX_PASTE_BUFFER,
   TMUX_SESSION,
   TMUX_SOCKET,
   TMUX_TIMEOUT_MS,
@@ -29,10 +30,11 @@ export const createTmuxRunner = (options = {}) => {
     TERM: 'xterm-256color',
   };
 
-  return async args => {
+  return async (args, input) => {
     const result = await runCommand('tmux', ['-L', socket, ...args], {
       env,
       timeoutMs: TMUX_TIMEOUT_MS,
+      input,
     });
     if (result.code !== 0) {
       throw new Error(`tmux ${args[0]} failed: ${commandFailure(result)}`);
@@ -75,6 +77,21 @@ const readPaneState = async (run, pane) => {
   const [dead, status] = text.trim().split(' ');
 
   return { dead: dead === '1', exitStatus: status ? Number(status) : null };
+};
+
+/**
+ * Pastes text through a tmux buffer, bracketed when the program asked for it,
+ * so newlines stay in the text instead of pressing Enter. The buffer is loaded
+ * from stdin, since a command argument is limited in size, and deleted after.
+ *
+ * @param {TmuxRunner} run - The runner
+ * @param {string} pane - The target pane
+ * @param {string} text - The text
+ * @returns {Promise<void>}
+ */
+const pasteThrough = async (run, pane, text) => {
+  await run(['load-buffer', '-b', TMUX_PASTE_BUFFER, '-'], text);
+  await run(['paste-buffer', '-p', '-d', '-b', TMUX_PASTE_BUFFER, '-t', pane]);
 };
 
 /**
@@ -174,6 +191,14 @@ export const createTmux = (options = {}) => {
     async sendLiteral(text) {
       await run(['send-keys', '-t', pane, '-l', text]);
     },
+
+    /**
+     * Pastes text of any length as one paste (see `pasteThrough`).
+     *
+     * @param {string} text - The text
+     * @returns {Promise<void>}
+     */
+    pasteText: text => pasteThrough(run, pane, text),
 
     /**
      * Presses keys by name (`Enter`, `C-u`).

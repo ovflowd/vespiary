@@ -139,7 +139,8 @@ export const MIN_JOB_ID_CHARS = 4;
 export const VOICE_OPENAI_BASE = 'https://api.openai.com/v1';
 export const VOICE_OPENAI_TIMEOUT_MS = 2 * MINUTE_MS;
 export const VOICE_WHISPER_TIMEOUT_MS = 5 * MINUTE_MS;
-export const MAX_TRANSCRIPT = 4000;
+/** About 45 minutes of speech; the request limit bounds it anyway. */
+export const MAX_TRANSCRIPT = 40_000;
 /**
  * Formats whisper.cpp reads by itself; anything else (Opus voice notes) is
  * converted with ffmpeg first.

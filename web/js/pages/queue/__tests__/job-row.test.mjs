@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+// The router reads the location when it loads.
+globalThis.window = /** @type {any} */ ({
+  location: { hash: '#/queue' },
+  addEventListener() {},
+  history: { replaceState() {} },
+});
+const { JobRow } = await import('../job-row.mjs');
+
+/**
+ * Renders function components (not DOM elements) down to elements, enough to
+ * read text and classes.
+ *
+ * @param {any} node - A node of the html tag's output
+ * @returns {any} The node with its function components called
+ */
+const expand = node => {
+  if (node === null || typeof node !== 'object') {
+    return node;
+  }
+
+  if (Array.isArray(node)) {
+    return node.map(expand);
+  }
+
+  if (typeof node.type === 'function' && node.type.name === 'JobTitle') {
+    return expand(node.type(node.props));
+  }
+
+  return {
+    ...node,
+    props: { ...node.props, children: expand(node.props?.children) },
+  };
+};
+
+/**
+ * Every text piece of a tree.
+ *
+ * @param {any} node - An expanded node
+ * @returns {string[]} The text
+ */
+const texts = node => {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return [];
+  }
+
+  if (typeof node !== 'object') {
+    return [String(node)];
+  }
+
+  return [Array.isArray(node) ? node : node.props?.children]
+    .flat()
+    .flatMap(texts);
+};
+
+/**
+ * A job of the queue view.
+ *
+ * @param {Record<string, unknown>} extra - What differs from the defaults
+ * @returns {any} The job
+ */
+const job = extra => ({
+  id: 'j_1',
+  title: 'Move CI to Node 26',
+  kind: 'task',
+  state: 'queued',
+  attempts: 0,
+  maxAttempts: 1,
+  priority: 0,
+  provider: 'claude',
+  model: null,
+  createdAt: 1,
+  ...extra,
+});
+
+/**
+ * The cells of a rendered row.
+ *
+ * @param {any} row - The job
+ * @returns {any[]} The `td` elements
+ */
+const cells = row =>
+  [
+    expand(JobRow({ job: row, active: true, project: 'api', reload() {} }))
+      .props.children,
+  ]
+    .flat()
+    .filter(Boolean);
+
+describe('queue job row', () => {
+  it('a job parked after its only attempt shows 1 of 1, never attempt 2 of 1', () => {
+    const text = texts(cells(job({ state: 'parked', attempts: 1 }))).join(' ');
+    assert.match(text, /1 of 1 attempts failed/);
+    assert.doesNotMatch(text, /attempt 2 of 1/);
+  });
+
+  it('a retried job shows the attempt it is on', () => {
+    const text = texts(
+      cells(job({ state: 'running', attempts: 1, maxAttempts: 3 }))
+    ).join(' ');
+    assert.match(text, /attempt 2 of 3/);
+  });
+
+  it('keeps the created time on one line', () => {
+    const time = cells(job({})).find(cell =>
+      [cell.props.children].flat().some(child => child?.type?.name === 'Time')
+    );
+    assert.match(time?.props.class ?? '', /\bnowrap\b/);
+  });
+});

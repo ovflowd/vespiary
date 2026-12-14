@@ -85,12 +85,11 @@ export const EXIT_LINES = 30;
 export const LIVE_LINES = 15;
 
 /**
- * The longest line Vespiary types into the TUI, and the longest owner message
- * in it.
+ * The longest single line Vespiary types into the TUI. Owner messages are not
+ * bound by it: they are pasted whole.
  */
 export const MAX_LINE = 1500;
 export const MAX_TYPED_LINE = 1700;
-export const MAX_OWNER_TEXT = 1200;
 
 /** The most items a nudge names before it says how many more there are. */
 export const MAX_LISTED = 5;
@@ -114,6 +113,9 @@ export const RESUME_REASONS = new Set(['start', 'restart']);
 /** The tmux server's socket name and the session the orchestrator runs in. */
 export const TMUX_SOCKET = 'vespiary';
 export const TMUX_SESSION = 'vespiary-orchestrator';
+
+/** The tmux paste buffer messages go through; deleted after each paste. */
+export const TMUX_PASTE_BUFFER = 'vespiary-message';
 export const TMUX_TIMEOUT_MS = 10_000;
 
 /** The tmux window a new session gets. */

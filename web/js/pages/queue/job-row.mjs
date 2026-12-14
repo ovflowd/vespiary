@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { JobActions } from '../../components/job-actions.mjs';
 import { StateBadge, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -56,7 +57,7 @@ const PriorityInput = ({ job, onSaved }) => {
 
   return html`<input
     type="number"
-    class="small"
+    class="small priority-input"
     min="-1000"
     max="1000"
     value=${value}
@@ -73,10 +74,13 @@ const PriorityInput = ({ job, onSaved }) => {
  * @param {{ job: any }} props - The job
  * @returns {Markup} The cell content
  */
-const JobTitle = ({ job }) =>
-  html`<a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+const JobTitle = ({ job }) => {
+  const attempt = attemptLabel(job);
+
+  return html`<a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
     ${job.kind === 'review' ? html` <span class="badge plain info">review</span>` : null}
-    ${job.attempts > 0 ? html`<div class="muted small">attempt ${job.attempts + 1} of ${job.maxAttempts}</div>` : null}`;
+    ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
+};
 
 /**
  * @typedef {object} JobRowProps
@@ -106,7 +110,7 @@ export const JobRow = ({ job, active, project, reload }) =>
     <td class="small">
       ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}
     </td>
-    <td class="small">
+    <td class="small nowrap">
       <${Time} at=${active ? job.createdAt : job.finishedAt} />
     </td>
     <td class="actions-cell">

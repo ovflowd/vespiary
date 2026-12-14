@@ -3,7 +3,26 @@ import { runCommand } from '#core/process.mjs';
 import { DETECT_TIMEOUT_MS, VERSION_PATTERN } from './constants.mjs';
 import { firstLine } from './utils.mjs';
 
+/** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { DetectOptions, DetectResult } from './types.d.ts' */
+
+/**
+ * Why a CLI could not be started: missing, not executable, or the error as is.
+ *
+ * @param {string} command - The CLI
+ * @param {CommandResult} result - The run that did not start or finish
+ * @returns {string} The reason, naming the command
+ */
+const spawnFailure = (command, result) => {
+  switch (result.errorCode) {
+    case 'ENOENT':
+      return `${command} not found on PATH`;
+    case 'EACCES':
+      return `${command} is not executable (EACCES)`;
+    default:
+      return `${command}: ${result.error}`;
+  }
+};
 
 /**
  * Runs `<command> --version` and reports whether the CLI is installed.
@@ -22,10 +41,8 @@ export const detectVersion = async (command, env, args = ['--version']) => {
   if (result.code === null) {
     return {
       installed: false,
-      detail:
-        result.errorCode === 'ENOENT'
-          ? `${command} not found on PATH`
-          : `${command}: ${result.error}`,
+      errorCode: result.errorCode,
+      detail: spawnFailure(command, result),
     };
   }
 

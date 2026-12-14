@@ -109,6 +109,19 @@ const resourceText = resource => {
   return first && 'text' in first ? first.text : '';
 };
 
+/**
+ * The orchestrator fields GET /status and get_live_status share.
+ *
+ * @param {any} orchestrator - The `orchestrator` of either
+ * @returns {Record<string, unknown>} State, provider, model and mode
+ */
+const picked = orchestrator => ({
+  state: orchestrator.state,
+  provider: orchestrator.provider,
+  model: orchestrator.model,
+  mode: orchestrator.mode,
+});
+
 describe('MCP server', () => {
   /** @type {TestDaemon} */
   let d;
@@ -628,5 +641,31 @@ describe('MCP server', () => {
     const nodes = await ok(clients.observer, 'nodes_list');
     assert.equal(nodes.data.nodes.length, 1);
     assert.match(nodes.text, /, leader\): online/);
+  });
+
+  it("reports the orchestrator's provider and model in the live status as GET /status does", async () => {
+    await d.services.eventsLog.append('orchestrator.state', {
+      subject: { kind: 'orchestrator', id: 'n1' },
+      data: {
+        state: 'idle',
+        previous: 'working',
+        provider: 'claude',
+        model: 'claude-opus-5',
+        mode: 'headless',
+      },
+    });
+    const live = await ok(clients.observer, 'get_live_status', {
+      format: 'json',
+    });
+    const response = await d.adminFetch('/api/v1/status');
+    const status = await response.json();
+    const expected = {
+      state: 'idle',
+      provider: 'claude',
+      model: 'claude-opus-5',
+      mode: 'headless',
+    };
+    assert.deepEqual(picked(live.data.orchestrator), expected);
+    assert.deepEqual(picked(status.orchestrator), expected);
   });
 });

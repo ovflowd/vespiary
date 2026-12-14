@@ -12,7 +12,7 @@ import {
   adminLine,
   HEARTBEAT_TEXT,
   nudgeText,
-  ownerChatLine,
+  ownerChatMessage,
 } from '../messages.mjs';
 import { classifyPane, typeableLine, paneSignature } from '../pane.mjs';
 import {
@@ -96,32 +96,35 @@ describe('typed messages', () => {
     assert.doesNotMatch(text, /\n/);
   });
 
-  it("marks the owner's chat line and keeps it on one line", () => {
-    const line = ownerChatLine({
+  it("marks the owner's chat message and keeps all of it", () => {
+    const message = ownerChatMessage({
       requestId: 'r_9',
       name: 'Alice\nSmith',
       platform: 'telegram',
       dm: true,
-      text: 'merge it\nplease',
+      text: 'merge it\r\nplease\u001b[201~',
       quoted: 'earlier\nmessage',
     });
-    assert.match(
-      line,
-      /^\[chat from Alice Smith via telegram DM, request r_9:/
+    assert.equal(
+      message.split('\n')[0],
+      "[chat from Alice Smith via telegram DM, request r_9: this is the owner's own message in this " +
+        'session; answer with reply on that request, it goes back privately]'
     );
-    assert.match(
-      line,
-      /goes back privately\] merge it please \(replying to: earlier message\)$/
+    assert.ok(
+      message.endsWith(
+        '\n\nmerge it\nplease[201~\n\n(replying to: earlier message)'
+      ),
+      'line breaks kept, escape sequences that could end a paste dropped'
     );
-    const long = ownerChatLine({
+    const text = 'y'.repeat(30_000);
+    const long = ownerChatMessage({
       requestId: 'r_1',
       name: 'A',
-      platform: 'slack',
+      platform: 'whatsapp',
       dm: false,
-      text: 'y'.repeat(3000),
+      text,
     });
-    assert.ok(long.length <= 1700);
-    assert.match(long, /read request r_1 for the full text/);
+    assert.ok(long.endsWith(`]\n\n${text}`), 'never cut');
   });
 
   it('says who typed an admin line and keeps the heartbeat on one line', () => {
@@ -300,12 +303,17 @@ describe('tmux control', () => {
   it('passes exact targets and argument arrays to tmux', async () => {
     /** @type {string[][]} */
     const calls = [];
+    /** @type {(string | undefined)[]} */
+    const inputs = [];
     /** @type {'running' | 'dead' | 'gone'} */
     let pane = 'running';
     const tmux = createTmux({
       session: 'orch',
-      run: async args => {
+      run: async (args, input) => {
         calls.push(args);
+        if (input !== undefined) {
+          inputs.push(input);
+        }
         if (pane === 'gone' && args[0] !== 'new-session') {
           throw new Error('no session');
         }
@@ -325,6 +333,7 @@ describe('tmux control', () => {
     assert.equal(text, 'pane text');
     await tmux.sendKeys('C-u');
     await tmux.sendLiteral('hello; Enter');
+    await tmux.pasteText('line one\nline two');
     pane = 'dead';
     const exited = await tmux.paneState();
     assert.deepEqual(exited, { dead: true, exitStatus: 3 });
@@ -373,11 +382,18 @@ describe('tmux control', () => {
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
       ['send-keys', '-t', '=orch:', 'C-u'],
       ['send-keys', '-t', '=orch:', '-l', 'hello; Enter'],
+      ['load-buffer', '-b', 'vespiary-message', '-'],
+      ['paste-buffer', '-p', '-d', '-b', 'vespiary-message', '-t', '=orch:'],
       status,
       status,
       status,
       ['kill-session', '-t', '=orch'],
     ]);
+    assert.deepEqual(
+      inputs,
+      ['line one\nline two'],
+      'the buffer comes on stdin'
+    );
   });
 });
 

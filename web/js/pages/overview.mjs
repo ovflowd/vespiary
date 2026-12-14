@@ -69,7 +69,7 @@ const Stats = ({ current }) => {
   const { jobs } = current;
   const today = current.usage.today;
 
-  return html`<div class="stats">
+  return html`<div class="stats overview-stats">
     <${Stat}
       label="Running"
       value=${(jobs.running ?? 0) + (jobs.leased ?? 0)}
@@ -106,7 +106,7 @@ const Stats = ({ current }) => {
 };
 
 /**
- * The orchestrator's state, provider and the cluster leader.
+ * The orchestrator's state, provider, model and the cluster leader.
  *
  * @param {{ current: Status | null, leader: any }} props - The daemon status
  * and the leading node
@@ -129,7 +129,8 @@ const OrchestratorCard = ({ current, leader }) => {
               ><${StateBadge} state=${orchestrator.state}
             /><//>
             <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
-            ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}${orchestrator.model ? ` · ${orchestrator.model}` : ''}<//>` : null}
+            ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}<//>` : null}
+            ${orchestrator.model ? html`<${Entry} term="Model">${orchestrator.model}<//>` : null}
             <${Entry} term="Leader">${leaderName}<//>
           </dl>`
         : html`<${Loading} />`
@@ -225,9 +226,11 @@ export const OverviewPage = () => {
       <${GettingStarted} />
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
-      <div class="grid wide">
-        <${OrchestratorCard} current=${current} leader=${leader} />
-        <${RunningJobs} />
+      <div class="overview-panels">
+        <div class="stack">
+          <${OrchestratorCard} current=${current} leader=${leader} />
+          <${RunningJobs} />
+        </div>
         <${Activity} />
       </div>
       <${Hosts} nodes=${nodes} total=${current?.nodes.total} />

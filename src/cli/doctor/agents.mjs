@@ -59,15 +59,16 @@ export const agentCheck = (id, result, usedAs = []) => {
   const check = { id: `agent:${id}`, label: id };
 
   if (!result.installed) {
+    const notExecutable = result.errorCode === 'EACCES';
     const hint =
-      id in AGENTS
+      id in AGENTS && !notExecutable
         ? `vespiary install agents ${id}`
         : (result.detail ?? 'not configured');
 
     return {
       ...check,
       status: usedAs.length ? 'fail' : 'skip',
-      detail: `not installed${role} (${hint})`,
+      detail: `${notExecutable ? 'not executable' : 'not installed'}${role} (${hint})`,
       data: { ...result },
     };
   }

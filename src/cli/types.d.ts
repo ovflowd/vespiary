@@ -312,6 +312,8 @@ export interface DetectResult {
   version?: string;
   authenticated?: boolean;
   detail?: string;
+  /** Why the CLI could not be started, e.g. `ENOENT` or `EACCES` */
+  errorCode?: string;
 }
 
 /** What `doctor` learns from a running daemon besides its status. */

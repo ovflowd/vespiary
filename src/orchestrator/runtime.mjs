@@ -144,6 +144,7 @@ export class OrchestratorRuntime {
       previous,
       nodeId: this.nodeId,
       provider: this.session?.provider ?? null,
+      model: this.session?.model ?? null,
       mode: this.session?.mode ?? null,
       ...extra,
     });

@@ -80,7 +80,8 @@ export const minimalEnv = env =>
  *
  * @param {string} command - The executable
  * @param {string[]} args - Its arguments
- * @param {RunOptions} [options] - Environment, working directory and timeout
+ * @param {RunOptions} [options] - Environment, working directory, timeout and
+ * what to write to its stdin
  * @returns {Promise<CommandResult>} The exit code and output
  */
 export const runCommand = (command, args, options = {}) => {
@@ -89,7 +90,7 @@ export const runCommand = (command, args, options = {}) => {
   /** @type {PromiseWithResolvers<CommandResult>} */
   const { promise, resolve } = Promise.withResolvers();
 
-  execFile(
+  const child = execFile(
     command,
     args,
     {
@@ -108,6 +109,9 @@ export const runCommand = (command, args, options = {}) => {
         })
       )
   );
+  if (options.input !== undefined) {
+    child.stdin?.end(options.input);
+  }
 
   return promise;
 };

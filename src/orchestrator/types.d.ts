@@ -120,7 +120,8 @@ export interface PaneView {
 }
 
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
-export type TmuxRunner = (args: string[]) => Promise<string>;
+/** `input` is written to the client's stdin (`load-buffer -`). */
+export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
 
 export interface PaneState {
   /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
@@ -144,6 +145,8 @@ export interface Tmux {
   killSession: () => Promise<void>;
   capture: (options?: { lines?: number }) => Promise<string>;
   sendLiteral: (text: string) => Promise<void>;
+  /** Pastes text of any length, newlines included, as one bracketed paste. */
+  pasteText: (text: string) => Promise<void>;
   sendKeys: (...keys: string[]) => Promise<void>;
 }
 

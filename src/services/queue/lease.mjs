@@ -294,6 +294,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
       await tx.append('job.started', jobSubject(row), {
         jobId: id,
         projectId: row.project_id,
+        title: row.title,
         nodeId: row.lease_node,
         pid: info.pid ?? null,
       });

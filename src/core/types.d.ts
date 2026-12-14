@@ -67,6 +67,8 @@ export interface RunOptions {
   env?: Record<string, string | undefined>;
   cwd?: string;
   timeoutMs?: number;
+  /** Written to the command's stdin, which is then closed. */
+  input?: string;
 }
 
 export interface OpenedEntry {
