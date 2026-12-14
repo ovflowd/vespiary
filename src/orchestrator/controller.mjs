@@ -1,0 +1,543 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { conflict, unavailable } from '#core/errors.mjs';
+import { localUrl } from '#core/net.mjs';
+import { every } from '#core/schedule.mjs';
+import { getProvider as defaultGetProvider } from '#providers/registry.mjs';
+
+import {
+  DISABLED,
+  KV,
+  NOT_HERE,
+  PANE_VIEW_LINES,
+  STOPPED,
+  TICK_MS,
+  TYPE_DELAY_MS,
+  WAKE_DEBOUNCE_MS,
+} from './constants.mjs';
+import { subscribeEvents } from './controller-events.mjs';
+import { initialGuardState } from './guard.mjs';
+import { HeadlessDriver } from './headless-driver.mjs';
+import { LAUNCHER_PATH } from './launch.mjs';
+import {
+  adminLine,
+  HEARTBEAT_TEXT,
+  hasPendingWork,
+  nudgeText,
+} from './messages.mjs';
+import { OrchestratorRuntime } from './runtime.mjs';
+import { SessionSetup } from './setup.mjs';
+import { TmuxDriver } from './tmux-driver.mjs';
+
+/** @import { Settings } from '#config/types.d.ts' */
+/**
+ * @import {
+ *   Actor,
+ *   OrchestratorDeps,
+ *   OrchestratorStatus,
+ *   PendingWork,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The line a nudge types: the admin's text, else the standard nudge for the
+ * waiting work, else a heartbeat.
+ *
+ * @param {{ by: string, text?: string }} options - Who nudges, and their text
+ * @param {PendingWork} pending - The waiting work
+ * @returns {string} The line
+ */
+const nudgeLine = ({ by, text }, pending) => {
+  if (text) {
+    return adminLine(by, text);
+  }
+
+  return hasPendingWork(pending) ? nudgeText(pending) : HEARTBEAT_TEXT;
+};
+
+/**
+ * The orchestrator controller: runs the selected provider in tmux (or as
+ * headless turns), keeps it awake with the guard policy, types the owner's chat
+ * messages in, and hands over on failover with a resume prompt. The tmux and
+ * headless drivers do the session work; this composes them, follows events and
+ * settings, and serves the API.
+ */
+export class Orchestrator {
+  /** @type {(() => void)[]} */
+  #unsubscribers = [];
+
+  /** @type {NodeJS.Timeout | undefined} */
+  #timer;
+
+  /** @type {OrchestratorDeps['ctx']} */
+  ctx;
+
+  /** @type {OrchestratorRuntime} */
+  runtime;
+
+  /** @type {SessionSetup} */
+  setup;
+
+  /** @type {OrchestratorDeps['tmux']} */
+  tmux;
+
+  /** @type {TmuxDriver} */
+  tmuxDriver;
+
+  /** @type {HeadlessDriver} */
+  headless;
+
+  /** @type {number} */
+  tickMs;
+
+  /**
+   * Creates the controller of this node.
+   *
+   * @param {OrchestratorDeps} deps - What the controller works with
+   */
+  constructor(deps) {
+    const { ctx, tmux } = deps;
+    const getProvider = deps.getProvider ?? defaultGetProvider;
+    const runtime = new OrchestratorRuntime({ ctx, getProvider });
+    const setup = new SessionSetup({
+      ctx,
+      getProvider,
+      apiUrl:
+        deps.apiUrl ??
+        ctx.url() ??
+        localUrl(ctx.config.listen.host, ctx.config.listen.port),
+      env: deps.env ?? process.env,
+    });
+    this.ctx = ctx;
+    this.runtime = runtime;
+    this.setup = setup;
+    this.tmux = tmux;
+    this.tmuxDriver = new TmuxDriver({
+      runtime,
+      setup,
+      tmux,
+      sleep: deps.sleep ?? sleep,
+      typeDelayMs: deps.typeDelayMs ?? TYPE_DELAY_MS,
+      nodePath: deps.nodePath ?? process.execPath,
+      launcherPath: deps.launcherPath ?? LAUNCHER_PATH,
+    });
+    this.headless = new HeadlessDriver({
+      runtime,
+      setup,
+      spawn: deps.spawn,
+      wakeDebounceMs: deps.wakeDebounceMs ?? WAKE_DEBOUNCE_MS,
+    });
+    this.tickMs = deps.tickMs ?? TICK_MS;
+  }
+
+  /**
+   * Ends the running session or turn.
+   *
+   * @returns {Promise<void>}
+   */
+  async stopCurrent() {
+    if (this.runtime.session?.mode === 'headless' || this.headless.running) {
+      await this.headless.abort();
+    }
+
+    await this.tmuxDriver.kill();
+    this.runtime.session = null;
+  }
+
+  /**
+   * One guard pass, run serially with the other session work.
+   *
+   * @returns {Promise<void>}
+   */
+  async #tickNow() {
+    const { runtime } = this;
+    if (!runtime.active) {
+      return;
+    }
+
+    const settings = await runtime.services.settings.get('orchestrator');
+    if (!settings.enabled || runtime.manualStop) {
+      const leftover = await this.tmux.paneState();
+      if (runtime.session || this.headless.running || leftover) {
+        await this.stopCurrent();
+      }
+
+      await runtime.setState('stopped', {
+        reason: runtime.manualStop
+          ? 'stopped by a human'
+          : 'disabled in the settings',
+      });
+
+      return;
+    }
+
+    if (settings.mode === 'headless') {
+      await this.headless.tick();
+    } else {
+      await this.tmuxDriver.tick();
+    }
+
+    await runtime.saveGuard();
+  }
+
+  /**
+   * One guard pass. Public so tests drive it with a manual clock.
+   *
+   * @returns {Promise<void>}
+   */
+  tick() {
+    return this.runtime.serial(() => this.#tickNow());
+  }
+
+  /**
+   * Logs a guard pass that failed.
+   *
+   * @param {unknown} error - Why it failed
+   * @returns {void}
+   */
+  #tickFailed(error) {
+    this.runtime.log.error({ err: error }, 'orchestrator tick failed');
+  }
+
+  /**
+   * Runs a guard pass in the background, logging its failure.
+   *
+   * @returns {Promise<void>}
+   */
+  async #tickInBackground() {
+    try {
+      await this.tick();
+    } catch (error) {
+      this.#tickFailed(error);
+    }
+  }
+
+  /**
+   * Refuses an action off the node that runs the orchestrator.
+   *
+   * @returns {void}
+   */
+  #ensureActive() {
+    if (!this.runtime.active) {
+      throw unavailable(NOT_HERE);
+    }
+  }
+
+  /**
+   * The orchestrator's settings, refusing an action while it is disabled.
+   *
+   * @returns {Promise<Settings['orchestrator']>} The settings
+   */
+  async #enabledSettings() {
+    const settings = await this.runtime.services.settings.get('orchestrator');
+    if (!settings.enabled) {
+      throw conflict(DISABLED);
+    }
+
+    return settings;
+  }
+
+  /**
+   * Records whether a human stopped the orchestrator, so a daemon restart keeps
+   * it stopped.
+   *
+   * @param {boolean} manualStop - Stopped by hand
+   * @returns {Promise<void>}
+   */
+  async #setManualStop(manualStop) {
+    this.runtime.manualStop = manualStop;
+    await this.runtime.services.kv.set(KV, 'manualStop', manualStop);
+  }
+
+  /**
+   * Restores the guard and the manual stop saved by the last run.
+   *
+   * @returns {Promise<void>}
+   */
+  async #restore() {
+    const { runtime } = this;
+    const saved = await runtime.services.kv.get(KV, 'guard');
+    if (saved) {
+      runtime.guard = {
+        ...initialGuardState(runtime.clock.now()),
+        ...saved,
+        signature: null,
+        selfTyped: false,
+        lastActivityAt: runtime.clock.now(),
+      };
+    }
+
+    const stoppedFlag = await runtime.services.kv.get(KV, 'manualStop');
+    runtime.manualStop = Boolean(stoppedFlag);
+  }
+
+  /**
+   * Starts the controller: this node became the leader.
+   *
+   * @returns {Promise<void>}
+   */
+  async start() {
+    if (this.runtime.active) {
+      return;
+    }
+
+    this.runtime.active = true;
+    await this.#restore();
+    this.#unsubscribers = subscribeEvents(this);
+
+    if (this.tickMs > 0) {
+      this.#timer = every(
+        this.tickMs,
+        () => this.tick(),
+        error => this.#tickFailed(error)
+      );
+      void this.#tickInBackground();
+    }
+  }
+
+  /**
+   * Leadership lost: stop this node's session so two orchestrators never run.
+   * Daemon shutdown while still leader: leave the tmux session running; the
+   * next start adopts it.
+   *
+   * @returns {Promise<void>}
+   */
+  async stop() {
+    const { runtime } = this;
+    if (!runtime.active) {
+      return;
+    }
+
+    runtime.active = false;
+    clearInterval(this.#timer);
+
+    for (const unsubscribe of this.#unsubscribers) {
+      unsubscribe();
+    }
+
+    this.#unsubscribers = [];
+    this.headless.halt();
+    const keepSession =
+      this.ctx.isLeader() && runtime.session?.mode !== 'headless';
+    await runtime.serial(async () => {
+      if (!keepSession) {
+        await this.tmuxDriver.kill();
+      }
+    });
+    await runtime.saveGuard().catch(() => {});
+    runtime.session = null;
+    runtime.state = 'stopped';
+  }
+
+  /**
+   * The orchestrator's status for the API.
+   *
+   * @returns {Promise<OrchestratorStatus>} The status
+   */
+  async status() {
+    const { runtime } = this;
+    const settings = await runtime.services.settings.get('orchestrator');
+    const { session, lastObservation, guard } = runtime;
+    const lastTurn = this.headless.lastTurn;
+
+    return {
+      state: runtime.state,
+      since: runtime.stateSince,
+      active: runtime.active,
+      leader: this.ctx.isLeader(),
+      node: runtime.nodeId,
+      enabled: settings.enabled,
+      stoppedManually: runtime.manualStop,
+      provider: session?.provider ?? settings.provider,
+      model: session ? session.model : settings.model,
+      mode: session?.mode ?? settings.mode,
+      session: session ? { ...session } : null,
+      busy: lastObservation.busy,
+      dialog: lastObservation.dialog,
+      idleSec: Math.round(lastObservation.idleMs / 1000),
+      pending: lastObservation.pending,
+      lastNudgeAt: guard.lastNudgeAt || null,
+      lastHeartbeatAt: guard.lastHeartbeatAt || null,
+      lastRestartAt: guard.lastRestartAt || null,
+      nudgesInRow: guard.nudgesInRow,
+      error: runtime.lastError,
+      ...(lastTurn && {
+        lastTurn: {
+          at: lastTurn.at,
+          exitCode: lastTurn.exitCode,
+          error: lastTurn.error,
+        },
+      }),
+      attach: { socket: this.tmux.socket, session: this.tmux.session },
+    };
+  }
+
+  /**
+   * Starts the session a human asked for, clearing a manual stop.
+   *
+   * @param {Actor} actor - Who started it
+   * @returns {Promise<OrchestratorStatus>} The status
+   */
+  async startSession(actor) {
+    this.#ensureActive();
+    const settings = await this.#enabledSettings();
+    await this.#setManualStop(false);
+    await this.runtime.serial(async () => {
+      if (settings.mode === 'headless') {
+        return;
+      }
+
+      const alive = await this.tmux.hasSession();
+      if (alive) {
+        return;
+      }
+
+      this.tmuxDriver.resetBackoff();
+      await this.tmuxDriver.launch({
+        reason: `${actor.by} started it`,
+        resume: true,
+      });
+    });
+
+    if (settings.mode === 'headless') {
+      await this.tick();
+    }
+
+    return this.status();
+  }
+
+  /**
+   * Stops the session by hand; it stays stopped until a human starts it.
+   *
+   * @param {Actor} actor - Who stopped it
+   * @returns {Promise<OrchestratorStatus>} The status
+   */
+  async stopSession(actor) {
+    this.#ensureActive();
+    await this.#setManualStop(true);
+    await this.runtime.serial(async () => {
+      await this.stopCurrent();
+      await this.runtime.setState('stopped', {
+        reason: `stopped by ${actor.by}`,
+      });
+    });
+
+    return this.status();
+  }
+
+  /**
+   * Restarts the session by hand.
+   *
+   * @param {Actor} actor - Who restarted it
+   * @returns {Promise<OrchestratorStatus>} The status
+   */
+  async restart(actor) {
+    const { runtime } = this;
+    this.#ensureActive();
+    const settings = await this.#enabledSettings();
+    await this.#setManualStop(false);
+    await runtime.serial(async () => {
+      await this.stopCurrent();
+      await runtime.logRestart('manual', actor.by);
+      runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };
+
+      if (settings.mode === 'tmux') {
+        await this.tmuxDriver.launch({
+          reason: `${actor.by} restarted it`,
+          resume: true,
+        });
+      }
+    });
+
+    if (settings.mode === 'headless') {
+      await this.tick();
+    }
+
+    return this.status();
+  }
+
+  /**
+   * Types a line into the tmux session.
+   *
+   * @param {string} line - The line
+   * @returns {Promise<void>}
+   */
+  async #typeNudge(line) {
+    const typed = await this.runtime.serial(async () => {
+      const alive = await this.tmux.hasSession();
+      if (!alive) {
+        throw conflict('the orchestrator session is not running');
+      }
+
+      return this.tmuxDriver.typeLine(line);
+    });
+    if (!typed) {
+      throw conflict(
+        "a dialog is open in the orchestrator's session; answer it first (vespiary orchestrator attach)"
+      );
+    }
+  }
+
+  /**
+   * Wakes the orchestrator now: with `text`, that line (marked as from this
+   * admin); without, the standard nudge for the waiting work, or a heartbeat
+   * when nothing waits. Refused while it is disabled or stopped, so a nudge
+   * never starts an agent the owner switched off.
+   *
+   * @param {{ by: string, text?: string }} options - Who nudges, and their text
+   * @returns {Promise<{ ok: true }>} Done
+   */
+  async nudge({ by, text }) {
+    this.#ensureActive();
+    const settings = await this.#enabledSettings();
+    if (this.runtime.manualStop) {
+      throw conflict(STOPPED);
+    }
+
+    const pending = await this.runtime.gatherPending();
+    const line = nudgeLine({ by, text }, pending);
+    if (settings.mode !== 'headless') {
+      await this.#typeNudge(line);
+    } else if (!this.headless.startTurn(line, 'manual')) {
+      this.headless.wake(line);
+    }
+
+    await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });
+
+    return { ok: true };
+  }
+
+  /**
+   * The session's terminal (tmux) or the last turn's text (headless); once a
+   * tmux session has ended, what it showed when it exited.
+   *
+   * @param {{ lines?: number }} [options] - How many lines of the terminal
+   * @returns {Promise<{ text: string, mode: 'tmux' | 'headless' }>} The text
+   */
+  async pane(options = {}) {
+    this.#ensureActive();
+    const settings = await this.runtime.services.settings.get('orchestrator');
+    if (settings.mode === 'headless') {
+      return { text: this.headless.lastTurn?.text ?? '', mode: 'headless' };
+    }
+
+    const state = await this.tmux.paneState();
+    if (!state) {
+      return { text: this.tmuxDriver.exitText(), mode: 'tmux' };
+    }
+
+    const text = await this.tmux.capture({
+      lines: options.lines ?? PANE_VIEW_LINES,
+    });
+
+    return { text, mode: 'tmux' };
+  }
+}
+
+/**
+ * Creates the orchestrator controller of this node.
+ *
+ * @param {OrchestratorDeps} deps - What the controller works with
+ * @returns {Orchestrator} The controller
+ */
+export const createOrchestrator = deps => new Orchestrator(deps);

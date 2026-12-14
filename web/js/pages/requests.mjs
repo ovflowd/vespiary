@@ -1,0 +1,177 @@
+import { useState } from 'preact/hooks';
+
+import { DialogActions, Modal } from '../components/dialog.mjs';
+import { TextField } from '../components/fields.mjs';
+import { Icon } from '../components/icons.mjs';
+import { Tabs } from '../components/tabs.mjs';
+import {
+  Card,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  PageHeader,
+  Time,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { truncate } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { href, location, navigate, setQuery } from '../lib/router.mjs';
+import { toast } from '../lib/toast.mjs';
+import { RequestDetail } from './requests/request-detail.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+/** Characters of a request's text shown in the list. */
+const PREVIEW_CHARS = 100;
+
+const STATUS_TABS = [
+  { id: 'open', label: 'Open' },
+  { id: 'closed', label: 'Closed' },
+];
+
+/**
+ * The requests of one status, each linking to its conversation.
+ *
+ * @param {{ items: any[], status: string, selected: string | undefined }} props
+ * - The requests, their status, and the open one
+ * @returns {Markup} The list
+ */
+const RequestList = ({ items, status, selected }) =>
+  html`<ul class="nav" aria-label=${`${status} requests`}>
+    ${items.map(
+      item =>
+        html`<li>
+          <a
+            href=${href(`/requests/${item.id}${status === 'closed' ? '?status=closed' : ''}`)}
+            aria-current=${item.id === selected ? 'page' : undefined}
+          >
+            <span>
+              <strong>${item.title}</strong>
+              <span class="muted small">
+                · ${item.fromLabel} · <${Time} at=${item.updatedAt}
+              /></span>
+              <div class="muted small">
+                ${truncate(item.text, PREVIEW_CHARS)}
+              </div>
+            </span>
+          </a>
+        </li>`
+    )}
+  </ul>`;
+
+/**
+ * Sends a new request to the orchestrator, then opens it.
+ *
+ * @param {{ open: boolean, onClose: () => void }} props - Whether the dialog is
+ * open, and its close handler
+ * @returns {Markup} The dialog
+ */
+const ComposeDialog = ({ open, onClose }) => {
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  /** Posts the request. */
+  const send = async () => {
+    try {
+      const created = await api.post('/requests', {
+        text: message.trim(),
+        ...(title.trim() ? { title: title.trim() } : {}),
+      });
+      toast('Sent to the orchestrator.', 'ok');
+      onClose();
+      setTitle('');
+      setMessage('');
+      navigate(`/requests/${created.id}`);
+    } catch (error) {
+      toast(/** @type {Error} */ (error).message, 'danger');
+    }
+  };
+
+  return html`<${Modal}
+    open=${open}
+    title="Message the orchestrator"
+    onClose=${onClose}
+    onSubmit=${send}
+  >
+    <${TextField} label="Title (optional)" value=${title} onInput=${setTitle} />
+    <${TextField}
+      label="Message"
+      value=${message}
+      onInput=${setMessage}
+      multiline=${true}
+      rows=${6}
+      required=${true}
+    />
+    <${DialogActions}
+      onCancel=${onClose}
+      label="Send"
+      disabled=${!message.trim()}
+    />
+  <//>`;
+};
+
+/**
+ * Messages for the orchestrator from people and agents, and the answers.
+ *
+ * @param {{ id?: string }} props - The open request, from `/requests/:id`
+ * @returns {Markup} The page
+ */
+export const RequestsPage = ({ id }) => {
+  const status =
+    location.value.query.get('status') === 'closed' ? 'closed' : 'open';
+  const [composing, setComposing] = useState(false);
+  const list = useResource(
+    signal => api.get(`/requests?status=${status}&limit=200`, { signal }),
+    [status],
+    { events: ['request.*'] }
+  );
+  /** @type {any[]} */
+  const items = list.data?.requests ?? [];
+
+  return html`<${PageHeader}
+      title="Requests"
+      description="Messages for the orchestrator from people and agents, and the answers."
+    >
+      <button type="button" class="primary" onClick=${() => setComposing(true)}>
+        <${Icon} name="plus" />Message the orchestrator
+      </button>
+    <//>
+    <${Tabs}
+      label="Request status"
+      value=${status}
+      onChange=${(/** @type {string} */ next) => setQuery({ status: next === 'open' ? null : next })}
+      tabs=${STATUS_TABS}
+    />
+    <div
+      class="grid wide"
+      role="tabpanel"
+      id=${`panel-${status}`}
+      aria-labelledby=${`tab-${status}`}
+    >
+      <div class="card flush">
+        <${ErrorNotice} error=${list.error} retry=${list.reload} />
+        <${Loaded}
+          loading=${list.loading}
+          empty=${items.length === 0}
+          fallback=${html`<${Empty} title=${status === 'open' ? 'Nothing waiting' : 'No closed requests'} />`}
+        >
+          <${RequestList} items=${items} status=${status} selected=${id} />
+        <//>
+      </div>
+      <div>
+        ${
+          id
+            ? html`<${RequestDetail} id=${id} onChanged=${list.reload} />`
+            : html`<${Card}
+                ><${Empty} title="Pick a request"
+                  >Its conversation and a reply box appear here.<//
+                ><//
+              >`
+        }
+      </div>
+    </div>
+    <${ComposeDialog}
+      open=${composing}
+      onClose=${() => setComposing(false)}
+    />`;
+};

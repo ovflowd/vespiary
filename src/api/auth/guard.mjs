@@ -1,0 +1,282 @@
+import { forbidden, unauthenticated } from '#core/errors.mjs';
+import { isLoopbackAddress } from '#core/net.mjs';
+
+import {
+  READ_ROLES,
+  SAFE_METHODS,
+  SESSION_COOKIE,
+  SESSION_COOKIE_INSECURE,
+} from '../constants.mjs';
+
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { Auth, Role } from '../types.d.ts' */
+
+/** @typedef {(request: FastifyRequest) => Promise<void>} PreHandler */
+/** @typedef {{ services: Services, isSocket: boolean, sessionTtlMs: () => Promise<number> }} AuthDeps */
+
+const BEARER = /^Bearer\s+(\S+)\s*$/i;
+
+/**
+ * The session cookie name for a request's protocol.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} The `__Host-` name over HTTPS, the plain one otherwise
+ */
+export const sessionCookieName = request =>
+  request.protocol === 'https' ? SESSION_COOKIE : SESSION_COOKIE_INSECURE;
+
+/**
+ * The raw session id from the request cookies, if any.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string | undefined} The session id
+ */
+export const sessionIdOf = request => {
+  const cookies =
+    /** @type {Record<string, string | undefined> | undefined} */ (
+      request.cookies
+    );
+
+  return cookies?.[SESSION_COOKIE] ?? cookies?.[SESSION_COOKIE_INSECURE];
+};
+
+/**
+ * Resolves a bearer token.
+ *
+ * @param {string} header - The Authorization header
+ * @param {Services} services - The service layer
+ * @returns {Promise<Auth>} The token's caller
+ * @throws {VespiaryError} `E_UNAUTHENTICATED` for a
+ * malformed header or an invalid token: never downgraded to anonymous
+ */
+const bearerAuth = async (header, services) => {
+  const match = BEARER.exec(header);
+
+  if (!match?.[1]) {
+    throw unauthenticated('malformed Authorization header');
+  }
+
+  const token = await services.tokens.verify(match[1]);
+
+  if (!token) {
+    throw unauthenticated('invalid or expired token');
+  }
+
+  return {
+    role: token.role,
+    actor: `token:${token.label}`,
+    via: 'token',
+    tokenId: token.id,
+    scope: token.scope,
+  };
+};
+
+/**
+ * Resolves a passkey session cookie.
+ *
+ * @param {string} sessionId - The session id from the cookie
+ * @param {{ services: Services, sessionTtlMs: () => Promise<number> }} deps
+ * - The service layer and the session lifetime
+ * @returns {Promise<Auth | null>} The admin caller, or null for an unknown or
+ * expired session
+ */
+const sessionAuth = async (sessionId, deps) => {
+  const ttlMs = await deps.sessionTtlMs();
+  const session = await deps.services.webSessions.verify(sessionId, { ttlMs });
+
+  if (!session) {
+    return null;
+  }
+
+  const who = session.userLabel ?? session.credentialId ?? 'unknown';
+
+  return {
+    role: 'admin',
+    actor: `passkey:${who}`,
+    via: 'web',
+    sessionHash: session.idHash,
+    credentialId: session.credentialId,
+  };
+};
+
+/**
+ * Resolves who is calling. Unix socket → admin. `Authorization: Bearer` →
+ * that token's role (an invalid bearer is rejected outright, never downgraded
+ * to anonymous). Session cookie → admin (passkey). Otherwise null.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {AuthDeps} deps - The service layer, whether the request came over
+ * the unix socket, and the session lifetime
+ * @returns {Promise<Auth | null>} The caller, or null when anonymous
+ */
+export const resolveAuth = async (request, deps) => {
+  if (deps.isSocket) {
+    return { role: 'admin', actor: 'cli', via: 'socket' };
+  }
+
+  const header = request.headers.authorization;
+
+  if (header !== undefined) {
+    return bearerAuth(header, deps.services);
+  }
+
+  const sessionId = sessionIdOf(request);
+
+  return sessionId ? sessionAuth(sessionId, deps) : null;
+};
+
+/**
+ * Cookie-authenticated, state-changing requests must come from an allowed
+ * origin: one of `dashboard.origins`, or, when none are configured and the
+ * client is on loopback, the request's own host. Defends against CSRF on top
+ * of SameSite=Strict.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {string[]} allowedOrigins - The configured dashboard origins
+ * @returns {void}
+ * @throws {VespiaryError} `E_FORBIDDEN` for a
+ * missing or foreign origin
+ */
+export const assertSameOrigin = (request, allowedOrigins) => {
+  if (SAFE_METHODS.has(request.method)) {
+    return;
+  }
+
+  const origin = request.headers.origin;
+
+  if (!origin) {
+    throw forbidden('missing Origin header');
+  }
+
+  if (allowedOrigins.length > 0) {
+    if (!allowedOrigins.includes(origin)) {
+      throw forbidden(`origin ${origin} is not allowed`);
+    }
+
+    return;
+  }
+
+  if (!isLoopbackAddress(request.socket.remoteAddress)) {
+    throw forbidden(
+      'set dashboard.origins to use the dashboard from a non-loopback address'
+    );
+  }
+
+  const own = `${request.protocol}://${request.headers.host ?? ''}`;
+
+  if (origin !== own) {
+    throw forbidden(`origin ${origin} does not match ${own}`);
+  }
+};
+
+/**
+ * Fastify preHandler allowing the listed roles. `admin` is always allowed.
+ *
+ * @param {...Role} roles - The roles to allow besides admin
+ * @returns {PreHandler} The preHandler
+ */
+export const requireRole = (...roles) => {
+  const allowed = new Set([...roles, 'admin']);
+
+  return async request => {
+    const auth = request.auth;
+
+    if (!auth) {
+      throw unauthenticated('authentication required');
+    }
+
+    if (!allowed.has(auth.role)) {
+      throw forbidden(`role ${auth.role} cannot do this`);
+    }
+  };
+};
+
+/**
+ * Fastify preHandler allowing the read roles.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireRead = () => requireRole(...READ_ROLES);
+
+/**
+ * Fastify preHandler allowing admins only.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireAdmin = () => requireRole('admin');
+
+/**
+ * The job a job-scoped agent token belongs to (`job:<id>`).
+ *
+ * @param {Auth} auth - The caller
+ * @returns {string | null} The job id, or null for an unscoped caller
+ */
+const scopedJob = auth =>
+  auth.scope?.startsWith('job:') ? auth.scope.slice(4) : null;
+
+/**
+ * Resolves the job an agent acts for. A job-scoped token may only name its
+ * own job.
+ *
+ * @param {Auth} auth - The caller
+ * @param {string | null | undefined} requested - The job the caller named
+ * @returns {string | null} The job id, or null when there is none
+ * @throws {VespiaryError} `E_FORBIDDEN` when a
+ * scoped token names another job
+ */
+export const jobFor = (auth, requested) => {
+  const scoped = scopedJob(auth);
+
+  if (scoped && requested && requested !== scoped) {
+    throw forbidden(`this token belongs to job ${scoped}`);
+  }
+
+  return requested ?? scoped;
+};
+
+/**
+ * Who posted a request, as stored in its `accountRef`: the token, so the
+ * requests of one token stay together.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {string} The token reference, or the actor label without a token
+ */
+export const callerRef = auth =>
+  auth.tokenId ? `token:${auth.tokenId}` : auth.actor;
+
+/**
+ * Throws unless the caller may read job `id`: read roles may read any job, an
+ * agent token only its own.
+ *
+ * @param {Auth} auth - The caller
+ * @param {string} id - The job id
+ * @returns {void}
+ */
+export const assertCanReadJob = (auth, id) => {
+  if (auth.role === 'agent' && scopedJob(auth) !== id) {
+    throw forbidden('an agent token reads only its own job');
+  }
+};
+
+/**
+ * Read roles, plus an agent token on the routes of its own job (`:id`).
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireReadOrOwnJob = () => {
+  const read = requireRead();
+
+  return async request => {
+    const auth = request.auth;
+
+    if (auth?.role !== 'agent') {
+      return read(request);
+    }
+
+    const { id = '' } = /** @type {{ id?: string }} */ (request.params);
+
+    assertCanReadJob(auth, id);
+  };
+};

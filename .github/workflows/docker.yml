@@ -1,0 +1,54 @@
+name: Container image
+
+# Builds and starts the image on every change to it. The release workflow publishes it, after CI passes on the tag.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - package-lock.json
+      - bin/**
+      - src/**
+      - web/**
+      - scripts/healthcheck.mjs
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and start
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: vespiary:ci
+      # The image's own HEALTHCHECK asks the daemon over its socket; a shorter interval only makes the wait shorter.
+      - name: Check that the daemon starts and turns healthy
+        run: |
+          docker run --detach --name vespiary --health-interval 2s --health-start-period 0s vespiary:ci
+          if ! timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" vespiary)" = healthy ]; do sleep 2; done'; then
+            docker logs vespiary
+            exit 1
+          fi
+          docker exec vespiary vespiary version

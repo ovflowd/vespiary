@@ -1,0 +1,321 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+
+import { PROVIDER_IDS } from '#config/constants.mjs';
+import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
+import { TMUX_SESSION, TMUX_SOCKET } from '#orchestrator/constants.mjs';
+
+import { choice, intArg } from '../arguments.mjs';
+import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
+import { bind, clientOptions } from '../context.mjs';
+import { formatProvider, formatTime } from '../format.mjs';
+import { readValueArg } from '../input.mjs';
+import { isInteractive } from '../io.mjs';
+import { CliExit } from '../prompts.mjs';
+import { patchSection } from '../settings.mjs';
+import { parseProviderSpec } from '../values.mjs';
+import { registerOrchestratorSettings } from './orchestrator-settings.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Client, CommandContext, Io, Output } from '../types.d.ts' */
+
+const LIFECYCLE = /** @type {const} */ ([
+  ['start', 'start the orchestrator (when enabled)'],
+  ['stop', 'stop the orchestrator'],
+  ['restart', 'restart it, continuing the last session'],
+]);
+
+/**
+ * Prints the orchestrator's status, its timestamps relative to now.
+ *
+ * @param {Output} out - The output
+ * @param {any} status - `GET /orchestrator/status`
+ * @returns {void}
+ */
+export const printOrchestratorStatus = (out, status) => {
+  out.pairs(
+    Object.entries(status)
+      .filter(([key]) => key !== 'attach')
+      .map(([key, value]) => [
+        key,
+        key === 'since' || key.endsWith('At') ? formatTime(value) : value,
+      ])
+  );
+};
+
+/**
+ * Prints the orchestrator's terminal, failing when there is no session.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const showPane = async ctx => {
+  const client = await ctx.client();
+  const body = await client.get('/orchestrator/pane', {
+    lines: ctx.opts.lines ?? DEFAULT_PANE_LINES,
+  });
+
+  if (!body.text) {
+    const status = await client.get('/orchestrator/status');
+
+    if (!status.session) {
+      throw conflict(
+        `no orchestrator session (state ${status.state}${status.enabled ? '' : ', disabled'})`
+      );
+    }
+  }
+
+  ctx.out.result(body, data =>
+    ctx.io.stdout.write(String(data.text ?? '').replace(/\n?$/, '\n'))
+  );
+};
+
+/**
+ * The tmux socket and session the orchestrator runs in.
+ *
+ * @param {Client} client - The local daemon
+ * @returns {Promise<{ socket: string, session: string }>} Where to attach
+ */
+const tmuxTarget = async client => {
+  try {
+    const status = await client.get('/orchestrator/status');
+
+    return {
+      socket: status.attach?.socket ?? TMUX_SOCKET,
+      session: status.attach?.session ?? TMUX_SESSION,
+    };
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return { socket: TMUX_SOCKET, session: TMUX_SESSION };
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Runs tmux attached to this terminal.
+ *
+ * @param {string[]} args - tmux's arguments
+ * @param {NodeJS.ProcessEnv} env - The environment
+ * @returns {Promise<number>} tmux's exit code
+ */
+const runTmux = async (args, env) => {
+  const child = spawn('tmux', args, { stdio: 'inherit', env });
+
+  try {
+    const [code] = await once(child, 'exit');
+
+    return code ?? 1;
+  } catch (error) {
+    throw invalid(
+      `cannot run tmux: ${/** @type {Error} */ (error).message}`,
+      undefined,
+      error
+    );
+  }
+};
+
+/**
+ * Attaches this terminal to the orchestrator's tmux session.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const attach = async ctx => {
+  if (!isInteractive(ctx.io)) {
+    throw invalid('orchestrator attach needs a terminal');
+  }
+
+  const client = await ctx.client();
+
+  if (client.target.kind !== 'socket') {
+    throw invalid(
+      'attach only works on the node running the orchestrator; ssh there and run it without VESPIARY_URL'
+    );
+  }
+
+  const { socket, session } = await tmuxTarget(client);
+  const readOnly = ctx.opts.readOnly ? ['-r'] : [];
+  const code = await runTmux(
+    ['-L', socket, 'attach-session', ...readOnly, '-t', session],
+    ctx.io.env
+  );
+
+  if (code !== 0) {
+    throw new CliExit(
+      Number(code),
+      `tmux exited with ${code} (is the orchestrator running here in tmux mode?)`
+    );
+  }
+};
+
+/**
+ * Registers `orchestrator status` and the start, stop and restart commands.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} orchestrator - The `orchestrator` command
+ * @returns {void}
+ */
+const registerLifecycle = (io, orchestrator) => {
+  const status = orchestrator
+    .command('status')
+    .description('state, provider and session');
+
+  bind(io, clientOptions(status), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/orchestrator/status');
+
+    ctx.out.result(body, data => printOrchestratorStatus(ctx.out, data));
+  });
+
+  for (const [name, description] of LIFECYCLE) {
+    const command = orchestrator.command(name).description(description);
+
+    bind(io, clientOptions(command), async ctx => {
+      const client = await ctx.client();
+      const body = await client.post(`/orchestrator/${name}`);
+
+      ctx.out.result(body, data => {
+        ctx.out.success(`orchestrator ${name} requested`);
+        printOrchestratorStatus(ctx.out, data);
+      });
+    });
+  }
+};
+
+/**
+ * Registers `orchestrator nudge`, `pane` and `attach`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} orchestrator - The `orchestrator` command
+ * @returns {void}
+ */
+const registerSession = (io, orchestrator) => {
+  const nudge = orchestrator
+    .command('nudge')
+    .argument(
+      '[text]',
+      'what to type (default: the standard check-your-inbox nudge); - stdin, @file'
+    )
+    .description('wake an idle orchestrator');
+
+  bind(io, clientOptions(nudge), async (ctx, textArg) => {
+    let text;
+
+    if (textArg !== undefined) {
+      text = await readValueArg(ctx.io, textArg);
+    }
+
+    const client = await ctx.client();
+    const result = await client.post(
+      '/orchestrator/nudge',
+      text ? { text } : {}
+    );
+
+    ctx.out.result(result, () => ctx.out.success('nudged'));
+  });
+
+  const pane = orchestrator
+    .command('pane')
+    .option(
+      '-n, --lines <n>',
+      'lines of scrollback (default 80)',
+      intArg({ min: 1, max: MAX_PANE_LINES })
+    )
+    .description("read-only snapshot of the orchestrator's terminal");
+
+  bind(io, clientOptions(pane), showPane);
+
+  const attachCommand = orchestrator
+    .command('attach')
+    .option('-r, --read-only', 'attach without being able to type')
+    .option(
+      '--socket <path>',
+      'unix socket of the local daemon (env VESPIARY_SOCKET)'
+    )
+    .option(
+      '--home <dir>',
+      'data directory used to find the socket (env VESPIARY_HOME)'
+    )
+    .description(
+      "attach to the orchestrator's tmux session on this machine (detach: Ctrl-b d)"
+    );
+
+  bind(io, attachCommand, attach);
+};
+
+/**
+ * Switches the orchestrator's provider, model, mode or account.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {{ provider: string, model: string | null }} spec - The provider and
+ * model
+ * @returns {Promise<void>}
+ */
+const useProvider = async (ctx, spec) => {
+  const { mode, account } = ctx.opts;
+  const client = await ctx.client();
+  const entry = await patchSection(client, 'orchestrator', {
+    provider: spec.provider,
+    model: spec.model,
+    ...(mode ? { mode } : {}),
+    ...(account ? { account: account === 'auto' ? null : account } : {}),
+  });
+
+  ctx.out.result(entry, data => {
+    const next = data.value.enabled
+      ? 'run `vespiary orchestrator restart` to apply'
+      : 'it is disabled: `vespiary orchestrator enable` starts it with this';
+
+    ctx.out.success(
+      `orchestrator: ${formatProvider(data.value)} (${data.value.mode}); ${next}`
+    );
+  });
+};
+
+/**
+ * Registers `orchestrator use`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} orchestrator - The `orchestrator` command
+ * @returns {void}
+ */
+const registerUse = (io, orchestrator) => {
+  const use = orchestrator
+    .command('use')
+    .argument(
+      '<provider[:model]>',
+      `${PROVIDER_IDS.join('|')}, optionally :model`,
+      parseProviderSpec
+    )
+    .option(
+      '--mode <mode>',
+      'tmux (interactive, long-lived) or headless (one turn per wake)',
+      choice(['tmux', 'headless'], 'mode')
+    )
+    .option('--account <id>', 'pin an account ("auto" = pick by weight)')
+    .description(
+      "switch the orchestrator's provider/model (takes effect on the next restart)"
+    );
+
+  bind(io, clientOptions(use), useProvider);
+};
+
+/**
+ * Registers `vespiary orchestrator` and its subcommands.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerOrchestratorCommands = (io, program) => {
+  const orchestrator = program
+    .command('orchestrator')
+    .description('the orchestrator agent');
+
+  registerLifecycle(io, orchestrator);
+  registerSession(io, orchestrator);
+  registerUse(io, orchestrator);
+  registerOrchestratorSettings(io, orchestrator);
+};

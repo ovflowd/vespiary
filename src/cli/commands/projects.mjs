@@ -1,0 +1,208 @@
+import { invalid } from '#core/errors.mjs';
+
+import { enc, list } from '../arguments.mjs';
+import { PROJECT_KEYS } from '../constants.mjs';
+import { bind, clientOptions, optionPath } from '../context.mjs';
+import { parseBoolean } from '../values.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Column, CommandContext, Io } from '../types.d.ts' */
+
+const NULLABLE_KEYS = new Set(['defaultBranch', 'setupCommand']);
+
+/** @type {Column[]} */
+const PROJECT_COLUMNS = [
+  { key: 'name' },
+  { key: 'sourceKind', label: 'kind' },
+  { key: 'source', max: 60 },
+  { key: 'defaultBranch', label: 'branch' },
+  { key: 'pushBranches', label: 'push', format: 'yesNo' },
+  { key: 'labels' },
+];
+
+/**
+ * Parses the value of `projects set` for a field.
+ *
+ * @param {string} key - The project field
+ * @param {string} raw - The value argument
+ * @returns {unknown} The typed value
+ */
+const projectValue = (key, raw) => {
+  if (key === 'pushBranches') {
+    return parseBoolean(raw);
+  }
+
+  if (key === 'labels') {
+    return raw
+      .split(',')
+      .map(label => label.trim())
+      .filter(Boolean);
+  }
+
+  if (key === 'providerOverrides') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw invalid('providerOverrides must be JSON');
+    }
+  }
+
+  if (NULLABLE_KEYS.has(key) && (raw === '' || raw === 'null')) {
+    return null;
+  }
+
+  return raw;
+};
+
+/**
+ * Registers a project from a git URL or a local folder.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} name - The project name
+ * @returns {Promise<void>}
+ */
+const addProject = async (ctx, name) => {
+  const { opts } = ctx;
+
+  if (Boolean(opts.git) === Boolean(opts.path)) {
+    throw invalid('give exactly one of --git <url> or --path <dir>');
+  }
+
+  const client = await ctx.client();
+  const project = await client.post('/projects', {
+    name,
+    sourceKind: opts.git ? 'git' : 'path',
+    source: opts.git ?? optionPath(ctx, 'path'),
+    ...(opts.branch ? { defaultBranch: opts.branch } : {}),
+    ...(opts.push === undefined ? {} : { pushBranches: opts.push }),
+    ...(opts.setup ? { setupCommand: opts.setup } : {}),
+    ...(opts.label ? { labels: opts.label } : {}),
+  });
+
+  ctx.out.result(project, () =>
+    ctx.out.success(`added project ${project.name} (${project.source})`)
+  );
+};
+
+/**
+ * Changes one project field.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} name - The project
+ * @param {string} keyArg - The field, or its short name
+ * @param {string} raw - The value argument
+ * @returns {Promise<void>}
+ */
+const setProject = async (ctx, name, keyArg, raw) => {
+  const key = Object.hasOwn(PROJECT_KEYS, keyArg) ? PROJECT_KEYS[keyArg] : null;
+
+  if (!key) {
+    throw invalid(
+      `unknown project key ${keyArg} (one of ${Object.keys(PROJECT_KEYS).join(', ')})`
+    );
+  }
+
+  const client = await ctx.client();
+  const project = await client.patch(`/projects/${enc(name)}`, {
+    [key]: projectValue(key, raw),
+  });
+
+  ctx.out.result(project, () =>
+    ctx.out.success(`${project.name}.${key} updated`)
+  );
+};
+
+/**
+ * Registers `projects ls`, `show` and `add`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} projects - The `projects` command
+ * @returns {void}
+ */
+const registerListAndAdd = (io, projects) => {
+  const ls = projects.command('ls').alias('list').description('list projects');
+
+  bind(io, clientOptions(ls), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/projects');
+
+    ctx.out.result(body, data =>
+      ctx.out.table(data.projects, PROJECT_COLUMNS, { empty: 'no projects' })
+    );
+  });
+
+  const show = projects
+    .command('show')
+    .argument('<name>', 'project name')
+    .description('show a project');
+
+  bind(io, clientOptions(show), async (ctx, name) => {
+    const client = await ctx.client();
+    const project = await client.get(`/projects/${enc(name)}`);
+
+    ctx.out.result(project);
+  });
+
+  const add = projects
+    .command('add')
+    .argument('<name>', 'lower-case name (letters, digits, . - _)')
+    .option('--git <url>', 'git URL (https, ssh, git@host:org/repo)')
+    .option('--path <dir>', 'a local folder (git repo or not)')
+    .option('--branch <name>', 'default base branch')
+    .option('--push', 'push job branches to the remote')
+    .option('--no-push', 'keep job branches local')
+    .option(
+      '--setup <command>',
+      'command run in each new worktree (e.g. npm ci)'
+    )
+    .option('--label <labels>', 'node labels jobs of this project need', list)
+    .description('register a project');
+
+  bind(io, clientOptions(add), addProject);
+};
+
+/**
+ * Registers `vespiary projects`: repositories and folders the swarm works on.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerProjectCommands = (io, program) => {
+  const projects = program
+    .command('projects')
+    .description('repositories and folders the swarm works on');
+
+  registerListAndAdd(io, projects);
+
+  const set = projects
+    .command('set')
+    .argument('<name>', 'project name')
+    .argument('<key>', Object.keys(PROJECT_KEYS).join('|'))
+    .argument(
+      '<value>',
+      'booleans on/off, labels a,b, providerOverrides JSON, null clears'
+    )
+    .description('change one project field');
+
+  bind(io, clientOptions(set), setProject);
+
+  const rm = projects
+    .command('rm')
+    .alias('remove')
+    .argument('<name>', 'project name')
+    .description('unregister a project');
+
+  bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
+    await ctx.confirm(
+      `Remove project ${name}? (clones and worktrees are left on disk for the janitor)`
+    );
+
+    const client = await ctx.client();
+
+    await client.delete(`/projects/${enc(name)}`);
+    ctx.out.result({ name, deleted: true }, () =>
+      ctx.out.success(`removed ${name}`)
+    );
+  });
+};

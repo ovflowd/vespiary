@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vespiary">
+  <g fill="#f2b544" stroke="#5a3b00" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M32 6 44 13v14l-12 7-12-7V13z"/>
+    <path d="M19 28l12 7v14l-12 7-12-7V35z"/>
+    <path d="M45 28l12 7v14l-12 7-12-7V35z"/>
+  </g>
+  <circle cx="32" cy="20" r="4" fill="#5a3b00"/>
+</svg>

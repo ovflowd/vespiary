@@ -1,0 +1,179 @@
+import { accountEnv, tomlString } from '../utils.mjs';
+import {
+  CODEX_CONFIG_KEYS,
+  CODEX_FLAGS,
+  CODEX_TOKEN_ENV,
+  CODEX_TUI_APPROVAL,
+} from './constants.mjs';
+
+/** @import { BuildOptions, Invocation } from '../types.d.ts' */
+
+/**
+ * The variables Codex reads an account's home and key from.
+ *
+ * @param {string} authKind - How the account authenticates
+ * @param {string | null} secret - Its API key
+ * @param {string | null} home - Its CODEX_HOME
+ * @returns {Record<string, string>} The credential variables
+ */
+export const codexCredentialEnv = (authKind, secret, home) => {
+  /** @type {Record<string, string>} */
+  const env = home ? { CODEX_HOME: home } : {};
+  // CODEX_API_KEY is the documented per-run key for `codex exec`; the TUI needs
+  // `codex login --with-api-key` instead.
+  if (authKind === 'api_key' && secret) {
+    env.CODEX_API_KEY = secret;
+  }
+
+  return env;
+};
+
+/**
+ * Sandbox, working directory and, for `workspace-write`, network access and
+ * extra writable roots.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @returns {string[]} The sandbox flags
+ */
+const sandboxFlags = opts => {
+  const sandbox = opts.mode === 'ro' ? 'read-only' : opts.settings.sandbox;
+  const args = [CODEX_FLAGS.sandbox, sandbox, CODEX_FLAGS.cd, opts.cwd];
+  if (sandbox !== 'workspace-write') {
+    return args;
+  }
+
+  const network = opts.settings.networkAccess ? 'true' : 'false';
+  args.push(
+    CODEX_FLAGS.config,
+    `${CODEX_CONFIG_KEYS.networkAccess}=${network}`
+  );
+
+  for (const dir of opts.writableRoots ?? []) {
+    args.push(CODEX_FLAGS.addDir, dir);
+  }
+
+  return args;
+};
+
+/**
+ * Flags and env shared by every kind of run. The MCP token goes in an env var
+ * Codex is told the name of, never on argv.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @returns {{ args: string[], env: Record<string, string> }} The flags and the
+ * run's env
+ */
+const commonFlags = opts => {
+  const args = sandboxFlags(opts);
+  if (opts.model) {
+    args.push(CODEX_FLAGS.model, opts.model);
+  }
+
+  /** @type {Record<string, string>} */
+  const env = {
+    ...opts.settings.env,
+    ...accountEnv(codexCredentialEnv, opts.account),
+  };
+  if (opts.mcp) {
+    args.push(
+      CODEX_FLAGS.config,
+      `${CODEX_CONFIG_KEYS.mcpUrl}=${tomlString(opts.mcp.url)}`,
+      CODEX_FLAGS.config,
+      `${CODEX_CONFIG_KEYS.mcpBearerEnv}=${tomlString(CODEX_TOKEN_ENV)}`
+    );
+    env[CODEX_TOKEN_ENV] = opts.mcp.token;
+  }
+
+  return { args, env };
+};
+
+/**
+ * `codex exec --json` with the prompt on stdin, resuming a session when given
+ * one.
+ *
+ * @param {BuildOptions} opts - The run's build options
+ * @param {string | undefined} sessionId - Session to resume
+ * @returns {Invocation} The invocation
+ */
+const execInvocation = (opts, sessionId) => {
+  const common = commonFlags(opts);
+  const args = [
+    CODEX_FLAGS.exec,
+    CODEX_FLAGS.json,
+    CODEX_FLAGS.skipGitRepoCheck,
+    ...common.args,
+  ];
+  if (opts.resultFile) {
+    args.push(CODEX_FLAGS.outputLastMessage, opts.resultFile);
+  }
+
+  args.push(...opts.settings.extraArgs);
+
+  if (sessionId) {
+    args.push(CODEX_FLAGS.resume, sessionId);
+  }
+
+  args.push(CODEX_FLAGS.stdinPrompt);
+
+  return {
+    command: opts.settings.command,
+    args,
+    env: common.env,
+    stdin: 'prompt',
+    files: [],
+    parser: 'codex',
+  };
+};
+
+/**
+ * A swarm job: `codex exec --json`, its last message to the result file.
+ *
+ * @param {BuildOptions} opts - The job's build options
+ * @returns {Invocation} The job's invocation
+ */
+export const buildCodexExec = opts => execInvocation(opts, undefined);
+
+/**
+ * One headless orchestrator turn, resuming its session by id.
+ *
+ * @param {BuildOptions} opts - The orchestrator's build options
+ * @returns {Invocation} The turn's invocation
+ */
+export const buildCodexHeadlessTurn = opts =>
+  execInvocation(opts, opts.sessionId);
+
+/**
+ * The orchestrator's TUI, which asks before what its sandbox would block.
+ *
+ * @param {BuildOptions} opts - The orchestrator's build options
+ * @returns {Invocation} The TUI's invocation
+ */
+export const buildCodexInteractive = opts => {
+  if (opts.account?.authKind === 'api_key') {
+    throw new TypeError(
+      "Codex's TUI does not read CODEX_API_KEY, so an API-key account cannot run it in tmux: use " +
+        'orchestrator.mode headless, or a Codex account added with --cli-login'
+    );
+  }
+
+  const common = commonFlags(opts);
+  const args = [
+    ...(opts.resume ? [CODEX_FLAGS.resume, CODEX_FLAGS.resumeLast] : []),
+    ...common.args,
+    CODEX_FLAGS.askForApproval,
+    CODEX_TUI_APPROVAL,
+    ...opts.settings.extraArgs,
+  ];
+  if (opts.initialPrompt) {
+    args.push(opts.initialPrompt);
+  }
+
+  return {
+    command: opts.settings.command,
+    args,
+    env: common.env,
+    stdin: 'ignore',
+    files: [],
+    parser: 'codex',
+  };
+};

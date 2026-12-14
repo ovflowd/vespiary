@@ -1,0 +1,272 @@
+import {
+  AGO_LIMITS,
+  DAY_S,
+  DEFAULT_TRUNCATE,
+  HOUR_S,
+  MINUTE_S,
+  PLATFORMS,
+  PROVIDERS,
+  SECOND_MS,
+} from './constants.mjs';
+
+const numberFormat = new Intl.NumberFormat();
+const compactFormat = new Intl.NumberFormat(undefined, {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+const currencyFormat = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 2,
+});
+const smallCurrencyFormat = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 4,
+});
+const relativeFormat = new Intl.RelativeTimeFormat(undefined, {
+  numeric: 'auto',
+});
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** Shown where a value is unknown. */
+export const DASH = '—';
+
+/** Units of `bytes`, in steps of 1024. */
+const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+
+/**
+ * Whether a value is missing.
+ *
+ * @param {number | null | undefined} value - Any optional number
+ * @returns {value is null | undefined} True for null and undefined
+ */
+const missing = value => value === null || value === undefined;
+
+/**
+ * A number with grouping for the user's locale.
+ *
+ * @param {number | null | undefined} value - The number
+ * @returns {string} e.g. `12,345`, or a dash when unknown
+ */
+export const num = value =>
+  missing(value) ? DASH : numberFormat.format(value);
+
+/**
+ * A large number, abbreviated.
+ *
+ * @param {number | null | undefined} value - The number
+ * @returns {string} e.g. `1.2M`, or a dash when unknown
+ */
+export const compact = value =>
+  missing(value) ? DASH : compactFormat.format(value);
+
+/**
+ * An amount in US dollars; amounts under a dollar keep four decimals.
+ *
+ * @param {number | null | undefined} value - Dollars
+ * @returns {string} e.g. `$0.0042`, or a dash when unknown
+ */
+export const usd = value => {
+  if (missing(value)) {
+    return DASH;
+  }
+
+  return value !== 0 && Math.abs(value) < 1
+    ? smallCurrencyFormat.format(value)
+    : currencyFormat.format(value);
+};
+
+/**
+ * A percentage, with one decimal below 10.
+ *
+ * @param {number | null | undefined} value - 0..100
+ * @returns {string} e.g. `7.5%`, or a dash when unknown
+ */
+export const pct = value =>
+  missing(value) || Number.isNaN(value)
+    ? DASH
+    : `${value.toFixed(value < 10 ? 1 : 0)}%`;
+
+/**
+ * A byte count in binary units.
+ *
+ * @param {number | null | undefined} count - Bytes
+ * @returns {string} e.g. `1.5 GiB`, or a dash when unknown
+ */
+export const bytes = count => {
+  if (missing(count) || Number.isNaN(count)) {
+    return DASH;
+  }
+
+  let value = count;
+  let unit = 0;
+  while (Math.abs(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+
+  return `${value.toFixed(value < 10 && unit > 0 ? 1 : 0)} ${BYTE_UNITS[unit]}`;
+};
+
+/**
+ * A duration in the two largest units that matter.
+ *
+ * @param {number | null | undefined} ms - Milliseconds
+ * @returns {string} e.g. `3m 12s` or `2d 4h`, or a dash when unknown
+ */
+export const duration = ms => {
+  if (missing(ms) || ms < 0) {
+    return DASH;
+  }
+
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ${seconds % 60}s`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    return `${hours}h ${minutes % 60}m`;
+  }
+
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+};
+
+/**
+ * How long ago (or from now) a moment is, in words.
+ *
+ * @param {number | null | undefined} at - Milliseconds since the epoch
+ * @returns {string} e.g. `3 minutes ago`, or a dash when unknown
+ */
+export const ago = at => {
+  if (!at) {
+    return DASH;
+  }
+
+  const seconds = Math.round((at - Date.now()) / SECOND_MS);
+  const abs = Math.abs(seconds);
+
+  if (abs < AGO_LIMITS.seconds) {
+    return relativeFormat.format(seconds, 'second');
+  }
+
+  if (abs < AGO_LIMITS.minutes) {
+    return relativeFormat.format(Math.round(seconds / MINUTE_S), 'minute');
+  }
+
+  if (abs < AGO_LIMITS.hours) {
+    return relativeFormat.format(Math.round(seconds / HOUR_S), 'hour');
+  }
+
+  return relativeFormat.format(Math.round(seconds / DAY_S), 'day');
+};
+
+/**
+ * A moment as date and time.
+ *
+ * @param {number | null | undefined} at - Milliseconds since the epoch
+ * @returns {string} e.g. `Dec 14, 2026, 3:04 PM`, or a dash when unknown
+ */
+export const dateTime = at => (at ? dateTimeFormat.format(at) : DASH);
+
+/**
+ * A moment as time of day.
+ *
+ * @param {number | null | undefined} at - Milliseconds since the epoch
+ * @returns {string} e.g. `15:04`, or a dash when unknown
+ */
+export const clock = at => (at ? timeFormat.format(at) : DASH);
+
+/**
+ * A count with its noun.
+ *
+ * @param {number} count - How many
+ * @param {string} singular - Noun for one
+ * @param {string} [many] - Noun for any other count, `<singular>s` by default
+ * @returns {string} e.g. `3 jobs`
+ */
+export const plural = (count, singular, many = `${singular}s`) =>
+  `${numberFormat.format(count)} ${count === 1 ? singular : many}`;
+
+/**
+ * Cuts text to `max` characters, the last one an ellipsis.
+ *
+ * @param {string} text - Any text
+ * @param {number} [max] - Longest result
+ * @returns {string} The text, clipped when longer
+ */
+export const truncate = (text, max = DEFAULT_TRUNCATE) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+/**
+ * Sum of every token kind in a usage totals row.
+ *
+ * @param {Record<string, number | undefined> | null | undefined} totals - A
+ * usage row
+ * @returns {number} Input, output, cache and reasoning tokens together
+ */
+export const totalTokens = totals =>
+  totals
+    ? (totals.inputTokens ?? 0) +
+      (totals.outputTokens ?? 0) +
+      (totals.cacheReadTokens ?? 0) +
+      (totals.cacheWriteTokens ?? 0) +
+      (totals.reasoningTokens ?? 0)
+    : 0;
+
+/**
+ * The value of a numeric form field: `blank` when it is empty, otherwise the
+ * number as typed. A typed 0 stays 0 and an out-of-range value is sent
+ * unchanged, so the server's validation reports it instead of the form
+ * replacing it.
+ *
+ * @param {string} text - What the field holds
+ * @param {number} blank - The value of an empty field
+ * @returns {number} The number to send
+ */
+export const numberInput = (text, blank) => {
+  const trimmed = text.trim();
+
+  return trimmed === '' ? blank : Number(trimmed);
+};
+
+/**
+ * Who is signed in, for display: a passkey session's actor is
+ * `passkey:<label>`, and the label is what people chose.
+ *
+ * @param {string | null | undefined} actor - The actor of a session or token
+ * @returns {string} The passkey label, the actor as is, or nothing
+ */
+export const actorLabel = actor =>
+  actor ? actor.replace(/^passkey:/, '') : '';
+
+/**
+ * The display name of an agent provider.
+ *
+ * @param {string} id - Provider id, e.g. `claude`
+ * @returns {string} e.g. `Claude Code`, or the id when unknown
+ */
+export const providerLabel = id =>
+  PROVIDERS.find(provider => provider.id === id)?.label ?? id;
+
+/**
+ * The display name of a chat platform.
+ *
+ * @param {string} id - Platform id, e.g. `slack`
+ * @returns {string} e.g. `Slack`, or the id when unknown
+ */
+export const platformLabel = id =>
+  PLATFORMS.find(platform => platform.id === id)?.label ?? id;

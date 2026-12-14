@@ -1,0 +1,266 @@
+import { VERSION } from '#core/version.mjs';
+
+import { STATUS_LABEL_WIDTH } from '../constants.mjs';
+import { bind, clientOptions, optionPath } from '../context.mjs';
+import { runDoctor } from '../doctor/index.mjs';
+import { formatTime } from '../format.mjs';
+import { requestSetupCode } from '../init/daemon.mjs';
+import { CliExit } from '../prompts.mjs';
+import { registerInstallCommands } from './install.mjs';
+import { registerInternalCommands } from './internal.mjs';
+
+/** @import { Command } from 'commander' */
+/**
+ * @import {
+ *   Check,
+ *   Io,
+ *   Output,
+ *   SetupCodeResult,
+ *   StyleFormat,
+ * } from '../types.d.ts'
+ */
+
+/** @type {Record<Check['status'], [StyleFormat, string]>} */
+const CHECK_MARKS = {
+  ok: ['green', '✓'],
+  warn: ['yellow', '!'],
+  fail: ['red', '✗'],
+  skip: ['dim', '-'],
+};
+
+/**
+ * Describes the node line of `vespiary status`.
+ *
+ * @param {any} node - The status's node
+ * @returns {string} Name, id, mode and flags
+ */
+const nodeSummary = node => {
+  const leader = node.leader ? ', leader' : '';
+  const draining = node.draining ? ', draining' : '';
+
+  return `${node.name} (${node.id}) ${node.mode}${leader}${draining}`;
+};
+
+/**
+ * Describes today's token usage.
+ *
+ * @param {any} usage - Today's usage
+ * @returns {string} Tokens in and out, and the cost when known
+ */
+const usageSummary = usage => {
+  const cost = usage.costUsd ? `, $${Number(usage.costUsd).toFixed(2)}` : '';
+
+  return `${usage.inputTokens ?? 0} in / ${usage.outputTokens ?? 0} out${cost}`;
+};
+
+/**
+ * Describes the orchestrator's state and since when.
+ *
+ * @param {any} orchestrator - The status's orchestrator
+ * @returns {string} The state, and since when if known
+ */
+const orchestratorSummary = orchestrator => {
+  const since = orchestrator.at ? ` since ${formatTime(orchestrator.at)}` : '';
+
+  return `${orchestrator.state ?? 'unknown'}${since}`;
+};
+
+/**
+ * Prints `vespiary status` for humans.
+ *
+ * @param {Output} out - The output
+ * @param {any} status - `GET /status`
+ * @returns {void}
+ */
+const printStatus = (out, status) => {
+  const jobs = Object.entries(status.jobs ?? {})
+    .map(([state, count]) => `${state} ${count}`)
+    .join(', ');
+  const draining = status.nodes?.draining
+    ? ` (${status.nodes.draining} draining)`
+    : '';
+
+  out.pairs([
+    ['node', nodeSummary(status.node)],
+    ['version', status.node.version],
+    ['orchestrator', orchestratorSummary(status.orchestrator ?? {})],
+    ['jobs', jobs || 'none'],
+    ['requests', `${status.requests?.open ?? 0} open`],
+    ['approvals', `${status.approvals?.pending ?? 0} pending`],
+    ['tokens today', usageSummary(status.usage?.today ?? {})],
+    ['nodes', `${status.nodes?.total ?? 0}${draining}`],
+  ]);
+};
+
+/**
+ * Prints doctor checks, one marked line each.
+ *
+ * @param {Output} out - The output
+ * @param {Check[]} checks - The checks
+ * @returns {void}
+ */
+const printChecks = (out, checks) => {
+  for (const check of checks) {
+    const [color, mark] = CHECK_MARKS[check.status];
+
+    out.line(
+      `${out.style(color, mark)} ${check.label.padEnd(STATUS_LABEL_WIDTH)} ${check.detail}`
+    );
+  }
+};
+
+/**
+ * Registers `vespiary daemon`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerDaemon = (io, program) => {
+  const command = program
+    .command('daemon')
+    .description('run the Vespiary daemon in the foreground')
+    .option(
+      '--config <file>',
+      'bootstrap config file (default: $VESPIARY_HOME/config.yaml)'
+    )
+    .option('--home <dir>', 'data directory (default: $VESPIARY_HOME)');
+
+  bind(io, command, async ctx => {
+    const { startDaemon } = await import('#src/daemon.mjs');
+
+    await startDaemon({
+      env: ctx.io.env,
+      configFile: optionPath(ctx, 'config'),
+      home: optionPath(ctx, 'home'),
+      exit: ctx.io.exit,
+    });
+  });
+};
+
+/**
+ * Registers `vespiary status`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerStatus = (io, program) => {
+  const command = clientOptions(
+    program
+      .command('status')
+      .description('overview: node, orchestrator, queue, usage')
+  );
+
+  bind(io, command, async ctx => {
+    const client = await ctx.client();
+    const status = await client.get('/status');
+
+    ctx.out.result(status, data => printStatus(ctx.out, data));
+  });
+};
+
+/**
+ * Registers `vespiary doctor`, which exits 1 when a check fails.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerDoctor = (io, program) => {
+  const command = clientOptions(
+    program
+      .command('doctor')
+      .option('--config <file>', 'bootstrap config file')
+      .description('check this installation')
+  );
+
+  bind(io, command, async ctx => {
+    const checks = await runDoctor({
+      env: ctx.io.env,
+      home: optionPath(ctx, 'home'),
+      configFile: optionPath(ctx, 'config'),
+      client: ctx.client,
+    });
+    const failed = checks.some(check => check.status === 'fail');
+
+    ctx.out.result({ ok: !failed, checks }, data =>
+      printChecks(ctx.out, data.checks)
+    );
+
+    if (failed) {
+      throw new CliExit(1);
+    }
+  });
+};
+
+/**
+ * Prints a setup code, or that setup is complete.
+ *
+ * @param {Output} out - The output
+ * @param {SetupCodeResult} result - The setup code
+ * @returns {void}
+ */
+const printSetupCode = (out, result) => {
+  if (result.completed) {
+    out.info(
+      'Setup is complete. Add passkeys from the dashboard or with `vespiary auth invite`.'
+    );
+
+    return;
+  }
+
+  const expires = out.style('dim', `(expires ${formatTime(result.expiresAt)})`);
+
+  out.line(`${out.style('bold', result.code)}  ${expires}`);
+};
+
+/**
+ * Registers `vespiary setup-code` and `vespiary version`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerSetupAndVersion = (io, program) => {
+  const setupCode = clientOptions(
+    program
+      .command('setup-code')
+      .description('one-time code for registering the first dashboard passkey')
+  );
+
+  bind(io, setupCode, async ctx => {
+    const client = await ctx.client();
+    const result = await requestSetupCode(client);
+
+    ctx.out.result(result, data => printSetupCode(ctx.out, data));
+  });
+
+  const version = program
+    .command('version')
+    .option('--json', 'print JSON')
+    .description('print the version');
+
+  bind(io, version, async ctx => {
+    ctx.out.result({ version: VERSION, node: process.versions.node }, data =>
+      ctx.out.line(data.version)
+    );
+  });
+};
+
+/**
+ * Registers the daemon, status, doctor, setup-code and version commands,
+ * then `install` and the hidden internal entry points.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerSystemCommands = (io, program) => {
+  registerDaemon(io, program);
+  registerStatus(io, program);
+  registerDoctor(io, program);
+  registerSetupAndVersion(io, program);
+  registerInstallCommands(io, program);
+  registerInternalCommands(io, program);
+};

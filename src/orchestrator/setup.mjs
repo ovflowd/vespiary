@@ -1,0 +1,242 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { invalid } from '#core/errors.mjs';
+import { minimalEnv } from '#core/process.mjs';
+import { accountCredential } from '#providers/accounts.mjs';
+import { createDetector } from '#providers/detector.mjs';
+import { adapterRoleProblem } from '#providers/roles.mjs';
+import { GATE_CONFIG_FILE } from '#security/constants.mjs';
+import { gateHookArgv } from '#security/gate.mjs';
+
+import { buildInstructions, writeInstructions } from './prompt.mjs';
+
+/** @import { Settings } from '#config/types.d.ts' */
+/**
+ * @import {
+ *   BuildOptions,
+ *   Detector,
+ *   DetectResult,
+ *   Invocation,
+ *   ProviderAdapter,
+ * } from '#providers/types.d.ts'
+ */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Prepared, SessionMode } from './types.d.ts' */
+
+/**
+ * Checks that the provider is installed and can be the orchestrator in this
+ * mode.
+ *
+ * @param {object} options - The provider and the settings
+ * @param {ProviderAdapter} options.adapter - The provider's adapter
+ * @param {Settings} options.all - All settings
+ * @param {SessionMode} options.mode - How the orchestrator runs
+ * @param {Detector} options.detector - Finds what is installed
+ * @returns {Promise<DetectResult>} What is installed
+ */
+const detectProvider = async ({ adapter, all, mode, detector }) => {
+  const detected = await detector.detect(adapter.id, all.providers);
+  if (!detected.installed) {
+    throw invalid(
+      `${adapter.label} is not installed${detected.detail ? `: ${detected.detail}` : ''}`
+    );
+  }
+
+  const problem = adapterRoleProblem(
+    adapter,
+    {
+      role: 'orchestrator',
+      model: all.orchestrator.model,
+      mode,
+      providers: all.providers,
+    },
+    detected
+  );
+  if (problem) {
+    throw invalid(problem);
+  }
+
+  return detected;
+};
+
+/**
+ * The environment of an invocation: a minimal base, the provider's settings and
+ * the invocation's own, then Vespiary's, which nothing may override.
+ *
+ * @param {object} options - Where each part comes from
+ * @param {NodeJS.ProcessEnv} options.env - The daemon's environment, of which
+ * sessions get a minimal part
+ * @param {Record<string, string> | undefined} options.providerEnv - The
+ * provider's configured environment
+ * @param {Invocation} options.invocation - The invocation
+ * @param {Record<string, string>} options.vespiary - Vespiary's own variables
+ * @returns {Record<string, string>} The environment
+ */
+const sessionEnv = ({ env, providerEnv, invocation, vespiary }) => ({
+  ...minimalEnv(env),
+  TERM: 'xterm-256color',
+  ...providerEnv,
+  ...invocation.env,
+  ...vespiary,
+});
+
+/**
+ * What a session or a turn needs before it starts: the provider and what is
+ * installed of it, the account, the orchestrator's token, its instructions, and
+ * the adapter's build options and environment.
+ */
+export class SessionSetup {
+  /** @type {string | null} */
+  #token = null;
+
+  /**
+   * Creates the setup of one controller.
+   *
+   * @param {object} deps - What the setup works with
+   * @param {ModuleContext} deps.ctx - The module context
+   * @param {(id: string) => ProviderAdapter} deps.getProvider - Looks up a
+   * provider adapter
+   * @param {string} deps.apiUrl - The base URL agents use for REST and MCP
+   * @param {NodeJS.ProcessEnv} deps.env - The daemon's environment, of which
+   * sessions get a minimal part
+   */
+  constructor({ ctx, getProvider, apiUrl, env }) {
+    this.services = ctx.services;
+    this.paths = ctx.paths;
+    this.getProvider = getProvider;
+    this.apiUrl = apiUrl;
+    this.env = env;
+    this.detector = createDetector({ env, getProvider });
+    this.gateConfigFile = join(ctx.paths.home, GATE_CONFIG_FILE);
+    this.filesDir = join(ctx.paths.orchestrator, '.vespiary');
+  }
+
+  /**
+   * The orchestrator's API token: issued once per controller, revoking any
+   * earlier one.
+   *
+   * @returns {Promise<string>} The token
+   */
+  async #orchestratorToken() {
+    if (this.#token) {
+      return this.#token;
+    }
+
+    await this.services.tokens.revokeScope('orchestrator');
+    const created = await this.services.tokens.create({
+      label: 'orchestrator',
+      role: 'orchestrator',
+      scope: 'orchestrator',
+    });
+    this.#token = created.token;
+
+    return created.token;
+  }
+
+  /**
+   * Writes the instructions file the selected provider reads.
+   *
+   * @returns {Promise<void>}
+   */
+  async refreshInstructions() {
+    const all = await this.services.settings.getAll();
+    const adapter = this.getProvider(all.orchestrator.provider);
+    const projects = await this.services.projects.list();
+    const text = await buildInstructions({ settings: all, projects });
+    await mkdir(this.paths.orchestrator, { recursive: true, mode: 0o700 });
+    await writeInstructions({
+      dir: this.paths.orchestrator,
+      fileName: adapter.instructionsFile,
+      text,
+    });
+  }
+
+  /**
+   * The account a session runs with: the pinned one, else the one it was made
+   * with, else any usable one.
+   *
+   * @param {ProviderAdapter} adapter - The provider's adapter
+   * @param {{ pinned: string | null, prefer: string | null }} choice - The
+   * pinned and the preferred account
+   * @returns {Promise<Prepared['account']>} Its credential, or null when the
+   * provider runs without one
+   */
+  async #account(adapter, choice) {
+    const picked = await this.services.accounts.pick(adapter.id, choice);
+    if (!picked) {
+      return null;
+    }
+
+    return accountCredential(this.services.accounts, this.paths.home, picked);
+  }
+
+  /**
+   * Prepares a session or a turn.
+   *
+   * @param {SessionMode} mode - How the orchestrator runs
+   * @param {{ preferAccount?: string | null }} [options] - The account the
+   * session to resume was made with
+   * @returns {Promise<Prepared>} The provider, account, build options and
+   * environment
+   */
+  async prepare(mode, options = {}) {
+    const all = await this.services.settings.getAll();
+    const settings = all.orchestrator;
+    const adapter = this.getProvider(settings.provider);
+    const detected = await detectProvider({
+      adapter,
+      all,
+      mode,
+      detector: this.detector,
+    });
+    const account = await this.#account(adapter, {
+      pinned: settings.account,
+      prefer: options.preferAccount ?? null,
+    });
+    const bearer = await this.#orchestratorToken();
+    await this.refreshInstructions();
+    await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
+    const providerSettings =
+      all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
+    /** @type {BuildOptions} */
+    const build = {
+      cwd: this.paths.orchestrator,
+      settings: providerSettings,
+      allProviders: all.providers,
+      model: settings.model,
+      mcp: { url: `${this.apiUrl}/mcp`, token: bearer },
+      gateCommand: all.security.gate.enabled
+        ? gateHookArgv({
+            scope: 'orchestrator',
+            configFile: this.gateConfigFile,
+          })
+        : null,
+      approvalTimeoutSec: all.messaging.approvals.timeoutSec,
+      filesDir: this.filesDir,
+      account,
+      detected,
+    };
+    const vespiary = {
+      VESPIARY_URL: this.apiUrl,
+      VESPIARY_TOKEN: bearer,
+      VESPIARY_HOME: this.paths.home,
+      VESPIARY_GATE_CONFIG: this.gateConfigFile,
+    };
+    /**
+     * The environment of one invocation of this session.
+     *
+     * @param {Invocation} invocation - The invocation
+     * @returns {Record<string, string>} The environment
+     */
+    const envFor = invocation =>
+      sessionEnv({
+        env: this.env,
+        providerEnv: providerSettings.env,
+        invocation,
+        vespiary,
+      });
+
+    return { all, settings, adapter, account, build, envFor };
+  }
+}

@@ -1,0 +1,106 @@
+import { startOfUtcDay } from '#core/clock.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import { requireRead } from '../auth/guard.mjs';
+import { mountRoutes } from '../helpers.mjs';
+
+/** @import { FastifyInstance } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+/**
+ * This node as the status shows it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {{ draining: boolean } | undefined} self - This node's row, if any
+ * @returns {Record<string, unknown>} The node summary
+ */
+const nodeSummary = (ctx, self) => ({
+  id: ctx.nodeId,
+  name: ctx.config.cluster.nodeName,
+  mode: ctx.config.cluster.mode,
+  version: VERSION,
+  leader: ctx.isLeader(),
+  leaderEpoch: ctx.leaderEpoch(),
+  draining: self?.draining ?? false,
+});
+
+/**
+ * Every node as the status lists it.
+ *
+ * @param {Awaited<ReturnType<RouteContext['services']['nodes']['list']>>} nodes
+ * - The node rows
+ * @returns {Record<string, unknown>} The totals and the list
+ */
+const nodesSummary = nodes => ({
+  total: nodes.length,
+  draining: nodes.filter(node => node.draining).length,
+  list: nodes.map(node => ({
+    id: node.id,
+    name: node.name,
+    role: node.role,
+    draining: node.draining,
+    lastSeenAt: node.lastSeenAt,
+    version: node.version,
+  })),
+});
+
+/**
+ * The instance at a glance: this node, the orchestrator, jobs, requests,
+ * approvals, today's usage and the cluster.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<Record<string, unknown>>} The status
+ */
+const getStatus = async ctx => {
+  const { services, clock, nodeId } = ctx;
+  const now = clock.now();
+  const counts = await services.jobs.counts();
+  const openRequests = await services.requests.countOpen();
+  const pendingApprovals = await services.approvals.countPending();
+  const usageToday = await services.usage.totals({
+    since: startOfUtcDay(now),
+  });
+  const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const nodes = await services.nodes.list();
+
+  return {
+    now,
+    node: nodeSummary(
+      ctx,
+      nodes.find(node => node.id === nodeId)
+    ),
+    orchestrator: orchestrator
+      ? {
+          ...orchestrator.data,
+          at: orchestrator.at,
+          nodeId: orchestrator.nodeId,
+        }
+      : { state: 'unknown', at: null, nodeId: null },
+    jobs: counts,
+    requests: { open: openRequests },
+    approvals: { pending: pendingApprovals },
+    usage: { today: usageToday },
+    nodes: nodesSummary(nodes),
+  };
+};
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/status',
+    preHandler: requireRead(),
+    handler: getStatus,
+  },
+];
+
+/**
+ * The status overview.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerStatusRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

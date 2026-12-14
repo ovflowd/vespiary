@@ -1,0 +1,219 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "import", "node", "promise", "unicorn"],
+  "jsPlugins": [
+    "./scripts/oxlint-plugin.mjs",
+    {
+      "name": "jsdoc-js",
+      "specifier": "eslint-plugin-jsdoc"
+    }
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": {
+    "builtin": true,
+    "es2026": true,
+    "node": true
+  },
+  "globals": {
+    "AsyncDisposableStack": "readonly",
+    "DisposableStack": "readonly",
+    "SuppressedError": "readonly"
+  },
+  "ignorePatterns": ["node_modules", "coverage", ".build"],
+  "rules": {
+    "constructor-super": "error",
+    "for-direction": "error",
+    "getter-return": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-class-assign": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-const-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-class-members": "error",
+    "no-dupe-else-if": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-pattern": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-func-assign": "error",
+    "no-global-assign": "error",
+    "no-import-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-irregular-whitespace": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-new-native-nonconstructor": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-obj-calls": "error",
+    "no-prototype-builtins": "error",
+    "no-redeclare": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-setter-return": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-this-before-super": "error",
+    "no-unassigned-vars": "error",
+    "no-undef": "error",
+    "no-unexpected-multiline": "error",
+    "no-unreachable": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_.",
+        "ignoreUsingDeclarations": true,
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "no-useless-assignment": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-escape": "error",
+    "no-with": "error",
+    "preserve-caught-error": "error",
+    "require-yield": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "complexity": ["error", 15],
+    "curly": ["error", "all"],
+    "eqeqeq": "error",
+    "max-depth": ["error", 4],
+    "max-lines": [
+      "error",
+      {
+        "max": 350,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "max-lines-per-function": [
+      "error",
+      {
+        "max": 60,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "max-params": ["error", 4],
+    "no-console": "error",
+    "no-nested-ternary": "error",
+    "no-param-reassign": "error",
+    "no-underscore-dangle": "off",
+    "no-var": "error",
+    "object-shorthand": "error",
+    "prefer-const": "error",
+    "prefer-template": "error",
+    "import/export": "error",
+    "import/named": "error",
+    "import/namespace": "error",
+    "import/no-cycle": "error",
+    "import/no-default-export": "error",
+    "import/no-duplicates": "error",
+    "unicorn/error-message": "error",
+    "unicorn/no-instanceof-array": "error",
+    "unicorn/no-process-exit": "error",
+    "unicorn/no-useless-promise-resolve-reject": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-at": "error",
+    "unicorn/prefer-includes": "error",
+    "unicorn/prefer-modern-math-apis": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-number-properties": "error",
+    "unicorn/prefer-set-has": "error",
+    "unicorn/prefer-string-replace-all": "error",
+    "unicorn/prefer-string-slice": "error",
+    "unicorn/prefer-structured-clone": "error",
+    "unicorn/prefer-top-level-await": "error",
+    "unicorn/throw-new-error": "error",
+    "promise/no-return-wrap": "error",
+    "promise/param-names": "error",
+    "promise/prefer-await-to-then": "error",
+    "jsdoc-js/check-alignment": "error",
+    "jsdoc-js/check-indentation": [
+      "error",
+      { "excludeTags": ["example", "import"] }
+    ],
+    "jsdoc-js/check-param-names": "error",
+    "jsdoc-js/no-multi-asterisks": "error",
+    "jsdoc-js/require-hyphen-before-param-description": "error",
+    "jsdoc-js/require-jsdoc": [
+      "error",
+      {
+        "enableFixer": false,
+        "require": {
+          "ArrowFunctionExpression": true,
+          "ClassDeclaration": true,
+          "FunctionDeclaration": true,
+          "FunctionExpression": true,
+          "MethodDefinition": true
+        }
+      }
+    ],
+    "jsdoc-js/require-param": "error",
+    "jsdoc-js/require-param-description": "error",
+    "jsdoc-js/require-param-name": "error",
+    "jsdoc-js/require-returns-description": "error",
+    "vespiary/await-statement": "error"
+  },
+  "overrides": [
+    {
+      "files": ["web/js/**"],
+      "env": {
+        "browser": true,
+        "node": false
+      }
+    },
+    {
+      "files": ["bin/**"],
+      "rules": {
+        "no-console": "off",
+        "unicorn/no-process-exit": "off"
+      }
+    },
+    {
+      "files": ["scripts/oxlint-plugin.mjs"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    },
+    {
+      "files": ["**/__tests__/**"],
+      "rules": {
+        "max-lines": "off",
+        "max-lines-per-function": "off",
+        "jsdoc-js/check-alignment": "off",
+        "jsdoc-js/check-indentation": "off",
+        "jsdoc-js/check-param-names": "off",
+        "jsdoc-js/no-multi-asterisks": "off",
+        "jsdoc-js/require-hyphen-before-param-description": "off",
+        "jsdoc-js/require-jsdoc": "off",
+        "jsdoc-js/require-param": "off",
+        "jsdoc-js/require-param-description": "off",
+        "jsdoc-js/require-param-name": "off",
+        "jsdoc-js/require-returns-description": "off"
+      },
+      "env": {
+        "node": true
+      }
+    }
+  ]
+}

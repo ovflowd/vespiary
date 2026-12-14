@@ -1,0 +1,289 @@
+import { hasErrorCode } from '#core/errors.mjs';
+import { PERSON_ROLES } from '#services/constants.mjs';
+
+import {
+  DELIVERY_RETRY_MS,
+  DM_CONTEXT_NAMESPACE,
+  DM_CONTEXT_STORED_CHARS,
+} from './constants.mjs';
+import { identityOn } from './model.mjs';
+import { retryAt, sendToGroup } from './notifier-group.mjs';
+
+/** @import { Person, Services } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   ChannelRuntime,
+ *   Delivery,
+ *   DeliveryResult,
+ *   HubDeps,
+ *   OutboundMessage,
+ * } from './types.d.ts'
+ */
+
+/** @typedef {'sent' | 'skip' | 'failed' | 'refused'} DmOutcome */
+
+/**
+ * Resolves names, roles or a mix ("bob,approver"). `all`, `none` and unknown
+ * names mention nobody: alerts never tag everyone.
+ *
+ * @param {Services} services - People access
+ * @param {string[]} to - Names and roles as given
+ * @returns {Promise<Person[]>} The people, each once
+ */
+const resolveRecipients = async (services, to) => {
+  const tokens = to
+    .flatMap(item => item.split(','))
+    .map(token => token.trim().toLowerCase())
+    .filter(token => token && token !== 'all' && token !== 'none');
+
+  if (tokens.length === 0) {
+    return [];
+  }
+
+  const everyone = await services.people.list();
+  /** @type {Map<string, Person>} */
+  const found = new Map();
+
+  for (const token of tokens) {
+    const isRole = PERSON_ROLES.includes(/** @type {any} */ (token));
+    const matches = everyone.filter(person =>
+      isRole
+        ? person.roles.includes(/** @type {any} */ (token))
+        : person.name.toLowerCase() === token
+    );
+
+    for (const person of matches) {
+      found.set(person.id, person);
+    }
+  }
+
+  return [...found.values()];
+};
+
+/**
+ * Remembers what was last sent to someone privately, as context for their
+ * answer.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param
+ * {{ runtime: ChannelRuntime, person: Person, message: OutboundMessage, messageId: string }}
+ * sent - The send
+ * @returns {Promise<void>}
+ */
+const recordDm = async ({ services, hub, clock, log }, sent) => {
+  const { runtime, person, message, messageId } = sent;
+
+  try {
+    await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
+      at: clock.now(),
+      kind: message.kind,
+      text: message.text.slice(0, DM_CONTEXT_STORED_CHARS),
+    });
+    await hub.recordSent(runtime, message, messageId, { dm: true });
+  } catch (error) {
+    log.warn(
+      { err: error, channel: runtime.id },
+      'private message sent but not recorded'
+    );
+  }
+};
+
+/**
+ * Sends a message privately to one person over one channel.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {Person} person - The recipient
+ * @param {OutboundMessage} message - The message
+ * @returns {Promise<DmOutcome>} Skip when the channel cannot reach them
+ * privately at all
+ */
+const dmOn = async (deps, runtime, person, message) => {
+  const platformId = identityOn(person, runtime.config.platform);
+
+  if (!platformId || !runtime.config.dm) {
+    return 'skip';
+  }
+
+  if (!runtime.platform) {
+    return 'failed';
+  }
+
+  const plain = message.kind === 'info' && !message.title;
+  const text = deps.hub.format(runtime, { ...message, header: !plain });
+  let sent;
+
+  try {
+    sent = await runtime.platform.sendDm({ to: platformId, text });
+  } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      deps.log.info(
+        { channel: runtime.id, person: person.name },
+        'private message refused'
+      );
+
+      return 'refused';
+    }
+
+    runtime.stats.failed += 1;
+    deps.log.warn(
+      { err: error, channel: runtime.id },
+      'private message failed'
+    );
+
+    return 'failed';
+  }
+
+  runtime.stats.sent += 1;
+  await recordDm(deps, { runtime, person, message, messageId: sent.messageId });
+
+  return 'sent';
+};
+
+/**
+ * Sends a message privately to one person, on the first channel that reaches
+ * them.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param {Person} person - The recipient
+ * @param {OutboundMessage} message - The message
+ * @param {ChannelRuntime[]} runtimes - Channels to try, in order
+ * @returns {Promise<'sent' | 'failed' | 'refused'>} Failed when a channel may
+ * still reach them later
+ */
+const dmPerson = async (deps, person, message, runtimes) => {
+  let failed = false;
+
+  for (const runtime of runtimes) {
+    const outcome = await dmOn(deps, runtime, person, message);
+
+    if (outcome === 'sent') {
+      return 'sent';
+    }
+
+    failed ||= outcome === 'failed';
+  }
+
+  return failed ? 'failed' : 'refused';
+};
+
+/**
+ * Delivers a private message (`dm: true`) to every recipient.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param {Delivery} delivery - What, to whom, and the outcome so far
+ * @returns {Promise<void>}
+ */
+const deliverPrivately = async (deps, delivery) => {
+  const { message, done, runtimes, people, result } = delivery;
+
+  for (const person of people) {
+    if (done.has(`dm:${person.id}`)) {
+      continue;
+    }
+
+    const outcome = await dmPerson(deps, person, message, runtimes);
+
+    if (outcome === 'sent') {
+      done.add(`dm:${person.id}`);
+      result.sent += 1;
+    } else if (outcome === 'failed') {
+      retryAt(result, deps.clock.now() + DELIVERY_RETRY_MS);
+    } else {
+      deps.log.warn(
+        { person: person.name },
+        'no channel can reach this person privately'
+      );
+    }
+  }
+};
+
+/**
+ * Sends a question (and, when approvals go to DMs, an approval) privately to
+ * the recipients who prefer that.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param {Delivery} delivery - What, to whom, and the outcome so far
+ * @returns {Promise<Person[]>} Who has it privately now
+ */
+const deliverToPreferrers = async (deps, delivery) => {
+  const { message, done, runtimes, people, result } = delivery;
+  const settings = deps.hub.messagingSettings();
+  const privateKind =
+    message.kind === 'question' ||
+    (message.kind === 'approval' && settings.approvals.inDm);
+  /** @type {Person[]} */
+  const privately = [];
+
+  if (!privateKind) {
+    return privately;
+  }
+
+  for (const person of people.filter(candidate => candidate.preferDm)) {
+    if (done.has(`dm:${person.id}`)) {
+      privately.push(person);
+      continue;
+    }
+
+    const outcome = await dmPerson(deps, person, message, runtimes);
+
+    if (outcome === 'sent') {
+      done.add(`dm:${person.id}`);
+      privately.push(person);
+      result.sent += 1;
+    }
+  }
+
+  return privately;
+};
+
+/**
+ * Creates the notifier, which fans one message out to the channels: groups get
+ * it with @-mentions of only the named people; DMs go to a person once (on the
+ * first channel that reaches them). A question for someone who prefers DMs is
+ * sent privately and the group gets an information copy; a refused DM falls
+ * back to the group mention so nothing is lost.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @returns
+ * {{ deliver: (message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult> }}
+ * The notifier
+ */
+export const createNotifier = deps => ({
+  /**
+   * Delivers a message to every target not in `done` yet.
+   *
+   * @param {OutboundMessage} message - The message
+   * @param {Set<string>} done - Delivered targets; updated in place
+   * @returns {Promise<DeliveryResult>} What was sent and whether to try again
+   */
+  async deliver(message, done) {
+    const runtimes = deps.hub
+      .runtimes()
+      .filter(runtime => !message.channel || runtime.id === message.channel);
+    const people = await resolveRecipients(deps.services, message.to);
+    /** @type {Delivery} */
+    const delivery = {
+      message,
+      done,
+      runtimes,
+      people,
+      result: { pending: false, retryAt: null, sent: 0 },
+    };
+
+    if (message.dm) {
+      await deliverPrivately(deps, delivery);
+
+      return delivery.result;
+    }
+
+    const privately = await deliverToPreferrers(deps, delivery);
+    const rest = people.filter(person => !privately.includes(person));
+
+    for (const runtime of runtimes) {
+      await sendToGroup(deps, { delivery, runtime, privately, rest });
+    }
+
+    return delivery.result;
+  },
+});

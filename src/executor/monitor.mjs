@@ -1,0 +1,176 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
+
+import { NO_PID_GRACE_MS } from './constants.mjs';
+import { finish } from './finish.mjs';
+import { readPid, readStatus } from './job-files.mjs';
+import { isProcessAlive } from './proc.mjs';
+import { track } from './runtime.mjs';
+import { saveState } from './state.mjs';
+import { signalStop, stopJob } from './stop.mjs';
+
+/** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
+
+/**
+ * Whether the job's lease counts as held: it is neither settled nor known lost.
+ *
+ * @param {TrackedJob} item - The job
+ * @returns {boolean} True while the lease must be renewed
+ */
+const holdsLease = item => !item.settled && item.stopping !== 'lost';
+
+/**
+ * Stops a job whose lease was not renewed in time, before another node can take
+ * it.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {number} now - The clock's time
+ */
+const enforceFence = (runtime, item, now) => {
+  const sinceMs = now - item.renewedAt;
+  if (!holdsLease(item) || sinceMs <= runtime.timings.fenceAfterMs) {
+    return;
+  }
+
+  runtime.log.warn(
+    { jobId: item.id, sinceMs },
+    'lease not renewed in time: stopping the job before another node can take it'
+  );
+  stopJob(runtime, item, 'lost');
+};
+
+/**
+ * Checks a launched job: picks up the agent's pid, starts its timeout once the
+ * agent runs, finishes it once it exited, and stops it once the timeout passed.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {number} now - The clock's time
+ * @returns {Promise<void>}
+ */
+const checkLaunched = async (runtime, item, now) => {
+  if (!item.pid?.agentPid) {
+    const info = await readPid(runtime.paths, item);
+    item.pid = info ?? item.pid;
+  }
+
+  if (!item.pid) {
+    if (now - (item.state.launchedAt ?? now) > NO_PID_GRACE_MS) {
+      void track(runtime, finish(runtime, item));
+    }
+
+    return;
+  }
+
+  if (item.stopping) {
+    signalStop(runtime, item);
+  }
+
+  if (item.state.timeoutAt === null && item.pid.agentPid) {
+    item.state.timeoutAt = now + item.state.timeoutMin * MINUTE_MS;
+    await saveState(runtime.paths, item);
+  }
+
+  const status = await readStatus(runtime.paths, item);
+  if (status) {
+    void track(runtime, finish(runtime, item));
+
+    return;
+  }
+
+  const alive = await isProcessAlive(item.pid.pid, item.pid.startTime);
+  if (!alive) {
+    void track(runtime, finish(runtime, item));
+
+    return;
+  }
+
+  const { timeoutAt } = item.state;
+  if (!item.stopping && timeoutAt !== null && now > timeoutAt) {
+    stopJob(runtime, item, 'timeout');
+  }
+};
+
+/**
+ * Checks every running job once: lease fences, exits and timeouts.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<void>}
+ */
+export const monitor = async runtime => {
+  const now = runtime.ctx.clock.now();
+  for (const item of runtime.tracked.values()) {
+    enforceFence(runtime, item, now);
+
+    if (!item.finishing && item.state.phase === 'launched') {
+      await checkLaunched(runtime, item, now);
+    }
+  }
+};
+
+/**
+ * Renews one job's lease. A lease that went elsewhere stops the job.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+const renew = async (runtime, item) => {
+  const sentAt = runtime.ctx.clock.now();
+  try {
+    await runtime.queue.heartbeat(item.id, item.token);
+    item.renewedAt = sentAt;
+  } catch (error) {
+    if (item.settled) {
+      return;
+    }
+
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      runtime.log.warn({ jobId: item.id }, 'lease lost: stopping the job');
+      stopJob(
+        runtime,
+        item,
+        item.stopping === 'cancelled' ? 'cancelled' : 'lost'
+      );
+    } else {
+      runtime.log.warn({ jobId: item.id, err: error }, 'heartbeat failed');
+    }
+  }
+};
+
+/**
+ * Renews the lease of a job waiting for its previous attempt to stop. A lease
+ * that went elsewhere is dropped.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {ExecJob} job - The waiting job
+ * @returns {Promise<void>}
+ */
+const renewDeferred = async (runtime, job) => {
+  try {
+    await runtime.queue.heartbeat(job.id, job.leaseToken);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      runtime.deferred.delete(job.id);
+    } else {
+      runtime.log.warn({ jobId: job.id, err: error }, 'heartbeat failed');
+    }
+  }
+};
+
+/**
+ * Renews every lease this node holds, all at once.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<void>}
+ */
+export const heartbeat = async runtime => {
+  const items = runtime.tracked.values().filter(holdsLease).toArray();
+  const deferred = runtime.deferred.values().toArray();
+
+  await Promise.all([
+    ...items.map(item => renew(runtime, item)),
+    ...deferred.map(job => renewDeferred(runtime, job)),
+  ]);
+};

@@ -1,0 +1,41 @@
+import { notFound } from '#core/errors.mjs';
+
+import { createClaudeAdapter } from './claude/index.mjs';
+import { createCodexAdapter } from './codex/index.mjs';
+import { createGrokAdapter } from './grok/index.mjs';
+import { createOpencodeAdapter } from './opencode/index.mjs';
+import { createPerplexityAdapter } from './perplexity/index.mjs';
+
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { ProviderAdapter } from './types.d.ts' */
+
+const ADAPTERS = Object.freeze([
+  createClaudeAdapter(),
+  createCodexAdapter(),
+  createOpencodeAdapter(),
+  createGrokAdapter(),
+  createPerplexityAdapter(),
+]);
+
+/**
+ * Every adapter Vespiary ships.
+ *
+ * @returns {ProviderAdapter[]} The adapters, in a stable order
+ */
+export const listProviders = () => [...ADAPTERS];
+
+/**
+ * Looks an adapter up by provider id.
+ *
+ * @param {string} id - The provider id
+ * @returns {ProviderAdapter} The adapter
+ * @throws {VespiaryError} E_NOT_FOUND for an unknown id
+ */
+export const getProvider = id => {
+  const adapter = ADAPTERS.find(candidate => candidate.id === id);
+  if (!adapter) {
+    throw notFound(`unknown provider ${JSON.stringify(id)}`);
+  }
+
+  return adapter;
+};

@@ -1,0 +1,114 @@
+/** @import { ErrorCode } from '#core/errors.mjs' */
+export const ROLES = /** @type {const} */ ([
+  'admin',
+  'orchestrator',
+  'agent',
+  'observer',
+  'node',
+]);
+
+/**
+ * Roles that may call read routes. Not `agent`: a job's agent is the caller
+ * most exposed to prompt injection, so it reads only its own job, requests and
+ * approvals. `node` tokens only reach the cluster routes.
+ */
+export const READ_ROLES = /** @type {const} */ ([
+  'admin',
+  'orchestrator',
+  'observer',
+]);
+
+/** Roles that may use the MCP server: every role but `node`. */
+export const MCP_ROLES = /** @type {const} */ ([
+  'admin',
+  'orchestrator',
+  'agent',
+  'observer',
+]);
+
+/**
+ * HTTPS: the `__Host-` prefix pins the cookie to this exact origin (Secure,
+ * Path=/, no Domain).
+ */
+export const SESSION_COOKIE = '__Host-vsp_session';
+
+/**
+ * Plain-HTTP fallback (loopback during development); browsers refuse
+ * `__Host-` cookies without HTTPS.
+ */
+export const SESSION_COOKIE_INSECURE = 'vsp_session';
+
+export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export const BODY_LIMIT = 1024 * 1024;
+
+export const RATE_LIMIT = { max: 600, timeWindow: '1 minute' };
+
+export const SSE_KEEPALIVE_MS = 15_000;
+
+/** How often a followed job file is polled for appended lines. */
+export const FOLLOW_POLL_MS = 1000;
+
+/** Lines a job output or log request returns without `?tail`. */
+export const DEFAULT_TAIL_LINES = 200;
+
+/** Events replayed per page before a stream goes live. */
+export const REPLAY_PAGE = 500;
+
+/** The longest `?wait` an approval request may hold the response. */
+export const MAX_APPROVAL_WAIT_SEC = 3600;
+
+/** Usage reports cover the last 30 days when no `since` is given. */
+export const DEFAULT_USAGE_DAYS = 30;
+
+export const CONTENT_SECURITY_POLICY = {
+  useDefaults: false,
+  directives: {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'"],
+    styleSrc: ["'self'"],
+    imgSrc: ["'self'", 'data:'],
+    fontSrc: ["'self'"],
+    connectSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    baseUri: ["'none'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"],
+  },
+};
+
+/**
+ * Error codes for the 4xx statuses Fastify and its plugins raise themselves.
+ *
+ * @type {Record<number, ErrorCode>}
+ */
+export const STATUS_CODES = {
+  400: 'E_INVALID',
+  401: 'E_UNAUTHENTICATED',
+  403: 'E_FORBIDDEN',
+  404: 'E_NOT_FOUND',
+  405: 'E_INVALID',
+  406: 'E_INVALID',
+  409: 'E_CONFLICT',
+  413: 'E_INVALID',
+  415: 'E_INVALID',
+  429: 'E_RATE_LIMITED',
+  503: 'E_UNAVAILABLE',
+};
+
+export const MAX_LINK_CODE_TTL_SEC = 7 * 86_400;
+
+/** Characters of the base64url SHA-256 an ETag keeps. */
+export const ETAG_LENGTH = 27;
+
+/** The most jobs one page of `GET /jobs` returns. */
+export const MAX_JOB_PAGE = 1000;
+
+/** The most lines `?tail` reads of a job file. */
+export const MAX_TAIL_LINES = 100_000;
+
+/** The longest id a route accepts in its path. */
+export const MAX_ID_LENGTH = 200;
+
+/** The most samples one time series request returns. */
+export const MAX_SAMPLES = 10_000;

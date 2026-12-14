@@ -1,0 +1,521 @@
+import { z } from 'zod';
+
+import { ID_PREFIX } from '#core/constants.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { newId } from '#core/ids.mjs';
+
+import {
+  MAX_MINE_LIMIT,
+  MAX_OPEN_PER_ACCOUNT,
+  MINE_LIMIT,
+  REQUEST_TITLE_MAX,
+} from './constants.mjs';
+import {
+  bindOperations,
+  clampLimit,
+  num,
+  parseInput,
+  prioritySchema,
+  sqlList,
+  whereClause,
+} from './utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   Actor,
+ *   HumanRequest,
+ *   Reply,
+ *   RequestPoster,
+ *   RequestsService,
+ *   ServiceDeps,
+ *   UndeliveredReply,
+ * } from './types.d.ts'
+ */
+
+/** The text of a request or of a reply to one. */
+export const requestTextSchema = z.string().trim().min(1).max(50_000);
+
+export const postSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200).optional(),
+  text: requestTextSchema,
+  source: z.enum(['mcp', 'chat', 'web', 'cli']),
+  channelId: z.string().min(1).nullable().optional(),
+  chatKind: z.enum(['group', 'dm']).nullable().optional(),
+  chatId: z.string().min(1).nullable().optional(),
+  personId: z.string().min(1).nullable().optional(),
+  fromLabel: z.string().trim().min(1).max(200),
+  sessionId: z.string().min(1).max(200).nullable().optional(),
+  accountRef: z.string().min(1).max(200).nullable().optional(),
+  priority: prioritySchema.default(0),
+});
+
+/**
+ * Maps a `requests` row, without its replies.
+ *
+ * @param {Row} row - The row
+ * @returns {HumanRequest} The request
+ */
+const toRequest = row => ({
+  id: row.id,
+  title: row.title,
+  text: row.text,
+  source: row.source,
+  channelId: row.channel_id ?? null,
+  chatKind: row.chat_kind ?? null,
+  chatId: row.chat_id ?? null,
+  personId: row.person_id ?? null,
+  fromLabel: row.from_label,
+  sessionId: row.session_id ?? null,
+  accountRef: row.account_ref ?? null,
+  status: row.status,
+  priority: Number(row.priority),
+  repliesSeen: Number(row.replies_seen),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
+/**
+ * Maps a `replies` row.
+ *
+ * @param {Row} row - The row
+ * @returns {Reply} The reply
+ */
+const toReply = row => ({
+  id: row.id,
+  requestId: row.request_id,
+  text: row.text,
+  by: row.by,
+  at: Number(row.at),
+  deliveredAt: num(row.delivered_at),
+});
+
+/**
+ * A title from the first line of a request's text.
+ *
+ * @param {string} text - The request's text
+ * @returns {string} The title, shortened with an ellipsis when long
+ */
+const titleFrom = text => {
+  const line = text.split('\n', 1)[0]?.trim() ?? '';
+
+  if (line.length > REQUEST_TITLE_MAX) {
+    return `${line.slice(0, REQUEST_TITLE_MAX - 3)}...`;
+  }
+
+  return line || 'request';
+};
+
+/**
+ * Maps request rows and attaches their replies, oldest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Row[]} rows - The `requests` rows
+ * @returns {Promise<HumanRequest[]>} The requests with their replies
+ */
+const withReplies = async ({ store }, rows) => {
+  const requests = rows.map(toRequest);
+
+  if (requests.length === 0) {
+    return requests;
+  }
+
+  const ids = requests.map(request => request.id);
+  const replyRows = await store.all(
+    `SELECT * FROM replies WHERE request_id IN ${sqlList(ids)} ORDER BY at ASC, id ASC`,
+    ids
+  );
+  const replies = Map.groupBy(replyRows.map(toReply), reply => reply.requestId);
+
+  return requests.map(request => ({
+    ...request,
+    replies: replies.get(request.id) ?? [],
+  }));
+};
+
+/**
+ * Refuses a post from a caller that already has too many open requests.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} accountRef - The caller
+ * @returns {Promise<void>}
+ */
+const assertUnderOpenLimit = async ({ store }, accountRef) => {
+  const open = await store.get(
+    "SELECT COUNT(*) AS n FROM requests WHERE account_ref = ? AND status = 'open'",
+    [accountRef]
+  );
+
+  if (Number(open?.n) >= MAX_OPEN_PER_ACCOUNT) {
+    throw conflict(
+      `${open?.n} requests from this caller are still open: wait for replies before posting more`
+    );
+  }
+};
+
+/**
+ * Reads a request with its replies.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The request id
+ * @returns {Promise<HumanRequest>} The request
+ */
+const get = async (deps, id) => {
+  const row = await deps.store.get('SELECT * FROM requests WHERE id = ?', [id]);
+
+  if (!row) {
+    throw notFound(`request ${id} not found`);
+  }
+
+  const [request] = await withReplies(deps, [row]);
+
+  return /** @type {HumanRequest} */ (request);
+};
+
+/**
+ * Posts a message for the orchestrator.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {z.input<typeof postSchema>} input - The text, where it came from
+ * and how to answer
+ * @returns {Promise<HumanRequest>} The request
+ */
+const post = async (deps, input) => {
+  const { store, tx, clock } = deps;
+  const data = parseInput(postSchema, input, 'request');
+  const id = newId(ID_PREFIX.request);
+  const now = clock.now();
+  const title = data.title ?? titleFrom(data.text);
+
+  await tx.run(async () => {
+    if (data.accountRef) {
+      await assertUnderOpenLimit(deps, data.accountRef);
+    }
+
+    await store.run(
+      `INSERT INTO requests (id, title, text, source, channel_id, chat_kind, chat_id, person_id, from_label,
+         session_id, account_ref, status, priority, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
+      [
+        id,
+        title,
+        data.text,
+        data.source,
+        data.channelId ?? null,
+        data.chatKind ?? null,
+        data.chatId ?? null,
+        data.personId ?? null,
+        data.fromLabel,
+        data.sessionId ?? null,
+        data.accountRef ?? null,
+        data.priority,
+        now,
+        now,
+      ]
+    );
+    await tx.append(
+      'request.posted',
+      { kind: 'request', id },
+      {
+        requestId: id,
+        title,
+        source: data.source,
+        from: data.fromLabel,
+        personId: data.personId ?? null,
+        channelId: data.channelId ?? null,
+        priority: data.priority,
+      }
+    );
+  });
+
+  return get(deps, id);
+};
+
+/**
+ * Lists requests with their replies, newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ status?: 'open' | 'closed', limit?: number, before?: string }}
+ * [query] - A status filter and a page cursor
+ * @returns {Promise<HumanRequest[]>} The requests
+ */
+const list = async (deps, query = {}) => {
+  const { where, params } = whereClause([
+    query.status && ['status = ?', query.status],
+    query.before && ['id < ?', query.before],
+  ]);
+  const rows = await deps.store.all(
+    `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ?`,
+    [...params, clampLimit(query.limit)]
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Open requests, highest priority first, oldest first within a priority.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<HumanRequest[]>} The requests with their replies
+ */
+const listOpen = async deps => {
+  const rows = await deps.store.all(
+    "SELECT * FROM requests WHERE status = 'open' ORDER BY priority DESC, created_at ASC LIMIT 1000"
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Appends a reply to a request, closing it when asked.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} id - The request id
+ * @param {string} text - The reply
+ * @param {Actor & { close?: boolean }} options - Who replied, and whether
+ * this closes the request
+ * @returns {Promise<Reply>} The reply
+ */
+const reply = async ({ store, tx, clock }, id, text, options) => {
+  const body = parseInput(requestTextSchema, text, 'reply');
+  const replyId = newId(ID_PREFIX.reply);
+  const now = clock.now();
+
+  await tx.run(async () => {
+    const row = await store.get('SELECT * FROM requests WHERE id = ?', [id]);
+
+    if (!row) {
+      throw notFound(`request ${id} not found`);
+    }
+
+    await store.run(
+      'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
+      [replyId, id, body, options.by, now]
+    );
+    await store.run(
+      `UPDATE requests SET updated_at = ?${options.close ? ", status = 'closed'" : ''} WHERE id = ?`,
+      [now, id]
+    );
+    await tx.append(
+      'request.replied',
+      { kind: 'request', id },
+      {
+        requestId: id,
+        replyId,
+        by: options.by,
+        source: row.source,
+        channelId: row.channel_id ?? null,
+        chatKind: row.chat_kind ?? null,
+        chatId: row.chat_id ?? null,
+        personId: row.person_id ?? null,
+        closed: Boolean(options.close),
+      }
+    );
+
+    if (options.close && row.status === 'open') {
+      await tx.append(
+        'request.closed',
+        { kind: 'request', id },
+        { requestId: id, by: options.by }
+      );
+    }
+  });
+
+  return {
+    id: replyId,
+    requestId: id,
+    text: body,
+    by: options.by,
+    at: now,
+    deliveredAt: null,
+  };
+};
+
+/**
+ * Closes an open request.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} id - The request id
+ * @param {Actor} actor - Who closed it
+ * @returns {Promise<HumanRequest>} The closed request
+ */
+const close = async (deps, id, actor) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await store.get('SELECT status FROM requests WHERE id = ?', [
+      id,
+    ]);
+
+    if (!row) {
+      throw notFound(`request ${id} not found`);
+    }
+
+    if (row.status === 'closed') {
+      throw conflict(`request ${id} is already closed`);
+    }
+
+    await store.run(
+      "UPDATE requests SET status = 'closed', updated_at = ? WHERE id = ?",
+      [clock.now(), id]
+    );
+    await tx.append(
+      'request.closed',
+      { kind: 'request', id },
+      { requestId: id, by: actor.by }
+    );
+  });
+
+  return get(deps, id);
+};
+
+/**
+ * Records that the poster has read the first `count` replies (MCP
+ * get_replies), for its unread count.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The request id
+ * @param {number} count - How many replies were read
+ * @returns {Promise<void>}
+ */
+const markRepliesSeen = async ({ store }, id, count) => {
+  await store.run('UPDATE requests SET replies_seen = ? WHERE id = ?', [
+    count,
+    id,
+  ]);
+};
+
+/**
+ * Requests posted by one MCP session, agent account or person, with their
+ * replies, newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {RequestPoster} who - Any of the poster's session, account and
+ * person, plus a status filter and limit
+ * @returns {Promise<HumanRequest[]>} The requests
+ */
+const mine = async (deps, who) => {
+  const keys = /** @type {[string, string][]} */ (
+    [
+      ['session_id', who.sessionId],
+      ['account_ref', who.accountRef],
+      ['person_id', who.personId],
+    ].filter(([, value]) => value)
+  );
+
+  if (keys.length === 0) {
+    throw invalid('mine() needs a sessionId, accountRef or personId');
+  }
+
+  const { where, params } = whereClause([
+    [
+      `(${keys.map(([column]) => `${column} = ?`).join(' OR ')})`,
+      ...keys.map(([, value]) => value),
+    ],
+    who.status && ['status = ?', who.status],
+  ]);
+  const rows = await deps.store.all(
+    `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ?`,
+    [...params, clampLimit(who.limit, MINE_LIMIT, MAX_MINE_LIMIT)]
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Open requests nobody has replied to for at least `olderThanMs`, highest
+ * priority first.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {number} olderThanMs - How long they have waited at least
+ * @returns {Promise<HumanRequest[]>} The requests, without replies
+ */
+const unanswered = async ({ store, clock }, olderThanMs) => {
+  const rows = await store.all(
+    `SELECT * FROM requests r WHERE r.status = 'open' AND r.created_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM replies p WHERE p.request_id = r.id)
+     ORDER BY r.priority DESC, r.created_at ASC LIMIT 1000`,
+    [clock.now() - olderThanMs]
+  );
+
+  return rows.map(toRequest);
+};
+
+/**
+ * Replies not yet delivered back to a chat, oldest first, with their
+ * request's routing fields.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ limit?: number, source?: string }} [options] - How many at most,
+ * and the source of their requests
+ * @returns {Promise<UndeliveredReply[]>} The replies
+ */
+const undeliveredReplies = async ({ store }, options = {}) => {
+  const bySource = options.source ? 'AND r.source = ?' : '';
+  const rows = await store.all(
+    `SELECT p.*, r.source, r.channel_id, r.chat_kind, r.chat_id, r.person_id
+     FROM replies p JOIN requests r ON r.id = p.request_id
+     WHERE p.delivered_at IS NULL ${bySource} ORDER BY p.at ASC LIMIT ?`,
+    [...(options.source ? [options.source] : []), clampLimit(options.limit)]
+  );
+
+  return rows.map(row => ({
+    ...toReply(row),
+    source: row.source,
+    channelId: row.channel_id ?? null,
+    chatKind: row.chat_kind ?? null,
+    chatId: row.chat_id ?? null,
+    personId: row.person_id ?? null,
+  }));
+};
+
+/**
+ * Marks a reply delivered to its chat.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} replyId - The reply id
+ * @returns {Promise<void>}
+ */
+const markDelivered = async ({ store, clock }, replyId) => {
+  await store.run(
+    'UPDATE replies SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL',
+    [clock.now(), replyId]
+  );
+};
+
+/**
+ * How many requests are open.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<number>} The count
+ */
+const countOpen = async ({ store }) => {
+  const row = await store.get(
+    "SELECT COUNT(*) AS n FROM requests WHERE status = 'open'"
+  );
+
+  return Number(row?.n ?? 0);
+};
+
+/**
+ * Requests are messages for the orchestrator (from humans over chat or the
+ * web, or from agents over MCP) and their replies.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns The requests service
+ */
+export const createRequestsService = deps =>
+  bindOperations(deps, {
+    post,
+    get,
+    list,
+    listOpen,
+    reply,
+    close,
+    markRepliesSeen,
+    mine,
+    unanswered,
+    undeliveredReplies,
+    markDelivered,
+    countOpen,
+  });

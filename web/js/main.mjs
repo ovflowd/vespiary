@@ -1,0 +1,183 @@
+import { useEffect } from 'preact/hooks';
+
+import { ConfirmHost } from './components/dialog.mjs';
+import { Shell } from './components/layout.mjs';
+import { Toasts } from './components/toasts.mjs';
+import { Empty, Loading, PageHeader } from './components/ui.mjs';
+import { onUnauthenticated } from './lib/api.mjs';
+import { html, render } from './lib/html.mjs';
+import { connectLive, disconnectLive } from './lib/live.mjs';
+import { location, match } from './lib/router.mjs';
+import { authError, authState, refreshAuth } from './lib/session.mjs';
+import { trackStatus } from './lib/status.mjs';
+import { AccountsPage } from './pages/accounts.mjs';
+import { ApprovalsPage } from './pages/approvals.mjs';
+import {
+  FirstPasskeyPage,
+  InvitePage,
+  LoginPage,
+  UnreachablePage,
+} from './pages/auth.mjs';
+import { JobPage } from './pages/job.mjs';
+import { MessagingPage } from './pages/messaging.mjs';
+import { NodesPage } from './pages/nodes.mjs';
+import { OrchestratorPage } from './pages/orchestrator.mjs';
+import { OverviewPage } from './pages/overview.mjs';
+import { ProjectsPage } from './pages/projects.mjs';
+import { QueuePage } from './pages/queue.mjs';
+import { RequestsPage } from './pages/requests.mjs';
+import { SecurityPage } from './pages/security.mjs';
+import { SettingsPage } from './pages/settings.mjs';
+import { SetupPage } from './pages/setup.mjs';
+import { UsagePage } from './pages/usage.mjs';
+
+/** @import { AuthState, Markup } from './types.d.ts' */
+
+/**
+ * Pattern, title and page of each route, first match wins.
+ *
+ * @type {[string, string, (params: Record<string, string>) => Markup][]}
+ */
+const ROUTES = [
+  ['/', 'Overview', () => html`<${OverviewPage} />`],
+  ['/queue', 'Queue', () => html`<${QueuePage} />`],
+  ['/jobs/:id', 'Job', params => html`<${JobPage} id=${params.id} />`],
+  ['/orchestrator', 'Orchestrator', () => html`<${OrchestratorPage} />`],
+  ['/requests', 'Requests', () => html`<${RequestsPage} />`],
+  [
+    '/requests/:id',
+    'Requests',
+    params => html`<${RequestsPage} id=${params.id} />`,
+  ],
+  ['/approvals', 'Approvals', () => html`<${ApprovalsPage} />`],
+  ['/usage', 'Usage', () => html`<${UsagePage} />`],
+  ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
+  ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
+  ['/accounts', 'Accounts', () => html`<${AccountsPage} />`],
+  ['/messaging', 'Messaging & people', () => html`<${MessagingPage} />`],
+  ['/settings', 'Settings', () => html`<${SettingsPage} />`],
+  [
+    '/settings/:section',
+    'Settings',
+    params => html`<${SettingsPage} section=${params.section} />`,
+  ],
+  ['/security', 'Security', () => html`<${SecurityPage} />`],
+  ['/setup', 'Setup', () => html`<${SetupPage} />`],
+  [
+    '/setup/:step',
+    'Setup',
+    params => html`<${SetupPage} step=${params.step} />`,
+  ],
+];
+
+/**
+ * The page for a path.
+ *
+ * @param {string} path - The hash path, e.g. `/jobs/abc`
+ * @returns {{ title: string, view: Markup }} The page and its title
+ */
+const resolve = path => {
+  for (const [pattern, title, page] of ROUTES) {
+    const params = match(pattern, path);
+    if (params) {
+      return { title, view: page(params) };
+    }
+  }
+
+  return {
+    title: 'Not found',
+    view: html`<${PageHeader} title="Not found" />
+      <${Empty} title="This page does not exist"
+        ><p><a href="#/">Back to the overview</a></p><//
+      >`,
+  };
+};
+
+/**
+ * Re-checks the session, e.g. when the live stream drops or a request comes
+ * back unauthenticated.
+ *
+ * @returns {void}
+ */
+const recheckSession = () => {
+  void refreshAuth();
+};
+
+/**
+ * The dashboard of a signed-in user: live events, status, the shell and the
+ * routed page.
+ *
+ * @returns {Markup} The shell
+ */
+const SignedIn = () => {
+  useEffect(() => {
+    connectLive({ dropped: recheckSession });
+    trackStatus();
+
+    return () => disconnectLive();
+  }, []);
+  const { title, view } = resolve(location.value.path);
+  useEffect(() => {
+    const name = authState.value?.instance.name;
+    document.title = `${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`;
+  }, [title]);
+
+  return html`<${Shell}>${view}<//>`;
+};
+
+/**
+ * What to show for the session state: an invite, an error, sign-in, first-run
+ * setup, or the dashboard.
+ *
+ * @param {AuthState | null} state - The session state, null while loading
+ * @param {Record<string, string> | null} invite - Parameters of an invite link
+ * @returns {Markup} The screen
+ */
+const screen = (state, invite) => {
+  if (invite) {
+    return html`<${InvitePage} code=${invite.code} />`;
+  }
+
+  if (!state && authError.value) {
+    return html`<${UnreachablePage}
+      error=${authError.value}
+      retry=${recheckSession}
+    />`;
+  }
+
+  if (!state) {
+    return html`<main class="auth-page">
+      <${Loading} label="Connecting to Vespiary…" />
+    </main>`;
+  }
+
+  if (state.authenticated) {
+    return html`<${SignedIn} />`;
+  }
+
+  if (!state.setup.completed) {
+    return html`<${FirstPasskeyPage} />`;
+  }
+
+  return html`<${LoginPage} />`;
+};
+
+/**
+ * The whole app: the screen for the session state, toasts and confirmation
+ * dialogs.
+ *
+ * @returns {Markup} The app
+ */
+const App = () => {
+  const invite = match('/invite/:code', location.value.path);
+
+  return html`${screen(authState.value, invite)}<${Toasts} /><${ConfirmHost} />`;
+};
+
+onUnauthenticated(recheckSession);
+void refreshAuth();
+const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+// Preact keeps nodes it cannot reuse, so the static boot placeholder would stay
+// below the app.
+root.replaceChildren();
+render(html`<${App} />`, root);

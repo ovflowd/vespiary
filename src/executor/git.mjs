@@ -1,0 +1,95 @@
+import { VespiaryError } from '#core/errors.mjs';
+import { commandFailure, runCommand } from '#core/process.mjs';
+
+import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
+
+/** @import { GitConfigPair, GitOptions } from './types.d.ts' */
+
+/**
+ * The environment git runs with: the caller's, minus every `GIT_*` variable (an
+ * inherited GIT_DIR or GIT_COMMON_DIR makes git write into the wrong
+ * repository) except the ones that only choose how to authenticate, and never
+ * prompting for credentials.
+ *
+ * @param {Record<string, string | undefined>} env - The environment to reduce
+ * @returns {Record<string, string>} The environment for git commands
+ */
+export const gitEnv = env => {
+  const kept = Object.entries(env).filter(
+    ([name, value]) =>
+      value !== undefined &&
+      (!name.startsWith('GIT_') || GIT_AUTH_ENV.includes(name))
+  );
+
+  return {
+    .../** @type {Record<string, string>} */ (Object.fromEntries(kept)),
+    GIT_TERMINAL_PROMPT: '0',
+  };
+};
+
+/**
+ * git configuration passed through the environment (`GIT_CONFIG_COUNT`,
+ * `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`), for git commands run by a
+ * process we do not control the arguments of.
+ *
+ * @param {GitConfigPair[]} pairs - Config keys and values, in order
+ * @returns {Record<string, string>} The variables that carry them, or none for
+ * no pairs
+ */
+export const gitConfigEnv = pairs => {
+  if (pairs.length === 0) {
+    return {};
+  }
+
+  const entries = pairs.flatMap(([key, value], index) => [
+    [`GIT_CONFIG_KEY_${index}`, key],
+    [`GIT_CONFIG_VALUE_${index}`, value],
+  ]);
+
+  return {
+    GIT_CONFIG_COUNT: String(pairs.length),
+    ...Object.fromEntries(entries),
+  };
+};
+
+/**
+ * Runs git with an argument array.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions} options - Working directory, environment and timeout
+ * @returns {Promise<string>} git's stdout
+ * @throws {VespiaryError} E_INTERNAL with git's stderr on a non-zero exit
+ */
+export const git = async (args, options) => {
+  const result = await runCommand('git', args, {
+    cwd: options.cwd,
+    env: options.env,
+    timeoutMs: options.timeoutMs ?? GIT_TIMEOUTS.default,
+  });
+  if (result.code === 0) {
+    return result.stdout;
+  }
+
+  throw new VespiaryError(
+    'E_INTERNAL',
+    `git ${args[0] ?? ''} failed: ${commandFailure(result).slice(0, GIT_ERROR_MAX)}`
+  );
+};
+
+/**
+ * Like `git`, but for probes such as `rev-parse --verify` where a failure is an
+ * answer.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions} options - Working directory, environment and timeout
+ * @returns {Promise<string | null>} git's stdout, or null when it failed
+ */
+export const gitTry = async (args, options) => {
+  try {
+    const out = await git(args, options);
+
+    return out;
+  } catch {
+    return null;
+  }
+};

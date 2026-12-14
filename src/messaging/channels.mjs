@@ -1,0 +1,623 @@
+import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
+import { withTimeout } from '#core/schedule.mjs';
+
+import {
+  channelView,
+  createRuntime,
+  fingerprintOf,
+  restartDelay,
+  statusOf,
+} from './channel-runtime.mjs';
+import { CHANNEL_KV_PREFIX, PLATFORM_STOP_MS } from './constants.mjs';
+import { routeInbound } from './inbound.mjs';
+import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
+import { createScopedKv } from './scoped-kv.mjs';
+import { runAfter, runDetached } from './utils.mjs';
+
+/** @import { Logger } from 'pino' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/**
+ * @import {
+ *   ChannelConfig,
+ *   ChannelRuntime,
+ *   ChannelStatus,
+ *   ChannelView,
+ *   HubOptions,
+ *   MessagingSettings,
+ *   PairingInfo,
+ *   Platform,
+ *   PlatformFactory,
+ *   PlatformName,
+ *   Router,
+ *   StatusInfo,
+ * } from './types.d.ts'
+ */
+
+/**
+ * @typedef {object} ChannelSetDeps
+ * @property {ModuleContext} ctx - Services, paths and clock
+ * @property {Logger} log - The hub's logger
+ * @property {HubOptions} options - Adapter overrides
+ * @property {() => MessagingSettings} messaging - The settings the hub last
+ * loaded
+ * @property {() => boolean} running - Whether the hub runs
+ * @property {Router} router - Handles inbound messages and reactions
+ * @property {() => Promise<boolean>} leading - Whether this node still leads
+ */
+
+/**
+ * The leader's connections: one runtime per enabled channel, started, stopped,
+ * supervised and restarted one at a time.
+ */
+export class ChannelSet {
+  /** @type {ChannelSetDeps} */
+  #deps;
+  /** @type {Map<string, ChannelRuntime>} */
+  #runtimes = new Map();
+  /** @type {Promise<void>} */
+  #tail = Promise.resolve();
+
+  /**
+   * Creates an empty channel set.
+   *
+   * @param {ChannelSetDeps} deps - Context, logger, options and the hub's
+   * callbacks
+   */
+  constructor(deps) {
+    this.#deps = deps;
+  }
+
+  /**
+   * Every running channel.
+   *
+   * @returns {ChannelRuntime[]} The runtimes, in start order
+   */
+  all() {
+    return [...this.#runtimes.values()];
+  }
+
+  /**
+   * One running channel.
+   *
+   * @param {string} id - Channel id
+   * @returns {ChannelRuntime | null} Its runtime, or null when it is not
+   * running
+   */
+  get(id) {
+    return this.#runtimes.get(id) ?? null;
+  }
+
+  /**
+   * Runs channel starts and stops one at a time: settings changes, `connect`
+   * and the supervisor all go through here.
+   *
+   * @param {() => Promise<void>} task - The work
+   * @param {string} failure - Logged when it fails
+   * @returns {Promise<void>}
+   */
+  serialized(task, failure) {
+    this.#tail = runAfter(this.#tail, task, error =>
+      this.#deps.log.error({ err: error }, failure)
+    );
+
+    return this.#tail;
+  }
+
+  /**
+   * Waits for the starts and stops queued so far.
+   *
+   * @returns {Promise<void>}
+   */
+  idle() {
+    return this.#tail;
+  }
+
+  /**
+   * Brings the running channels in line with the settings: changed ones
+   * restart, removed ones stop, new ones start.
+   *
+   * @param {ChannelConfig[]} channels - Every configured channel
+   * @returns {Promise<void>}
+   */
+  async reconcile(channels) {
+    const wanted = new Map(
+      channels
+        .filter(channel => channel.enabled)
+        .map(channel => [channel.id, channel])
+    );
+
+    for (const runtime of this.#runtimes.values()) {
+      const next = wanted.get(runtime.id);
+
+      if (next && fingerprintOf(next) === runtime.fingerprint) {
+        runtime.config = next;
+        continue;
+      }
+
+      await this.stopPlatform(runtime);
+      this.#runtimes.delete(runtime.id);
+    }
+
+    for (const config of wanted.values()) {
+      if (!this.#runtimes.has(config.id)) {
+        this.#launch(config);
+      }
+    }
+  }
+
+  /**
+   * Restarts the channels whose adapter gave up (a network blip at boot, a dead
+   * poller) once their backoff ran out.
+   *
+   * @returns {Promise<void>}
+   */
+  async supervise() {
+    const { ctx, log, running } = this.#deps;
+
+    for (const runtime of this.#runtimes.values()) {
+      const due =
+        runtime.restartAt !== null && runtime.restartAt <= ctx.clock.now();
+
+      if (!running() || runtime.manualDown || !due) {
+        continue;
+      }
+
+      if (statusOf(runtime).status !== 'error') {
+        runtime.restartAt = null;
+        continue;
+      }
+
+      runtime.restarts += 1;
+      log.info(
+        { channel: runtime.id, attempt: runtime.restarts },
+        'restarting messaging channel after an error'
+      );
+      await this.restart(runtime);
+    }
+  }
+
+  /**
+   * Stops and starts a channel, unless it was replaced or removed meanwhile.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @returns {Promise<void>}
+   */
+  async restart(runtime) {
+    if (this.#runtimes.get(runtime.id) !== runtime) {
+      return;
+    }
+
+    runtime.restartAt = null;
+    await this.stopPlatform(runtime);
+    await this.#startPlatform(runtime);
+  }
+
+  /**
+   * Stops a channel's adapter (within a bounded wait) and records it as
+   * stopped.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @returns {Promise<void>}
+   */
+  async stopPlatform(runtime) {
+    const { platform } = runtime;
+
+    runtime.platform = null;
+
+    if (platform) {
+      try {
+        await withTimeout(platform.stop(), PLATFORM_STOP_MS);
+      } catch (error) {
+        this.#deps.log.warn(
+          { err: error, channel: runtime.id },
+          'messaging channel did not stop cleanly'
+        );
+      }
+    }
+
+    await this.#setStatus(
+      runtime,
+      'stopped',
+      runtime.manualDown ? 'disconnected by an admin' : null
+    );
+  }
+
+  /**
+   * Stops every channel and waits for their inbound work, then forgets them.
+   *
+   * @returns {Promise<void>}
+   */
+  async stopAll() {
+    await Promise.all(this.all().map(runtime => this.#stopAndDrain(runtime)));
+    this.#runtimes.clear();
+  }
+
+  /**
+   * Stops a channel, then waits (boundedly) for the inbound work it already
+   * took.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @returns {Promise<void>}
+   */
+  async #stopAndDrain(runtime) {
+    await this.stopPlatform(runtime);
+    await withTimeout(
+      Promise.all([runtime.chain, runtime.forwards]),
+      PLATFORM_STOP_MS
+    );
+  }
+
+  /**
+   * Starts a stopped channel, and restarts one whose adapter gave up (error),
+   * at once.
+   *
+   * @param {string} id - Channel id
+   * @returns {Promise<void>}
+   */
+  async connect(id) {
+    const runtime = this.require(id);
+
+    runtime.manualDown = false;
+    await this.serialized(async () => {
+      const { status } = statusOf(runtime);
+
+      if (!runtime.platform || status === 'error' || status === 'stopped') {
+        await this.restart(runtime);
+      }
+    }, 'channel connect failed');
+  }
+
+  /**
+   * Stops a channel until `connect` (or a restart).
+   *
+   * @param {string} id - Channel id
+   * @returns {Promise<void>}
+   */
+  async disconnect(id) {
+    const runtime = this.require(id);
+
+    runtime.manualDown = true;
+    await this.stopPlatform(runtime);
+  }
+
+  /**
+   * Opens a pairing window on a channel that pairs (WhatsApp).
+   *
+   * @param {string} id - Channel id
+   * @param {{ phone?: string | null }} options - Phone number for a pairing
+   * code instead of a QR
+   * @returns {Promise<PairingInfo>} The QR or code to show
+   */
+  async pair(id, options) {
+    const { platform } = this.requirePlatform(id);
+
+    if (!platform.pairing) {
+      throw invalid(
+        `${platform.platform} channels connect with their token; no pairing`
+      );
+    }
+
+    return platform.pairing(options);
+  }
+
+  /**
+   * The current QR or pairing code, without side effects.
+   *
+   * @param {string} id - Channel id
+   * @returns {PairingInfo} The pairing state
+   */
+  pairingState(id) {
+    const { platform } = this.requirePlatform(id);
+
+    if (!platform.pairingState) {
+      throw invalid(`${platform.platform} channels have no QR code`);
+    }
+
+    return platform.pairingState();
+  }
+
+  /**
+   * Forgets a channel's linked session (WhatsApp).
+   *
+   * @param {string} id - Channel id
+   * @returns {Promise<void>}
+   */
+  async logout(id) {
+    const { platform } = this.requirePlatform(id);
+
+    if (!platform.logout) {
+      throw invalid(
+        `${platform.platform} channels have no linked session to log out`
+      );
+    }
+
+    await platform.logout();
+  }
+
+  /**
+   * The running channel with this id.
+   *
+   * @param {string} id - Channel id
+   * @returns {ChannelRuntime} Its runtime
+   * @throws {VespiaryError} E_NOT_FOUND when unknown, E_CONFLICT when disabled
+   */
+  require(id) {
+    const runtime = this.#runtimes.get(id);
+
+    if (runtime) {
+      return runtime;
+    }
+
+    const known = this.#deps
+      .messaging()
+      .channels.some(channel => channel.id === id);
+
+    if (!known) {
+      throw notFound(`messaging channel ${id} not found`);
+    }
+
+    throw conflict(`messaging channel ${id} is disabled`);
+  }
+
+  /**
+   * The running channel with this id, and its adapter.
+   *
+   * @param {string} id - Channel id
+   * @returns {{ runtime: ChannelRuntime, platform: Platform }} Runtime and
+   * adapter
+   * @throws {VespiaryError} E_UNAVAILABLE when the adapter is not running
+   */
+  requirePlatform(id) {
+    const runtime = this.require(id);
+
+    if (!runtime.platform) {
+      throw unavailable(
+        `messaging channel ${id} is not running (${runtime.status.detail ?? runtime.status.status})`
+      );
+    }
+
+    return { runtime, platform: runtime.platform };
+  }
+
+  /**
+   * For calls that need the platform's API: an adapter in error or still
+   * connecting answers them with nothing useful, so its status is the answer
+   * instead.
+   *
+   * @param {string} id - Channel id
+   * @returns {{ runtime: ChannelRuntime, platform: Platform }} Runtime and
+   * connected adapter
+   * @throws {VespiaryError} E_UNAVAILABLE when it is not connected
+   */
+  requireConnected(id) {
+    const found = this.requirePlatform(id);
+    const { status, detail } = statusOf(found.runtime);
+
+    if (status !== 'connected') {
+      throw unavailable(
+        `messaging channel ${id} is ${status}${detail ? `: ${detail}` : ''}`
+      );
+    }
+
+    return found;
+  }
+
+  /**
+   * A configured channel (enabled or not) with its live status.
+   *
+   * @param {ChannelConfig} config - Channel settings
+   * @returns {ChannelView} The view
+   */
+  describe(config) {
+    return channelView(config, this.#runtimes.get(config.id));
+  }
+
+  /**
+   * Adds a runtime for a newly enabled channel and starts it in the background.
+   *
+   * @param {ChannelConfig} config - Channel settings
+   * @returns {void}
+   */
+  #launch(config) {
+    const runtime = createRuntime(config, this.#deps.ctx.clock.now());
+
+    this.#runtimes.set(config.id, runtime);
+    runDetached(
+      () => this.#startPlatform(runtime),
+      error =>
+        this.#deps.log.error(
+          { err: error, channel: config.id },
+          'channel start failed'
+        )
+    );
+  }
+
+  /**
+   * Resolves a channel's secret references.
+   *
+   * @param {ChannelConfig} config - Channel settings
+   * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
+   * to a value
+   */
+  async #resolveSecrets(config) {
+    const { services } = this.#deps.ctx;
+    /** @type {Record<string, string>} */
+    const secrets = {};
+
+    for (const [key, ref] of Object.entries(config.secrets)) {
+      const value = await services.secrets.resolve(ref);
+
+      if (value) {
+        secrets[key] = value;
+      }
+    }
+
+    return secrets;
+  }
+
+  /**
+   * The adapter factory for a platform: the override from the options, else the
+   * bundled adapter, loaded lazily.
+   *
+   * @param {PlatformName} name - Platform
+   * @returns {Promise<PlatformFactory>} The factory
+   */
+  async #factoryFor(name) {
+    return this.#deps.options.factories?.[name] ?? loadPlatformFactory(name);
+  }
+
+  /**
+   * Creates a channel's adapter and routes its events, as long as it is the
+   * channel's current one.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @param {Record<string, string>} secrets - Its resolved secrets
+   * @returns {Promise<Platform>} The adapter, not started yet
+   */
+  async #createPlatform(runtime, secrets) {
+    const { ctx, log, options } = this.#deps;
+    const inbound = {
+      router: this.#deps.router,
+      leading: this.#deps.leading,
+      log,
+    };
+    const { config } = runtime;
+    const factory = await this.#factoryFor(config.platform);
+    const platform = factory({
+      channel: config,
+      secrets,
+      kv: createScopedKv(ctx.services.kv, `${CHANNEL_KV_PREFIX}${config.id}`),
+      log: log.child({ channel: config.id, platform: config.platform }),
+      paths: ctx.paths,
+      lib: options.libs?.[config.platform],
+    });
+    platform.on('status', info => {
+      if (runtime.platform === platform) {
+        runDetached(
+          () => this.#onStatus(runtime, info),
+          error => log.warn({ err: error }, 'status event not recorded')
+        );
+      }
+    });
+
+    for (const event of /** @type {const} */ (['message', 'reaction'])) {
+      platform.on(event, raw => {
+        if (runtime.platform === platform) {
+          routeInbound(inbound, { runtime, event, raw });
+        }
+      });
+    }
+
+    return platform;
+  }
+
+  /**
+   * Starts a channel's adapter. Missing secrets or a failed start leave the
+   * channel in error, for the supervisor.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @returns {Promise<void>}
+   */
+  async #startPlatform(runtime) {
+    const { config } = runtime;
+    const secrets = await this.#resolveSecrets(config);
+    const missing = PLATFORM_SPECS[config.platform].secrets.filter(
+      key => !secrets[key]
+    );
+
+    if (missing.length > 0) {
+      await this.#setStatus(
+        runtime,
+        'error',
+        `missing secrets: ${missing.join(', ')}`
+      );
+
+      return;
+    }
+
+    const platform = await this.#createPlatform(runtime, secrets);
+
+    runtime.platform = platform;
+
+    try {
+      await platform.start();
+    } catch (error) {
+      this.#deps.log.error(
+        { err: error, channel: config.id },
+        'messaging channel failed to start'
+      );
+      await this.#setStatus(
+        runtime,
+        'error',
+        String(/** @type {Error} */ (error)?.message ?? error)
+      );
+
+      return;
+    }
+
+    await this.#onStatus(runtime, platform.status());
+  }
+
+  /**
+   * Records a status the hub decided on (stopped, missing secrets), keeping the
+   * account the adapter reported.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @param {ChannelStatus} status - New status
+   * @param {string | null} detail - Why
+   * @returns {Promise<void>}
+   */
+  #setStatus(runtime, status, detail) {
+    return this.#onStatus(runtime, {
+      status,
+      detail,
+      since: this.#deps.ctx.clock.now(),
+      account: runtime.status.account ?? null,
+    });
+  }
+
+  /**
+   * Takes a status: a connection resets the backoff, an error schedules a
+   * restart, and a change is logged and written to the event log.
+   *
+   * @param {ChannelRuntime} runtime - The channel
+   * @param {StatusInfo} info - New status
+   * @returns {Promise<void>}
+   */
+  async #onStatus(runtime, info) {
+    const { ctx, log } = this.#deps;
+    const previous = runtime.status;
+
+    runtime.status = info;
+
+    if (info.status === 'connected') {
+      runtime.restarts = 0;
+      runtime.restartAt = null;
+    } else if (
+      info.status === 'error' &&
+      runtime.restartAt === null &&
+      !runtime.manualDown
+    ) {
+      runtime.restartAt = ctx.clock.now() + restartDelay(runtime.restarts);
+    }
+
+    if (previous.status === info.status && previous.detail === info.detail) {
+      return;
+    }
+
+    log.info(
+      { channel: runtime.id, status: info.status, detail: info.detail },
+      'messaging channel status'
+    );
+    await ctx.services.eventsLog.append('messaging.status', {
+      subject: { kind: 'channel', id: runtime.id },
+      data: {
+        channelId: runtime.id,
+        platform: runtime.config.platform,
+        status: info.status,
+        detail: info.detail,
+        account: info.account ?? null,
+      },
+    });
+  }
+}

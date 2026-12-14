@@ -1,0 +1,378 @@
+import { forbidden, invalid } from '#core/errors.mjs';
+
+import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
+import { runAfter, trimOldest } from '../utils.mjs';
+import { PlatformBase } from './base.mjs';
+import { normalizeInbound } from './whatsapp-inbound.mjs';
+import { digits, isDmJid } from './whatsapp-jid.mjs';
+import { selfOf, WhatsAppDirectory } from './whatsapp-members.mjs';
+import { WhatsAppSession } from './whatsapp-session.mjs';
+
+/** @import { WAMessage, WASocket } from '@whiskeysockets/baileys' */
+/** @import { Logger } from 'pino' */
+/**
+ * @import {
+ *   ChannelConfig,
+ *   DirectMessage,
+ *   GroupInfo,
+ *   GroupMessage,
+ *   MemberInfo,
+ *   PairingInfo,
+ *   Platform,
+ *   PlatformOptions,
+ *   ReactionRequest,
+ *   SentMessage,
+ * } from '../types.d.ts'
+ */
+/** @import { InboundContext } from './whatsapp-inbound.mjs' */
+
+/**
+ * WhatsApp as a linked device through Baileys (unofficial: the number can be
+ * banned; use one you can lose). The session lives in the encrypted kv store;
+ * pairing is by QR (preferred) or phone-number code.
+ *
+ * @implements {Platform}
+ */
+export class WhatsAppPlatform extends PlatformBase {
+  platform = /** @type {const} */ ('whatsapp');
+  capabilities = { reactions: true, pairing: true, members: true };
+  /** @type {ChannelConfig} */
+  #channel;
+  /** @type {Logger} */
+  #log;
+  #session;
+  #directory;
+  /** @type {Map<string, { key: any, message: any }>} Recent inbound messages, to quote and react to them */
+  #inbound = new Map();
+  /** @type {Promise<void>} Inbound messages are handled one at a time: resolving a LID sender may wait for group metadata */
+  #received = Promise.resolve();
+  /** @type {InboundContext} */
+  #inboundContext;
+
+  /**
+   * Creates a stopped adapter.
+   *
+   * @param {PlatformOptions} options - Channel, kv, logger and an optional
+   * Baileys override
+   */
+  constructor({ channel, kv, log, lib }) {
+    super();
+    this.#channel = channel;
+    this.#log = log;
+    this.#session = new WhatsAppSession({
+      platform: this,
+      kv,
+      log,
+      lib,
+      /**
+       * Queues a notified message.
+       *
+       * @param {WAMessage} msg - The message
+       * @returns {void}
+       */
+      onMessage: msg => this.#queueInbound(msg),
+      /**
+       * Forgets the members of a wiped session.
+       *
+       * @returns {void}
+       */
+      onReset: () => this.#directory.reset(),
+    });
+    this.#directory = new WhatsAppDirectory({
+      /**
+       * The current socket.
+       *
+       * @returns {WASocket | null} The socket
+       */
+      socket: () => this.#session.socket,
+      group: channel.group,
+      cacheMs: this.#session.timing.memberCacheMs,
+      log,
+    });
+    this.#inboundContext = this.#createInboundContext();
+  }
+
+  /**
+   * Connects, opening a pairing window when the session is not linked yet.
+   *
+   * @returns {Promise<void>}
+   */
+  async start() {
+    await this.#session.start();
+  }
+
+  /**
+   * Closes the WhatsApp socket; the paired session stays on disk.
+   *
+   * @returns {Promise<void>}
+   */
+  async stop() {
+    await this.#session.stop();
+    this.setStatus('stopped');
+  }
+
+  /**
+   * Opens a pairing window: a QR, or a code for a phone number (from the call
+   * or the channel options).
+   *
+   * @param {{ phone?: string | null }} [options] - Phone number for a code
+   * @returns {Promise<PairingInfo>} The pairing state
+   */
+  async pairing(options = {}) {
+    const phone = String(options.phone ?? this.#channel.options?.phone ?? '');
+
+    return this.#session.pair(digits(phone));
+  }
+
+  /**
+   * The current QR or code, without side effects.
+   *
+   * @returns {PairingInfo} The pairing state
+   */
+  pairingState() {
+    return this.#session.pairingInfo();
+  }
+
+  /**
+   * Unlinks the device and forgets the session.
+   *
+   * @returns {Promise<void>}
+   */
+  async logout() {
+    await this.#session.logout();
+    this.setStatus('needs_pairing', 'logged out; pair again');
+  }
+
+  /**
+   * Posts in the group, mentioning people by phone number; a reply quotes the
+   * message it answers.
+   *
+   * @param {GroupMessage} message - The message
+   * @returns {Promise<SentMessage>} Its id
+   */
+  async sendGroup({ text, mentions = [], replyTo = null }) {
+    const socket = this.#session.openSocket();
+    const { group } = this.#channel;
+
+    if (!group) {
+      throw invalid(`channel ${this.#channel.id} has no group`);
+    }
+
+    const numbers = mentions
+      .map(mention => digits(mention.platformId))
+      .filter(Boolean);
+    const content = numbers.length
+      ? {
+          text: `${text}\n${numbers.map(number => `@${number}`).join(' ')}`,
+          mentions: numbers.map(number => `${number}@s.whatsapp.net`),
+        }
+      : { text };
+    const quoted = replyTo ? this.#inbound.get(replyTo) : undefined;
+    const sent = await socket.sendMessage(
+      group,
+      content,
+      quoted ? { quoted } : undefined
+    );
+
+    return this.#sent(sent);
+  }
+
+  /**
+   * Messages a member of the group privately.
+   *
+   * @param {DirectMessage} message - The message
+   * @returns {Promise<SentMessage>} Its id
+   */
+  async sendDm({ to, text, chatId = null }) {
+    const socket = this.#session.openSocket();
+    const phone = digits(to);
+
+    if (this.#channel.group) {
+      const list = await this.#directory.members();
+
+      if (!list.some(participant => participant.phone === phone)) {
+        throw forbidden(
+          "private messages only go to members of the channel's group"
+        );
+      }
+    }
+
+    const jid = chatId && isDmJid(chatId) ? chatId : `${phone}@s.whatsapp.net`;
+    const sent = await socket.sendMessage(jid, { text });
+
+    return this.#sent(sent);
+  }
+
+  /**
+   * Reacts to a message.
+   *
+   * @param {ReactionRequest} reaction - The reaction
+   * @returns {Promise<boolean>} True when it was set
+   */
+  async react({ chatId, messageId, emoji }) {
+    const sock = this.#session.socket;
+
+    if (!sock || this.status().status !== 'connected') {
+      return false;
+    }
+
+    const key = this.#inbound.get(messageId)?.key ?? {
+      remoteJid: chatId,
+      id: messageId,
+      fromMe: false,
+    };
+
+    try {
+      await sock.sendMessage(chatId, { react: { text: emoji, key } });
+
+      return true;
+    } catch (error) {
+      this.#log.debug({ err: error }, 'whatsapp reaction failed');
+
+      return false;
+    }
+  }
+
+  /**
+   * The groups the account is in.
+   *
+   * @returns {Promise<GroupInfo[]>} The groups, by name
+   */
+  async listGroups() {
+    const socket = this.#session.openSocket();
+    const groups = await socket.groupFetchAllParticipating();
+
+    return Object.values(groups)
+      .map(group => ({
+        id: String(group.id),
+        name: String(group.subject ?? group.id),
+        size: Array.isArray(group.participants)
+          ? group.participants.length
+          : null,
+      }))
+      .toSorted((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * The group's members whose phone number is known, freshly listed.
+   *
+   * @returns {Promise<MemberInfo[]>} The members
+   */
+  async listMembers() {
+    this.#session.openSocket();
+    this.#directory.reset();
+
+    const list = await this.#directory.members();
+
+    return list
+      .filter(participant => participant.phone)
+      .map(participant => ({
+        platformId: participant.phone,
+        displayName: null,
+        admin: participant.admin,
+      }));
+  }
+
+  /**
+   * What inbound normalization needs.
+   *
+   * @returns {InboundContext} The context
+   */
+  #createInboundContext() {
+    return {
+      group: this.#channel.group,
+      /**
+       * The bot's own ids.
+       *
+       * @returns {{ user: string, lid: string }} Its phone number and LID
+       */
+      self: () => selfOf(this.#session.socket),
+      /**
+       * Resolves a sender's phone number.
+       *
+       * @param {(string | null | undefined)[]} candidates - JIDs that may name
+       * the sender
+       * @returns {Promise<string>} Phone digits, or empty
+       */
+      phoneOf: candidates => this.#directory.phoneOf(candidates),
+      /**
+       * Whether the bot sent a message.
+       *
+       * @param {string} id - Message id
+       * @returns {boolean} True for a recent bot message
+       */
+      isSent: id => this.isSent(id),
+      /**
+       * Streams a message's media.
+       *
+       * @param {WAMessage} msg - The message
+       * @returns {Promise<AsyncIterable<Uint8Array>>} The stream
+       */
+      download: msg => this.#session.downloadMedia(msg),
+      log: this.#log,
+    };
+  }
+
+  /**
+   * Remembers a sent message's id.
+   *
+   * @param {WAMessage | undefined} sent - What Baileys returned
+   * @returns {{ messageId: string }} The id, empty when WhatsApp gave none
+   */
+  #sent(sent) {
+    const messageId = String(sent?.key?.id ?? '');
+
+    if (messageId) {
+      this.remember(messageId);
+    }
+
+    return { messageId };
+  }
+
+  /**
+   * Queues an inbound message behind the ones before it.
+   *
+   * @param {WAMessage} msg - The message
+   * @returns {void}
+   */
+  #queueInbound(msg) {
+    this.#received = runAfter(
+      this.#received,
+      () => this.#onInbound(msg),
+      error => this.#log.warn({ err: error }, 'whatsapp inbound failed')
+    );
+  }
+
+  /**
+   * Emits a person's message or reaction.
+   *
+   * @param {WAMessage} msg - The message
+   * @returns {Promise<void>}
+   */
+  async #onInbound(msg) {
+    const inbound = await normalizeInbound(msg, this.#inboundContext);
+
+    if (!inbound) {
+      return;
+    }
+
+    if (inbound.event === 'message' && msg.key?.id) {
+      this.#inbound.set(String(msg.key.id), {
+        key: msg.key,
+        message: msg.message,
+      });
+      trimOldest(this.#inbound, WHATSAPP_INBOUND_REMEMBERED);
+    }
+
+    this.emit(inbound.event, inbound.payload);
+  }
+}
+
+/**
+ * Creates a WhatsApp adapter.
+ *
+ * @param {PlatformOptions} options - Channel, kv, logger and an optional
+ * Baileys override
+ * @returns {WhatsAppPlatform} The adapter, stopped
+ */
+export const createPlatform = options => new WhatsAppPlatform(options);

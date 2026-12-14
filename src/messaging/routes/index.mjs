@@ -1,0 +1,53 @@
+import { mountRoutes } from '#api/helpers.mjs';
+import { unavailable } from '#core/errors.mjs';
+
+import { CHANNEL_ROUTES } from './channels.mjs';
+import { LIVE_ROUTES } from './live.mjs';
+import { NOTIFY_ROUTES } from './notify.mjs';
+
+/** @import { FastifyInstance } from 'fastify' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Hub } from '../hub.mjs' */
+/** @import { MessagingRouteContext } from '../types.d.ts' */
+
+/**
+ * Messaging routes, mounted under /api/v1 on every node. Channel configuration
+ * goes through the settings service (shared store, any node); live operations
+ * need the leader, where the connections are.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {ModuleContext} ctx - Module context
+ * @param {() => Hub | null} getHub - The running hub, or null on a node that
+ * does not lead
+ * @returns {Promise<void>}
+ */
+export const registerMessagingRoutes = async (app, ctx, getHub) => {
+  /** @type {MessagingRouteContext} */
+  const routeCtx = {
+    services: ctx.services,
+    clock: ctx.clock,
+    currentHub: getHub,
+    /**
+     * The running hub, for live operations.
+     *
+     * @returns {Hub} The hub
+     */
+    hub: () => {
+      const current = getHub();
+
+      if (!current) {
+        throw unavailable(
+          'messaging runs on the cluster leader; ask that node'
+        );
+      }
+
+      return current;
+    },
+  };
+
+  mountRoutes(app, routeCtx, [
+    ...CHANNEL_ROUTES,
+    ...LIVE_ROUTES,
+    ...NOTIFY_ROUTES,
+  ]);
+};

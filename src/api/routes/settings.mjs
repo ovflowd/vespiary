@@ -1,0 +1,210 @@
+import { z } from 'zod';
+
+import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
+import { invalid } from '#core/errors.mjs';
+
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+const IF_MATCH = /^(?:W\/)?"?(\d+)"?$/;
+
+const sectionParams = z.strictObject({ section: z.string().min(1).max(64) });
+
+const objectBody = z.record(z.string(), z.unknown());
+
+/**
+ * Reads the expected settings version from `If-Match`: `"3"`, `W/"3"` or
+ * `3` all mean 3.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {number | undefined} The version, or undefined without the header
+ * (no concurrency check)
+ */
+const expectedVersion = request => {
+  const header = request.headers['if-match'];
+
+  if (header === undefined) {
+    return undefined;
+  }
+
+  const match = IF_MATCH.exec(String(header).trim());
+
+  if (!match) {
+    throw invalid('If-Match must be a settings version, e.g. "3"');
+  }
+
+  return Number(match[1]);
+};
+
+/**
+ * JSON Schema per section (input shape) so the dashboard can render forms and
+ * the CLI can validate paths.
+ *
+ * @returns {Record<string, unknown>} The schema of every section
+ */
+const settingsJsonSchema = () =>
+  Object.fromEntries(
+    SETTINGS_SECTIONS.map(section => [
+      section,
+      z.toJSONSchema(SECTION_SCHEMAS[section], {
+        io: 'input',
+        unrepresentable: 'any',
+      }),
+    ])
+  );
+
+/**
+ * Keys settings entries by section.
+ *
+ * @param {{ section: string }[]} entries - The entries
+ * @returns {{ sections: Record<string, unknown> }} The entries by section
+ */
+const bySection = entries => ({
+  sections: Object.fromEntries(entries.map(entry => [entry.section, entry])),
+});
+
+/**
+ * Every settings section with its version.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<{ sections: Record<string, unknown> }>} The sections
+ */
+const listSettings = async ctx => {
+  const entries = await ctx.services.settings.entries();
+
+  return bySection(entries);
+};
+
+/**
+ * One section, with its version as ETag.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<{ version: number }>} The section entry
+ */
+const getSection = async (ctx, request, reply) => {
+  const { section } = validate(sectionParams, request.params, 'params');
+  const entry = await ctx.services.settings.entry(section);
+
+  reply.header('etag', `"${entry.version}"`);
+
+  return entry;
+};
+
+/**
+ * Patches several sections at once.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ sections: Record<string, unknown> }>} The changed
+ * sections
+ */
+const patchSettings = async (ctx, request) => {
+  const patches = validate(objectBody, request.body, 'body');
+  const sections = Object.keys(patches);
+
+  if (sections.length === 0) {
+    throw invalid('nothing to change');
+  }
+
+  const entries = await ctx.services.settings.updateMany(
+    patches,
+    actorOf(request)
+  );
+
+  await audit(ctx.services, request, {
+    action: 'settings.update',
+    target: sections.join(','),
+    data: patches,
+  });
+
+  return bySection(entries);
+};
+
+/**
+ * A handler that patches or replaces one section, honouring `If-Match`.
+ *
+ * @param {{ replace: boolean }} mode - Whether the body replaces the section
+ * @returns {RouteSpec['handler']} The handler
+ */
+const writeSection = ({ replace }) =>
+  async function writeSectionHandler(ctx, request, reply) {
+    const { section } = validate(sectionParams, request.params, 'params');
+    const value = validate(objectBody, request.body, 'body');
+    const entry = await ctx.services.settings.update(section, value, {
+      ...actorOf(request),
+      expectedVersion: expectedVersion(request),
+      ...(replace ? { replace: true } : {}),
+    });
+
+    await audit(ctx.services, request, {
+      action: replace ? 'settings.replace' : 'settings.update',
+      target: section,
+      data: value,
+    });
+
+    reply.header('etag', `"${entry.version}"`);
+
+    return entry;
+  };
+
+/**
+ * Settings: read by the read roles, changed by admins.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerSettingsRoutes = async (app, ctx) => {
+  const schemaDocument = { sections: settingsJsonSchema() };
+
+  /**
+   * The JSON Schema of every section, built once at start.
+   *
+   * @returns {Promise<{ sections: Record<string, unknown> }>} The schemas
+   */
+  const getSchema = async () => schemaDocument;
+
+  mountRoutes(app, ctx, [
+    {
+      method: 'GET',
+      url: '/settings',
+      preHandler: requireRead(),
+      handler: listSettings,
+    },
+    {
+      method: 'GET',
+      url: '/settings/schema',
+      preHandler: requireRead(),
+      handler: getSchema,
+    },
+    {
+      method: 'GET',
+      url: '/settings/:section',
+      preHandler: requireRead(),
+      handler: getSection,
+    },
+    {
+      method: 'PATCH',
+      url: '/settings',
+      preHandler: requireAdmin(),
+      handler: patchSettings,
+    },
+    {
+      method: 'PATCH',
+      url: '/settings/:section',
+      preHandler: requireAdmin(),
+      handler: writeSection({ replace: false }),
+    },
+    {
+      method: 'PUT',
+      url: '/settings/:section',
+      preHandler: requireAdmin(),
+      handler: writeSection({ replace: true }),
+    },
+  ]);
+};

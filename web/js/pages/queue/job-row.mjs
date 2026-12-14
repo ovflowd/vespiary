@@ -1,0 +1,115 @@
+import { useState } from 'preact/hooks';
+
+import { JobActions } from '../../components/job-actions.mjs';
+import { StateBadge, Time } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** States in which a job's priority can still change. */
+const WAITING = new Set(['queued', 'parked']);
+
+/**
+ * Leaves an input on Enter, which commits it.
+ *
+ * @param {KeyboardEvent} event - A key press in the input
+ * @returns {void}
+ */
+const blurOnEnter = event => {
+  if (event.key === 'Enter') {
+    /** @type {HTMLInputElement} */ (event.currentTarget).blur();
+  }
+};
+
+/**
+ * Inline priority editor: commits on Enter or blur.
+ *
+ * @param {{ job: any, onSaved: () => void }} props - The job, and what to do
+ * after a change
+ * @returns {Markup} The number input
+ */
+const PriorityInput = ({ job, onSaved }) => {
+  const [value, setValue] = useState(String(job.priority));
+  /** Saves a changed, valid priority; puts back the old one otherwise. */
+  const commit = async () => {
+    const priority = Number(value);
+    if (!Number.isInteger(priority) || priority === job.priority) {
+      setValue(String(job.priority));
+
+      return;
+    }
+
+    try {
+      await api.post(`/jobs/${encodeURIComponent(job.id)}/priority`, {
+        priority,
+      });
+      toast(`Priority of “${job.title}” set to ${priority}.`, 'ok');
+      onSaved();
+    } catch (error) {
+      setValue(String(job.priority));
+      toastError(error);
+    }
+  };
+
+  return html`<input
+    type="number"
+    class="small"
+    min="-1000"
+    max="1000"
+    value=${value}
+    aria-label=${`Priority of ${job.title}`}
+    onInput=${(/** @type {any} */ event) => setValue(event.currentTarget.value)}
+    onBlur=${commit}
+    onKeyDown=${blurOnEnter}
+  />`;
+};
+
+/**
+ * Title, review badge and attempt of a job.
+ *
+ * @param {{ job: any }} props - The job
+ * @returns {Markup} The cell content
+ */
+const JobTitle = ({ job }) =>
+  html`<a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+    ${job.kind === 'review' ? html` <span class="badge plain info">review</span>` : null}
+    ${job.attempts > 0 ? html`<div class="muted small">attempt ${job.attempts + 1} of ${job.maxAttempts}</div>` : null}`;
+
+/**
+ * @typedef {object} JobRowProps
+ * @property {any} job - The job
+ * @property {boolean} active - Whether the active view is shown (else the
+ * history)
+ * @property {string} project - Name of the job's project
+ * @property {() => void} reload - Reloads the jobs
+ */
+
+/**
+ * One job in the queue table.
+ *
+ * @param {JobRowProps} props - The job, the view, its project's name and a
+ * reload
+ * @returns {Markup} The table row
+ */
+export const JobRow = ({ job, active, project, reload }) =>
+  html`<tr>
+    ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
+    <td><${JobTitle} job=${job} /></td>
+    <td>${project}</td>
+    <td><${StateBadge} state=${job.state} /></td>
+    <td>
+      ${WAITING.has(job.state) ? html`<${PriorityInput} job=${job} onSaved=${reload} />` : job.priority}
+    </td>
+    <td class="small">
+      ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}
+    </td>
+    <td class="small">
+      <${Time} at=${active ? job.createdAt : job.finishedAt} />
+    </td>
+    <td class="actions-cell">
+      <${JobActions} job=${job} reload=${reload} />
+    </td>
+  </tr>`;

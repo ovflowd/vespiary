@@ -1,0 +1,277 @@
+import { resolve } from 'node:path';
+
+import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { invalid } from '#core/errors.mjs';
+
+import { choice, examples, list } from '../arguments.mjs';
+import { completionScript } from '../completion.mjs';
+import { SHELLS } from '../constants.mjs';
+import { bind, optionPath } from '../context.mjs';
+import {
+  AGENT_NAMES,
+  parseAgentList,
+  planAgentInstall,
+  runAgentInstall,
+  userNpmPrefix,
+} from '../installers.mjs';
+import { CliExit } from '../prompts.mjs';
+import { installService } from '../service.mjs';
+
+/** @import { Command } from 'commander' */
+/**
+ * @import {
+ *   CommandContext,
+ *   InstallResult,
+ *   InstallStep,
+ *   Io,
+ *   Output,
+ *   ServiceResult,
+ * } from '../types.d.ts'
+ */
+
+/**
+ * The shell command a planned install step runs.
+ *
+ * @param {InstallStep} step - The step
+ * @returns {string} The command line
+ */
+const stepCommand = step =>
+  step.script
+    ? `curl -fsSL ${step.script} -o install.sh && bash install.sh ${step.args.join(' ')}`.trim()
+    : [step.command, ...step.args].join(' ');
+
+/**
+ * A progress callback announcing each install step.
+ *
+ * @param {Output} out - The output
+ * @returns {(step: InstallStep) => void} The callback
+ */
+const announceStep = out => step =>
+  out.info(`installing ${step.agent} (${step.method})...`);
+
+/**
+ * Prints install outcomes, warning when npm's bin directory is not on PATH.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {{ agents: InstallResult[], prefix: string }} result - The
+ * outcomes and the npm prefix
+ * @returns {void}
+ */
+const printInstalls = ({ out, io }, { agents, prefix }) => {
+  for (const result of agents) {
+    if (result.ok) {
+      out.success(`${result.agent} ${result.version} at ${result.binary}`);
+      out.line(`  next: ${result.login}`);
+    } else {
+      out.error(`${result.agent}: ${result.error}`);
+    }
+  }
+
+  const bin = resolve(prefix, 'bin');
+  const onPath = (io.env.PATH ?? '').split(':').includes(bin);
+
+  if (!onPath && agents.some(agent => agent.method === 'npm')) {
+    out.warn(
+      `${bin} is not on your PATH; add it (the systemd unit already includes ~/.local/bin)`
+    );
+  }
+};
+
+/**
+ * Installs agent CLIs, or prints the plan with `--print`.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string[]} names - The agents, maybe pinned
+ * @returns {Promise<void>}
+ */
+const installAgents = async (ctx, names) => {
+  const requests = parseAgentList(names);
+  let prefix = optionPath(ctx, 'prefix');
+
+  if (!prefix) {
+    prefix = await userNpmPrefix(ctx.io.env);
+  }
+
+  const steps = planAgentInstall(requests, {
+    method: ctx.opts.method ?? 'npm',
+    prefix,
+    env: ctx.io.env,
+  });
+
+  if (ctx.opts.print) {
+    ctx.out.result({ steps }, data => {
+      for (const step of data.steps) {
+        ctx.out.line(stepCommand(step));
+      }
+    });
+
+    return;
+  }
+
+  const agents = await runAgentInstall(steps, {
+    env: ctx.io.env,
+    onStep: announceStep(ctx.out),
+  });
+  const installPrefix = prefix;
+
+  ctx.out.result({ agents }, data =>
+    printInstalls(ctx, { agents: data.agents, prefix: installPrefix })
+  );
+
+  if (agents.some(result => !result.ok)) {
+    throw new CliExit(1);
+  }
+};
+
+/**
+ * Registers `vespiary install agents`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} install - The `install` command
+ * @returns {void}
+ */
+const registerInstallAgents = (io, install) => {
+  const command = install
+    .command('agents')
+    .argument(
+      '<agents>',
+      `comma-separated: ${AGENT_NAMES.join(',')} (name@version to pin)`,
+      list
+    )
+    .option(
+      '--method <method>',
+      'npm (default, official packages) or native (vendor install scripts)',
+      choice(['npm', 'native'], 'method')
+    )
+    .option(
+      '--prefix <dir>',
+      "npm prefix (default: npm's global prefix if writable, else ~/.local)"
+    )
+    .option('--print', 'only print what would run')
+    .option('--json', 'print JSON')
+    .description('install agent CLIs for this user, without sudo');
+
+  examples(command, [
+    'vespiary install agents claude,codex',
+    'vespiary install agents codex@0.177.3 --print',
+  ]);
+  bind(io, command, installAgents);
+};
+
+/**
+ * Prints where the unit went and what is left to do.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {ServiceResult} result - The installed unit
+ * @returns {void}
+ */
+const printService = ({ out, io }, result) => {
+  if (result.file === 'printed') {
+    io.stdout.write(result.unit);
+
+    return;
+  }
+
+  out.success(`${result.path} ${result.file}`);
+
+  if (result.systemctl?.ok) {
+    out.success(result.systemctl.steps.join(' && '));
+  }
+
+  for (const hint of result.hints) {
+    out.warn(hint);
+  }
+};
+
+/**
+ * Installs the daemon's systemd unit.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const installUnit = async ctx => {
+  const { opts } = ctx;
+
+  if (opts.systemdUser && opts.systemdSystem) {
+    throw invalid('choose --systemd-user or --systemd-system');
+  }
+
+  const system =
+    opts.systemdSystem || (!opts.systemdUser && process.getuid?.() === 0);
+  const config = await loadBootstrapConfig({
+    env: ctx.io.env,
+    home: optionPath(ctx, 'home'),
+    configFile: optionPath(ctx, 'config'),
+  });
+  const result = await installService({
+    scope: system ? 'system' : 'user',
+    print: opts.print,
+    start: opts.start,
+    user: opts.user,
+    home: config.home,
+    configFile: opts.config ? config.configFile : null,
+    env: ctx.io.env,
+  });
+
+  ctx.out.result(result, data => printService(ctx, data));
+};
+
+/**
+ * Registers `vespiary install service`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} install - The `install` command
+ * @returns {void}
+ */
+const registerInstallService = (io, install) => {
+  const command = install
+    .command('service')
+    .option(
+      '--systemd-user',
+      'a user unit (default unless root; no root needed)'
+    )
+    .option('--systemd-system', 'a system unit (needs root)')
+    .option(
+      '--user <name>',
+      'system unit: account to run as (default: the current user)'
+    )
+    .option('--print', 'print the unit instead of installing it')
+    .option('--no-start', 'enable without starting')
+    .option(
+      '--home <dir>',
+      'data directory the service uses (default: $VESPIARY_HOME)'
+    )
+    .option(
+      '--config <file>',
+      'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
+    )
+    .option('--json', 'print JSON')
+    .description('install a systemd unit for the daemon');
+
+  bind(io, command, installUnit);
+};
+
+/**
+ * Registers `vespiary install` and its subcommands.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerInstallCommands = (io, program) => {
+  const install = program
+    .command('install')
+    .description('install agent CLIs, a systemd service or shell completion');
+
+  registerInstallAgents(io, install);
+  registerInstallService(io, install);
+
+  const completion = install
+    .command('completion')
+    .argument('<shell>', SHELLS.join('|'), choice(SHELLS, 'shell'))
+    .description('print a shell completion script');
+
+  bind(io, completion, async (ctx, shell) => {
+    ctx.io.stdout.write(completionScript(program, shell));
+  });
+};

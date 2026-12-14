@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { createTransactor } from '../transactor.mjs';
+
+for (const driver of DRIVERS) {
+  describe(`events log service (${driver})`, () => {
+    /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+    let t;
+    beforeEach(async () => {
+      t = await createTestServices({ driver });
+    });
+    afterEach(() => t.cleanup());
+
+    it('appends, filters by type and prefix, pages and prunes', async () => {
+      await t.services.eventsLog.append('orchestrator.state', {
+        data: { state: 'idle' },
+      });
+      await t.services.eventsLog.append('alert', {
+        data: { level: 'warn', kind: 'disk', text: 'low' },
+      });
+      await t.services.eventsLog.append('orchestrator.state', {
+        subject: { kind: 'node', id: 'n_test' },
+        data: { state: 'working' },
+      });
+      const latest = await t.services.eventsLog.latest('orchestrator.state');
+      assert.deepEqual(latest?.data, { state: 'working' });
+      const prefixed = await t.services.eventsLog.list({
+        types: ['orchestrator.'],
+      });
+      assert.equal(prefixed.length, 2);
+      const exact = await t.services.eventsLog.list({ types: ['alert'] });
+      assert.equal(exact.length, 1);
+      const after = await t.services.eventsLog.list({
+        after: prefixed[0]?.id,
+        limit: 1,
+      });
+      assert.equal(after[0]?.type, 'alert');
+      const recent = await t.services.eventsLog.recent({ limit: 2 });
+      assert.deepEqual(
+        recent.map(event => event.type),
+        ['orchestrator.state', 'alert']
+      );
+      const max = await t.services.eventsLog.maxId();
+      assert.equal(max, prefixed[1]?.id);
+      t.clock.advance(10);
+      const pruned = await t.services.eventsLog.prune(t.clock.now());
+      assert.equal(pruned, 3);
+      assert.equal(t.recorded.length, 3);
+    });
+
+    it('tails rows written by other nodes onto the local bus', async () => {
+      const get = mock.method(t.store, 'get');
+      const stop = t.services.eventsLog.startRemoteTail({ intervalMs: 10 });
+      // The tail's first read sets its baseline: rows written before it are
+      // never replayed.
+      await get.mock.calls[0]?.result;
+      get.mock.restore();
+      await t.store.run(
+        'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?)',
+        [1, 'alert', 'n_other', '{"text":"hi"}']
+      );
+      await t.services.eventsLog.append('alert', { data: { text: 'local' } });
+      const remote = await t.events.waitFor(
+        'alert',
+        event => Boolean(event.remote),
+        2000
+      );
+      stop();
+      assert.equal(remote?.nodeId, 'n_other');
+      assert.deepEqual(remote?.data, { text: 'hi' });
+      assert.equal(t.recorded.filter(event => event.remote).length, 1);
+    });
+
+    it(
+      'an event committed late still lands after every id a reader has paged past',
+      {
+        skip: driver === 'sqlite' && 'sqlite runs one transaction at a time',
+      },
+      async () => {
+        const tx = createTransactor({
+          store: t.store,
+          events: t.events,
+          nodeId: 'n_slow',
+          clock: t.clock,
+        });
+        const held = Promise.withResolvers();
+        const appended = Promise.withResolvers();
+        const slow = tx.run(async () => {
+          await tx.append('alert', null, { text: 'slow' });
+          appended.resolve(undefined);
+          await held.promise;
+        });
+        await appended.promise;
+        await t.services.eventsLog.append('alert', { data: { text: 'fast' } });
+        const seen = await t.services.eventsLog.list();
+        held.resolve(undefined);
+        await slow;
+        const later = await t.services.eventsLog.list({
+          after: seen.at(-1)?.id,
+        });
+        assert.deepEqual(
+          [...seen, ...later].map(event => event.data.text),
+          ['fast', 'slow']
+        );
+      }
+    );
+
+    it(
+      'a commit that is slow to finish does not let a later event overtake it',
+      {
+        skip: driver === 'sqlite' && 'sqlite runs one transaction at a time',
+      },
+      async () => {
+        const inserted = Promise.withResolvers();
+        const commit = Promise.withResolvers();
+        /** @type {typeof t.store} */
+        const slowCommits = {
+          ...t.store,
+          tx: (fn, options) =>
+            t.store.tx(async db => {
+              const value = await fn(db);
+              inserted.resolve(undefined);
+              await commit.promise;
+              return value;
+            }, options),
+        };
+        const tx = createTransactor({
+          store: slowCommits,
+          events: t.events,
+          nodeId: 'n_slow',
+          clock: t.clock,
+        });
+        const slow = tx.run(() => tx.append('alert', null, { text: 'slow' }));
+        await inserted.promise;
+        let fastDone = false;
+        const fast = (async () => {
+          await t.services.eventsLog.append('alert', {
+            data: { text: 'fast' },
+          });
+          fastDone = true;
+        })();
+        await waitUntil(
+          async () => {
+            const waiting = await t.store.get(
+              "SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+            );
+
+            return fastDone || Number(waiting?.n) > 0;
+          },
+          { what: 'the later append to finish or wait on the events lock' }
+        );
+        const seen = await t.services.eventsLog.list();
+        commit.resolve(undefined);
+        await slow;
+        await fast;
+        const later = await t.services.eventsLog.list({
+          after: seen.at(-1)?.id,
+        });
+        assert.deepEqual(
+          [...seen, ...later].map(event => event.data.text),
+          ['slow', 'fast']
+        );
+      }
+    );
+  });
+}

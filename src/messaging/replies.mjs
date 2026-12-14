@@ -1,0 +1,283 @@
+import { hasErrorCode } from '#core/errors.mjs';
+
+import {
+  DM_CONTEXT_NAMESPACE,
+  DM_CONTEXT_STORED_CHARS,
+  REPLY_BATCH,
+  REPLY_MAX_AGE_MS,
+  REQUEST_MESSAGE_NAMESPACE,
+} from './constants.mjs';
+import { identityOn } from './model.mjs';
+import { createCoalescedRunner } from './utils.mjs';
+
+/** @import { Logger } from 'pino' */
+/** @import { Person, Services } from '#services/types.d.ts' */
+/** @import { Hub } from './hub.mjs' */
+/** @import { ChannelRuntime, Clock, Platform } from './types.d.ts' */
+
+/** @typedef {Awaited<ReturnType<Services['requests']['undeliveredReplies']>>[number]} PendingReply */
+
+/**
+ * @typedef {object} RelayDeps
+ * @property {Services} services - Requests, people and kv
+ * @property {Hub} hub - Channels and formatting
+ * @property {Clock} clock - Time source
+ * @property {Logger} log - Logger
+ */
+
+/**
+ * @typedef {object} ReplyTarget
+ * @property {ChannelRuntime} runtime - Channel the reply goes out on
+ * @property {Platform} platform - Its connected adapter
+ * @property {Person | null} person - Who asked, when still known
+ * @property {string | null} platformId - Their id on the channel's platform
+ */
+
+/**
+ * Looks a person up, treating one deleted since as unknown.
+ *
+ * @param {Services} services - People access
+ * @param {string | null} personId - Person id, if the request had one
+ * @returns {Promise<Person | null>} The person, or null
+ */
+const personOf = async (services, personId) => {
+  if (!personId) {
+    return null;
+  }
+
+  try {
+    return await services.people.get(personId);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Sends a reply to the private chat it came from, and remembers it as the
+ * context for their answer.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @param {ReplyTarget} target - Where it goes
+ * @param {PendingReply} reply - The reply
+ * @returns {Promise<'sent' | 'drop'>} Drop when the person cannot be reached on
+ * this platform
+ */
+const sendDirect = async ({ services, hub, clock }, target, reply) => {
+  const { runtime, platform, person, platformId } = target;
+
+  if (!platformId) {
+    return 'drop';
+  }
+
+  const text = hub.format(runtime, {
+    kind: 'info',
+    text: reply.text,
+    header: false,
+  });
+
+  await platform.sendDm({ to: platformId, chatId: reply.chatId, text });
+
+  if (person) {
+    await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
+      at: clock.now(),
+      kind: 'info',
+      text: reply.text.slice(0, DM_CONTEXT_STORED_CHARS),
+    });
+  }
+
+  return 'sent';
+};
+
+/**
+ * Sends a reply to the group, mentioning only the asker and quoting their
+ * message.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @param {ReplyTarget} target - Where it goes
+ * @param {PendingReply} reply - The reply
+ * @returns {Promise<'sent'>} Always sent once the platform accepted it
+ */
+const sendToGroup = async ({ services, hub }, target, reply) => {
+  const { runtime, platform, person, platformId } = target;
+  const origin = await services.kv.get(
+    REQUEST_MESSAGE_NAMESPACE,
+    reply.requestId
+  );
+  const text = hub.format(runtime, {
+    kind: 'info',
+    title: 'Reply',
+    text: reply.text,
+  });
+
+  await platform.sendGroup({
+    text,
+    mentions: person && platformId ? [{ platformId, name: person.name }] : [],
+    replyTo:
+      origin?.channelId === runtime.id ? (origin.messageId ?? null) : null,
+  });
+
+  return 'sent';
+};
+
+/**
+ * Sends one reply back to its chat.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @param {PendingReply} reply - The reply
+ * @returns {Promise<'sent' | 'drop' | 'later'>} Later when the channel is down
+ */
+const deliver = async (deps, reply) => {
+  const { services, hub, log } = deps;
+  const runtime = reply.channelId ? hub.runtime(reply.channelId) : null;
+
+  if (!runtime) {
+    log.warn(
+      { requestId: reply.requestId, channel: reply.channelId },
+      'reply for a channel that no longer exists'
+    );
+
+    return 'drop';
+  }
+
+  const { platform } = runtime;
+
+  if (!platform || platform.status().status !== 'connected') {
+    return 'later';
+  }
+
+  const person = await personOf(services, reply.personId);
+  const target = {
+    runtime,
+    platform,
+    person,
+    platformId: identityOn(person, runtime.config.platform),
+  };
+  const send = reply.chatKind === 'dm' ? sendDirect : sendToGroup;
+  const outcome = await send(deps, target, reply);
+
+  if (outcome === 'sent') {
+    runtime.stats.sent += 1;
+  }
+
+  return outcome;
+};
+
+/**
+ * Delivers one reply, turning a failure into what the sweep does next.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @param {PendingReply} reply - The reply
+ * @returns {Promise<'sent' | 'drop' | 'later' | 'retry'>} Retry when the send
+ * failed and may work later
+ */
+const attempt = async (deps, reply) => {
+  try {
+    return await deliver(deps, reply);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      deps.log.warn(
+        { err: error, requestId: reply.requestId, channel: reply.channelId },
+        'reply refused, dropped'
+      );
+
+      return 'drop';
+    }
+
+    deps.log.warn(
+      { err: error, channel: reply.channelId },
+      'reply not delivered, will retry'
+    );
+
+    return 'retry';
+  }
+};
+
+/**
+ * The chat a reply belongs to; replies to one chat are kept in order.
+ *
+ * @param {PendingReply} reply - The reply
+ * @returns {string} Channel plus private chat, or channel plus group
+ */
+const chatOf = reply => {
+  const chat =
+    reply.chatKind === 'dm' ? (reply.chatId ?? reply.personId) : 'group';
+
+  return `${reply.channelId}:${chat}`;
+};
+
+/**
+ * Delivers every undelivered chat reply once, oldest first.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @returns {Promise<void>}
+ */
+const sweepOnce = async deps => {
+  const { services, hub, clock, log } = deps;
+  const replies = await services.requests.undeliveredReplies({
+    source: 'chat',
+    limit: REPLY_BATCH,
+  });
+  /**
+   * Channels that are down, and chats whose last send failed: later replies
+   * there wait, to keep their order.
+   */
+  /** @type {Set<string>} */
+  const blocked = new Set();
+
+  for (const reply of replies) {
+    if (reply.source !== 'chat' || !reply.channelId) {
+      continue;
+    }
+
+    const chat = chatOf(reply);
+
+    if (blocked.has(reply.channelId) || blocked.has(chat)) {
+      continue;
+    }
+
+    if (clock.now() - reply.at > REPLY_MAX_AGE_MS) {
+      log.warn(
+        { requestId: reply.requestId },
+        'reply too old to send, skipped'
+      );
+      await services.requests.markDelivered(reply.id);
+      continue;
+    }
+
+    const leading = await hub.leading();
+
+    if (!leading) {
+      return;
+    }
+
+    const outcome = await attempt(deps, reply);
+
+    if (outcome === 'retry') {
+      blocked.add(chat);
+    } else if (outcome === 'later') {
+      blocked.add(reply.channelId);
+    } else {
+      await services.requests.markDelivered(reply.id);
+    }
+  }
+};
+
+/**
+ * The orchestrator answers a chat message by replying on its request; the
+ * answer goes back to the same chat: a DM stays a DM, a group answer mentions
+ * only the asker and quotes their message. Each reply is sent once; a failed
+ * send stays undelivered and is retried on the next sweep, unless the platform
+ * refused it for good (E_FORBIDDEN: the person blocked the bot or left the
+ * group), which drops it.
+ *
+ * @param {RelayDeps} deps - Relay dependencies
+ * @returns {{ sweep: () => Promise<void> }} Sweeps once; a call during a sweep
+ * runs one more pass after it and shares its promise
+ */
+export const createReplyRelay = deps => ({
+  sweep: createCoalescedRunner(() => sweepOnce(deps)),
+});

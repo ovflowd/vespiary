@@ -1,0 +1,141 @@
+import { hasErrorCode } from '#core/errors.mjs';
+
+import { enc } from './arguments.mjs';
+
+/** @import { ApiServices, Client } from './types.d.ts' */
+
+/**
+ * The value of a lookup, or null when the daemon answers 404.
+ *
+ * @template T
+ * @param {Promise<T>} promise - The lookup
+ * @returns {Promise<T | null>} The value, or null when it does not exist
+ */
+const orNull = async promise => {
+  try {
+    const value = await promise;
+
+    return value;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * The settings part of `ApiServices`.
+ *
+ * @param {Client} client - The daemon
+ * @returns {ApiServices['settings']} Reads and patches sections
+ */
+const settingsOver = client => ({
+  /**
+   * The current value of a section.
+   *
+   * @param {string} section - The section name
+   * @returns {Promise<any>} Its value
+   */
+  async get(section) {
+    const entry = await client.get(`/settings/${enc(section)}`);
+
+    return entry.value;
+  },
+  /**
+   * Whether anyone wrote the section yet.
+   *
+   * @param {string} section - The section name
+   * @returns {Promise<boolean>} True once it has a stored version
+   */
+  async isWritten(section) {
+    const entry = await client.get(`/settings/${enc(section)}`);
+
+    return entry.version > 0;
+  },
+  /**
+   * Merge-patches a section.
+   *
+   * @param {string} section - The section name
+   * @param {unknown} patch - The JSON merge patch
+   * @returns {Promise<any>} The stored section
+   */
+  update: (section, patch) => client.patch(`/settings/${enc(section)}`, patch),
+});
+
+/**
+ * A REST collection (`/people`, `/accounts`) as `list`, `create` and `update`.
+ *
+ * @param {Client} client - The daemon
+ * @param {'people' | 'accounts'} collection - The collection name
+ * @returns
+ * {{ list: () => Promise<any[]>, create: (input: unknown) => Promise<any>, update: (id: string, patch: unknown) => Promise<any> }}
+ * The collection's operations
+ */
+const collectionOver = (client, collection) => ({
+  /**
+   * Every item of the collection.
+   *
+   * @returns {Promise<any[]>} The items
+   */
+  async list() {
+    const body = await client.get(`/${collection}`);
+
+    return body[collection];
+  },
+  /**
+   * Creates an item through `POST /<collection>`.
+   *
+   * @param {unknown} input - The new item
+   * @returns {Promise<any>} The stored item
+   */
+  create: input => client.post(`/${collection}`, input),
+  /**
+   * Changes an item through `PATCH /<collection>/<id>`.
+   *
+   * @param {string} id - The item's id
+   * @param {unknown} patch - The changes
+   * @returns {Promise<any>} The stored item
+   */
+  update: (id, patch) => client.patch(`/${collection}/${enc(id)}`, patch),
+});
+
+/**
+ * The subset of `Services` that `applySeed` uses, implemented over the REST
+ * API. Lets `vespiary config import` and a re-run of `vespiary init` go
+ * through a running daemon, whose settings cache would not see direct store
+ * writes.
+ *
+ * @param {Client} client - The daemon
+ * @returns {ApiServices} The services
+ */
+export const createApiServices = client => ({
+  settings: settingsOver(client),
+  projects: {
+    /**
+     * A project by name.
+     *
+     * @param {string} name - The project name
+     * @returns {Promise<any>} The project, or null
+     */
+    find: name => orNull(client.get(`/projects/${enc(name)}`)),
+    /**
+     * Creates a project through `POST /projects`.
+     *
+     * @param {unknown} input - The new project
+     * @returns {Promise<any>} The stored project
+     */
+    create: input => client.post('/projects', input),
+    /**
+     * Changes a project through `PATCH /projects/<id>`.
+     *
+     * @param {string} id - The project's id or name
+     * @param {unknown} patch - The changes
+     * @returns {Promise<any>} The stored project
+     */
+    update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
+  },
+  people: collectionOver(client, 'people'),
+  accounts: collectionOver(client, 'accounts'),
+});

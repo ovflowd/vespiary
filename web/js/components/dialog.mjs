@@ -1,0 +1,185 @@
+import { signal } from '@preact/signals';
+import { useEffect, useRef, useState } from 'preact/hooks';
+
+import { html } from '../lib/html.mjs';
+import { Icon } from './icons.mjs';
+import { usePrefixedId } from './ui.mjs';
+
+/** @import { ConfirmOptions, ConfirmRequest, Markup } from '../types.d.ts' */
+
+/**
+ * The body of an open modal: a form when the modal submits, a plain container
+ * otherwise.
+ *
+ * @param
+ * {{ header: Markup, children: Markup, onSubmit?: (event: SubmitEvent) => void }}
+ * props - Header, content and the submit handler
+ * @returns {Markup} The body
+ */
+const ModalBody = ({ header, children, onSubmit }) => {
+  if (!onSubmit) {
+    return html`<div class="dialog-body">${header}${children}</div>`;
+  }
+
+  /** @param {SubmitEvent} event - The form's submit event */
+  const submit = event => {
+    event.preventDefault();
+    onSubmit(event);
+  };
+
+  return html`<form onSubmit=${submit}>${header}${children}</form>`;
+};
+
+/**
+ * Modal on the native <dialog> element: focus is trapped and Escape closes it,
+ * natively.
+ *
+ * @param
+ * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean, onSubmit?: (event: SubmitEvent) => void }}
+ * props - Whether it is open, its title, close handler, content, width, and
+ * `onSubmit` to make the body a form
+ * @returns {Markup} The dialog element
+ */
+export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
+  const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const titleId = usePrefixedId('dialog');
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (open && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+
+    if (!open && dialog?.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const header = html`<header>
+    <h2 id=${titleId}>${title}</h2>
+    <button
+      type="button"
+      class="ghost icon"
+      aria-label="Close"
+      onClick=${onClose}
+    >
+      <${Icon} name="close" />
+    </button>
+  </header>`;
+
+  /** @param {Event} event - Escape pressed; the modal closes through `onClose` */
+  const cancel = event => {
+    event.preventDefault();
+    onClose();
+  };
+
+  return html`<dialog
+    ref=${ref}
+    class=${wide ? 'wide' : undefined}
+    aria-labelledby=${titleId}
+    onClose=${() => open && onClose()}
+    onCancel=${cancel}
+  >
+    ${open ? html`<${ModalBody} header=${header} onSubmit=${onSubmit}>${children}<//>` : null}
+  </dialog>`;
+};
+
+/**
+ * The buttons at the bottom of a dialog form: cancel, and the submit button.
+ *
+ * @param {{ onCancel: () => void, label: Markup, disabled?: boolean }} props
+ * - Cancel handler, submit label, and whether submitting is blocked
+ * @returns {Markup} The action row
+ */
+export const DialogActions = ({ onCancel, label, disabled }) =>
+  html`<div class="actions">
+    <button type="button" onClick=${onCancel}>Cancel</button>
+    <button type="submit" class="primary" disabled=${disabled}>${label}</button>
+  </div>`;
+
+const pending = signal(/** @type {ConfirmRequest | null} */ (null));
+
+/**
+ * Asks for confirmation in a modal. A newer request answers the open one with
+ * false.
+ *
+ * @param {ConfirmOptions} options - Title, body, button label, tone and the
+ * text to type
+ * @returns {Promise<boolean>} True when confirmed
+ */
+export const confirmAction = options => {
+  /** @type {PromiseWithResolvers<boolean>} */
+  const { promise, resolve } = Promise.withResolvers();
+  pending.value?.resolve(false);
+  pending.value = {
+    title: options.title,
+    body: options.body ?? null,
+    confirmLabel: options.confirmLabel ?? 'Confirm',
+    danger: options.danger ?? false,
+    typed: options.typed ?? null,
+    resolve,
+  };
+
+  return promise;
+};
+
+/**
+ * The field of a confirmation that must be typed.
+ *
+ * @param {{ text: string, value: string, onInput: (value: string) => void }}
+ * props - The text to type, what was typed and the change handler
+ * @returns {Markup} The field
+ */
+const TypedConfirmation = ({ text, value, onInput }) => {
+  const inputId = usePrefixedId('confirm');
+
+  return html`<div class="field">
+    <label for=${inputId}>Type <code>${text}</code> to confirm</label>
+    <input
+      id=${inputId}
+      value=${value}
+      autocomplete="off"
+      onInput=${(/** @type {Event} */ event) => onInput(/** @type {HTMLInputElement} */ (event.currentTarget).value)}
+    />
+  </div>`;
+};
+
+/**
+ * Renders the confirmation dialog requested through `confirmAction`. Mount
+ * once.
+ *
+ * @returns {Markup} The confirmation modal
+ */
+export const ConfirmHost = () => {
+  const request = pending.value;
+  const [typed, setTyped] = useState('');
+
+  /** @param {boolean} ok - The answer */
+  const finish = ok => {
+    request?.resolve(ok);
+    pending.value = null;
+    setTyped('');
+  };
+
+  const blocked = Boolean(request?.typed) && typed.trim() !== request?.typed;
+
+  return html`<${Modal}
+    open=${Boolean(request)}
+    title=${request?.title ?? ''}
+    onClose=${() => finish(false)}
+    onSubmit=${() => !blocked && finish(true)}
+  >
+    ${request?.body ? html`<div>${request.body}</div>` : null}
+    ${request?.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}
+    <div class="actions">
+      <button type="button" onClick=${() => finish(false)}>Cancel</button>
+      <button
+        type="submit"
+        class=${request?.danger ? 'danger solid' : 'primary'}
+        disabled=${blocked}
+      >
+        ${request?.confirmLabel}
+      </button>
+    </div>
+  <//>`;
+};

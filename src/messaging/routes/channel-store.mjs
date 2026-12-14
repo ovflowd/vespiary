@@ -1,0 +1,152 @@
+import { hasErrorCode, notFound } from '#core/errors.mjs';
+
+import { CHANNEL_UPDATE_RETRIES } from '../constants.mjs';
+
+/**
+ * @import {
+ *   ChannelConfig,
+ *   ChannelView,
+ *   MessagingRouteContext,
+ *   MessagingSettings,
+ *   ReportedChannelView,
+ * } from '../types.d.ts'
+ */
+
+/**
+ * The configured part of a channel's view, always from the settings just read:
+ * the hub reloads them on its own schedule, so its copy can lag a moment behind
+ * an update.
+ *
+ * @param {ChannelConfig} config - Channel settings
+ * @returns
+ * {Pick<ChannelView, 'id' | 'platform' | 'label' | 'enabled' | 'group' | 'progress' | 'commands' | 'dm'>}
+ * The configured fields
+ */
+const configView = config => ({
+  id: config.id,
+  platform: config.platform,
+  label: config.label,
+  enabled: config.enabled,
+  group: config.group,
+  progress: config.progress,
+  commands: config.commands,
+  dm: config.dm,
+});
+
+/**
+ * Reads one configured channel.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {string} id - Channel id
+ * @returns {Promise<ChannelConfig>} Its settings
+ * @throws {VespiaryError} E_NOT_FOUND when there is no such channel
+ */
+export const findChannel = async ({ services }, id) => {
+  const messaging = await services.settings.get('messaging');
+  const config = messaging.channels.find(channel => channel.id === id);
+
+  if (!config) {
+    throw notFound(`messaging channel ${id} not found`);
+  }
+
+  return config;
+};
+
+/**
+ * Read-modify-write of `messaging.channels` with optimistic concurrency: a
+ * concurrent update is retried a few times.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {(channels: ChannelConfig[]) => ChannelConfig[]} change - Turns a copy
+ * of the channels into the new list
+ * @param {string} by - Who changes them
+ * @returns {Promise<ChannelConfig[]>} The channels as saved
+ */
+export const updateChannels = async ({ services }, change, by) => {
+  for (let attempt = 1; ; attempt++) {
+    const entry = await services.settings.entry('messaging');
+    const current = /** @type {MessagingSettings} */ (entry.value);
+    const channels = change(structuredClone(current.channels));
+
+    try {
+      const updated = await services.settings.update(
+        'messaging',
+        { channels },
+        { by, expectedVersion: entry.version }
+      );
+
+      return /** @type {MessagingSettings} */ (updated.value).channels;
+    } catch (error) {
+      if (
+        attempt >= CHANNEL_UPDATE_RETRIES ||
+        !hasErrorCode(error, 'E_CONFLICT')
+      ) {
+        throw error;
+      }
+    }
+  }
+};
+
+/**
+ * A channel's status as last reported by the leader (from the events table),
+ * for nodes that are not the leader.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {ChannelConfig} config - Channel settings
+ * @returns {Promise<ReportedChannelView>} The view
+ */
+const reportedView = async ({ services }, config) => {
+  const event = await services.eventsLog.latest('messaging.status', {
+    subjectId: config.id,
+  });
+  const data = event?.data;
+
+  return {
+    ...configView(config),
+    status: config.enabled ? String(data?.status ?? 'stopped') : 'disabled',
+    detail: typeof data?.detail === 'string' ? data.detail : null,
+    account: typeof data?.account === 'string' ? data.account : null,
+    since: event?.at ?? null,
+    manualDown: false,
+    capabilities: null,
+    stats: null,
+    reportedBy: event?.nodeId ?? null,
+  };
+};
+
+/**
+ * Describes a channel: live from the hub when this node runs it, else from the
+ * leader's last report.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {ChannelConfig} config - Channel settings, just read
+ * @returns {Promise<ChannelView | ReportedChannelView>} The view
+ */
+export const describeChannel = async (ctx, config) => {
+  const hub = ctx.currentHub();
+
+  if (hub?.runtime(config.id)) {
+    const live = hub.describe(config.id);
+
+    return {
+      ...live,
+      ...configView(config),
+      status: config.enabled ? live.status : 'disabled',
+    };
+  }
+
+  if (hub && !config.enabled) {
+    return {
+      ...configView(config),
+      status: 'disabled',
+      detail: null,
+      account: null,
+      since: null,
+      manualDown: false,
+      capabilities: null,
+      stats: null,
+    };
+  }
+
+  return reportedView(ctx, config);
+};

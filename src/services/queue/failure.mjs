@@ -1,0 +1,131 @@
+import { conflict } from '#core/errors.mjs';
+
+import { ACTIVE_STATES_SQL, JOB_ERROR_MAX } from '../constants.mjs';
+import { fromJson, toJson } from '../utils.mjs';
+import { jobSubject } from './rows.mjs';
+
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
+/** @import { FailureOutcome, QueueDeps } from '../types.d.ts' */
+
+/**
+ * @typedef {object} Failure
+ * @property {string} error - What went wrong
+ * @property {boolean} retryable - Whether another attempt may succeed
+ * @property {number | null} [exitCode] - The agent's exit code
+ * @property {string | null} guardToken - The lease token the update must
+ * still match, or null to skip the check
+ */
+
+/**
+ * @typedef {object} FailureChange
+ * @property {string} set - The SET clause
+ * @property {SqlValue[]} params - Its parameters
+ * @property {string} event - The event to publish
+ * @property {Record<string, unknown>} extra - Event data beyond the common
+ * fields
+ */
+
+/**
+ * What a failure does to a job: fail it for good, park it once its attempts
+ * are used up, or requeue it.
+ *
+ * @param {Row} row - The job's row
+ * @param {boolean} retryable - Whether another attempt may succeed
+ * @param {number} attempts - The attempts made, this one included
+ * @returns {FailureOutcome} The outcome
+ */
+const failureOutcome = (row, retryable, attempts) => {
+  if (!retryable) {
+    return 'failed';
+  }
+
+  return attempts >= Number(row.max_attempts) ? 'parked' : 'requeued';
+};
+
+/**
+ * The update and event for a failure's outcome.
+ *
+ * @param {QueueDeps} deps - The clock and backoff
+ * @param {Row} row - The job's row
+ * @param {{ outcome: FailureOutcome, common: SqlValue[], attempts: number }}
+ * failure - The outcome, the leading parameters every outcome sets
+ * (attempts, error, exit code) and the attempt count
+ * @returns {FailureChange} The change
+ */
+const failureChange = ({ clock, backoffMs }, row, failure) => {
+  const { outcome, common, attempts } = failure;
+  const now = clock.now();
+
+  if (outcome === 'failed') {
+    return {
+      set: `state = 'failed', attempts = ?, error = ?, exit_code = ?, finished_at = ?, updated_at = ?,
+        lease_token = NULL, lease_expires_at = NULL`,
+      params: [...common, now, now],
+      event: 'job.failed',
+      extra: {},
+    };
+  }
+
+  if (outcome === 'parked') {
+    const metadata = { ...fromJson(row.metadata, {}), parkReason: 'attempts' };
+
+    return {
+      set: `state = 'parked', attempts = ?, error = ?, exit_code = ?, finished_at = ?, updated_at = ?,
+        lease_token = NULL, lease_expires_at = NULL, metadata = ?`,
+      params: [...common, now, now, toJson(metadata)],
+      event: 'job.parked',
+      extra: { reason: 'attempts' },
+    };
+  }
+
+  const availableAt = now + backoffMs(attempts);
+
+  return {
+    set: `state = 'queued', attempts = ?, error = ?, exit_code = ?, available_at = ?, updated_at = ?,
+      lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL`,
+    params: [...common, availableAt, now],
+    event: 'job.requeued',
+    extra: { reason: 'retry', availableAt },
+  };
+};
+
+/**
+ * Shared by `fail` and `reclaimExpired`: back to queued with backoff, or
+ * parked once attempts run out, or failed when not retryable.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and backoff
+ * @param {Row} row - The job's row
+ * @param {Failure} failure - What went wrong
+ * @returns {Promise<FailureOutcome>} What happened to the job
+ */
+export const applyFailure = async (deps, row, failure) => {
+  const attempts = Number(row.attempts) + 1;
+  const error = failure.error.slice(0, JOB_ERROR_MAX);
+  const outcome = failureOutcome(row, failure.retryable, attempts);
+  const change = failureChange(deps, row, {
+    outcome,
+    common: [attempts, error, failure.exitCode ?? null],
+    attempts,
+  });
+  const guarded = failure.guardToken !== null;
+  const result = await deps.store.run(
+    `UPDATE jobs SET ${change.set}
+     WHERE id = ? AND state IN ${ACTIVE_STATES_SQL}${guarded ? ' AND lease_token = ?' : ''}`,
+    [...change.params, row.id, ...(guarded ? [failure.guardToken] : [])]
+  );
+
+  if (result.changes === 0) {
+    throw conflict(`job ${row.id} lease lost`);
+  }
+
+  await deps.tx.append(change.event, jobSubject(row), {
+    jobId: row.id,
+    projectId: row.project_id,
+    nodeId: row.lease_node,
+    attempts,
+    error,
+    ...change.extra,
+  });
+
+  return outcome;
+};

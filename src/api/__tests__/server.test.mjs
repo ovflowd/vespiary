@@ -1,0 +1,512 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { startTestDaemon } from '#test/daemon.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+/** @type {TestDaemon} */
+let d;
+before(async () => {
+  d = await startTestDaemon();
+});
+after(() => d.stop());
+
+/**
+ * @param {Response} response
+ * @param {number} status
+ */
+async function expectJson(response, status) {
+  const text = await response.text();
+  assert.equal(response.status, status, text);
+  return text ? JSON.parse(text) : null;
+}
+
+describe('API server', () => {
+  it('serves health and readiness without auth', async () => {
+    const health = await d.httpFetch('/healthz');
+    const healthBody = await expectJson(health, 200);
+    assert.deepEqual(healthBody, { ok: true });
+    const ready = await d.httpFetch('/readyz');
+    const readyBody = await expectJson(ready, 200);
+    assert.deepEqual(readyBody, { ok: true, leader: true });
+
+    const { ping } = d.services.health;
+    d.services.health.ping = async () => {
+      throw new Error(
+        'password authentication failed for user "vespiary" at db.internal:5432'
+      );
+    };
+    try {
+      const down = await d.httpFetch('/readyz');
+      const downBody = await expectJson(down, 503);
+      assert.deepEqual(downBody, { ok: false, error: 'E_UNAVAILABLE' });
+    } finally {
+      d.services.health.ping = ping;
+    }
+  });
+
+  it('sets a strict CSP and security headers', async () => {
+    const response = await d.httpFetch('/healthz');
+    const csp = String(response.headers.get('content-security-policy'));
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /script-src 'self'(;|$)/);
+    assert.doesNotMatch(csp, /unsafe-inline/);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    await response.body?.cancel();
+  });
+
+  it('gives the unix socket the admin role', async () => {
+    const response = await d.adminFetch('/api/v1/status');
+    const status = await expectJson(response, 200);
+    assert.equal(status.node.leader, true);
+    assert.equal(status.node.mode, 'standalone');
+    assert.equal(status.jobs.queued, 0);
+    assert.equal(status.orchestrator.state, 'unknown');
+  });
+
+  it('requires authentication over TCP and rejects bad bearer tokens', async () => {
+    const anonymous = await d.httpFetch('/api/v1/status');
+    const body = await expectJson(anonymous, 401);
+    assert.equal(body.error.code, 'E_UNAUTHENTICATED');
+    const bad = await d.httpFetch('/api/v1/status', {
+      token: 'vsp_t_nope_aaaaaaaaaaaaaaaaaaaaaaaa',
+    });
+    await expectJson(bad, 401);
+    const malformed = await d.httpFetch('/api/v1/status', {
+      headers: { authorization: 'Basic abc' },
+    });
+    await expectJson(malformed, 401);
+  });
+
+  it('enforces roles: observers read, only admins mutate', async () => {
+    const created = await d.adminFetch('/api/v1/tokens', {
+      method: 'POST',
+      body: { label: 'viewer', role: 'observer' },
+    });
+    const { token } = await expectJson(created, 201);
+    const read = await d.httpFetch('/api/v1/queue', { token });
+    await expectJson(read, 200);
+    const write = await d.httpFetch('/api/v1/queue/clear', {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const denied = await expectJson(write, 403);
+    assert.equal(denied.error.code, 'E_FORBIDDEN');
+    const audit = await d.httpFetch('/api/v1/audit', { token });
+    await expectJson(audit, 403);
+
+    const nodeToken = await d.services.tokens.create({
+      label: 'sat',
+      role: 'node',
+    });
+    const nodeRead = await d.httpFetch('/api/v1/queue', {
+      token: nodeToken.token,
+    });
+    await expectJson(nodeRead, 403);
+  });
+
+  it('lets an orchestrator token enqueue and reply but not administer', async () => {
+    await d.services.projects.create({
+      name: 'api-demo',
+      sourceKind: 'path',
+      source: '/srv/api-demo',
+    });
+    const { token } = await d.services.tokens.create({
+      label: 'orch',
+      role: 'orchestrator',
+    });
+    const enqueue = await d.httpFetch('/api/v1/queue', {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        project: 'api-demo',
+        title: 'from orch',
+        prompt: 'p',
+      }),
+    });
+    const job = await expectJson(enqueue, 201);
+    assert.equal(job.createdBy, 'token:orch');
+    const cancel = await d.httpFetch(`/api/v1/jobs/${job.id}/cancel`, {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    await expectJson(cancel, 403);
+    const board = await d.httpFetch('/api/v1/board', {
+      token,
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'busy' }),
+    });
+    const boardBody = await expectJson(board, 200);
+    assert.equal(boardBody.updatedBy, 'token:orch');
+  });
+
+  it('drives the queue over REST', async () => {
+    const nowhere = await d.adminFetch('/api/v1/projects', {
+      method: 'POST',
+      body: { name: 'q', sourceKind: 'path', source: '/does/not/exist' },
+    });
+    const refused = await expectJson(nowhere, 400);
+    assert.match(refused.error.message, /is not a folder on this machine/);
+    const added = await d.adminFetch('/api/v1/projects', {
+      method: 'POST',
+      body: { name: 'q', sourceKind: 'path', source: d.home },
+    });
+    await expectJson(added, 201);
+    const repointed = await d.adminFetch('/api/v1/projects/q', {
+      method: 'PATCH',
+      body: { source: '/does/not/exist' },
+    });
+    await expectJson(repointed, 400);
+    /** @type {string[]} */
+    const ids = [];
+    for (const title of ['one', 'two', 'three']) {
+      const response = await d.adminFetch('/api/v1/queue', {
+        method: 'POST',
+        body: { project: 'q', title, prompt: title },
+      });
+      const job = await expectJson(response, 201);
+      ids.push(job.id);
+    }
+    const moved = await d.adminFetch(`/api/v1/jobs/${ids[2]}/move`, {
+      method: 'POST',
+      body: { to: 'top' },
+    });
+    await expectJson(moved, 200);
+    const priority = await d.adminFetch(`/api/v1/jobs/${ids[0]}/priority`, {
+      method: 'POST',
+      body: { priority: 5 },
+    });
+    await expectJson(priority, 200);
+    const parked = await d.adminFetch(`/api/v1/jobs/${ids[1]}/park`, {
+      method: 'POST',
+    });
+    const parkedJob = await expectJson(parked, 200);
+    assert.equal(parkedJob.state, 'parked');
+    const queue = await d.adminFetch('/api/v1/queue?project=q&state=queued');
+    const listed = await expectJson(queue, 200);
+    assert.deepEqual(
+      listed.jobs.map((/** @type {any} */ job) => job.title),
+      ['one', 'three']
+    );
+    const resumed = await d.adminFetch(`/api/v1/jobs/${ids[1]}/resume`, {
+      method: 'POST',
+    });
+    await expectJson(resumed, 200);
+    const cleared = await d.adminFetch('/api/v1/queue/clear', {
+      method: 'POST',
+      body: { project: 'q' },
+    });
+    const result = await expectJson(cleared, 200);
+    assert.equal(result.cancelled, 3);
+    const job = await d.adminFetch(`/api/v1/jobs/${ids[0]}`);
+    const detail = await expectJson(job, 200);
+    assert.equal(detail.state, 'cancelled');
+    const retry = await d.adminFetch(`/api/v1/jobs/${ids[0]}/retry`, {
+      method: 'POST',
+    });
+    await expectJson(retry, 200);
+    const conflict = await d.adminFetch(`/api/v1/jobs/${ids[0]}/resume`, {
+      method: 'POST',
+    });
+    const conflictBody = await expectJson(conflict, 409);
+    assert.equal(conflictBody.error.code, 'E_CONFLICT');
+    const missing = await d.adminFetch('/api/v1/jobs/j_missing');
+    await expectJson(missing, 404);
+    const audit = await d.adminFetch('/api/v1/audit?action=queue.clear');
+    const entries = await expectJson(audit, 200);
+    assert.equal(entries.entries[0].actor, 'cli');
+    assert.equal(entries.entries[0].via, 'socket');
+  });
+
+  it('validates bodies and queries with zod', async () => {
+    const bad = await d.adminFetch('/api/v1/queue', {
+      method: 'POST',
+      body: { project: 'q' },
+    });
+    const body = await expectJson(bad, 400);
+    assert.equal(body.error.code, 'E_INVALID');
+    assert.ok(Array.isArray(body.error.details));
+    const badJson = await d.adminFetch('/api/v1/queue', {
+      method: 'POST',
+      body: '{nope',
+    });
+    await expectJson(badJson, 400);
+    const badQuery = await d.adminFetch('/api/v1/queue?state=sideways');
+    await expectJson(badQuery, 400);
+    const unknown = await d.adminFetch('/api/v1/nope');
+    const notFound = await expectJson(unknown, 404);
+    assert.equal(notFound.error.code, 'E_NOT_FOUND');
+  });
+
+  it('patches settings with If-Match concurrency and keeps secrets out of responses', async () => {
+    const initial = await d.adminFetch('/api/v1/settings/messaging');
+    const entry = await expectJson(initial, 200);
+    assert.equal(initial.headers.get('etag'), `"${entry.version}"`);
+    const patched = await d.adminFetch('/api/v1/settings/messaging', {
+      method: 'PATCH',
+      headers: { 'if-match': `"${entry.version}"` },
+      body: {
+        channels: [
+          {
+            id: 'tg',
+            platform: 'telegram',
+            secrets: { botToken: '999:topsecret' },
+          },
+        ],
+      },
+    });
+    const updated = await expectJson(patched, 200);
+    assert.match(updated.value.channels[0].secrets.botToken, /^secret:/);
+    const stale = await d.adminFetch('/api/v1/settings/messaging', {
+      method: 'PATCH',
+      headers: { 'if-match': `"${entry.version}"` },
+      body: { rateLimit: { perHour: 1 } },
+    });
+    await expectJson(stale, 409);
+    const all = await d.adminFetch('/api/v1/settings');
+    const text = await all.text();
+    assert.equal(text.includes('topsecret'), false);
+    const secrets = await d.adminFetch('/api/v1/secrets');
+    const secretsText = await secrets.text();
+    assert.equal(secretsText.includes('topsecret'), false);
+    assert.match(secretsText, /"fingerprint":"[0-9a-f]{8}"/);
+    const auditResponse = await d.adminFetch(
+      '/api/v1/audit?action=settings.update'
+    );
+    const auditText = await auditResponse.text();
+    assert.equal(auditText.includes('topsecret'), false);
+    const schema = await d.adminFetch('/api/v1/settings/schema');
+    const schemaBody = await expectJson(schema, 200);
+    assert.equal(schemaBody.sections.swarm.type, 'object');
+    const multi = await d.adminFetch('/api/v1/settings', {
+      method: 'PATCH',
+      body: { swarm: { maxAttempts: 4 }, instance: { name: 'hive' } },
+    });
+    const multiBody = await expectJson(multi, 200);
+    assert.equal(multiBody.sections.instance.value.name, 'hive');
+    const replaced = await d.adminFetch('/api/v1/settings/swarm', {
+      method: 'PUT',
+      body: { maxConcurrentJobs: 1 },
+    });
+    const replacedBody = await expectJson(replaced, 200);
+    assert.equal(replacedBody.value.maxAttempts, 3);
+  });
+
+  it('never returns account credentials and returns the API token only once', async () => {
+    const created = await d.adminFetch('/api/v1/accounts', {
+      method: 'POST',
+      body: {
+        provider: 'codex',
+        label: 'rest',
+        authKind: 'api_key',
+        secret: 'sk-should-not-leak',
+      },
+    });
+    const account = await expectJson(created, 201);
+    assert.equal(account.secret.set, true);
+    const list = await d.adminFetch('/api/v1/accounts');
+    const listText = await list.text();
+    assert.equal(listText.includes('sk-should-not-leak'), false);
+    const test = await d.adminFetch(`/api/v1/accounts/${account.id}/test`, {
+      method: 'POST',
+    });
+    await expectJson(test, 503);
+
+    const token = await d.adminFetch('/api/v1/tokens', {
+      method: 'POST',
+      body: { label: 'once', role: 'agent', ttlSec: 3600 },
+    });
+    const tokenBody = await expectJson(token, 201);
+    assert.equal(token.headers.get('cache-control'), 'no-store');
+    const tokens = await d.adminFetch('/api/v1/tokens');
+    const tokensText = await tokens.text();
+    assert.equal(tokensText.includes(tokenBody.token), false);
+    const revoke = await d.adminFetch(`/api/v1/tokens/${tokenBody.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(revoke.status, 204);
+    const revokedUse = await d.httpFetch('/api/v1/status', {
+      token: tokenBody.token,
+    });
+    await expectJson(revokedUse, 401);
+  });
+
+  it('handles requests, approvals and people', async () => {
+    const posted = await d.adminFetch('/api/v1/requests', {
+      method: 'POST',
+      body: { text: 'hello orchestrator' },
+    });
+    const request = await expectJson(posted, 201);
+    assert.equal(request.source, 'cli');
+    const replied = await d.adminFetch(`/api/v1/requests/${request.id}/reply`, {
+      method: 'POST',
+      body: { text: 'hi', close: true },
+    });
+    await expectJson(replied, 201);
+    const fetched = await d.adminFetch(`/api/v1/requests/${request.id}`);
+    const withReplies = await expectJson(fetched, 200);
+    assert.equal(withReplies.status, 'closed');
+
+    const job = await d.services.queue.enqueue(
+      { project: 'api-demo', title: 't', prompt: 'p' },
+      { by: 'test' }
+    );
+    const other = await d.services.queue.enqueue(
+      { project: 'api-demo', title: 'u', prompt: 'p' },
+      { by: 'test' }
+    );
+    const { token } = await d.services.tokens.create({
+      label: 'worker',
+      role: 'agent',
+      scope: `job:${job.id}`,
+    });
+    const agentPost = (
+      /** @type {string} */ path,
+      /** @type {unknown} */ body
+    ) =>
+      d.httpFetch(path, {
+        token,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    for (const path of [
+      '/api/v1/requests',
+      '/api/v1/people',
+      '/api/v1/settings',
+      '/api/v1/jobs',
+      '/api/v1/events',
+    ]) {
+      const denied = await d.httpFetch(path, { token });
+      await expectJson(denied, 403);
+    }
+    const ownJob = await d.httpFetch(`/api/v1/jobs/${job.id}`, { token });
+    await expectJson(ownJob, 200);
+    const otherJob = await d.httpFetch(`/api/v1/jobs/${other.id}/result`, {
+      token,
+    });
+    await expectJson(otherJob, 403);
+    const loud = await agentPost('/api/v1/requests', {
+      text: 'me first',
+      priority: 1000,
+    });
+    const loudBody = await expectJson(loud, 201);
+    assert.equal(loudBody.priority, 0);
+    const misattributed = await agentPost('/api/v1/approvals', {
+      kind: 'shell',
+      summary: 'x',
+      jobId: other.id,
+    });
+    await expectJson(misattributed, 403);
+    const reserved = await agentPost('/api/v1/approvals', {
+      kind: 'queue.clear',
+      summary: 'Fix docs typo',
+    });
+    await expectJson(reserved, 400);
+
+    const requested = d.daemon.ctx.events.waitFor(
+      'approval.requested',
+      () => true,
+      5000
+    );
+    const ask = d.httpFetch('/api/v1/approvals?wait=5', {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'shell', summary: 'rm -rf build' }),
+    });
+    const event = await requested;
+    const pending = await d.services.approvals.get(String(event?.subjectId));
+    assert.equal(pending.jobId, job.id);
+    const approve = await d.adminFetch(
+      `/api/v1/approvals/${pending.ref}/approve`,
+      { method: 'POST' }
+    );
+    const approved = await expectJson(approve, 200);
+    assert.equal(approved.state, 'approved');
+    const answer = await ask;
+    const waited = await expectJson(answer, 201);
+    assert.equal(waited.state, 'approved');
+    assert.equal(waited.decidedBy, 'cli');
+
+    const person = await d.adminFetch('/api/v1/people', {
+      method: 'POST',
+      body: { name: 'Alice', roles: ['owner'] },
+    });
+    const alice = await expectJson(person, 201);
+    const linked = await d.adminFetch(`/api/v1/people/${alice.id}/identities`, {
+      method: 'POST',
+      body: { platform: 'telegram', id: '42' },
+    });
+    const linkedBody = await expectJson(linked, 201);
+    assert.deepEqual(linkedBody.identities, { telegram: ['42'] });
+    const code = await d.adminFetch(`/api/v1/people/${alice.id}/link-code`, {
+      method: 'POST',
+      body: {},
+    });
+    const codeBody = await expectJson(code, 201);
+    assert.match(codeBody.code, /^[A-Z2-9]{8}$/);
+    const unlinked = await d.adminFetch(
+      `/api/v1/people/${alice.id}/identities/telegram/42`,
+      { method: 'DELETE' }
+    );
+    const unlinkedBody = await expectJson(unlinked, 200);
+    assert.deepEqual(unlinkedBody.identities, {});
+  });
+
+  it('reports usage, nodes and job files', async () => {
+    await d.services.usage.record({
+      provider: 'codex',
+      model: 'm',
+      role: 'swarm',
+      inputTokens: 10,
+    });
+    const usage = await d.adminFetch('/api/v1/usage?by=model&since=1d');
+    const usageBody = await expectJson(usage, 200);
+    assert.equal(usageBody.rows[0].key, 'm');
+    const badSince = await d.adminFetch('/api/v1/usage?since=yesterday-ish');
+    await expectJson(badSince, 400);
+    const nodes = await d.adminFetch('/api/v1/nodes');
+    const nodesBody = await expectJson(nodes, 200);
+    assert.equal(nodesBody.nodes.length, 1);
+    const nodeId = nodesBody.nodes[0].id;
+    const drain = await d.adminFetch(`/api/v1/nodes/${nodeId}/drain`, {
+      method: 'POST',
+    });
+    const drained = await expectJson(drain, 200);
+    assert.equal(drained.draining, true);
+    const undrain = await d.adminFetch(`/api/v1/nodes/${nodeId}/undrain`, {
+      method: 'POST',
+    });
+    await expectJson(undrain, 200);
+    await d.services.projects.create({
+      name: 'files',
+      sourceKind: 'path',
+      source: '/srv/files',
+    });
+    const created = await d.services.queue.enqueue(
+      { project: 'files', title: 'f', prompt: 'p' },
+      { by: 'test' }
+    );
+    const jobs = await d.adminFetch('/api/v1/jobs?project=files&limit=1');
+    const jobsBody = await expectJson(jobs, 200);
+    const jobId = jobsBody.jobs[0].id;
+    assert.equal(jobId, created.id);
+    const output = await d.adminFetch(`/api/v1/jobs/${jobId}/output?tail=5`);
+    assert.equal(output.status, 200);
+    const outputText = await output.text();
+    assert.equal(outputText, '');
+    const result = await d.adminFetch(`/api/v1/jobs/${jobId}/result`);
+    await expectJson(result, 404);
+    const jobUsage = await d.adminFetch(`/api/v1/jobs/${jobId}/usage`);
+    const jobUsageBody = await expectJson(jobUsage, 200);
+    assert.equal(jobUsageBody.totals.records, 0);
+  });
+});

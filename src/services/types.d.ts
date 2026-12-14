@@ -1,0 +1,225 @@
+import type { Logger } from 'pino';
+
+import type { Settings, SettingsSection } from '#config/types.d.ts';
+import type { EventBus } from '#core/events.mjs';
+import type { Clock, Paths, Secrets, VespiaryEvent } from '#core/types.d.ts';
+import type { SqlValue, Store, TxOptions } from '#store/types.d.ts';
+
+import type { createAccountsService } from './accounts.mjs';
+import type { createApprovalsService } from './approvals.mjs';
+import type { createAuditService } from './audit.mjs';
+import type { createBoardService } from './board.mjs';
+import type { createEventsLogService } from './events-log.mjs';
+import type { createJobsService } from './jobs.mjs';
+import type { createKvService } from './kv.mjs';
+import type { createLeasesService } from './leases.mjs';
+import type { AccountTester } from './models.d.ts';
+import type { createNodesService } from './nodes.mjs';
+import type { createPeopleService } from './people.mjs';
+import type { createProjectsService } from './projects.mjs';
+import type { createQueueService } from './queue.mjs';
+import type { createRequestsService } from './requests.mjs';
+import type { createSamplesService } from './samples.mjs';
+import type { createSecretsService } from './secrets.mjs';
+import type { createTokensService } from './tokens.mjs';
+import type { createUsageService } from './usage.mjs';
+import type { createWebSessionsService } from './web-sessions.mjs';
+
+export type * from './models.d.ts';
+
+/** Module-level operations `(deps, ...args)` with their deps bound. */
+export type BoundOperations<O> = {
+  [K in keyof O]: O[K] extends (deps: any, ...args: infer A) => infer R
+    ? (...args: A) => R
+    : never;
+};
+
+/** A condition of a WHERE clause and its parameters; falsy entries do not apply. */
+export type SqlCondition =
+  | readonly [string, ...SqlValue[]]
+  | false
+  | null
+  | undefined
+  | ''
+  | 0;
+
+export interface KvEntry {
+  namespace: string;
+  key: string;
+  /** A JSON-serializable value. */
+  value: unknown;
+  /** Seal the value with the master key, bound to namespace and key. */
+  encrypt?: boolean;
+}
+
+export interface Subject {
+  kind: string;
+  id: string;
+}
+
+/** Who did something, as events and audit entries record it. */
+export interface Actor {
+  by: string;
+}
+
+export interface Transactor {
+  /** Runs `fn` in one store transaction; events appended inside go out on the bus only after commit. */
+  run<T>(fn: () => Promise<T>, options?: TxOptions): Promise<T>;
+  /** Inside `run` the row is written just before COMMIT, so the event has its id only after `run` resolves. */
+  append(
+    type: string,
+    subject: Subject | null,
+    data?: Record<string, unknown>
+  ): Promise<VespiaryEvent>;
+  /**
+   * Runs `fn` after the surrounding transaction commits and before its events go out (at once outside a
+   * transaction), so in-memory state such as caches is current for every listener.
+   */
+  onCommit(fn: () => void): void;
+}
+
+export interface TransactorDeps {
+  store: Store;
+  events: EventBus;
+  nodeId: string;
+  clock: Clock;
+}
+
+export interface ServiceDeps extends TransactorDeps {
+  log: Logger;
+  secrets: Secrets;
+  tx: Transactor;
+}
+
+export interface QueueOptions {
+  /** How long a lease lasts without a heartbeat (default 60 s). */
+  leaseTtlMs?: number;
+  /** The delay before a retryable failure is picked up again. */
+  backoffMs?: (attempt: number) => number;
+}
+
+export interface CreateServicesOptions {
+  store: Store;
+  events: EventBus;
+  log: Logger;
+  clock: Clock;
+  secrets: Secrets;
+  paths: Paths;
+  nodeId: string;
+  queue?: QueueOptions;
+  approvals?: { pollMs?: number };
+}
+
+export type AccountsService = ReturnType<typeof createAccountsService>;
+export type ApprovalsService = ReturnType<typeof createApprovalsService>;
+export type AuditService = ReturnType<typeof createAuditService>;
+export type BoardService = ReturnType<typeof createBoardService>;
+export type EventsLogService = ReturnType<typeof createEventsLogService>;
+export type JobsService = ReturnType<typeof createJobsService>;
+export type KvService = ReturnType<typeof createKvService>;
+export type LeasesService = ReturnType<typeof createLeasesService>;
+export type NodesService = ReturnType<typeof createNodesService>;
+export type PeopleService = ReturnType<typeof createPeopleService>;
+export type ProjectsService = ReturnType<typeof createProjectsService>;
+export type QueueService = ReturnType<typeof createQueueService>;
+export type RequestsService = ReturnType<typeof createRequestsService>;
+export type SamplesService = ReturnType<typeof createSamplesService>;
+export type SecretsService = ReturnType<typeof createSecretsService>;
+export type TokensService = ReturnType<typeof createTokensService>;
+export type UsageService = ReturnType<typeof createUsageService>;
+export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
+
+export interface Services {
+  settings: SettingsService;
+  secrets: SecretsService;
+  accounts: AccountsService;
+  projects: ProjectsService;
+  queue: QueueService;
+  jobs: JobsService;
+  requests: RequestsService;
+  board: BoardService;
+  people: PeopleService;
+  approvals: ApprovalsService;
+  usage: UsageService;
+  samples: SamplesService;
+  nodes: NodesService;
+  tokens: TokensService;
+  audit: AuditService;
+  eventsLog: EventsLogService;
+  webSessions: WebSessionsService;
+  kv: KvService;
+  leases: LeasesService;
+  health: { ping(): Promise<void> };
+}
+
+export interface SettingsEntry {
+  section: SettingsSection;
+  value: any;
+  /** 0 means never written (defaults). */
+  version: number;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}
+
+/** Cross-slice validation hook, e.g. providers refusing a role they cannot fill. Return a message (or throw) to reject. */
+export type SettingsValidator = (
+  section: SettingsSection,
+  value: any,
+  all: Settings
+) => string | void | Promise<string | void>;
+
+export interface SettingsWriteOptions {
+  by?: string | null;
+  /** Optimistic concurrency: `E_CONFLICT` when the section's version differs. */
+  expectedVersion?: number | null;
+  /** Swap the whole section instead of merging. */
+  replace?: boolean;
+}
+
+export interface SettingsService {
+  get<S extends SettingsSection>(section: S): Promise<Settings[S]>;
+  getAll(): Promise<Settings>;
+  entry(section: string): Promise<SettingsEntry>;
+  entries(): Promise<SettingsEntry[]>;
+  update(
+    section: string,
+    patch: unknown,
+    options?: SettingsWriteOptions
+  ): Promise<SettingsEntry>;
+  updateMany(
+    patches: Record<string, unknown>,
+    options?: Omit<SettingsWriteOptions, 'expectedVersion'>
+  ): Promise<SettingsEntry[]>;
+  isWritten(section: string): Promise<boolean>;
+  registerValidator(validator: SettingsValidator): () => void;
+  defaults(): Settings;
+  invalidate(): void;
+}
+
+export interface SettingsDeps extends ServiceDeps {
+  secretsService: SecretsService;
+  cache: Map<SettingsSection, SettingsEntry>;
+  validators: Set<SettingsValidator>;
+}
+
+export interface AccountsDeps extends ServiceDeps {
+  secretsService: SecretsService;
+  testers: Map<string, AccountTester>;
+}
+
+export interface JobsDeps extends ServiceDeps {
+  paths: Paths;
+  projects: ProjectsService;
+}
+
+export interface ApprovalsDeps extends ServiceDeps {
+  settings: SettingsService;
+  pollMs: number;
+}
+
+export interface QueueDeps extends ServiceDeps {
+  settings: SettingsService;
+  projects: ProjectsService;
+  leaseTtlMs: number;
+  backoffMs: (attempt: number) => number;
+}

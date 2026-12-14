@@ -1,0 +1,223 @@
+import { hasErrorCode } from '#core/errors.mjs';
+import { truncate } from '#core/text.mjs';
+
+import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
+import { shortId } from './format.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
+
+/** @typedef {[level: number, line: string]} ProgressLine */
+/** @typedef {Record<string, any>} EventData */
+
+/**
+ * A job or request id as chat shows it.
+ *
+ * @param {string} id - Full id
+ * @returns {string} Its short form as a code span
+ */
+export const short = id => `\`${shortId(id)}\``;
+
+/**
+ * An optional detail appended to a line.
+ *
+ * @param {unknown} value - The detail, if any
+ * @returns {string} ": detail", cut short, or nothing
+ */
+const suffix = value =>
+  value ? `: ${truncate(String(value), DETAIL_CHARS)}` : '';
+
+/**
+ * The line for a job event.
+ *
+ * @param {string} type - Event type
+ * @param {EventData} data - Event data
+ * @param {string} job - The job's short id and title
+ * @returns {ProgressLine | null} The line, or null for an event that has none
+ */
+const jobLine = (type, data, job) => {
+  switch (type) {
+    case 'job.queued':
+      return [2, `\u2795 Queued ${job}`];
+    case 'job.started':
+      return [2, `\u25B6\uFE0F Started ${job}`];
+    case 'job.progress':
+      return [
+        2,
+        `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${truncate(String(data.text ?? ''), PROGRESS_CHARS)}`,
+      ];
+    case 'job.succeeded':
+      return [1, `\u2705 Done ${job}`];
+    case 'job.failed':
+      return [1, `\u274C Failed ${job}${suffix(data.error)}`];
+    case 'job.requeued':
+      return [
+        2,
+        `\u{1F501} Back in the queue (${String(data.reason ?? 'retry')}) ${job}`,
+      ];
+    case 'job.parked':
+      return data.reason === 'held'
+        ? [2, `\u23F8\uFE0F Held ${job}`]
+        : [
+            0,
+            `\u23F8\uFE0F Parked after its last attempt, needs a human: ${job}`,
+          ];
+    case 'job.cancelled':
+      return [2, `\u{1F6D1} Cancelled ${job}`];
+    default:
+      return null;
+  }
+};
+
+/**
+ * The line for a queue, orchestrator or node event (orchestrator state changes
+ * aside).
+ *
+ * @param {string} type - Event type
+ * @param {EventData} data - Event data
+ * @returns {ProgressLine | null} The line, or null for an event that has none
+ */
+const clusterLine = (type, data) => {
+  switch (type) {
+    case 'queue.cleared':
+      return [1, `\u{1F9F9} Queue cleared: ${Number(data.count ?? 0)} job(s)`];
+    case 'orchestrator.restarted':
+      return [1, '\u{1F504} Orchestrator restarted'];
+    case 'orchestrator.nudged':
+      return [2, '\u{1F449} Orchestrator nudged'];
+    case 'node.joined':
+      return [
+        2,
+        `\u{1F5A5}\uFE0F Node ${String(data.name ?? data.nodeId)} joined`,
+      ];
+    case 'node.left':
+      return [
+        1,
+        `\u{1F5A5}\uFE0F Node ${String(data.name ?? data.nodeId)} left`,
+      ];
+    case 'node.draining':
+      return [
+        1,
+        `\u{1F5A5}\uFE0F Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
+      ];
+    default:
+      return null;
+  }
+};
+
+/**
+ * Orchestrator states and the least verbose progress level that hears about
+ * them.
+ */
+const ORCHESTRATOR_STATE_LEVELS = Object.freeze({
+  stale: 0,
+  failed: 0,
+  stopped: 1,
+});
+
+/**
+ * A job's title for a progress line, when the job still exists.
+ *
+ * @param {Services} services - Jobs access
+ * @param {string} id - Job id
+ * @returns {Promise<string>} The title, cut short, or '' when the job is gone
+ */
+const jobTitle = async (services, id) => {
+  try {
+    const job = await services.jobs.get(id);
+
+    return truncate(job.title, TITLE_CHARS);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return '';
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Names the job an event is about: its short id and title.
+ *
+ * @param {Services} services - Jobs access
+ * @param {VespiaryEvent} event - A `job.*` event
+ * @returns {Promise<string>} "`abc123` Title", or '' when the event names no
+ * job
+ */
+const jobLabel = async (services, event) => {
+  const data = /** @type {EventData} */ (event.data);
+  const jobId = typeof data.jobId === 'string' ? data.jobId : null;
+
+  if (
+    !jobId ||
+    !event.type.startsWith('job.') ||
+    event.type === 'job.progress'
+  ) {
+    return '';
+  }
+
+  const given =
+    typeof data.title === 'string' ? truncate(data.title, TITLE_CHARS) : '';
+
+  if (given) {
+    return `${short(jobId)} ${given}`.trim();
+  }
+
+  const title = await jobTitle(services, jobId);
+
+  return `${short(jobId)} ${title}`.trim();
+};
+
+/**
+ * Creates the progress line writer. It remembers the last orchestrator state,
+ * so a repeated state is not reported twice.
+ *
+ * @param {Services} services - Jobs access, for titles
+ * @returns {(event: VespiaryEvent) => Promise<ProgressLine | null>} Turns an
+ * event into a line, or null for none
+ */
+export const createLineWriter = services => {
+  /** @type {string | null} */
+  let lastOrchestratorState = null;
+
+  /**
+   * The line for an orchestrator state change, unless the state is the same as
+   * last time.
+   *
+   * @param {EventData} data - Event data
+   * @returns {ProgressLine | null} The line, or null for a repeat
+   */
+  const orchestratorState = data => {
+    const state = String(data.state ?? 'unknown');
+
+    if (state === lastOrchestratorState) {
+      return null;
+    }
+
+    lastOrchestratorState = state;
+
+    const level = Object.hasOwn(ORCHESTRATOR_STATE_LEVELS, state)
+      ? ORCHESTRATOR_STATE_LEVELS[
+          /** @type {keyof typeof ORCHESTRATOR_STATE_LEVELS} */ (state)
+        ]
+      : 2;
+
+    return [level, `\u{1F9E0} Orchestrator ${state}${suffix(data.detail)}`];
+  };
+
+  return async event => {
+    const data = /** @type {EventData} */ (event.data);
+
+    if (event.type === 'orchestrator.state') {
+      return orchestratorState(data);
+    }
+
+    if (!event.type.startsWith('job.')) {
+      return clusterLine(event.type, data);
+    }
+
+    const job = await jobLabel(services, event);
+
+    return jobLine(event.type, data, job);
+  };
+};

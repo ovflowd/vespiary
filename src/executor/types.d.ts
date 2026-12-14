@@ -1,0 +1,250 @@
+import type { Logger } from 'pino';
+
+import type { getQueue, getUsage } from '#cluster/queue.mjs';
+import type { Paths } from '#core/types.d.ts';
+import type { createDetector } from '#providers/index.mjs';
+import type {
+  AccountCredential,
+  DetectResult,
+  Invocation,
+} from '#providers/types.d.ts';
+import type { LeasedJob, Project } from '#services/types.d.ts';
+import type { ModuleContext } from '#src/types.d.ts';
+
+import type {
+  GitConfigPair,
+  GuardSnapshot,
+  Workspace,
+  WorkspaceManager,
+} from './workspace-types.d.ts';
+import type { LaunchSpec, PidInfo } from './wrapper-types.d.ts';
+
+export type * from './workspace-types.d.ts';
+export type * from './wrapper-types.d.ts';
+
+export type LauncherKind = 'systemd' | 'detached' | 'isolated';
+export type StopReason = 'cancelled' | 'timeout' | 'lost';
+export type JobPhase = 'preparing' | 'launched';
+
+/** Agent access a primary minted for a job one of its satellites runs (C: `RemoteLeasedJob`). */
+export interface AgentAccess {
+  token: string;
+  mcpUrl: string;
+  expiresAt: number | null;
+}
+
+/** A leased job. On a satellite it also carries the primary's project and agent access. */
+export type ExecJob = LeasedJob & { project?: Project; agent?: AgentAccess };
+
+/** Isolated: the login files copied into the job's own account home, by name, with the digest they had then. */
+export interface LentLogin {
+  accountId: string;
+  files: Record<string, string>;
+}
+
+/**
+ * Persisted per job in the daemon's own `executor/<id>.json` (0600, outside everything an agent can write) so a
+ * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
+ */
+export interface JobState {
+  job: ExecJob;
+  /** This launch: status and pid files of another one are ignored. */
+  attempt: string;
+  phase: JobPhase;
+  accountId: string | null;
+  model: string | null;
+  workspace: Workspace | null;
+  guard: GuardSnapshot | null;
+  push: boolean;
+  tokenId: string | null;
+  /** Written with credentials (MCP config): removed at the end. */
+  secretFiles: string[];
+  lentLogin: LentLogin | null;
+  /** Set when the agent starts (setup does not count). */
+  timeoutAt: number | null;
+  timeoutMin: number;
+  launchedAt: number | null;
+  launcher: LauncherKind | null;
+  usageRecorded: boolean;
+}
+
+/** A job this node runs, with what only lives in memory. */
+export interface TrackedJob {
+  id: string;
+  token: string;
+  state: JobState;
+  pid: PidInfo | null;
+  stopping: StopReason | null;
+  /** The stop has been sent. */
+  signalled: boolean;
+  finishing: boolean;
+  /** complete/fail went through: the lease is gone. */
+  settled: boolean;
+  /** When the lease was last known to be ours (clock). */
+  renewedAt: number;
+  killTimer: NodeJS.Timeout | null;
+}
+
+/** Runs jobs through this agent launcher as the agent user. */
+export interface Isolation {
+  socket: string;
+  user: string | null;
+  uid: number | null;
+}
+
+export interface ExecutorOptions {
+  /** How often to look for work (also on queue events). */
+  pollMs?: number;
+  heartbeatMs?: number;
+  /** How often running jobs are checked for exit. */
+  monitorMs?: number;
+  /** SIGTERM to SIGKILL. */
+  cancelGraceMs?: number;
+  /** The queue's lease TTL: a job whose lease could not be renewed for most of it is stopped first. */
+  leaseTtlMs?: number;
+  /** First delay when recording a result fails (doubles each time). */
+  retryMs?: number;
+  wrapperArgv?: (jobId: string, home: string) => string[];
+  /** Base URL agents use for MCP and the gate (default: derived from config). */
+  apiUrl?: string | null;
+  /** Environment the job env is derived from. */
+  env?: NodeJS.ProcessEnv;
+  accountCooldownMs?: number;
+  /** Run jobs through this agent launcher, as this uid (default: `executor.agentUser`/`agentSocket`). */
+  isolation?: { socket: string; uid: number };
+}
+
+export interface ExecutorTimings {
+  pollMs: number;
+  heartbeatMs: number;
+  monitorMs: number;
+  cancelGraceMs: number;
+  leaseTtlMs: number;
+  retryMs: number;
+  accountCooldownMs: number;
+  /** Since the last renewal that went through, when a job is stopped so it is gone before its lease runs out. */
+  fenceAfterMs: number;
+}
+
+/** What changes while the executor runs. */
+export interface ExecutorFlags {
+  running: boolean;
+  /** Nothing is leased until the jobs this node held are reattached (and the agent launcher checks out). */
+  ready: boolean;
+  filling: boolean;
+  readying: boolean;
+  readyFailures: number;
+  readySkips: number;
+  /** Why the executor is not ready yet, for the status route (doctor); null once ready. */
+  notReady: string | null;
+  agentUid: number | null;
+  systemd: boolean | null;
+}
+
+/** Everything the executor's modules share: the module context, settings and the jobs in flight. */
+export interface ExecutorRuntime {
+  ctx: ModuleContext;
+  paths: Paths;
+  log: Logger;
+  queue: ReturnType<typeof getQueue>;
+  usage: ReturnType<typeof getUsage>;
+  baseEnv: NodeJS.ProcessEnv;
+  gitEnvironment: Record<string, string>;
+  workspaces: WorkspaceManager;
+  detector: ReturnType<typeof createDetector>;
+  timings: ExecutorTimings;
+  apiUrl: string | null | undefined;
+  wrapperArgv: (jobId: string, home: string) => string[];
+  isolation: Isolation | null;
+  isolated: boolean;
+  tracked: Map<string, TrackedJob>;
+  /** Leases of a job whose previous attempt on this node is still stopping: launched once it is gone. */
+  deferred: Map<string, ExecJob>;
+  inflight: Set<Promise<unknown>>;
+  flags: ExecutorFlags;
+  /** Frees the job's slot and starts a lease of the same job that waited for it. */
+  release: (item: TrackedJob) => void;
+}
+
+export interface SigningSettings {
+  enabled: boolean;
+  socket: string;
+  publicKey: string | null;
+}
+
+/** What `prepare` hands to the launch. */
+export interface PreparedJob {
+  env: Record<string, string>;
+  account: AccountCredential | null;
+  workspace: Workspace;
+}
+
+/** The part of a job's executor state other modules may read (metrics): never the lease token or credentials. */
+export interface JobSummary {
+  phase: JobPhase;
+  launcher: LauncherKind | null;
+  worktree: string | null;
+}
+
+/** How a job's agent reaches Vespiary. */
+export interface AgentEndpoint {
+  /** The API's base URL. */
+  url: string;
+  mcpUrl: string;
+  token: string;
+}
+
+export interface LaunchSpecInput {
+  invocation: Invocation;
+  workspace: Workspace;
+  setup: LaunchSpec['setup'];
+  /** `swarm.jobTimeoutMin`. */
+  jobTimeoutMin: number;
+}
+
+export interface AgentEnvInput {
+  jobId: string;
+  project: Project;
+  endpoint: AgentEndpoint | null;
+  signing: GitConfigPair[] | null;
+  invocation: Invocation;
+}
+
+/** A job's project, provider, account and workspace, once resolved. */
+export interface ResolvedJob {
+  project: Project;
+  detected: DetectResult;
+  account: AccountCredential | null;
+  workspace: Workspace;
+}
+
+export interface ExecutorJobStatus {
+  id: string;
+  provider: string;
+  phase: JobPhase;
+  pid: number | null;
+  agentPid: number | null;
+  stopping: StopReason | null;
+  worktree: string | null;
+  launcher: LauncherKind | null;
+}
+
+export interface ExecutorStatus {
+  nodeId: string;
+  ready: boolean;
+  notReady: string | null;
+  capacity: number;
+  launcher: LauncherKind | null;
+  jobs: ExecutorJobStatus[];
+  deferred: string[];
+}
+
+export interface Executor {
+  start(): Promise<void>;
+  /** Stops scheduling. Running agents keep running and are reattached by the next start. */
+  stop(): Promise<void>;
+  status(): Promise<ExecutorStatus>;
+  poke(): Promise<void>;
+  check(): Promise<void>;
+  beat(): Promise<void>;
+}

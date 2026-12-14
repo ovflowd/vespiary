@@ -1,0 +1,72 @@
+import { registerAccountCommands } from './accounts.mjs';
+import { registerApprovalCommands } from './approvals.mjs';
+import { registerAuthCommands } from './auth.mjs';
+import { registerBoardCommands } from './board.mjs';
+import { registerConfigCommands } from './config.mjs';
+import { registerEventCommands } from './events.mjs';
+import { registerInitCommand } from './init.mjs';
+import { registerJanitorCommands } from './janitor.mjs';
+import { registerJobCommands } from './jobs.mjs';
+import { registerMcpCommands } from './mcp.mjs';
+import { registerMessagingCommands } from './messaging.mjs';
+import { registerNodeRuntimeCommands } from './node-runtime.mjs';
+import { registerNodeCommands } from './nodes.mjs';
+import { registerOrchestratorCommands } from './orchestrator.mjs';
+import { registerPeopleCommands } from './people.mjs';
+import { registerProjectCommands } from './projects.mjs';
+import { registerProviderCommands } from './providers.mjs';
+import { registerQueueCommands } from './queue.mjs';
+import { registerReportCommands } from './reports.mjs';
+import { registerRequestCommands } from './requests.mjs';
+import { registerSecretCommands } from './secrets.mjs';
+import { registerSecurityCommands } from './security.mjs';
+import { registerSignerCommands } from './signer.mjs';
+import { registerSwarmCommands } from './swarm.mjs';
+import { registerSystemCommands } from './system.mjs';
+import { registerTokenCommands } from './tokens.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Io } from '../types.d.ts' */
+
+/** Every command group, in the order `--help` lists them. */
+const COMMAND_GROUPS = [
+  registerInitCommand,
+  registerSystemCommands,
+  registerConfigCommands,
+  registerOrchestratorCommands,
+  registerSwarmCommands,
+  registerQueueCommands,
+  registerJobCommands,
+  registerRequestCommands,
+  registerApprovalCommands,
+  registerBoardCommands,
+  registerAccountCommands,
+  registerProjectCommands,
+  registerPeopleCommands,
+  registerMessagingCommands,
+  registerNodeCommands,
+  registerNodeRuntimeCommands,
+  registerProviderCommands,
+  registerTokenCommands,
+  registerAuthCommands,
+  registerSecretCommands,
+  registerReportCommands,
+  registerEventCommands,
+  registerSecurityCommands,
+  registerSignerCommands,
+  registerJanitorCommands,
+  registerMcpCommands,
+];
+
+/**
+ * Registers every command on the root command.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerCommands = (io, program) => {
+  for (const register of COMMAND_GROUPS) {
+    register(io, program);
+  }
+};

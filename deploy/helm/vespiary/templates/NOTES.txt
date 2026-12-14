@@ -1,0 +1,25 @@
+Vespiary {{ .Chart.AppVersion }} is starting as {{ include "vespiary.fullname" . }} ({{ .Values.cluster.mode }}, {{ .Values.replicaCount }} replica(s)).
+
+1. Get the one-time setup code (valid 30 minutes after the first start):
+
+   kubectl -n {{ .Release.Namespace }} exec {{ include "vespiary.fullname" . }}-0 -- vespiary setup-code
+
+2. Open the dashboard and register the first passkey:
+{{- if .Values.ingress.enabled }}
+
+   {{ ternary "https" "http" .Values.ingress.tls.enabled }}://{{ .Values.ingress.host }}
+{{- else }}
+
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "vespiary.fullname" . }} 7700:{{ .Values.service.port }}
+   then http://localhost:7700 (passkeys need https or localhost)
+{{- end }}
+
+3. Everything the dashboard does, the CLI in the pod does too:
+
+   kubectl -n {{ .Release.Namespace }} exec -it {{ include "vespiary.fullname" . }}-0 -- vespiary status
+{{- if not .Values.masterKey.existingSecret }}
+
+Back up the master key the first start writes to the volume. Without it the stored secrets cannot be read:
+
+   kubectl -n {{ .Release.Namespace }} exec {{ include "vespiary.fullname" . }}-0 -- cat /var/lib/vespiary/master.key
+{{- end }}

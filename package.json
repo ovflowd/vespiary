@@ -1,0 +1,115 @@
+{
+  "name": "vespiary",
+  "version": "0.1.0",
+  "description": "Self-hosted agent orchestrator: one orchestrator agent coordinating a swarm of coding agents from a crash-safe queue, reachable over chat and a passkey dashboard",
+  "keywords": [
+    "agents",
+    "ai",
+    "orchestrator",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "mcp",
+    "self-hosted",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "Claudio Wunder",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ovflowd/vespiary.git"
+  },
+  "homepage": "https://github.com/ovflowd/vespiary#readme",
+  "bugs": {
+    "url": "https://github.com/ovflowd/vespiary/issues"
+  },
+  "bin": {
+    "vespiary": "bin/vespiary.mjs"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#api/*": "./src/api/*",
+    "#cli/*": "./src/cli/*",
+    "#cluster/*": "./src/cluster/*",
+    "#config/*": "./src/config/*",
+    "#core/*": "./src/core/*",
+    "#executor/*": "./src/executor/*",
+    "#janitor/*": "./src/janitor/*",
+    "#mcp/*": "./src/mcp/*",
+    "#messaging/*": "./src/messaging/*",
+    "#metrics/*": "./src/metrics/*",
+    "#orchestrator/*": "./src/orchestrator/*",
+    "#providers/*": "./src/providers/*",
+    "#security/*": "./src/security/*",
+    "#services/*": "./src/services/*",
+    "#src/*": "./src/*",
+    "#store/*": "./src/store/*",
+    "#test/*": "./src/__tests__/fixtures/*"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "web/",
+    "!**/__tests__",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --deny-warnings --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc && tsc -p tsconfig.web.json",
+    "test": "node --test --experimental-test-module-mocks \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "test:coverage": "c8 node --test --experimental-test-module-mocks \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "test:ci": "c8 --check-coverage --lines 90 --functions 90 --branches 80 --reporter=lcov --reporter=text-summary node --test --experimental-test-module-mocks --test-reporter=@reporters/github --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "test:watch": "node --test --experimental-test-module-mocks --watch \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "prepare": "husky || exit 0"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@fastify/cookie": "11.1.5",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/rate-limit": "11.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@preact/signals": "2.11.4",
+    "@preact/signals-core": "1.15.0",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.0",
+    "@slack/bolt": "5.2.0",
+    "@whiskeysockets/baileys": "7.2.0",
+    "commander": "15.1.0",
+    "discord.js": "14.28.1",
+    "fastify": "5.12.9",
+    "file-type": "22.3.0",
+    "grammy": "1.48.0",
+    "htm": "3.1.1",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "preact": "11.3.0",
+    "qrcode": "1.5.4",
+    "systeminformation": "5.33.33",
+    "uplot": "1.6.32",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@reporters/github": "2.1.4",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "@types/qrcode": "1.5.6",
+    "c8": "12.0.0",
+    "eslint-plugin-jsdoc": "65.8.2",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "typescript": "7.0.2"
+  }
+}

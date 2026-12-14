@@ -1,0 +1,208 @@
+import { join } from 'node:path';
+
+import { pathExists } from '#core/fs.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
+
+import { PermanentJobError } from './errors.mjs';
+import { finalizeWorkspace } from './finalize.mjs';
+import { assertLockedDown, repairRepo, snapshotRepo } from './repo-guard.mjs';
+import { createWorkspaceContext } from './workspace-context.mjs';
+import {
+  addWorktree,
+  commonDirOf,
+  locateFolder,
+  syncClone,
+} from './worktree.mjs';
+
+/** @import { Job, Project } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   FinalizeInput,
+ *   FinalizeResult,
+ *   GuardSnapshot,
+ *   RepairInput,
+ *   Workspace,
+ *   WorkspaceContext,
+ *   WorkspaceManager,
+ *   WorkspaceManagerDeps,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The workspace of a read-only job in a folder outside git: the folder itself.
+ *
+ * @param {string} folder - The project's folder
+ * @returns {Workspace} The workspace
+ */
+const plainFolder = folder => ({
+  cwd: folder,
+  root: folder,
+  isGit: false,
+  remote: false,
+  repoDir: folder,
+  commonDir: null,
+  gitDir: null,
+  branch: null,
+  baseCommit: null,
+  created: false,
+});
+
+/**
+ * A git project's workspace: a worktree of the project's shared clone.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {Project} project - A `git` project
+ * @returns {Promise<Workspace>} The workspace
+ */
+const gitWorkspace = async (context, job, project) => {
+  const repoDir = await syncClone(context, project);
+  const worktree = context.paths.worktree(project.name, job.id);
+  const commonDir = join(repoDir, '.git');
+  const added = await addWorktree(context, {
+    job,
+    repoDir,
+    worktree,
+    remote: true,
+    commonDir,
+  });
+
+  return {
+    cwd: worktree,
+    root: worktree,
+    isGit: true,
+    remote: true,
+    repoDir,
+    commonDir,
+    ...added,
+  };
+};
+
+/**
+ * A path project's workspace: a worktree of the repository the folder is in
+ * (running in that folder of it), or the folder itself for a read-only job
+ * outside git.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {Project} project - A `path` project
+ * @returns {Promise<Workspace>} The workspace
+ */
+const folderWorkspace = async (context, job, project) => {
+  const folderExists = await pathExists(project.source);
+  if (!folderExists) {
+    throw new PermanentJobError(`project folder ${project.source} is missing`);
+  }
+
+  const location = await locateFolder(context, project.source);
+  if (!location) {
+    if (job.mode === 'rw') {
+      throw new PermanentJobError(
+        `project ${project.name} is a plain folder, not a git repository: only read-only jobs can run there`
+      );
+    }
+
+    return plainFolder(project.source);
+  }
+
+  const { toplevel, subdir } = location;
+  const commonDir = await commonDirOf(context, toplevel);
+  if (context.isolated) {
+    await assertLockedDown(commonDir);
+  }
+
+  if (commonDir === join(toplevel, '.git')) {
+    context.gitDirs.set(toplevel, commonDir);
+  }
+
+  const worktree = context.paths.worktree(project.name, job.id);
+  const added = await addWorktree(context, {
+    job,
+    repoDir: toplevel,
+    worktree,
+    remote: false,
+    commonDir,
+  });
+  const cwd = subdir ? join(worktree, subdir) : worktree;
+  const cwdExists = await pathExists(cwd);
+  if (!cwdExists) {
+    throw new PermanentJobError(
+      `${subdir} does not exist at ${job.baseRef ?? 'HEAD'}`
+    );
+  }
+
+  return {
+    cwd,
+    root: worktree,
+    isGit: true,
+    remote: false,
+    repoDir: toplevel,
+    commonDir,
+    ...added,
+  };
+};
+
+/**
+ * Job workspaces: worktrees of a project's repository, the guards on the
+ * repository they share, and the commit and push at the end. Work on one
+ * project runs one at a time.
+ *
+ * @param {WorkspaceManagerDeps} deps - Paths, git environment, logger and
+ * whether agents run as another user
+ * @returns {WorkspaceManager} The manager
+ */
+export const createWorkspaceManager = deps => {
+  const context = createWorkspaceContext(deps);
+  const locks = createKeyedLocks();
+
+  return {
+    /**
+     * Clones or fetches, then adds (or reuses) the job's worktree.
+     *
+     * @param {Job} job - The job
+     * @param {Project} project - Its project
+     * @returns {Promise<Workspace>} Where the agent runs
+     */
+    prepare(job, project) {
+      return locks.run(project.id, () =>
+        project.sourceKind === 'git'
+          ? gitWorkspace(context, job, project)
+          : folderWorkspace(context, job, project)
+      );
+    },
+
+    /**
+     * Records what a job must leave as it found it in the shared repository.
+     *
+     * @param {string | null} commonDir - The shared git dir, or null for a
+     * plain folder
+     * @returns {Promise<GuardSnapshot | null>} The snapshot, or null without a
+     * repository
+     */
+    snapshot(commonDir) {
+      return snapshotRepo(context, commonDir);
+    },
+
+    /**
+     * Restores what a job changed in the shared repository.
+     *
+     * @param {RepairInput} input - The repository, its snapshot and where
+     * evidence goes
+     * @returns {Promise<string[]>} What was found and repaired
+     */
+    repair(input) {
+      return repairRepo(context, input);
+    },
+
+    /**
+     * Commits what the agent left uncommitted and pushes the branch when asked.
+     *
+     * @param {FinalizeInput} input - The workspace, job, git user, signing
+     * config and push settings
+     * @returns {Promise<FinalizeResult>} What was committed and pushed
+     */
+    finalize(input) {
+      return finalizeWorkspace(context, input);
+    },
+  };
+};

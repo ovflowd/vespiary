@@ -1,0 +1,248 @@
+import { clusterView } from '#cluster/health.mjs';
+import { startOfUtcDay } from '#core/clock.mjs';
+import { ago } from '#core/time.mjs';
+import { ACTIVE_STATES } from '#services/constants.mjs';
+
+import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
+import { clip, isoTime, jobLine, jobSummary } from './shared.mjs';
+
+/** @import { Job, UsageTotals } from '#services/types.d.ts' */
+/** @import { ToolCall } from '../types.d.ts' */
+
+/** @typedef {Awaited<ReturnType<typeof liveSnapshot>>} Snapshot */
+
+/**
+ * A token count, in thousands from 10 000 up.
+ *
+ * @param {number} value - The count
+ * @returns {string} The count for display
+ */
+const tokens = value =>
+  value >= 10_000 ? `${Math.round(value / 1000)}k` : String(value);
+
+/**
+ * One line of token usage and cost.
+ *
+ * @param {UsageTotals} totals - The usage totals
+ * @returns {string} Input, output and cache-read tokens, with the cost when
+ * there is one
+ */
+export const usageLine = totals => {
+  const cost = totals.costUsd > 0 ? `, $${totals.costUsd.toFixed(2)}` : '';
+
+  return `${tokens(totals.inputTokens)} in / ${tokens(totals.outputTokens)} out / ${tokens(totals.cacheReadTokens)} cache read${cost}`;
+};
+
+/**
+ * The latest progress text of each active job.
+ *
+ * @param {ToolCall['services']} services - The service layer
+ * @param {Job[]} active - The active jobs
+ * @returns {Promise<Record<string, string>>} Progress text by job id
+ */
+const latestProgress = async (services, active) => {
+  /** @type {Record<string, string>} */
+  const progress = {};
+
+  for (const job of active) {
+    const event = await services.eventsLog.latest('job.progress', {
+      subjectId: job.id,
+    });
+
+    if (event && typeof event.data.text === 'string') {
+      progress[job.id] = event.data.text;
+    }
+  }
+
+  return progress;
+};
+
+/**
+ * Reads everything a snapshot shows from the store.
+ *
+ * @param {ToolCall} call - The caller, its context and the services
+ * @returns The raw parts
+ */
+const readParts = async ({ services, ctx }) => {
+  const now = ctx.clock.now();
+  const counts = await services.jobs.counts();
+  const active = await services.queue.list({ state: [...ACTIVE_STATES] });
+  const queued = await services.queue.list({ state: 'queued' });
+  const parked = await services.queue.list({ state: 'parked' });
+  const approvals = await services.approvals.pending();
+  const openRequests = await services.requests.countOpen();
+  const unacked = await services.jobs.unacked({ limit: UNACKED_SHOWN });
+  const usageToday = await services.usage.totals({ since: startOfUtcDay(now) });
+  const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const cluster = await clusterView(ctx);
+  const board = await services.board.get();
+  const progress = await latestProgress(services, active);
+
+  return {
+    now,
+    counts,
+    active,
+    queued,
+    parked,
+    approvals,
+    openRequests,
+    unacked,
+    usageToday,
+    orchestrator,
+    cluster,
+    board,
+    progress,
+  };
+};
+
+/**
+ * Everything an orchestrator or a human needs at a glance, read live from
+ * the store.
+ *
+ * @param {ToolCall} call - The caller, its context and the services
+ * @returns The snapshot
+ */
+export const liveSnapshot = async call => {
+  const { ctx } = call;
+  const parts = await readParts(call);
+  const { orchestrator, cluster, progress } = parts;
+
+  return {
+    now: parts.now,
+    node: {
+      id: ctx.nodeId,
+      mode: ctx.config.cluster.mode,
+      leader: ctx.isLeader(),
+    },
+    leader: cluster.leader,
+    orchestrator: orchestrator
+      ? {
+          state: orchestrator.data.state ?? 'unknown',
+          at: orchestrator.at,
+          nodeId: orchestrator.nodeId,
+        }
+      : { state: 'unknown', at: null, nodeId: null },
+    jobs: parts.counts,
+    running: parts.active.map(job => ({
+      ...jobSummary(job),
+      progress: progress[job.id] ?? null,
+    })),
+    queueHead: parts.queued.slice(0, QUEUE_HEAD).map(jobSummary),
+    parked: parts.parked.map(jobSummary),
+    unacked: parts.unacked.map(job => ({
+      id: job.id,
+      title: job.title,
+      state: job.state,
+      finishedAt: job.finishedAt,
+    })),
+    approvals: parts.approvals.map(approval => ({
+      ref: approval.ref,
+      kind: approval.kind,
+      summary: approval.summary,
+      expiresAt: approval.expiresAt,
+    })),
+    requests: { open: parts.openRequests },
+    usageToday: parts.usageToday,
+    nodes: cluster.nodes.map(node => ({
+      id: node.id,
+      name: node.name,
+      role: node.role,
+      health: node.health,
+      leader: node.leader,
+      lastSeenAt: node.lastSeenAt,
+      capacity: node.capacity,
+    })),
+    board: {
+      updatedAt: parts.board.updatedAt,
+      updatedBy: parts.board.updatedBy,
+    },
+  };
+};
+
+/**
+ * A section of the rendered snapshot, empty when it has no lines.
+ *
+ * @param {string} heading - The section heading
+ * @param {string[]} lines - Its lines
+ * @returns {string[]} A blank line, the heading and the lines, or nothing
+ */
+const section = (heading, lines) =>
+  lines.length > 0 ? ['', `## ${heading}`, ...lines] : [];
+
+/**
+ * The summary lines at the top of the rendered snapshot.
+ *
+ * @param {Snapshot} snapshot - The snapshot
+ * @returns {string[]} The header lines
+ */
+const headerLines = snapshot => {
+  const { now, orchestrator } = snapshot;
+  const since = orchestrator.at ? ` (${ago(orchestrator.at, now)})` : '';
+  const jobs =
+    Object.entries(snapshot.jobs)
+      .filter(([, n]) => n > 0)
+      .map(([state, n]) => `${n} ${state}`)
+      .join(', ') || 'none';
+
+  return [
+    `# Vespiary live status (${isoTime(now)})`,
+    `Orchestrator: ${orchestrator.state}${since} | leader: ${snapshot.leader ? snapshot.leader.nodeId : 'none'} | this node: ${snapshot.node.id}`,
+    `Jobs: ${jobs}`,
+    `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs: ${snapshot.unacked.length}`,
+    `Tokens today: ${usageLine(snapshot.usageToday)}`,
+  ];
+};
+
+/**
+ * A snapshot as markdown.
+ *
+ * @param {Snapshot} snapshot - The snapshot
+ * @param {Map<string, string>} names - Project names by id
+ * @returns {string} The markdown
+ */
+export const renderSnapshot = (snapshot, names) => {
+  const { now } = snapshot;
+  /** @type {(job: Omit<Job, 'prompt'>) => string} */
+  const line = job => jobLine(job, names);
+
+  return [
+    ...headerLines(snapshot),
+    ...section(
+      'Running',
+      snapshot.running.flatMap(job =>
+        job.progress
+          ? [line(job), `  progress: ${clip(job.progress, 200)}`]
+          : [line(job)]
+      )
+    ),
+    ...section(
+      `Queue (next ${snapshot.queueHead.length})`,
+      snapshot.queueHead.map(line)
+    ),
+    ...section(
+      'Parked',
+      snapshot.parked.map(
+        job => `${line(job)}${job.error ? `: ${clip(job.error, 160)}` : ''}`
+      )
+    ),
+    ...section(
+      'Finished, not acknowledged (ack_jobs)',
+      snapshot.unacked.map(
+        job => `- ${job.id} [${job.state}] ${clip(job.title, 120)}`
+      )
+    ),
+    ...section(
+      'Pending approvals',
+      snapshot.approvals.map(
+        approval =>
+          `- ${approval.ref} (${approval.kind}): ${clip(approval.summary, 200)}`
+      )
+    ),
+    '',
+    '## Nodes',
+    ...snapshot.nodes.map(
+      node =>
+        `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, seen ${ago(node.lastSeenAt, now)}`
+    ),
+  ].join('\n');
+};

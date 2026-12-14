@@ -1,0 +1,43 @@
+# One job's exec wrapper, started by vespiary-agent.socket for each connection from the daemon. It runs as
+# vespiary-agent in the daemon's group: it can write job directories, worktrees and clones the daemon opened to the
+# group, and nothing else of /var/lib/vespiary. Stopping the unit stops every process the job started.
+
+[Unit]
+Description=Vespiary job (as the agent user)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#agent-user
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+User=vespiary-agent
+Group=vespiary
+Environment=VESPIARY_HOME=/var/lib/vespiary
+Environment=PATH=/var/lib/vespiary/.local/bin:/var/lib/vespiary/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env vespiary exec-wrapper --socket
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0007
+KillMode=control-group
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# The daemon also keeps these closed to its group; this holds even where a file was created group-readable.
+InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm
+InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts
+# The daemon user's own dotfiles: a umask of 0007 creates them group-writable, and the daemon runs what they configure.
+InaccessiblePaths=-/var/lib/vespiary/.claude -/var/lib/vespiary/.claude.json -/var/lib/vespiary/.codex -/var/lib/vespiary/.grok -/var/lib/vespiary/.config -/var/lib/vespiary/.gitconfig -/var/lib/vespiary/.git-credentials -/var/lib/vespiary/.ssh -/var/lib/vespiary/.gnupg -/var/lib/vespiary/.npmrc -/var/lib/vespiary/.bashrc -/var/lib/vespiary/.profile
+# Only the daemon talks to the launcher.
+InaccessiblePaths=-/run/vespiary-agent
+# The agent CLIs: agents run them, and so does the daemon, as itself.
+ReadOnlyPaths=-/var/lib/vespiary/.local -/var/lib/vespiary/.opencode

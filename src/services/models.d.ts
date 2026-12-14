@@ -1,0 +1,338 @@
+import type { PLATFORMS } from '#config/constants.mjs';
+
+import type {
+  AUTH_KINDS,
+  JOB_STATES,
+  PERSON_ROLES,
+  QUEUE_MOVES,
+  TOKEN_ROLES,
+  USAGE_GROUPS,
+} from './constants.mjs';
+
+export type JobState = (typeof JOB_STATES)[number];
+export type QueueMove = (typeof QUEUE_MOVES)[number];
+
+export interface Job {
+  id: string;
+  projectId: string;
+  title: string;
+  prompt: string;
+  kind: 'agent' | 'review';
+  parentId: string | null;
+  provider: string;
+  model: string | null;
+  accountId: string | null;
+  mode: 'rw' | 'ro';
+  baseRef: string | null;
+  branch: string | null;
+  labels: string[];
+  nodeAffinity: string | null;
+  priority: number;
+  rank: number;
+  state: JobState;
+  attempts: number;
+  maxAttempts: number;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  availableAt: number | null;
+  leaseNode: string | null;
+  leaseExpiresAt: number | null;
+  exitCode: number | null;
+  error: string | null;
+  resultSummary: string | null;
+  pid: number | null;
+  metadata: Record<string, any>;
+  /** The 1-based place among queued jobs (queue listings only). */
+  position?: number;
+}
+
+export type LeasedJob = Job & { leaseToken: string };
+
+export interface JobQuery {
+  state?: JobState | JobState[];
+  project?: string;
+  parentId?: string;
+  createdBy?: string;
+  before?: string;
+  limit?: number;
+}
+
+export interface LeaseRequest {
+  nodeId: string;
+  capacity?: number | null;
+  labels?: string[];
+  projects?: string[];
+  /** Repeating a request whose response was lost returns the job it leased. */
+  requestId?: string;
+}
+
+export interface JobFailure {
+  error: string;
+  retryable?: boolean;
+  exitCode?: number | null;
+}
+
+export interface JobResult {
+  exitCode?: number | null;
+  resultSummary?: string | null;
+  /** The job's result.md. */
+  resultText?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export type FailureOutcome = 'requeued' | 'parked' | 'failed';
+
+export interface Project {
+  id: string;
+  name: string;
+  sourceKind: 'git' | 'path';
+  source: string;
+  defaultBranch: string | null;
+  setupCommand: string | null;
+  pushBranches: boolean;
+  labels: string[];
+  providerOverrides: Record<string, unknown>;
+  createdAt: number;
+}
+
+export type Platform = (typeof PLATFORMS)[number];
+export type PersonRole = (typeof PERSON_ROLES)[number];
+export type Identities = Partial<Record<Platform, string[]>>;
+
+export interface Person {
+  id: string;
+  name: string;
+  roles: PersonRole[];
+  identities: Identities;
+  preferDm: boolean;
+  createdAt: number;
+}
+
+export interface Approval {
+  id: string;
+  ref: string;
+  kind: string;
+  summary: string;
+  detail: Record<string, unknown>;
+  requestedBy: string;
+  sessionId: string | null;
+  jobId: string | null;
+  state: 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled';
+  decidedBy: string | null;
+  decidedVia: string | null;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt: number | null;
+}
+
+export interface ApprovalDecision {
+  approve: boolean;
+  by: string;
+  via: string;
+  roles: string[];
+}
+
+export type AuthKind = (typeof AUTH_KINDS)[number];
+
+export interface Account {
+  id: string;
+  provider: string;
+  label: string;
+  authKind: AuthKind;
+  secret: { set: boolean; fingerprint?: string };
+  enabled: boolean;
+  weight: number;
+  limits: Record<string, unknown>;
+  createdAt: number;
+  lastUsedAt: number | null;
+  lastError: string | null;
+  lastErrorAt: number | null;
+}
+
+export type AccountTester = (
+  account: Account,
+  credential: string | null
+) => Promise<{ ok: boolean; detail?: string }>;
+
+export interface PickOptions {
+  /** An account the run must use. */
+  pinned?: string | null;
+  /** An account to keep while it is a candidate (a session to resume lives in its home). */
+  prefer?: string | null;
+  cooldownMs?: number;
+}
+
+export type TokenRole = (typeof TOKEN_ROLES)[number];
+
+export interface ApiToken {
+  id: string;
+  label: string;
+  role: TokenRole;
+  /** For example `job:<id>` for per-job agent tokens. */
+  scope: string | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number | null;
+  revoked: boolean;
+}
+
+export interface SecretMeta {
+  id: string;
+  /** `secret:<id>`. */
+  ref: string;
+  kind: string;
+  label: string;
+  set: true;
+  /** The first 8 hex characters of the keyed fingerprint of the plaintext. */
+  fingerprint: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NodeInfo {
+  id: string;
+  name: string;
+  address: string | null;
+  role: 'standalone' | 'member' | 'satellite';
+  labels: string[];
+  capacity: number | null;
+  draining: boolean;
+  version: string;
+  startedAt: number;
+  lastSeenAt: number;
+  stats: Record<string, unknown>;
+}
+
+export interface Lease {
+  name: string;
+  holder: string;
+  epoch: number;
+  expiresAt: number;
+}
+
+export interface Sample {
+  id: string;
+  subjectKind: 'node' | 'job' | 'orchestrator';
+  subjectId: string;
+  nodeId: string;
+  at: number;
+  cpuPct: number | null;
+  rssBytes: number | null;
+  diskBytes: number | null;
+  data: Record<string, unknown>;
+}
+
+export type UsageGroup = (typeof USAGE_GROUPS)[number];
+
+export interface UsageTotals {
+  key: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  costUsd: number;
+  records: number;
+}
+
+export interface UsageQuery {
+  since?: number;
+  until?: number;
+  jobId?: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: number;
+  actor: string;
+  via: string;
+  action: string;
+  target: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface Reply {
+  id: string;
+  requestId: string;
+  text: string;
+  by: string;
+  at: number;
+  deliveredAt: number | null;
+}
+
+/** A reply with the routing fields of its request, for delivery back to a chat. */
+export interface UndeliveredReply extends Reply {
+  source: HumanRequest['source'];
+  channelId: string | null;
+  chatKind: string | null;
+  chatId: string | null;
+  personId: string | null;
+}
+
+export interface HumanRequest {
+  id: string;
+  title: string;
+  text: string;
+  source: 'mcp' | 'chat' | 'web' | 'cli';
+  channelId: string | null;
+  chatKind: string | null;
+  chatId: string | null;
+  personId: string | null;
+  fromLabel: string;
+  sessionId: string | null;
+  accountRef: string | null;
+  status: 'open' | 'closed';
+  priority: number;
+  /** How many of its replies the poster has read. */
+  repliesSeen: number;
+  createdAt: number;
+  updatedAt: number;
+  replies?: Reply[];
+}
+
+/** Who posted requests: any of an MCP session, an agent account or a person. */
+export interface RequestPoster {
+  sessionId?: string;
+  accountRef?: string;
+  personId?: string;
+  status?: 'open' | 'closed';
+  limit?: number;
+}
+
+export interface WebSession {
+  idHash: string;
+  credentialId: string | null;
+  userLabel: string | null;
+  createdAt: number;
+  expiresAt: number;
+  lastSeenAt: number;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export interface WebAuthnCredential {
+  /** The base64url credential id. */
+  id: string;
+  userLabel: string;
+  publicKey: Buffer;
+  counter: number;
+  transports: string[];
+  aaguid: string | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export interface SetupState {
+  completed: boolean;
+  codeActive: boolean;
+  codeExpiresAt: number | null;
+}
+
+export interface Board {
+  text: string;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}

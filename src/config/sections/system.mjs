@@ -1,0 +1,106 @@
+import { z } from 'zod';
+
+import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
+
+export const instanceSchema = z
+  .strictObject({
+    name: z.string().min(1).max(64).default('vespiary'),
+    publicUrl: httpUrl.nullable().default(null),
+    timezone: timezone.default('UTC'),
+    // Base URL that `#123` in chat messages links to, e.g.
+    // https://github.com/org/repo/issues/
+    issueBase: z
+      .url({ protocol: /^https$/ })
+      .nullable()
+      .default(null),
+  })
+  .prefault({});
+
+export const dashboardSchema = z
+  .strictObject({
+    rpId: z
+      .string()
+      .regex(/^[a-z0-9.-]+$/i, 'a host name such as vespiary.example.com')
+      .nullable()
+      .default(null),
+    rpName: z.string().min(1).max(64).default('Vespiary'),
+    origins: z.array(origin).max(16).default([]),
+    sessionTtlHours: positiveInt.max(24 * 365).default(168),
+  })
+  .prefault({});
+
+// Commits made by Vespiary are signed through the commit signer
+// (`vespiary signer setup`), which holds the key.
+const signingSchema = z
+  .strictObject({
+    enabled: z.boolean().default(false),
+    socket: z
+      .string()
+      .startsWith('/', 'an absolute path')
+      .default('/run/vespiary-signer/sign.sock'),
+    publicKey: z
+      .string()
+      .regex(
+        /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]+( .*)?$/,
+        'an SSH public key line'
+      )
+      .nullable()
+      .default(null),
+  })
+  .refine(value => !value.enabled || value.publicKey !== null, {
+    message:
+      'set publicKey (printed by `vespiary signer setup`) before enabling signing',
+    path: ['publicKey'],
+  })
+  .prefault({});
+
+export const executorSchema = z
+  .strictObject({
+    launcher: z.enum(['auto', 'systemd', 'detached']).default('auto'),
+    gitUser: z
+      .strictObject({
+        name: z.string().min(1).default('Vespiary'),
+        email: z.email().nullable().default(null),
+      })
+      .prefault({}),
+    signing: signingSchema,
+  })
+  .prefault({});
+
+export const securitySchema = z
+  .strictObject({
+    gate: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        extraAsk: z.array(z.string().min(1)).default([]),
+        extraDeny: z.array(z.string().min(1)).default([]),
+      })
+      .prefault({}),
+  })
+  .prefault({});
+
+export const janitorSchema = z
+  .strictObject({
+    worktreeIdleHours: z
+      .array(z.number().positive())
+      .min(1)
+      .max(8)
+      .default([12, 6, 3]),
+    logRetentionDays: positiveInt.default(21),
+    eventRetentionDays: positiveInt.default(30),
+    sampleRetentionDays: positiveInt.default(7),
+    auditRetentionDays: positiveInt.default(365),
+    diskPressurePct: positiveInt.max(99).default(75),
+    diskCriticalPct: positiveInt.max(100).default(90),
+    docker: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        buildCacheMaxGb: z.number().positive().default(10),
+      })
+      .prefault({}),
+  })
+  .refine(value => value.diskCriticalPct > value.diskPressurePct, {
+    message: 'diskCriticalPct must be above diskPressurePct',
+    path: ['diskCriticalPct'],
+  })
+  .prefault({});

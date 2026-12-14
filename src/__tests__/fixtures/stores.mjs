@@ -1,0 +1,114 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { openStore } from '#store/index.mjs';
+import { migrate } from '#store/migrate.mjs';
+
+/**
+ * @import {
+ *   StoreDriver,
+ *   TestStore,
+ *   TestStoreOptions,
+ * } from '#test/types.d.ts'
+ */
+
+/**
+ * Set to a postgres URL (e.g. postgres://user:pass@127.0.0.1:5432/db) to run
+ * the store tests against postgres too.
+ */
+export const PG_URL = process.env.VESPIARY_TEST_PG_URL;
+
+/**
+ * Drivers to run driver-parametrized tests against: always sqlite, postgres
+ * when VESPIARY_TEST_PG_URL is set.
+ */
+export const DRIVERS = /** @type {StoreDriver[]} */ (
+  PG_URL ? ['sqlite', 'postgres'] : ['sqlite']
+);
+
+/**
+ * Wraps a store and its teardown so tests can either call `cleanup()` or
+ * declare it with `await using`.
+ *
+ * @param {TestStore['store']} store - The opened store
+ * @param {() => Promise<void>} cleanup - Closes the store and removes what
+ * backs it
+ * @returns {TestStore} The disposable test store
+ */
+const disposableStore = (store, cleanup) => ({
+  store,
+  cleanup,
+  [Symbol.asyncDispose]: cleanup,
+});
+
+/**
+ * Opens a sqlite store in a fresh temp directory.
+ *
+ * @param {TestStoreOptions} options - Whether to migrate
+ * @returns {Promise<TestStore>} The store, removed with its directory on
+ * cleanup
+ */
+const createSqliteStore = async options => {
+  const dir = await mkdtempDisposable(join(tmpdir(), 'vespiary-store-'));
+  const store = openStore({
+    driver: 'sqlite',
+    path: join(dir.path, 'test.db'),
+  });
+
+  if (options.migrate ?? true) {
+    await migrate(store);
+  }
+
+  return disposableStore(store, async () => {
+    await store.close();
+    await dir.remove();
+  });
+};
+
+/**
+ * Opens a postgres store in a throwaway schema of the VESPIARY_TEST_PG_URL
+ * database.
+ *
+ * @param {string} url - The postgres URL
+ * @param {TestStoreOptions} options - Whether to migrate
+ * @returns {Promise<TestStore>} The store, whose schema is dropped on cleanup
+ */
+const createPostgresStore = async (url, options) => {
+  const schema = `vsp_test_${randomBytes(6).toString('hex')}`;
+  const admin = openStore({ driver: 'postgres', url });
+  await admin.exec(`CREATE SCHEMA ${schema}`);
+  const store = openStore({ driver: 'postgres', url, schema });
+
+  if (options.migrate ?? true) {
+    await migrate(store);
+  }
+
+  return disposableStore(store, async () => {
+    await store.close();
+    await admin.exec(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.close();
+  });
+};
+
+/**
+ * Opens a fresh, migrated store: sqlite in a temp dir, or a throwaway postgres
+ * schema.
+ *
+ * @param {StoreDriver} driver - Which store to open
+ * @param {TestStoreOptions} [options] - Pass `migrate: false` to get an empty
+ * database
+ * @returns {Promise<TestStore>} The store with its teardown
+ */
+export const createTestStore = async (driver, options = {}) => {
+  if (driver === 'sqlite') {
+    return createSqliteStore(options);
+  }
+
+  if (!PG_URL) {
+    throw new Error('VESPIARY_TEST_PG_URL is not set');
+  }
+
+  return createPostgresStore(PG_URL, options);
+};

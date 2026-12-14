@@ -1,0 +1,143 @@
+import type { BootstrapConfig } from '#config/types.d.ts';
+import type { createEventBus } from '#core/events.mjs';
+import type { createPaths } from '#core/paths.mjs';
+import type { VespiaryEvent } from '#core/types.d.ts';
+import type { createExecutor, ExecutorOptions } from '#executor/executor.mjs';
+import type { QueueOptions, Services } from '#services/types.d.ts';
+import type { DEFAULT_INTERVALS } from '#src/daemon.mjs';
+import type { Daemon, Module, ModuleContext } from '#src/types.d.ts';
+import type { Store } from '#store/types.d.ts';
+
+export interface ManualClock {
+  now(): number;
+  /** Moves the clock forward by `ms` and returns the new time. */
+  advance(ms: number): number;
+  set(ms: number): void;
+}
+
+export interface WaitOptions {
+  /** Named in the timeout error. */
+  what?: string;
+  timeoutMs?: number;
+  intervalMs?: number;
+}
+
+export type StoreDriver = 'sqlite' | 'postgres';
+
+export interface TestStore extends AsyncDisposable {
+  store: Store;
+  /** Closes the store and drops its file or schema; the same as disposing. */
+  cleanup(): Promise<void>;
+}
+
+export interface TestStoreOptions {
+  /** Run the migrations (default true). */
+  migrate?: boolean;
+}
+
+export interface TestServicesOptions {
+  driver?: StoreDriver;
+  nodeId?: string;
+  queue?: QueueOptions;
+  approvals?: { pollMs?: number };
+}
+
+export interface TestServices extends AsyncDisposable {
+  services: Services;
+  store: Store;
+  clock: ManualClock;
+  events: ReturnType<typeof createEventBus>;
+  /** Every event published so far, oldest first. */
+  recorded: VespiaryEvent[];
+  paths: ReturnType<typeof createPaths>;
+  nodeId: string;
+  /** The recorded events of one type, oldest first. */
+  eventsOf(type: string): VespiaryEvent[];
+  /** Closes the store and deletes the temp home; the same as disposing. */
+  cleanup(): Promise<void>;
+}
+
+export interface AdminRequestInit {
+  method?: string;
+  headers?: Record<string, string>;
+  /** A non-string body is sent as JSON. */
+  body?: unknown;
+}
+
+export interface TestDaemon extends AsyncDisposable {
+  /** `http://127.0.0.1:<random port>`. */
+  url: string;
+  /** Unix socket path (admin role). */
+  socket: string;
+  home: string;
+  daemon: Daemon;
+  services: Services;
+  /** A request over the unix socket. */
+  adminFetch(path: string, init?: AdminRequestInit): Promise<Response>;
+  /** A request over TCP, optionally with a bearer token. */
+  httpFetch(
+    path: string,
+    init?: RequestInit & { token?: string }
+  ): Promise<Response>;
+  /** Stops the daemon and deletes the temp home; the same as disposing. */
+  stop(): Promise<void>;
+}
+
+export interface TestDaemonOptions {
+  env?: Record<string, string>;
+  modules?: Module[];
+  seed?: BootstrapConfig['seed'];
+  intervals?: Partial<typeof DEFAULT_INTERVALS>;
+  queue?: QueueOptions;
+}
+
+export interface ExecutorHarnessOptions {
+  /** Extra environment for the fake agent. */
+  agentEnv?: Record<string, string>;
+  maxConcurrentJobs?: number;
+}
+
+export interface ExecutorHarness extends TestServices {
+  ctx: ModuleContext;
+  /** Creates an executor with fast test timings, launching the wrapper detached. */
+  executor(
+    overrides?: Partial<ExecutorOptions>
+  ): ReturnType<typeof createExecutor>;
+  /** The file of Claude stream-json lines the fake agent prints. */
+  linesFile: string;
+  /** Replaces the fake agent's extra environment. */
+  agentEnv(env: Record<string, string>): Promise<void>;
+  /** Deletes `dir` on cleanup. */
+  track(dir: string): void;
+}
+
+export interface WebFile {
+  /** Path relative to web/, with forward slashes. */
+  file: string;
+  text: string;
+}
+
+export interface ApiCall {
+  /** Path relative to web/. */
+  file: string;
+  line: number;
+  /** HTTP method. */
+  method: string;
+  /** Path under /api/v1, template expressions replaced by `x`, query string removed. */
+  path: string;
+  /** The literal as written. */
+  raw: string;
+}
+
+export interface DynamicApiCall {
+  file: string;
+  line: number;
+  snippet: string;
+}
+
+export interface StringLiteral {
+  /** The literal's value, `${…}` expressions replaced by `x`. */
+  value: string;
+  /** The literal as written, quotes included. */
+  raw: string;
+}

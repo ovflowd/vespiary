@@ -1,0 +1,107 @@
+import { z } from 'zod';
+
+import { PLATFORMS } from '../constants.mjs';
+import { httpUrl, positiveInt, secretValue, slug } from '../fields.mjs';
+
+const ATTACHMENT_TYPES = [
+  'pdf',
+  'png',
+  'jpg',
+  'webp',
+  'txt',
+  'md',
+  'csv',
+  'json',
+  'docx',
+  'xlsx',
+  'ogg',
+  'opus',
+  'mp3',
+  'm4a',
+  'wav',
+];
+
+export const channelSchema = z.strictObject({
+  id: slug,
+  platform: z.enum(PLATFORMS),
+  enabled: z.boolean().default(true),
+  label: z.string().max(120).default(''),
+  group: z.string().min(1).nullable().default(null),
+  progress: z.boolean().default(true),
+  commands: z.boolean().default(true),
+  dm: z.boolean().default(true),
+  secrets: z
+    .record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/), secretValue)
+    .default({}),
+  options: z.record(z.string(), z.unknown()).default({}),
+});
+
+const channelsSchema = z
+  .array(channelSchema)
+  .max(32)
+  .default([])
+  .refine(
+    channels =>
+      new Set(channels.map(channel => channel.id)).size === channels.length,
+    { message: 'channel ids must be unique' }
+  );
+
+const progressSchema = z
+  .strictObject({
+    level: z.enum(['quiet', 'normal', 'verbose']).default('normal'),
+    dailyBrief: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM (24 h)')
+      .nullable()
+      .default('11:00'),
+  })
+  .prefault({});
+
+const approvalsSchema = z
+  .strictObject({
+    timeoutSec: positiveInt.max(86_400).default(600),
+    inDm: z.boolean().default(false),
+    reactions: z.boolean().default(true),
+  })
+  .prefault({});
+
+const attachmentsSchema = z
+  .strictObject({
+    maxBytes: positiveInt.max(1024 * 1024 * 1024).default(15_728_640),
+    types: z
+      .array(z.string().regex(/^[a-z0-9]{1,10}$/))
+      .default(ATTACHMENT_TYPES),
+  })
+  .prefault({});
+
+const voiceSchema = z
+  .strictObject({
+    transcriber: z.enum(['none', 'openai', 'whisperCpp']).default('none'),
+    openai: z
+      .strictObject({
+        model: z.string().min(1).default('whisper-1'),
+        baseUrl: httpUrl.nullable().default(null),
+        apiKey: secretValue.nullable().default(null),
+      })
+      .prefault({}),
+    whisperCpp: z
+      .strictObject({
+        binary: z.string().min(1).default('whisper-cli'),
+        model: z.string().min(1).nullable().default(null),
+      })
+      .prefault({}),
+  })
+  .prefault({});
+
+export const messagingSchema = z
+  .strictObject({
+    channels: channelsSchema,
+    progress: progressSchema,
+    approvals: approvalsSchema,
+    attachments: attachmentsSchema,
+    voice: voiceSchema,
+    rateLimit: z
+      .strictObject({ perHour: positiveInt.max(10_000).default(30) })
+      .prefault({}),
+  })
+  .prefault({});

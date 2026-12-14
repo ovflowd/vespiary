@@ -1,0 +1,272 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { chmodSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import {
+  SQLITE_BUSY_TIMEOUT_MS,
+  SQLITE_CONSTRAINT_PRIMARYKEY,
+  SQLITE_CONSTRAINT_UNIQUE,
+  STATEMENT_CACHE_SIZE,
+} from './constants.mjs';
+import { duplicateKey } from './errors.mjs';
+import { createMutex, routeQueries } from './utils.mjs';
+
+/** @import { StatementSync } from 'node:sqlite' */
+/** @import { Queryable, Row, SqlValue, Store } from './types.d.ts' */
+
+const IN_MEMORY = ':memory:';
+
+/**
+ * Converts booleans, which node:sqlite cannot bind, to 0 and 1.
+ *
+ * @param {SqlValue[]} params - The statement's parameters
+ * @returns {SqlValue[]} Parameters node:sqlite accepts
+ */
+const toSqliteParams = params =>
+  params.map(value => (typeof value === 'boolean' ? Number(value) : value));
+
+/**
+ * Runs one statement, reporting a duplicate key as `E_CONFLICT` the way the
+ * postgres store does.
+ *
+ * @template T
+ * @param {() => T} statement - Runs the statement
+ * @returns {T} What the statement returned
+ */
+const execute = statement => {
+  try {
+    return statement();
+  } catch (error) {
+    const { errcode, message } =
+      /** @type {{ errcode?: number, message: string }} */ (error);
+
+    if (
+      errcode === SQLITE_CONSTRAINT_UNIQUE ||
+      errcode === SQLITE_CONSTRAINT_PRIMARYKEY
+    ) {
+      throw duplicateKey(
+        message.replace(/^UNIQUE constraint failed: /, ''),
+        error
+      );
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Opens the database file (owner-only) in WAL mode with foreign keys on.
+ *
+ * @param {string} path - The database file, or `:memory:`
+ * @returns {DatabaseSync} The open database
+ */
+const openDatabase = path => {
+  if (path !== IN_MEMORY) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  }
+
+  const db = new DatabaseSync(path, {
+    enableForeignKeyConstraints: true,
+    timeout: SQLITE_BUSY_TIMEOUT_MS,
+  });
+
+  // SQLite gives the -wal/-shm files the main file's mode, so tighten it
+  // before WAL mode creates them.
+  if (path !== IN_MEMORY) {
+    chmodSync(path, 0o600);
+  }
+
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA synchronous = FULL');
+
+  return db;
+};
+
+/**
+ * Caches prepared statements by SQL text, evicting the least recently used.
+ *
+ * @param {DatabaseSync} db - The database to prepare on
+ * @returns {{ prepare: (sql: string) => StatementSync, clear: () => void }}
+ * The cached `prepare` and a way to drop every statement
+ */
+const createStatementCache = db => {
+  /** @type {Map<string, StatementSync>} */
+  const statements = new Map();
+
+  return {
+    /**
+     * Returns the prepared statement for `sql`, preparing it on a miss.
+     *
+     * @param {string} sql - The statement text
+     * @returns {StatementSync} The prepared statement
+     */
+    prepare: sql => {
+      const statement = statements.get(sql) ?? db.prepare(sql);
+
+      statements.delete(sql);
+
+      if (statements.size >= STATEMENT_CACHE_SIZE) {
+        const [oldest] = statements.keys();
+
+        statements.delete(/** @type {string} */ (oldest));
+      }
+
+      statements.set(sql, statement);
+
+      return statement;
+    },
+
+    /** Drops every cached statement. */
+    clear: () => statements.clear(),
+  };
+};
+
+/**
+ * Query methods that run straight on the database connection.
+ *
+ * @param {DatabaseSync} db - The database
+ * @param {(sql: string) => StatementSync} prepare - The statement cache
+ * @returns {Queryable} Methods that bypass transaction routing
+ */
+const createDirectQueries = (db, prepare) => ({
+  /**
+   * Reads every row of a query.
+   *
+   * @param {string} sql - The statement
+   * @param {SqlValue[]} [params] - Its parameters
+   * @returns {Promise<Row[]>} The rows
+   */
+  async all(sql, params = []) {
+    return /** @type {Row[]} */ (
+      execute(() => prepare(sql).all(...toSqliteParams(params)))
+    );
+  },
+
+  /**
+   * Reads the first row of a query.
+   *
+   * @param {string} sql - The statement
+   * @param {SqlValue[]} [params] - Its parameters
+   * @returns {Promise<Row | undefined>} The row, if any
+   */
+  async get(sql, params = []) {
+    return /** @type {Row | undefined} */ (
+      execute(() => prepare(sql).get(...toSqliteParams(params)))
+    );
+  },
+
+  /**
+   * Runs a statement that returns no rows.
+   *
+   * @param {string} sql - The statement
+   * @param {SqlValue[]} [params] - Its parameters
+   * @returns {Promise<{ changes: number }>} How many rows changed
+   */
+  async run(sql, params = []) {
+    const result = execute(() => prepare(sql).run(...toSqliteParams(params)));
+
+    return { changes: Number(result.changes) };
+  },
+
+  /**
+   * Runs a multi-statement script.
+   *
+   * @param {string} sql - The script
+   * @returns {Promise<void>}
+   */
+  async exec(sql) {
+    db.exec(sql);
+  },
+});
+
+/**
+ * Opens a SQLite store.
+ *
+ * node:sqlite is synchronous and single-connection, so an async transaction
+ * body could interleave with unrelated statements from other requests. A
+ * mutex serializes transactions, and AsyncLocalStorage routes statements
+ * issued inside a transaction body (even through other services) onto that
+ * transaction instead of deadlocking on the mutex.
+ *
+ * @param {{ path: string }} options - The database file, or `:memory:`
+ * @returns {Store} The store
+ */
+export const openSqliteStore = ({ path }) => {
+  const db = openDatabase(path);
+  const cache = createStatementCache(db);
+  const direct = createDirectQueries(db, cache.prepare);
+  const exclusive = createMutex();
+  /** @type {AsyncLocalStorage<Queryable>} */
+  const context = new AsyncLocalStorage();
+  let closed = false;
+
+  return {
+    driver: 'sqlite',
+
+    ...routeQueries(fn => {
+      const active = context.getStore();
+
+      return active ? fn(active) : exclusive(() => fn(direct));
+    }),
+
+    /**
+     * Whether the caller runs inside a transaction.
+     *
+     * @returns {boolean} True inside `tx`
+     */
+    inTx: () => context.getStore() !== undefined,
+
+    /**
+     * Runs `fn` in a transaction, or inside the one already open.
+     *
+     * @template T
+     * @param {(db: Queryable) => Promise<T>} fn - The transaction body
+     * @returns {Promise<T>} What `fn` returned, once committed
+     */
+    async tx(fn) {
+      const active = context.getStore();
+
+      if (active) {
+        return fn(active);
+      }
+
+      return exclusive(async () => {
+        db.exec('BEGIN IMMEDIATE');
+
+        try {
+          const result = await context.run(direct, () => fn(direct));
+
+          db.exec('COMMIT');
+
+          return result;
+        } catch (error) {
+          if (db.isTransaction) {
+            db.exec('ROLLBACK');
+          }
+
+          throw error;
+        }
+      });
+    },
+
+    /**
+     * Closes the database once running statements finish; later calls are
+     * no-ops.
+     *
+     * @returns {Promise<void>}
+     */
+    async close() {
+      if (closed) {
+        return;
+      }
+
+      closed = true;
+
+      await exclusive(async () => {
+        cache.clear();
+        db.close();
+      });
+    },
+  };
+};

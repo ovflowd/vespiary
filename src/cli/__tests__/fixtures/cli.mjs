@@ -1,0 +1,85 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable, Writable } from 'node:stream';
+
+import { main } from '../../index.mjs';
+
+/**
+ * @typedef {object} CliResult
+ * @property {number} code
+ * @property {string} stdout
+ * @property {string} stderr
+ * @property {() => any} json   stdout parsed as JSON
+ */
+
+/** @param {string[]} chunks */
+function collector(chunks) {
+  return new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    },
+  });
+}
+
+/**
+ * Runs `vespiary <args>` in-process with captured, non-interactive streams.
+ * @param {string[]} args
+ * @param
+ * {{ env?: Record<string, string | undefined>, stdin?: string, cwd?: string, interactive?: boolean }}
+ * [options]
+ * @returns {Promise<CliResult>}
+ */
+export async function cli(args, options = {}) {
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const err = [];
+  const stdin = Object.assign(
+    Readable.from(options.stdin === undefined ? [] : [options.stdin]),
+    { isTTY: false }
+  );
+  const code = await main(args, {
+    stdin,
+    stdout: collector(out),
+    stderr: collector(err),
+    env: options.env ?? {},
+    cwd: options.cwd ?? process.cwd(),
+    interactive: options.interactive ?? false,
+  });
+  const stdout = out.join('');
+  return {
+    code,
+    stdout,
+    stderr: err.join(''),
+    json() {
+      return JSON.parse(stdout);
+    },
+  };
+}
+
+/**
+ * A temp directory removed by the returned cleanup.
+ * @param {string} [prefix]
+ */
+export async function tempDir(prefix = 'vsp-cli-') {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * A directory of executable shell scripts to put first on PATH, so tests never
+ * reach real tools.
+ * @param {string} dir
+ * @param {Record<string, string>} scripts name → script body (after the
+ * shebang)
+ */
+export async function fakeBin(dir, scripts) {
+  const bin = join(dir, 'bin');
+  await mkdir(bin, { recursive: true });
+  for (const [name, body] of Object.entries(scripts)) {
+    await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  return bin;
+}

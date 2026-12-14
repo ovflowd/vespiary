@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
+let t;
+beforeEach(async () => {
+  t = await createTestServices();
+});
+afterEach(() => t.cleanup());
+
+describe('accounts service', () => {
+  it('stores the credential encrypted and exposes only whether it is set', async () => {
+    const account = await t.services.accounts.create({
+      provider: 'claude',
+      label: 'team',
+      authKind: 'oauth_token',
+      secret: 'sk-ant-oat-123',
+    });
+    assert.deepEqual(account.secret.set, true);
+    assert.match(String(account.secret.fingerprint), /^[0-9a-f]{8}$/);
+    const listed = await t.services.accounts.list();
+    assert.equal(JSON.stringify(listed).includes('sk-ant-oat-123'), false);
+    const credential = await t.services.accounts.credential(account.id);
+    assert.equal(credential, 'sk-ant-oat-123');
+  });
+
+  it('validates input', async () => {
+    await assert.rejects(
+      t.services.accounts.create({
+        provider: 'claude',
+        label: 'x',
+        authKind: 'api_key',
+      }),
+      {
+        code: 'E_INVALID',
+      }
+    );
+    await assert.rejects(
+      t.services.accounts.create({
+        provider: /** @type {any} */ ('gpt'),
+        label: 'x',
+        authKind: 'cli_login',
+      }),
+      { code: 'E_INVALID' }
+    );
+    const login = await t.services.accounts.create({
+      provider: 'codex',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    assert.equal(login.secret.set, false);
+    const none = await t.services.accounts.credential(login.id);
+    assert.equal(none, null);
+    await assert.rejects(
+      t.services.accounts.create({
+        provider: 'codex',
+        label: 'login',
+        authKind: 'cli_login',
+      }),
+      {
+        code: 'E_CONFLICT',
+      }
+    );
+  });
+
+  it('rotates secrets, updates fields and removes the secret with the account', async () => {
+    const account = await t.services.accounts.create({
+      provider: 'codex',
+      label: 'a',
+      authKind: 'api_key',
+      secret: 'one',
+    });
+    await t.services.accounts.setError(account.id, 'rate limited');
+    const updated = await t.services.accounts.update(account.id, {
+      secret: 'two',
+      weight: 5,
+      enabled: false,
+    });
+    assert.equal(updated.weight, 5);
+    assert.equal(updated.enabled, false);
+    assert.equal(updated.lastError, null);
+    const credential = await t.services.accounts.credential(account.id);
+    assert.equal(credential, 'two');
+    await assert.rejects(
+      t.services.accounts.update(account.id, { secret: null }),
+      { code: 'E_INVALID' }
+    );
+    await t.services.accounts.remove(account.id);
+    const secrets = await t.services.secrets.list();
+    assert.equal(secrets.length, 0);
+  });
+
+  it('orders candidates by weight and least recent use, skipping recent errors', async () => {
+    const a = await t.services.accounts.create({
+      provider: 'codex',
+      label: 'a',
+      authKind: 'api_key',
+      secret: 'a',
+    });
+    await t.services.accounts.create({
+      provider: 'codex',
+      label: 'b',
+      authKind: 'api_key',
+      secret: 'b',
+    });
+    const c = await t.services.accounts.create({
+      provider: 'codex',
+      label: 'c',
+      authKind: 'api_key',
+      secret: 'c',
+      weight: 3,
+    });
+    await t.services.accounts.create({
+      provider: 'claude',
+      label: 'd',
+      authKind: 'cli_login',
+    });
+    await t.services.accounts.markUsed(a.id);
+    t.clock.advance(1000);
+    await t.services.accounts.setError(c.id, '429');
+    const first = await t.services.accounts.candidates('codex', {
+      cooldownMs: 5000,
+    });
+    assert.deepEqual(
+      first.map(account => account.label),
+      ['b', 'a']
+    );
+    t.clock.advance(5000);
+    const later = await t.services.accounts.candidates('codex', {
+      cooldownMs: 5000,
+    });
+    assert.deepEqual(
+      later.map(account => account.label),
+      ['c', 'b', 'a']
+    );
+  });
+
+  it('tests an account through the provider tester', async () => {
+    const account = await t.services.accounts.create({
+      provider: 'codex',
+      label: 'a',
+      authKind: 'api_key',
+      secret: 'k',
+    });
+    await assert.rejects(t.services.accounts.test(account.id), {
+      code: 'E_UNAVAILABLE',
+    });
+    /** @type {(string | null)[]} */
+    const seen = [];
+    t.services.accounts.registerTester(
+      'codex',
+      async (_account, credential) => {
+        seen.push(credential);
+        return { ok: false, detail: 'invalid key' };
+      }
+    );
+    const result = await t.services.accounts.test(account.id);
+    assert.deepEqual(result, { ok: false, detail: 'invalid key' });
+    assert.deepEqual(seen, ['k']);
+    const after = await t.services.accounts.get(account.id);
+    assert.equal(after.lastError, 'invalid key');
+  });
+});

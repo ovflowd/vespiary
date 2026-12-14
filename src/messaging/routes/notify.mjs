@@ -1,0 +1,132 @@
+import { requireAdmin, requireRead, requireRole } from '#api/auth/guard.mjs';
+import { audit } from '#api/helpers.mjs';
+import { PLATFORMS } from '#config/constants.mjs';
+
+import { buildBrief } from '../brief.mjs';
+import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
+import { PLATFORM_SPECS } from '../platforms/index.mjs';
+
+/** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { MessagingRouteContext, NotificationInput } from '../types.d.ts' */
+
+/**
+ * Queues a notification from the orchestrator; the leader delivers it.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<object>} The queued entry
+ */
+const notify = async (ctx, request, reply) => {
+  const input = /** @type {NotificationInput} */ (request.body ?? {});
+  const queued = await enqueueNotification(ctx.services, input, {
+    now: ctx.clock.now(),
+  });
+
+  await audit(ctx.services, request, {
+    action: 'messaging.notify',
+    target: queued.id,
+  });
+  reply.status(202);
+
+  return queued;
+};
+
+/**
+ * Builds the daily brief as of now.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {number} now - Current time
+ * @returns {Promise<string>} The brief
+ */
+const briefAt = async ({ services }, now) => {
+  const instance = await services.settings.get('instance');
+
+  return buildBrief(services, { now, timezone: instance.timezone });
+};
+
+/**
+ * Shows the daily brief as it would be sent now.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @returns {Promise<{ text: string }>} The brief
+ */
+const previewBrief = async ctx => {
+  const text = await briefAt(ctx, ctx.clock.now());
+
+  return { text };
+};
+
+/**
+ * Sends the daily brief now.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<object>} The queued entry, with the brief
+ */
+const sendBrief = async (ctx, request, reply) => {
+  const now = ctx.clock.now();
+  const text = await briefAt(ctx, now);
+  const queued = await enqueueInternal(
+    ctx.services,
+    { kind: 'brief', text },
+    now
+  );
+
+  await audit(ctx.services, request, {
+    action: 'messaging.brief',
+    target: queued.id,
+  });
+  reply.status(202);
+
+  return { ...queued, text };
+};
+
+/**
+ * What each platform needs to connect.
+ *
+ * @returns {{ platforms: object[] }} The platforms
+ */
+const listPlatforms = () => ({
+  platforms: PLATFORMS.map(platform => ({
+    platform,
+    secrets: PLATFORM_SPECS[platform].secrets,
+    groupHint: PLATFORM_SPECS[platform].groupHint,
+    pairing: platform === 'whatsapp',
+  })),
+});
+
+/**
+ * Notifications, the daily brief and the platform catalogue, answered from the
+ * shared store on any node.
+ *
+ * @type {RouteSpec<MessagingRouteContext>[]}
+ */
+export const NOTIFY_ROUTES = [
+  {
+    method: 'POST',
+    url: '/messaging/notify',
+    preHandler: requireRole('orchestrator'),
+    handler: notify,
+  },
+  {
+    method: 'GET',
+    url: '/messaging/brief',
+    preHandler: requireRead(),
+    handler: previewBrief,
+  },
+  {
+    method: 'POST',
+    url: '/messaging/brief',
+    preHandler: requireAdmin(),
+    handler: sendBrief,
+  },
+  {
+    method: 'GET',
+    url: '/messaging/platforms',
+    preHandler: requireRead(),
+    handler: listPlatforms,
+  },
+];

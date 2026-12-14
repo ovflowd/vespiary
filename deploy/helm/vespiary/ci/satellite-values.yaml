@@ -1,0 +1,6 @@
+cluster:
+  mode: satellite
+  primaryUrl: https://vespiary.example.com
+  nodeToken:
+    existingSecret: vespiary-node-token
+  labels: [gpu]

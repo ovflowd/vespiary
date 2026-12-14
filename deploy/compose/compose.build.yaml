@@ -1,0 +1,15 @@
+# Builds the image from this checkout with the agent CLIs in .env baked in. Turn it on with
+# COMPOSE_FILE=compose.yaml:compose.build.yaml in .env. The image gets a local name and `pull_policy: build`, so
+# `docker compose pull` never swaps it for the published image, which has no agent CLI, and `docker compose up`
+# rebuilds it from the checkout.
+services:
+  vespiary:
+    image: vespiary:local
+    pull_policy: build
+    build:
+      context: ../..
+      args:
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-}
+        CODEX_VERSION: ${CODEX_VERSION:-}
+        OPENCODE_VERSION: ${OPENCODE_VERSION:-}
+        GROK_VERSION: ${GROK_VERSION:-}

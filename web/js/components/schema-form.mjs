@@ -1,0 +1,182 @@
+import { html } from '../lib/html.mjs';
+import {
+  HINTS,
+  humanize,
+  isByteCount,
+  MANAGED_ELSEWHERE,
+} from '../lib/settings-labels.mjs';
+import {
+  BooleanField,
+  BytesField,
+  EnumField,
+  isSecretField,
+  ListField,
+  ManagedField,
+  NumberField,
+  RecordField,
+  SecretField,
+  StringField,
+  UnsupportedField,
+} from './schema-fields.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+/** Item types a list setting may have to be edited as chips. */
+const LIST_ITEM_TYPES = new Set(['string', 'integer', 'number']);
+
+/**
+ * A nullable schema (`anyOf` of one type and null) as that type plus a flag.
+ *
+ * @param {any} schema - JSON Schema of a setting
+ * @returns {{ schema: any, nullable: boolean }} The schema without the null
+ * branch, and whether it had one
+ */
+const unwrapNullable = schema => {
+  if (Array.isArray(schema?.anyOf)) {
+    const branches = schema.anyOf.filter(
+      (/** @type {any} */ branch) => branch.type !== 'null'
+    );
+    if (branches.length === 1 && branches.length < schema.anyOf.length) {
+      return {
+        schema: { ...branches[0], default: schema.default },
+        nullable: true,
+      };
+    }
+  }
+
+  return { schema, nullable: false };
+};
+
+/**
+ * The hint of a setting: its explanation, if any, and its path.
+ *
+ * @param {string} path - Dotted settings path
+ * @returns {Markup} The hint
+ */
+const hintFor = path =>
+  html`${HINTS[path] ? html`${HINTS[path]} ` : null}<code>${path}</code>`;
+
+/**
+ * The component that edits a value of this schema.
+ *
+ * @param {any} schema - JSON Schema, nullability unwrapped
+ * @param {string} name - The setting's key
+ * @param {unknown} value - Its current value
+ * @returns {(props: any) => Markup} The field component
+ */
+const fieldFor = (schema, name, value) => {
+  if (schema.type === 'object') {
+    return schema.properties ? ObjectField : RecordField;
+  }
+
+  if (schema.type === 'boolean') {
+    return BooleanField;
+  }
+
+  if (Array.isArray(schema.enum)) {
+    return EnumField;
+  }
+
+  switch (schema.type) {
+    case 'array':
+      return LIST_ITEM_TYPES.has(schema.items?.type)
+        ? ListField
+        : UnsupportedField;
+    case 'integer':
+      return isByteCount(name) ? BytesField : NumberField;
+    case 'number':
+      return NumberField;
+    case 'string':
+      return isSecretField(name, value) ? SecretField : StringField;
+    default:
+      return UnsupportedField;
+  }
+};
+
+/**
+ * One field per property of an object schema.
+ *
+ * @param
+ * {{ path: string, schema: any, value: any, onChange: (value: any) => void }}
+ * props - Path of the object, its schema, value and change handler
+ * @returns {Markup} The fields
+ */
+const PropertyFields = ({ path, schema, value, onChange }) =>
+  Object.entries(schema.properties ?? {}).map(
+    ([key, child]) =>
+      html`<${SchemaField}
+        path=${`${path}.${key}`}
+        name=${key}
+        schema=${child}
+        value=${value?.[key]}
+        onChange=${(/** @type {any} */ next) => onChange({ ...value, [key]: next })}
+      />`
+  );
+
+/**
+ * A fieldset for a nested object setting.
+ *
+ * @param
+ * {{ path: string, label: Markup, schema: any, value: any, onChange: (value: any) => void }}
+ * props - The field
+ * @returns {Markup} The fieldset
+ */
+const ObjectField = ({ path, label, schema, value, onChange }) =>
+  html`<fieldset>
+    <legend>${label}</legend>
+    <${PropertyFields}
+      path=${path}
+      schema=${schema}
+      value=${value}
+      onChange=${onChange}
+    />
+  </fieldset>`;
+
+/**
+ * The editor of one setting, chosen by its schema.
+ *
+ * @param
+ * {{ path: string, name: string, schema: any, value: any, onChange: (value: any) => void }}
+ * props - Dotted path, key, JSON Schema, value and change handler
+ * @returns {Markup} The field
+ */
+const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
+  const label = humanize(name);
+  const managed = MANAGED_ELSEWHERE[path];
+  if (managed) {
+    return html`<${ManagedField} label=${label} managed=${managed} />`;
+  }
+
+  const { schema, nullable } = unwrapNullable(raw);
+  const Field = fieldFor(schema, name, value);
+
+  return html`<${Field}
+    path=${path}
+    name=${name}
+    label=${label}
+    hint=${hintFor(path)}
+    schema=${schema}
+    nullable=${nullable}
+    value=${value}
+    onChange=${onChange}
+  />`;
+};
+
+/**
+ * Form generated from a settings section's JSON Schema (served by GET
+ * /settings/schema).
+ *
+ * @param
+ * {{ section: string, schema: any, value: any, onChange: (value: any) => void }}
+ * props - Section name, its schema, value and change handler
+ * @returns {Markup} The form fields
+ */
+export const SchemaForm = ({ section, schema, value, onChange }) =>
+  html`<div class="form">
+    <${PropertyFields}
+      path=${section}
+      schema=${schema}
+      value=${value}
+      onChange=${onChange}
+    />
+  </div>`;

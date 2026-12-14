@@ -1,0 +1,501 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { parse } from 'yaml';
+
+import { directives, readText } from '#test/repo.mjs';
+
+describe('Coder template for Azure VMs', async () => {
+  const main = await readText('deploy/coder/vm-azure/main.tf');
+  const template = await readText(
+    'deploy/coder/vm-azure/cloud-init/cloud-config.yaml.tftpl'
+  );
+  const call =
+    /templatefile\("\$\{path\.module\}\/cloud-init\/cloud-config\.yaml\.tftpl", \{([\s\S]*?)\}\)/.exec(
+      main
+    );
+  const passed = [...(call?.[1] ?? '').matchAll(/^\s*([a-z_]+)\s*=/gm)]
+    .map(match => match[1])
+    .toSorted();
+  const used = [
+    ...new Set(
+      [...template.matchAll(/(?<!\$)\$\{([a-z_]+)\}/g)].map(match => match[1])
+    ),
+  ].toSorted();
+
+  it('passes exactly the variables the cloud-init template reads', () => {
+    assert.ok(call, 'templatefile() call not found');
+    assert.deepEqual(passed, used);
+  });
+
+  const rendered = template.replaceAll(
+    /(?<!\$)\$\{([a-z_]+)\}/g,
+    (_match, name) => `sample-${name}`
+  );
+  const config = parse(rendered);
+
+  it('renders to a cloud-config document', () => {
+    assert.match(rendered, /^#cloud-config\n/);
+    assert.ok(Array.isArray(config.runcmd));
+    assert.deepEqual(config.mounts, [['LABEL=vespiary_home', '/home']]);
+  });
+
+  it('gives the vespiary user no sudo', () => {
+    const user = config.users.find(
+      (/** @type {any} */ entry) => entry.name === 'vespiary'
+    );
+    assert.ok(user);
+    assert.equal(user.sudo, undefined);
+    assert.ok(!String(user.groups ?? '').includes('sudo'));
+  });
+
+  it('installs its packages from runcmd, because its final modules leave out the one that reads packages:', () => {
+    assert.deepEqual(config.cloud_final_modules, [['scripts-user', 'always']]);
+    assert.equal(config.packages, undefined, 'packages: never runs');
+    assert.equal(
+      config.package_update,
+      undefined,
+      'package_update: never runs'
+    );
+    const update = config.runcmd.findIndex((/** @type {string} */ line) =>
+      /apt-get update/.test(line)
+    );
+    const install = config.runcmd.findIndex((/** @type {string} */ line) =>
+      /apt-get install/.test(line)
+    );
+    assert.ok(update !== -1 && update < install);
+    for (const pkg of [
+      'bubblewrap',
+      'ca-certificates',
+      'curl',
+      'git',
+      'openssh-client',
+      'tmux',
+      'xz-utils',
+    ]) {
+      assert.match(
+        config.runcmd[install],
+        new RegExp(`\\b${pkg}\\b`),
+        `${pkg} is not installed`
+      );
+    }
+    const node = config.runcmd.findIndex((/** @type {string} */ line) =>
+      /nodejs\.org/.test(line)
+    );
+    assert.ok(
+      install < node,
+      'Node.js is unpacked before xz-utils is installed'
+    );
+  });
+
+  it('accepts exactly the Node.js versions Vespiary supports', async () => {
+    const condition =
+      /condition\s+=\s+can\(regex\("(.+)", var\.node_version\)\)/.exec(
+        main
+      )?.[1] ?? '';
+    const pattern = new RegExp(condition.replaceAll('\\\\', '\\'));
+    const manifest = await readText('package.json');
+    assert.equal(JSON.parse(manifest).engines.node, '>=24.12.0');
+    for (const version of [
+      '24.12.0',
+      '24.24.0',
+      '24.100.1',
+      '25.0.0',
+      '26.3.1',
+      '30.0.0',
+    ]) {
+      assert.match(version, pattern, version);
+    }
+    for (const version of [
+      '24.11.1',
+      '24.0.0',
+      '22.20.0',
+      '24.12',
+      'v24.12.0',
+    ]) {
+      assert.doesNotMatch(version, pattern, version);
+    }
+  });
+
+  it("names the agents it can install in the parameter's description", () => {
+    const block =
+      /data "coder_parameter" "agents" \{([\s\S]*?)\n\}/.exec(main)?.[1] ?? '';
+    const description = /description\s+=\s+"([^"]+)"/.exec(block)?.[1] ?? '';
+    for (const name of /\(\(([a-z|]+)\)/.exec(block)?.[1]?.split('|') ?? []) {
+      assert.ok(
+        description.includes(name),
+        `${name} is accepted but not described`
+      );
+    }
+  });
+
+  it('checks Node against SHASUMS256.txt, runs init with the bootstrap config and starts the service', () => {
+    const script = config.runcmd.join('\n');
+    assert.match(script, /SHASUMS256\.txt/);
+    assert.match(script, /sha256sum -c/);
+    assert.match(
+      script,
+      /\[ -e \/home\/vespiary\/config\.yaml \] \|\| set -- sample-first_start_args\n/
+    );
+    assert.match(
+      script,
+      /vespiary init --config \/etc\/vespiary\/bootstrap\.yaml --non-interactive "\$@" sample-init_args/
+    );
+    assert.match(
+      script,
+      /systemctl enable --now vespiary-agent\.socket\n[\s\S]*systemctl enable --now vespiary$/m
+    );
+  });
+
+  it("runs jobs as vespiary-agent, in vespiary's group and without sudo", () => {
+    const agent = config.users.find(
+      (/** @type {any} */ entry) => entry.name === 'vespiary-agent'
+    );
+    assert.equal(agent.primary_group, 'vespiary');
+    assert.equal(agent.sudo, undefined);
+    assert.equal(agent.shell, '/usr/sbin/nologin');
+    const unit = config.write_files.find(
+      (/** @type {any} */ file) =>
+        file.path === '/etc/systemd/system/vespiary.service'
+    );
+    assert.match(
+      unit.content,
+      /^Environment=VESPIARY_AGENT_USER=vespiary-agent$/m
+    );
+    assert.match(unit.content, /^Environment=VESPIARY_HOME=\/home\/vespiary$/m);
+    assert.match(unit.content, /^UMask=0007$/m);
+  });
+
+  for (const name of ['vespiary-agent.socket', 'vespiary-agent@.service']) {
+    it(`writes deploy/systemd/${name} with the VM's paths`, async () => {
+      const text = await readText(`deploy/systemd/${name}`);
+      const shipped = directives(text);
+      const file = config.write_files.find(
+        (/** @type {any} */ entry) =>
+          entry.path === `/etc/systemd/system/${name}`
+      );
+      assert.ok(file, `${name} is not written`);
+      const vm = directives(file.content);
+      for (const [key, values] of shipped) {
+        if (key === 'ExecStart' || key === 'Environment') {
+          continue;
+        }
+        const expected = values.map(value =>
+          value.replaceAll('/var/lib/vespiary', '/home/vespiary')
+        );
+        assert.deepEqual(vm.get(key), expected, key);
+      }
+    });
+  }
+
+  it('runs the daemon as vespiary and keeps jobs alive across restarts', () => {
+    const unit = config.write_files.find(
+      (/** @type {any} */ file) =>
+        file.path === '/etc/systemd/system/vespiary.service'
+    );
+    assert.match(unit.content, /^User=vespiary$/m);
+    assert.match(unit.content, /^KillMode=process$/m);
+    assert.match(unit.content, /^NoNewPrivileges=yes$/m);
+  });
+
+  it('puts no credential in the custom data', () => {
+    assert.doesNotMatch(
+      main,
+      /variable "[a-z_]*(token|key|password|secret)[a-z_]*"/
+    );
+    assert.doesNotMatch(template, /API_KEY|TOKEN=|PASSWORD/);
+  });
+});
+
+describe('Coder template for Docker', async () => {
+  const main = await readText('deploy/coder/docker/main.tf');
+
+  it('runs the container as uid 10001 with no capabilities and the data on a volume', () => {
+    assert.match(main, /user\s+=\s+"10001:10001"/);
+    assert.match(main, /drop = \["ALL"\]/);
+    assert.match(main, /no-new-privileges:true/);
+    assert.match(main, /container_path = "\/var\/lib\/vespiary"/);
+  });
+
+  it('keeps tini as PID 1, runs init with the seed and every flag before the daemon, and hides the credentials from it', () => {
+    assert.match(main, /entrypoint = \["\/usr\/bin\/tini", "--", "sh", "-c"/);
+    const script = /script\s+=\s+<<-EOT([\s\S]*?)EOT/.exec(main)?.[1] ?? '';
+    assert.ok(
+      script.indexOf('vespiary init') < script.indexOf('vespiary daemon')
+    );
+    assert.match(
+      script,
+      /\[ -e \/var\/lib\/vespiary\/config\.yaml \] \|\| set -- \$\{local\.first_start_args\}\n/
+    );
+    assert.match(
+      script,
+      /vespiary init --config "\$seed" --non-interactive "\$@" \$\{local\.init_args\}/
+    );
+    assert.match(
+      main,
+      /init_args {8}= join\(" ", \[for arg in concat\(local\.chat_flags, local\.credential_flags\)/
+    );
+    assert.match(
+      script,
+      /nohup env \$\{join\(" ", \[for name in keys\(local\.credentials\) : "-u \$\{name\}"\]\)\} sh -c/
+    );
+  });
+});
+
+const TEMPLATES = ['deploy/coder/docker', 'deploy/coder/vm-azure'];
+
+/**
+ * @param {string} main
+ * @param {string} kind
+ * @param {string} name
+ */
+const block = (main, kind, name) =>
+  new RegExp(`${kind} "${name}" \\{\\n[\\s\\S]*?\\n\\}\\n`).exec(main)?.[0] ??
+  '';
+
+/** @param {string} main */
+const parameterNames = main =>
+  [...main.matchAll(/^data "coder_parameter" "([a-z_]+)"/gm)].map(
+    match => match[1] ?? ''
+  );
+
+/** @param {string} main */
+const localsText = main =>
+  [...main.matchAll(/^locals \{\n([\s\S]*?)\n\}\n/gm)]
+    .map(match => match[1])
+    .join('\n');
+
+describe('Coder template bootstrap', async () => {
+  const [docker = '', azure = ''] = await Promise.all(
+    TEMPLATES.map(dir => readText(`${dir}/main.tf`))
+  );
+  const initSource = await readText('src/cli/commands/init.mjs');
+  const initFlags = new Set(
+    [...initSource.matchAll(/\.option\(\s*["'](--[a-z-]+)/g)].map(
+      match => match[1]
+    )
+  );
+  const credentialNames = [
+    ...localsText(docker).matchAll(/^\s+(VESPIARY_INIT_[A-Z_]+)\s+=/gm),
+  ].map(match => match[1]);
+
+  it('takes the owner, the orchestrator mode, several projects, the dashboard URL, accounts and chat channels', () => {
+    const names = parameterNames(docker);
+    for (const name of [
+      'owner',
+      'orchestrator_mode',
+      'projects',
+      'public_url',
+      'whatsapp',
+      'chat_groups',
+    ]) {
+      assert.ok(names.includes(name), name);
+    }
+    for (const name of [
+      'claude_credential',
+      'openai_api_key',
+      'xai_api_key',
+      'perplexity_api_key',
+    ]) {
+      assert.ok(names.includes(name), name);
+    }
+    for (const name of [
+      'telegram_bot_token',
+      'discord_bot_token',
+      'slack_bot_token',
+      'slack_app_token',
+    ]) {
+      assert.ok(names.includes(name), name);
+    }
+  });
+
+  it('declares the same bootstrap parameters and flags in both templates', () => {
+    const shared = parameterNames(docker).filter(
+      name => !/^(orchestrator|swarm)(_model)?$|^max_jobs$/.test(name)
+    );
+    for (const name of shared) {
+      assert.equal(
+        block(azure, 'data "coder_parameter"', name),
+        block(docker, 'data "coder_parameter"', name),
+        name
+      );
+    }
+    for (const name of [
+      'credentials',
+      'given_credentials',
+      'first_start_flags',
+      'chat_flags',
+      'credential_flags',
+    ]) {
+      const pattern = new RegExp(
+        `^ {2}${name}\\s+=[\\s\\S]*?(?=^ {2}[a-z_#])`,
+        'm'
+      );
+      assert.equal(
+        pattern.exec(localsText(azure))?.[0],
+        pattern.exec(localsText(docker))?.[0],
+        name
+      );
+    }
+    for (const main of [docker, azure]) {
+      assert.match(
+        main,
+        /mode {5}= data\.coder_parameter\.orchestrator_mode\.value/
+      );
+      assert.match(
+        block(main, 'resource "coder_env"', 'credentials'),
+        /for_each = local\.given_credentials/
+      );
+    }
+  });
+
+  it('passes init only flags it has, with valid providers', async () => {
+    const { PROVIDER_IDS } = await import('#config/constants.mjs');
+    const locals = localsText(docker);
+    const used = new Set(
+      [...locals.matchAll(/"(--[a-z-]+)"/g)].map(match => match[1])
+    );
+    assert.ok(used.size >= 10);
+    for (const flag of used) {
+      assert.ok(initFlags.has(flag), `${flag} is not a vespiary init flag`);
+    }
+    for (const [, provider] of locals.matchAll(/"--account", "([a-z]+)/g)) {
+      assert.ok(
+        /** @type {readonly string[]} */ (PROVIDER_IDS).includes(
+          provider ?? ''
+        ),
+        provider
+      );
+    }
+  });
+
+  it('keeps credentials ephemeral, as env: references, and out of cloud-init', () => {
+    const secrets = [
+      'claude_credential',
+      'openai_api_key',
+      'xai_api_key',
+      'perplexity_api_key',
+    ].concat([
+      'telegram_bot_token',
+      'discord_bot_token',
+      'slack_bot_token',
+      'slack_app_token',
+    ]);
+    for (const main of [docker, azure]) {
+      for (const name of secrets) {
+        const parameter = block(main, 'data "coder_parameter"', name);
+        assert.match(parameter, /ephemeral\s+=\s+true/, name);
+        assert.match(parameter, /mutable\s+=\s+true/, name);
+      }
+    }
+    const credentialFlags =
+      /credential_flags = concat\(([\s\S]*?)\n {2}\)/.exec(
+        localsText(docker)
+      )?.[1] ?? '';
+    assert.doesNotMatch(
+      credentialFlags,
+      /\.value\]/,
+      "a credential's value is on the command line"
+    );
+    for (const name of credentialNames) {
+      assert.ok(credentialFlags.includes(`env:${name}`), name);
+    }
+    assert.equal(credentialNames.length, secrets.length);
+    const call = /templatefile\([\s\S]*?\}\)/.exec(azure)?.[0] ?? '';
+    assert.doesNotMatch(call, /credential/);
+    assert.doesNotMatch(
+      / init_args\s+= .*/.exec(azure)?.[0] ?? '',
+      /credential/
+    );
+    const script = block(azure, 'resource "coder_script"', 'credentials');
+    assert.match(
+      script,
+      /sudo --preserve-env=\$\{join\(",", keys\(local\.given_credentials\)\)\}/
+    );
+    assert.match(
+      script,
+      /vespiary init --non-interactive \$\{local\.credential_args\}/
+    );
+  });
+
+  it('refuses half a Slack app before the build', () => {
+    for (const main of [docker, azure]) {
+      assert.match(
+        block(main, 'resource "coder_agent"', 'main'),
+        /condition\s+= \(data\.coder_parameter\.slack_bot_token\.value == ""\) == \(data\.coder_parameter\.slack_app_token\.value == ""\)/
+      );
+    }
+  });
+});
+
+describe('Coder templates', () => {
+  for (const dir of TEMPLATES) {
+    it(`${dir} offers every provider that can orchestrate or run jobs, with a model`, async () => {
+      const main = await readText(`${dir}/main.tf`);
+      for (const role of ['orchestrator', 'swarm']) {
+        const parameter = block(main, 'data "coder_parameter"', role);
+        const values = [...parameter.matchAll(/value = "([a-z]+)"/g)]
+          .map(match => match[1])
+          .toSorted();
+        assert.deepEqual(
+          values,
+          ['claude', 'codex', 'grok', 'opencode', 'perplexity'],
+          role
+        );
+        assert.match(
+          parameter,
+          /mutable\s+=\s+false/,
+          `${role} can be changed in Coder, but only seeds the first start`
+        );
+        assert.match(
+          main,
+          new RegExp(`data "coder_parameter" "${role}_model"`)
+        );
+      }
+    });
+
+    it(`${dir} keys its data by the workspace id and opens the dashboard as an app`, async () => {
+      const main = await readText(`${dir}/main.tf`);
+      const data = dir.endsWith('docker')
+        ? /resource "docker_volume" "data" \{\s+name = "([^"]+)"/.exec(
+            main
+          )?.[1]
+        : /prefix = "([^"]+)"/.exec(main)?.[1];
+      assert.ok(
+        data?.includes('${data.coder_workspace.me.id}'),
+        `${data} changes with a rename`
+      );
+      assert.doesNotMatch(data ?? '', /\.name\}/);
+      const app =
+        /resource "coder_app" "dashboard" \{([\s\S]*?)\n\}/.exec(main)?.[1] ??
+        '';
+      assert.match(app, /url\s+=\s+"http:\/\/localhost:7700"/);
+      assert.match(app, /subdomain\s+=\s+true/);
+      assert.match(app, /url\s+=\s+"http:\/\/localhost:7700\/healthz"/);
+    });
+
+    it(`${dir} bounds its provider versions and commits a lock file`, async () => {
+      const main = await readText(`${dir}/main.tf`);
+      const providers =
+        /required_providers \{([\s\S]*?)\n {2}\}/.exec(main)?.[1] ?? '';
+      assert.ok(providers, `${dir} has no required_providers`);
+      for (const [, version] of providers.matchAll(
+        /^\s+version\s+=\s+"([^"]+)"/gm
+      )) {
+        assert.ok(
+          /[<~]/.test(/** @type {string} */ (version)),
+          `unbounded version ${version} in ${dir}`
+        );
+      }
+      const lock = await readText(`${dir}/.terraform.lock.hcl`);
+      for (const [, source] of providers.matchAll(
+        /source\s+=\s+"([a-z0-9-]+\/[a-z0-9-]+)"/g
+      )) {
+        assert.ok(
+          lock.includes(`registry.terraform.io/${source}`),
+          `${source} is not in the lock file`
+        );
+      }
+    });
+  }
+});

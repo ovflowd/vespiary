@@ -1,0 +1,235 @@
+import { NodeCard } from '../components/node-card.mjs';
+import {
+  Badge,
+  Card,
+  Empty,
+  Entry,
+  ErrorNotice,
+  Loaded,
+  Loading,
+  PageHeader,
+  Stat,
+  StateBadge,
+  Time,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { CLUSTER_EVENTS } from '../lib/constants.mjs';
+import { compact, DASH, totalTokens, usd } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { alerts } from '../lib/live.mjs';
+import { loadCluster } from '../lib/node-stats.mjs';
+import { href } from '../lib/router.mjs';
+import { status } from '../lib/status.mjs';
+import { Activity } from './overview/activity.mjs';
+import { GettingStarted } from './overview/getting-started.mjs';
+
+/** @import { Markup, Status } from '../types.d.ts' */
+
+/** How often the cluster reloads besides live events. */
+const CLUSTER_REFRESH_MS = 15_000;
+
+/** Most alerts listed. */
+const ALERTS_SHOWN = 5;
+
+/** Most running jobs listed. */
+const RUNNING_SHOWN = 8;
+
+/**
+ * The latest alerts, if any.
+ *
+ * @returns {Markup} The notice, or nothing
+ */
+const RecentAlerts = () => {
+  if (alerts.value.length === 0) {
+    return null;
+  }
+
+  return html`<div class="notice warn" role="status">
+    <strong>Recent alerts</strong>
+    <ul>
+      ${alerts.value.slice(0, ALERTS_SHOWN).map(
+        alert =>
+          html`<li>
+            ${alert.data.text}
+            <span class="muted small">(<${Time} at=${alert.at} />)</span>
+          </li>`
+      )}
+    </ul>
+  </div>`;
+};
+
+/**
+ * Job, request, approval and token counts, each linked to its page.
+ *
+ * @param {{ current: Status }} props - The daemon status
+ * @returns {Markup} The stat row
+ */
+const Stats = ({ current }) => {
+  const { jobs } = current;
+  const today = current.usage.today;
+
+  return html`<div class="stats">
+    <${Stat}
+      label="Running"
+      value=${(jobs.running ?? 0) + (jobs.leased ?? 0)}
+      href=${href('/queue?state=running')}
+    />
+    <${Stat} label="Queued" value=${jobs.queued ?? 0} href=${href('/queue')} />
+    <${Stat}
+      label="Parked"
+      value=${jobs.parked ?? 0}
+      href=${href('/queue?state=parked')}
+    />
+    <${Stat}
+      label="Failed"
+      value=${jobs.failed ?? 0}
+      href=${href('/queue?state=failed')}
+    />
+    <${Stat}
+      label="Open requests"
+      value=${current.requests.open}
+      href=${href('/requests')}
+    />
+    <${Stat}
+      label="Pending approvals"
+      value=${current.approvals.pending}
+      href=${href('/approvals')}
+    />
+    <${Stat}
+      label="Tokens today"
+      value=${compact(totalTokens(today))}
+      href=${href('/usage')}
+      hint=${usd(today?.costUsd ?? null)}
+    />
+  </div>`;
+};
+
+/**
+ * The orchestrator's state, provider and the cluster leader.
+ *
+ * @param {{ current: Status | null, leader: any }} props - The daemon status
+ * and the leading node
+ * @returns {Markup} The card
+ */
+const OrchestratorCard = ({ current, leader }) => {
+  const orchestrator = current?.orchestrator;
+  const leaderName = leader
+    ? `${leader.name}${leader.id === current?.node.id ? ' (this node)' : ''}`
+    : DASH;
+
+  return html`<${Card}
+    title="Orchestrator"
+    actions=${html`<a class="button small" href=${href('/orchestrator')}>Open</a>`}
+  >
+    ${
+      orchestrator
+        ? html`<dl class="kv">
+            <${Entry} term="State"
+              ><${StateBadge} state=${orchestrator.state}
+            /><//>
+            <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
+            ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}${orchestrator.model ? ` · ${orchestrator.model}` : ''}<//>` : null}
+            <${Entry} term="Leader">${leaderName}<//>
+          </dl>`
+        : html`<${Loading} />`
+    }
+  <//>`;
+};
+
+/**
+ * The jobs running now, linked.
+ *
+ * @returns {Markup} The card
+ */
+const RunningJobs = () => {
+  const running = useResource(
+    signal => api.get('/queue?state=running', { signal }),
+    [],
+    { events: ['job.*'] }
+  );
+  /** @type {any[]} */
+  const jobs = running.data?.jobs ?? [];
+
+  return html`<${Card}
+    title="Running jobs"
+    actions=${html`<a class="button small" href=${href('/queue')}>Queue</a>`}
+  >
+    <${ErrorNotice} error=${running.error} retry=${running.reload} />
+    ${
+      jobs.length === 0
+        ? html`<p class="muted small">Nothing is running.</p>`
+        : html`<ul class="bar-list">
+            ${jobs.slice(0, RUNNING_SHOWN).map(
+              job =>
+                html`<li class="row between small">
+                  <a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+                  <span class="muted"
+                    >${job.provider} · <${Time} at=${job.startedAt}
+                  /></span>
+                </li>`
+            )}
+          </ul>`
+    }
+  <//>`;
+};
+
+/**
+ * Every node of the cluster as a card.
+ *
+ * @param
+ * {{ nodes: { data: any, error: Error | null, loading: boolean, reload: () => Promise<void> }, total: number | undefined }}
+ * props - The cluster resource and the node count of the status
+ * @returns {Markup} The section
+ */
+const Hosts = ({ nodes, total }) => {
+  /** @type {any[]} */
+  const list = nodes.data?.nodes ?? [];
+
+  return html`<section aria-labelledby="hosts-title" class="stack">
+    <div class="row between">
+      <h2 id="hosts-title">Hosts</h2>
+      ${total === undefined ? null : html`<${Badge} plain=${true}>${total} ${total === 1 ? 'node' : 'nodes'}<//>`}
+    </div>
+    <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
+    <${Loaded}
+      loading=${nodes.loading}
+      empty=${list.length === 0}
+      fallback=${html`<${Empty} title="No nodes have registered yet" />`}
+    >
+      <div class="grid">
+        ${list.map(node => html`<${NodeCard} node=${node} />`)}
+      </div>
+    <//>
+  </section>`;
+};
+
+/**
+ * What the hive is doing right now.
+ *
+ * @returns {Markup} The page
+ */
+export const OverviewPage = () => {
+  const nodes = useResource(loadCluster, [], {
+    events: CLUSTER_EVENTS,
+    intervalMs: CLUSTER_REFRESH_MS,
+  });
+  const current = status.value;
+  const leader = nodes.data?.nodes.find(node => node.leader);
+
+  return html`<${PageHeader}
+      title="Overview"
+      description="What the hive is doing right now."
+    />
+    <div class="stack">
+      <${GettingStarted} />
+      <${RecentAlerts} />
+      ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
+      <div class="grid wide">
+        <${OrchestratorCard} current=${current} leader=${leader} />
+        <${RunningJobs} />
+        <${Activity} />
+      </div>
+      <${Hosts} nodes=${nodes} total=${current?.nodes.total} />
+    </div>`;
+};

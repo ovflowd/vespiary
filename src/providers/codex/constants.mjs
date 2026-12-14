@@ -1,0 +1,64 @@
+import { COMMON_BUSY } from '../constants.mjs';
+import { capabilities } from '../utils.mjs';
+
+/**
+ * OpenAI Codex CLI flags, checked against codex-rs/exec/src/cli.rs,
+ * codex-rs/utils/cli/src/shared_options.rs and
+ * https://learn.chatgpt.com/docs/developer-commands (2026-12). `--json`, `-o`,
+ * `--skip-git-repo-check` and `-m` are global on `exec`, so they also apply to
+ * `exec resume`.
+ */
+export const CODEX_FLAGS = Object.freeze({
+  exec: 'exec',
+  resume: 'resume',
+  resumeLast: '--last',
+  json: '--json',
+  sandbox: '--sandbox',
+  cd: '-C',
+  outputLastMessage: '-o',
+  skipGitRepoCheck: '--skip-git-repo-check',
+  model: '-m',
+  config: '-c',
+  addDir: '--add-dir',
+  askForApproval: '--ask-for-approval',
+  stdinPrompt: '-',
+});
+
+/** Config keys passed with `-c key=value` (values are TOML). */
+export const CODEX_CONFIG_KEYS = Object.freeze({
+  networkAccess: 'sandbox_workspace_write.network_access',
+  mcpUrl: 'mcp_servers.vespiary.url',
+  mcpBearerEnv: 'mcp_servers.vespiary.bearer_token_env_var',
+});
+
+/** The variable Codex reads the MCP bearer token from. */
+export const CODEX_TOKEN_ENV = 'VESPIARY_TOKEN';
+
+/** The TUI's approval policy: it asks before what its sandbox would block. */
+export const CODEX_TUI_APPROVAL = 'on-request';
+
+export const CODEX_CAPABILITIES = capabilities({
+  orchestrator: true,
+  swarm: true,
+  headless: true,
+  interactive: true,
+  sandbox: true,
+  mcp: true,
+});
+
+export const CODEX_CREDENTIAL_ENV = Object.freeze([
+  'CODEX_API_KEY',
+  'OPENAI_API_KEY',
+  'CODEX_HOME',
+]);
+
+export const CODEX_PANE_HINTS = Object.freeze({
+  busy: [...COMMON_BUSY, /\bWorking \(\d+/],
+  ready: [/\d+% context left/i, /^\s*›\s*$/m],
+  dialog: [
+    /Would you like to (run|make|grant|send input)/,
+    /Do you want to approve network access/,
+    /No, and tell Codex what to do differently/,
+    /No, continue without (running it|permissions)/,
+  ],
+});

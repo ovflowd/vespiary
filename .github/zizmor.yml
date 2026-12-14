@@ -1,0 +1,6 @@
+rules:
+  dependabot-cooldown:
+    config:
+      # Three days, as Dependabot's own default: long enough for a bad release to be yanked, short enough that
+      # security fixes do not wait a week.
+      days: 3

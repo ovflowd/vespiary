@@ -1,0 +1,131 @@
+#!/bin/sh
+# Installs Vespiary from npm and runs `vespiary init`. It never runs sudo: without a writable global npm prefix it
+# installs under ~/.local.
+#
+#   curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
+#   sh install.sh --version 0.1.0 -- --orchestrator claude --swarm codex --project web=https://github.com/me/web.git
+#
+# Everything after `--` goes to `vespiary init`.
+set -eu
+
+MIN_NODE_MAJOR=24
+MIN_NODE_MINOR=12
+
+usage() {
+  cat <<'USAGE'
+Usage: install.sh [options] [-- <vespiary init options>]
+
+Options:
+  --version <version>   install this version (default: latest)
+  --package <spec>      install this npm spec instead, e.g. a tarball or github:ovflowd/vespiary#main
+  --prefix <dir>        npm prefix to install into (default: npm's global prefix if writable, else ~/.local)
+  --no-init             install only, do not run `vespiary init`
+  -h, --help            show this help
+USAGE
+}
+
+fail() {
+  printf 'install.sh: %s\n' "$1" >&2
+  exit 1
+}
+
+# Everything runs from main, called on the last line, so a download cut short runs nothing.
+main() {
+  version=latest
+  package=
+  prefix=
+  run_init=1
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --version)
+        [ "$#" -ge 2 ] || fail "--version needs a value"
+        version=$2
+        shift 2
+        ;;
+      --package)
+        [ "$#" -ge 2 ] || fail "--package needs a value"
+        package=$2
+        shift 2
+        ;;
+      --prefix)
+        [ "$#" -ge 2 ] || fail "--prefix needs a value"
+        prefix=$2
+        shift 2
+        ;;
+      --no-init)
+        run_init=0
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *)
+        usage >&2
+        fail "unknown option: $1"
+        ;;
+    esac
+  done
+
+  case "$version" in
+    latest | [0-9]*) ;;
+    *) fail "--version must be a version number or latest, not $version" ;;
+  esac
+  [ -n "$package" ] || package="vespiary@$version"
+
+  command -v node >/dev/null 2>&1 || fail "Node.js $MIN_NODE_MAJOR.$MIN_NODE_MINOR or later is needed: https://nodejs.org/en/download"
+  command -v npm >/dev/null 2>&1 || fail "npm is needed; it ships with Node.js"
+
+  node_version=$(node -p 'process.versions.node')
+  node_major=${node_version%%.*}
+  node_rest=${node_version#*.}
+  node_minor=${node_rest%%.*}
+  case "$node_major$node_minor" in
+    *[!0-9]* | '') fail "cannot read the Node.js version ($node_version)" ;;
+  esac
+  if [ "$node_major" -lt "$MIN_NODE_MAJOR" ] || { [ "$node_major" -eq "$MIN_NODE_MAJOR" ] && [ "$node_minor" -lt "$MIN_NODE_MINOR" ]; }; then
+    fail "Node.js $node_version is too old: Vespiary needs $MIN_NODE_MAJOR.$MIN_NODE_MINOR or later"
+  fi
+
+  if [ -z "$prefix" ]; then
+    global_prefix=$(npm prefix --global)
+    if [ -w "$global_prefix/lib" ] || { [ ! -e "$global_prefix/lib" ] && [ -w "$global_prefix" ]; }; then
+      prefix=$global_prefix
+    else
+      prefix="${HOME:?HOME is not set}/.local"
+    fi
+  fi
+
+  printf 'Installing %s into %s\n' "$package" "$prefix"
+  npm install --global --prefix "$prefix" --no-fund --no-audit "$package"
+
+  bin="$prefix/bin/vespiary"
+  [ -x "$bin" ] || fail "npm finished, but $bin is missing"
+
+  case ":$PATH:" in
+    *":$prefix/bin:"*) ;;
+    *) printf "Note: %s is not on your PATH. Add it, for example in ~/.profile:\n  export PATH=\"%s:\$PATH\"\n" "$prefix/bin" "$prefix/bin" ;;
+  esac
+
+  if [ "$run_init" -eq 0 ]; then
+    printf 'Installed. Set it up with: %s init\n' "$bin"
+    exit 0
+  fi
+
+  # Under `curl ... | sh` the standard input is the script itself, and init asks nothing without a terminal there.
+  # The probe runs in a subshell: a failed redirection on a shell builtin would end the whole script.
+  if [ ! -t 0 ] && (true </dev/tty) 2>/dev/null; then
+    exec "$bin" init "$@" </dev/tty
+  fi
+  if [ "$#" -eq 0 ] && [ ! -t 0 ]; then
+    printf 'No terminal to ask on, so init asks nothing. Run %s init in a terminal to answer its questions.\n' "$bin"
+  fi
+  exec "$bin" init "$@"
+}
+
+main "$@"

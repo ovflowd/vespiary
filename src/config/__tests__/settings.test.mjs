@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  defaultSettings,
+  secretPaths,
+  SECTION_SCHEMAS,
+  SETTINGS_SECTIONS,
+} from '../settings.mjs';
+import { mergePatch } from '../utils.mjs';
+
+describe('settings schema', () => {
+  it('has the documented defaults', () => {
+    const settings = defaultSettings();
+    assert.deepEqual(SETTINGS_SECTIONS, [
+      'instance',
+      'orchestrator',
+      'swarm',
+      'providers',
+      'messaging',
+      'dashboard',
+      'executor',
+      'security',
+      'janitor',
+    ]);
+    assert.deepEqual(settings.instance, {
+      name: 'vespiary',
+      publicUrl: null,
+      timezone: 'UTC',
+      issueBase: null,
+    });
+    assert.deepEqual(settings.orchestrator, {
+      provider: 'claude',
+      model: null,
+      account: null,
+      mode: 'tmux',
+      enabled: true,
+      promptAppend: '',
+      guard: {
+        nudgeAfterIdleSec: 300,
+        nudgeCooldownSec: 900,
+        restartAfterIdleSec: 2100,
+        restartMinIntervalSec: 3600,
+        heartbeatAfterMin: [30, 60, 120, 240],
+      },
+    });
+    assert.deepEqual(settings.swarm, {
+      provider: 'codex',
+      model: null,
+      maxConcurrentJobs: 3,
+      maxAttempts: 3,
+      defaultMode: 'rw',
+      jobTimeoutMin: 240,
+      review: { enabled: true, provider: null, maxRounds: 5 },
+    });
+    assert.equal(settings.providers.claude.command, 'claude');
+    assert.equal(settings.providers.claude.permissionMode, 'auto');
+    assert.equal(settings.providers.codex.sandbox, 'workspace-write');
+    assert.equal(settings.providers.codex.networkAccess, true);
+    assert.equal(settings.providers.grok.via, 'auto');
+    assert.equal(settings.providers.perplexity.model, 'sonar-pro');
+    assert.deepEqual(settings.messaging.channels, []);
+    assert.deepEqual(settings.messaging.progress, {
+      level: 'normal',
+      dailyBrief: '11:00',
+    });
+    assert.deepEqual(settings.messaging.approvals, {
+      timeoutSec: 600,
+      inDm: false,
+      reactions: true,
+    });
+    assert.equal(settings.messaging.attachments.maxBytes, 15_728_640);
+    assert.ok(settings.messaging.attachments.types.includes('opus'));
+    assert.deepEqual(settings.messaging.voice, {
+      transcriber: 'none',
+      openai: { model: 'whisper-1', baseUrl: null, apiKey: null },
+      whisperCpp: { binary: 'whisper-cli', model: null },
+    });
+    assert.deepEqual(settings.messaging.rateLimit, { perHour: 30 });
+    assert.deepEqual(settings.dashboard, {
+      rpId: null,
+      rpName: 'Vespiary',
+      origins: [],
+      sessionTtlHours: 168,
+    });
+    assert.deepEqual(settings.executor, {
+      launcher: 'auto',
+      gitUser: { name: 'Vespiary', email: null },
+      signing: {
+        enabled: false,
+        socket: '/run/vespiary-signer/sign.sock',
+        publicKey: null,
+      },
+    });
+    assert.deepEqual(settings.security, {
+      gate: { enabled: true, extraAsk: [], extraDeny: [] },
+    });
+    assert.deepEqual(settings.janitor, {
+      worktreeIdleHours: [12, 6, 3],
+      logRetentionDays: 21,
+      eventRetentionDays: 30,
+      sampleRetentionDays: 7,
+      auditRetentionDays: 365,
+      diskPressurePct: 75,
+      diskCriticalPct: 90,
+      docker: { enabled: false, buildCacheMaxGb: 10 },
+    });
+  });
+
+  it('rejects unknown keys and bad values', () => {
+    assert.equal(
+      SECTION_SCHEMAS.swarm.safeParse({ maxJobs: 3 }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.executor.safeParse({ signing: { enabled: true } })
+        .success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.janitor.safeParse({
+        diskPressurePct: 90,
+        diskCriticalPct: 80,
+      }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.instance.safeParse({
+        issueBase: 'http://x.example/issues/',
+      }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.swarm.safeParse({ provider: 'gpt' }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.instance.safeParse({ timezone: 'Mars/Base' }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.dashboard.safeParse({
+        origins: ['https://x.example/path'],
+      }).success,
+      false
+    );
+    assert.equal(
+      SECTION_SCHEMAS.dashboard.safeParse({ origins: ['https://x.example'] })
+        .success,
+      true
+    );
+    assert.equal(
+      SECTION_SCHEMAS.messaging.safeParse({ progress: { dailyBrief: '25:00' } })
+        .success,
+      false
+    );
+    const duplicate = [
+      { id: 'a', platform: 'telegram' },
+      { id: 'a', platform: 'slack' },
+    ];
+    assert.equal(
+      SECTION_SCHEMAS.messaging.safeParse({ channels: duplicate }).success,
+      false
+    );
+  });
+
+  it('merge-patches objects and replaces arrays', () => {
+    const base = { a: { b: 1, c: [1, 2] }, d: 'x' };
+    assert.deepEqual(mergePatch(base, { a: { c: [3] }, d: null }), {
+      a: { b: 1, c: [3] },
+      d: null,
+    });
+    assert.deepEqual(base, { a: { b: 1, c: [1, 2] }, d: 'x' });
+    assert.deepEqual(
+      mergePatch(base, JSON.parse('{"__proto__": {"polluted": true}}')),
+      base
+    );
+    assert.equal(/** @type {any} */ ({}).polluted, undefined);
+  });
+
+  it('lists secret-bearing paths', () => {
+    const messaging = {
+      channels: [{ id: 'tg', secrets: { botToken: 'x' } }, { id: 'wa' }],
+      voice: { openai: { apiKey: 'k' } },
+    };
+    assert.deepEqual(secretPaths('messaging', messaging), [
+      ['channels', 0, 'secrets', 'botToken'],
+      ['voice', 'openai', 'apiKey'],
+    ]);
+    assert.deepEqual(secretPaths('swarm', { maxAttempts: 1 }), []);
+  });
+});

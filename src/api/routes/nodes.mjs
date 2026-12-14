@@ -1,0 +1,150 @@
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import {
+  actorOf,
+  audit,
+  idParams,
+  mountRoutes,
+  samplesQuery,
+  validate,
+} from '../helpers.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+/**
+ * Lists cluster nodes with the number of jobs each runs.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<{ nodes: unknown[] }>} The nodes
+ */
+const listNodes = async ctx => {
+  const nodes = await ctx.services.nodes.list();
+  const held = await ctx.services.nodes.held();
+
+  return {
+    nodes: nodes.map(node => ({ ...node, running: held.get(node.id) ?? 0 })),
+  };
+};
+
+/**
+ * A node with its health, for readers.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The node
+ */
+const getNode = (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  return ctx.services.nodes.get(id);
+};
+
+/**
+ * A node's resource samples.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ samples: unknown[] }>} The samples
+ */
+const getSamples = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const query = validate(samplesQuery, request.query, 'query');
+  const samples = await ctx.services.samples.list({
+    subjectKind: 'node',
+    subjectId: id,
+    ...query,
+  });
+
+  return { samples };
+};
+
+/**
+ * A handler that starts or stops draining a node.
+ *
+ * @param {'drain' | 'undrain'} action - What to do
+ * @returns {RouteSpec['handler']} The handler
+ */
+const setDraining = action =>
+  async function drainHandler(ctx, request) {
+    const { id } = validate(idParams, request.params, 'params');
+    const node = await ctx.services.nodes.setDraining(
+      id,
+      action === 'drain',
+      actorOf(request)
+    );
+
+    await audit(ctx.services, request, {
+      action: `node.${action}`,
+      target: id,
+    });
+
+    return node;
+  };
+
+/**
+ * Removes a node from the cluster list (admin only) and audits it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const removeNode = async (ctx, request, reply) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  await ctx.services.nodes.remove(id, actorOf(request));
+  await audit(ctx.services, request, { action: 'node.remove', target: id });
+
+  reply.status(204);
+};
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/nodes',
+    preHandler: requireRead(),
+    handler: listNodes,
+  },
+  {
+    method: 'GET',
+    url: '/nodes/:id',
+    preHandler: requireRead(),
+    handler: getNode,
+  },
+  {
+    method: 'GET',
+    url: '/nodes/:id/samples',
+    preHandler: requireRead(),
+    handler: getSamples,
+  },
+  {
+    method: 'POST',
+    url: '/nodes/:id/drain',
+    preHandler: requireAdmin(),
+    handler: setDraining('drain'),
+  },
+  {
+    method: 'POST',
+    url: '/nodes/:id/undrain',
+    preHandler: requireAdmin(),
+    handler: setDraining('undrain'),
+  },
+  {
+    method: 'DELETE',
+    url: '/nodes/:id',
+    preHandler: requireAdmin(),
+    handler: removeNode,
+  },
+];
+
+/**
+ * Cluster nodes: reads, samples, draining and removal.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerNodeRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

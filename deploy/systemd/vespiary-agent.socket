@@ -1,0 +1,25 @@
+# Agent launcher: jobs run as the `vespiary-agent` user, which cannot read master.key, the database or the admin
+# socket. The daemon (user vespiary) connects here once per job; systemd starts one vespiary-agent@.service per
+# connection. Only vespiary may connect: the agent user is in its group, and a launch it requested itself would run
+# outside its job's unit. See docs/security.md#agent-user.
+#   sudo useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
+#   sudo install -m 0644 vespiary-agent.socket vespiary-agent@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary-agent.socket
+# vespiary.service sets VESPIARY_AGENT_USER=vespiary-agent: until this socket answers as that user, the daemon leases
+# no jobs.
+
+[Unit]
+Description=Vespiary agent launcher (starts jobs as the agent user)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#agent-user
+
+[Socket]
+ListenStream=/run/vespiary-agent/launch.sock
+SocketUser=vespiary
+SocketGroup=vespiary
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=256
+
+[Install]
+WantedBy=sockets.target

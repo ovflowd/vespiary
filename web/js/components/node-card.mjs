@@ -1,0 +1,130 @@
+import { bytes, DASH, duration } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { nodeMetrics } from '../lib/node-stats.mjs';
+import { href } from '../lib/router.mjs';
+import { Badge, Entry, Meter, Time } from './ui.mjs';
+
+/** @import { Markup, NodeMetrics } from '../types.d.ts' */
+
+/**
+ * Used of total, in binary units.
+ *
+ * @param {number | null} used - Used bytes
+ * @param {number | null} total - Total bytes
+ * @returns {string | undefined} e.g. `3.1 GiB of 16 GiB`, or nothing when the
+ * total is unknown
+ */
+const usedOf = (used, total) =>
+  total ? `${bytes(used)} of ${bytes(total)}` : undefined;
+
+/**
+ * Leader, draining and reachability badges of a node.
+ *
+ * @param {{ node: any }} props - The node
+ * @returns {Markup} The badges
+ */
+const NodeBadges = ({ node }) =>
+  html`<div class="row">
+    ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
+    ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
+    ${node.health === 'stale' ? html`<${Badge} tone="danger">unreachable<//>` : html`<${Badge} tone="ok">online<//>`}
+  </div>`;
+
+/**
+ * Load, temperature, uptime, capacity and other facts of a node.
+ *
+ * @param {{ node: any, metrics: NodeMetrics, running: number }} props - The
+ * node, its metrics and how many jobs it holds
+ * @returns {Markup} The key-value list
+ */
+const NodeFacts = ({ node, metrics, running }) => {
+  const load = metrics.load.length
+    ? metrics.load
+        .map(value => (value === null ? DASH : value.toFixed(2)))
+        .join(' · ')
+    : DASH;
+
+  return html`<dl class="kv small">
+    <${Entry} term="Load">${load}<//>
+    <${Entry} term="Temperature"
+      >${metrics.tempC === null ? DASH : `${Math.round(metrics.tempC)} °C`}<//
+    >
+    <${Entry} term="Uptime"
+      >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
+    >
+    <${Entry} term="Capacity">${node.capacity ?? 'settings default'}<//>
+    <${Entry} term="Running">${running}<//>
+    <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
+    ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
+  </dl>`;
+};
+
+/**
+ * The jobs a node holds, linked.
+ *
+ * @param {{ node: any, jobs: any[] }} props - The node and its jobs
+ * @returns {Markup} The list, or nothing when idle
+ */
+const NodeJobs = ({ node, jobs }) => {
+  if (jobs.length === 0) {
+    return null;
+  }
+
+  return html`<ul class="bar-list" aria-label=${`Jobs on ${node.name}`}>
+    ${jobs.map(
+      job =>
+        html`<li class="row between small">
+          <a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+          <span class="muted"
+            >${job.provider} ·
+            ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
+          >
+        </li>`
+    )}
+  </ul>`;
+};
+
+/**
+ * Host metrics of one node (CPU, memory, disk, load, temperature) and the jobs
+ * it holds. `node` is a /cluster/status entry with its `jobs` attached (see
+ * loadCluster).
+ *
+ * @param {{ node: any, children?: Markup }} props - The node, and extra content
+ * at the bottom
+ * @returns {Markup} The card
+ */
+export const NodeCard = ({ node, children }) => {
+  const metrics = nodeMetrics(node.stats);
+  /** @type {any[]} */
+  const jobs = node.jobs ?? [];
+
+  return html`<article class="card stack" aria-labelledby=${`node-${node.id}`}>
+    <div class="row between">
+      <div>
+        <h3 id=${`node-${node.id}`}>${node.name}</h3>
+        <span class="muted small"
+          >${node.role}${node.address ? ` · ${node.address}` : ''} ·
+          v${node.version}</span
+        >
+      </div>
+      <${NodeBadges} node=${node} />
+    </div>
+    <${Meter}
+      label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
+      value=${metrics.cpuPct}
+    />
+    <${Meter}
+      label="Memory"
+      value=${metrics.memPct}
+      detail=${usedOf(metrics.memUsed, metrics.memTotal)}
+    />
+    <${Meter}
+      label=${metrics.diskMount ? `Disk (${metrics.diskMount})` : 'Disk'}
+      value=${metrics.diskPct}
+      detail=${usedOf(metrics.diskUsed, metrics.diskTotal)}
+    />
+    <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
+    <${NodeJobs} node=${node} jobs=${jobs} />
+    ${children}
+  </article>`;
+};

@@ -1,0 +1,177 @@
+import { join } from 'node:path';
+
+import { MINUTE_MS } from '#core/constants.mjs';
+import { readTextFile, writeJsonAtomic } from '#core/fs.mjs';
+import { minimalEnv } from '#core/process.mjs';
+import { writeInvocationFiles } from '#providers/invocation-files.mjs';
+
+import {
+  LAUNCH_FILE,
+  SETUP_ENV,
+  SETUP_MARKER,
+  SETUP_TIMEOUT_MS,
+  WRAPPER_TIMEOUT_SLACK_MS,
+} from './constants.mjs';
+import { chmodNoFollow } from './files.mjs';
+import { gitConfigEnv } from './git.mjs';
+import { withUserRuntimeDir } from './launcher.mjs';
+import { saveState } from './state.mjs';
+
+/** @import { Invocation } from '#providers/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   AgentEnvInput,
+ *   ExecutorRuntime,
+ *   GitConfigPair,
+ *   LaunchSpec,
+ *   LaunchSpecInput,
+ *   TrackedJob,
+ *   Workspace,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Writes the config files the provider's invocation needs. Those in the job
+ * directory hold credentials (MCP config) and are removed when the job ends;
+ * isolated, the agent's group may read and write them.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Invocation} invocation - The provider's invocation
+ * @returns {Promise<void>}
+ */
+export const writeAgentFiles = async (runtime, item, invocation) => {
+  const files = runtime.paths.job(item.id);
+  const written = await writeInvocationFiles(invocation.files);
+  item.state.secretFiles.push(
+    ...written.filter(path => path.startsWith(files.dir))
+  );
+  await saveState(runtime.paths, item);
+
+  if (runtime.isolated) {
+    for (const file of invocation.files) {
+      await chmodNoFollow(file.path, 0o660);
+    }
+  }
+};
+
+/**
+ * The setup the wrapper runs first, as the agent's user (it runs the
+ * repository's code): only in a new worktree, or when the setup command changed
+ * since it last succeeded there.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {{ jobId: string, project: Project, workspace: Workspace }} input
+ * - The job, its project and workspace
+ * @returns {Promise<LaunchSpec['setup']>} The setup, or null when there is
+ * nothing to run
+ */
+export const setupSpec = async (runtime, { jobId, project, workspace }) => {
+  const command = project.setupCommand;
+  if (!command) {
+    return null;
+  }
+
+  const marker = await readTextFile(
+    join(runtime.paths.job(jobId).dir, SETUP_MARKER)
+  );
+  if (!workspace.created && marker === command) {
+    return null;
+  }
+
+  return {
+    command,
+    env: [...Object.keys(minimalEnv(runtime.baseEnv)), ...SETUP_ENV],
+    timeoutMs: SETUP_TIMEOUT_MS,
+  };
+};
+
+/**
+ * Writes `launch.json`, what the wrapper runs.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {LaunchSpecInput} input - The provider's invocation, where it runs,
+ * the setup and the job timeout
+ * @returns {Promise<void>}
+ */
+export const writeLaunchSpec = async (runtime, item, input) => {
+  const { job, attempt, model } = item.state;
+  const { invocation } = input;
+  /** @type {LaunchSpec} */
+  const spec = {
+    version: 1,
+    jobId: job.id,
+    attempt,
+    provider: job.provider,
+    parser: invocation.parser,
+    model,
+    command: invocation.command,
+    args: invocation.args,
+    cwd: input.workspace.cwd,
+    stdin: invocation.stdin,
+    // The executor enforces the timeout while it runs; the wrapper's own limit
+    // only matters while it is down.
+    timeoutMs: input.jobTimeoutMin * MINUTE_MS + WRAPPER_TIMEOUT_SLACK_MS,
+    cancelGraceMs: runtime.timings.cancelGraceMs,
+    shared: runtime.isolated,
+    setup: input.setup,
+  };
+  await writeJsonAtomic(
+    join(runtime.paths.job(job.id).dir, LAUNCH_FILE),
+    spec,
+    runtime.isolated ? { mode: 0o640 } : {}
+  );
+};
+
+/**
+ * The environment the wrapper and the agent run with: the minimal one
+ * (isolated: with the scratch directory as home), scratch as the temp
+ * directory, the job's identity and API access, the signing config, and the
+ * provider's own.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {AgentEnvInput} input - The job, its project, API access, signing
+ * config and invocation
+ * @returns {Promise<Record<string, string>>} The environment
+ */
+export const agentEnv = async (runtime, input) => {
+  const scratch = runtime.paths.job(input.jobId).scratch;
+  const minimal = minimalEnv(runtime.baseEnv);
+  /** @type {Record<string, string>} */
+  let base;
+  if (runtime.isolated) {
+    const { XDG_RUNTIME_DIR: _runtimeDir, ...rest } = minimal;
+    base = { ...rest, HOME: scratch };
+  } else {
+    base = await withUserRuntimeDir(minimal);
+  }
+
+  // The agent's user does not own the worktree: git refuses it without
+  // safe.directory.
+  /** @type {GitConfigPair[]} */
+  const gitConfig = [
+    ...(input.signing ?? []),
+    ...(runtime.isolated
+      ? [/** @type {GitConfigPair} */ (['safe.directory', '*'])]
+      : []),
+  ];
+  /** @type {Record<string, string>} */
+  const access = input.endpoint
+    ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
+    : {};
+
+  return {
+    ...base,
+    TMPDIR: scratch,
+    TMP: scratch,
+    TEMP: scratch,
+    GIT_TERMINAL_PROMPT: '0',
+    VESPIARY_JOB_ID: input.jobId,
+    VESPIARY_PROJECT: input.project.name,
+    ...access,
+    ...gitConfigEnv(gitConfig),
+    ...input.invocation.env,
+  };
+};

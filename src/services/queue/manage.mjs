@@ -1,0 +1,393 @@
+import { z } from 'zod';
+
+import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
+import { ID_PREFIX } from '#core/constants.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
+import { newId } from '#core/ids.mjs';
+
+import {
+  CLEAR_EVENT_IDS,
+  QUEUE_LIST_LIMIT,
+  QUEUE_STATES,
+} from '../constants.mjs';
+import { toJob } from '../job-model.mjs';
+import {
+  forUpdate,
+  fromJson,
+  num,
+  parseInput,
+  prioritySchema,
+  sqlList,
+  toJson,
+} from '../utils.mjs';
+import {
+  endRank,
+  jobSubject,
+  lockJob,
+  queuedOrder,
+  reload,
+  unparkedMetadata,
+} from './rows.mjs';
+
+/** @import { Actor, Job, JobState, QueueDeps } from '../types.d.ts' */
+
+export const enqueueSchema = z.strictObject({
+  project: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  prompt: z.string().min(1).max(200_000),
+  kind: z.enum(['agent', 'review']).default('agent'),
+  parentId: z.string().min(1).nullable().optional(),
+  provider: z.enum(PROVIDER_IDS).optional(),
+  model: z.string().min(1).max(200).nullable().optional(),
+  accountId: z.string().min(1).nullable().optional(),
+  mode: z.enum(['rw', 'ro']).optional(),
+  baseRef: z.string().min(1).max(200).nullable().optional(),
+  branch: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/)
+    .nullable()
+    .optional(),
+  labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  nodeAffinity: z.string().min(1).nullable().optional(),
+  priority: prioritySchema.default(0),
+  maxAttempts: z.number().int().min(1).max(MAX_JOB_ATTEMPTS).optional(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+});
+
+/**
+ * Rejects a parent job id that does not exist.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {string | null | undefined} parentId - The parent job id
+ * @returns {Promise<void>}
+ */
+const assertParentExists = async ({ store }, parentId) => {
+  if (!parentId) {
+    return;
+  }
+
+  const parent = await store.get('SELECT id FROM jobs WHERE id = ?', [
+    parentId,
+  ]);
+
+  if (!parent) {
+    throw invalid(`parent job ${parentId} not found`);
+  }
+};
+
+/**
+ * Queues a job at the end of its priority. Fields left out come from the
+ * swarm settings and the project.
+ *
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {z.input<typeof enqueueSchema>} input - The job
+ * @param {Actor} actor - Who queued it
+ * @returns {Promise<Job>} The queued job
+ */
+export const enqueue = async (deps, input, actor) => {
+  const { store, tx, clock } = deps;
+  const data = parseInput(enqueueSchema, input, 'job');
+  const project = await deps.projects.get(data.project);
+  const swarm = await deps.settings.get('swarm');
+  const id = newId(ID_PREFIX.job);
+  const kindProvider =
+    data.kind === 'review' ? swarm.review.provider : undefined;
+  const provider = data.provider ?? kindProvider ?? swarm.provider;
+
+  await tx.run(async () => {
+    await assertParentExists(deps, data.parentId);
+
+    const now = clock.now();
+    const rank = await endRank(deps, data.priority);
+
+    await store.run(
+      `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, account_id, mode, base_ref,
+         branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
+         updated_at, metadata)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        project.id,
+        data.title,
+        data.prompt,
+        data.kind,
+        data.parentId ?? null,
+        provider,
+        data.model ?? (provider === swarm.provider ? swarm.model : null),
+        data.accountId ?? null,
+        data.mode ?? swarm.defaultMode,
+        data.baseRef ?? project.defaultBranch,
+        data.branch ?? null,
+        toJson(data.labels),
+        data.nodeAffinity ?? null,
+        data.priority,
+        rank,
+        data.maxAttempts ?? swarm.maxAttempts,
+        actor.by,
+        now,
+        now,
+        toJson(data.metadata),
+      ]
+    );
+    await tx.append(
+      'job.queued',
+      { kind: 'job', id },
+      {
+        jobId: id,
+        projectId: project.id,
+        title: data.title,
+        priority: data.priority,
+        by: actor.by,
+      }
+    );
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * The queue view in scheduling order; queued jobs carry their 1-based
+ * position.
+ *
+ * @param {QueueDeps} deps - The store and projects
+ * @param {{ state?: JobState | JobState[], project?: string }} [query]
+ * - States (default queued, leased, running and parked) and a project
+ * @returns {Promise<(Job & { position?: number })[]>} The jobs
+ */
+export const list = async (deps, query = {}) => {
+  const states =
+    query.state === undefined ? [...QUEUE_STATES] : [query.state].flat();
+  let where = `state IN ${sqlList(states)}`;
+  /** @type {string[]} */
+  const params = [...states];
+
+  if (query.project) {
+    const project = await deps.projects.get(query.project);
+
+    where += ' AND project_id = ?';
+    params.push(project.id);
+  }
+
+  const rows = await deps.store.all(
+    `SELECT * FROM jobs WHERE ${where} ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${QUEUE_LIST_LIMIT}`,
+    params
+  );
+  const queued = await queuedOrder(deps);
+  const order = new Map(queued.map((row, index) => [row.id, index + 1]));
+
+  return rows.map(row => {
+    const job = toJob(row);
+    const position = order.get(job.id);
+
+    return position === undefined ? job : { ...job, position };
+  });
+};
+
+/**
+ * Cancels a job that has not finished yet.
+ *
+ * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {string} id - The job id
+ * @param {Actor & { reason?: string }} actor - Who cancelled it, and why
+ * @returns {Promise<Job>} The cancelled job
+ */
+export const cancel = async (deps, id, actor) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    if (!QUEUE_STATES.includes(row.state)) {
+      throw conflict(`job ${id} is ${row.state} and cannot be cancelled`);
+    }
+
+    const now = clock.now();
+
+    await store.run(
+      `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,
+         lease_expires_at = NULL
+       WHERE id = ? AND state = ?`,
+      [now, now, actor.reason ?? `cancelled by ${actor.by}`, id, row.state]
+    );
+    await tx.append('job.cancelled', jobSubject(row), {
+      jobId: id,
+      projectId: row.project_id,
+      nodeId: row.lease_node,
+      previousState: row.state,
+      pid: num(row.pid),
+      by: actor.by,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Holds a queued job: it stays out of scheduling (state parked, reason
+ * held) until resumed.
+ *
+ * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {string} id - The job id
+ * @param {Actor} actor - Who held it
+ * @returns {Promise<Job>} The parked job
+ */
+export const park = async (deps, id, actor) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    if (row.state !== 'queued') {
+      throw conflict(
+        `only queued jobs can be parked (job ${id} is ${row.state})`
+      );
+    }
+
+    const metadata = { ...fromJson(row.metadata, {}), parkReason: 'held' };
+
+    await store.run(
+      "UPDATE jobs SET state = 'parked', updated_at = ?, metadata = ? WHERE id = ? AND state = 'queued'",
+      [clock.now(), toJson(metadata), id]
+    );
+    await tx.append('job.parked', jobSubject(row), {
+      jobId: id,
+      projectId: row.project_id,
+      reason: 'held',
+      by: actor.by,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Queues a parked or cancelled job again at its old place, with its
+ * attempts reset.
+ *
+ * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {string} id - The job id
+ * @param {Actor} actor - Who resumed it
+ * @returns {Promise<Job>} The queued job
+ */
+export const resume = async (deps, id, actor) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    if (row.state !== 'parked' && row.state !== 'cancelled') {
+      throw conflict(
+        `only parked or cancelled jobs can be resumed (job ${id} is ${row.state})`
+      );
+    }
+
+    await store.run(
+      `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, finished_at = NULL,
+         lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
+       WHERE id = ? AND state = ?`,
+      [clock.now(), toJson(unparkedMetadata(row)), id, row.state]
+    );
+    await tx.append('job.requeued', jobSubject(row), {
+      jobId: id,
+      projectId: row.project_id,
+      reason: 'resume',
+      by: actor.by,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Queues a failed, parked or cancelled job again at the end of its
+ * priority, with its attempts and results reset.
+ *
+ * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {string} id - The job id
+ * @param {Actor} actor - Who retried it
+ * @returns {Promise<Job>} The queued job
+ */
+export const retry = async (deps, id, actor) => {
+  const { store, tx, clock } = deps;
+
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+
+    if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
+      throw conflict(
+        `only failed, parked or cancelled jobs can be retried (job ${id} is ${row.state})`
+      );
+    }
+
+    const rank = await endRank(deps, Number(row.priority));
+
+    await store.run(
+      `UPDATE jobs SET state = 'queued', attempts = 0, rank = ?, available_at = NULL, error = NULL, exit_code = NULL,
+         result_summary = NULL, started_at = NULL, finished_at = NULL, lease_node = NULL, lease_token = NULL,
+         lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
+       WHERE id = ? AND state = ?`,
+      [rank, clock.now(), toJson(unparkedMetadata(row)), id, row.state]
+    );
+    await tx.append('job.requeued', jobSubject(row), {
+      jobId: id,
+      projectId: row.project_id,
+      reason: 'retry',
+      by: actor.by,
+    });
+  });
+
+  return reload(deps, id);
+};
+
+/**
+ * Cancels every queued (or parked) job, optionally of one project.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and projects
+ * @param {{ project?: string, state?: 'queued' | 'parked' }} filter - The
+ * state to clear (default queued) and a project
+ * @param {Actor} actor - Who cleared the queue
+ * @returns {Promise<{ cancelled: number, ids: string[] }>} The cancelled
+ * jobs
+ */
+export const clear = async (deps, filter, actor) => {
+  const { store, tx, clock } = deps;
+  const state = filter.state ?? 'queued';
+
+  if (state !== 'queued' && state !== 'parked') {
+    throw invalid('clear only applies to queued or parked jobs');
+  }
+
+  let project = null;
+
+  if (filter.project) {
+    project = await deps.projects.get(filter.project);
+  }
+
+  return tx.run(async () => {
+    const rows = await store.all(
+      `SELECT id FROM jobs WHERE state = ?${project ? ' AND project_id = ?' : ''}${forUpdate(store)}`,
+      project ? [state, project.id] : [state]
+    );
+    const now = clock.now();
+    const ids = rows.map(row => /** @type {string} */ (row.id));
+
+    for (const jobId of ids) {
+      await store.run(
+        "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",
+        [now, now, `queue cleared by ${actor.by}`, jobId, state]
+      );
+    }
+
+    await tx.append('queue.cleared', null, {
+      count: ids.length,
+      state,
+      projectId: project?.id ?? null,
+      ids: ids.slice(0, CLEAR_EVENT_IDS),
+      by: actor.by,
+    });
+
+    return { cancelled: ids.length, ids };
+  });
+};

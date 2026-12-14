@@ -1,0 +1,116 @@
+import { rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { pathExists, readJsonFile } from '#core/fs.mjs';
+
+import { STOP_FILE } from './constants.mjs';
+import { jobStatusSchema } from './schemas.mjs';
+
+/** @import { Clock, Paths } from '#core/types.d.ts' */
+/**
+ * @import {
+ *   ExecJob,
+ *   JobState,
+ *   JobStatus,
+ *   PidInfo,
+ *   TrackedJob,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Whether a file the wrapper wrote belongs to this attempt (files of older
+ * wrappers carry no attempt).
+ *
+ * @param {{ attempt?: string }} file - The pidfile or status
+ * @param {TrackedJob} item - The job
+ * @returns {boolean} True unless it names another attempt
+ */
+const ofThisAttempt = (file, item) =>
+  file.attempt === undefined || file.attempt === item.state.attempt;
+
+/**
+ * A job as this node tracks it, from its leased job and state.
+ *
+ * @param {Clock} clock - The daemon's clock: the lease counts as renewed now
+ * @param {ExecJob} job - The leased job
+ * @param {JobState} state - Its executor state
+ * @returns {TrackedJob} The tracked job
+ */
+export const newTrackedJob = (clock, job, state) => ({
+  id: job.id,
+  token: job.leaseToken,
+  state,
+  pid: null,
+  stopping: null,
+  signalled: false,
+  finishing: false,
+  settled: false,
+  renewedAt: clock.now(),
+  killTimer: null,
+});
+
+/**
+ * This attempt's pidfile.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<PidInfo | null>} The pids, or null when missing or left by
+ * another attempt
+ */
+export const readPid = async (paths, item) => {
+  /** @type {PidInfo | null} */
+  const info = await readJsonFile(paths.job(item.id).pidfile);
+  if (!info || !Number.isInteger(info.pid)) {
+    return null;
+  }
+
+  return ofThisAttempt(info, item) ? info : null;
+};
+
+/**
+ * This attempt's status.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<JobStatus | null>} The status, or null while it runs (or
+ * for a late write by another attempt)
+ */
+export const readStatus = async (paths, item) => {
+  const raw = await readJsonFile(paths.job(item.id).status);
+  const parsed = jobStatusSchema.safeParse(raw);
+  if (!parsed.success) {
+    return null;
+  }
+
+  return ofThisAttempt(parsed.data, item) ? parsed.data : null;
+};
+
+/**
+ * A retry starts clean: the previous attempt's status, pidfile, result and stop
+ * request must not be read as this one's. Its output and stderr are kept next
+ * to the new ones as `<file>.<attempt>`.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {ExecJob} job - The job
+ * @returns {Promise<void>}
+ */
+export const resetAttempt = async (paths, job) => {
+  const files = paths.job(job.id);
+  const stale = [
+    files.status,
+    files.pidfile,
+    files.result,
+    join(files.dir, STOP_FILE),
+  ];
+  for (const file of stale) {
+    await rm(file, { force: true });
+  }
+
+  const previous = Math.max(1, job.attempts);
+  for (const file of [files.output, files.stderr]) {
+    const exists = await pathExists(file);
+    if (exists) {
+      await rename(file, `${file}.${previous}`);
+    }
+  }
+};

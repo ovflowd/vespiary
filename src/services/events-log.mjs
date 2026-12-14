@@ -1,0 +1,285 @@
+import { every } from '#core/schedule.mjs';
+
+import {
+  EVENT_LIST_LIMIT,
+  EVENT_TAIL_BATCH,
+  EVENT_TAIL_INTERVAL_MS,
+  MAX_EVENT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
+  RECENT_LIMIT,
+} from './constants.mjs';
+import {
+  bindOperations,
+  clampLimit,
+  fromJson,
+  sqlList,
+  whereClause,
+} from './utils.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   EventsLogService,
+ *   ServiceDeps,
+ *   SqlCondition,
+ *   Subject,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Maps an `events` row.
+ *
+ * @param {Row} row - The row
+ * @returns {VespiaryEvent} The event
+ */
+export const toEvent = row => ({
+  id: Number(row.id),
+  at: Number(row.at),
+  type: row.type,
+  nodeId: row.node_id,
+  subjectKind: row.subject_kind ?? null,
+  subjectId: row.subject_id ?? null,
+  data: fromJson(row.data, {}),
+});
+
+/**
+ * Whether an event type filter is a prefix (`job.` or `job.*`).
+ *
+ * @param {string} type - The filter
+ * @returns {boolean} True for a prefix filter
+ */
+const isPrefix = type => type.endsWith('.') || type.endsWith('.*');
+
+/**
+ * The condition matching any of the given types or type prefixes.
+ *
+ * @param {string[] | undefined} types - Exact types and prefixes
+ * @returns {SqlCondition} The condition, or nothing without filters
+ */
+const typeCondition = types => {
+  if (!types?.length) {
+    return null;
+  }
+
+  const exact = types.filter(type => !isPrefix(type));
+  const patterns = types
+    .filter(isPrefix)
+    .map(prefix => `${prefix.replace(/\*$/, '').replaceAll(/[%_]/g, '')}%`);
+  const clauses = [
+    ...exact.map(() => 'type = ?'),
+    ...patterns.map(() => 'type LIKE ?'),
+  ];
+
+  return [`(${clauses.join(' OR ')})`, ...exact, ...patterns];
+};
+
+/**
+ * Persists an event and emits it on the bus (after commit when called
+ * inside a transaction).
+ *
+ * @param {ServiceDeps} deps - The transactor
+ * @param {string} type - The event type
+ * @param {{ subject?: Subject | null, data?: Record<string, unknown> }}
+ * [options] - What the event is about, and its payload
+ * @returns {Promise<VespiaryEvent>} The event
+ */
+const append = ({ tx }, type, options = {}) =>
+  tx.append(type, options.subject ?? null, options.data ?? {});
+
+/**
+ * Events with an id above `after`, oldest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ after?: number, limit?: number, types?: string[],
+ * subjectKind?: string, subjectId?: string }} [query] - The cursor and
+ * filters; a type ending in `.` or `.*` is a prefix
+ * @returns {Promise<VespiaryEvent[]>} The events
+ */
+const list = async ({ store }, query = {}) => {
+  const { where, params } = whereClause([
+    ['id > ?', query.after ?? 0],
+    query.subjectKind && ['subject_kind = ?', query.subjectKind],
+    query.subjectId && ['subject_id = ?', query.subjectId],
+    typeCondition(query.types),
+  ]);
+  const rows = await store.all(
+    `SELECT * FROM events ${where} ORDER BY id ASC LIMIT ?`,
+    [...params, clampLimit(query.limit, EVENT_LIST_LIMIT, MAX_EVENT_LIST_LIMIT)]
+  );
+
+  return rows.map(toEvent);
+};
+
+/**
+ * The most recent events, newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ limit?: number, before?: number, types?: string[] }} [query]
+ * - A page cursor and exact types
+ * @returns {Promise<VespiaryEvent[]>} The events
+ */
+const recent = async ({ store }, query = {}) => {
+  const { where, params } = whereClause([
+    query.before && ['id < ?', query.before],
+    query.types?.length && [`type IN ${sqlList(query.types)}`, ...query.types],
+  ]);
+  const rows = await store.all(
+    `SELECT * FROM events ${where} ORDER BY id DESC LIMIT ?`,
+    [...params, clampLimit(query.limit, RECENT_LIMIT, MAX_LIST_LIMIT)]
+  );
+
+  return rows.map(toEvent);
+};
+
+/**
+ * The newest event of a type, optionally about one subject.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} type - The event type
+ * @param {{ subjectId?: string }} [filter] - The subject
+ * @returns {Promise<VespiaryEvent | null>} The event, or null
+ */
+const latest = async ({ store }, type, filter = {}) => {
+  const { where, params } = whereClause([
+    ['type = ?', type],
+    filter.subjectId && ['subject_id = ?', filter.subjectId],
+  ]);
+  const row = await store.get(
+    `SELECT * FROM events ${where} ORDER BY id DESC LIMIT 1`,
+    params
+  );
+
+  return row ? toEvent(row) : null;
+};
+
+/**
+ * The id of the newest event.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<number>} The id, 0 when there is none
+ */
+const maxId = async ({ store }) => {
+  const row = await store.get('SELECT MAX(id) AS id FROM events');
+
+  return Number(row?.id ?? 0);
+};
+
+/**
+ * Deletes events recorded before a time.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {number} olderThan - The cut-off, in ms since the epoch
+ * @returns {Promise<number>} How many events were deleted
+ */
+const prune = async ({ store }, olderThan) => {
+  const result = await store.run('DELETE FROM events WHERE at < ?', [
+    olderThan,
+  ]);
+
+  return result.changes;
+};
+
+/**
+ * Re-emits, flagged `remote`, the events other nodes wrote after `last`.
+ *
+ * @param {ServiceDeps} deps - The store, the bus and this node's id
+ * @param {number} last - The newest id already seen
+ * @returns {Promise<number>} The newest id seen now
+ */
+const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
+  const rows = await store.all(
+    `SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT ${EVENT_TAIL_BATCH}`,
+    [last]
+  );
+  let newest = last;
+
+  for (const row of rows) {
+    const event = toEvent(row);
+
+    newest = Math.max(newest, event.id);
+
+    if (event.nodeId !== nodeId) {
+      events.emit(event.type, { ...event, remote: true });
+    }
+  }
+
+  return newest;
+};
+
+/**
+ * Cluster members share one events table: poll it for rows written by other
+ * nodes and re-emit them on the local bus (flagged `remote`), so SSE clients
+ * and modules here see the whole cluster. The first poll only finds where
+ * the table ends; a poll still running when the next is due skips it.
+ *
+ * @param {ServiceDeps} deps - The store, the bus, this node's id and logger
+ * @param {{ intervalMs?: number }} [options] - The poll interval
+ * @returns {() => void} Stops the tail
+ */
+const startRemoteTail = (deps, options = {}) => {
+  let last = -1;
+
+  /**
+   * Finds where the table ends on the first poll, then re-emits what other
+   * nodes wrote since.
+   *
+   * @returns {Promise<void>}
+   */
+  const poll = async () => {
+    if (last < 0) {
+      last = await maxId(deps);
+    } else {
+      last = await emitRemoteEvents(deps, last);
+    }
+  };
+
+  /**
+   * Logs a failed poll; the next one tries again.
+   *
+   * @param {unknown} error - What the poll threw
+   * @returns {void}
+   */
+  const onError = error => deps.log.warn({ err: error }, 'event tail failed');
+
+  /**
+   * Runs the first poll right away instead of one interval later.
+   *
+   * @returns {Promise<void>}
+   */
+  const pollNow = async () => {
+    try {
+      await poll();
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  const timer = every(
+    options.intervalMs ?? EVENT_TAIL_INTERVAL_MS,
+    poll,
+    onError
+  );
+
+  void pollNow();
+
+  return () => clearInterval(timer);
+};
+
+/**
+ * The persistent event log behind the bus: paging, pruning and the cluster
+ * tail.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, bus, node id and logger
+ * @returns The events log service
+ */
+export const createEventsLogService = deps =>
+  bindOperations(deps, {
+    append,
+    list,
+    recent,
+    latest,
+    maxId,
+    prune,
+    startRemoteTail,
+  });

@@ -1,0 +1,88 @@
+import type { z } from 'zod';
+
+import type { Services } from '#services/types.d.ts';
+
+import type { bootstrapFileSchema } from './bootstrap-schema.mjs';
+import type { CLUSTER_MODES, LOG_LEVELS } from './constants.mjs';
+import type { SECTION_SCHEMAS } from './settings.mjs';
+
+export type SettingsSection = keyof typeof SECTION_SCHEMAS;
+
+export type Settings = {
+  [K in SettingsSection]: z.output<(typeof SECTION_SCHEMAS)[K]>;
+};
+
+export type ValuePath = (string | number)[];
+
+/** A `VESPIARY_*` variable that overrides one config key. */
+export interface EnvOverride {
+  name: string;
+  path: ValuePath;
+  parse?: (value: string, name: string) => unknown;
+  /** Apply even when the variable is set to an empty string. */
+  allowEmpty?: boolean;
+}
+
+export type BootstrapFile = z.output<typeof bootstrapFileSchema>;
+
+export type BootstrapFileInput = z.input<typeof bootstrapFileSchema>;
+
+export interface BootstrapConfig {
+  home: string;
+  configFile: string;
+  configFileFound: boolean;
+  listen: {
+    host: string;
+    port: number;
+    trustProxy: boolean | string | string[];
+  };
+  socket: string;
+  logLevel: (typeof LOG_LEVELS)[number];
+  /** SQLite: `url` is the database file path. */
+  store: { driver: 'sqlite' | 'postgres'; url: string };
+  cluster: {
+    mode: (typeof CLUSTER_MODES)[number];
+    nodeName: string;
+    primaryUrl: string | null;
+    nodeToken: string | null;
+    labels: string[];
+    capacity: number | null;
+  };
+  executor: { agentUser: string | null; agentSocket: string };
+  masterKey: { file: string } | { env: string };
+  seed: BootstrapFile['seed'];
+}
+
+export interface LoadBootstrapOptions {
+  env?: NodeJS.ProcessEnv;
+  configFile?: string;
+  home?: string;
+}
+
+/** What `applySeed` uses of the services, so the CLI's REST facade can implement exactly this. */
+export interface SeedServices {
+  settings: Pick<Services['settings'], 'isWritten' | 'update'>;
+  projects: Pick<Services['projects'], 'find' | 'create' | 'update'>;
+  people: Pick<Services['people'], 'list' | 'create' | 'update'>;
+  accounts: Pick<Services['accounts'], 'list' | 'create' | 'update'>;
+}
+
+export interface SeedReport {
+  /** Sections written. */
+  settings: string[];
+  /** Names created or (with force) updated. */
+  projects: string[];
+  people: string[];
+  /** `provider/label` of each account. */
+  accounts: string[];
+}
+
+export interface ApplySeedOptions {
+  services: SeedServices;
+  seed: BootstrapConfig['seed'];
+  /** Overwrite what already exists (`vespiary config import --force`). */
+  force?: boolean;
+  env?: NodeJS.ProcessEnv;
+  /** Who the settings writes are attributed to. */
+  by?: string;
+}

@@ -1,0 +1,54 @@
+import { z } from 'zod';
+
+/** Public ceremony endpoints: generous for a human, tight for a script. */
+export const PUBLIC_LIMIT = { rateLimit: { max: 30, timeWindow: '1 minute' } };
+
+/** Endpoints that check a secret code. */
+export const SECRET_LIMIT = { rateLimit: { max: 10, timeWindow: '1 minute' } };
+
+export const CEREMONY_TIMEOUT_MS = 120_000;
+
+/** The AAGUID authenticators report when they do not identify themselves. */
+export const EMPTY_AAGUID = '00000000-0000-0000-0000-000000000000';
+
+export const label = z.string().trim().min(1).max(100);
+
+export const code = z.string().trim().min(1).max(200);
+
+export const codeBody = z.strictObject({ code });
+
+const credentialJson = z.looseObject({
+  id: z.string().min(1).max(1024),
+  rawId: z.string().min(1).max(1024),
+  type: z.literal('public-key'),
+  response: z.looseObject({ clientDataJSON: z.string().min(1).max(16_384) }),
+  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const registerOptionsBody = z.strictObject({
+  label: label.optional(),
+  setupCode: code.optional(),
+  invite: code.optional(),
+});
+
+export const ceremonyBody = z.strictObject({
+  ceremonyId: z.string().min(1).max(200),
+  response: credentialJson,
+});
+
+export const sessionParams = z.strictObject({
+  id: z.string().regex(/^[0-9a-f]{64}$/, 'a session id'),
+});
+
+export const passkeyParams = z.strictObject({
+  id: z.string().min(1).max(1024),
+});
+
+export const inviteParams = z.strictObject({
+  id: z.string().regex(/^[0-9a-f]{16}$/),
+});
+
+export const inviteBody = z.strictObject({
+  label,
+  ttlHours: z.number().int().min(1).max(720).default(24),
+});

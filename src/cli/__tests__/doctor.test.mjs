@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { startTestDaemon } from '#test/daemon.mjs';
+
+import { agentCheck, providerRoles } from '../doctor/agents.mjs';
+import { nodeVersionOk } from '../doctor/environment.mjs';
+import { runtimeChecks } from '../doctor/runtime.mjs';
+import { webauthnCheck } from '../doctor/webauthn.mjs';
+import { parseSse } from '../sse.mjs';
+import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+const listen = { host: '127.0.0.1', port: 7700 };
+/**
+ * @param {string | null} rpId
+ * @param {string[]} origins
+ * @param {string | null} [publicUrl]
+ */
+const settings = (rpId, origins, publicUrl = null) => ({
+  dashboard: { rpId, origins },
+  instance: { publicUrl },
+});
+
+describe('doctor checks', () => {
+  it('compares Node versions against the minimum', () => {
+    assert.equal(nodeVersionOk('24.12.0'), true);
+    assert.equal(nodeVersionOk('24.11.9'), false);
+    assert.equal(nodeVersionOk('26.0.0'), true);
+    assert.equal(nodeVersionOk('22.20.0'), false);
+  });
+
+  it('accepts localhost without origins and HTTPS origins covered by the rpId', () => {
+    assert.equal(webauthnCheck(settings(null, []), listen).status, 'ok');
+    const covered = webauthnCheck(
+      settings(
+        'example.com',
+        ['https://hive.example.com', 'https://example.com'],
+        'https://hive.example.com'
+      ),
+      listen
+    );
+    assert.equal(covered.status, 'ok');
+  });
+
+  it('fails what browsers refuse', () => {
+    const http = webauthnCheck(
+      settings(null, ['http://hive.example.com']),
+      listen
+    );
+    assert.equal(http.status, 'fail');
+    assert.match(http.detail, /plain http/);
+    const ip = webauthnCheck(
+      settings('10.0.0.5', ['https://10.0.0.5']),
+      listen
+    );
+    assert.equal(ip.status, 'fail');
+    assert.match(ip.detail, /IP address/);
+    const mismatch = webauthnCheck(
+      settings('other.org', ['https://hive.example.com']),
+      listen
+    );
+    assert.match(mismatch.detail, /does not cover/);
+  });
+
+  it('warns about setups that will not work from a browser', () => {
+    const exposed = webauthnCheck(settings(null, []), {
+      host: '0.0.0.0',
+      port: 7700,
+    });
+    assert.equal(exposed.status, 'warn');
+    const publicUrl = webauthnCheck(
+      settings(
+        null,
+        ['https://hive.example.com'],
+        'https://elsewhere.example.com'
+      ),
+      listen
+    );
+    assert.equal(publicUrl.status, 'warn');
+  });
+});
+
+describe('vespiary doctor', () => {
+  /** @type {TestDaemon} */
+  let d;
+  /** @type {{ dir: string, cleanup: () => Promise<void> }} */
+  let temp;
+  /** @type {string} */
+  let bin;
+
+  before(async () => {
+    d = await startTestDaemon();
+    temp = await tempDir();
+    bin = await fakeBin(temp.dir, {
+      claude: 'echo "2.1.346 (Claude Code)"',
+      codex: 'echo "codex-cli 0.177.3"',
+      opencode: 'echo "2.5.1"',
+      grok: 'echo "grok 1.0.106"',
+    });
+  });
+
+  after(async () => {
+    await d.stop();
+    await temp.cleanup();
+  });
+
+  it('checks tools, agents, the daemon and the store', async () => {
+    const result = await cli(['doctor', '--json'], {
+      env: {
+        VESPIARY_HOME: d.home,
+        HOME: temp.dir,
+        PATH: `${bin}:/usr/bin:/bin`,
+      },
+    });
+    const report = result.json();
+    const byId = Object.fromEntries(
+      report.checks.map((/** @type {any} */ check) => [check.id, check])
+    );
+    assert.equal(byId.node.status, 'ok');
+    assert.equal(byId.git.status, 'ok');
+    assert.equal(byId.daemon.status, 'ok', byId.daemon.detail);
+    assert.equal(byId.store.status, 'ok');
+    assert.equal(byId['agent:claude'].status, 'ok');
+    assert.equal(byId['agent:claude'].data.version, '2.1.346');
+    assert.equal(byId['agent:codex'].data.version, '0.177.3');
+    assert.equal(byId.webauthn.status, 'ok');
+    assert.equal(result.code, report.ok ? 0 : 1);
+  });
+
+  it('checks the store directly when the daemon is down and reports missing agents', async () => {
+    const empty = await fakeBin(`${temp.dir}/none`, {});
+    const result = await cli(['doctor', '--json'], {
+      env: {
+        VESPIARY_HOME: temp.dir,
+        VESPIARY_SOCKET: `${temp.dir}/gone.sock`,
+        HOME: temp.dir,
+        PATH: empty,
+      },
+    });
+    const report = result.json();
+    const byId = Object.fromEntries(
+      report.checks.map((/** @type {any} */ check) => [check.id, check])
+    );
+    assert.equal(byId.daemon.status, 'fail');
+    assert.equal(byId.git.status, 'fail');
+    assert.equal(byId['agent:claude'].status, 'skip');
+    assert.match(byId['agent:claude'].detail, /vespiary install agents claude/);
+    assert.equal(byId.webauthn.status, 'skip');
+    assert.equal(report.ok, false);
+    assert.equal(result.code, 1);
+    const text = await cli(['doctor'], {
+      env: {
+        VESPIARY_HOME: temp.dir,
+        VESPIARY_SOCKET: `${temp.dir}/gone.sock`,
+        HOME: temp.dir,
+        PATH: empty,
+      },
+    });
+    assert.match(text.stdout, /git/);
+  });
+
+  it('fails when an uninitialised home has no daemon, even with every tool installed', async () => {
+    const git = await fakeBin(`${temp.dir}/git-only`, {
+      git: 'echo "git version 2.50.0"',
+    });
+    const result = await cli(['doctor', '--json'], {
+      env: {
+        VESPIARY_HOME: `${temp.dir}/nonexistent`,
+        HOME: temp.dir,
+        PATH: git,
+      },
+    });
+    const report = result.json();
+    const byId = Object.fromEntries(
+      report.checks.map((/** @type {any} */ check) => [check.id, check])
+    );
+    assert.equal(byId.git.status, 'ok');
+    assert.equal(byId.daemon.status, 'fail');
+    assert.equal(report.ok, false);
+    assert.equal(result.code, 1);
+  });
+
+  it('fails when the configured swarm provider is not installed', async () => {
+    const claudeOnly = await fakeBin(`${temp.dir}/claude-only`, {
+      claude: 'echo "2.1.346 (Claude Code)"',
+      git: 'echo "git version 2.50.0"',
+    });
+    const result = await cli(['doctor', '--json'], {
+      env: { VESPIARY_HOME: d.home, HOME: temp.dir, PATH: claudeOnly },
+    });
+    const report = result.json();
+    const byId = Object.fromEntries(
+      report.checks.map((/** @type {any} */ check) => [check.id, check])
+    );
+    assert.equal(byId['agent:codex'].status, 'fail');
+    assert.match(byId['agent:codex'].detail, /the swarm provider/);
+    assert.equal(byId['agent:grok'].status, 'skip');
+    assert.equal(byId['agent:claude'].status, 'ok');
+    assert.match(byId['agent:claude'].detail, /the orchestrator provider/);
+    assert.equal(report.ok, false);
+    assert.equal(result.code, 1);
+  });
+});
+
+describe('doctor runtime checks', () => {
+  const healthy = {
+    orchestrator: { enabled: true },
+    swarm: { maxConcurrentJobs: 3 },
+  };
+
+  it('fails a failed orchestrator and warns about a paused swarm, broken channels and accounts', () => {
+    const checks = runtimeChecks(
+      { orchestrator: { state: 'failed', error: 'claude exited 1' } },
+      { ...healthy, swarm: { maxConcurrentJobs: 0 } },
+      {
+        channels: [
+          {
+            id: 'telegram',
+            enabled: true,
+            status: 'error',
+            detail: 'invalid bot token',
+          },
+        ],
+        accounts: [
+          {
+            provider: 'claude',
+            label: 'default',
+            enabled: true,
+            lastError: '401 invalid key',
+          },
+        ],
+        executor: null,
+      }
+    );
+    const byId = Object.fromEntries(checks.map(check => [check.id, check]));
+    assert.equal(byId.orchestrator?.status, 'fail');
+    assert.match(String(byId.orchestrator?.detail), /claude exited 1/);
+    assert.equal(byId.swarm?.status, 'warn');
+    assert.equal(byId.messaging?.status, 'warn');
+    assert.match(
+      String(byId.messaging?.detail),
+      /telegram in error: invalid bot token/
+    );
+    assert.equal(byId.accounts?.status, 'warn');
+    assert.match(
+      String(byId.accounts?.detail),
+      /claude\/default: 401 invalid key/
+    );
+  });
+
+  it('is quiet on a healthy runtime and without the messaging module', () => {
+    const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: true,
+        notReady: null,
+        launcher: 'isolated',
+      },
+    });
+    assert.deepEqual(
+      checks.map(check => [check.id, check.status]),
+      [
+        ['executor', 'ok'],
+        ['orchestrator', 'ok'],
+        ['swarm', 'ok'],
+        ['accounts', 'skip'],
+      ]
+    );
+  });
+
+  it('fails an executor that leases no jobs, with the reason', () => {
+    const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: false,
+        notReady: 'executor.agentUser vespiary-agent does not exist',
+      },
+    });
+    const executor = checks.find(check => check.id === 'executor');
+    assert.equal(executor?.status, 'fail');
+    assert.match(
+      String(executor?.detail),
+      /no jobs are leased: executor.agentUser vespiary-agent does not exist/
+    );
+  });
+
+  it('only fails missing agents the settings use', () => {
+    const roles = providerRoles({
+      orchestrator: { enabled: false, provider: 'claude' },
+      swarm: { provider: 'codex', review: { enabled: true, provider: 'grok' } },
+    });
+    assert.deepEqual(
+      [...roles],
+      [
+        ['codex', ['swarm']],
+        ['grok', ['reviewer']],
+      ]
+    );
+    assert.equal(
+      agentCheck('claude', { installed: false }, roles.get('claude')).status,
+      'skip'
+    );
+    assert.equal(
+      agentCheck('codex', { installed: false }, roles.get('codex')).status,
+      'fail'
+    );
+  });
+});
+
+describe('parseSse', () => {
+  it('parses frames split across chunks, with ids and multi-line data', async () => {
+    const encoder = new TextEncoder();
+    const chunks = [
+      'id: 1\nevent: job.state\nda',
+      'ta: {"a":1}\n\n: keep-alive\n\nid: 2\ndata: line one\ndata: line two\n\n',
+    ];
+    const body = new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
+      },
+    });
+    /** @type {any[]} */
+    const events = [];
+    for await (const event of parseSse(body)) {
+      events.push(event);
+    }
+    assert.deepEqual(events, [
+      { id: '1', event: 'job.state', data: '{"a":1}' },
+      { id: '2', event: 'message', data: 'line one\nline two' },
+    ]);
+  });
+});

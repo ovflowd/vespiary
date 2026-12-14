@@ -1,0 +1,541 @@
+import { unavailable } from '#core/errors.mjs';
+
+import {
+  ADOPTED,
+  EXIT_LINES,
+  FAILED_STARTS_ALERT,
+  KV,
+  PANE_LINES,
+  QUICK_EXIT_MS,
+  START_BACKOFF_MS,
+  STARTING_GRACE_MS,
+} from './constants.mjs';
+import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
+import { classifyPane, paneSignature } from './pane.mjs';
+import {
+  buildInteractiveInvocation,
+  describeQuickExit,
+  startTmuxSession,
+} from './tmux-launch.mjs';
+import { TranscriptUsage } from './transcript-usage.mjs';
+
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+/** @import { SessionSetup } from './setup.mjs' */
+/**
+ * @import {
+ *   GuardAction,
+ *   GuardResult,
+ *   PaneState,
+ *   PaneView,
+ *   Prepared,
+ *   Session,
+ *   Tmux,
+ * } from './types.d.ts'
+ */
+
+const NO_HINTS = { busy: [], ready: [], dialog: [] };
+
+/**
+ * Runs the orchestrator's interactive CLI in tmux: launches it, types into it,
+ * watches its pane with the guard, relaunches it when it ends, and counts its
+ * tokens from the CLI's transcripts.
+ */
+export class TmuxDriver {
+  #quickExits = 0;
+
+  #nextStartAt = 0;
+
+  #exitText = '';
+
+  /**
+   * Creates the driver of one controller.
+   *
+   * @param {object} deps - What the driver works with
+   * @param {OrchestratorRuntime} deps.runtime - The shared runtime
+   * @param {SessionSetup} deps.setup - Prepares sessions
+   * @param {Tmux} deps.tmux - The tmux session
+   * @param {(ms: number) => Promise<void>} deps.sleep - Waits
+   * @param {number} deps.typeDelayMs - The pause after typing, before Enter
+   * @param {string} deps.nodePath - The Node.js binary that runs the launcher
+   * @param {string} deps.launcherPath - The launcher script
+   */
+  constructor({
+    runtime,
+    setup,
+    tmux,
+    sleep,
+    typeDelayMs,
+    nodePath,
+    launcherPath,
+  }) {
+    this.runtime = runtime;
+    this.setup = setup;
+    this.tmux = tmux;
+    this.sleep = sleep;
+    this.typeDelayMs = typeDelayMs;
+    /** @type {[string, string]} */
+    this.launcher = [nodePath, launcherPath];
+    this.usage = new TranscriptUsage(runtime);
+  }
+
+  /**
+   * The key the start of a provider's session is saved under.
+   *
+   * @param {string} providerId - The provider
+   * @returns {string} The key
+   */
+  #startedKey(providerId) {
+    return `started:${this.runtime.nodeId}:${providerId}`;
+  }
+
+  /**
+   * Records a session that just started: its start, its usage, and a fresh
+   * guard.
+   *
+   * @param {Prepared} prepared - The prepared session
+   * @param {string} reason - Why it started
+   * @returns {Promise<Session>} The session
+   */
+  async #recordStart({ adapter, account, build, settings }, reason) {
+    const { runtime } = this;
+    const accountId = account?.id ?? null;
+    const gated = build.gateCommand !== null;
+    await runtime.services.kv.set(KV, this.#startedKey(adapter.id), {
+      accountId,
+      gated,
+    });
+    await runtime.services.kv.set(KV, 'node', runtime.nodeId);
+    runtime.launches += 1;
+    runtime.guard = {
+      ...initialGuardState(runtime.clock.now()),
+      lastRestartAt: runtime.guard.lastRestartAt,
+      alerts: runtime.guard.alerts,
+    };
+    runtime.lastError = null;
+    this.#exitText = '';
+
+    return {
+      provider: adapter.id,
+      model: settings.model,
+      mode: 'tmux',
+      accountId,
+      startedAt: runtime.clock.now(),
+      reason,
+      gated,
+    };
+  }
+
+  /**
+   * Launches a new session.
+   *
+   * @param {{ reason: string, resume: boolean }} options - Why, and whether to
+   * continue the last conversation
+   * @returns {Promise<void>}
+   */
+  async launch({ reason, resume }) {
+    const { runtime } = this;
+    const leading = await runtime.stillLeader(
+      'starting the orchestrator session'
+    );
+    if (!leading) {
+      throw unavailable('this node no longer leads the cluster');
+    }
+
+    const current = await runtime.services.settings.get('orchestrator');
+    const started = await runtime.services.kv.get(
+      KV,
+      this.#startedKey(current.provider)
+    );
+    const prepared = await this.setup.prepare('tmux', {
+      preferAccount: started?.accountId,
+    });
+    const accountId = prepared.account?.id ?? null;
+    // The CLI keeps its conversations in the account's home, so one made under
+    // another account cannot continue.
+    const continued =
+      resume && Boolean(started) && started.accountId === accountId;
+    const invocation = await buildInteractiveInvocation(runtime, prepared, {
+      reason,
+      continued,
+    });
+    const cursor = await startTmuxSession(this, prepared, invocation);
+    const session = await this.#recordStart(prepared, reason);
+    await this.usage.start(prepared.adapter, accountId, cursor);
+    runtime.session = session;
+    runtime.log.info(
+      { provider: prepared.adapter.id, reason, continued },
+      'orchestrator session started'
+    );
+    await runtime.setState('starting', { reason });
+  }
+
+  /**
+   * Takes over a session this node finds running after a daemon restart,
+   * counting its usage where the last run stopped.
+   *
+   * @returns {Promise<Session>} The adopted session
+   */
+  async #adopt() {
+    const { runtime } = this;
+    const settings = await runtime.services.settings.get('orchestrator');
+    const started = await runtime.services.kv.get(
+      KV,
+      this.#startedKey(settings.provider)
+    );
+    const accountId = await this.usage.adopt(settings.provider);
+    runtime.log.info('adopted the running orchestrator session');
+
+    return {
+      provider: settings.provider,
+      model: settings.model,
+      mode: 'tmux',
+      accountId,
+      startedAt: runtime.clock.now(),
+      reason: ADOPTED,
+      // Without a record of its start the session is not known to have the
+      // gate: with the gate on, it is restarted.
+      gated: started?.gated === true,
+    };
+  }
+
+  /**
+   * What the pane shows, read with the running provider's hints.
+   *
+   * @param {string} text - A pane snapshot
+   * @returns {PaneView} What it shows
+   */
+  #classify(text) {
+    const { session } = this.runtime;
+    const hints = session
+      ? this.runtime.getProvider(session.provider).paneHints
+      : NO_HINTS;
+
+    return classifyPane(text, hints);
+  }
+
+  /**
+   * Types one line and presses Enter, unless a dialog is (or becomes) visible:
+   * a keypress could answer it.
+   *
+   * @param {string} line - The line
+   * @returns {Promise<boolean>} True when it was sent
+   */
+  async typeLine(line) {
+    const before = await this.tmux.capture({ lines: PANE_LINES });
+    if (this.#classify(before).dialog) {
+      return false;
+    }
+
+    const leading = await this.runtime.stillLeader(
+      'typing into the orchestrator'
+    );
+    if (!leading) {
+      return false;
+    }
+
+    await this.tmux.sendKeys('C-u');
+    await this.tmux.sendLiteral(line);
+    await this.sleep(this.typeDelayMs);
+    const typed = await this.tmux.capture({ lines: PANE_LINES });
+    if (this.#classify(typed).dialog) {
+      return false;
+    }
+
+    await this.tmux.sendKeys('Enter');
+    await this.sleep(this.typeDelayMs);
+    const after = await this.tmux
+      .capture({ lines: PANE_LINES })
+      .catch(() => null);
+    this.runtime.guard = markTyped(
+      this.runtime.guard,
+      after === null ? null : paneSignature(after)
+    );
+
+    return true;
+  }
+
+  /**
+   * Kills the session and launches a new one.
+   *
+   * @param {{ reason: string, by: string, launchReason: string }} restart
+   * - Why, who, and what the new session is told
+   * @returns {Promise<void>}
+   */
+  async #restart({ reason, by, launchReason }) {
+    await this.kill();
+    await this.runtime.logRestart(reason, by);
+    await this.launch({ reason: launchReason, resume: true });
+  }
+
+  /**
+   * Carries out one guard action.
+   *
+   * @param {GuardAction} action - The action
+   * @returns {Promise<void>}
+   */
+  async #perform(action) {
+    if (action.type === 'alert') {
+      await this.runtime.alert(action.kind, action.level, action.text);
+
+      return;
+    }
+
+    if (action.type === 'restart') {
+      await this.#restart({
+        reason: action.reason,
+        by: 'guard',
+        launchReason: `the guard restarted it (${action.reason})`,
+      });
+
+      return;
+    }
+
+    const typed = await this.typeLine(action.text);
+    if (!typed) {
+      return;
+    }
+
+    const nudge = action.type === 'nudge';
+    if (nudge) {
+      this.runtime.decidedApprovals.clear();
+    }
+
+    await this.runtime.logNudge({
+      reason: nudge ? 'work' : 'heartbeat',
+      jobIds: nudge ? action.jobIds : [],
+    });
+  }
+
+  /**
+   * Counts a failed start, backs off before the next one, and marks the
+   * orchestrator failed, alerting the humans when it keeps failing.
+   *
+   * @param {number} now - The current time
+   * @param {string} alertText - The alert, should this failure reach the
+   * threshold
+   * @returns {Promise<void>}
+   */
+  async #failed(now, alertText) {
+    this.#quickExits += 1;
+    const step = Math.min(this.#quickExits, START_BACKOFF_MS.length - 1);
+    this.#nextStartAt = now + (START_BACKOFF_MS[step] ?? 0);
+    await this.runtime.setState('failed', { error: this.runtime.lastError });
+
+    if (this.#quickExits === FAILED_STARTS_ALERT) {
+      await this.runtime.alert('orchestrator.failed', 'error', alertText);
+    }
+  }
+
+  /**
+   * Launches a session unless the back-off says to wait.
+   *
+   * @param {string} reason - Why it starts
+   * @returns {Promise<void>}
+   */
+  async #autoStart(reason) {
+    const now = this.runtime.clock.now();
+    if (now < this.#nextStartAt) {
+      return;
+    }
+
+    try {
+      await this.launch({ reason, resume: true });
+      this.#nextStartAt = 0;
+    } catch (error) {
+      this.runtime.lastError = /** @type {Error} */ (error).message;
+      this.runtime.log.error(
+        { err: error },
+        'could not start the orchestrator'
+      );
+      await this.#failed(
+        now,
+        `The orchestrator does not start: ${this.runtime.lastError}`
+      );
+    }
+  }
+
+  /**
+   * Handles a session that ended: a quick exit counts as a failed start; then a
+   * new one starts.
+   *
+   * @param {number | null} exitStatus - The program's exit status
+   * @returns {Promise<void>}
+   */
+  async #ended(exitStatus) {
+    const { runtime } = this;
+    const session = runtime.session;
+    if (session && runtime.clock.now() - session.startedAt < QUICK_EXIT_MS) {
+      runtime.lastError = describeQuickExit(exitStatus, this.#exitText);
+      await this.#failed(
+        runtime.clock.now(),
+        `The orchestrator exits right after starting (3 times in a row): ${runtime.lastError}. Check the provider CLI and its login: vespiary orchestrator status, vespiary doctor.`
+      );
+    } else if (session) {
+      this.#quickExits = 0;
+      runtime.log.info({ exitStatus }, 'the orchestrator session ended');
+    }
+
+    runtime.session = null;
+    this.usage.clear();
+    const reason = await runtime.startReason();
+    await this.#autoStart(reason);
+  }
+
+  /**
+   * Restarts a session whose gate no longer matches the settings: only a new
+   * session can add or drop it.
+   *
+   * @param {Session} session - The running session
+   * @returns {Promise<boolean>} True when it restarted
+   */
+  async #restartForGate(session) {
+    const security = await this.runtime.services.settings.get('security');
+    if (session.gated === security.gate.enabled) {
+      return false;
+    }
+
+    await this.#restart({
+      reason: 'the gate was switched on or off',
+      by: 'settings',
+      launchReason: 'the gate was switched on or off in the settings',
+    });
+
+    return true;
+  }
+
+  /**
+   * Runs the guard over the live pane.
+   *
+   * @param {Session} session - The running session
+   * @returns {Promise<{ result: GuardResult, view: PaneView }>} The guard's
+   * verdict and what the pane shows
+   */
+  async #watch(session) {
+    const { runtime } = this;
+    const settings = await runtime.services.settings.get('orchestrator');
+    const messaging = await runtime.services.settings.get('messaging');
+    const text = await this.tmux.capture({ lines: PANE_LINES });
+    const view = classifyPane(
+      text,
+      runtime.getProvider(session.provider).paneHints
+    );
+    const pending = await runtime.gatherPending();
+    const result = evaluateGuard({
+      now: runtime.clock.now(),
+      state: runtime.guard,
+      observation: {
+        alive: true,
+        busy: view.busy,
+        dialog: view.dialog,
+        signature: paneSignature(text),
+      },
+      pending,
+      settings: settings.guard,
+      dialogAlertMs: messaging.approvals.timeoutSec * 1000,
+    });
+    runtime.guard = result.state;
+    runtime.observe(result.idleMs, result.pending, {
+      busy: view.busy,
+      dialog: view.dialog,
+    });
+
+    return { result, view };
+  }
+
+  /**
+   * Handles a pane that is gone or whose program exited: keeps what it showed,
+   * then starts a new session.
+   *
+   * @param {PaneState | null} pane - The pane's state
+   * @returns {Promise<void>}
+   */
+  async #paneGone(pane) {
+    await this.usage.collect();
+
+    if (pane) {
+      this.#exitText = await this.tmux
+        .capture({ lines: EXIT_LINES })
+        .catch(() => '');
+      await this.tmux.killSession();
+    }
+
+    await this.#ended(pane?.exitStatus ?? null);
+  }
+
+  /**
+   * One guard pass over the pane.
+   *
+   * @returns {Promise<void>}
+   */
+  async tick() {
+    const { runtime } = this;
+    const pane = await this.tmux.paneState();
+    if (!pane || pane.dead) {
+      await this.#paneGone(pane);
+
+      return;
+    }
+
+    if (!runtime.session) {
+      runtime.session = await this.#adopt();
+    }
+
+    const session = runtime.session;
+    const restarted = await this.#restartForGate(session);
+    if (restarted) {
+      return;
+    }
+
+    if (runtime.clock.now() - session.startedAt >= QUICK_EXIT_MS) {
+      this.#quickExits = 0;
+    }
+
+    await this.usage.collect();
+    const { result, view } = await this.#watch(session);
+    for (const action of result.actions) {
+      await this.#perform(action);
+    }
+
+    if (result.actions.some(action => action.type === 'restart')) {
+      return;
+    }
+
+    const starting =
+      runtime.state === 'starting' &&
+      !view.busy &&
+      !view.ready &&
+      result.idleMs < STARTING_GRACE_MS;
+    await runtime.setState(starting ? 'starting' : result.status);
+  }
+
+  /**
+   * Ends the session, counting its last usage first.
+   *
+   * @returns {Promise<void>}
+   */
+  async kill() {
+    await this.usage.collect();
+    await this.tmux.killSession();
+    this.usage.clear();
+  }
+
+  /**
+   * Forgets failed starts, so the next start runs at once.
+   *
+   * @returns {void}
+   */
+  resetBackoff() {
+    this.#nextStartAt = 0;
+    this.#quickExits = 0;
+  }
+
+  /**
+   * What the last session showed when it exited, for `pane` once tmux has let
+   * it go.
+   *
+   * @returns {string} The pane's last text
+   */
+  exitText() {
+    return this.#exitText;
+  }
+}

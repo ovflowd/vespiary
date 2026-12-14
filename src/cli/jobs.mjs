@@ -1,0 +1,177 @@
+import { namesById } from '#core/text.mjs';
+
+import { formatProvider, formatTime } from './format.mjs';
+import { onInterrupt } from './interrupt.mjs';
+
+/**
+ * @import {
+ *   Client,
+ *   Column,
+ *   CommandContext,
+ *   Output,
+ *   StyleFormat,
+ * } from './types.d.ts'
+ */
+
+/** @type {Record<string, StyleFormat>} */
+const STATE_COLORS = {
+  succeeded: 'green',
+  failed: 'red',
+  cancelled: 'red',
+  running: 'cyan',
+  leased: 'cyan',
+  parked: 'yellow',
+};
+
+/** @type {Column[]} */
+const JOB_COLUMNS = [
+  { key: 'id' },
+  { key: 'state', from: 'stateText' },
+  { key: 'priority', label: 'prio', align: 'right' },
+  { key: 'project', from: 'projectName' },
+  { key: 'provider', from: 'providerText' },
+  { key: 'attempts', label: 'try', from: 'tries' },
+  { key: 'updated', from: 'updatedAt', format: 'time' },
+  { key: 'title', max: 60 },
+];
+
+/** @type {Column[]} */
+const QUEUE_COLUMNS = [
+  { key: 'position', label: '#', align: 'right' },
+  ...JOB_COLUMNS,
+];
+
+/**
+ * Project names by id from the daemon, for showing jobs.
+ *
+ * @param {Client} client - The daemon
+ * @returns {Promise<Map<string, string>>} Project id → name
+ */
+export const fetchProjectNames = async client => {
+  const body = await client.get('/projects');
+
+  return namesById(body.projects);
+};
+
+/**
+ * A queued job with its 1-based place in scheduling order, which only the
+ * queue listing computes.
+ *
+ * @param {Client} client - The daemon
+ * @param {any} job - The job
+ * @returns {Promise<any>} The job, with `position` when it is queued
+ */
+export const withPosition = async (client, job) => {
+  if (job.state !== 'queued') {
+    return job;
+  }
+
+  const body = await client.get('/queue', { state: 'queued' });
+  const listed = body.jobs.find(
+    (/** @type {any} */ candidate) => candidate.id === job.id
+  );
+
+  return { ...job, position: listed?.position ?? null };
+};
+
+/**
+ * Prints jobs as a table, with their queue position when asked.
+ *
+ * @param {Output} out - The output
+ * @param {{ jobs: any[], names: Map<string, string>, position?: boolean }}
+ * options - The jobs, project names by id, and whether to show the queue
+ * position
+ * @returns {void}
+ */
+export const printJobTable = (out, { jobs, names, position }) => {
+  const rows = jobs.map(job => ({
+    ...job,
+    stateText: out.style(STATE_COLORS[job.state] ?? 'reset', job.state),
+    projectName: names.get(job.projectId) ?? job.projectId,
+    providerText: formatProvider(job),
+    tries: `${job.attempts}/${job.maxAttempts}`,
+  }));
+
+  out.table(rows, position ? QUEUE_COLUMNS : JOB_COLUMNS, { empty: 'no jobs' });
+};
+
+/**
+ * Prints one job in detail.
+ *
+ * @param {Output} out - The output
+ * @param {any} job - The job
+ * @param {Map<string, string>} names - Project names by id
+ * @returns {void}
+ */
+export const printJob = (out, job, names) => {
+  const position =
+    job.state === 'queued'
+      ? [/** @type {[string, unknown]} */ (['position', job.position])]
+      : [];
+
+  out.pairs([
+    ['id', job.id],
+    ['title', job.title],
+    ['state', job.state],
+    ['project', names.get(job.projectId) ?? job.projectId],
+    ['kind', job.kind],
+    ['provider', formatProvider(job)],
+    ['mode', job.mode],
+    ['priority', job.priority],
+    ...position,
+    ['attempts', `${job.attempts}/${job.maxAttempts}`],
+    ['branch', job.branch],
+    ['base', job.baseRef],
+    ['labels', job.labels],
+    ['node', job.leaseNode],
+    ['created', `${formatTime(job.createdAt)} by ${job.createdBy}`],
+    ['started', formatTime(job.startedAt)],
+    ['finished', formatTime(job.finishedAt)],
+    ['exit code', job.exitCode],
+    ['error', job.error],
+    ['summary', job.resultSummary],
+  ]);
+};
+
+/**
+ * Shows one job with its project name and queue position.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} route - The job's route, e.g. `/jobs/<id>`
+ * @returns {Promise<void>}
+ */
+export const showJob = async (ctx, route) => {
+  const client = await ctx.client();
+  const found = await client.get(route);
+  const job = await withPosition(client, found);
+  const names = await fetchProjectNames(client);
+
+  ctx.out.result(job, data => printJob(ctx.out, data, names));
+};
+
+/**
+ * Follows an SSE `chunk`/`end` stream of a job file to stdout until the job
+ * finishes or Ctrl-C.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {{ client: Client, path: string, tail: number }} options - The
+ * daemon, the file's route and how many lines to start with
+ * @returns {Promise<void>}
+ */
+export const followFile = async (ctx, { client, path, tail }) => {
+  using interrupt = onInterrupt();
+  const events = client.stream(path, {
+    query: { tail, follow: true },
+    signal: interrupt.signal,
+  });
+
+  for await (const event of events) {
+    if (event.event === 'end') {
+      break;
+    }
+
+    if (event.event === 'chunk') {
+      ctx.io.stdout.write(JSON.parse(event.data).text);
+    }
+  }
+};

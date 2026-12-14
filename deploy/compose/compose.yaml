@@ -1,0 +1,61 @@
+# Single node. Works the same with Docker Engine, Docker Desktop, Rancher Desktop (dockerd or nerdctl) and OrbStack.
+#   cp .env.example .env
+#   docker compose up -d
+#   docker compose exec vespiary vespiary setup-code
+# then open http://localhost:7700. With COMPOSE_PROFILES=postgres in .env the store is PostgreSQL instead of SQLite.
+name: vespiary
+
+services:
+  vespiary:
+    image: ${VESPIARY_IMAGE:-ghcr.io/ovflowd/vespiary:latest}
+    restart: unless-stopped
+    # Loopback only: passkeys work on http://localhost, and anything wider belongs behind a TLS reverse proxy.
+    ports:
+      - '127.0.0.1:${VESPIARY_PORT:-7700}:7700'
+    environment:
+      VESPIARY_LOG_LEVEL: ${VESPIARY_LOG_LEVEL:-info}
+      VESPIARY_STORE_URL: ${VESPIARY_STORE_URL:-}
+      VESPIARY_NODE_NAME: ${VESPIARY_NODE_NAME:-vespiary}
+      VESPIARY_TRUST_PROXY: ${VESPIARY_TRUST_PROXY:-false}
+      VESPIARY_CONFIG: /etc/vespiary/config.yaml
+    configs:
+      - source: bootstrap
+        target: /etc/vespiary/config.yaml
+    volumes:
+      - vespiary-data:/var/lib/vespiary
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Jobs run inside the container and end with it; the queue gives them back on the next start.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  postgres:
+    profiles: [postgres]
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vespiary
+      POSTGRES_DB: vespiary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vespiary -d vespiary']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+configs:
+  bootstrap:
+    file: ./config.yaml
+
+volumes:
+  vespiary-data:
+  postgres-data:

@@ -1,0 +1,295 @@
+import { validate } from '#api/helpers.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
+import { LEASE_REQUESTS } from '#services/constants.mjs';
+
+import { assertLeasedBy, nodeOf } from './binding.mjs';
+import {
+  completeBody,
+  failBody,
+  leaseBody,
+  leaseRefBody,
+  runningBody,
+  samplesBody,
+  usageBody,
+} from './schemas.mjs';
+
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { output, ZodType } from 'zod' */
+/** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { RemoteAgentAccess } from './types.d.ts' */
+
+/** An agent token outlives the job timeout by this much. */
+const AGENT_TOKEN_SLACK_MS = 30 * MINUTE_MS;
+
+/**
+ * Where a satellite's agent reaches this node's MCP server.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The satellite's request
+ * @returns {Promise<string>} `instance.publicUrl`'s /mcp, else the request
+ * host's
+ */
+const mcpUrl = async (ctx, request) => {
+  const instance = await ctx.services.settings.get('instance');
+
+  if (instance.publicUrl) {
+    return new URL('/mcp', instance.publicUrl).href;
+  }
+
+  return `${request.protocol}://${request.host}/mcp`;
+};
+
+/**
+ * Mints the job-scoped agent token a satellite's worker uses.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The lease request
+ * @param {string} jobId - The leased job
+ * @returns {Promise<{ id: string, access: RemoteAgentAccess }>} The token id
+ * and the access handed to the satellite
+ */
+const agentAccess = async (ctx, request, jobId) => {
+  const swarm = await ctx.services.settings.get('swarm');
+  const agent = await ctx.services.tokens.create({
+    label: `job ${jobId}`,
+    role: 'agent',
+    ttl: swarm.jobTimeoutMin * MINUTE_MS + AGENT_TOKEN_SLACK_MS,
+    scope: `job:${jobId}`,
+  });
+  const url = await mcpUrl(ctx, request);
+
+  return {
+    id: agent.id,
+    access: { token: agent.token, mcpUrl: url, expiresAt: agent.expiresAt },
+  };
+};
+
+/**
+ * Revokes the agent token a lost lease response carried, when the same
+ * request is repeated for the same job: it is useless to the node.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {{ nodeId: string, requestId: string, jobId: string }} retry - The
+ * node, the repeated request id and the job leased again
+ * @returns {Promise<void>}
+ */
+const revokeLostToken = async (ctx, { nodeId, requestId, jobId }) => {
+  const stored = await ctx.services.kv.get(LEASE_REQUESTS, nodeId);
+  const last =
+    /** @type {{ requestId: string, jobId: string, agentTokenId?: string } | undefined} */ (
+      stored
+    );
+  const lost =
+    last?.requestId === requestId && last.jobId === jobId
+      ? last.agentTokenId
+      : undefined;
+
+  if (!lost) {
+    return;
+  }
+
+  try {
+    await ctx.services.tokens.revoke(lost);
+  } catch {
+    // Already revoked or expired: nothing to clean up.
+  }
+};
+
+/**
+ * Leases the next job for a satellite, with its project and agent access.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<Record<string, unknown>>} The job, project and agent
+ * access, or `{ job: null }`
+ */
+const leaseJob = async (ctx, request) => {
+  const { services } = ctx;
+  const body = validate(leaseBody, request.body, 'body');
+  const nodeId = await nodeOf(services, request);
+  const node = await services.nodes.get(nodeId);
+  const job = await services.queue.lease({
+    nodeId,
+    capacity: body.capacity ?? node.capacity,
+    labels: node.labels,
+    projects: body.projects,
+    requestId: body.requestId,
+  });
+
+  if (!job) {
+    return { job: null };
+  }
+
+  const project = await services.projects.get(job.projectId);
+  const { requestId } = body;
+
+  if (requestId) {
+    await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
+  }
+
+  const agent = await agentAccess(ctx, request, job.id);
+
+  if (requestId) {
+    await services.kv.set(LEASE_REQUESTS, nodeId, {
+      requestId,
+      jobId: job.id,
+      agentTokenId: agent.id,
+    });
+  }
+
+  return { job, project, agent: agent.access };
+};
+
+/**
+ * The jobs a satellite holds.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ jobs: unknown[] }>} The leased and running jobs
+ */
+const leasedJobs = async (ctx, request) => {
+  const nodeId = await nodeOf(ctx.services, request);
+  const jobs = await ctx.services.queue.leasedBy(nodeId);
+
+  return { jobs };
+};
+
+/**
+ * Validates a fenced call's body and checks that the caller holds the lease.
+ *
+ * @template {ZodType<{ jobId: string }>} S
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @param {S} schema - The body schema
+ * @returns {Promise<output<S>>} The body
+ */
+const leasedBody = async (ctx, request, schema) => {
+  const body = validate(schema, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+
+  await assertLeasedBy(ctx.services, { jobId: body.jobId, nodeId });
+
+  return body;
+};
+
+/**
+ * Extends a satellite's lease.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The new lease expiry
+ */
+const heartbeat = async (ctx, request) => {
+  const body = await leasedBody(ctx, request, leaseRefBody);
+
+  return ctx.services.queue.heartbeat(body.jobId, body.leaseToken);
+};
+
+/**
+ * Marks a satellite's leased job as running.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+const markRunning = async (ctx, request) => {
+  const { jobId, leaseToken, ...info } = await leasedBody(
+    ctx,
+    request,
+    runningBody
+  );
+
+  return ctx.services.queue.markRunning(jobId, leaseToken, info);
+};
+
+/**
+ * Completes a satellite's job and revokes its agent token.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+const complete = async (ctx, request) => {
+  const { jobId, leaseToken, ...result } = await leasedBody(
+    ctx,
+    request,
+    completeBody
+  );
+  const job = await ctx.services.queue.complete(jobId, leaseToken, result);
+
+  await ctx.services.tokens.revokeScope(`job:${jobId}`);
+
+  return job;
+};
+
+/**
+ * Fails a satellite's job and revokes its agent token.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+const fail = async (ctx, request) => {
+  const { jobId, leaseToken, ...failure } = await leasedBody(
+    ctx,
+    request,
+    failBody
+  );
+  const job = await ctx.services.queue.fail(jobId, leaseToken, failure);
+
+  await ctx.services.tokens.revokeScope(`job:${jobId}`);
+
+  return job;
+};
+
+/**
+ * A handler that stores rows a satellite sends, stamped with its node id.
+ *
+ * @param {'usage' | 'samples'} collection - Which service records them
+ * @returns {RouteSpec<ModuleContext>['handler']} The handler
+ */
+const recordRows = collection =>
+  async function recordRowsHandler(ctx, request) {
+    const schema = collection === 'usage' ? usageBody : samplesBody;
+    const { records } = validate(schema, request.body, 'body');
+    const nodeId = await nodeOf(ctx.services, request);
+    const service = ctx.services[collection];
+
+    /** @type {string[]} */
+    const ids = [];
+
+    for (const record of records) {
+      const id = await service.record(
+        /** @type {any} */ ({ ...record, nodeId })
+      );
+
+      ids.push(id);
+    }
+
+    return { ids };
+  };
+
+/**
+ * The fenced queue calls and the usage and samples collections.
+ *
+ * @param {RouteSpec<ModuleContext>['preHandler']} node - The `node` token
+ * preHandler
+ * @returns {RouteSpec<ModuleContext>[]} The routes
+ */
+export const leaseRoutes = node =>
+  /** @type {const} */ ([
+    ['POST', '/cluster/lease', leaseJob],
+    ['GET', '/cluster/leased', leasedJobs],
+    ['POST', '/cluster/heartbeat', heartbeat],
+    ['POST', '/cluster/running', markRunning],
+    ['POST', '/cluster/complete', complete],
+    ['POST', '/cluster/fail', fail],
+    ['POST', '/cluster/usage', recordRows('usage')],
+    ['POST', '/cluster/samples', recordRows('samples')],
+  ]).map(([method, url, handler]) => ({
+    method,
+    url,
+    preHandler: node,
+    handler,
+  }));

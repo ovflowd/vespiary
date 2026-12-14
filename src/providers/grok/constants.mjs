@@ -1,0 +1,73 @@
+import { OPENCODE_PANE_HINTS } from '../opencode/constants.mjs';
+import { capabilities } from '../utils.mjs';
+
+/**
+ * Grok Build (`grok`, xai-org/grok-build), xAI's official coding agent CLI.
+ * Flags checked against its user guide (`docs/user-guide/14-headless-mode.md`,
+ * `07-mcp-servers.md`, `10-hooks.md`, `22-permissions-and-safety.md`,
+ * 2026-12). Headless mode never reads stdin, so the prompt goes in with
+ * `--prompt-file`. `--trust` grants folder trust, without which Grok loads no
+ * project instructions (the orchestrator's AGENTS.md) at startup; it also
+ * enables the folder's MCP servers, hooks and permission rules, so only the
+ * orchestrator's own directory gets it, never a job's checkout.
+ */
+export const GROK_FLAGS = Object.freeze({
+  promptFile: '--prompt-file',
+  outputFormat: '--output-format',
+  streamingJson: 'streaming-json',
+  cwd: '--cwd',
+  model: '-m',
+  resume: '-r',
+  continue: '-c',
+  permissionMode: '--permission-mode',
+  rwPermissionMode: 'bypassPermissions',
+  roPermissionMode: 'dontAsk',
+  noAutoUpdate: '--no-auto-update',
+  trust: '--trust',
+});
+
+/**
+ * Env names the per-account `config.toml` expands at load time (Grok expands
+ * `${VAR}` in `[mcp_servers.*]`).
+ */
+export const GROK_MCP_ENV = Object.freeze({
+  url: 'VESPIARY_MCP_URL',
+  token: 'VESPIARY_TOKEN',
+});
+
+export const GROK_MCP_CONFIG = `# Written by Vespiary: its MCP server, with URL and token taken from the job's environment.
+[mcp_servers.vespiary]
+url = "\${${GROK_MCP_ENV.url}}"
+headers = { "Authorization" = "Bearer \${${GROK_MCP_ENV.token}}" }
+`;
+
+/** Where Grok Build reads MCP servers from, inside GROK_HOME. */
+export const GROK_CONFIG_FILE = 'config.toml';
+
+/** Where an orchestrator turn's prompt goes, inside its files directory. */
+export const ORCHESTRATOR_PROMPT_FILE = 'orchestrator-prompt.md';
+
+/** The model provider prefix OpenCode uses for xAI models. */
+export const XAI_MODEL_PREFIX = 'xai/';
+
+export const GROK_CLI_CAPABILITIES = capabilities({
+  orchestrator: true,
+  swarm: true,
+  headless: true,
+  interactive: true,
+  sandbox: true,
+  mcp: true,
+});
+
+export const GROK_CREDENTIAL_ENV = Object.freeze(['XAI_API_KEY', 'GROK_HOME']);
+
+/**
+ * One set for both backends: Grok Build's TUI (strings from the 1.0.x binary:
+ * Esc never cancels a turn, the working footer says "send a message to
+ * interrupt") and OpenCode's, whose strings Grok Build does not print.
+ */
+export const GROK_PANE_HINTS = Object.freeze({
+  busy: [/send a message to interrupt/i, ...OPENCODE_PANE_HINTS.busy],
+  ready: [...OPENCODE_PANE_HINTS.ready],
+  dialog: [...OPENCODE_PANE_HINTS.dialog],
+});

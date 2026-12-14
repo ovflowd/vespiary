@@ -1,0 +1,206 @@
+import type { ComponentChildren } from 'preact';
+
+/** Whatever a component renders: htm output, text, arrays or nothing. */
+export type Markup = ComponentChildren;
+
+/** Visual tone of badges, notices and toasts. */
+export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
+
+/** Options every `api.*` call accepts. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+}
+
+/** One event of the shared `/events` stream. */
+export interface LiveEvent {
+  id: number;
+  at: number;
+  type: string;
+  nodeId: string;
+  subject: { kind: string; id: string } | null;
+  data: Record<string, any>;
+}
+
+/** State of the `/events` stream: `offline` once the browser gave up. */
+export type ConnectionState = 'connecting' | 'open' | 'offline';
+
+/** GET /auth/state. */
+export interface AuthState {
+  setup: { completed: boolean; codeActive: boolean };
+  authenticated: boolean;
+  user: {
+    actor: string;
+    via: string;
+    role: string;
+    credentialId: string | null;
+  } | null;
+  session: { expiresAt: number } | null;
+  instance: { name: string; rpName: string };
+}
+
+/** What `passkeySupportProblem` reads from the browser (a parameter so tests can fake it). */
+export interface PasskeyScope {
+  isSecureContext: boolean;
+  location: Pick<Location, 'hostname' | 'port' | 'protocol'>;
+  PublicKeyCredential?: unknown;
+}
+
+/** What registering a passkey may be authorized by. */
+export interface PasskeyInput {
+  label?: string;
+  setupCode?: string;
+  invite?: string;
+}
+
+/** POST /auth/register/verify. */
+export interface RegisteredPasskey {
+  passkey: { id: string; label: string };
+  signedIn: boolean;
+}
+
+/** GET /status. */
+export interface Status {
+  now: number;
+  node: {
+    id: string;
+    name: string;
+    mode: string;
+    version: string;
+    leader: boolean;
+    draining: boolean;
+  };
+  orchestrator: {
+    state: string;
+    at: number | null;
+    nodeId: string | null;
+    [key: string]: any;
+  };
+  jobs: Record<string, number>;
+  requests: { open: number };
+  approvals: { pending: number };
+  usage: { today: Record<string, number> };
+  nodes: { total: number; draining: number; list: any[] };
+}
+
+/** One settings section as GET /settings/:section returns it. */
+export interface SettingsEntry {
+  section: string;
+  value: any;
+  version: number;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}
+
+/** A credential kind a provider account can use. */
+export type AuthKind = 'api_key' | 'oauth_token' | 'cli_login';
+
+/** An agent CLI the dashboard knows, with how to get each kind of credential. */
+export interface ProviderInfo {
+  id: string;
+  label: string;
+  site: string;
+  auth: Partial<Record<AuthKind, string>>;
+}
+
+/** A chat platform the dashboard can set up. */
+export interface PlatformInfo {
+  id: string;
+  label: string;
+  /** What a group id looks like on this platform. */
+  groupHint: string;
+  /** Values stored as encrypted secrets. */
+  secrets: { key: string; label: string; placeholder: string }[];
+  /** Guided setup, in order. */
+  steps: string[];
+}
+
+/** A toast notification. */
+export interface Toast {
+  id: number;
+  kind: 'info' | 'ok' | 'danger';
+  text: string;
+}
+
+/** What `useResource` returns. */
+export interface Resource<T> {
+  data: T | undefined;
+  error: Error | null;
+  /** True only until the first answer; later refreshes keep showing the old data. */
+  loading: boolean;
+  reload: () => Promise<void>;
+}
+
+/** When `useResource` reloads besides a change of its dependencies. */
+export interface ResourceOptions {
+  /** Live event patterns that trigger a (debounced) reload. */
+  events?: string[];
+  intervalMs?: number;
+  debounceMs?: number;
+}
+
+/** What `useSubmit` returns. */
+export interface Submission {
+  busy: boolean;
+  /** Inline errors by dotted field path, from an E_INVALID answer. */
+  errors: Record<string, string>;
+  error: string | null;
+  onSubmit: (event: SubmitEvent) => Promise<void>;
+}
+
+/** What `confirmAction` asks. */
+export interface ConfirmOptions {
+  title: string;
+  body?: Markup;
+  confirmLabel?: string;
+  danger?: boolean;
+  /** The user must type this text to confirm (destructive actions). */
+  typed?: string;
+}
+
+/** A pending `confirmAction`, as the confirmation dialog renders it. */
+export interface ConfirmRequest {
+  title: string;
+  body: Markup;
+  confirmLabel: string;
+  danger: boolean;
+  typed: string | null;
+  resolve: (ok: boolean) => void;
+}
+
+/** An entry of the sidebar navigation. */
+export interface NavItem {
+  path: string;
+  label: string;
+  icon: string;
+  group: string;
+  count?: (status: Status) => number;
+}
+
+/** A column header of a data table. */
+export type Column =
+  | string
+  | { label: string; class?: string; hidden?: boolean };
+
+/** One line of a line chart. */
+export interface Series {
+  label: string;
+  values: (number | null)[];
+}
+
+/** Host metrics of one node, read from `nodes.stats`. */
+export interface NodeMetrics {
+  at: number | null;
+  cpuPct: number | null;
+  cores: number | null;
+  memUsed: number | null;
+  memTotal: number | null;
+  memPct: number | null;
+  diskUsed: number | null;
+  diskTotal: number | null;
+  diskPct: number | null;
+  diskMount: string | null;
+  load: (number | null)[];
+  tempC: number | null;
+  uptimeSec: number | null;
+}

@@ -1,0 +1,186 @@
+import { MAX_DETAIL_LENGTH } from './constants.mjs';
+
+/**
+ * @import {
+ *   AccountCredential,
+ *   Capabilities,
+ *   CredentialEnvFor,
+ *   PaneHints,
+ *   UsageEntry,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The first line of a CLI's output, trimmed and capped for a status detail.
+ *
+ * @param {string} text - Output of the CLI
+ * @returns {string} The first line, or an empty string
+ */
+export const firstLine = text =>
+  text.split('\n', 1)[0]?.trim().slice(0, MAX_DETAIL_LENGTH) ?? '';
+
+/**
+ * Parses one line of a JSON event stream, skipping anything that is not a JSON
+ * object (banners, progress output, arrays).
+ *
+ * @param {string} line - One line of the stream
+ * @returns {Record<string, any> | null} The event, or null when the line holds
+ * none
+ */
+export const parseJsonLine = line => {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('{')) {
+    return null;
+  }
+
+  try {
+    const value = JSON.parse(trimmed);
+
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A token count as reported by a CLI: a non-negative integer, zero when absent
+ * or malformed.
+ *
+ * @param {unknown} value - The reported count
+ * @returns {number} The count, rounded
+ */
+export const count = value => {
+  const number = Number(value);
+
+  return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
+};
+
+/**
+ * A reported cost in USD, keeping "not reported" apart from zero.
+ *
+ * @param {unknown} value - The reported cost
+ * @returns {number | null} The cost, or null when absent or malformed
+ */
+export const money = value => {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) && number >= 0 ? number : null;
+};
+
+/**
+ * Normalises a partial usage report into a complete entry.
+ *
+ * @param {Partial<UsageEntry>} entry - Fields as the parser read them
+ * @returns {UsageEntry} The entry with every count and the cost normalised
+ */
+export const usageEntry = entry => ({
+  model: entry.model ?? null,
+  inputTokens: count(entry.inputTokens),
+  outputTokens: count(entry.outputTokens),
+  cacheReadTokens: count(entry.cacheReadTokens),
+  cacheWriteTokens: count(entry.cacheWriteTokens),
+  reasoningTokens: count(entry.reasoningTokens),
+  costUsd: money(entry.costUsd),
+});
+
+/**
+ * The fields of an Anthropic-style `usage` object (Claude Code's messages and
+ * Grok Build's usage events share it).
+ *
+ * @param {Record<string, any>} usage - The `usage` object of an event
+ * @returns {Partial<UsageEntry>} Input, output and cache token counts
+ */
+export const messageUsageFields = usage => ({
+  inputTokens: usage.input_tokens,
+  outputTokens: usage.output_tokens,
+  cacheReadTokens: usage.cache_read_input_tokens,
+  cacheWriteTokens: usage.cache_creation_input_tokens,
+});
+
+/**
+ * Entries of a per-model `modelUsage` map, which Claude Code and Grok Build
+ * put on their final event.
+ *
+ * @param {unknown} modelUsage - The event's `modelUsage` field
+ * @returns {UsageEntry[] | null} One entry per model, or null when the map is
+ * absent or empty
+ */
+export const modelUsageEntries = modelUsage => {
+  if (!modelUsage || typeof modelUsage !== 'object') {
+    return null;
+  }
+
+  const models = Object.entries(modelUsage);
+  if (models.length === 0) {
+    return null;
+  }
+
+  return models.map(([model, value]) =>
+    usageEntry({
+      model,
+      inputTokens: value?.inputTokens,
+      outputTokens: value?.outputTokens,
+      cacheReadTokens: value?.cacheReadInputTokens,
+      cacheWriteTokens: value?.cacheCreationInputTokens,
+      costUsd: value?.costUSD,
+    })
+  );
+};
+
+/**
+ * A capability set with everything off except the given overrides.
+ *
+ * @param {Partial<Capabilities>} overrides - The capabilities the adapter has
+ * @returns {Capabilities} The complete capability set
+ */
+export const capabilities = overrides => ({
+  orchestrator: false,
+  swarm: false,
+  headless: false,
+  interactive: false,
+  hooks: false,
+  sandbox: false,
+  mcp: false,
+  ...overrides,
+});
+
+/**
+ * A TOML basic string. JSON escapes are a subset of TOML's for the characters
+ * that occur in URLs, paths and names.
+ *
+ * @param {string} value - The string to quote
+ * @returns {string} The quoted TOML string
+ */
+export const tomlString = value => JSON.stringify(value);
+
+/**
+ * The variables carrying an account's credential, or none without an account.
+ *
+ * @param {CredentialEnvFor} credentialEnvFor - The adapter's credential mapping
+ * @param {AccountCredential | null | undefined} account - The account the run
+ * uses
+ * @returns {Record<string, string>} The credential variables
+ */
+export const accountEnv = (credentialEnvFor, account) =>
+  account
+    ? credentialEnvFor(account.authKind, account.secret, account.home)
+    : {};
+
+/**
+ * A copy of pane hints, so an adapter never hands out arrays another adapter
+ * shares.
+ *
+ * @param {Readonly<PaneHints>} hints - The hints to copy
+ * @returns {PaneHints} Fresh arrays with the same patterns
+ */
+export const copyPaneHints = hints => ({
+  busy: [...hints.busy],
+  ready: [...hints.ready],
+  dialog: [...hints.dialog],
+});

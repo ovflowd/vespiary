@@ -1,0 +1,166 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { PG_EVENTS_LOCK } from './constants.mjs';
+import { bindOperations, toJson } from './utils.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { TxOptions } from '#store/types.d.ts' */
+/** @import { Subject, Transactor, TransactorDeps } from './types.d.ts' */
+
+/**
+ * @typedef {object} PendingCommit
+ * @property {VespiaryEvent[]} events Events to write and emit on commit
+ * @property {(() => void)[]} commits Callbacks to run on commit
+ */
+
+/**
+ * @typedef {TransactorDeps & { pending: AsyncLocalStorage<PendingCommit> }}
+ * TransactorState
+ */
+
+const INSERT_EVENT = {
+  sqlite:
+    'INSERT INTO events (at, type, node_id, subject_kind, subject_id, data) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+  postgres:
+    'WITH ordered AS (SELECT pg_advisory_xact_lock(?)) INSERT INTO events (at, type, node_id, subject_kind, subject_id, ' +
+    'data) SELECT ?::bigint, ?, ?, ?, ?, ?::jsonb FROM ordered RETURNING id',
+};
+
+/**
+ * Writes an event row and stores the id it got on the event.
+ *
+ * @param {TransactorDeps} deps - The store and this node's id
+ * @param {VespiaryEvent} event - The event, without its id yet
+ * @returns {Promise<void>}
+ */
+const insertEvent = async ({ store, nodeId }, event) => {
+  const values = [
+    event.at,
+    event.type,
+    nodeId,
+    event.subjectKind,
+    event.subjectId,
+    toJson(event.data),
+  ];
+  const [sql, params] =
+    store.driver === 'postgres'
+      ? [INSERT_EVENT.postgres, [PG_EVENTS_LOCK, ...values]]
+      : [INSERT_EVENT.sqlite, values];
+  const row = await store.get(sql, params);
+
+  event.id = Number(row?.id);
+};
+
+/**
+ * Runs `fn` in one store transaction; the events it appends are written
+ * last, then emitted once the transaction committed. Inside an open
+ * transaction `fn` just joins it.
+ *
+ * @template T
+ * @param {TransactorState} state - The store, the bus and the pending events
+ * @param {() => Promise<T>} fn - The transaction body
+ * @param {TxOptions} [options] - Isolation and retry budget
+ * @returns {Promise<T>} What `fn` returned
+ */
+const run = async (state, fn, options) => {
+  if (state.pending.getStore()) {
+    return fn();
+  }
+
+  /** @type {PendingCommit} */
+  let pending = { events: [], commits: [] };
+  const result = await state.store.tx(async () => {
+    pending = { events: [], commits: [] };
+
+    const value = await state.pending.run(pending, fn);
+
+    // The last statements before COMMIT, so the events lock is held only for
+    // the commit itself.
+    for (const event of pending.events) {
+      await insertEvent(state, event);
+    }
+
+    return value;
+  }, options);
+
+  for (const commit of pending.commits) {
+    commit();
+  }
+
+  for (const event of pending.events) {
+    state.events.emit(event.type, event);
+  }
+
+  return result;
+};
+
+/**
+ * Records an event: inside `run` it is written with the transaction and
+ * emitted after commit, otherwise written and emitted at once.
+ *
+ * @param {TransactorState} state - The store, the bus and the pending events
+ * @param {string} type - The event type
+ * @param {Subject | null} subject - What the event is about
+ * @param {Record<string, unknown>} [data] - The event's payload
+ * @returns {Promise<VespiaryEvent>} The event; inside `run` it has its id only
+ * once `run` resolves
+ */
+const append = async (state, type, subject, data = {}) => {
+  /** @type {VespiaryEvent} */
+  const event = {
+    id: 0,
+    at: state.clock.now(),
+    type,
+    nodeId: state.nodeId,
+    subjectKind: subject?.kind ?? null,
+    subjectId: subject?.id ?? null,
+    data,
+  };
+  const pending = state.pending.getStore();
+
+  if (pending) {
+    pending.events.push(event);
+
+    return event;
+  }
+
+  await insertEvent(state, event);
+  state.events.emit(type, event);
+
+  return event;
+};
+
+/**
+ * Runs `fn` after the surrounding transaction commits and before its events
+ * go out (at once outside a transaction), so in-memory state such as caches
+ * is current for every listener.
+ *
+ * @param {TransactorState} state - The pending commit callbacks
+ * @param {() => void} fn - The callback
+ * @returns {void}
+ */
+const onCommit = (state, fn) => {
+  const pending = state.pending.getStore();
+
+  if (pending) {
+    pending.commits.push(fn);
+  } else {
+    fn();
+  }
+};
+
+/**
+ * Creates the transactor services write through: it ties event rows to the
+ * transaction that caused them and emits them only after commit.
+ *
+ * @param {TransactorDeps} deps - The store, the bus, this node's id and the
+ * clock
+ * @returns {Transactor} The transactor
+ */
+export const createTransactor = deps =>
+  /** @type {Transactor} */ (
+    bindOperations(
+      { ...deps, pending: new AsyncLocalStorage() },
+      { run, append, onCommit }
+    )
+  );
