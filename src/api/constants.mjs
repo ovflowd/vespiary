@@ -5,6 +5,7 @@ export const ROLES = /** @type {const} */ ([
   'agent',
   'observer',
   'node',
+  'runner',
 ]);
 
 /**
@@ -18,12 +19,16 @@ export const READ_ROLES = /** @type {const} */ ([
   'observer',
 ]);
 
-/** Roles that may use the MCP server: every role but `node`. */
+/**
+ * Roles that may use the MCP server: every role but `node`. `runner` tokens
+ * reach nothing else: no REST route lists that role.
+ */
 export const MCP_ROLES = /** @type {const} */ ([
   'admin',
   'orchestrator',
   'agent',
   'observer',
+  'runner',
 ]);
 
 /**

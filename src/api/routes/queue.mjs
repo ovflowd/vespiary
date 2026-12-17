@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
@@ -7,6 +8,7 @@ import { requireAdmin, requireRead, requireRole } from '../auth/guard.mjs';
 import {
   actorOf,
   audit,
+  authOf,
   idParams,
   mountRoutes,
   validate,
@@ -56,7 +58,9 @@ const listQueue = async (ctx, request) => {
  * @returns {Promise<unknown>} The job (201)
  */
 const enqueue = async (ctx, request, reply) => {
-  const job = await ctx.services.queue.enqueue(
+  const { job, approvalRef } = await enqueueFor(
+    ctx.services,
+    authOf(request),
     /** @type {any} */ (request.body ?? {}),
     actorOf(request)
   );
@@ -64,7 +68,12 @@ const enqueue = async (ctx, request, reply) => {
   await audit(ctx.services, request, {
     action: 'job.enqueue',
     target: job.id,
-    data: { project: job.projectId, title: job.title, priority: job.priority },
+    data: {
+      project: job.projectId,
+      title: job.title,
+      priority: job.priority,
+      approvalRef,
+    },
   });
 
   reply.status(201);

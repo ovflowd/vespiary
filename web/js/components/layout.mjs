@@ -71,6 +71,7 @@ export const NAV = [
   },
   { path: '/usage', label: 'Usage', icon: 'usage', group: 'Observe' },
   { path: '/nodes', label: 'Nodes', icon: 'nodes', group: 'Observe' },
+  { path: '/runners', label: 'Runners', icon: 'runners', group: 'Observe' },
   {
     path: '/projects',
     label: 'Projects',

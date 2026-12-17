@@ -30,6 +30,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                         |
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                   |
 | janitor      | Cleans up idle worktrees, old logs, events and samples, and Docker if asked                   |
+| runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to     |
 | messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief          |
 | orchestrator | Starts the orchestrator agents, watches their panes, wakes and restarts them, shares the work |
 

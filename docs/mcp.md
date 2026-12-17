@@ -26,13 +26,14 @@ fresh `agent` token that is revoked when the job ends. They use this node's own 
 
 The token's role decides which tools a client sees. Any other tool fails as unknown.
 
-| Role           | Tool groups                                                                             |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `observer`     | `worker`, `read`                                                                        |
-| `agent`        | `agent`, plus `worker` on its own job and requests. Board resource only                 |
-| `orchestrator` | `worker`, `read`, `agent`, `orchestrator`                                               |
-| `admin`        | `worker`, `read`, `agent`, `orchestrator`. `queue_clear` acts at once, with no approval |
-| `node`         | None. A satellite's token is refused with 403                                           |
+| Role           | Tool groups                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observer`     | `worker`, `read`                                                                                                                                                          |
+| `agent`        | `agent`, plus `worker` on its own job and requests. Board resource only                                                                                                   |
+| `orchestrator` | `worker`, `read`, `agent`, `orchestrator`                                                                                                                                 |
+| `admin`        | `worker`, `read`, `agent`, `orchestrator`. `queue_clear` acts at once, with no approval                                                                                   |
+| `runner`       | `post_request`, `my_requests`, `get_replies` on its own requests, and the `runner` tools. A [remote runner](runners.md#sessions-and-mcp) session's token, one per session |
+| `node`         | None. A satellite's token is refused with 403                                                                                                                             |
 
 Run `vespiary mcp tools --role <role>` to list exactly what a role sees.
 
@@ -71,8 +72,14 @@ The **Who** column is the tool group from the [roles](#roles) table, as the ACCE
 | `notify_humans`                                           | orchestrator | Message the chat groups or people directly: `info`, `question`, `blocked`, `alert` or `progress`                                                                                                                                                                                        |
 | `list_projects`                                           | read         | Projects: source, default branch, labels. Never a credential embedded in a git URL                                                                                                                                                                                                      |
 | `list_people`                                             | read         | People: aliases, roles, description, permissions and how to reach them. Only admins see chat identities                                                                                                                                                                                 |
+| `runner_status`                                           | runner       | Where a runner session runs, the orchestrator's state and the status board                                                                                                                                                                                                              |
+| `runner_peers`                                            | runner       | Other runner sessions that are busy now, as `<pool>/<slot>` addresses                                                                                                                                                                                                                   |
+| `runner_send`, `runner_inbox`                             | runner       | Messages between runner sessions. A session reads only what was sent after it started                                                                                                                                                                                                   |
 
-An agent's requests are filed under its token, at priority 0, with at most 100 open at a time.
+An agent's requests are filed under its token, at priority 0, with at most 100 open at a time. A
+runner session's are filed the same way. While one is open, and for `runners.approval.windowMin`
+after, every job the orchestrator queues waits for a human approval
+([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)).
 
 The server also has two resources: `vespiary://board`, the board as markdown, and
 `vespiary://queue`, the queue as JSON. An `agent` token gets only the board.

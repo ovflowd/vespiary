@@ -96,6 +96,8 @@ The rest are groups of subcommands:
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
 - `nodes`, cluster nodes: `ls`, `show`, `samples`, `drain`, `undrain`, `rm`
+- `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
+  `drain`, `rm`, `logs`, `doctor`
 - `tokens`, API tokens: `ls`, `create`, `revoke`
 - `auth`, dashboard access: `passkeys`, `revoke`, `invite`, `invites`, `uninvite`, `sessions`,
   `logout`, `logout-all`
@@ -106,7 +108,8 @@ The rest are groups of subcommands:
 - `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
   pass `--apply`
 - `mcp tools [--role <role>]` lists the MCP tools a token role can call
-- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion))
+- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
+  `runners` as root ([runners.md](runners.md#set-up))
 
 `gate`, `exec-wrapper`, `sign` and `signer serve` are internal: the gate hook, the job launcher and
 the commit signer.

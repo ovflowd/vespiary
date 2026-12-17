@@ -140,3 +140,10 @@ sudo -u vespiary -H sh -c 'PATH=$HOME/.local/bin:$PATH CODEX_HOME=/home/vespiary
 
 Stopping the workspace deletes the VM. Running jobs end and go back to the queue. To let them
 finish, drain first with `vespiary nodes drain <id>`.
+
+With **Remote runner slots** above 0 (and the `runner_version` variable for the Claude Code
+version), cloud-init installs `polkitd` and `uidmap`, the `claude` binary under
+`/opt/vespiary-runner-cli`, and runs `vespiary install runners` with everything under `/home` so a
+rebuild keeps the slots' files. Then add a pool and its environment secret over the CLI, never as a
+template parameter ([runners.md](../runners.md#coder-azure-vm)). A stop or rebuild ends every
+runner session: drain the pool first. The template does not install rootless Docker for the slots.

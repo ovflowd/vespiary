@@ -26,6 +26,7 @@ import { OverviewPage } from './pages/overview.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
 import { RequestsPage } from './pages/requests.mjs';
+import { RunnersPage } from './pages/runners.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
@@ -52,6 +53,7 @@ const ROUTES = [
   ['/approvals', 'Approvals', () => html`<${ApprovalsPage} />`],
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
+  ['/runners', 'Runners', () => html`<${RunnersPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/accounts', 'Accounts', () => html`<${AccountsPage} />`],
   ['/messaging', 'Messaging & people', () => html`<${MessagingPage} />`],

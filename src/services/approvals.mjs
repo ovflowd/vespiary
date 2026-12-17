@@ -11,6 +11,7 @@ import {
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
   QUEUE_CLEAR_KIND,
+  RUNNER_JOB_KIND,
 } from './constants.mjs';
 import { may } from './permissions.mjs';
 import {
@@ -40,7 +41,7 @@ import {
  * humans approve under such a kind is always Vespiary's own wording of the
  * action, never a caller's.
  */
-const SYSTEM_KINDS = new Set([QUEUE_CLEAR_KIND]);
+const SYSTEM_KINDS = new Set([QUEUE_CLEAR_KIND, RUNNER_JOB_KIND]);
 
 export const createApprovalSchema = z.strictObject({
   kind: z.string().trim().min(1).max(64),

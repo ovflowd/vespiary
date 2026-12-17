@@ -19,6 +19,7 @@ import type { createPeopleService } from './people.mjs';
 import type { createProjectsService } from './projects.mjs';
 import type { createQueueService } from './queue.mjs';
 import type { createRequestsService } from './requests.mjs';
+import type { createRunnersService } from './runners.mjs';
 import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
 import type { createTokensService } from './tokens.mjs';
@@ -125,6 +126,13 @@ export type ProjectsService = ReturnType<typeof createProjectsService>;
 export type QueueService = ReturnType<typeof createQueueService>;
 export type RequestsService = ReturnType<typeof createRequestsService>;
 export type SamplesService = ReturnType<typeof createSamplesService>;
+export type RunnersService = ReturnType<typeof createRunnersService>;
+
+export interface RunnersDeps extends ServiceDeps {
+  secretsService: SecretsService;
+  queue: QueueService;
+  approvals: ApprovalsService;
+}
 export type SecretsService = ReturnType<typeof createSecretsService>;
 export type TokensService = ReturnType<typeof createTokensService>;
 export type UsageService = ReturnType<typeof createUsageService>;
@@ -142,6 +150,7 @@ export interface Services {
   board: BoardService;
   people: PeopleService;
   approvals: ApprovalsService;
+  runners: RunnersService;
   usage: UsageService;
   usageWindows: UsageWindowsService;
   samples: SamplesService;

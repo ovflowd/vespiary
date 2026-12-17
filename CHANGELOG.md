@@ -88,6 +88,22 @@ Release notes are generated from the merged pull requests (see
   change. Extra orchestrators get the same provider checks as `main`. The existing
   orchestrator becomes `main` with no change to its config, and `vespiary orchestrator …` keeps
   acting on it. See [docs/design/multi-orchestrator.md](docs/design/multi-orchestrator.md).
+- Remote runners ([docs/runners.md](docs/runners.md)): Vespiary installs and supervises
+  `claude self-hosted-runner` on a node in the vendor's orchestrator mode, so claude.ai sessions on
+  a self-hosted environment run in slots of their own Unix user, with their own rootless Docker,
+  reset between sessions, and never see the environment secret. New: `vespiary install runners`
+  (root), `vespiary runners ls|show|add|set|start|stop|restart|drain|rm|logs|doctor`, the
+  `/api/v1/runners` admin routes, a Runners dashboard page, the `runners` settings section, the
+  `runner` token role with the `runner_status`, `runner_peers`, `runner_send` and `runner_inbox`
+  MCP tools, the `runner.updated` and `runner.message` events, and the `runner.down` and
+  `runner.recovered` alerts. Stopping a pool with live sessions asks first; draining never ends
+  one. Systemd units in `deploy/systemd/`, and a `runner_instances` parameter in the Coder Azure VM
+  template.
+- Jobs the orchestrator queues while a remote runner's request is open, or within
+  `runners.approval.windowMin` of one, are parked behind a `runner.job` approval and run only once a
+  human approves (dashboard, CLI or chat).
+- The store gains `runner_pools`, `runner_slots` and `runner_messages`, and `api_tokens` accepts
+  the `runner` role (migration `004_runners`).
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

@@ -21,7 +21,10 @@ import {
 export const ACCESS_ROLES = Object.freeze({
   read: READ_ROLES,
   worker: [...READ_ROLES, 'agent'],
+  own: [...READ_ROLES, 'agent', 'runner'],
   agent: ['admin', 'orchestrator', 'agent'],
+  ask: ['admin', 'orchestrator', 'agent', 'runner'],
+  runner: ['runner'],
   orchestrator: ['admin', 'orchestrator'],
 });
 

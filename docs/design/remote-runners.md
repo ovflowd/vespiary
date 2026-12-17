@@ -65,7 +65,7 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
 
 ## Store and settings
 
-Migration `003_runners`: `runner_pools` (node, kind, name, desired state, slot count, label, MCP
+Migration `004_runners`: `runner_pools` (node, kind, name, desired state, slot count, label, MCP
 flag, kind options, secret ref and version, restart generation, last status), `runner_slots`
 (desired state, status, current MCP token), `runner_messages`, and the `runner` role added to
 `api_tokens` (SQLite rebuilds the table for its CHECK). One pool per node and kind. Pools are rows,
@@ -170,7 +170,7 @@ an OS upgrade or a separate 24.04 VM first.
 | Reconciler, driver, probe | `src/runners/reconciler.mjs`, `driver.mjs`, `files.mjs`, `manifest.mjs`                                                                                            |
 | Alerts, doctor, API       | `src/runners/watch.mjs`, `doctor.mjs`, `routes.mjs`                                                                                                                |
 | Approval hold             | `src/runners/hold.mjs`, `src/services/runner-work.mjs`                                                                                                             |
-| Store and service         | `src/store/migrations/003_runners.mjs`, `src/services/runners.mjs`                                                                                                 |
+| Store and service         | `src/store/migrations/004_runners.mjs`, `src/services/runners.mjs`                                                                                                 |
 | MCP                       | `src/mcp/tools/runners.mjs`, the `own`, `ask` and `runner` access classes                                                                                          |
 | CLI and dashboard         | `src/cli/commands/runners.mjs`, `vespiary install runners`, `web/js/pages/runners.mjs`                                                                             |
 | Node capability hook      | `src/runners/capability.mjs`: a node's pools, state and size for the nodes view                                                                                    |

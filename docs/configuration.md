@@ -308,3 +308,17 @@ compression times and the caps under pressure and at critical are fixed.
 It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. Named Docker volumes are
 never pruned.
+
+### runners
+
+[Remote runners](runners.md). Pools themselves (node, size, secret, options) are not settings: add
+and change them with `vespiary runners` or on the Runners page.
+
+| Setting                       | Default                      | What it does                                                                                                              |
+| ----------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `runners.manifest`            | `/etc/vespiary/runners.json` | The file `vespiary install runners` writes as root. Without it a node has no runners                                      |
+| `runners.pollSec`             | `10`                         | How often each node reconciles its pools and probes `/healthz`                                                            |
+| `runners.approval.windowMin`  | `60`                         | Jobs the orchestrator queues while a runner request is open, or this many minutes after one changed, wait for an approval |
+| `runners.approval.timeoutSec` | `86400`                      | An unanswered approval of a held job cancels the job after this long                                                      |
+| `runners.alerts.downAfterSec` | `180`                        | A pool that should run raises `runner.down` once it is down this long                                                     |
+| `runners.alerts.repeatMin`    | `30`                         | How often `runner.down` repeats while the pool stays down                                                                 |

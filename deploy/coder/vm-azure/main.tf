@@ -34,6 +34,16 @@ variable "vespiary_package" {
   description = "npm spec installed on every boot, for example vespiary@0.1.0."
 }
 
+variable "runner_version" {
+  type        = string
+  default     = "2.1.351"
+  description = "Claude Code version the remote runner slots run (docs/runners.md), installed on every boot when runner_instances is above 0."
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.runner_version))
+    error_message = "Use an exact Claude Code version, such as 2.1.351."
+  }
+}
+
 variable "node_version" {
   type        = string
   default     = "24.24.0"
@@ -212,6 +222,19 @@ data "coder_parameter" "max_jobs" {
   validation {
     min = 1
     max = 64
+  }
+}
+
+data "coder_parameter" "runner_instances" {
+  name         = "runner_instances"
+  display_name = "Remote runner slots"
+  description  = "claude.ai sessions this VM serves at once, one user each (docs/runners.md). 0 turns remote runners off. A stop or rebuild ends every session: drain first."
+  type         = "number"
+  default      = 0
+  mutable      = true
+  validation {
+    min = 0
+    max = 16
   }
 }
 
@@ -566,6 +589,8 @@ data "cloudinit_config" "user_data" {
       vespiary_package = var.vespiary_package
       agents           = data.coder_parameter.agents.value
       gpu              = data.coder_parameter.gpu.value
+      runner_instances = data.coder_parameter.runner_instances.value
+      runner_version   = var.runner_version
       bootstrap        = base64encode(local.bootstrap)
       first_start_args = local.first_start_args
       init_args        = local.init_args

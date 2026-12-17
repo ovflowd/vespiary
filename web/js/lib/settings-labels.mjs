@@ -43,6 +43,12 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',
   'janitor.worktreeIdleHours':
     'Idle worktrees are removed after these many hours (normal, low disk, critical disk).',
+  'runners.manifest':
+    'The file `vespiary install runners` writes as root: slot users, uids and health ports.',
+  'runners.approval.windowMin':
+    'Jobs the orchestrator queues while a runner request is open, or this long after one changed, wait for approval.',
+  'runners.approval.timeoutSec':
+    'An unanswered approval of a held job cancels the job after this long.',
 });
 
 /** Fields edited on their own pages rather than in the generic form. */

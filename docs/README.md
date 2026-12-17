@@ -26,6 +26,7 @@ New to Vespiary? Start with [Getting started](getting-started.md).
 - [Coder](deployment/coder.md): workspace templates for a Docker host or an Azure VM
 - [Cluster](cluster.md): several machines, as [members](cluster.md#members) with failover or
   [satellites](cluster.md#satellites) that only run jobs
+- [Remote runners](runners.md): claude.ai sessions on your nodes, one isolated user per session
 
 ## How it works
 
@@ -38,6 +39,15 @@ New to Vespiary? Start with [Getting started](getting-started.md).
 
 - [MCP](mcp.md): the server the agents use, its [roles](mcp.md#roles) and [tools](mcp.md#tools)
 - [REST API](api.md): [authentication](api.md#authentication) and every [route](api.md#routes)
+
+## Designs
+
+Proposals written before the code, and the decisions behind what was built.
+
+- [Remote runners](design/remote-runners.md): why runners run in the vendor's orchestrator mode,
+  one user per session, and why their work needs approval ([built](runners.md))
+- [GitHub Actions runners](design/github-actions-runners.md): one-job self-hosted CI runners as a
+  second runner kind, not built yet
 
 ## Contributing
 

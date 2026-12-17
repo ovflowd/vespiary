@@ -19,6 +19,7 @@ import { registerProviderCommands } from './providers.mjs';
 import { registerQueueCommands } from './queue.mjs';
 import { registerReportCommands } from './reports.mjs';
 import { registerRequestCommands } from './requests.mjs';
+import { registerRunnerCommands } from './runners.mjs';
 import { registerSecretCommands } from './secrets.mjs';
 import { registerSecurityCommands } from './security.mjs';
 import { registerSignerCommands } from './signer.mjs';
@@ -48,6 +49,7 @@ const COMMAND_GROUPS = [
   registerMessagingCommands,
   registerNodeCommands,
   registerNodeRuntimeCommands,
+  registerRunnerCommands,
   registerProviderCommands,
   registerTokenCommands,
   registerAuthCommands,

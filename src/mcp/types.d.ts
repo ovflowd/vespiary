@@ -10,9 +10,18 @@ import type { ModuleContext } from '#src/types.d.ts';
  * job and requests (the tool enforces "own"). `agent`: roles that may ask
  * things of humans and the orchestrator (admin, orchestrator, agent).
  * `orchestrator`: roles that steer the queue and talk for the instance
- * (admin, orchestrator).
+ * (admin, orchestrator). `own` and `ask` are `worker` and `agent` plus remote
+ * runner sessions, limited to their own requests; `runner` is the tools only
+ * runner sessions use (docs/runners.md#sessions-and-mcp).
  */
-export type Access = 'read' | 'worker' | 'agent' | 'orchestrator';
+export type Access =
+  | 'read'
+  | 'worker'
+  | 'own'
+  | 'agent'
+  | 'ask'
+  | 'runner'
+  | 'orchestrator';
 
 export interface ToolCall {
   ctx: ModuleContext;
