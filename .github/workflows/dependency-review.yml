@@ -19,11 +19,23 @@ jobs:
       contents: read
       pull-requests: write # comment the summary on a failing pull request
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >
+            api.deps.dev:443
+            api.github.com:443
+            api.scorecard.dev:443
+            api.securityscorecards.dev:443
+            github.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
-          deny-licenses: AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, SSPL-1.0
+          # The licenses package-lock.json already has, all permissive, plus MIT-0 and the Unlicense; a new one is
+          # a decision to make in the pull request, not a default.
+          allow-licenses: 0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, CC-BY-3.0, CC0-1.0, ISC, MIT, MIT-0, Unlicense
           comment-summary-in-pr: on-failure

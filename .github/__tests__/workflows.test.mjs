@@ -26,6 +26,21 @@ const jobsOf = workflow => {
 };
 
 /**
+ * Lists the runner images a job runs on, expanding a matrix of them.
+ *
+ * @param {any} job - The parsed job
+ * @returns {string[]} The `runs-on` labels
+ */
+const runnersOf = job => {
+  const label = String(job['runs-on']);
+  const matrix = /^\$\{\{\s*matrix\.(\w+)\s*\}\}$/.exec(label);
+  if (matrix) {
+    return job.strategy.matrix[/** @type {string} */ (matrix[1])].map(String);
+  }
+  return [label];
+};
+
+/**
  * Collects every `uses:` value with its trailing comment, which the YAML parser drops.
  *
  * @param {string} text - The workflow's text
@@ -91,6 +106,42 @@ describe('GitHub workflows', () => {
             undefined,
             `job ${name} has no permissions`
           );
+        }
+      });
+
+      it('starts every job with Harden-Runner, blocking egress on Linux and taking sudo away', () => {
+        for (const [name, job] of jobsOf(workflow)) {
+          // A job that calls a reusable workflow has no steps; the called workflow's jobs harden themselves.
+          if (job.uses) {
+            continue;
+          }
+          const [first] = job.steps ?? [];
+          assert.match(
+            String(first?.uses),
+            /^step-security\/harden-runner@/,
+            `the first step of ${name} is not Harden-Runner`
+          );
+          const options = first.with ?? {};
+          const systems = runnersOf(job);
+          if (systems.every(system => system.startsWith('ubuntu-'))) {
+            assert.equal(options['egress-policy'], 'block', name);
+            const endpoints = String(options['allowed-endpoints'] ?? '')
+              .split(/\s+/)
+              .filter(Boolean);
+            assert.ok(endpoints.length > 0, `${name} allows no endpoint`);
+            for (const endpoint of endpoints) {
+              assert.match(endpoint, /^[\w*.-]+:(443|80)$/, name);
+            }
+            // Jobs that start containers (docker, or a container action) keep them and lose only sudo.
+            assert.ok(
+              options['disable-sudo-and-containers'] === true ||
+                options['disable-sudo'] === true,
+              `${name} keeps sudo`
+            );
+          } else {
+            // Harden-Runner can only audit on macOS and Windows.
+            assert.equal(options['egress-policy'], 'audit', name);
+          }
         }
       });
 
@@ -303,6 +354,32 @@ describe('GitHub workflows', () => {
     );
   });
 
+  it('fails a pull request on a moderate vulnerability or a license outside the allowlist', async () => {
+    const review = await readYaml('.github/workflows/dependency-review.yml');
+    const step = review.jobs.review.steps.find((/** @type {any} */ candidate) =>
+      candidate.uses?.startsWith('actions/dependency-review-action@')
+    );
+    assert.equal(step.with['fail-on-severity'], 'moderate');
+    assert.equal(step.with['deny-licenses'], undefined);
+    const allowed = String(step.with['allow-licenses']).split(/,\s*/);
+    assert.ok(allowed.includes('MIT'), 'the project license is not allowed');
+  });
+
+  it('runs CodeQL on JavaScript and the workflows on push, pull requests and weekly', async () => {
+    const codeql = await readYaml('.github/workflows/codeql.yml');
+    for (const trigger of ['push', 'pull_request', 'schedule']) {
+      assert.ok(trigger in codeql.on, trigger);
+    }
+    assert.deepEqual(codeql.jobs.analyze.strategy.matrix.language, [
+      'javascript-typescript',
+      'actions',
+    ]);
+    const init = codeql.jobs.analyze.steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('github/codeql-action/init@')
+    );
+    assert.equal(init.with.queries, 'security-extended');
+  });
+
   it('builds and starts the image on pull requests and main without any write permission', async () => {
     const docker = await readYaml('.github/workflows/docker.yml');
     assert.equal(
@@ -372,7 +449,44 @@ describe('dependabot', () => {
   });
 });
 
+describe('the deploy job', () => {
+  it('allows every registry the Coder templates fetch modules and providers from', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    const allowed = String(
+      ci.jobs.deploy.steps[0].with['allowed-endpoints']
+    ).split(/\s+/);
+    const templates = await listFiles('deploy/coder', name =>
+      name.endsWith('.tf')
+    );
+    assert.ok(templates.length > 0);
+    for (const path of templates) {
+      const text = await readText(path);
+      for (const [, source] of text.matchAll(/^\s*source\s*=\s*"([^"]+)"/gm)) {
+        const parts = /** @type {string} */ (source).split('/');
+        // A source without a host, or with a dotless first segment, comes from the Terraform registry.
+        const host =
+          parts.length > 2 && parts[0]?.includes('.')
+            ? parts[0]
+            : 'registry.terraform.io';
+        assert.ok(
+          allowed.includes(`${host}:443`),
+          `${path} fetches ${source} from ${host}, which the deploy job blocks`
+        );
+      }
+    }
+  });
+});
+
 describe('repository files', () => {
+  it('asks for vulnerabilities through private vulnerability reporting', async () => {
+    const policy = await readText('SECURITY.md');
+    assert.match(
+      policy,
+      /https:\/\/github\.com\/ovflowd\/vespiary\/security\/advisories\/new/
+    );
+    assert.match(policy, /private vulnerability reporting/i);
+  });
+
   it('has issue forms with blank issues off, a pull request template and code owners', async () => {
     const config = await readYaml('.github/ISSUE_TEMPLATE/config.yml');
     assert.equal(config.blank_issues_enabled, false);

@@ -44,6 +44,10 @@ describe('Dockerfile', () => {
     assert.equal(new Set(images).size, 1, 'Dependabot moves every stage');
   });
 
+  it('pulls no frontend image that Dependabot cannot pin', () => {
+    assert.doesNotMatch(dockerfile, /^#\s*syntax\s*=/im);
+  });
+
   it('runs as uid 10001 under tini with a health check and the data volume', () => {
     const users = instructions.filter(line => line.startsWith('USER '));
     assert.equal(users.at(-1), 'USER 10001:10001');

@@ -50,6 +50,10 @@ Each release's notes are its section of this file (see
   `$VESPIARY_HOME/files/nodes/<node>/` as untrusted data
   ([cluster](docs/cluster.md#file-sharing), [security](docs/security.md#node-file-sharing)). The
   file-sharing tests also run on macOS and Windows in CI.
+- Every CI job starts with Harden-Runner, which blocks egress on Linux to the endpoints the job
+  needs and takes sudo away; dependency review now allows only the permissive licenses already in
+  use, zizmor also runs weekly and the Dockerfile no longer pulls an unpinned frontend image
+  ([security](docs/security.md#supply-chain)).
 
 ## 0.2.0 (2026-12-17)
 

@@ -6,6 +6,9 @@ on:
     paths: ['.github/**']
   pull_request:
     paths: ['.github/**']
+  # The online audits learn of new advisories against pinned actions while the workflows stay the same.
+  schedule:
+    - cron: '23 6 * * 3'
   workflow_dispatch:
 
 permissions:
@@ -24,6 +27,15 @@ jobs:
       contents: read
       security-events: write # upload the results to code scanning
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            pypi.org:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
