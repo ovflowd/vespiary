@@ -4,14 +4,14 @@ import {
   WATCHED_SECTIONS,
 } from './constants.mjs';
 import { orchestratorOfActor } from './instances.mjs';
-import { ownerChatMessage } from './messages.mjs';
+import { ownerChatMessage, teamChangedText } from './messages.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
-/** @import { Tmux } from './types.d.ts' */
+/** @import { InstructionsRefresh, Tmux } from './types.d.ts' */
 
 /**
  * @typedef {object} Wiring
@@ -180,6 +180,30 @@ const onJobFinished = async ({ runtime, headless }, event) => {
 };
 
 /**
+ * Types into a running tmux session that the orchestrators beside it changed.
+ * A headless turn reads the instructions afresh each time and needs no
+ * notice; a session that is gone reads them when it starts again.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {InstructionsRefresh} team - What the instructions now name
+ * @returns {Promise<void>}
+ */
+const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
+  const alive = await tmux.hasSession();
+  if (!alive) {
+    return;
+  }
+
+  const typed = await tmuxDriver.typeLine(teamChangedText(team));
+  runtime.log.info(
+    { peers: team.peers, typed },
+    typed
+      ? 'told the session the orchestrators changed'
+      : 'dialog open: the session reads the new orchestrators on its next start'
+  );
+};
+
+/**
  * Refreshes the instructions after a settings change, then stops or restarts a
  * session the change affects.
  *
@@ -194,8 +218,10 @@ const applySettings = async (wiring, by) => {
   }
 
   const settings = await runtime.orchestratorSettings();
+  /** @type {InstructionsRefresh | null} */
+  let refreshed = null;
   try {
-    await setup.refreshInstructions();
+    refreshed = await setup.refreshInstructions();
   } catch (error) {
     runtime.log.warn(
       { err: error },
@@ -221,6 +247,10 @@ const applySettings = async (wiring, by) => {
     settings.mode !== session.mode ||
     (session.reason !== ADOPTED && settings.model !== session.model);
   if (!changed) {
+    if (refreshed?.teamChanged && settings.mode === 'tmux') {
+      await tellTeamChanged(wiring, refreshed);
+    }
+
     return;
   }
 

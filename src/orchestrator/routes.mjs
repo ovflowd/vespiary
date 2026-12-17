@@ -8,7 +8,7 @@ import {
   orchestratorId,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
-import { notFound, unavailable } from '#core/errors.mjs';
+import { hasErrorCode, notFound, unavailable } from '#core/errors.mjs';
 
 import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
 import {
@@ -19,6 +19,7 @@ import {
 } from './instances.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Orchestrator } from './controller.mjs' */
 /** @import { OrchestratorStatus } from './types.d.ts' */
@@ -31,6 +32,8 @@ import {
  * orchestrator's session lives on
  * @property {(id: string) => string} tmuxSession - The tmux session it runs in
  */
+
+/** @typedef {Settings['orchestrator']} OrchestratorSection */
 
 const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
 
@@ -49,6 +52,43 @@ const updateBody = z.strictObject({
   mode: z.enum(['tmux', 'headless']).optional(),
   enabled: z.boolean().optional(),
 });
+
+/** How often an orchestrator change is retried when another landed first. */
+const PATCH_ATTEMPTS = 5;
+
+/**
+ * Changes the orchestrator list as a compare-and-set on the section's
+ * version: two changes at once (two adds) would otherwise both read the same
+ * list and the second write would drop the first one's orchestrator. A lost
+ * race rebuilds the patch from the list as it now stands.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {(section: OrchestratorSection) => Partial<OrchestratorSection>}
+ * build - Makes the patch from the current section
+ * @param {string} by - Who changes it
+ * @returns {Promise<void>}
+ */
+export const patchOrchestrators = async (ctx, build, by) => {
+  const { settings } = ctx.services;
+  for (let attempt = 1; ; attempt += 1) {
+    const current = await settings.entry('orchestrator');
+    const patch = build(/** @type {OrchestratorSection} */ (current.value));
+    try {
+      await settings.update('orchestrator', patch, {
+        by,
+        expectedVersion: current.version,
+      });
+
+      return;
+    } catch (error) {
+      const raced =
+        hasErrorCode(error, 'E_CONFLICT') && attempt < PATCH_ATTEMPTS;
+      if (!raced) {
+        throw error;
+      }
+    }
+  }
+};
 
 /**
  * The status of an orchestrator that does not run on this node.
@@ -234,9 +274,11 @@ const registerFleet = (app, ctx, fleet) => {
 
   app.post('/orchestrators', { preHandler: requireAdmin() }, async request => {
     const input = validate(addBody, request.body, 'body');
-    const section = await settings.get('orchestrator');
-    const patch = addInstancePatch(section, input);
-    await settings.update('orchestrator', patch, { by: actorOf(request).by });
+    await patchOrchestrators(
+      ctx,
+      section => addInstancePatch(section, input),
+      actorOf(request).by
+    );
     await audit(ctx.services, request, {
       action: 'orchestrator.add',
       target: input.id,
@@ -256,19 +298,17 @@ const registerFleet = (app, ctx, fleet) => {
  * @returns {void}
  */
 const registerFleetChanges = (app, ctx, fleet) => {
-  const { settings } = ctx.services;
-
   app.patch(
     '/orchestrators/:id',
     { preHandler: requireAdmin() },
     async request => {
       const { id } = validate(idParams, request.params, 'params');
       const changes = validate(updateBody, request.body, 'body');
-      const section = await settings.get('orchestrator');
-      const patch = updateInstancePatch(section, id, changes);
-      await settings.update('orchestrator', patch, {
-        by: actorOf(request).by,
-      });
+      await patchOrchestrators(
+        ctx,
+        section => updateInstancePatch(section, id, changes),
+        actorOf(request).by
+      );
       await audit(ctx.services, request, {
         action: 'orchestrator.update',
         target: id,
@@ -284,11 +324,11 @@ const registerFleetChanges = (app, ctx, fleet) => {
     { preHandler: requireAdmin() },
     async request => {
       const { id } = validate(idParams, request.params, 'params');
-      const section = await settings.get('orchestrator');
-      const patch = removeInstancePatch(section, id);
-      await settings.update('orchestrator', patch, {
-        by: actorOf(request).by,
-      });
+      await patchOrchestrators(
+        ctx,
+        section => removeInstancePatch(section, id),
+        actorOf(request).by
+      );
       await ctx.services.board.dropSection(id, actorOf(request));
       await audit(ctx.services, request, {
         action: 'orchestrator.remove',

@@ -102,6 +102,23 @@ const enters = tmux =>
   tmux.typed.filter(entry => Array.isArray(entry) && entry.includes('Enter'))
     .length;
 
+/**
+ * The notices about a change of orchestrators typed into a session.
+ *
+ * @param {FakeTmux} tmux - The session
+ * @returns {string[]} The notices
+ */
+const notices = tmux =>
+  tmux.typed
+    .map(entry => {
+      if (typeof entry === 'string') {
+        return entry;
+      }
+
+      return Array.isArray(entry) ? '' : entry.paste;
+    })
+    .filter(text => text.includes('orchestrators changed'));
+
 /** @typedef {Awaited<ReturnType<typeof createFleetHarness>>} FleetHarness */
 
 /**
@@ -184,6 +201,22 @@ describe('several orchestrators', () => {
     await expectPending(f, 'second', 2);
   });
 
+  it('routes new requests by what each holds now, not what it was ever given', async () => {
+    await postRequests(f.h);
+    await f.tickAll();
+    const leases = await f.h.services.leases.list(`${CLAIM_PREFIX}request:`);
+    for (const lease of leases.filter(item => item.holder === 'second')) {
+      const id = lease.name.slice(`${CLAIM_PREFIX}request:`.length);
+      await f.h.services.requests.reply(id, 'done', { by: 'test' });
+    }
+    await f.tickAll();
+    await expectPending(f, 'second', 0);
+    await postRequests(f.h, 2);
+    await f.tickAll();
+    await expectPending(f, 'main', 2);
+    await expectPending(f, 'second', 2);
+  });
+
   it("types an owner's chat message into one session only", async () => {
     const owner = await f.h.services.people.create({
       name: 'Alice',
@@ -258,6 +291,34 @@ describe('several orchestrators', () => {
         return left.length === 1;
       },
       { what: 'the claim released' }
+    );
+  });
+
+  it('tells running sessions when the orchestrators beside them change', async () => {
+    await f.h.services.settings.update('orchestrator', {
+      instances: [
+        { id: 'second', provider: 'claude' },
+        { id: 'third', provider: 'claude' },
+      ],
+    });
+    await waitUntil(() => notices(f.tmuxOf('main')).length === 1, {
+      what: 'the notice to main',
+    });
+    await waitUntil(() => notices(f.tmuxOf('second')).length === 1, {
+      what: 'the notice to second',
+    });
+    assert.match(
+      String(notices(f.tmuxOf('main'))[0]),
+      /second, third now run beside you/
+    );
+    await f.h.services.settings.update('orchestrator', {
+      routing: 'round-robin',
+    });
+    await settle();
+    assert.equal(
+      notices(f.tmuxOf('main')).length,
+      1,
+      'no notice while the orchestrators stay the same'
     );
   });
 

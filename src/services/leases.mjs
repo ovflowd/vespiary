@@ -167,12 +167,14 @@ const release = async ({ store }, name, holder, epoch) => {
  * @returns {Promise<Lease[]>} The leases
  */
 const listLeases = async ({ store }, prefix) => {
+  const pattern = `${prefix.replaceAll(/[\\%_]/g, '\\$&')}%`;
   const rows = await store.all(
-    'SELECT * FROM leases WHERE substr(name, 1, ?) = ? ORDER BY name',
-    [prefix.length, prefix]
+    "SELECT * FROM leases WHERE name LIKE ? ESCAPE '\\' ORDER BY name",
+    [pattern]
   );
 
-  return rows.map(toLease);
+  // LIKE ignores ASCII case on sqlite: the prefix itself is case-sensitive.
+  return rows.map(toLease).filter(lease => lease.name.startsWith(prefix));
 };
 
 /**

@@ -27,6 +27,7 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
+ *   InstructionsRefresh,
  *   OrchestratorIdentity,
  *   Prepared,
  *   SessionMode,
@@ -132,6 +133,13 @@ export class SessionSetup {
   #redetect = false;
 
   /**
+   * The enabled orchestrators the instructions last named, joined.
+   *
+   * @type {string | null}
+   */
+  #team = null;
+
+  /**
    * Creates the setup of one controller.
    *
    * @param {object} deps - What the setup works with
@@ -197,7 +205,8 @@ export class SessionSetup {
   /**
    * Writes the instructions file the selected provider reads.
    *
-   * @returns {Promise<void>}
+   * @returns {Promise<InstructionsRefresh>} Who it names, and whether that
+   * changed since the previous write
    */
   async refreshInstructions() {
     const all = await this.#allSettings();
@@ -218,6 +227,16 @@ export class SessionSetup {
       fileName: adapter.instructionsFile,
       text,
     });
+    const team = peers.toSorted().join(',');
+    const teamChanged = this.#team !== null && this.#team !== team;
+    this.#team = team;
+
+    return {
+      self: this.identity.id,
+      peers,
+      fileName: adapter.instructionsFile,
+      teamChanged,
+    };
   }
 
   /**

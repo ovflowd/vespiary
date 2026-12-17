@@ -37,6 +37,18 @@ export interface OrchestratorIdentity {
   tmuxSession: string;
 }
 
+/** What writing an orchestrator's instructions file named. */
+export interface InstructionsRefresh {
+  /** The orchestrator it was written for. */
+  self: string;
+  /** Every enabled orchestrator, this one included. */
+  peers: string[];
+  /** The instructions file, as the provider names it. */
+  fileName: string;
+  /** Whether the enabled orchestrators changed since the previous write. */
+  teamChanged: boolean;
+}
+
 /** One orchestrator's token usage of a day (UTC). */
 export interface UsageToday {
   day: string;

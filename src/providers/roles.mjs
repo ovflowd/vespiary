@@ -1,3 +1,5 @@
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
+
 import { getProvider } from './registry.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -84,20 +86,37 @@ export const roleProblem = (provider, query, detected = null) =>
   adapterRoleProblem(getProvider(provider), query, detected);
 
 /**
- * The problems of the orchestrator's provider.
+ * The problems of each orchestrator's provider: `main` (the section's own
+ * fields) always, an extra one while it is enabled, so a disabled one keeps
+ * its choice until it is switched on again.
  *
  * @param {Settings} all - Every settings section
- * @returns {string[]} At most one problem, prefixed with the section
+ * @returns {string[]} The problems, prefixed with the orchestrator
  */
 const orchestratorProblems = all => {
-  const problem = roleProblem(all.orchestrator.provider, {
-    role: 'orchestrator',
-    model: all.orchestrator.model,
-    mode: all.orchestrator.mode,
-    providers: all.providers,
-  });
+  const section = all.orchestrator;
+  const specs = [
+    { ...section, id: MAIN_ORCHESTRATOR, enabled: true },
+    ...section.instances,
+  ];
+  const problems = [];
+  for (const spec of specs.filter(item => item.enabled)) {
+    const problem = roleProblem(spec.provider, {
+      role: 'orchestrator',
+      model: spec.model,
+      mode: spec.mode,
+      providers: all.providers,
+    });
+    if (problem) {
+      const where =
+        spec.id === MAIN_ORCHESTRATOR
+          ? 'orchestrator'
+          : `orchestrator.instances[${spec.id}]`;
+      problems.push(`${where}: ${problem}`);
+    }
+  }
 
-  return problem ? [`orchestrator: ${problem}`] : [];
+  return problems;
 };
 
 /**

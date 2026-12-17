@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
+import { attachArgs } from '../commands/orchestrator.mjs';
 import {
   parseAccountArg,
   parseListen,
@@ -261,5 +262,33 @@ describe('secret and value arguments', () => {
     assert.equal(fromFile, 'line one\nline two');
     const literal = await readValueArg(setup().io, 'fix the bug');
     assert.equal(literal, 'fix the bug');
+  });
+});
+
+describe('orchestrator attach', () => {
+  it('names the tmux session exactly, never by prefix', () => {
+    assert.deepEqual(
+      attachArgs({
+        socket: 'vespiary',
+        session: 'vespiary-orchestrator',
+        readOnly: false,
+      }),
+      ['-L', 'vespiary', 'attach-session', '-t', '=vespiary-orchestrator']
+    );
+    assert.deepEqual(
+      attachArgs({
+        socket: 'vespiary',
+        session: 'vespiary-orchestrator-night',
+        readOnly: true,
+      }),
+      [
+        '-L',
+        'vespiary',
+        'attach-session',
+        '-r',
+        '-t',
+        '=vespiary-orchestrator-night',
+      ]
+    );
   });
 });

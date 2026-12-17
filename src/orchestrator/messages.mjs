@@ -129,3 +129,30 @@ export const adminLine = (actor, text) =>
     `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${text}`,
     MAX_TYPED_LINE
   );
+
+/**
+ * Tells a running session that the orchestrators beside it changed: it read
+ * its instructions only when it started, so it would go on with the old team
+ * (treating `set_status` as the whole board, not claiming work) until a
+ * restart.
+ *
+ * @param {{ self: string, peers: string[], fileName: string }} team - This
+ * orchestrator, every enabled one, and its instructions file
+ * @returns {string} The line to type
+ */
+export const teamChangedText = ({ self, peers, fileName }) => {
+  const others = peers.filter(peer => peer !== self);
+  const now =
+    others.length === 0
+      ? 'You are now the only orchestrator: list_requests and the nudges cover all the work again, and set_status ' +
+        'writes the whole board.'
+      : `You are orchestrator ${self}, and ${others.join(', ')} now ${others.length === 1 ? 'runs' : 'run'} beside you: ` +
+        'list_requests shows only your share, claim_work before you plan anything, and set_status writes only your ' +
+        'section of the board.';
+
+  return typeableLine(
+    `The orchestrators changed. ${now} Re-read ${fileName} ("Other orchestrators") before going on. (automatic ` +
+      'notice from Vespiary)',
+    MAX_TYPED_LINE
+  );
+};

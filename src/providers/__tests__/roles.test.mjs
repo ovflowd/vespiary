@@ -16,6 +16,50 @@ describe('settings validation', () => {
     );
   });
 
+  it('rejects an extra orchestrator whose provider cannot orchestrate', () => {
+    const all = defaultSettings();
+    all.orchestrator.instances = [
+      {
+        id: 'night',
+        provider: 'perplexity',
+        model: 'sonar-pro',
+        account: null,
+        mode: 'tmux',
+        enabled: true,
+      },
+    ];
+    assert.match(
+      validateProviderRoles('orchestrator', all) ?? '',
+      /^orchestrator\.instances\[night\]: /
+    );
+    all.orchestrator.instances[0] = {
+      ...all.orchestrator.instances[0],
+      enabled: false,
+    };
+    assert.equal(validateProviderRoles('orchestrator', all), undefined);
+  });
+
+  it('rejects disabling the provider an extra orchestrator uses', () => {
+    const all = defaultSettings();
+    all.swarm.provider = 'codex';
+    all.orchestrator.instances = [
+      {
+        id: 'night',
+        provider: 'codex',
+        model: null,
+        account: null,
+        mode: 'tmux',
+        enabled: true,
+      },
+    ];
+    assert.equal(validateProviderRoles('providers', all), undefined);
+    all.providers.codex.enabled = false;
+    assert.match(
+      validateProviderRoles('providers', all) ?? '',
+      /orchestrator\.instances\[night\]: .*disabled/
+    );
+  });
+
   it('rejects disabling the provider the swarm uses', () => {
     const all = defaultSettings();
     all.providers.claude.enabled = false;
