@@ -9,6 +9,7 @@ import {
   buildCodexExec,
   buildCodexHeadlessTurn,
   buildCodexInteractive,
+  codexCanCommit,
   codexCredentialEnv,
 } from './invocation.mjs';
 import { parseCodexLine } from './parser.mjs';
@@ -62,6 +63,7 @@ export const createCodexAdapter = () => ({
       opts
     ),
   buildExec: buildCodexExec,
+  canCommit: codexCanCommit,
   buildInteractive: buildCodexInteractive,
   buildHeadlessTurn: buildCodexHeadlessTurn,
   parseOutputLine: parseCodexLine,

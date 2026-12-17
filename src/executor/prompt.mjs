@@ -2,6 +2,15 @@
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /** @import { Workspace } from './types.d.ts' */
 
+/**
+ * @typedef {object} PromptInput
+ * @property {LeasedJob} job - The job
+ * @property {Project} project - Its project
+ * @property {Workspace} workspace - Its workspace
+ * @property {boolean} push - Whether Vespiary pushes the branch
+ * @property {boolean} [commits] - Whether the agent can commit
+ */
+
 const SHARED_REPO_RULE =
   '- Git: never set GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE, not for tests and not for containers ' +
   '(no -e GIT_DIR=...), and never run git config, update-ref, a shallow fetch or a checkout against the shared ' +
@@ -21,10 +30,11 @@ const CLOSING_RULES = [
  *
  * @param {LeasedJob} job - The job
  * @param {Workspace} workspace - Its workspace
- * @param {boolean} push - Whether Vespiary pushes the branch
+ * @param {{ push: boolean, commits: boolean }} saving - Whether Vespiary
+ * pushes the branch and whether the agent can commit
  * @returns {string | null} The rule, or null for a job without a branch
  */
-const branchRule = (job, workspace, push) => {
+const branchRule = (job, workspace, { push, commits }) => {
   if (job.mode === 'ro') {
     return READ_ONLY_RULE;
   }
@@ -33,9 +43,17 @@ const branchRule = (job, workspace, push) => {
     return null;
   }
 
+  const pushes = push ? ' and pushes the branch' : '';
+  if (!commits) {
+    return (
+      `- You are on branch ${workspace.branch}. Leave your changes uncommitted: your sandbox keeps git metadata ` +
+      `read-only, so git commit fails, and Vespiary commits them when you finish${pushes}. Do not push yourself.`
+    );
+  }
+
   return (
     `- You are on branch ${workspace.branch}. Commit there or leave changes uncommitted: Vespiary commits whatever ` +
-    `is left when you finish${push ? ' and pushes the branch' : ''}. Do not push yourself.`
+    `is left when you finish${pushes}. Do not push yourself.`
   );
 };
 
@@ -44,12 +62,14 @@ const branchRule = (job, workspace, push) => {
  * own prompt.
  *
  * @param {Paths} paths - The daemon's paths
- * @param
- * {{ job: LeasedJob, project: Project, workspace: Workspace, push: boolean }}
- * input - The job and where it runs
+ * @param {PromptInput} input - The job, where it runs and whether its agent
+ * can commit (default true)
  * @returns {string} The prompt
  */
-export const promptText = (paths, { job, project, workspace, push }) => {
+export const promptText = (
+  paths,
+  { job, project, workspace, push, commits = true }
+) => {
   const files = paths.job(job.id);
   const lines = [
     `You are running Vespiary job ${job.id} ("${job.title}") in project ${project.name}.`,
@@ -62,7 +82,7 @@ export const promptText = (paths, { job, project, workspace, push }) => {
     );
   }
 
-  const branch = branchRule(job, workspace, push);
+  const branch = branchRule(job, workspace, { push, commits });
   if (branch) {
     lines.push(branch);
   }

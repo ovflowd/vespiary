@@ -94,7 +94,11 @@ vespiary install agents codex
 
 Jobs run `codex exec`, and the orchestrator runs `codex` in tmux. Instructions go in `AGENTS.md`.
 Read-write jobs use `providers.codex.sandbox` (default `workspace-write`, with network unless
-`providers.codex.networkAccess` is off), and read-only jobs use `read-only`.
+`providers.codex.networkAccess` is off), and read-only jobs use `read-only`. The sandbox keeps
+`.git` read-only, and for a worktree also the git directory its `.git` file points to, so Codex
+agents cannot commit: their prompt tells them to leave changes uncommitted, and Vespiary commits
+(and pushes, when it pushes the branch) when the job ends. Only `danger-full-access` lets them
+commit themselves.
 
 - An **API key** is passed as `CODEX_API_KEY`, which only `codex exec` reads. It works for jobs and
   the headless orchestrator (`vespiary orchestrator use codex --mode headless`), but Vespiary

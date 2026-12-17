@@ -233,6 +233,11 @@ export interface ProviderAdapter {
   checkRole: (query: RoleQuery) => string | null;
   detect: (opts: DetectOptions) => Promise<DetectResult>;
   buildExec: InvocationBuilder;
+  /**
+   * Whether a read-write job's agent can run `git commit` under these
+   * settings; true when absent
+   */
+  canCommit?: (settings: ProviderSettings) => boolean;
   buildInteractive: InvocationBuilder;
   buildHeadlessTurn?: InvocationBuilder;
   parseOutputLine: LineParser;

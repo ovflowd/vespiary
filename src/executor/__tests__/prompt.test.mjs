@@ -84,4 +84,19 @@ describe('promptText', () => {
     });
     assert.match(text, /commits whatever is left when you finish\. Do not/);
   });
+
+  it('tells an agent that cannot commit to leave its changes uncommitted', () => {
+    const text = promptText(paths, {
+      job: job({}),
+      project,
+      workspace: workspace({}),
+      push: true,
+      commits: false,
+    });
+    assert.match(
+      text,
+      /on branch vespiary\/job-1\. Leave your changes uncommitted: .*commits them when you finish and pushes the branch\. Do not push yourself\./
+    );
+    assert.doesNotMatch(text, /Commit there/);
+  });
 });
