@@ -1,0 +1,8 @@
+› what does the codex job say about onboarding?
+
+• The job (job_4d10) found two screens new users stop on: "Sign in with
+  ChatGPT" vs "Provide your own API key", and "Do you trust the contents of
+  this directory?". It suggests documenting both before the release.
+
+› 
+  ⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit

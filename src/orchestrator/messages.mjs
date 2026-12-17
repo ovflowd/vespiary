@@ -131,6 +131,22 @@ export const adminLine = (actor, text) =>
   );
 
 /**
+ * The line a nudge types: the admin's text, else the standard nudge for the
+ * waiting work, else a heartbeat.
+ *
+ * @param {{ by: string, text?: string }} options - Who nudges, and their text
+ * @param {PendingWork} pending - The waiting work
+ * @returns {string} The line
+ */
+export const nudgeLine = ({ by, text }, pending) => {
+  if (text) {
+    return adminLine(by, text);
+  }
+
+  return hasPendingWork(pending) ? nudgeText(pending) : HEARTBEAT_TEXT;
+};
+
+/**
  * Tells a running session that the orchestrators beside it changed: it read
  * its instructions only when it started, so it would go on with the old team
  * (treating `set_status` as the whole board, not claiming work) until a

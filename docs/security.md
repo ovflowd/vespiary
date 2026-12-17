@@ -353,6 +353,19 @@ capacity only keeps well-behaved jobs from sharing one.
   Docker: never add `vespiary-agent` to the `docker` group to make it work
   ([deployment/bare-metal.md](deployment/bare-metal.md#docker-for-jobs)).
 
+## The orchestrator's folder trust
+
+Claude Code asks whether to trust a folder before its interactive session uses the folder's own
+settings, hooks and MCP servers. Vespiary answers yes in advance for one folder only: the
+orchestrator's own working directory, `$VESPIARY_HOME/orchestrator` (mode 0700), where Vespiary
+writes its instructions and config files. The orchestrator agent can write files there too, so
+project settings it leaves there (a `.claude/settings.json` with hooks, say) load on its next start
+without a prompt, as they would after a person answered yes. It sets `projects["<that folder>"].hasTrustDialogAccepted`
+in the global config the session reads, which may be your own `~/.claude.json` when the
+orchestrator runs without a CLI-login account. No parent folder or repository is trusted, and job
+worktrees are not affected (jobs run in print mode with only user settings, see
+[providers.md](providers.md)).
+
 ## Chat is untrusted input
 
 Vespiary reads messages only from people it knows, and only `/link <code>` from anyone else.

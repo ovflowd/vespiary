@@ -186,4 +186,6 @@ export const copyPaneHints = hints => ({
   limited: [...hints.limited],
   prompt: [...hints.prompt],
   reply: [...hints.reply],
+  login: [...hints.login],
+  setup: [...hints.setup],
 });

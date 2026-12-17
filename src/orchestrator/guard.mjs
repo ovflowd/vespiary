@@ -16,6 +16,11 @@
  * alerts, all useless, and no word to the humans for hours. So a limit notice
  * pauses all of that, tells everyone once, retries once after the reset (the
  * CLI only tries again on a new prompt) and says when it is back.
+ *
+ * A CLI with no usable login, or on a fresh home, sits on a sign-in or
+ * first-run screen (theme, security notes, folder trust) that no prompt gets
+ * past, and a nudge typed there would answer it. Such a screen is a state of
+ * its own (needs_login, needs_setup) with one alert and no wakes.
  */
 
 import { describeReset, USAGE_LIMIT_FALLBACK_MS } from '#providers/limits.mjs';
@@ -35,6 +40,7 @@ import {
   nudgeText,
   usageRetryText,
 } from './messages.mjs';
+import { screenPass } from './screens.mjs';
 
 /**
  * @import {
@@ -70,6 +76,7 @@ export const initialGuardState = now => ({
   alerts: {},
   dialog: null,
   usageLimit: null,
+  screen: null,
 });
 
 /**
@@ -515,7 +522,7 @@ export const evaluateGuard = ({
   const pending = nudgeableWork(state, allPending);
   if (!observation.alive) {
     return {
-      state: { ...state, signature: null, dialog: null },
+      state: { ...state, signature: null, dialog: null, screen: null },
       status: 'stopped',
       idleMs: 0,
       pending,
@@ -524,6 +531,11 @@ export const evaluateGuard = ({
   }
 
   trackActivity(state, observation, now);
+  const screened = screenPass(state, observation, { now, pending });
+  if (screened) {
+    return screened;
+  }
+
   const limitAlert = trackUsageLimit(state, observation, { now, settings });
   if (state.usageLimit) {
     return pausedResult(state, { now, observation, pending, dialogAlertMs }, [

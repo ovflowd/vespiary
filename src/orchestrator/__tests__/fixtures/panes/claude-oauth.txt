@@ -1,0 +1,17 @@
+╭─────────────────────────────────────────────────────────────────────────────╮
+│ ✻ Welcome to Claude Code                                                     │
+╰─────────────────────────────────────────────────────────────────────────────╯
+
+ Opening browser to sign in…
+
+ Browser didn't open? Use the url below to sign in (c to copy)
+
+https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-0000-0000-00
+0000000000&response_type=code&redirect_uri=https%3A%2F%2Fconsole.anthropic.com%2
+Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainfere
+nce&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_me
+thod=S256&state=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+
+
+ Paste code here if prompted >
+

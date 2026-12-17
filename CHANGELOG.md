@@ -191,6 +191,15 @@ The first published release.
   results instead of showing `**`, backticks and `- ` as typed. The renderer builds page elements
   and never HTML: raw HTML stays text, links keep only `http`, `https`, `mailto` and in-app `#/`
   addresses and open external pages in a new tab, and images become links.
+- The orchestrator no longer reports `idle` while its CLI waits on a sign-in screen or a first-run
+  screen (theme, security notes, folder trust). These are new states, `needs_login` and
+  `needs_setup`, with `screen` in the status, one `orchestrator.needs_login` or
+  `orchestrator.needs_setup` alert, and no nudges, heartbeats or restarts into them. A session on the
+  sign-in screen restarts once a signed-in account of its provider is usable, or once its own
+  CLI-login account finishes signing in. Before a Claude
+  Code session starts, Vespiary trusts the orchestrator's own folder and, in an account home it
+  owns, marks onboarding done (see [security.md](docs/security.md#the-orchestrators-folder-trust)).
+
 - The orchestrator now notices when its provider's usage limit is reached. It pauses the guard (no
   nudges, heartbeats, restarts or stale alerts), tells everyone once with the reset time, retries
   once after the reset and says when it is back. Someone who writes in a chat during the pause gets

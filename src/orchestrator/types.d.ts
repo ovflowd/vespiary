@@ -7,6 +7,7 @@ import type {
   Invocation,
   ObservedWindow,
   ProviderAdapter,
+  SetupScreen,
   UsageEntry,
   UsageLimit,
 } from '#providers/types.d.ts';
@@ -80,6 +81,8 @@ export type OrchestratorState =
   | 'working'
   | 'idle'
   | 'stale'
+  | 'needs_login'
+  | 'needs_setup'
   | 'stopped'
   | 'failed';
 
@@ -100,6 +103,8 @@ export interface Session {
 export interface Observation {
   busy: boolean;
   dialog: boolean;
+  /** A sign-in or first-run screen it waits on. */
+  screen: SetupScreen | null;
   idleMs: number;
   pending: { requests: number; jobs: number; approvals: number };
 }
@@ -143,6 +148,8 @@ export interface GuardState {
   dialog: { signature: string; since: number } | null;
   /** The usage-limit pause going on, if any. */
   usageLimit: UsageLimitEpisode | null;
+  /** The sign-in or first-run screen it has waited on since then, if any. */
+  screen: { kind: SetupScreen; since: number } | null;
 }
 
 /** A pause of the orchestrator on its provider's usage limit. */
@@ -169,6 +176,13 @@ export interface PaneObservation {
   limited?: UsageLimit | null;
   /** It used tokens since the last tick: a reply got through. */
   activity?: boolean;
+  /** A sign-in or first-run screen it waits on (tmux only). */
+  screen?: SetupScreen | null;
+  /**
+   * It waits to sign in, and a restart would pick up a login: a signed-in
+   * account, or its own account's login written since it started.
+   */
+  accountReady?: boolean;
 }
 
 export type GuardAction =
@@ -184,7 +198,13 @@ export type GuardAction =
       broadcast?: boolean;
     };
 
-export type GuardStatus = 'working' | 'idle' | 'stale' | 'stopped';
+export type GuardStatus =
+  | 'working'
+  | 'idle'
+  | 'stale'
+  | 'needs_login'
+  | 'needs_setup'
+  | 'stopped';
 
 export interface GuardInput {
   now: number;
@@ -208,6 +228,7 @@ export interface PaneView {
   busy: boolean;
   ready: boolean;
   dialog: boolean;
+  screen: SetupScreen | null;
   limited: UsageLimit | null;
 }
 
@@ -346,6 +367,8 @@ export interface OrchestratorStatus {
   session: Session | null;
   busy: boolean;
   dialog: boolean;
+  /** The sign-in or first-run screen it waits on, if any. */
+  screen: SetupScreen | null;
   idleSec: number;
   pending: Observation['pending'];
   lastNudgeAt: number | null;

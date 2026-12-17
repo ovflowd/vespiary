@@ -1,0 +1,15 @@
+> [WhatsApp] Claudio: what does the sign-in screen on the new VM say?
+⏺ The job's capture shows Claude Code's sign-in screen. It reads:
+
+  Select login method:
+
+  1. Claude account with subscription · Pro, Max, Team, or Enterprise
+  2. Anthropic Console account · API usage billing
+
+  Browser didn't open? Use the url below to sign in (c to copy)
+  Paste code here if prompted >
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts

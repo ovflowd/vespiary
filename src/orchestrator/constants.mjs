@@ -111,6 +111,8 @@ export const NO_PANE_HINTS = {
   limited: [],
   prompt: [],
   reply: [],
+  login: [],
+  setup: [],
 };
 
 /** The most lines a usage-limit notice in the pane is read from. */
@@ -194,6 +196,13 @@ export const STALE_ALERT_MS = 30 * 60_000;
 
 /** The least time between two alerts of one kind. */
 export const ALERT_COOLDOWN_MS = 60 * 60_000;
+
+/**
+ * The least time between two restarts for a sign-in screen, so a login that
+ * looks usable but still lands there (a token the CLI rejects, a login file
+ * another process keeps rewriting) cannot restart the session every tick.
+ */
+export const SCREEN_RESTART_MIN_MS = 5 * 60_000;
 
 /**
  * The most nudges that list one unacknowledged job, so a job the orchestrator

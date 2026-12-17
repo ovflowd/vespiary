@@ -1,0 +1,10 @@
+> [WhatsApp] Claudio: what did the docs job find about onboarding?
+⏺ The docs job (job_7f3a) finished. It says new users get stuck at the
+  "Select login method:" step and on "Security notes:" when the README is
+  vague, and asks whether the trust prompt ("Is this a project you created
+  or one you trust?") should be documented. I acked it.
+
+────────────────────────────────────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts
