@@ -156,4 +156,30 @@ describe('git service', () => {
     const updated = await git.updateAccount(account.id, { secret: 'y' });
     assert.equal(updated.lastCheck, null);
   });
+
+  it('forgets the listing of an account whose credential changes or that goes', async () => {
+    await using t = await createTestServices();
+    const { git, integrationCache } = t.services;
+    const account = await git.createAccount({
+      label: 'work',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'old',
+    });
+    await integrationCache.put(account.id, 'repos', { body: ['octo/site'] });
+
+    await git.updateAccount('work', { label: 'renamed' });
+    const kept = await integrationCache.get(account.id, 'repos');
+    assert.deepEqual(kept?.body, ['octo/site'], 'a new label lists the same');
+
+    await git.updateAccount('renamed', { secret: 'new' });
+    const rotated = await integrationCache.get(account.id, 'repos');
+    assert.equal(rotated, null);
+
+    await integrationCache.put(account.id, 'repos', { body: ['octo/site'] });
+    await git.removeAccount('renamed');
+    const removed = await integrationCache.get(account.id, 'repos');
+    assert.equal(removed, null);
+  });
 });

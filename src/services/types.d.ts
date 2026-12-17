@@ -10,7 +10,9 @@ import type { createApprovalsService } from './approvals.mjs';
 import type { createAuditService } from './audit.mjs';
 import type { createBoardService } from './board.mjs';
 import type { createEventsLogService } from './events-log.mjs';
+import type { createFileRemotesService } from './file-remotes.mjs';
 import type { createGitService } from './git.mjs';
+import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
 import type { createKvService } from './kv.mjs';
 import type { createLeasesService } from './leases.mjs';
@@ -23,6 +25,7 @@ import type { createRequestsService } from './requests.mjs';
 import type { createRunnersService } from './runners.mjs';
 import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
+import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
 import type { createUsageService } from './usage.mjs';
@@ -141,6 +144,15 @@ export interface RunnersDeps extends ServiceDeps {
   approvals: ApprovalsService;
 }
 export type SecretsService = ReturnType<typeof createSecretsService>;
+export type FileRemotesService = ReturnType<typeof createFileRemotesService>;
+export type SourceWritesService = ReturnType<typeof createSourceWritesService>;
+export type IntegrationCacheService = ReturnType<
+  typeof createIntegrationCacheService
+>;
+
+export interface FileRemotesDeps extends ServiceDeps {
+  secretsService: SecretsService;
+}
 export type TokensService = ReturnType<typeof createTokensService>;
 export type UsageService = ReturnType<typeof createUsageService>;
 export type UsageWindowsService = ReturnType<typeof createUsageWindowsService>;
@@ -159,6 +171,9 @@ export interface Services {
   people: PeopleService;
   approvals: ApprovalsService;
   runners: RunnersService;
+  fileRemotes: FileRemotesService;
+  sourceWrites: SourceWritesService;
+  integrationCache: IntegrationCacheService;
   usage: UsageService;
   usageWindows: UsageWindowsService;
   samples: SamplesService;

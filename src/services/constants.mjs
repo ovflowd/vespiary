@@ -156,12 +156,18 @@ export const RUNNER_JOB_KIND = 'runner.job';
 /** Approvals the node file tools file for a fetch from a `read` root and a drop. */
 export const NODE_FILES_FETCH_KIND = 'node.files.fetch';
 export const NODE_FILES_PUT_KIND = 'node.files.put';
+/**
+ * An approval Vespiary files for a write back to a file project's remote;
+ * every such write needs one, whoever queued the job.
+ */
+export const SOURCE_WRITE_KIND = 'source.write';
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,
   NODE_FILES_FETCH_KIND,
   NODE_FILES_PUT_KIND,
+  SOURCE_WRITE_KIND,
 ]);
 
 /** How long an account that failed stays behind its healthy peers. */

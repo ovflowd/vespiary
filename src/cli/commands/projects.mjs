@@ -4,11 +4,15 @@ import { enc, list } from '../arguments.mjs';
 import { PROJECT_KEYS } from '../constants.mjs';
 import { bind, clientOptions, optionPath } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { registerGitBrowseCommands } from './project-git.mjs';
+import { registerImportCommands } from './project-import.mjs';
+import { registerProjectSourceCommands } from './project-sources.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
 
 const NULLABLE_KEYS = new Set(['defaultBranch', 'setupCommand']);
+const SYNC_PREFIX = 'sync.';
 
 /** @type {Column[]} */
 const PROJECT_COLUMNS = [
@@ -39,11 +43,15 @@ const projectValue = (key, raw) => {
       .filter(Boolean);
   }
 
-  if (key === 'providerOverrides') {
+  if (key === 'providerOverrides' || key === 'sync') {
+    if (key === 'sync' && (raw === '' || raw === 'null')) {
+      return {};
+    }
+
     try {
       return JSON.parse(raw);
     } catch {
-      throw invalid('providerOverrides must be JSON');
+      throw invalid(`${key} must be JSON`);
     }
   }
 
@@ -52,6 +60,41 @@ const projectValue = (key, raw) => {
   }
 
   return raw;
+};
+
+/**
+ * A file project's sync options with one field set: `exclude` takes globs
+ * a,b; the limits a whole number; null or '' goes back to the default.
+ *
+ * @param {Record<string, unknown>} sync - The current options
+ * @param {string} field - The field
+ * @param {string} raw - The value argument
+ * @returns {Record<string, unknown>} The options
+ */
+const syncWith = (sync, field, raw) => {
+  const { [field]: _old, ...rest } = sync;
+
+  if (raw === '' || raw === 'null') {
+    return rest;
+  }
+
+  if (field === 'exclude') {
+    return {
+      ...rest,
+      exclude: raw
+        .split(',')
+        .map(glob => glob.trim())
+        .filter(Boolean),
+    };
+  }
+
+  const value = Number(raw);
+
+  if (!Number.isInteger(value)) {
+    throw invalid(`sync.${field} must be a whole number`);
+  }
+
+  return { ...rest, [field]: value };
 };
 
 /**
@@ -103,9 +146,18 @@ const setProject = async (ctx, name, keyArg, raw) => {
   }
 
   const client = await ctx.client();
-  const project = await client.patch(`/projects/${enc(name)}`, {
-    [key]: projectValue(key, raw),
-  });
+  let body = { [key]: projectValue(key, raw) };
+
+  // One sync field: the others are kept, since PATCH replaces `sync`.
+  if (key.startsWith(SYNC_PREFIX)) {
+    const current = await client.get(`/projects/${enc(name)}`);
+
+    body = {
+      sync: syncWith(current.sync ?? {}, key.slice(SYNC_PREFIX.length), raw),
+    };
+  }
+
+  const project = await client.patch(`/projects/${enc(name)}`, body);
 
   ctx.out.result(project, () =>
     ctx.out.success(`${project.name}.${key} updated`)
@@ -174,6 +226,9 @@ export const registerProjectCommands = (io, program) => {
     .description('repositories and folders the swarm works on');
 
   registerListAndAdd(io, projects);
+  registerImportCommands(io, projects);
+  registerGitBrowseCommands(io, projects);
+  registerProjectSourceCommands(io, projects);
 
   const set = projects
     .command('set')
@@ -181,7 +236,7 @@ export const registerProjectCommands = (io, program) => {
     .argument('<key>', Object.keys(PROJECT_KEYS).join('|'))
     .argument(
       '<value>',
-      'booleans on/off, labels a,b, providerOverrides JSON, null clears'
+      'booleans on/off, labels and exclude a,b, providerOverrides and sync JSON, null clears'
     )
     .description('change one project field');
 

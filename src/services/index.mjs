@@ -5,7 +5,9 @@ import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
 import { createBoardService } from './board.mjs';
 import { createEventsLogService } from './events-log.mjs';
+import { createFileRemotesService } from './file-remotes.mjs';
 import { createGitService } from './git.mjs';
+import { createIntegrationCacheService } from './integration-cache.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
@@ -18,6 +20,7 @@ import { createRunnersService } from './runners.mjs';
 import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
+import { createSourceWritesService } from './source-writes.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createUsageWindowsService } from './usage-windows.mjs';
@@ -64,6 +67,12 @@ export const createServices = options => {
       queue,
       approvals,
     }),
+    fileRemotes: createFileRemotesService({
+      ...deps,
+      secretsService,
+    }),
+    sourceWrites: createSourceWritesService(deps),
+    integrationCache: createIntegrationCacheService(deps),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),

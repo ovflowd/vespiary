@@ -126,10 +126,74 @@ The soft spot is the same as for every approval: the orchestrator runs as the da
 it could in principle write an approved row into the store itself. The hard limits are on the node:
 its roots, the deny list, create-only drops, the blocked extensions and the budgets.
 
+## File remotes
+
+A [file project](cli.md#projects-from-file-remotes) comes from an SFTP server, an SCP server or a
+Samba share. What holds:
+
+- **Agents never touch the remote.** The executor pulls the project's folder into a local git
+  repository (`repos/<project>`, branch `vespiary/source`) and the job works on a worktree of that
+  snapshot. The agent gets no file-remote credential and no route to the server.
+- **Every write back needs an approval**, whoever queued the job and whatever the gate allows. When
+  a job finishes with changes, Vespiary files a `source.write` approval in its own words, listing
+  the files added, changed and deleted; nobody else can file that kind. Nothing can turn this off.
+  Each line says `delete:`, `add:` or `change:` and shows the path as code, so Markdown in a name
+  never becomes a link or makes a delete look like an add. Every delete is listed, first, and a
+  delete that does not fit in the approval is held back, so nothing is deleted that the approver
+  was not shown (a chat announcement shows the first 400 characters; the dashboard and `vespiary
+  approvals` show the whole list). The approval records the server and folder; a write whose remote
+  or project folder changed afterwards fails unwritten. A denied or expired approval leaves the
+  remote untouched and the job's branch in place, and removing the project denies its pending
+  writes and withdraws their approvals.
+- **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
+  these is a conflict, after which nothing is written: a file the job touched that changed there
+  since the snapshot; a path at or under a link, device or unsafe name the pull left out; a link or
+  anything else where the job adds a file or folder, looked up on the server itself, since sftp
+  never copies a link and the pull cannot show it (a Capistrano-style `current -> ../releases/r1`
+  would otherwise take the write out of the project's folder); and a new name that differs only by
+  case or Unicode form from one there, which a case-insensitive server would replace. A project's
+  writes are applied one at a time, so two approved writes cannot both pass the check before either
+  writes. Every file goes to a temporary name beside its target, then all are renamed into place,
+  then the deletes run; a failed upload removes the temporary files and replaces nothing, but a
+  failure while files are being renamed can leave part of the write in place (the write ends
+  `failed` and raises an alert, as a conflict does). A replaced file keeps its mode, so a 0600
+  secret stays 0600; its owner and group become the login user's. Samba resolves links on the
+  server, inside the share, and has no modes to keep. Symbolic links a job made and excluded
+  paths, whose remote copy is never compared, are never written.
+- **Pinned host keys.** An SSH remote is unusable until an admin pins its host key, after comparing
+  the fingerprint `ssh-keyscan` saw with the server's own. ssh runs with only that key known
+  (`StrictHostKeyChecking=yes`, a known_hosts file holding the pin, no user or system ssh config,
+  no agent, no forwarding). A changed key fails the operation and raises an
+  `integration.host_key_changed` alert; re-pinning is an admin action and is audited. A new host
+  or port drops the old pin.
+- **Credentials stay with the daemon.** Keys and passwords are [secrets](#secrets). For each
+  operation the daemon writes the key, an askpass helper for a password, or smbclient's `-A`
+  authentication file to a fresh 0600 file under `$VESPIARY_HOME/sources/run/` and removes it when
+  the operation ends; no password is ever in argv or an environment variable. Satellites hold no
+  secrets, so jobs of file projects run only on standalone and member nodes.
+- **Remote content is untrusted.** Names with `..`, absolute paths, control characters, line or
+  paragraph separators, bidi controls, quotes, backslashes or a `.git` component are dropped, as are
+  links, devices and names that collide by case or Unicode form. Samba's tar stream is read by Vespiary's own reader, which writes only
+  regular files inside the snapshot folder. A project's size and file-count limits are checked once
+  a pull's copy is on disk, before anything is committed: the copy itself is bounded only by
+  `sync.timeoutSec`, so `$VESPIARY_HOME/sources/pulls/` needs room for the largest remote.
+- **Samba is SMB3 and encrypted** by default (`--client-protection=encrypt`). An admin can lower a
+  remote to signing only, for servers that cannot encrypt (Samba before 4.2, some NAS boxes).
+  **This loosens a default:** traffic stays authenticated and tamper-evident but is readable on the
+  network. Unsigned is not offered.
+
+Listing a Git account's repositories and branches is for admins only, and uses the account's own
+credential: Vespiary adds no access control of its own and shows what the credential reaches. A
+GitHub App's listing tokens are read-only (`metadata`) and revoked as soon as the listing ends.
+
+Every remote added, changed, tested, pinned or removed, every pull through the API and every write
+outcome is audited with ids and counts, never content or secrets.
+
 ## Approvals
 
 Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent,
-`queue_clear` from the orchestrator, and its fetches from `read` roots and drops on nodes. Each approval has a short reference and goes to the chat groups
+`queue_clear` from the orchestrator, its fetches from `read` roots and drops on nodes, and every
+write back to a [file remote](#file-remotes). Each approval has a short reference and goes to the chat groups
 and the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
 for, and expired means no.
 

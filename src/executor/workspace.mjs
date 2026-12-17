@@ -2,10 +2,16 @@ import { join } from 'node:path';
 
 import { pathExists } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
+import { isFileProject } from '#services/projects.mjs';
 
 import { PermanentJobError } from './errors.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
-import { assertLockedDown, repairRepo, snapshotRepo } from './repo-guard.mjs';
+import {
+  assertLockedDown,
+  lockDown,
+  repairRepo,
+  snapshotRepo,
+} from './repo-guard.mjs';
 import { createWorkspaceContext } from './workspace-context.mjs';
 import {
   addWorktree,
@@ -74,6 +80,52 @@ const gitWorkspace = async (context, job, project, auth) => {
     root: worktree,
     isGit: true,
     remote: true,
+    repoDir,
+    commonDir,
+    ...added,
+  };
+};
+
+/**
+ * A file project's workspace: a worktree of its snapshot repository, which
+ * the executor pulled just before. The repository has no remote: the job's
+ * branch starts at the snapshot, and its changes go back only through an
+ * approved write.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {Project} project - An `sftp`, `scp` or `smb` project
+ * @returns {Promise<Workspace>} The workspace
+ */
+const snapshotWorkspace = async (context, job, project) => {
+  const repoDir = context.paths.repo(project.name);
+  const commonDir = join(repoDir, '.git');
+  const pulled = await pathExists(commonDir);
+  if (!pulled) {
+    throw new PermanentJobError(
+      `project ${project.name} has no snapshot of its remote yet`
+    );
+  }
+
+  context.gitDirs.set(repoDir, commonDir);
+  if (context.isolated) {
+    await lockDown(context, commonDir);
+  }
+
+  const worktree = context.paths.worktree(project.name, job.id);
+  const added = await addWorktree(context, {
+    job,
+    repoDir,
+    worktree,
+    remote: false,
+    commonDir,
+  });
+
+  return {
+    cwd: worktree,
+    root: worktree,
+    isGit: true,
+    remote: false,
     repoDir,
     commonDir,
     ...added,
@@ -168,11 +220,15 @@ export const createWorkspaceManager = deps => {
      * @returns {Promise<Workspace>} Where the agent runs
      */
     prepare(job, project, auth = {}) {
-      return locks.run(project.id, () =>
-        project.sourceKind === 'git'
-          ? gitWorkspace(context, job, project, auth)
-          : folderWorkspace(context, job, project)
-      );
+      return locks.run(project.id, () => {
+        if (project.sourceKind === 'git') {
+          return gitWorkspace(context, job, project, auth);
+        }
+
+        return isFileProject(project)
+          ? snapshotWorkspace(context, job, project)
+          : folderWorkspace(context, job, project);
+      });
     },
 
     /**

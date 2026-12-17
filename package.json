@@ -47,6 +47,7 @@
     "#runners/*": "./src/runners/*",
     "#security/*": "./src/security/*",
     "#services/*": "./src/services/*",
+    "#sources/*": "./src/sources/*",
     "#src/*": "./src/*",
     "#store/*": "./src/store/*",
     "#test/*": "./src/__tests__/fixtures/*",

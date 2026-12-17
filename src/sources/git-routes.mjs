@@ -1,0 +1,137 @@
+import { z } from 'zod';
+
+import { requireAdmin } from '#api/auth/guard.mjs';
+import { MAX_ID_LENGTH } from '#api/constants.mjs';
+import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
+
+import {
+  accountRepos,
+  gitSources,
+  importGitProject,
+  repoBranches,
+} from './git-import.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { GitImportDeps } from './git-import.mjs' */
+
+/** @typedef {ModuleContext & { gitImport: () => GitImportDeps }} GitRouteContext */
+
+const accountParams = z.strictObject({
+  account: z.string().min(1).max(MAX_ID_LENGTH),
+});
+const reposQuery = z.object({
+  search: z.string().max(200).default(''),
+  refresh: queryFlag,
+});
+const branchesQuery = z.object({ repo: z.string().min(1).max(2000) });
+
+/**
+ * The Git accounts projects can be imported from.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @returns {Promise<{ accounts: unknown[] }>} The accounts
+ */
+const listSources = async ctx => {
+  const accounts = await gitSources(ctx.gitImport());
+
+  return { accounts };
+};
+
+/**
+ * The repositories an account reaches, filtered by a search.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The repositories
+ */
+const listRepos = async (ctx, request) => {
+  const { account } = validate(accountParams, request.params, 'params');
+  const query = validate(reposQuery, request.query, 'query');
+
+  return accountRepos(ctx.gitImport(), account, {
+    search: query.search,
+    refresh: query.refresh ?? false,
+  });
+};
+
+/**
+ * A repository's branches and default branch.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The branches
+ */
+const listBranches = async (ctx, request) => {
+  const { account } = validate(accountParams, request.params, 'params');
+  const { repo } = validate(branchesQuery, request.query, 'query');
+
+  return repoBranches(ctx.gitImport(), account, repo);
+};
+
+/**
+ * Creates a project from an account's repository and maps it to the account.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The project (201)
+ */
+const importProject = async (ctx, request, reply) => {
+  const project = await importGitProject(
+    ctx.gitImport(),
+    /** @type {any} */ (request.body ?? {})
+  );
+
+  await audit(ctx.services, request, {
+    action: 'project.import',
+    target: project.id,
+    data: request.body,
+  });
+  reply.status(201);
+
+  return project;
+};
+
+/** @type {RouteSpec<GitRouteContext>[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/sources/git',
+    preHandler: requireAdmin(),
+    handler: listSources,
+  },
+  {
+    method: 'GET',
+    url: '/sources/git/:account/repos',
+    preHandler: requireAdmin(),
+    handler: listRepos,
+  },
+  {
+    method: 'GET',
+    url: '/sources/git/:account/branches',
+    preHandler: requireAdmin(),
+    handler: listBranches,
+  },
+  {
+    method: 'POST',
+    url: '/projects/import',
+    preHandler: requireAdmin(),
+    handler: importProject,
+  },
+];
+
+/**
+ * Mounts the Git import routes: accounts, their repositories and branches,
+ * and the import itself. Admins only: members see projects, not what an
+ * account's credential reaches.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {GitRouteContext} ctx - The module context and the import
+ * dependencies
+ * @returns {void}
+ */
+export const registerGitImportRoutes = (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

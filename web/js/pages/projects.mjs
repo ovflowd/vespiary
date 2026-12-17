@@ -3,8 +3,8 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../components/fields.mjs';
-import { ProjectForm } from '../components/forms/project-form.mjs';
 import { Icon } from '../components/icons.mjs';
+import { Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -22,8 +22,27 @@ import { useDraft, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
+import { SnapshotSummary, SyncFields } from './projects/file-settings.mjs';
+import { ImportProject } from './projects/import-dialog.mjs';
+import { RemotesPanel } from './projects/remotes-panel.mjs';
+import {
+  isFileProject,
+  kindLabel,
+  syncBody,
+  syncDraft,
+} from './projects/sources.mjs';
+import { WritesPanel } from './projects/writes-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+/** The label of a project's source field, per kind. */
+const SOURCE_LABELS = { git: 'Repository URL', path: 'Path' };
+
+const TABS = [
+  { id: 'projects', label: 'Projects' },
+  { id: 'remotes', label: 'File remotes' },
+  { id: 'writes', label: 'Write-backs' },
+];
 
 const COLUMNS = [
   'Name',
@@ -35,17 +54,80 @@ const COLUMNS = [
 ];
 
 /**
- * Edits the source, branch, setup command, labels and push option of a project.
+ * Whether a project pushes its branches; a file project says where its
+ * changes go instead.
+ *
+ * @param {{ project: any, checked: boolean, onChange: (checked: boolean) => void }}
+ * props - The project, the option and its change handler
+ * @returns {Markup} The option or the note
+ */
+const PushOption = ({ project, checked, onChange }) =>
+  isFileProject(project)
+    ? html`<p class="muted small">
+        Changes go back to the remote only after someone approves them.
+      </p>`
+    : html`<${CheckField}
+        label="Push job branches to the remote"
+        checked=${checked}
+        onChange=${onChange}
+      />`;
+
+/**
+ * The default branch and setup command of a project; a file project has
+ * its sync options and last snapshot instead of a branch.
+ *
+ * @param {{ project: any, draft: Record<string, string>, set: (key: any) => (value: string) => void }}
+ * props - The project, the form's draft and its setter factory
+ * @returns {Markup} The fields
+ */
+const BranchAndSync = ({ project, draft, set }) => {
+  const file = isFileProject(project);
+
+  return html`<div class="form-grid">
+      ${
+        file
+          ? null
+          : html`<${TextField}
+              label="Default branch"
+              value=${draft.defaultBranch}
+              onInput=${set('defaultBranch')}
+              placeholder="repository default"
+            />`
+      }
+      <${TextField}
+        label="Setup command"
+        value=${draft.setupCommand}
+        onInput=${set('setupCommand')}
+        mono=${true}
+      />
+    </div>
+    ${
+      file
+        ? html`<${SyncFields}
+              draft=${/** @type {any} */ (draft)}
+              set=${set}
+              limits=${true}
+            />
+            <${SnapshotSummary} project=${project} />`
+        : null
+    }`;
+};
+
+/**
+ * Edits the source, branch, setup command, labels and push option of a
+ * project; a file project has sync options instead of a branch.
  *
  * @param {{ project: any, onDone: () => void, onCancel: () => void }} props
  * - The project, what to do after saving, and the cancel handler
  * @returns {Markup} The form
  */
 const EditProject = ({ project, onDone, onCancel }) => {
+  const file = isFileProject(project);
   const [draft, set] = useDraft({
     source: project.source,
     defaultBranch: project.defaultBranch ?? '',
     setupCommand: project.setupCommand ?? '',
+    ...syncDraft(project.sync),
   });
   const [pushBranches, setPushBranches] = useState(project.pushBranches);
   const [labels, setLabels] = useState(
@@ -61,7 +143,10 @@ const EditProject = ({ project, onDone, onCancel }) => {
     try {
       await api.patch(`/projects/${encodeURIComponent(project.id)}`, {
         source: draft.source.trim(),
-        defaultBranch: draft.defaultBranch.trim() || null,
+        // A file project's jobs start from its snapshot, never a branch.
+        ...(file
+          ? { sync: syncBody(draft) }
+          : { defaultBranch: draft.defaultBranch.trim() || null }),
         setupCommand: draft.setupCommand.trim() || null,
         pushBranches,
         labels,
@@ -75,28 +160,15 @@ const EditProject = ({ project, onDone, onCancel }) => {
 
   return html`<form class="form" onSubmit=${submit}>
     <${TextField}
-      label=${project.sourceKind === 'git' ? 'Repository URL' : 'Path'}
+      label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
       value=${draft.source}
       onInput=${set('source')}
       mono=${true}
     />
-    <div class="form-grid">
-      <${TextField}
-        label="Default branch"
-        value=${draft.defaultBranch}
-        onInput=${set('defaultBranch')}
-        placeholder="repository default"
-      />
-      <${TextField}
-        label="Setup command"
-        value=${draft.setupCommand}
-        onInput=${set('setupCommand')}
-        mono=${true}
-      />
-    </div>
+    <${BranchAndSync} project=${project} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
-    <${CheckField}
-      label="Push job branches to the remote"
+    <${PushOption}
+      project=${project}
       checked=${pushBranches}
       onChange=${setPushBranches}
     />
@@ -122,9 +194,7 @@ const ProjectRow = ({ project, onEdit, onRemove }) =>
     </th>
     <td class="small">
       <code>${project.source}</code>
-      <div class="muted">
-        ${project.sourceKind === 'git' ? 'git' : 'local folder'}
-      </div>
+      <div class="muted">${kindLabel(project.sourceKind)}</div>
     </td>
     <td>
       ${project.defaultBranch ?? html`<span class="muted">default</span>`}
@@ -141,6 +211,16 @@ const ProjectRow = ({ project, onEdit, onRemove }) =>
     </td>
     <td class="actions-cell">
       <div class="row-actions">
+        ${
+          isFileProject(project)
+            ? html`<${ActionButton}
+                class="small"
+                label=${`Pull ${project.name} now`}
+                onClick=${() => pullProject(project)}
+                >Pull<//
+              >`
+            : null
+        }
         <button
           type="button"
           class="small"
@@ -158,6 +238,24 @@ const ProjectRow = ({ project, onEdit, onRemove }) =>
       </div>
     </td>
   </tr>`;
+
+/**
+ * Pulls a file project's snapshot now and says what changed.
+ *
+ * @param {any} project - A file project
+ * @returns {Promise<void>}
+ */
+const pullProject = async project => {
+  const { snapshot } = await api.post(
+    `/projects/${encodeURIComponent(project.id)}/pull`,
+    {}
+  );
+
+  toast(
+    `${project.name}: ${snapshot.files} files, ${snapshot.changed ? 'new snapshot' : 'unchanged'}${snapshot.skipped.length ? `, ${snapshot.skipped.length} skipped` : ''}.`,
+    'ok'
+  );
+};
 
 /**
  * Removes a project after a typed confirmation.
@@ -193,11 +291,11 @@ const removeProject = async project => {
 const ProjectDialogs = ({ adding, editing, close, saved }) =>
   html`<${Modal}
       open=${adding}
-      title="Add a project"
+      title="Import a project"
       onClose=${close}
       wide=${true}
     >
-      ${adding ? html`<${ProjectForm} onDone=${saved} onCancel=${close} />` : null}
+      ${adding ? html`<${ImportProject} onDone=${saved} onCancel=${close} />` : null}
     <//>
     <${Modal}
       open=${Boolean(editing)}
@@ -209,11 +307,11 @@ const ProjectDialogs = ({ adding, editing, close, saved }) =>
     <//>`;
 
 /**
- * Repositories and folders the swarm works in.
+ * The projects table, its empty state and its dialogs.
  *
- * @returns {Markup} The page
+ * @returns {Markup} The panel
  */
-export const ProjectsPage = () => {
+const ProjectsPanel = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
@@ -238,19 +336,17 @@ export const ProjectsPage = () => {
     void projects.reload();
   };
 
-  return html`<${PageHeader}
-      title="Projects"
-      description="Repositories and folders the swarm works in."
-    >
+  return html`<div class="stack">
+    <div class="row">
       <button type="button" class="primary" onClick=${() => setAdding(true)}>
-        <${Icon} name="plus" />Add project
+        <${Icon} name="plus" />Import project
       </button>
-    <//>
+    </div>
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${Loaded}
       loading=${projects.loading}
       empty=${list.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No projects yet">Add a git repository or a local folder to start queueing work.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
     >
       <${DataTable}
         class="card flush table-wrap"
@@ -265,5 +361,51 @@ export const ProjectsPage = () => {
       editing=${editing}
       close=${close}
       saved=${saved}
-    />`;
+    />
+  </div>`;
+};
+
+/**
+ * The panel of a tab.
+ *
+ * @param {string} tab - The tab's id
+ * @returns {Markup} The panel
+ */
+const panelOf = tab => {
+  if (tab === 'remotes') {
+    return html`<${RemotesPanel} />`;
+  }
+
+  return tab === 'writes'
+    ? html`<${WritesPanel} />`
+    : html`<${ProjectsPanel} />`;
+};
+
+/**
+ * Repositories and folders the swarm works in, and the file remotes folders
+ * come from.
+ *
+ * @returns {Markup} The page
+ */
+export const ProjectsPage = () => {
+  const [tab, setTab] = useState('projects');
+
+  return html`<${PageHeader}
+      title="Projects"
+      description="Repositories and folders the swarm works in."
+    />
+    <${Tabs}
+      label="Projects views"
+      value=${tab}
+      onChange=${setTab}
+      tabs=${TABS}
+    />
+    <div
+      role="tabpanel"
+      id=${`panel-${tab}`}
+      aria-labelledby=${`tab-${tab}`}
+      class="stack"
+    >
+      ${panelOf(tab)}
+    </div>`;
 };

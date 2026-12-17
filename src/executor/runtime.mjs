@@ -2,6 +2,7 @@ import { getQueue, getUsage } from '#cluster/queue.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { createDetector } from '#providers/detector.mjs';
+import { createSourceTools } from '#sources/tools.mjs';
 
 import {
   EXECUTOR_DEFAULTS,
@@ -133,6 +134,7 @@ export const createRuntime = (ctx, options, { release }) => {
     usage: getUsage(ctx),
     baseEnv,
     gitEnvironment,
+    sourceTools: options.sourceTools ?? createSourceTools(),
     workspaces: createWorkspaceManager({
       paths: ctx.paths,
       env: gitEnvironment,

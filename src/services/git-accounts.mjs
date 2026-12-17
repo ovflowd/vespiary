@@ -10,6 +10,7 @@ import {
   findRow,
   clearDefaults,
 } from './git-records.mjs';
+import { forgetIntegration } from './integration-cache.mjs';
 import { refToId } from './secrets.mjs';
 import { parseInput, toFlag, toJson } from './utils.mjs';
 
@@ -169,6 +170,17 @@ export const updateAccount = async (deps, idOrLabel, patch) => {
       await clearDefaults(deps, 'git_accounts', account);
     }
 
+    // The repository listing is what the old credential, host or App
+    // reached.
+    if (
+      data.secret !== undefined ||
+      data.apiUrl !== undefined ||
+      data.username !== undefined ||
+      data.clientId !== undefined
+    ) {
+      await forgetIntegration(deps, account.id);
+    }
+
     await changed(deps, 'account', account.id);
   });
 
@@ -232,6 +244,7 @@ export const removeAccount = async (deps, idOrLabel) => {
 
   await deps.tx.run(async () => {
     await deps.store.run('DELETE FROM git_accounts WHERE id = ?', [account.id]);
+    await forgetIntegration(deps, account.id);
     await changed(deps, 'account', account.id);
   });
   if (account.secretRef) {

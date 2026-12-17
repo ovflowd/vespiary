@@ -117,6 +117,7 @@ const leaseJob = async (ctx, request) => {
     projects: body.projects,
     providerLimits: body.providerLimits,
     requestId: body.requestId,
+    noFileProjects: true,
   });
 
   if (!job) {

@@ -33,6 +33,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked     |
 | runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to     |
 | updates      | Reports this node's agent CLI, system and Vespiary versions, and applies agent CLI updates    |
+| sources      | File remotes for file projects, and applies their approved writes back to SFTP, SCP and Samba |
 | messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief          |
 | orchestrator | Starts the orchestrator agents, watches their panes, wakes and restarts them, shares the work |
 
@@ -98,7 +99,9 @@ For each job, the executor:
    blobless clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
    ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
-   from the folder itself. A plain folder allows read-only jobs only.
+   from the folder itself. A plain folder allows read-only jobs only. A
+   [file project](cli.md#projects-from-file-remotes) is first pulled from its SFTP, SCP or Samba
+   remote into a snapshot repository in `repos/<project>`, and gets worktrees from that.
 3. Creates an `agent` token that lets the worker report progress and ask questions over MCP, and
    nothing more.
 4. Starts `vespiary exec-wrapper --job <id>` in its own process group, as a transient systemd user
@@ -310,6 +313,7 @@ The claims are in the store under orchestrator ids, so each orchestrator keeps i
 | `orchestrators/<id>/`        | The working folder of each [further orchestrator](#several-orchestrators)                |
 | `files/`                     | Attachments received over chat                                                           |
 | `accounts/<id>/`             | Login state of `--cli-login` accounts                                                    |
+| `sources/`                   | File projects' last pulls, and short-lived pull folders and credential files             |
 | `gate.json`                  | The confirmation gate's settings, read by its hook                                       |
 | `logs/`                      | The confirmation gate's audit log (`gate-audit.jsonl`)                                   |
 | `node-token`                 | A satellite's node token, written by `init --join`                                       |

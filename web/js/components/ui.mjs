@@ -44,6 +44,9 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
   'out-of-service': 'danger',
   degraded: 'warn',
   down: 'danger',
+  applying: 'info',
+  applied: 'ok',
+  conflict: 'warn',
   unknown: 'neutral',
 });
 

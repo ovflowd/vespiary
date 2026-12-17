@@ -1,0 +1,237 @@
+import { useState } from 'preact/hooks';
+
+import { ActionButton } from '../../components/buttons.mjs';
+import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
+import {
+  ACTIONS_COLUMN,
+  Badge,
+  Card,
+  CliHint,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  Loaded,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast } from '../../lib/toast.mjs';
+import { PinForm } from './pin-form.mjs';
+import { RemoteForm } from './remote-form.mjs';
+import { kindLabel } from './sources.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+const COLUMNS = ['Name', 'Server', 'Host key', 'Projects', ACTIONS_COLUMN];
+
+/**
+ * A remote's pin state: the pinned fingerprint, or what Samba protects with.
+ *
+ * @param {{ remote: any }} props - The remote
+ * @returns {Markup} The cell
+ */
+const PinCell = ({ remote }) => {
+  if (remote.kind === 'smb') {
+    return html`<${Badge}
+      plain=${true}
+      tone=${remote.protection === 'encrypt' ? 'ok' : 'warn'}
+      >${remote.protection === 'encrypt' ? 'encrypted' : 'signed only'}<//
+    >`;
+  }
+
+  return remote.hostKey
+    ? html`<code class="small">${remote.hostKey.fingerprint}</code>`
+    : html`<${Badge} tone="warn">not pinned<//>`;
+};
+
+/**
+ * Lists the remote's root with its credential and says how it went.
+ *
+ * @param {any} remote - The remote
+ * @returns {Promise<void>}
+ */
+const testRemote = async remote => {
+  const outcome = await api.post(
+    `/sources/remotes/${encodeURIComponent(remote.id)}/test`,
+    {}
+  );
+
+  toast(
+    outcome.ok
+      ? `${remote.name} works: ${outcome.entries} entries in its root.`
+      : `${remote.name} failed: ${outcome.error}`,
+    outcome.ok ? 'ok' : 'danger'
+  );
+};
+
+/**
+ * Removes a remote after a typed confirmation.
+ *
+ * @param {any} remote - The remote
+ * @returns {Promise<boolean>} False when the user backed out
+ */
+const removeRemote = async remote => {
+  const ok = await confirmAction({
+    title: `Remove ${remote.name}?`,
+    body: 'Vespiary forgets the server and deletes its stored credential. Projects using it must be removed first.',
+    confirmLabel: 'Remove remote',
+    danger: true,
+    typed: remote.name,
+  });
+
+  if (ok) {
+    await api.del(`/sources/remotes/${encodeURIComponent(remote.id)}`);
+    toast(`${remote.name} removed.`, 'ok');
+  }
+
+  return ok;
+};
+
+/**
+ * The Pin button of an SSH remote and its dialog.
+ *
+ * @param {{ remote: any, reload: () => Promise<void> }} props - The remote and
+ * how to refresh the list
+ * @returns {Markup} The button and dialog
+ */
+const PinAction = ({ remote, reload }) => {
+  const [pinning, setPinning] = useState(false);
+
+  return html`<button
+      type="button"
+      class="small"
+      aria-label=${`Pin the host key of ${remote.name}`}
+      onClick=${() => setPinning(true)}
+    >
+      Pin
+    </button>
+    <${Modal}
+      open=${pinning}
+      title=${`Pin the host key of ${remote.name}`}
+      onClose=${() => setPinning(false)}
+    >
+      ${
+        pinning
+          ? html`<${PinForm}
+              remote=${remote}
+              onDone=${() => {
+                setPinning(false);
+                void reload();
+              }}
+              onCancel=${() => setPinning(false)}
+            />`
+          : null
+      }
+    <//>`;
+};
+
+/**
+ * One remote in the table.
+ *
+ * @param {{ remote: any, reload: () => Promise<void> }} props - The remote and
+ * how to refresh the list
+ * @returns {Markup} The row
+ */
+const RemoteRow = ({ remote, reload }) =>
+  html`<tr>
+    <th scope="row">
+      ${remote.name}
+      <div class="muted small">${kindLabel(remote.kind)}</div>
+    </th>
+    <td class="small">
+      <code
+        >${remote.user}@${remote.host}${remote.port ? `:${remote.port}` : ''}${remote.share ? `/${remote.share}` : ''}</code
+      >
+      <div class="muted">root ${remote.root}</div>
+    </td>
+    <td><${PinCell} remote=${remote} /></td>
+    <td class="small">
+      ${remote.usedBy.length ? remote.usedBy.join(', ') : html`<span class="muted">none</span>`}
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
+        <${ActionButton}
+          class="small"
+          label=${`Test ${remote.name}`}
+          onClick=${() => testRemote(remote)}
+          >Test<//
+        >
+        <${ActionButton}
+          class="small icon danger"
+          label=${`Remove ${remote.name}`}
+          onClick=${async () => {
+            const removed = await removeRemote(remote);
+            if (removed) {
+              await reload();
+            }
+          }}
+          ><${Icon} name="trash"
+        /><//>
+      </div>
+    </td>
+  </tr>`;
+
+/**
+ * SFTP servers, SCP servers and Samba shares file projects come from.
+ *
+ * @returns {Markup} The panel
+ */
+export const RemotesPanel = () => {
+  const remotes = useResource(
+    signal => api.get('/sources/remotes', { signal }),
+    [],
+    { events: ['source.updated'] }
+  );
+  const [adding, setAdding] = useState(false);
+  /** @type {any[]} */
+  const list = remotes.data?.remotes ?? [];
+
+  return html`<div class="stack">
+    <div class="row">
+      <button type="button" class="primary" onClick=${() => setAdding(true)}>
+        <${Icon} name="plus" />Add remote
+      </button>
+    </div>
+    <${ErrorNotice} error=${remotes.error} retry=${remotes.reload} />
+    <${Loaded}
+      loading=${remotes.loading}
+      empty=${list.length === 0}
+      fallback=${html`<${Card}
+        ><${Empty} title="No file remotes"
+          >Add an SFTP server, SCP server or Samba share to import folders from
+          it. Jobs work on a snapshot, and changes go back only after an
+          approval.<//
+        ><//
+      >`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="File remotes"
+        columns=${COLUMNS}
+      >
+        ${list.map(remote => html`<${RemoteRow} remote=${remote} reload=${remotes.reload} />`)}
+      <//>
+    <//>
+    <${CliHint} cli="vespiary projects sources ls" />
+    <${Modal}
+      open=${adding}
+      title="Add a file remote"
+      onClose=${() => setAdding(false)}
+      wide=${true}
+    >
+      ${
+        adding
+          ? html`<${RemoteForm}
+              onDone=${() => {
+                setAdding(false);
+                void remotes.reload();
+              }}
+              onCancel=${() => setAdding(false)}
+            />`
+          : null
+      }
+    <//>
+  </div>`;
+};

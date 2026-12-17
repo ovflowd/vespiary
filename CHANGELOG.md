@@ -8,6 +8,30 @@ Each release's notes are its section of this file (see
 - `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
   units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
   load.
+- Import a project from a connected Git account, as hosted platforms do: the Projects page's Import
+  project dialog, `vespiary projects repos|branches` and `vespiary projects import git:<account>
+  <repo>` list the repositories a GitHub (token, OAuth or App), GitLab or Gitea account reaches,
+  with search and each repository's branches, and create the project mapped to that account
+  (`GET /api/v1/sources/git/...`, `POST /api/v1/projects/import`). SSH keys and generic hosts take
+  a URL, and `git ls-remote` lists its branches. Removing a project now removes its git mapping
+  too, so the account is no longer counted as in use.
+- Projects can come from SFTP servers, SCP servers and Samba shares. `vespiary projects sources
+  add|update|pin|test|browse|rm`, `/api/v1/sources/remotes` and the Projects page's File remotes tab
+  manage the remotes; `vespiary projects import <remote> <folder>` and the dashboard's Import
+  project dialog, which browses the remote's folders, create a project from one. Before a job, the
+  executor pulls the folder into a git snapshot (`repos/<project>`, branch `vespiary/source`), so
+  jobs, diffs and retries work as for git projects; `vespiary projects pull` and `POST
+  /api/v1/projects/:id/pull` pull now. A job's changes go back only through a `source.write`
+  approval, and a file changed on the remote since the snapshot, a link where the job writes or a
+  name that differs only by case stops the write as a conflict, with an alert (`vespiary projects
+  writes`, the Projects page's Write-backs tab, `GET /api/v1/sources/writes`). A replaced file keeps
+  its mode, and a project's writes are applied one at a time. `vespiary projects snapshot` shows the
+  last pull, and `vespiary projects set <name> maxAge|exclude|sync.<field>` and the edit form change
+  the sync options. SSH remotes need an admin to pin their host key first; a changed key raises
+  `integration.host_key_changed`. Samba is SMB3 and encrypted unless an admin lowers a remote to
+  signing ([security](docs/security.md#file-remotes)). This uses OpenSSH's `sftp`, `scp` and
+  `ssh-keyscan` and Samba's `smbclient` from the node, no new dependency. Jobs of file projects
+  never go to satellites, which hold no credentials.
 
 ## 0.2.0 (2026-12-17)
 
