@@ -892,6 +892,11 @@ tbody th {
 tbody tr:hover {
   background: var(--surface-2);
 }
+
+/* The orchestrator whose details the page shows below the list. */
+tbody tr.selected {
+  background: var(--accent-soft);
+}
 td.num,
 th.num {
   text-align: right;

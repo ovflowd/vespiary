@@ -43,20 +43,24 @@ export const printOrchestratorStatus = (out, status) => {
   );
 };
 
+/** Where the default orchestrator's routes are. */
+const MAIN_BASE = '/orchestrator';
+
 /**
- * Prints the orchestrator's terminal, failing when there is no session.
+ * Prints an orchestrator's terminal, failing when there is no session.
  *
  * @param {CommandContext} ctx - The command context
+ * @param {string} [base] - The orchestrator's route prefix
  * @returns {Promise<void>}
  */
-const showPane = async ctx => {
+export const showPane = async (ctx, base = MAIN_BASE) => {
   const client = await ctx.client();
-  const body = await client.get('/orchestrator/pane', {
+  const body = await client.get(`${base}/pane`, {
     lines: ctx.opts.lines ?? DEFAULT_PANE_LINES,
   });
 
   if (!body.text) {
-    const status = await client.get('/orchestrator/status');
+    const status = await client.get(`${base}/status`);
 
     if (!status.session) {
       throw conflict(
@@ -71,21 +75,23 @@ const showPane = async ctx => {
 };
 
 /**
- * The tmux socket and session the orchestrator runs in.
+ * The tmux socket and session an orchestrator runs in.
  *
  * @param {Client} client - The local daemon
+ * @param {string} base - The orchestrator's route prefix
  * @returns {Promise<{ socket: string, session: string }>} Where to attach
  */
-const tmuxTarget = async client => {
+const tmuxTarget = async (client, base) => {
   try {
-    const status = await client.get('/orchestrator/status');
+    const status = await client.get(`${base}/status`);
 
     return {
       socket: status.attach?.socket ?? TMUX_SOCKET,
       session: status.attach?.session ?? TMUX_SESSION,
     };
   } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+    // A daemon from before the orchestrator module had routes.
+    if (base === MAIN_BASE && hasErrorCode(error, 'E_NOT_FOUND')) {
       return { socket: TMUX_SOCKET, session: TMUX_SESSION };
     }
 
@@ -117,12 +123,13 @@ const runTmux = async (args, env) => {
 };
 
 /**
- * Attaches this terminal to the orchestrator's tmux session.
+ * Attaches this terminal to an orchestrator's tmux session.
  *
  * @param {CommandContext} ctx - The command context
+ * @param {string} [base] - The orchestrator's route prefix
  * @returns {Promise<void>}
  */
-const attach = async ctx => {
+export const attach = async (ctx, base = MAIN_BASE) => {
   if (!isInteractive(ctx.io)) {
     throw invalid('orchestrator attach needs a terminal');
   }
@@ -135,7 +142,7 @@ const attach = async ctx => {
     );
   }
 
-  const { socket, session } = await tmuxTarget(client);
+  const { socket, session } = await tmuxTarget(client, base);
   const readOnly = ctx.opts.readOnly ? ['-r'] : [];
   const code = await runTmux(
     ['-L', socket, 'attach-session', ...readOnly, '-t', session],
@@ -225,7 +232,7 @@ const registerSession = (io, orchestrator) => {
     )
     .description("read-only snapshot of the orchestrator's terminal");
 
-  bind(io, clientOptions(pane), showPane);
+  bind(io, clientOptions(pane), ctx => showPane(ctx));
 
   const attachCommand = orchestrator
     .command('attach')
@@ -242,7 +249,7 @@ const registerSession = (io, orchestrator) => {
       "attach to the orchestrator's tmux session on this machine (detach: Ctrl-b d)"
     );
 
-  bind(io, attachCommand, attach);
+  bind(io, attachCommand, ctx => attach(ctx));
 };
 
 /**

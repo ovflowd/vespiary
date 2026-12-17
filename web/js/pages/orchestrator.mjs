@@ -16,6 +16,7 @@ import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { toast } from '../lib/toast.mjs';
+import { FleetCard, MAIN } from './orchestrator/fleet-card.mjs';
 import { PaneSnapshot } from './orchestrator/pane-snapshot.mjs';
 import { StateCard } from './orchestrator/state-card.mjs';
 import { SwitchForm } from './orchestrator/switch-form.mjs';
@@ -49,15 +50,17 @@ const RESTART_CONFIRMATION = {
 };
 
 /**
- * Starts, stops or restarts the orchestrator; stopping and restarting ask
+ * Starts, stops or restarts an orchestrator; stopping and restarting ask
  * first.
  *
+ * @param {string} id - The orchestrator
  * @param {Control} action - What to do
  * @returns {Promise<boolean>} False when the user backed out
  */
-const controlOrchestrator = async action => {
+const controlOrchestrator = async (id, action) => {
+  const base = encodeURIComponent(id);
   if (action === 'start') {
-    await api.post('/orchestrator/start', {});
+    await api.post(`/orchestrators/${base}/start`, {});
 
     return true;
   }
@@ -70,9 +73,9 @@ const controlOrchestrator = async action => {
   }
 
   if (action === 'stop') {
-    await api.post('/orchestrator/stop', {});
+    await api.post(`/orchestrators/${base}/stop`, {});
   } else {
-    await api.post('/orchestrator/restart', {});
+    await api.post(`/orchestrators/${base}/restart`, {});
   }
 
   return true;
@@ -108,19 +111,22 @@ const BoardCard = () => {
 };
 
 /**
- * Wakes the orchestrator with an optional message.
+ * Wakes an orchestrator with an optional message.
  *
- * @param {{ open: boolean, onClose: () => void }} props - Whether the dialog is
- * open, and its close handler
+ * @param {{ id: string, open: boolean, onClose: () => void }} props - The
+ * orchestrator, whether the dialog is open, and its close handler
  * @returns {Markup} The dialog
  */
-const NudgeDialog = ({ open, onClose }) => {
+const NudgeDialog = ({ id, open, onClose }) => {
   const [text, setText] = useState('');
   /** Sends the nudge. */
   const send = async () => {
     try {
       const message = text.trim();
-      await api.post('/orchestrator/nudge', message ? { text: message } : {});
+      await api.post(
+        `/orchestrators/${encodeURIComponent(id)}/nudge`,
+        message ? { text: message } : {}
+      );
       toast('Nudged.', 'ok');
       onClose();
       setText('');
@@ -131,7 +137,7 @@ const NudgeDialog = ({ open, onClose }) => {
 
   return html`<${Modal}
     open=${open}
-    title="Nudge the orchestrator"
+    title=${`Nudge ${id}`}
     onClose=${onClose}
     onSubmit=${send}
   >
@@ -148,58 +154,103 @@ const NudgeDialog = ({ open, onClose }) => {
 };
 
 /**
- * The agent that coordinates the swarm: controls, state, model, board and pane.
+ * The state and the provider form of the orchestrator shown.
+ *
+ * @param
+ * {{ id: string, state: { data: any, error: Error | null, loading: boolean, reload: () => Promise<void> } }}
+ * props - The orchestrator and its status
+ * @returns {Markup} The two cards
+ */
+const Details = ({ id, state }) =>
+  html`<div class="grid wide">
+    <${StateCard} state=${state} />
+    <${Card} title="Provider and model">
+      <${SwitchForm} id=${id} status=${state.data} onSaved=${state.reload} />
+    <//>
+  </div>`;
+
+/**
+ * The start, restart, stop and nudge buttons of the orchestrator shown.
+ *
+ * @param
+ * {{ id: string, control: (action: Control) => Promise<void>, onNudge: () => void }}
+ * props - The orchestrator, the control handler and the nudge opener
+ * @returns {Markup} The buttons
+ */
+const Controls = ({ id, control, onNudge }) =>
+  html`<${ActionButton} onClick=${() => control('start')}
+      ><${Icon} name="play" />Start ${id}<//
+    >
+    <${ActionButton} onClick=${() => control('restart')}
+      ><${Icon} name="refresh" />Restart<//
+    >
+    <${ActionButton} class="danger" onClick=${() => control('stop')}
+      ><${Icon} name="stop" />Stop<//
+    >
+    <button type="button" class="primary" onClick=${onNudge}>
+      <${Icon} name="bell" />Nudge
+    </button>`;
+
+/**
+ * The agents that coordinate the swarm: every orchestrator with its state and
+ * usage, and the controls, model, board and pane of the one picked.
  *
  * @returns {Markup} The page
  */
 export const OrchestratorPage = () => {
-  const state = useResource(
-    signal => api.get('/orchestrator/status', { signal }),
+  const fleet = useResource(
+    signal => api.get('/orchestrators', { signal }),
     [],
     {
       events: ['orchestrator.*', 'settings.changed'],
       intervalMs: STATUS_REFRESH_MS,
     }
   );
+  const [selected, setSelected] = useState(MAIN);
   const [nudging, setNudging] = useState(false);
+  const items = fleet.data?.orchestrators ?? [];
+  const current = items.find((/** @type {any} */ item) => item.id === selected);
+  const state = {
+    data: current,
+    error: fleet.error,
+    loading: fleet.loading,
+    reload: fleet.reload,
+  };
 
   /** @param {Control} action - What to do */
   const control = async action => {
-    const done = await controlOrchestrator(action);
+    const done = await controlOrchestrator(selected, action);
     if (!done) {
       return;
     }
 
-    toast(`Orchestrator ${CONTROL_PROGRESS[action]}.`, 'ok');
-    await state.reload();
+    toast(`Orchestrator ${selected} ${CONTROL_PROGRESS[action]}.`, 'ok');
+    await fleet.reload();
   };
 
   return html`<${PageHeader}
-      title="Orchestrator"
-      description="The agent that coordinates the swarm."
+      title="Orchestrators"
+      description="The agents that coordinate the swarm, each on its own account."
     >
-      <${ActionButton} onClick=${() => control('start')}
-        ><${Icon} name="play" />Start<//
-      >
-      <${ActionButton} onClick=${() => control('restart')}
-        ><${Icon} name="refresh" />Restart<//
-      >
-      <${ActionButton} class="danger" onClick=${() => control('stop')}
-        ><${Icon} name="stop" />Stop<//
-      >
-      <button type="button" class="primary" onClick=${() => setNudging(true)}>
-        <${Icon} name="bell" />Nudge
-      </button>
+      <${Controls}
+        id=${selected}
+        control=${control}
+        onNudge=${() => setNudging(true)}
+      />
     <//>
     <div class="stack">
-      <div class="grid wide">
-        <${StateCard} state=${state} />
-        <${Card} title="Provider and model">
-          <${SwitchForm} onSaved=${state.reload} />
-        <//>
-      </div>
+      <${FleetCard}
+        fleet=${fleet}
+        selected=${selected}
+        onSelect=${setSelected}
+      />
+      <${Details} id=${selected} state=${state} />
       <${BoardCard} />
-      <${PaneSnapshot} attach=${state.data?.attach} />
+      <${PaneSnapshot} id=${selected} attach=${current?.attach} />
     </div>
-    <${NudgeDialog} open=${nudging} onClose=${() => setNudging(false)} />`;
+    <${NudgeDialog}
+      id=${selected}
+      open=${nudging}
+      onClose=${() => setNudging(false)}
+    />`;
 };

@@ -6,13 +6,12 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
-import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
+import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { PROVIDERS } from '../../lib/constants.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -28,18 +27,19 @@ const MODE_OPTIONS = [
 ];
 
 /**
- * Offers to restart the orchestrator after its settings were saved.
+ * Offers to restart an orchestrator after its settings were saved.
  *
+ * @param {string} id - The orchestrator
  * @returns {Promise<void>}
  */
-const offerRestart = async () => {
+const offerRestart = async id => {
   const restart = await confirmAction({
-    title: 'Saved. Restart the orchestrator now?',
+    title: `Saved. Restart orchestrator ${id} now?`,
     body: 'The new provider, model or mode is used from the next start. Restarting interrupts its current turn; it resumes from the board, open requests and the queue.',
     confirmLabel: 'Restart now',
   });
   if (restart) {
-    await api.post('/orchestrator/restart', {});
+    await api.post(`/orchestrators/${encodeURIComponent(id)}/restart`, {});
   }
 
   toast(
@@ -86,43 +86,40 @@ const SwitchFields = ({ draft, set }) =>
     />`;
 
 /**
- * Provider, model and mode of the orchestrator (settings section
- * `orchestrator`); a change takes effect on restart.
+ * Provider, model, mode and switch of one orchestrator; a change takes effect
+ * on restart.
  *
- * @param {{ onSaved: () => void }} props - Called after a save
+ * @param {{ id: string, status: any, onSaved: () => void }} props - The
+ * orchestrator, its status (for the current values) and a save handler
  * @returns {Markup} The form
  */
-export const SwitchForm = ({ onSaved }) => {
-  const entry = useResource(() => loadSection('orchestrator'), []);
+export const SwitchForm = ({ id, status, onSaved }) => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
 
   useEffect(() => {
-    if (entry.data) {
-      setDraft(structuredClone(entry.data.value));
+    if (status) {
+      setDraft({
+        provider: status.provider,
+        model: status.model ?? '',
+        mode: status.mode,
+        enabled: status.enabled,
+      });
     }
-  }, [entry.data]);
+  }, [id, status?.provider, status?.model, status?.mode, status?.enabled]);
 
   const form = useSubmit(async () => {
-    await patchSection(
-      'orchestrator',
-      {
-        provider: draft.provider,
-        model: draft.model || null,
-        mode: draft.mode,
-        enabled: draft.enabled,
-      },
-      entry.data?.version
-    );
-    await offerRestart();
-    await entry.reload();
+    await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
+      provider: draft.provider,
+      model: draft.model || null,
+      mode: draft.mode,
+      enabled: draft.enabled,
+    });
+    await offerRestart(id);
     onSaved();
   });
 
-  if (entry.loading || !draft) {
-    return html`<${ErrorNotice}
-        error=${entry.error}
-        retry=${entry.reload}
-      />${entry.error ? null : html`<${Loading} />`}`;
+  if (!draft) {
+    return html`<${Loading} />`;
   }
 
   /**

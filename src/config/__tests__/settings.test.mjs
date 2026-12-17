@@ -44,6 +44,8 @@ describe('settings schema', () => {
         heartbeatAfterMin: [30, 60, 120, 240],
         usageLimitAlert: true,
       },
+      instances: [],
+      routing: 'least-loaded',
     });
     assert.deepEqual(settings.swarm, {
       provider: 'codex',

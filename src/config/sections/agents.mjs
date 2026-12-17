@@ -10,6 +10,35 @@ import {
   providerId,
 } from '../fields.mjs';
 
+/** The id of the orchestrator configured by the section's own fields. */
+export const MAIN_ORCHESTRATOR = 'main';
+
+/** The most extra orchestrators one instance runs. */
+export const MAX_ORCHESTRATORS = 16;
+
+/** An orchestrator id: short, lowercase, usable in a tmux session name. */
+export const orchestratorId = z
+  .string()
+  .regex(
+    /^[a-z][a-z0-9-]{0,23}$/,
+    'a lowercase letter, then up to 23 lowercase letters, digits or dashes'
+  );
+
+/**
+ * One more orchestrator besides `main`, each with its own provider, account
+ * and session; the prompt, guard and routing are shared.
+ */
+export const orchestratorInstanceSchema = z.strictObject({
+  id: orchestratorId.refine(id => id !== MAIN_ORCHESTRATOR, {
+    message: `"${MAIN_ORCHESTRATOR}" is the section's own orchestrator`,
+  }),
+  provider: providerId.default('claude'),
+  model: z.string().min(1).nullable().default(null),
+  account: z.string().min(1).nullable().default(null),
+  mode: z.enum(['tmux', 'headless']).default('tmux'),
+  enabled: z.boolean().default(true),
+});
+
 export const orchestratorSchema = z
   .strictObject({
     provider: providerId.default('claude'),
@@ -31,6 +60,15 @@ export const orchestratorSchema = z
         usageLimitAlert: z.boolean().default(true),
       })
       .prefault({}),
+    instances: z
+      .array(orchestratorInstanceSchema)
+      .max(MAX_ORCHESTRATORS)
+      .default([])
+      .refine(
+        list => new Set(list.map(item => item.id)).size === list.length,
+        'orchestrator ids must be unique'
+      ),
+    routing: z.enum(['least-loaded', 'round-robin']).default('least-loaded'),
   })
   .prefault({});
 

@@ -13,6 +13,56 @@ import type {
 import type { Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+/** One configured orchestrator: its own provider, account and switch. */
+export interface OrchestratorSpec {
+  id: string;
+  provider: Settings['orchestrator']['provider'];
+  model: string | null;
+  account: string | null;
+  mode: SessionMode;
+  enabled: boolean;
+}
+
+/** Where one orchestrator keeps its state, folder, token and tmux session. */
+export interface OrchestratorIdentity {
+  id: string;
+  /** Its key-value namespace. */
+  kv: string;
+  /** Its working folder. */
+  dir: string;
+  /** Its token's scope and label. */
+  scope: string;
+  /** The actor its MCP calls are recorded as. */
+  actor: string;
+  tmuxSession: string;
+}
+
+/** One orchestrator's token usage of a day (UTC). */
+export interface UsageToday {
+  day: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+/** How a member of the coordination looks to the router. */
+export interface MemberHealth {
+  /** Enabled, running on this node and not stopped by hand. */
+  eligible: boolean;
+  /** Eligible, not paused on a usage limit and not failing to start. */
+  healthy: boolean;
+  limited: UsageLimited | null;
+}
+
+/** An orchestrator the coordinator routes work to. */
+export interface CoordinatedMember {
+  id: string;
+  health: () => Promise<MemberHealth>;
+}
+
+/** The kinds of work the coordinator hands out. */
+export type ClaimKind = 'request' | 'job';
+
 export type OrchestratorState =
   | 'starting'
   | 'working'
@@ -245,6 +295,10 @@ export interface Prepared {
 export interface OrchestratorDeps {
   ctx: ModuleContext;
   tmux: Tmux;
+  /** Which orchestrator this is (default `main`). */
+  id?: string;
+  /** Shares requests and jobs with the other orchestrators (default: alone). */
+  coordinator?: import('./coordinator.mjs').Coordinator;
   getProvider?: (id: string) => ProviderAdapter;
   spawn?: Spawner;
   sleep?: (ms: number) => Promise<void>;
@@ -266,6 +320,7 @@ export interface Actor {
 
 /** The orchestrator's status as the API reports it. */
 export interface OrchestratorStatus {
+  id: string;
   state: OrchestratorState;
   since: number;
   active: boolean;
@@ -294,6 +349,10 @@ export interface OrchestratorStatus {
   lastTurn?: Omit<LastTurn, 'text'>;
   /** Where to attach to the tmux session. */
   attach: { socket: string; session: string };
+  /** Its token usage today (UTC). */
+  usageToday: UsageToday;
+  /** Requests and finished jobs it holds. */
+  claims: number;
 }
 
 export interface ResumeOptions {

@@ -3,8 +3,21 @@
 /** The orchestrator's key-value namespace. */
 export const KV = 'orchestrator';
 
-/** The actor the orchestrator's own approvals are requested as. */
-export const ORCHESTRATOR_ACTOR = 'token:orchestrator';
+/** The lease name prefix of an orchestrator's claim on a request or job. */
+export const CLAIM_PREFIX = 'orchestrator.claim:';
+
+/**
+ * How long a claim lasts without a renewal; the guard renews it every tick
+ * while its holder works.
+ */
+export const CLAIM_TTL_MS = 10 * 60_000;
+
+/** The lease name prefix of a piece of work an orchestrator plans. */
+export const WORK_CLAIM_PREFIX = 'orchestrator.work:';
+
+/** How long a work claim lasts by default, and at most. */
+export const WORK_CLAIM_TTL_MIN = 120;
+export const MAX_WORK_CLAIM_TTL_MIN = 24 * 60;
 
 /** How often the guard looks at the session. */
 export const TICK_MS = 10_000;

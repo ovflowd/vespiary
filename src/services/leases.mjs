@@ -159,6 +159,34 @@ const release = async ({ store }, name, holder, epoch) => {
 };
 
 /**
+ * The leases whose name starts with a prefix, expired ones included: the last
+ * holder of a claim still says who handled it.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} prefix - The name prefix
+ * @returns {Promise<Lease[]>} The leases
+ */
+const listLeases = async ({ store }, prefix) => {
+  const rows = await store.all(
+    'SELECT * FROM leases WHERE substr(name, 1, ?) = ? ORDER BY name',
+    [prefix.length, prefix]
+  );
+
+  return rows.map(toLease);
+};
+
+/**
+ * Deletes a lease whose subject is gone, such as a closed request's claim.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} name - The lease name
+ * @returns {Promise<void>}
+ */
+const forget = async ({ store }, name) => {
+  await store.run('DELETE FROM leases WHERE name = ?', [name]);
+};
+
+/**
  * Named TTL leases with a monotonically increasing epoch (fencing token):
  * leader election and other singletons. Every write is a compare-and-set,
  * run SERIALIZABLE on postgres with retries.
@@ -167,7 +195,13 @@ const release = async ({ store }, name, holder, epoch) => {
  * @returns The leases service
  */
 export const createLeasesService = deps => ({
-  ...bindOperations(deps, { get: getLease, acquire, release }),
+  ...bindOperations(deps, {
+    get: getLease,
+    acquire,
+    release,
+    list: listLeases,
+    forget,
+  }),
 
   /**
    * Extends a lease held at `epoch`; fails when it was lost (expired and

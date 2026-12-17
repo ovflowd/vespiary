@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { createOrchestratorModule } from '../index.mjs';
 import {
@@ -145,5 +146,148 @@ describe('orchestrator module routes', () => {
       token: observerToken,
     });
     assert.equal(start.status, 403);
+  });
+});
+
+describe('orchestrators routes', () => {
+  /** @type {Awaited<ReturnType<typeof startTestDaemon>>} */
+  let daemon;
+  /** @type {Map<string, ReturnType<typeof createFakeTmux>>} */
+  const sessions = new Map();
+  const provider = createFakeProvider();
+
+  before(async () => {
+    daemon = await startTestDaemon({
+      modules: [
+        createOrchestratorModule({
+          createTmux: session => {
+            const tmux = createFakeTmux();
+            tmux.session = session;
+            sessions.set(session, tmux);
+            return tmux;
+          },
+          getProvider: () => provider,
+          sleep: async () => {},
+          tickMs: 0,
+          env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+        }),
+      ],
+    });
+  });
+
+  after(async () => {
+    await daemon.stop();
+  });
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {unknown} [body]
+   */
+  const call = async (method, path, body) => {
+    const response = await daemon.adminFetch(`/api/v1${path}`, {
+      method,
+      ...(body === undefined ? {} : { body }),
+    });
+    /** @type {any} */
+    const json = await response.json();
+    return { status: response.status, json };
+  };
+
+  it('adds, lists, changes, drives and removes an orchestrator', async () => {
+    const added = await call('POST', '/orchestrators', {
+      id: 'second',
+      provider: 'codex',
+      model: 'gpt-5',
+    });
+    assert.equal(added.status, 200);
+    assert.equal(added.json.id, 'second');
+    assert.equal(added.json.provider, 'codex');
+
+    const duplicate = await call('POST', '/orchestrators', { id: 'second' });
+    assert.equal(duplicate.status, 409);
+    const reserved = await call('POST', '/orchestrators', { id: 'main' });
+    assert.equal(reserved.status, 400);
+
+    await waitUntil(
+      async () => {
+        const { json } = await call('GET', '/orchestrators');
+        return json.orchestrators.length === 2 && json.orchestrators[1].active;
+      },
+      { what: 'second running' }
+    );
+    const listed = await call('GET', '/orchestrators');
+    assert.equal(listed.json.routing, 'least-loaded');
+    assert.deepEqual(
+      listed.json.orchestrators.map((/** @type {any} */ item) => item.id),
+      ['main', 'second']
+    );
+
+    const changed = await call('PATCH', '/orchestrators/second', {
+      provider: 'claude',
+      model: null,
+    });
+    assert.equal(changed.status, 200);
+    const section = await daemon.services.settings.get('orchestrator');
+    assert.deepEqual(section.instances, [
+      {
+        id: 'second',
+        provider: 'claude',
+        model: null,
+        account: null,
+        mode: 'tmux',
+        enabled: true,
+      },
+    ]);
+    const mainChanged = await call('PATCH', '/orchestrators/main', {
+      enabled: false,
+    });
+    assert.equal(mainChanged.status, 200);
+    const afterMain = await daemon.services.settings.get('orchestrator');
+    assert.equal(afterMain.enabled, false);
+
+    const started = await call('POST', '/orchestrators/second/start', {});
+    assert.equal(started.status, 200);
+    assert.equal(started.json.id, 'second');
+    assert.equal(
+      sessions.get('vespiary-orchestrator-second')?.sessions.length,
+      1
+    );
+    const status = await call('GET', '/orchestrators/second/status');
+    assert.deepEqual(status.json.attach, {
+      socket: 'vespiary-test',
+      session: 'vespiary-orchestrator-second',
+    });
+    const pane = await call('GET', '/orchestrators/second/pane');
+    assert.equal(pane.json.mode, 'tmux');
+    const nudged = await call('POST', '/orchestrators/second/nudge', {
+      text: 'hello',
+    });
+    assert.equal(nudged.status, 200);
+    const stopped = await call('POST', '/orchestrators/second/stop', {});
+    assert.equal(stopped.json.stoppedManually, true);
+    const restarted = await call('POST', '/orchestrators/second/restart', {});
+    assert.equal(restarted.json.state, 'starting');
+
+    const missing = await call('GET', '/orchestrators/nope/status');
+    assert.equal(missing.status, 404);
+    const mainGone = await call('DELETE', '/orchestrators/main');
+    assert.equal(mainGone.status, 409);
+    const removed = await call('DELETE', '/orchestrators/second');
+    assert.deepEqual(removed.json, { ok: true });
+    await waitUntil(
+      () => sessions.get('vespiary-orchestrator-second')?.state.alive === false,
+      { what: 'the session ended' }
+    );
+
+    const audits = await daemon.services.audit.list({});
+    const actions = new Set(audits.map(entry => entry.action));
+    for (const action of [
+      'orchestrator.add',
+      'orchestrator.update',
+      'orchestrator.remove',
+    ]) {
+      assert.ok(actions.has(action), action);
+    }
   });
 });

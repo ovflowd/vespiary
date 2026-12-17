@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 
 import { requireRead, requireRole } from '../auth/guard.mjs';
@@ -19,7 +20,7 @@ const boardBody = z.strictObject({ text: boardTextSchema });
 const getBoard = ctx => ctx.services.board.get();
 
 /**
- * Replaces the board's text.
+ * Replaces the board's text: an orchestrator's token writes its own section.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -27,7 +28,9 @@ const getBoard = ctx => ctx.services.board.get();
  */
 const setBoard = async (ctx, request) => {
   const { text } = validate(boardBody, request.body, 'body');
-  const board = await ctx.services.board.set(text, actorOf(request));
+  const board = await ctx.services.board.set(text, actorOf(request), {
+    section: orchestratorOfScope(request.auth?.scope),
+  });
 
   await audit(ctx.services, request, {
     action: 'board.set',

@@ -397,6 +397,20 @@ describe('CLI parity with the dashboard', () => {
         await run(['orchestrator', action]);
       }
 
+      await run(['orchestrators', 'add', 'second', 'codex:gpt-5'], {
+        check: true,
+      });
+      await run(['orchestrators', 'ls'], { check: true });
+      await run(['orchestrators', 'set', 'second', '--enabled', 'off'], {
+        check: true,
+      });
+      await run(['orchestrators', 'status', 'second'], { check: true });
+      await run(['orchestrators', 'pane', 'second']);
+      for (const action of ['start', 'stop', 'restart', 'nudge']) {
+        await run(['orchestrators', action, 'second']);
+      }
+      await run(['orchestrators', 'rm', 'second', '--yes'], { check: true });
+
       await run(
         ['messaging', 'add', 'telegram', '--bot-token', '-', '--disabled'],
         {

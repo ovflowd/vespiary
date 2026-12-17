@@ -43,5 +43,27 @@ for (const driver of DRIVERS) {
       const again = await t.services.leases.acquire('leader', 'n1', 20_000);
       assert.equal(again.lease?.epoch, 3);
     });
+
+    it('lists leases by prefix, expired ones too, and forgets one', async () => {
+      await t.services.leases.acquire('claim:request:a', 'main', 1000);
+      await t.services.leases.acquire('claim:request:b', 'second', 50_000);
+      await t.services.leases.acquire('claim:job:c', 'main', 1000);
+      await t.services.leases.acquire('claim_request:d', 'main', 1000);
+      t.clock.advance(2000);
+      const listed = await t.services.leases.list('claim:request:');
+      assert.deepEqual(
+        listed.map(lease => [lease.name, lease.holder]),
+        [
+          ['claim:request:a', 'main'],
+          ['claim:request:b', 'second'],
+        ]
+      );
+      await t.services.leases.forget('claim:request:a');
+      const left = await t.services.leases.list('claim:request:');
+      assert.deepEqual(
+        left.map(lease => lease.name),
+        ['claim:request:b']
+      );
+    });
   });
 }

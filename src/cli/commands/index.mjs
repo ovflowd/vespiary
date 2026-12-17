@@ -12,6 +12,7 @@ import { registerMessagingCommands } from './messaging.mjs';
 import { registerNodeRuntimeCommands } from './node-runtime.mjs';
 import { registerNodeCommands } from './nodes.mjs';
 import { registerOrchestratorCommands } from './orchestrator.mjs';
+import { registerOrchestratorsCommands } from './orchestrators.mjs';
 import { registerPeopleCommands } from './people.mjs';
 import { registerProjectCommands } from './projects.mjs';
 import { registerProviderCommands } from './providers.mjs';
@@ -34,6 +35,7 @@ const COMMAND_GROUPS = [
   registerSystemCommands,
   registerConfigCommands,
   registerOrchestratorCommands,
+  registerOrchestratorsCommands,
   registerSwarmCommands,
   registerQueueCommands,
   registerJobCommands,

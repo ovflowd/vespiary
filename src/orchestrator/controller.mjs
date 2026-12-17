@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
@@ -7,7 +8,6 @@ import { getProvider as defaultGetProvider } from '#providers/registry.mjs';
 
 import {
   DISABLED,
-  KV,
   NOT_HERE,
   PANE_VIEW_LINES,
   STOPPED,
@@ -16,8 +16,10 @@ import {
   WAKE_DEBOUNCE_MS,
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
-import { initialGuardState, usageLimitedOf } from './guard.mjs';
+import { soloCoordinator } from './coordinator.mjs';
+import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
+import { identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import {
   adminLine,
@@ -100,7 +102,14 @@ export class Orchestrator {
   constructor(deps) {
     const { ctx, tmux } = deps;
     const getProvider = deps.getProvider ?? defaultGetProvider;
-    const runtime = new OrchestratorRuntime({ ctx, getProvider });
+    const identity = identityOf(deps.id ?? MAIN_ORCHESTRATOR, ctx.paths);
+    const coordinator = deps.coordinator ?? soloCoordinator(ctx);
+    const runtime = new OrchestratorRuntime({
+      ctx,
+      getProvider,
+      identity,
+      coordinator,
+    });
     const setup = new SessionSetup({
       ctx,
       getProvider,
@@ -109,7 +118,11 @@ export class Orchestrator {
         ctx.url() ??
         localUrl(ctx.config.listen.host, ctx.config.listen.port),
       env: deps.env ?? process.env,
+      identity,
+      settingsOf: runtime.orchestratorSettings.bind(runtime),
     });
+    this.id = identity.id;
+    this.coordinator = coordinator;
     this.ctx = ctx;
     this.runtime = runtime;
     this.setup = setup;
@@ -157,7 +170,7 @@ export class Orchestrator {
       return;
     }
 
-    const settings = await runtime.services.settings.get('orchestrator');
+    const settings = await runtime.orchestratorSettings();
     if (!settings.enabled || runtime.manualStop) {
       const leftover = await this.tmux.paneState();
       if (runtime.session || this.headless.running || leftover) {
@@ -231,46 +244,12 @@ export class Orchestrator {
    * @returns {Promise<Settings['orchestrator']>} The settings
    */
   async #enabledSettings() {
-    const settings = await this.runtime.services.settings.get('orchestrator');
+    const settings = await this.runtime.orchestratorSettings();
     if (!settings.enabled) {
       throw conflict(DISABLED);
     }
 
     return settings;
-  }
-
-  /**
-   * Records whether a human stopped the orchestrator, so a daemon restart keeps
-   * it stopped.
-   *
-   * @param {boolean} manualStop - Stopped by hand
-   * @returns {Promise<void>}
-   */
-  async #setManualStop(manualStop) {
-    this.runtime.manualStop = manualStop;
-    await this.runtime.services.kv.set(KV, 'manualStop', manualStop);
-  }
-
-  /**
-   * Restores the guard and the manual stop saved by the last run.
-   *
-   * @returns {Promise<void>}
-   */
-  async #restore() {
-    const { runtime } = this;
-    const saved = await runtime.services.kv.get(KV, 'guard');
-    if (saved) {
-      runtime.guard = {
-        ...initialGuardState(runtime.clock.now()),
-        ...saved,
-        signature: null,
-        selfTyped: false,
-        lastActivityAt: runtime.clock.now(),
-      };
-    }
-
-    const stoppedFlag = await runtime.services.kv.get(KV, 'manualStop');
-    runtime.manualStop = Boolean(stoppedFlag);
   }
 
   /**
@@ -284,7 +263,8 @@ export class Orchestrator {
     }
 
     this.runtime.active = true;
-    await this.#restore();
+    this.coordinator.join(this.runtime.member());
+    await this.runtime.restore();
     this.#unsubscribers = subscribeEvents(this);
 
     if (this.tickMs > 0) {
@@ -311,6 +291,7 @@ export class Orchestrator {
     }
 
     runtime.active = false;
+    this.coordinator.leave(this.id);
     clearInterval(this.#timer);
 
     for (const unsubscribe of this.#unsubscribers) {
@@ -349,18 +330,33 @@ export class Orchestrator {
   }
 
   /**
+   * Ends this orchestrator for good, as it was removed from the settings: its
+   * session, its controller and its token.
+   *
+   * @returns {Promise<void>}
+   */
+  async retire() {
+    await this.runtime.serial(() => this.stopCurrent());
+    await this.stop();
+    await this.runtime.services.tokens.revokeScope(this.runtime.identity.scope);
+  }
+
+  /**
    * The orchestrator's status for the API.
    *
    * @returns {Promise<OrchestratorStatus>} The status
    */
   async status() {
     const { runtime } = this;
-    const settings = await runtime.services.settings.get('orchestrator');
+    const settings = await runtime.orchestratorSettings();
     const { session, lastObservation, guard } = runtime;
     const lastTurn = this.headless.lastTurn;
     const usageWindows = await this.#usageWindows(settings.provider);
 
+    const usageToday = await runtime.usageToday();
+
     return {
+      id: this.id,
       state: runtime.state,
       since: runtime.stateSince,
       active: runtime.active,
@@ -391,6 +387,8 @@ export class Orchestrator {
         },
       }),
       attach: { socket: this.tmux.socket, session: this.tmux.session },
+      usageToday,
+      claims: this.coordinator.load(this.id),
     };
   }
 
@@ -403,7 +401,7 @@ export class Orchestrator {
   async startSession(actor) {
     this.#ensureActive();
     const settings = await this.#enabledSettings();
-    await this.#setManualStop(false);
+    await this.runtime.setManualStop(false);
     this.setup.redetectNext();
     await this.runtime.serial(async () => {
       if (settings.mode === 'headless') {
@@ -437,7 +435,7 @@ export class Orchestrator {
    */
   async stopSession(actor) {
     this.#ensureActive();
-    await this.#setManualStop(true);
+    await this.runtime.setManualStop(true);
     await this.runtime.serial(async () => {
       await this.stopCurrent();
       await this.runtime.setState('stopped', {
@@ -458,7 +456,7 @@ export class Orchestrator {
     const { runtime } = this;
     this.#ensureActive();
     const settings = await this.#enabledSettings();
-    await this.#setManualStop(false);
+    await this.runtime.setManualStop(false);
     this.setup.redetectNext();
     await runtime.serial(async () => {
       await this.stopCurrent();
@@ -540,7 +538,7 @@ export class Orchestrator {
    */
   async pane(options = {}) {
     this.#ensureActive();
-    const settings = await this.runtime.services.settings.get('orchestrator');
+    const settings = await this.runtime.orchestratorSettings();
     if (settings.mode === 'headless') {
       return { text: this.headless.lastTurn?.text ?? '', mode: 'headless' };
     }

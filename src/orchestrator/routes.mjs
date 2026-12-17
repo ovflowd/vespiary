@@ -1,0 +1,320 @@
+import { z } from 'zod';
+
+import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { actorOf, audit, validate } from '#api/helpers.mjs';
+import { providerId } from '#config/fields.mjs';
+import {
+  MAIN_ORCHESTRATOR,
+  orchestratorId,
+  orchestratorInstanceSchema,
+} from '#config/sections/agents.mjs';
+import { notFound, unavailable } from '#core/errors.mjs';
+
+import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
+import {
+  addInstancePatch,
+  orchestratorSpecs,
+  removeInstancePatch,
+  updateInstancePatch,
+} from './instances.mjs';
+
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Orchestrator } from './controller.mjs' */
+/** @import { OrchestratorStatus } from './types.d.ts' */
+
+/**
+ * @typedef {object} Fleet
+ * @property {(id: string) => Orchestrator | null} get - The controller of an
+ * orchestrator, when it runs on this node
+ * @property {(id: string) => string} tmuxSocket - The tmux socket an
+ * orchestrator's session lives on
+ * @property {(id: string) => string} tmuxSession - The tmux session it runs in
+ */
+
+const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
+
+const nudgeBody = z.strictObject({
+  text: z.string().trim().min(1).max(4000).optional(),
+});
+const paneQuery = z.object({
+  lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
+});
+const idParams = z.object({ id: orchestratorId });
+const addBody = orchestratorInstanceSchema;
+const updateBody = z.strictObject({
+  provider: providerId.optional(),
+  model: z.string().min(1).nullable().optional(),
+  account: z.string().min(1).nullable().optional(),
+  mode: z.enum(['tmux', 'headless']).optional(),
+  enabled: z.boolean().optional(),
+});
+
+/**
+ * The status of an orchestrator that does not run on this node.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @param {string} id - The orchestrator
+ * @returns {Promise<Record<string, unknown>>} The status
+ */
+const idleStatus = async (ctx, fleet, id) => {
+  const section = await ctx.services.settings.get('orchestrator');
+  const spec = orchestratorSpecs(section).find(item => item.id === id);
+  if (!spec) {
+    throw notFound(`orchestrator ${id} not found`);
+  }
+
+  return {
+    id,
+    state: 'stopped',
+    active: false,
+    leader: ctx.isLeader(),
+    node: ctx.nodeId,
+    enabled: spec.enabled,
+    provider: spec.provider,
+    model: spec.model,
+    mode: spec.mode,
+    session: null,
+    attach: { socket: fleet.tmuxSocket(id), session: fleet.tmuxSession(id) },
+  };
+};
+
+/**
+ * An orchestrator's status, wherever it runs.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @param {string} id - The orchestrator
+ * @returns {Promise<OrchestratorStatus | Record<string, unknown>>} The status
+ */
+const statusOf = (ctx, fleet, id) => {
+  const instance = fleet.get(id);
+
+  return instance ? instance.status() : idleStatus(ctx, fleet, id);
+};
+
+/**
+ * The controller of an orchestrator, refusing off the node that runs it.
+ *
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @param {string} id - The orchestrator
+ * @returns {Orchestrator} The controller
+ */
+const runningOf = (fleet, id) => {
+  const instance = fleet.get(id);
+  if (!instance) {
+    throw unavailable(NOT_HERE);
+  }
+
+  return instance;
+};
+
+/**
+ * Starts, stops or restarts a session.
+ *
+ * @param {Orchestrator} orchestrator - The controller
+ * @param {(typeof SESSION_ACTIONS)[number]} action - What to do
+ * @param {{ by: string }} actor - Who asked
+ * @returns {Promise<OrchestratorStatus>} The status after it
+ */
+const runSessionAction = (orchestrator, action, actor) => {
+  if (action === 'start') {
+    return orchestrator.startSession(actor);
+  }
+
+  if (action === 'stop') {
+    return orchestrator.stopSession(actor);
+  }
+
+  return orchestrator.restart(actor);
+};
+
+/**
+ * The default orchestrator, which the `/orchestrator` routes act on.
+ *
+ * @returns {string} Its id
+ */
+const mainId = () => MAIN_ORCHESTRATOR;
+
+/**
+ * The orchestrator a `/orchestrators/:id` route names.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} Its id
+ */
+const idOfParams = request => validate(idParams, request.params, 'params').id;
+
+/**
+ * Mounts the status, pane, session and nudge routes of one orchestrator
+ * under a prefix: `/orchestrator` for `main`, as before there were several,
+ * and `/orchestrators/:id` for each.
+ *
+ * @param {FastifyInstance} app - The API server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @param {{ prefix: string, idOf: (request: FastifyRequest) => string }}
+ * mount - Where, and how a request names the orchestrator
+ * @returns {void}
+ */
+const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
+  app.get(`${prefix}/status`, { preHandler: requireRead() }, request =>
+    statusOf(ctx, fleet, idOf(request))
+  );
+
+  app.get(`${prefix}/pane`, { preHandler: requireAdmin() }, async request => {
+    const { lines } = validate(paneQuery, request.query, 'query');
+
+    return runningOf(fleet, idOf(request)).pane({ lines });
+  });
+
+  for (const action of SESSION_ACTIONS) {
+    app.post(
+      `${prefix}/${action}`,
+      { preHandler: requireAdmin() },
+      async request => {
+        const id = idOf(request);
+        const orchestrator = runningOf(fleet, id);
+        const status = await runSessionAction(
+          orchestrator,
+          action,
+          actorOf(request)
+        );
+        await audit(ctx.services, request, {
+          action: `orchestrator.${action}`,
+          target: ctx.nodeId,
+          data: { orchestrator: id },
+        });
+
+        return status;
+      }
+    );
+  }
+
+  app.post(`${prefix}/nudge`, { preHandler: requireAdmin() }, async request => {
+    const id = idOf(request);
+    const { text } = validate(nudgeBody, request.body, 'body');
+    const result = await runningOf(fleet, id).nudge({
+      by: actorOf(request).by,
+      text,
+    });
+    await audit(ctx.services, request, {
+      action: 'orchestrator.nudge',
+      target: ctx.nodeId,
+      data: { message: Boolean(text), orchestrator: id },
+    });
+
+    return result;
+  });
+};
+
+/**
+ * Mounts the routes that list and add orchestrators. The list
+ * lives in the `orchestrator` settings section, so a change reaches the
+ * leader through `settings.changed` like any other.
+ *
+ * @param {FastifyInstance} app - The API server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @returns {void}
+ */
+const registerFleet = (app, ctx, fleet) => {
+  const { settings } = ctx.services;
+
+  app.get('/orchestrators', { preHandler: requireRead() }, async () => {
+    const section = await settings.get('orchestrator');
+    const orchestrators = [];
+    for (const spec of orchestratorSpecs(section)) {
+      const status = await statusOf(ctx, fleet, spec.id);
+      orchestrators.push(status);
+    }
+
+    return { routing: section.routing, orchestrators };
+  });
+
+  app.post('/orchestrators', { preHandler: requireAdmin() }, async request => {
+    const input = validate(addBody, request.body, 'body');
+    const section = await settings.get('orchestrator');
+    const patch = addInstancePatch(section, input);
+    await settings.update('orchestrator', patch, { by: actorOf(request).by });
+    await audit(ctx.services, request, {
+      action: 'orchestrator.add',
+      target: input.id,
+      data: { provider: input.provider },
+    });
+
+    return statusOf(ctx, fleet, input.id);
+  });
+};
+
+/**
+ * Mounts the routes that change and remove an orchestrator.
+ *
+ * @param {FastifyInstance} app - The API server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @returns {void}
+ */
+const registerFleetChanges = (app, ctx, fleet) => {
+  const { settings } = ctx.services;
+
+  app.patch(
+    '/orchestrators/:id',
+    { preHandler: requireAdmin() },
+    async request => {
+      const { id } = validate(idParams, request.params, 'params');
+      const changes = validate(updateBody, request.body, 'body');
+      const section = await settings.get('orchestrator');
+      const patch = updateInstancePatch(section, id, changes);
+      await settings.update('orchestrator', patch, {
+        by: actorOf(request).by,
+      });
+      await audit(ctx.services, request, {
+        action: 'orchestrator.update',
+        target: id,
+        data: { fields: Object.keys(changes) },
+      });
+
+      return statusOf(ctx, fleet, id);
+    }
+  );
+
+  app.delete(
+    '/orchestrators/:id',
+    { preHandler: requireAdmin() },
+    async request => {
+      const { id } = validate(idParams, request.params, 'params');
+      const section = await settings.get('orchestrator');
+      const patch = removeInstancePatch(section, id);
+      await settings.update('orchestrator', patch, {
+        by: actorOf(request).by,
+      });
+      await ctx.services.board.dropSection(id, actorOf(request));
+      await audit(ctx.services, request, {
+        action: 'orchestrator.remove',
+        target: id,
+      });
+
+      return { ok: true };
+    }
+  );
+};
+
+/**
+ * Mounts the orchestrator routes. Off the leader they report the
+ * orchestrators as not running here and refuse actions.
+ *
+ * @param {FastifyInstance} app - The API server
+ * @param {ModuleContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @returns {void}
+ */
+export const registerRoutes = (app, ctx, fleet) => {
+  registerControls(app, ctx, fleet, { prefix: '/orchestrator', idOf: mainId });
+  registerControls(app, ctx, fleet, {
+    prefix: '/orchestrators/:id',
+    idOf: idOfParams,
+  });
+  registerFleet(app, ctx, fleet);
+  registerFleetChanges(app, ctx, fleet);
+};

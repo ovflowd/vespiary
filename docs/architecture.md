@@ -18,7 +18,7 @@ orchestrator agent and starts one process per job.
 
 The daemon starts the modules below in order and stops them in reverse. A module that fails to
 start is logged and left stopped, and the rest keep running. The orchestrator and messaging run
-only on the cluster leader, so there is one orchestrator and one connection per chat bot.
+only on the cluster leader, so each orchestrator runs once and each chat bot has one connection.
 
 | Module       | What it does                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------------- |
@@ -31,7 +31,7 @@ only on the cluster leader, so there is one orchestrator and one connection per 
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                   |
 | janitor      | Cleans up idle worktrees, old logs, events and samples, and Docker if asked                   |
 | messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief          |
-| orchestrator | Starts the orchestrator agent, watches its pane, wakes it and restarts it                     |
+| orchestrator | Starts the orchestrator agents, watches their panes, wakes and restarts them, shares the work |
 
 ## The store
 
@@ -189,10 +189,46 @@ The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, 
 `GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and
 `get_live_status` report it, and the dashboard's overview shows a banner while it lasts.
 
+### Several orchestrators
+
+One orchestrator is one provider account, and its usage limit stops all planning until it resets.
+`orchestrator.instances` adds more orchestrators, each with its own provider, model and account, so
+they share the work and the limits ([configuration](configuration.md#orchestrator),
+[`vespiary orchestrators`](cli.md#orchestrators)). The section's own fields stay the orchestrator
+`main`, and `vespiary orchestrator …` and `/orchestrator/*` act on it.
+
+Each orchestrator has its own tmux session (`vespiary-orchestrator-<id>`; `main` keeps
+`vespiary-orchestrator`), working folder (`orchestrators/<id>/`; `main` keeps `orchestrator/`),
+guard, saved state and token. The token's label and scope are `orchestrator:<id>` (`orchestrator`
+for `main`), so audit rows, replies, jobs and approvals name the orchestrator that acted. The
+instructions tell each one who it is and who the others are.
+
+They share the queue, the requests and the board, and must not do the same thing twice:
+
+- Each open request and each finished job is handed to one orchestrator, which holds a lease on it
+  in the store (`orchestrator.claim:request:<id>`, `orchestrator.claim:job:<id>`), renewed on every
+  guard tick. New items go to the orchestrator holding the fewest (`orchestrator.routing:
+  least-loaded`) or the next in turn (`round-robin`). A job's result goes back to the orchestrator
+  that queued it when it can work.
+- Its nudges and waiting work cover only its share. `list_requests` shows it its own requests and
+  those nobody holds yet, and `reply` refuses a request another orchestrator holds. An owner's chat
+  message is typed into the session of the orchestrator it went to.
+- Before planning a piece of work, an orchestrator claims it with the MCP tool `claim_work`
+  (a lease named `orchestrator.work:<key>`), and the others leave it alone.
+- `set_status` writes the caller's section of the board, and the board shows the sections under
+  `## Orchestrator <id>` headings (one section alone is the whole board).
+
+An orchestrator that pauses on a [usage limit](#usage-limits), fails to start or crashes, or is
+stopped or disabled, takes no new items, and the next look at each item it holds hands it to one
+that can work, with an `orchestrator.handoff` event. The chat auto-reply about a pause is sent only
+while every enabled orchestrator is paused. With one orchestrator nothing is leased. The design
+notes are in [design/multi-orchestrator.md](design/multi-orchestrator.md).
+
 ## Leadership and failover
 
-One node at a time holds the leader lease and runs the orchestrator and messaging. If it dies,
-another node takes over and restarts the orchestrator from the board, the queue and recent events.
+One node at a time holds the leader lease and runs the orchestrators and messaging. If it dies,
+another node takes over and restarts the orchestrators from the board, the queue and recent events.
+The claims are in the store under orchestrator ids, so each orchestrator keeps its share.
 [How leadership works](cluster.md#how-leadership-works) has the timings, the fencing and the modes.
 
 ## Where things live
@@ -212,6 +248,7 @@ another node takes over and restarts the orchestrator from the board, the queue 
 | `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `result.md`, `status.json`, `pid`, `scratch/` |
 | `executor/<job>.json`        | The executor's state for each job                                                        |
 | `orchestrator/`              | The orchestrator's working folder and instructions                                       |
+| `orchestrators/<id>/`        | The working folder of each [further orchestrator](#several-orchestrators)                |
 | `files/`                     | Attachments received over chat                                                           |
 | `accounts/<id>/`             | Login state of `--cli-login` accounts                                                    |
 | `gate.json`                  | The confirmation gate's settings, read by its hook                                       |

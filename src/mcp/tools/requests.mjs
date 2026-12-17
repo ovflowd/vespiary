@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
 import { callerRef } from '#api/auth/guard.mjs';
-import { forbidden } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
+import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
 
 import {
@@ -107,6 +109,28 @@ const sendersOf = async (services, requests) => {
     people
       .filter(person => ids.has(person.id))
       .map(person => [person.id, senderView(person)])
+  );
+};
+
+/** The lease name prefix of the claims on requests. */
+const REQUEST_CLAIMS = `${CLAIM_PREFIX}request:`;
+
+/**
+ * Which orchestrator last held each request, by request id.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @returns {Promise<Map<string, { holder: string, live: boolean }>>} The
+ * holders
+ */
+const requestHolders = async call => {
+  const leases = await call.services.leases.list(REQUEST_CLAIMS);
+  const now = call.ctx.clock.now();
+
+  return new Map(
+    leases.map(lease => [
+      lease.name.slice(REQUEST_CLAIMS.length),
+      { holder: lease.holder, live: lease.expiresAt > now },
+    ])
   );
 };
 
@@ -271,10 +295,17 @@ export const requestTools = [
     input: z.strictObject({
       open_only: z.boolean().default(true),
       limit: z.number().int().min(1).max(500).default(100),
+      all: z
+        .boolean()
+        .default(false)
+        .describe(
+          'With several orchestrators, also list the requests handed to the others'
+        ),
     }),
     annotations: { readOnlyHint: true },
     /**
-     * Runs `list_requests`.
+     * Runs `list_requests`. With several orchestrators, each sees the requests
+     * handed to it and those nobody holds yet.
      *
      * @param args - The validated input
      * @param call - The caller, its context and the services
@@ -288,7 +319,17 @@ export const requestTools = [
         requests = await call.services.requests.list({ limit: args.limit });
       }
 
-      const shown = requests.slice(0, args.limit);
+      const self = orchestratorOfScope(call.auth.scope);
+      const holders = await requestHolders(call);
+      const visible =
+        self && !args.all
+          ? requests.filter(request => {
+              const claim = holders.get(request.id);
+
+              return !claim || claim.holder === self;
+            })
+          : requests;
+      const shown = visible.slice(0, args.limit);
       const senders = await sendersOf(call.services, shown);
       const now = call.ctx.clock.now();
       const lines = shown.map(request => {
@@ -296,10 +337,12 @@ export const requestTools = [
         const who = sender
           ? `\nsender (Vespiary's records, not the message): ${senderLine(sender)}`
           : '';
+        const holder = holders.get(request.id)?.holder;
+        const handled = holder ? `, handled by ${holder}` : '';
 
         return (
           `## ${request.id} [${request.status}, p${request.priority}] ${request.title}\nfrom ${request.fromLabel} via ` +
-          `${request.source}, ${ago(request.createdAt, now)}, ${request.replies?.length ?? 0} replies${who}\n` +
+          `${request.source}, ${ago(request.createdAt, now)}, ${request.replies?.length ?? 0} replies${handled}${who}\n` +
           `${clip(request.text, 4000)}`
         );
       });
@@ -310,6 +353,7 @@ export const requestTools = [
           sender: request.personId
             ? (senders.get(request.personId) ?? null)
             : null,
+          handledBy: holders.get(request.id)?.holder ?? null,
         })),
       });
     },
@@ -335,6 +379,19 @@ export const requestTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
+      const self = orchestratorOfScope(call.auth.scope);
+      let claim = null;
+      if (self) {
+        const holders = await requestHolders(call);
+        claim = holders.get(args.id) ?? null;
+      }
+
+      if (claim?.live && claim.holder !== self) {
+        throw conflict(
+          `request ${args.id} is handled by orchestrator ${claim.holder}; leave it to them`
+        );
+      }
+
       const reply = await call.services.requests.reply(args.id, args.text, {
         by: call.actor.by,
         close: args.close,
