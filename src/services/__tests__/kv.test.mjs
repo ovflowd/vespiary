@@ -36,6 +36,29 @@ for (const driver of DRIVERS) {
       assert.equal(cleared, 1);
     });
 
+    it('writes only over the value the caller read', async () => {
+      const { kv } = t.services;
+      const added = await kv.compareAndSet('cas', 'k', undefined, { n: 1 });
+      assert.equal(added, true);
+      const twice = await kv.compareAndSet('cas', 'k', undefined, { n: 9 });
+      assert.equal(twice, false, 'adds only a missing key');
+      const read = await kv.get('cas', 'k');
+      const moved = await kv.compareAndSet('cas', 'k', read, { n: 2 });
+      assert.equal(moved, true);
+      const stale = await kv.compareAndSet('cas', 'k', read, { n: 3 });
+      assert.equal(stale, false, 'refuses a write over a newer value');
+      const current = await kv.get('cas', 'k');
+      assert.deepEqual(current, { n: 2 });
+      const staleDelete = await kv.compareAndSet('cas', 'k', read, undefined);
+      assert.equal(staleDelete, false);
+      const deleted = await kv.compareAndSet('cas', 'k', current, undefined);
+      assert.equal(deleted, true);
+      const gone = await kv.compareAndSet('cas', 'k', current, { n: 4 });
+      assert.equal(gone, false, 'never brings a deleted key back');
+      const missing = await kv.get('cas', 'k');
+      assert.equal(missing, undefined);
+    });
+
     it('prunes the entries of a namespace not written since a time', async () => {
       await t.services.kv.set('map', 'old', 1);
       await t.services.kv.set('other', 'old', 1);

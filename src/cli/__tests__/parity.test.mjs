@@ -55,6 +55,7 @@ const ROUTES_ONLY = new Set([
   'executor',
   'metrics',
   'janitor',
+  'updates',
   'messaging',
   'orchestrator',
   'runners',
@@ -397,6 +398,13 @@ describe('CLI parity with the dashboard', () => {
       });
       await run(['nodes', 'ls'], { check: true });
       await run(['nodes', 'samples', d.daemon.ctx.nodeId], { check: true });
+      // Another node, so the check is queued instead of scanning this host.
+      await run(['updates', 'ls'], { check: true });
+      await run(['updates', 'check', '--node', 'n_paritytwo'], {
+        check: true,
+      });
+      await run(['updates', 'apply', 'claude', '--node', 'n_paritytwo', '-y']);
+      await run(['updates', 'cancel', '--node', 'n_paritytwo']);
       await run(['nodes', 'drain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'capabilities', 'n_paritytwo'], { check: true });

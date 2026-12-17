@@ -24,6 +24,8 @@ New to Vespiary? Start with [Getting started](getting-started.md).
   or OrbStack
 - [Kubernetes](deployment/kubernetes.md): the Helm chart, from one pod to several members
 - [Coder](deployment/coder.md): workspace templates for a Docker host or an Azure VM
+- [Updates](updates.md): agent CLI, system and Vespiary versions per node, what Vespiary updates
+  itself and the commands for the rest
 - [Cluster](cluster.md): several machines, as [members](cluster.md#members) with failover or
   [satellites](cluster.md#satellites) that only run jobs
 - [Remote runners](runners.md): claude.ai sessions on your nodes, one isolated user per session

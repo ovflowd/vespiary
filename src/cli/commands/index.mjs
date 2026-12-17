@@ -26,6 +26,7 @@ import { registerSignerCommands } from './signer.mjs';
 import { registerSwarmCommands } from './swarm.mjs';
 import { registerSystemCommands } from './system.mjs';
 import { registerTokenCommands } from './tokens.mjs';
+import { registerUpdatesCommands } from './updates.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Io } from '../types.d.ts' */
@@ -59,6 +60,7 @@ const COMMAND_GROUPS = [
   registerSecurityCommands,
   registerSignerCommands,
   registerJanitorCommands,
+  registerUpdatesCommands,
   registerMcpCommands,
 ];
 

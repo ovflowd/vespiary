@@ -67,6 +67,53 @@ export const setValue = async (
 };
 
 /**
+ * Writes a plain value only if the key still holds what the caller read, so
+ * processes sharing the store never write back state another one changed or
+ * deleted meanwhile. `expected` undefined means the key must be missing;
+ * `value` undefined deletes it.
+ *
+ * @param {ServiceDeps} deps - The store and the clock
+ * @param {{ namespace: string, key: string, expected: unknown, value: unknown }}
+ * change - Where, what it must hold and what to write
+ * @returns {Promise<boolean>} Whether it was written
+ */
+const compareAndSet = async (
+  { store, clock },
+  { namespace, key, expected, value }
+) => {
+  if (expected === undefined) {
+    const result = await store.run(
+      `INSERT INTO kv (namespace, key, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (namespace, key) DO NOTHING`,
+      [namespace, key, JSON.stringify(value ?? null), clock.now()]
+    );
+
+    return result.changes > 0;
+  }
+
+  // Values are compared as stored: a value read back and written again
+  // serializes the same, as nothing here reorders keys.
+  const previous = JSON.stringify(expected);
+
+  if (value === undefined) {
+    const deleted = await store.run(
+      'DELETE FROM kv WHERE namespace = ? AND key = ? AND value = ?',
+      [namespace, key, previous]
+    );
+
+    return deleted.changes > 0;
+  }
+
+  const updated = await store.run(
+    `UPDATE kv SET value = ?, updated_at = ?
+     WHERE namespace = ? AND key = ? AND value = ?`,
+    [JSON.stringify(value), clock.now(), namespace, key, previous]
+  );
+
+  return updated.changes > 0;
+};
+
+/**
  * Deletes one key of a namespace.
  *
  * @param {ServiceDeps} deps - The store
@@ -160,4 +207,17 @@ export const createKvService = deps => ({
    */
   set: (namespace, key, value, options = {}) =>
     setValue(deps, { namespace, key, value, encrypt: options.encrypt }),
+
+  /**
+   * Writes a plain value only if the key still holds `expected` (missing
+   * when undefined); `value` undefined deletes it.
+   *
+   * @param {string} namespace - The namespace
+   * @param {string} key - The key
+   * @param {unknown} expected - What the key must hold
+   * @param {unknown} value - What to write
+   * @returns {Promise<boolean>} Whether it was written
+   */
+  compareAndSet: (namespace, key, expected, value) =>
+    compareAndSet(deps, { namespace, key, expected, value }),
 });

@@ -48,7 +48,8 @@
     "#services/*": "./src/services/*",
     "#src/*": "./src/*",
     "#store/*": "./src/store/*",
-    "#test/*": "./src/__tests__/fixtures/*"
+    "#test/*": "./src/__tests__/fixtures/*",
+    "#updates/*": "./src/updates/*"
   },
   "files": [
     "bin/",

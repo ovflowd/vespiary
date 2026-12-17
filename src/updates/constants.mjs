@@ -1,0 +1,130 @@
+/** The key-value namespace of reports, requests and the latest versions. */
+export const KV_NAMESPACE = 'updates';
+
+/** The agent CLIs the updates page covers, as `AGENTS` keys. */
+export const AGENT_TARGETS = /** @type {const} */ (['claude', 'codex']);
+
+/**
+ * The Dockerfile build argument that bakes each agent CLI into the image, for
+ * the command shown when the CLI lives in the read-only `/opt/agents`.
+ */
+export const IMAGE_BUILD_ARGS = Object.freeze({
+  claude: 'CLAUDE_CODE_VERSION',
+  codex: 'CODEX_VERSION',
+});
+
+/** Where the image installs agent CLIs: root-owned, read-only at run time. */
+export const IMAGE_AGENT_PREFIX = '/opt/agents';
+
+/**
+ * The system tools Vespiary relies on (see `doctor`, the bare-metal guide and
+ * the Dockerfile): id, label, binary, version arguments and package names per
+ * manager. Node.js is the running `process.execPath`, so its binary is
+ * resolved at run time. An optional tool that is not there is left out
+ * instead of reported missing: Docker only matters to Docker sandboxes, and
+ * ssh only to git remotes over ssh.
+ */
+export const SYSTEM_TOOLS = Object.freeze([
+  {
+    id: 'node',
+    label: 'Node.js',
+    binary: null,
+    versionArgs: ['--version'],
+    packages: { apt: ['nodejs'], pacman: ['nodejs'], dnf: ['nodejs'] },
+  },
+  {
+    id: 'git',
+    label: 'git',
+    binary: 'git',
+    versionArgs: ['--version'],
+    packages: { apt: ['git'], pacman: ['git'], dnf: ['git'] },
+  },
+  {
+    id: 'tmux',
+    label: 'tmux',
+    binary: 'tmux',
+    versionArgs: ['-V'],
+    packages: { apt: ['tmux'], pacman: ['tmux'], dnf: ['tmux'] },
+  },
+  {
+    id: 'bubblewrap',
+    label: 'bubblewrap',
+    binary: 'bwrap',
+    versionArgs: ['--version'],
+    packages: {
+      apt: ['bubblewrap'],
+      pacman: ['bubblewrap'],
+      dnf: ['bubblewrap'],
+    },
+  },
+  {
+    id: 'openssh',
+    label: 'OpenSSH client',
+    binary: 'ssh',
+    versionArgs: ['-V'],
+    packages: {
+      apt: ['openssh-client'],
+      pacman: ['openssh'],
+      dnf: ['openssh-clients'],
+    },
+    optional: true,
+  },
+  {
+    id: 'docker',
+    label: 'Docker',
+    binary: 'docker',
+    versionArgs: ['--version'],
+    packages: {
+      apt: ['docker-ce', 'docker.io'],
+      pacman: ['docker'],
+      dnf: ['docker-ce', 'moby-engine'],
+    },
+    optional: true,
+  },
+]);
+
+/** Package managers in the order they are looked for. */
+export const PACKAGE_MANAGERS = /** @type {const} */ (['apt', 'pacman', 'dnf']);
+
+/** The binary that tells each package manager is present. */
+export const MANAGER_BINARIES = Object.freeze({
+  apt: 'apt-cache',
+  pacman: 'pacman',
+  dnf: 'dnf',
+});
+
+export const NPM_REGISTRY = 'https://registry.npmjs.org';
+export const NODE_DIST_INDEX = 'https://nodejs.org/dist/index.json';
+export const VESPIARY_PACKAGE = 'vespiary';
+export const VESPIARY_REPO = 'ovflowd/vespiary';
+export const GITHUB_API = 'https://api.github.com';
+export const VESPIARY_RELEASES = 'https://github.com/ovflowd/vespiary/releases';
+
+/** How long to wait on a GitHub limit whose answer names no time. */
+export const GITHUB_LIMIT_FALLBACK_MS = 60_000;
+export const VESPIARY_IMAGE = 'ghcr.io/ovflowd/vespiary';
+
+/** How long a looked-up latest version is trusted before asking again. */
+export const LATEST_TTL_MS = 6 * 3_600_000;
+
+/** How often a node re-reads its installed versions (cheap, local). */
+export const SCAN_INTERVAL_MS = 15 * 60_000;
+
+/** How long after start the first scan runs. */
+export const FIRST_SCAN_DELAY_MS = 60_000;
+
+/** How often a node looks for an update request or a check to run. */
+export const TICK_MS = 5000;
+
+/** How often a satellite sends its report to the primary. */
+export const SYNC_MS = 30_000;
+
+/** Time limits of one registry lookup and one version or package query. */
+export const FETCH_TIMEOUT_MS = 15_000;
+export const QUERY_TIMEOUT_MS = 15_000;
+
+/** The most output of a failed update kept in the report. */
+export const MAX_ERROR_CHARS = 2000;
+
+/** A version number in a tool's `--version` line. */
+export const VERSION_IN_TEXT = /\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?/;

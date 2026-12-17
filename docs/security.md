@@ -28,7 +28,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
 | The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
 | A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                           |
-| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, and open its own node's tunnel, nothing else                                                                                |
+| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                      |
 | A remote runner session     | A `runner` token for its slot, minted per session and revoked after it           | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
 | People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
 
@@ -365,6 +365,16 @@ in the global config the session reads, which may be your own `~/.claude.json` w
 orchestrator runs without a CLI-login account. No parent folder or repository is trusted, and job
 worktrees are not affected (jobs run in print mode with only user settings, see
 [providers.md](providers.md)).
+
+## Updates
+
+An admin can have the daemon update an agent CLI it installed (the [Updates](updates.md) page or
+`vespiary updates apply`). The daemon then runs npm, with the package's install scripts, as its own
+user, the same as `vespiary install agents`. It drains the node and never replaces a CLI a running job
+uses. It gets no new privilege: system packages and Vespiary itself need root or a restart, so it
+only shows the command for those, and never runs `sudo` or a package manager's install. The request
+and its outcome are audited (`updates.apply`, `updates.applied`, `updates.cancel.request`,
+`updates.cancel`).
 
 ## Chat is untrusted input
 

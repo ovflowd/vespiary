@@ -175,6 +175,16 @@ export const createRemoteQueueClient = options => {
       primary.request('POST', '/cluster/node', update),
 
     /**
+     * Sends this node's updates report and takes back its pending update
+     * request and whether to check now.
+     *
+     * @param {{ report: unknown, request: unknown }} body - The report and
+     * the state of the request this node works on
+     * @returns {Promise<{ request: any, check: boolean }>} What to do
+     */
+    syncUpdates: body => primary.request('POST', '/cluster/updates', body),
+
+    /**
      * Leases the next job this node may run.
      *
      * @param {LeaseRequest} request - Capacity,

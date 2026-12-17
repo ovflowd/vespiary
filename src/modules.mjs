@@ -10,6 +10,7 @@ import { createOrchestratorModule } from '#orchestrator/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { createRunnersModule } from '#runners/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
+import { createUpdatesModule } from '#updates/index.mjs';
 
 import { LEADER_STOP_TIMEOUT_MS, STOP_TIMEOUT_MS } from './constants.mjs';
 
@@ -34,6 +35,7 @@ export const createDefaultModules = () => [
   createExecutorModule(),
   createJanitorModule(),
   createRunnersModule(),
+  createUpdatesModule(),
   createMessagingModule(),
   createOrchestratorModule(),
 ];

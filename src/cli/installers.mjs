@@ -248,7 +248,12 @@ const failedDownload = error => ({ code: -1, stdout: '', stderr: '', error });
  * @returns {Promise<CommandResult>} The outcome of the script
  */
 export const runInstallerScript = async (url, args, env) => {
-  const response = await fetch(url, { redirect: 'follow' });
+  // A download that hangs must not hold the install (and a drained node)
+  // forever.
+  const response = await fetch(url, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
     return failedDownload(`download ${url}: ${response.status}`);

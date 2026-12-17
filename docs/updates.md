@@ -1,0 +1,157 @@
+# Updates
+
+Every node reports what it runs: the agent CLIs (Claude Code and Codex), the system tools Vespiary
+relies on (Node.js, git, tmux, bubblewrap, and the OpenSSH client and Docker when they are there)
+and Vespiary itself. Next to each it shows the latest version and where that came from. The
+dashboard's **Updates** page and `vespiary updates` show it per node.
+
+Vespiary applies only what the daemon can do as itself: updating an agent CLI it can write to. For
+everything that needs root or a restart of the daemon, it shows the exact command to run, and the
+next check shows when it was done.
+
+## Where the versions come from
+
+| Component                          | Installed                                                                        | Latest                                                                                                                                           |
+| ---------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code, Codex                 | `<cli> --version`, found the way the providers find it                           | The npm registry (`@anthropic-ai/claude-code`, `@openai/codex`, tag `latest`)                                                                    |
+| git, tmux, bubblewrap, ssh, Docker | The package manager (apt, pacman, rpm), else `--version`                         | The package manager's candidate: apt and pacman from their local lists, so as fresh as the last `apt-get update` or `pacman -Sy`; dnf gives none |
+| Node.js                            | The package manager, else the running `node`                                     | The package manager, else the newest release of the same major on nodejs.org                                                                     |
+| Vespiary                           | The running version, and the one on disk (a restart is pending when they differ) | The latest [GitHub release](https://github.com/ovflowd/vespiary/releases) (never a draft or a pre-release). Vespiary is not on npm               |
+
+Each node checks its installed versions every 15 minutes and a minute after it starts. It looks the
+latest versions up at most every 6 hours, and keeps a failed lookup's last answer with the error, so
+an offline node does not retry every time. **Check now** (`vespiary updates check`) looks everything
+up again. Lookups send no credentials: a plain `GET` with a `vespiary/<version>` user agent.
+
+Vespiary's own version comes from `GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`,
+never the npm registry. The call is unauthenticated, so it shares the 60 requests an hour GitHub
+allows each address, every node on one address included. A `403` or `429` is GitHub's rate limit:
+the node keeps its last answer and does not ask again, not even for **Check now**, until
+`X-RateLimit-Reset` when `X-RateLimit-Remaining` is `0`, else for `Retry-After` seconds, else for a
+minute. An answer that spends the limit waits for the reset the same way. A `404` means nothing is
+released yet: the item says so, with no command.
+
+## What Vespiary updates itself
+
+An agent CLI whose files the daemon's user can write:
+
+- npm installs under a prefix the daemon owns, such as `~/.local` from `vespiary install agents`;
+- Claude Code's native install in the daemon's home.
+
+The update runs `npm install --global --prefix <prefix> <package>@<version>` (or the vendor's
+install script for a native install, as `vespiary install agents --method native` does), with an
+argument array, the daemon's environment minus every secret, and a 10-minute timeout. It is the same
+install `vespiary install agents` runs.
+
+How an update goes:
+
+1. An admin asks for it and types the target (`agent:claude`) to confirm. The CLI asks too, unless
+   `--yes`. The request is audited (`updates.apply`).
+2. The request is saved, then the node is drained, unless it already was, so it leases no new jobs.
+3. With `now` (the CLI's default), the request is refused while a job on that node uses the CLI.
+   With `after-drain` (the dashboard always uses it), the node waits until no job uses it. It
+   installs only while the node is draining, whoever drained it, as the primary sees it: a
+   satellite asks the primary just before it installs rather than trust its own copy of the flag.
+   While an update is pending or installing, undraining the node is refused (`409`); cancel the
+   update instead.
+4. The node installs the version that was latest when you asked, checks the binary answers
+   `--version`, scans again and records the outcome. The outcome is audited (`updates.applied`). An
+   install that fails, including a download that errors or takes longer than 10 minutes, is recorded
+   as a failed outcome; it is not retried.
+5. A node the update drained takes jobs again, whether the update worked or not. A node that was
+   already drained when you asked stays drained. If you drain the node yourself while the update
+   is pending, the update's drain was already in place, so it still ends with the update: drain it
+   again afterwards to keep it out of service.
+
+A pending update can be cancelled until it starts installing; see [several nodes](#several-nodes)
+for another node's. One update at a time per node. A version is an exact `x.y.z` or a tag the CLI's
+installer knows (`latest`; `stable` for Claude Code only), checked when the update is asked for.
+When a node is removed from the cluster, its reports and any pending request are dropped, and the
+request is audited as cancelled. Orchestrators that run on that node with that CLI keep the old
+version until they restart (`vespiary orchestrator restart`, or `vespiary orchestrators restart <id>`
+for another one); the outcome names each.
+
+## What it shows a command for
+
+| Installed as                                      | Command                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> <package>@<version>`                                                                                                                                                                                                                                                   |
+| An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                                                          |
+| An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
+| A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                                                           |
+| Anything in a container                           | Pull a newer Vespiary image                                                                                                                                                                                                                                                                                         |
+| Vespiary from a release tarball, in an npm prefix | In a new temporary folder: download `vespiary-<version>.tgz` and `SHA256SUMS` from the release, `sha256sum --check --ignore-missing SHA256SUMS`, `npm install --global --prefix <prefix> ./vespiary-<version>.tgz` (with `sudo` when root owns the prefix), then restart the service. None until a release is known |
+| Vespiary from a git checkout                      | `git pull --ff-only`, `npm ci --omit=dev`, then restart the service                                                                                                                                                                                                                                                 |
+| Vespiary in a container or on Kubernetes          | `docker pull ghcr.io/ovflowd/vespiary:<version> && docker compose up -d`, or `helm upgrade ... --set image.tag=<version>`                                                                                                                                                                                           |
+
+The Vespiary command is the README's install by hand: the tarball is installed only once it matches
+the release's `SHA256SUMS`. Paths in these commands are shell-quoted. The restart is `sudo systemctl restart vespiary` for a
+system service (a home under `/var/lib/`) and `systemctl --user restart vespiary` otherwise.
+Vespiary never runs these: they need root, and a daemon that replaced itself would have to restart
+in the middle of its own request.
+
+## Several nodes
+
+Each node inspects itself, since every machine has its own versions. Members that share PostgreSQL
+read and write their reports and requests in the shared store. A satellite sends its report to the
+primary every 30 seconds (`POST /cluster/updates` with its `node` token) and gets back its pending
+request and whether to check now. The primary closes the request, undrains the node and audits the
+outcome when the satellite reports it. A satellite takes requests and checks only from its primary:
+its own API refuses to apply, cancel or check another node.
+
+Each node runs its own requests, so only that node can say whether it has started installing.
+Cancelling this node's request closes it at once. Cancelling another node's request (`202`,
+`{ "cancelling": true }`) only marks it, and the node stays drained until that node answers: a
+member sharing the store closes the request itself on its next round, and a satellite lets go of it
+on its next sync, after which the primary closes it, undrains the node and audits `updates.cancel`.
+The cancel is audited when you ask for it (`updates.cancel.request`). If the node had already
+started installing, the install finishes and is audited as `updates.applied`, and the node stays
+drained until then. An outcome that arrives for a request no longer pending is still audited as
+`updates.applied`, marked `late`.
+
+A node that does not come back keeps its request: cancelled, it stays `cancelling`, and one that
+was installing cannot be cancelled. Either way the node stays drained and takes no other update.
+The way out is to remove the node (`vespiary nodes rm <id>`, which refuses while it still holds
+jobs), which drops the request and audits it as `updates.cancel`. A node that rejoins later starts
+with no request.
+
+Members that share the store write a request only over the state they read, so two members never
+both queue an update for one node, and none writes back a request another closed meanwhile.
+
+A satellite's report, the commands in it included, is the satellite's own word: the primary checks
+its shape and length, not its content. Read a command before you copy it from a satellite you do not
+trust as much as the primary.
+
+## Security
+
+- Only admins can check, update or cancel. Readers see the versions.
+- The daemon gains no privilege: it writes only what its user could already write, and it never runs
+  `sudo` or a package manager's install. Under the systemd unit, `ProtectSystem=full` keeps `/usr`
+  read-only for it anyway.
+- An update runs npm, and with it the package's install scripts, as the daemon's user. That is the
+  same trust `vespiary install agents` already takes: an admin chooses to install that package from
+  the registry the daemon's npm is configured for (its `~/.npmrc`).
+- Looking Vespiary's own version up sends nothing but the `GET` to GitHub's API, and the commands it
+  shows install a release tarball only after checking it against the release's `SHA256SUMS`. Run
+  `gh attestation verify` on it too if you want its build provenance (see the README).
+- npm, the install scripts, the `--version` probes and the package manager queries get the daemon's
+  environment without secrets (`PATH`, `HOME`, locale, proxies), never provider credentials.
+- With an [agent user](security.md#agent-user), jobs see the CLIs under `~/.local` read-only, so a
+  job cannot change the CLI the next job runs; only the daemon updates it.
+
+## Commands and routes
+
+```sh
+vespiary updates ls [--node <id>]
+vespiary updates check [--node <id>]
+vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
+vespiary updates cancel [--node <id>]
+```
+
+| Route                            | Who  | What                                                                                            |
+| -------------------------------- | ---- | ----------------------------------------------------------------------------------------------- |
+| `GET /updates`                   | R    | Every node with its last report and pending request                                             |
+| `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                           |
+| `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`    |
+| `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go |
+| `POST /cluster/updates`          | node | A satellite's sync                                                                              |
