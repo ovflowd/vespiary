@@ -1,17 +1,21 @@
 # System service: Vespiary runs as the dedicated `vespiary` user with its data in /var/lib/vespiary.
 #   sudo useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
-#   sudo install -m 0644 vespiary.service /etc/systemd/system/
+#   sudo install -m 0644 vespiary.service vespiary.socket /etc/systemd/system/
 # Jobs run as the separate `vespiary-agent` user (VESPIARY_AGENT_USER below): install vespiary-agent.socket and
 # vespiary-agent@.service as their header says, or the daemon leases no jobs. Remove the line to run jobs as vespiary.
-#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary.socket vespiary
 # `sudo vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary` writes this same unit for
-# the Node.js and the package it finds; deploy/__tests__ keeps the two in step.
+# the Node.js and the package it finds, and vespiary.socket for listen.host and listen.port; deploy/__tests__ keeps
+# them in step.
 
 [Unit]
 Description=Vespiary agent orchestrator
 Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
 After=network-online.target
 Wants=network-online.target
+# vespiary.socket holds the API address, so it stays bound while the daemon restarts.
+Requires=vespiary.socket
+After=vespiary.socket
 
 [Service]
 Type=simple

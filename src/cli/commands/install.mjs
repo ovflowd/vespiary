@@ -165,11 +165,17 @@ const registerInstallAgents = (io, install) => {
  * @param {ServiceResult} result - The installed unit
  * @returns {void}
  */
-const printService = ({ out, io }, result) => {
+const printService = ({ out, io, opts }, result) => {
   if (result.file === 'printed') {
-    io.stdout.write(result.unit);
+    io.stdout.write(
+      opts.print === 'socket' ? (result.socket?.unit ?? '') : result.unit
+    );
 
     return;
+  }
+
+  if (result.socket) {
+    out.success(`${result.socket.path} ${result.socket.file}`);
   }
 
   out.success(`${result.path} ${result.file}`);
@@ -196,6 +202,10 @@ const installUnit = async ctx => {
     throw invalid('choose --systemd-user or --systemd-system');
   }
 
+  if (![undefined, true, 'service', 'socket'].includes(opts.print)) {
+    throw invalid('--print takes service or socket');
+  }
+
   const system =
     opts.systemdSystem || (!opts.systemdUser && process.getuid?.() === 0);
   const config = await loadBootstrapConfig({
@@ -205,13 +215,20 @@ const installUnit = async ctx => {
   });
   const result = await installService({
     scope: system ? 'system' : 'user',
-    print: opts.print,
+    print: Boolean(opts.print),
     start: opts.start,
     user: opts.user,
     home: config.home,
+    listen: config.listen,
     configFile: opts.config ? config.configFile : null,
     env: ctx.io.env,
   });
+
+  if (opts.print === 'socket' && !result.socket) {
+    throw invalid(
+      `listen.host ${config.listen.host} is not an IP address (or listen.port is 0): systemd cannot hold it, so there is no socket unit`
+    );
+  }
 
   ctx.out.result(result, data => printService(ctx, data));
 };
@@ -235,7 +252,10 @@ const registerInstallService = (io, install) => {
       '--user <name>',
       'system unit: account to run as (default: the current user)'
     )
-    .option('--print', 'print the unit instead of installing it')
+    .option(
+      '--print [unit]',
+      'print a unit instead of installing: service (default) or socket'
+    )
     .option('--no-start', 'enable without starting')
     .option(
       '--home <dir>',
@@ -246,7 +266,7 @@ const registerInstallService = (io, install) => {
       'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
     )
     .option('--json', 'print JSON')
-    .description('install a systemd unit for the daemon');
+    .description('install the systemd units for the daemon');
 
   bind(io, command, installUnit);
 };

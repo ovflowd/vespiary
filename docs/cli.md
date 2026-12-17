@@ -169,8 +169,10 @@ init:
 
 ## Services and completion
 
-`vespiary install service` writes a systemd unit for the daemon, enables it and starts it.
-`--print` shows the unit without installing it.
+`vespiary install service` writes the systemd units for the daemon, `vespiary.service` and
+`vespiary.socket`, which keeps the API port bound while the daemon restarts, then enables and
+starts them. `--print` shows the service unit without installing anything, `--print socket` the
+socket unit. Run it again after changing `listen.host` or `listen.port`, so the socket follows.
 
 - As a normal user, it writes a user unit. Run `loginctl enable-linger` so the daemon keeps running
   after you log out.

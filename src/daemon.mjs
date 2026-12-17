@@ -4,6 +4,7 @@ import { createApiServer } from '#api/server.mjs';
 import { createLeaderElector } from '#cluster/leader.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { applySeed } from '#config/seed.mjs';
+import { clearListenEnv, takeListenFds } from '#core/activation.mjs';
 import { createClock, createStoreClock } from '#core/clock.mjs';
 import { conflict } from '#core/errors.mjs';
 import { createEventBus } from '#core/events.mjs';
@@ -399,11 +400,13 @@ const createContext = (node, { services, clock, elector, api }) => ({
  * and modules.
  *
  * @param {Awaited<ReturnType<typeof loadNode>>} node - The node's base context
- * @param {{ options: DaemonOptions, store: Store, shutdown: Shutdown }} boot
- * - The daemon options, the opened store and the teardown
+ * @param
+ * {{ options: DaemonOptions, store: Store, shutdown: Shutdown, listenFds: number[] }}
+ * boot - The daemon options, the opened store, the teardown and the sockets
+ * systemd passed
  * @returns {Promise<Daemon>} The running daemon
  */
-const bootNode = async (node, { options, store, shutdown }) => {
+const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   const { env, config, log, paths, nodeId } = node;
   const storeClock = storeClockFor(store);
   const clock = storeClock ?? createClock();
@@ -433,9 +436,16 @@ const bootNode = async (node, { options, store, shutdown }) => {
 
   shutdown.defer(() => server.close());
 
-  const address = await server.listen();
+  if (listenFds.length > 1) {
+    log.warn(
+      { count: listenFds.length },
+      'systemd passed more than one socket: the daemon listens on the first'
+    );
+  }
 
-  api.url = localUrl(config.listen.host, Number(new URL(address.url).port));
+  const address = await server.listen({ fd: listenFds[0] });
+
+  api.url = localUrl(address.host, address.port);
   log.info(
     { url: address.url, socket: address.socket, nodeId, version: VERSION },
     'listening'
@@ -481,6 +491,13 @@ const bootNode = async (node, { options, store, shutdown }) => {
  * @returns {Promise<Daemon>} The running daemon
  */
 export const startDaemon = async (options = {}) => {
+  // Taken first, before anything starts a process: the variables must not
+  // reach one, and the descriptors are close-on-exec already (Node marks
+  // every inherited one so).
+  const listenFds = takeListenFds(options.env ?? process.env);
+
+  clearListenEnv(process.env);
+
   const node = await loadNode(options);
   const { config, log } = node;
   const store = openStore({
@@ -493,7 +510,12 @@ export const startDaemon = async (options = {}) => {
   shutdown.defer(() => store.close());
 
   try {
-    const daemon = await bootNode(node, { options, store, shutdown });
+    const daemon = await bootNode(node, {
+      options,
+      store,
+      shutdown,
+      listenFds,
+    });
 
     return daemon;
   } catch (error) {

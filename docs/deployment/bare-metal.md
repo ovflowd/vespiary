@@ -69,10 +69,20 @@ vespiary install service --systemd-system --user vespiary --home /var/lib/vespia
 journalctl -u vespiary -f
 ```
 
-Add `--print` to see the unit first. It runs the daemon as `vespiary` with systemd's sandboxing and
-a raised open-file limit, and enables `vespiary-agent.socket`, which starts each job as a
-`vespiary-agent@.service` unit. [`deploy/systemd`](../../deploy/systemd) has the same units for
-configuration management, starting `vespiary` from `PATH`. Two settings in them matter:
+Add `--print` to see the unit first, and `--print socket` for its socket. It runs the daemon as
+`vespiary` with systemd's sandboxing and a raised open-file limit, and enables
+`vespiary-agent.socket`, which starts each job as a `vespiary-agent@.service` unit.
+[`deploy/systemd`](../../deploy/systemd) has the same units for configuration management, starting
+`vespiary` from `PATH`. These settings in them matter:
+
+- `vespiary.socket` binds the API address (`listen.host` and `listen.port`, `127.0.0.1:7700` by
+  default) and hands it to the daemon at each start. It stays bound while the daemon restarts or
+  is upgraded, so no other local process can take the port in between, and requests wait in its
+  queue instead of failing ([security.md](../security.md#the-api-port)). The socket unit follows
+  the `listen` setting: after changing it, run `install service` again, which rewrites the unit and
+  moves the socket. The daemon logs a warning when the socket it was given is not where `listen`
+  says. A `listen.host` systemd can't bind (a host name, not an IP address) or `listen.port: 0` gets
+  no socket unit, and the daemon binds the address itself. `localhost` becomes `127.0.0.1`.
 
 - `VESPIARY_AGENT_USER=vespiary-agent` and `UMask=0007` run jobs as `vespiary-agent`. Without them,
   jobs run as `vespiary`, with nothing between them and `master.key`. `install service` writes them
@@ -90,7 +100,12 @@ and memory accounting and a clean stop. Without lingering, they run as detached 
 With the agent user, `executor.launcher` does not apply.
 
 Without root, `install service` writes a user unit with no sandboxing, the same as
-[`deploy/systemd/vespiary-user.service`](../../deploy/systemd/vespiary-user.service).
+[`deploy/systemd/vespiary-user.service`](../../deploy/systemd/vespiary-user.service), and the same
+`vespiary.socket` in `~/.config/systemd/user`.
+
+To stop the daemon for good, stop both units (`systemctl stop vespiary.socket vespiary`): with the
+socket still up, the next request to the port starts the daemon again. Without systemd (Docker,
+Kubernetes, a shell), the daemon binds the address itself, as before.
 
 ## The dashboard and the CLI
 
@@ -179,5 +194,8 @@ vespiary install service --systemd-system --user vespiary --home /var/lib/vespia
 systemctl restart vespiary
 ```
 
-Jobs keep running through the restart, and migrations run when the daemon starts. To upgrade an
+Jobs keep running through the restart, and migrations run when the daemon starts. The port stays
+bound through it, and requests sent meanwhile are answered once the new daemon is up. The first
+`install service` after upgrading from a version without `vespiary.socket` stops the daemon before
+it starts the socket, since the socket can't bind the port while the old daemon holds it. To upgrade an
 agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`.

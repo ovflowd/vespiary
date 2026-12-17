@@ -19,12 +19,19 @@ import {
 } from '../installers.mjs';
 import { processIo } from '../io.mjs';
 import { installService } from '../service.mjs';
-import { defaultServicePath, renderUnit, unitPath } from '../systemd.mjs';
+import {
+  defaultServicePath,
+  renderSocketUnit,
+  renderUnit,
+  socketListenStream,
+  unitPath,
+} from '../systemd.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
 /** @import { Command } from 'commander' */
 
 const execFileAsync = promisify(execFile);
+const listen = { host: '127.0.0.1', port: 7700 };
 
 describe('systemd unit', () => {
   it('renders a user unit that keeps jobs alive across restarts', () => {
@@ -101,6 +108,44 @@ describe('systemd unit', () => {
     );
   });
 
+  it('holds the listen address in vespiary.socket when systemd can bind it', () => {
+    assert.equal(
+      socketListenStream({ host: '127.0.0.1', port: 7700 }),
+      '127.0.0.1:7700'
+    );
+    assert.equal(
+      socketListenStream({ host: 'localhost', port: 7700 }),
+      '127.0.0.1:7700'
+    );
+    assert.equal(socketListenStream({ host: '::1', port: 80 }), '[::1]:80');
+    assert.equal(
+      socketListenStream({ host: '0.0.0.0', port: 7700 }),
+      '0.0.0.0:7700'
+    );
+    assert.equal(socketListenStream({ host: 'box.lan', port: 7700 }), null);
+    assert.equal(socketListenStream({ host: '127.0.0.1', port: 0 }), null);
+
+    const socket = renderSocketUnit('127.0.0.1:7700');
+    assert.match(socket, /^ListenStream=127\.0\.0\.1:7700$/m);
+    assert.match(socket, /^WantedBy=sockets\.target$/m);
+    assert.doesNotMatch(socket, /BindIPv6Only/);
+    assert.match(renderSocketUnit('[::]:7700'), /^BindIPv6Only=both$/m);
+  });
+
+  it('makes the daemon unit require its socket only when there is one', () => {
+    const options = {
+      scope: /** @type {const} */ ('system'),
+      home: '/var/lib/vespiary',
+      user: 'vespiary',
+      userHome: '/var/lib/vespiary',
+    };
+    const withSocket = renderUnit({ ...options, socket: true });
+    assert.match(withSocket, /^Requires=vespiary\.socket$/m);
+    assert.match(withSocket, /^After=vespiary\.socket$/m);
+    assert.match(withSocket, /^After=network-online\.target$/m);
+    assert.doesNotMatch(renderUnit(options), /vespiary\.socket/);
+  });
+
   it('places user units under XDG_CONFIG_HOME', () => {
     assert.equal(
       unitPath('user', { XDG_CONFIG_HOME: '/c' }),
@@ -113,6 +158,10 @@ describe('systemd unit', () => {
     assert.equal(
       unitPath('system', {}),
       '/etc/systemd/system/vespiary.service'
+    );
+    assert.equal(
+      unitPath('user', { XDG_CONFIG_HOME: '/c' }, 'vespiary.socket'),
+      '/c/systemd/user/vespiary.socket'
     );
   });
 });
@@ -166,18 +215,28 @@ describe('install service', () => {
 
   it('writes, enables and starts a user unit, then reports it unchanged', async () => {
     const home = join(temp.dir, 'home');
-    const first = await installService({ scope: 'user', home, env });
+    const first = await installService({ scope: 'user', home, listen, env });
     assert.equal(first.file, 'created');
     assert.deepEqual(first.systemctl, {
       ok: true,
       steps: [
         'systemctl --user daemon-reload',
-        'systemctl --user enable vespiary.service',
-        'systemctl --user restart vespiary.service',
+        'systemctl --user enable vespiary.socket vespiary.service',
+        'systemctl --user stop vespiary.service',
+        'systemctl --user restart vespiary.socket',
+        'systemctl --user start vespiary.service',
       ],
     });
     const written = await readFile(first.path, 'utf8');
     assert.equal(written, first.unit);
+    assert.match(written, /^Requires=vespiary\.socket$/m);
+    assert.equal(first.socket?.file, 'created');
+    const socket = await readFile(
+      join(temp.dir, 'config', 'systemd', 'user', 'vespiary.socket'),
+      'utf8'
+    );
+    assert.equal(socket, first.socket?.unit);
+    assert.match(socket, /^ListenStream=127\.0\.0\.1:7700$/m);
     const mode = await stat(first.path);
     assert.equal(mode.mode & 0o777, 0o644);
 
@@ -196,12 +255,90 @@ describe('install service', () => {
     assert.equal(second.code, 0, second.stderr);
     const report = second.json();
     assert.equal(report.file, 'unchanged');
+    assert.equal(report.socket.file, 'unchanged');
     assert.deepEqual(report.systemctl.steps, [
       'systemctl --user daemon-reload',
-      'systemctl --user enable vespiary.service',
+      'systemctl --user enable vespiary.socket vespiary.service',
     ]);
     const calls = await readFile(log(), 'utf8');
-    assert.equal(calls.trim().split('\n').length, 5);
+    assert.equal(calls.trim().split('\n').length, 7);
+  });
+
+  it('prints the socket unit with --print socket, and refuses a bad --print', async () => {
+    const home = join(temp.dir, 'print-home');
+    const socket = await cli(
+      ['install', 'service', '--systemd-user', '--print', 'socket'],
+      { env: { ...env, VESPIARY_HOME: home } }
+    );
+    assert.equal(socket.code, 0, socket.stderr);
+    assert.match(socket.stdout, /^\[Unit\]/);
+    assert.match(socket.stdout, /^ListenStream=127\.0\.0\.1:7700$/m);
+
+    const moved = await cli(
+      ['install', 'service', '--systemd-user', '--print', 'socket'],
+      {
+        env: {
+          ...env,
+          VESPIARY_HOME: home,
+          VESPIARY_LISTEN_HOST: '::',
+          VESPIARY_LISTEN_PORT: '8800',
+        },
+      }
+    );
+    assert.equal(moved.code, 0, moved.stderr);
+    assert.match(moved.stdout, /^ListenStream=\[::\]:8800$/m);
+
+    const named = await cli(
+      ['install', 'service', '--systemd-user', '--print', 'socket'],
+      { env: { ...env, VESPIARY_HOME: home, VESPIARY_LISTEN_HOST: 'box.lan' } }
+    );
+    assert.notEqual(named.code, 0);
+    assert.match(named.stderr, /no socket unit/);
+
+    const bad = await cli(
+      ['install', 'service', '--systemd-user', '--print', 'timer'],
+      { env: { ...env, VESPIARY_HOME: home } }
+    );
+    assert.notEqual(bad.code, 0);
+    assert.match(bad.stderr, /--print takes service or socket/);
+  });
+
+  it('restarts only the daemon when the socket unit is unchanged', async () => {
+    const home = join(temp.dir, 'restart-home');
+    await installService({ scope: 'user', home, listen, env, start: false });
+    const moved = await installService({
+      scope: 'user',
+      home: join(temp.dir, 'restart-home-2'),
+      listen,
+      env,
+    });
+    assert.equal(moved.file, 'updated');
+    assert.equal(moved.socket?.file, 'unchanged');
+    assert.deepEqual(moved.systemctl?.steps.slice(2), [
+      'systemctl --user start vespiary.socket',
+      'systemctl --user restart vespiary.service',
+    ]);
+  });
+
+  it('runs without a socket unit when systemd cannot bind listen.host, and points at a stale one', async () => {
+    const result = await installService({
+      scope: 'user',
+      home: join(temp.dir, 'named-home'),
+      listen: { host: 'box.lan', port: 7700 },
+      env,
+    });
+    assert.equal(result.socket, null);
+    assert.doesNotMatch(result.unit, /vespiary\.socket/);
+    assert.deepEqual(result.systemctl?.steps, [
+      'systemctl --user daemon-reload',
+      'systemctl --user enable vespiary.service',
+      'systemctl --user restart vespiary.service',
+    ]);
+    assert.ok(
+      result.hints.some(hint =>
+        hint.includes('systemctl --user disable --now vespiary.socket')
+      )
+    );
   });
 
   it('explains how to install a system unit instead of escalating', async () => {
@@ -209,7 +346,12 @@ describe('install service', () => {
       return;
     }
     await assert.rejects(
-      installService({ scope: 'system', home: join(temp.dir, 'home'), env }),
+      installService({
+        scope: 'system',
+        home: join(temp.dir, 'home'),
+        listen,
+        env,
+      }),
       /needs root\. Run this as root to also install the agent launcher, or: vespiary install service --systemd-system --print \| sudo tee/
     );
   });
@@ -222,6 +364,7 @@ describe('install service', () => {
       print: true,
       user: me,
       home,
+      listen,
       env,
     });
     assert.doesNotMatch(bare.unit, /VESPIARY_AGENT_USER/);
@@ -238,6 +381,7 @@ describe('install service', () => {
       print: true,
       user: me,
       home,
+      listen,
       env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
     });
     assert.match(
@@ -255,6 +399,7 @@ describe('install service', () => {
     const result = await installService({
       scope: 'user',
       home: join(temp.dir, 'other-home'),
+      listen,
       env: { ...env, PATH: `${bin}:/usr/bin:/bin` },
     });
     assert.equal(result.systemctl?.ok, false);

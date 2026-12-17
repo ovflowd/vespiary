@@ -148,26 +148,28 @@ const installAgents = async (input, env, onStep) => {
 };
 
 /**
- * Installs the systemd unit the input asks for.
+ * Installs the systemd units the input asks for.
  *
  * @param
- * {{ input: InitInput, home: string, configFile: string, env: NodeJS.ProcessEnv }}
- * options - The init input, the data directory, the config file and the
- * environment
+ * {{ input: InitInput, home: string, configFile: string, node: { config: BootstrapConfig } }}
+ * setup - The init input, the data directory, the config file and the
+ * config written (its `listen` is what vespiary.socket binds)
+ * @param {NodeJS.ProcessEnv} env - The environment
  * @param {(text: string) => void} onStep - Reports progress
  * @returns {Promise<ServiceResult | null>} The unit, or null for none
  */
-const installUnit = async ({ input, home, configFile, env }, onStep) => {
+const installUnit = async ({ input, home, configFile, node }, env, onStep) => {
   if (!input.service || input.service === 'none') {
     return null;
   }
 
-  onStep('installing the systemd unit');
+  onStep('installing the systemd units');
 
   const service = await installService({
     scope: input.service === 'systemd-system' ? 'system' : 'user',
     home,
     configFile: configFile === join(home, 'config.yaml') ? null : configFile,
+    listen: node.config.listen,
     env,
   });
 
@@ -396,7 +398,7 @@ export const runInit = async (initial, { env, onStep = ignoreStep }) => {
       .map(agent => `log in ${agent.agent}: ${agent.login}`)
   );
 
-  const service = await installUnit({ input, home, configFile, env }, onStep);
+  const service = await installUnit(setup, env, onStep);
 
   next.push(...(service?.hints ?? []));
 

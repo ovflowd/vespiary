@@ -162,6 +162,9 @@ export const POSTGRES_URL = /^(postgres(ql)?:\/\/|env:|file:)/;
 
 export const UNIT_NAME = 'vespiary.service';
 
+/** Holds the daemon's TCP address while it restarts (socket activation). */
+export const SOCKET_UNIT = 'vespiary.socket';
+
 export const SYSTEM_UNIT_DIR = '/etc/systemd/system';
 
 /** The user deploy/systemd/vespiary-agent@.service runs jobs as. */

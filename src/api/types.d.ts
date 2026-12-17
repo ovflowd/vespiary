@@ -43,7 +43,10 @@ export interface SseStream {
 
 export interface ApiServer {
   app: FastifyInstance;
-  listen(): Promise<{ url: string; socket: string }>;
+  /** `fd`: a listening socket systemd passed (vespiary.socket). */
+  listen(options?: {
+    fd?: number;
+  }): Promise<{ url: string; host: string; port: number; socket: string }>;
   close(): Promise<void>;
   streams: Set<SseStream>;
 }

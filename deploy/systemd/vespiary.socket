@@ -1,0 +1,20 @@
+# API socket: systemd holds the daemon's address (listen.host and listen.port, 127.0.0.1:7700 by default) and hands
+# it to vespiary.service at each start. The port stays taken while the daemon restarts or is upgraded, so no other
+# local process can bind it in the gap, and connections wait in its queue instead of being refused.
+# See docs/security.md#the-api-port.
+#   System: sudo install -m 0644 vespiary.socket /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl stop vespiary && sudo systemctl enable --now vespiary.socket vespiary
+#   User:   install -D -m 0644 vespiary.socket ~/.config/systemd/user/vespiary.socket
+#           systemctl --user daemon-reload && systemctl --user stop vespiary && systemctl --user enable --now vespiary.socket vespiary
+# ListenStream= must match listen.host and listen.port: after changing them, run `vespiary install service` again
+# (or edit it here), then stop vespiary, restart vespiary.socket and start vespiary.
+
+[Unit]
+Description=Vespiary API socket (kept open across daemon restarts)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
+
+[Socket]
+ListenStream=127.0.0.1:7700
+
+[Install]
+WantedBy=sockets.target

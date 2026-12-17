@@ -80,6 +80,9 @@ write_files:
       After=network-online.target home.mount
       Wants=network-online.target
       RequiresMountsFor=/home/vespiary
+      # vespiary.socket holds 127.0.0.1:7700, so it stays bound while the daemon restarts.
+      Requires=vespiary.socket
+      After=vespiary.socket
       [Service]
       Type=simple
       User=vespiary
@@ -112,6 +115,17 @@ write_files:
       LockPersonality=yes
       [Install]
       WantedBy=multi-user.target
+  # deploy/systemd/vespiary.socket: the daemon's default listen address.
+  - path: /etc/systemd/system/vespiary.socket
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Vespiary API socket (kept open across daemon restarts)
+      Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
+      [Socket]
+      ListenStream=127.0.0.1:7700
+      [Install]
+      WantedBy=sockets.target
   # deploy/systemd/vespiary-agent.socket and vespiary-agent@.service, with this VM's home.
   - path: /etc/systemd/system/vespiary-agent.socket
     permissions: "0644"
@@ -222,4 +236,5 @@ runcmd:
   - '[ -z "${agents}" ] || sudo -u vespiary -H /usr/local/bin/vespiary install agents "${agents}"'
   - systemctl daemon-reload
   - systemctl enable --now vespiary-agent.socket
+  - systemctl enable --now vespiary.socket
   - systemctl enable --now vespiary

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 
 import Fastify, { LogController } from 'fastify';
 
@@ -14,7 +15,13 @@ import {
 import { registerCoreRoutes } from './routes/index.mjs';
 import { createSocketServer } from './socket.mjs';
 
-/** @import { FastifyBaseLogger, FastifyInstance } from 'fastify' */
+/**
+ * @import {
+ *   FastifyBaseLogger,
+ *   FastifyInstance,
+ *   FastifyListenOptions,
+ * } from 'fastify'
+ */
 /** @import { RequestListener, Server } from 'node:http' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { ApiServer, SseStream } from './types.d.ts' */
@@ -49,7 +56,8 @@ const registerRoutes = async (app, { ctx, modules, streams }) => {
  *
  * @param {FastifyInstance} app - The ready Fastify instance
  * @param {{ host: string, port: number }} listen - Where to listen
- * @returns {Promise<string>} The URL it listens on
+ * @returns {Promise<{ url: string, host: string, port: number }>} Where it
+ * listens
  */
 const listenTcp = async (app, { host, port }) => {
   try {
@@ -69,7 +77,59 @@ const listenTcp = async (app, { host, port }) => {
   const address = app.server.address();
   const bound = typeof address === 'object' && address ? address.port : port;
 
-  return `http://${formatHost(host)}:${bound}`;
+  return { url: `http://${formatHost(host)}:${bound}`, host, port: bound };
+};
+
+/**
+ * Listens on a socket systemd passed (vespiary.socket), which stays bound
+ * while the daemon restarts. It can be on another address than the config
+ * says when the unit was not regenerated after `listen` changed: the daemon
+ * then serves where the socket is, and says so.
+ *
+ * @param {FastifyInstance} app - The ready Fastify instance
+ * @param {{ host: string, port: number }} listen - Where the config says to
+ * listen
+ * @param {number} fd - The inherited descriptor
+ * @returns {Promise<{ url: string, host: string, port: number }>} Where it
+ * listens
+ */
+const listenInherited = async (app, listen, fd) => {
+  // Fastify hands these to net.Server#listen, which takes `fd` though its
+  // types do not. Any host but `localhost`, which makes Fastify bind ::1 too.
+  const options = /** @type {FastifyListenOptions} */ (
+    /** @type {unknown} */ ({ fd, host: '' })
+  );
+
+  await app.listen(options);
+
+  const address = app.server.address();
+
+  if (typeof address !== 'object' || !address) {
+    throw new VespiaryError(
+      'E_INVALID',
+      'the socket systemd passed is not a TCP socket: vespiary.socket needs a ListenStream= address and port'
+    );
+  }
+
+  const moved =
+    (listen.port !== 0 && address.port !== listen.port) ||
+    (isIP(listen.host) !== 0 && address.address !== listen.host);
+
+  if (moved) {
+    app.log.warn(
+      {
+        socket: `${formatHost(address.address)}:${address.port}`,
+        listen: `${formatHost(listen.host)}:${listen.port}`,
+      },
+      'vespiary.socket listens elsewhere than listen.host and listen.port: run vespiary install service again'
+    );
+  }
+
+  return {
+    url: `http://${formatHost(address.address)}:${address.port}`,
+    host: address.address,
+    port: address.port,
+  };
 };
 
 /**
@@ -140,16 +200,21 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
     streams,
 
     /**
-     * Listens on TCP, then on the unix socket.
+     * Listens on TCP (on the inherited socket when systemd passed one), then
+     * on the unix socket.
      *
-     * @returns {Promise<{ url: string, socket: string }>} Where it listens
+     * @param {{ fd?: number }} [options] - A listening socket systemd passed
+     * @returns {Promise<{ url: string, host: string, port: number, socket: string }>}
+     * Where it listens
      */
-    async listen() {
-      const url = await listenTcp(app, config.listen);
+    async listen(options = {}) {
+      const tcp = await (options.fd === undefined
+        ? listenTcp(app, config.listen)
+        : listenInherited(app, config.listen, options.fd));
 
       await socket.listen();
 
-      return { url, socket: config.socket };
+      return { ...tcp, socket: config.socket };
     },
 
     /**
