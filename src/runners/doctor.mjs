@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
 
+import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
 import { readManifest, runnerLayout } from './manifest.mjs';
 
@@ -247,21 +248,42 @@ const poolChecks = async (manifest, pool, options) => {
  */
 export const runnerDoctor = async (services, nodeId, options) => {
   const settings = await services.settings.get('runners');
+  const pools = await services.runners.listPools({ nodeId });
+  const codexPools = pools.filter(pool => pool.kind === 'codex');
+  const claudePools = pools.filter(pool => pool.kind !== 'codex');
+  const codexUsed = codexPools.length > 0 || settings.codex.enabled;
   const read = await manifestCheck(settings.manifest);
   const host = await runnerHostChecks(options);
-  const checks = [read.check, ...host];
+  // A node with only Codex instances needs no Claude install.
+  const claudeUsed = read.manifest !== null || claudePools.length > 0;
+  const checks = claudeUsed || !codexUsed ? [read.check, ...host] : host;
 
   if (read.manifest) {
     const installed = await installChecks(read.manifest, options);
-    const pools = await services.runners.listPools({ nodeId });
 
     checks.push(...installed);
 
-    for (const pool of pools) {
+    for (const pool of claudePools) {
       const found = await poolChecks(read.manifest, pool, options);
 
       checks.push(...found);
     }
+  }
+
+  if (codexUsed) {
+    const withSlots = [];
+
+    for (const pool of codexPools) {
+      const slots = await services.runners.listSlots(pool.id);
+
+      withSlots.push({ pool, slots });
+    }
+
+    const codex = await codexDoctor(settings.codex, withSlots, {
+      systemdDir: options.systemdDir,
+    });
+
+    checks.push(...codex);
   }
 
   return { checks, ok: checks.every(item => item.ok) };

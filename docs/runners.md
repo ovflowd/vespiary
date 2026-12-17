@@ -13,10 +13,19 @@ a human approves it.
 
 The design behind this page is [design/remote-runners.md](design/remote-runners.md).
 
+## Kinds
+
+| Kind     | What one pool is                                                                                                | Credential                                                              | Status                                                             |
+| -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `claude` | Slots that serve claude.ai sessions queued on a self-hosted environment, one session per slot, reset after each | The environment secret, held by the orchestrator only                   | Supported                                                          |
+| `codex`  | Codex servers, each signed in to one ChatGPT account and reachable only from the devices paired with it         | A ChatGPT login in each instance's CODEX_HOME, readable by its sessions | [Experimental](#codex-remote-control-experimental), off by default |
+
+Both run on nodes with the `runners` [capability](cluster.md#capabilities), as users of their own
+under systemd, and both hold every job that follows from their sessions' requests for a human.
+
 ## How it works
 
-One kind exists today: `claude`. It runs the vendor's `claude self-hosted-runner` in orchestrator
-mode:
+The `claude` kind runs the vendor's `claude self-hosted-runner` in orchestrator mode:
 
 - On each node with runners, one **orchestrator** (`vespiary-runner-orchestrator@claude.service`)
   runs as `vespiary-runner-orch`. It is the only process that reads the environment secret. When
@@ -32,7 +41,7 @@ mode:
   stores what it saw. It never owns runner processes, so restarting the daemon ends no session.
 
 Runner kinds are separate from providers. A provider has models, accounts and swarm roles; a runner
-kind has a binary, flags and a health check. GitHub Actions runners will be a second kind.
+kind has a binary, flags and a health check. GitHub Actions runners will be another kind.
 
 ## Requirements
 
@@ -186,15 +195,17 @@ error text stays on the dashboard.
 
 All admin only:
 
-| Route                                             | What                                                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /runners`, `GET /runners/:pool`              | Pools with their slots, and the kinds that exist                                             |
-| `POST /runners`, `PATCH /runners/:pool`           | Add or change a pool                                                                         |
-| `PUT /runners/:pool/secret`                       | Replace the environment secret                                                               |
-| `POST /runners/:pool/start\|stop\|restart\|drain` | `{ "slot"?: n, "force"?: true }`; a stop that ends live sessions answers 409 without `force` |
-| `DELETE /runners/:pool[?deleteSecret=true]`       | Remove a stopped pool                                                                        |
-| `GET /runners/:pool/logs[?slot=n&lines=n]`        | The end of a log, on the pool's node                                                         |
-| `GET /runners/doctor`                             | This node's install, units, secret and health                                                |
+| Route                                                          | What                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /runners`, `GET /runners/:pool`                           | Pools with their slots, whether each is on the answering node (`local`), and the kinds      |
+| `POST /runners`, `PATCH /runners/:pool[?force=true]`           | Add or change a pool; shrinking a Codex pool answers 409 without `force`                    |
+| `PUT /runners/:pool/secret`                                    | Replace the environment secret                                                              |
+| `POST /runners/:pool/start\|stop\|restart\|drain`              | `{ "slot"?: n, "force"?: true }`; an action that ends live work answers 409 without `force` |
+| `DELETE /runners/:pool[?deleteSecret=true]`                    | Remove a stopped pool                                                                       |
+| `GET /runners/:pool/logs[?slot=n&lines=n]`                     | The end of a log, on the pool's node                                                        |
+| `GET /runners/doctor`                                          | This node's install, units, secret and health                                               |
+| `POST /runners/:pool/pair`                                     | Codex: `{ "slot"?: n }`, a pairing code shown once (`cache-control: no-store`)              |
+| `POST /runners/:pool/login`, `GET /runners/:pool/login?slot=n` | Codex: start an instance's device-code sign-in, or read where it is                         |
 
 ## Coder (Azure VM)
 
@@ -224,13 +235,183 @@ Hosts that run the vendor runner as hand-made `claude-runner@<port>.service` uni
 5. Issue a new environment secret on claude.ai, set it with `vespiary runners set --secret`, and
    revoke the old one: any copy a session of the old fleet could read stops working.
 
-## Codex
+## Codex remote control (experimental)
 
-Codex's remote control is not a runner kind. It pairs one host with the devices of one ChatGPT
-login: there is no pool, capacity, shared secret or health endpoint, its credential is an
-interactive login sessions can read, and only a machine-wide file can pin its sandbox, which would
-also bind Vespiary's own Codex jobs. It can become an experimental kind once Codex has a supported
-foreground mode with a health signal.
+Codex's `remote-control` makes one machine reachable from the Codex apps (phone, desktop) of one
+ChatGPT account. Vespiary can run it as the `codex` kind: install it, supervise it under systemd,
+sign it in, pair devices and watch it. It is **off by default** and stays experimental.
+
+### What it is, and what it is not
+
+- **It is one login, not a pool.** Each instance is one Codex server with its own CODEX_HOME, signed
+  in to one ChatGPT account, and only the devices paired with that instance reach it. Nothing
+  spreads sessions across instances, there is no capacity, queue or shared secret, and a second
+  instance needs its own sign-in and its own pairings. All instances on a node show the same host
+  name in the Codex apps.
+- **It is not equivalent to Claude runners.** A Claude pool serves anyone in a claude.ai
+  organization from fresh, reset slots. A Codex instance serves one person from one long-lived home:
+  it is never reset between sessions, so a session sees what earlier ones left there.
+- **Its supervision relies on Codex internals.** The default launch uses a hidden Codex flag (see
+  [Launch](#launch)), and its health comes from the process and its own output, not from an
+  endpoint.
+
+### Turn it on
+
+As root, create the instance users, units and polkit rule (one instance per ChatGPT login):
+
+```sh
+sudo vespiary install runners --kind codex --instances 1 --binary /usr/local/bin/codex
+```
+
+It needs the same systemd and polkit as Claude runners, and Codex 0.177.4 or later installed by
+root. It writes `/etc/vespiary/runners-codex.json`, the units `vespiary-codex@.service`,
+`vespiary-codex-pair@.service`, `vespiary-codex-login@.service` and `vespiary-codex-reset@.service`,
+and
+`/etc/polkit-1/rules.d/50-vespiary-codex.rules`, with files under `/var/lib/vespiary-codex` by
+default (never under `/tmp`, where Codex refuses its helper binaries). Then, as the admin:
+
+```sh
+vespiary config set runners.codex.enabled true
+vespiary runners add codex --node <node id> --instances 1
+vespiary runners login codex-<node name>/1     # ChatGPT device code, into that instance only
+vespiary runners start codex-<node name>
+vespiary runners pair codex-<node name>/1      # a short-lived code for the Codex app
+```
+
+The dashboard's Runners page has the same steps: **Sign in** and **Pair device** on each instance.
+Turning `runners.codex.enabled` off stops every Codex instance at once and refuses new pools. While
+an instance runs, the settings API answers 409 with `confirm: "force"`, because its running turns
+end; `vespiary config set` and the dashboard's settings form say so and ask first (`--yes`, or
+`?force=true` in the API). `vespiary config edit` and `import` do not ask: they fail, so stop the
+pools first. A stopped pool can still be removed.
+
+### Sign-in
+
+`vespiary runners login <pool>/<n>` runs `codex login --device-auth` as the instance's user and
+shows the link and code, as `vespiary accounts login` does for job accounts. The ChatGPT login lands
+in that instance's CODEX_HOME and nowhere else: Vespiary never stores it, and job accounts never
+share it (a refreshed login on one would break the other). Codex reads the login when it starts, so
+an instance that was running keeps its old one: it shows "signed in, restart to use" until you
+restart the pool, which asks first because it ends running turns. Vespiary never restarts it for
+you. Device code sign-in has to be allowed in the ChatGPT account's security settings, or by the
+workspace admin. `--status` only shows where the sign-in is, and the code's expiry counts from when
+Codex printed it. Unlike a pairing code, a device code is not shown once: while the sign-in waits,
+every admin who opens it (`login --status`, the dashboard, or a second `login`) sees the same link
+and code, so another admin can finish it. Whoever enters the code chooses the ChatGPT account the
+instance signs in to. It is gone once the sign-in ends.
+
+### Pairing
+
+`vespiary runners pair <pool>/<n>`, or **Pair device**, asks the running server for a manual pairing
+code and shows it once, to an admin only. Codex decides how long it lasts (minutes). Vespiary keeps
+no copy: the pairing oneshot writes it to a file only the daemon can read, which is deleted at once;
+it is never logged, and the audit log records only `runner.pair` with "pairing started", once the
+instance is known to be running and pairable (refusals are not recorded as pairings). One code is
+made at a time per instance: a second request while one is being made is refused, so no two admins
+see the same code. Enter it in a Codex app signed in to the same ChatGPT account and workspace.
+Paired devices stay paired across restarts; revoke them from the Codex apps.
+
+Sign-in and pairing run as the instance's user, so only the daemon on the pool's node can start
+them: run the CLI, or open the dashboard, on that node, as for `runners logs`. The dashboard hides
+**Sign in** and **Pair device** for pools on other nodes and says where to go, as does the Nodes
+page. Runner pools, of either kind, live on nodes that share the store (standalone nodes and
+members); satellites cannot host them yet, and members reach each other only through the store,
+with no tunnel between them that could carry a sign-in or a pairing code. **Pair device** is also
+hidden for pools with the `foreground` launch, which cannot be paired from Vespiary.
+
+### Launch
+
+| `--option launch=` | Command                                              | Pairing from Vespiary | Stop                                         |
+| ------------------ | ---------------------------------------------------- | --------------------- | -------------------------------------------- |
+| `app-server`       | `codex app-server --remote-control --listen unix://` | Yes                   | SIGINT drains running turns, up to 5 minutes |
+| `foreground`       | `codex remote-control --no-daemon --json`            | No                    | SIGINT ends running turns at once            |
+
+- `app-server`, the default, is what Codex's own daemon runs, minus its detaching, its pid file and
+  its self-updater. **`--remote-control` is a hidden flag**: it is not in `--help`, and a Codex
+  release may change or drop it without notice. It binds the control socket under CODEX_HOME, which
+  is what `codex remote-control pair` talks to. This is why the kind is gated behind
+  `runners.codex.enabled`.
+- `foreground` is Codex's documented foreground mode. It keeps its socket private, so `pair` cannot
+  reach it: pair from a Codex app on the host instead, or switch the launch.
+- Vespiary never runs `codex remote-control start`: that daemon detaches, updates itself and fights
+  systemd.
+
+### Lifecycle and health
+
+`start`, `drain`, `stop`, `restart`, `set` and `rm` work on Codex pools, and `start`, `drain` and
+`stop` on `<pool>/<n>`. There is no orchestrator, and turns run inside the server, so unlike a
+Claude drain a **Codex drain ends running turns**: drain, stop and restart all stop the server
+(SIGINT, then SIGKILL after 5 minutes). With the `app-server` launch running turns get up to 5
+minutes to finish; with `foreground` they end at once. Vespiary cannot tell whether a turn is
+running, so `drain`, `stop`, `restart`, and `start` of a failed pool (which restarts every instance)
+ask first whenever an instance runs: the API answers 409 with `confirm: "force"`, and the CLI and
+the dashboard name the instances and ask. A failed instance is not restarted by the daemon until you
+start the pool again.
+
+Removing a pool (`rm`) or shrinking it (`set --instances`) **resets** the instances it no longer
+uses: the node stops them (their server, sign-in and any pairing in progress), then
+`vespiary-codex-reset@<n>.service` runs `codex logout` and empties the instance's CODEX_HOME and
+work directory as its user. The daemon starts the reset without waiting and checks it on the next
+tick, so a slow logout never holds up other pools; a failed reset is retried. The ChatGPT login, the remote-control
+enrollment, threads and files go, so devices paired with it lose their way in. Shrinking asks first
+(`?force=true` in the API); `rm` asks as always. The Codex apps may still list those devices:
+revoke them there too. Each instance remembers which pool its home belongs to, so a pool added
+again on the node never inherits the previous pool's login: its instances show "resetting" until
+the reset has run.
+
+Codex has no health endpoint. An instance is `running` while its unit is active, it was signed in
+through Vespiary, and its log since the last start shows no login error (with the `foreground`
+launch, also once Codex printed its `--json` status; one still connecting shows
+`connected: false`). It is `degraded` when the server runs but no paired device can reach it: never
+signed in through Vespiary (a login made by hand on the host counts as none, until a
+`runners login`), or its log reads like a missing, expired or revoked ChatGPT login, as Codex's
+"remote control requires ChatGPT authentication". Otherwise it is `starting`, `down`, `failed`,
+`stopping`, `stopped` or `disabled` (the setting is off, or the instance is drained). The last
+error-looking line of its log, or why it is degraded, is shown to admins.
+
+What Vespiary still cannot see: whether the app-server is connected to ChatGPT (it prints no
+status, and its control socket speaks an experimental protocol), a login revoked in a way Codex
+does not log, a workspace that turned remote control off, and whether any device is paired. All of
+it comes from a process its sessions share a user with, so it is a hint, not a guarantee. The leader
+raises `runner.down` **once** when a Codex pool has been `down`, `failed` or `degraded` for
+`runners.alerts.downAfterSec`, and `runner.recovered` when it is back; it does not repeat.
+
+`set --option launch=...` and `set --mcp` write the new flags and `config.toml` at once, but a
+running instance reads them only when it starts; the CLI says so and names `runners restart`, which
+asks first. Vespiary never restarts an instance for them by itself.
+
+### Sessions, MCP and approvals
+
+Unless the pool says `--no-mcp`, each instance gets a `runner` token: the daemon writes a
+`config.toml` that adds Vespiary's MCP server (copied into CODEX_HOME on every start, so a session's
+changes to it do not survive a restart) and the token in an environment file. The token lives as
+long as the instance keeps MCP and is revoked when the pool loses MCP or is removed. The environment
+file is readable by systemd only (mode 0600, the daemon's), not by the instance's user. Sessions get the
+same `runner` role as Claude's: their requests are untrusted, and **every job that follows from one
+is held for a human** (the Approvals page, `vespiary approvals approve`, or chat).
+
+### Security
+
+- **Sessions can read the ChatGPT login.** Codex's sandbox mounts the root read-only, so a command a
+  session runs can read `auth.json` in its CODEX_HOME and act as that ChatGPT account. Use an account
+  you would hand to whoever can steer those sessions, including the text of any repository they
+  open.
+- **Sessions can read the MCP token**, from the server's environment. It is a `runner` token: it can
+  post requests and talk to other runner sessions, nothing more. Codex keeps it out of the shells
+  sessions run (`ignore_default_excludes = false`), which raises the bar but is no boundary.
+- **Remote clients choose the sandbox.** The Codex app picks each thread's sandbox mode, approval
+  policy and config. Only `/etc/codex/requirements.toml` (`allowed_sandbox_modes`,
+  `allowed_approval_policies`, an `mcp_servers` allowlist) can pin them, and that file binds every
+  Codex on the machine, Vespiary's job agents included. Vespiary does not write it.
+- **No reset between sessions.** Unlike a Claude slot, an instance keeps its home, threads and files
+  from one session to the next. It is reset only when its pool stops using it (removed or shrunk).
+- **Its own users and units.** Each instance runs as `vespiary-codex-<n>` with a private home, no new
+  privileges, a private `/tmp`, no access to the daemon's home or sockets, no link-local addresses
+  and no binding of the daemon's port. User namespaces stay allowed, since Codex's bubblewrap
+  sandbox needs them; on Ubuntu 24.04 unprivileged user namespaces may need an AppArmor profile for
+  `bwrap`.
+
+See also [security.md](security.md).
 
 ## Not yet verified
 

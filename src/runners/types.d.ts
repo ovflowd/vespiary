@@ -1,11 +1,13 @@
 import type { z } from 'zod';
 
+import type { codexManifestSchema } from './codex/manifest.mjs';
 import type { DESIRED_STATES, RUNNER_ACTIONS } from './constants.mjs';
 import type { manifestSchema } from './manifest.mjs';
 
 export type DesiredState = (typeof DESIRED_STATES)[number];
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 export type RunnerManifest = z.output<typeof manifestSchema>;
+export type CodexManifest = z.output<typeof codexManifestSchema>;
 
 /** What the reconciler last saw of a pool's vendor orchestrator. */
 export interface PoolStatus {
@@ -39,6 +41,23 @@ export interface SlotStatus {
   sessions?: number;
   /** The slot's own health port answered. */
   healthy?: boolean;
+  /** Codex: what the server's `--json` status said, null when it says none. */
+  connected?: boolean | null;
+  /** Codex: whether a sign-in into its CODEX_HOME was seen to succeed. */
+  signedIn?: boolean | null;
+  signedInAt?: number | null;
+  /** Codex: why the last sign-in failed, in Vespiary's words. */
+  loginError?: string | null;
+  /** Codex: the name paired devices see; untrusted, admins only. */
+  serverName?: string | null;
+  /** Codex: when the reconciler last started the server. */
+  startedAt?: number | null;
+  /** Codex: why the server stopped, untrusted, admins only. */
+  lastError?: string | null;
+  /** Codex: signed in again while running; a restart picks the login up. */
+  needsRestart?: boolean;
+  /** Codex: why the instance cannot run yet, such as a reset in progress. */
+  detail?: string;
 }
 
 export interface RunnerPool {
@@ -90,6 +109,8 @@ export interface UnitState {
 export interface UnitDriver {
   show(units: string[]): Promise<Map<string, UnitState>>;
   start(unit: string): Promise<void>;
+  /** Starts a oneshot and waits until it has run. */
+  run(unit: string, timeoutMs: number): Promise<void>;
   stop(unit: string): Promise<void>;
   restart(unit: string): Promise<void>;
   resetFailed(unit: string): Promise<void>;
@@ -149,6 +170,15 @@ export interface RunnerKind {
   /** The provider whose CLI it runs, or null for a standalone kind. */
   provider: string | null;
   experimental: boolean;
+  /**
+   * `orchestrated`: a vendor orchestrator hands sessions to slots (Claude).
+   * `standalone`: each slot is one long-running server of its own (Codex).
+   */
+  shape: 'orchestrated' | 'standalone';
+  /** What a pool that is down stops serving, for its alert. */
+  serves: string;
+  /** Whether `runner.down` repeats while a pool stays down. */
+  repeatAlerts: boolean;
   minVersion: string;
   title: string;
   options: z.ZodType<Record<string, unknown>>;
@@ -168,6 +198,7 @@ export interface ReconcilerDeps {
   probe: ProbeFn;
   files: RunnerFiles;
   readManifest(path: string): Promise<RunnerManifest | null>;
+  readCodexManifest(path: string): Promise<CodexManifest | null>;
 }
 
 /** One line of `vespiary runners doctor`. */

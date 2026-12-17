@@ -19,6 +19,19 @@ export const runnersSchema = z
         timeoutSec: positiveInt.min(60).max(86_400).default(86_400),
       })
       .prefault({}),
+    codex: z
+      .strictObject({
+        // Codex remote control is experimental: one ChatGPT login per
+        // instance, a hidden Codex flag by default, and a login its sessions
+        // can read. Nothing of it runs until an admin turns this on.
+        enabled: z.boolean().default(false),
+        // Written by `vespiary install runners --kind codex` as root.
+        manifest: z
+          .string()
+          .regex(/^\//, 'an absolute path')
+          .default('/etc/vespiary/runners-codex.json'),
+      })
+      .prefault({}),
     alerts: z
       .strictObject({
         downAfterSec: positiveInt.max(3600).default(180),

@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { reconcileCodexPool } from './codex/reconciler.mjs';
+import { sweepCodexInstances } from './codex/reset.mjs';
 import { STARTUP_GRACE_MS } from './constants.mjs';
 import { kindOptions, runnerKind } from './kinds.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from './manifest.mjs';
@@ -474,6 +476,32 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
  */
 export const createReconciler = (ctx, deps) => {
   const log = ctx.log.child({ component: 'runners' });
+  // Codex instances whose reset failed (warned once), and whose reset was
+  // started and not seen to end.
+  const codexResets = { failed: new Set(), started: new Set() };
+
+  /**
+   * Reads a manifest; an unreadable one counts as none, with a warning when
+   * a pool of this node needs it.
+   *
+   * @template T
+   * @param {() => Promise<T | null>} read - Reads it
+   * @param {boolean} needed - Whether any pool of this node uses it
+   * @returns {Promise<T | null>} The manifest, or null
+   */
+  const readOrWarn = async (read, needed) => {
+    try {
+      const manifest = await read();
+
+      return manifest;
+    } catch (error) {
+      if (needed) {
+        log.warn({ err: error }, 'runner manifest unreadable');
+      }
+
+      return null;
+    }
+  };
 
   /**
    * Reconciles every pool of this node once; one failing pool does not
@@ -483,23 +511,50 @@ export const createReconciler = (ctx, deps) => {
    */
   const tick = async () => {
     const pools = await ctx.services.runners.listPools({ nodeId: ctx.nodeId });
+    const settings = await ctx.services.settings.get('runners');
+    const codexPool = pools.find(pool => pool.kind === 'codex') ?? null;
+    // Read even with no Codex pool: a removed pool's instances still hold
+    // its login until they are reset.
+    const codexManifest = await readOrWarn(
+      () => deps.readCodexManifest(settings.codex.manifest),
+      codexPool !== null
+    );
+    /** @type {Set<number>} */
+    let ready = new Set();
+
+    if (codexManifest) {
+      ready = await sweepCodexInstances(ctx, deps, {
+        manifest: codexManifest,
+        pool: codexPool,
+        ...codexResets,
+      });
+    }
 
     if (pools.length === 0) {
       return;
     }
 
-    const settings = await ctx.services.settings.get('runners');
     let manifest = null;
 
-    try {
-      manifest = await deps.readManifest(settings.manifest);
-    } catch (error) {
-      log.warn({ err: error }, 'runner manifest unreadable');
+    if (pools.some(pool => pool.kind !== 'codex')) {
+      manifest = await readOrWarn(
+        () => deps.readManifest(settings.manifest),
+        true
+      );
     }
 
     for (const pool of pools) {
       try {
-        await reconcilePool(ctx, deps, pool, manifest);
+        if (pool.kind === 'codex') {
+          await reconcileCodexPool(ctx, deps, {
+            pool,
+            manifest: codexManifest,
+            enabled: settings.codex.enabled,
+            ready,
+          });
+        } else {
+          await reconcilePool(ctx, deps, pool, manifest);
+        }
       } catch (error) {
         log.warn({ err: error, pool: pool.name }, 'runner reconcile failed');
       }

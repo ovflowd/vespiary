@@ -110,6 +110,9 @@ export const createFakeDriver = options => {
       calls.push(`start ${unit}`);
       await launch(unit);
     },
+    async run(unit) {
+      calls.push(`run ${unit}`);
+    },
     async stop(unit) {
       calls.push(`stop ${unit}`);
       await kill(unit);

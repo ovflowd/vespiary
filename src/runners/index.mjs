@@ -1,6 +1,7 @@
 import { SECOND_MS } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 
+import { readCodexManifest } from './codex/manifest.mjs';
 import { MESSAGE_RETENTION_MS } from './constants.mjs';
 import { createSystemdDriver, probeHealth } from './driver.mjs';
 import { createRunnerFiles } from './files.mjs';
@@ -27,6 +28,7 @@ export const createRunnersModule = (options = {}) => {
     probe: options.probe ?? probeHealth,
     files: options.files ?? createRunnerFiles(),
     readManifest: options.readManifest ?? readManifest,
+    readCodexManifest: options.readCodexManifest ?? readCodexManifest,
   };
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
@@ -119,7 +121,7 @@ export const createRunnersModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {
-      await registerRunnerRoutes(app, { ...ctx, probe: deps.probe });
+      await registerRunnerRoutes(app, { ...ctx, probe: deps.probe, deps });
     },
   };
 };

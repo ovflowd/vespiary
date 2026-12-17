@@ -448,6 +448,28 @@ describe('CLI parity with the dashboard', () => {
       await run(['runners', 'rm', 'parity', '--yes', '--delete-secret'], {
         check: true,
       });
+      await run(['config', 'set', 'runners.codex.enabled', 'true'], {
+        check: true,
+      });
+      await run(
+        [
+          'runners',
+          'add',
+          'codex',
+          '--node',
+          d.daemon.ctx.nodeId,
+          '--instances',
+          '1',
+          '--name',
+          'codexparity',
+        ],
+        { check: true }
+      );
+      // Not installed on this node: the calls still reach their routes.
+      await run(['runners', 'login', 'codexparity/1']);
+      await run(['runners', 'login', 'codexparity/1', '--status']);
+      await run(['runners', 'pair', 'codexparity/1']);
+      await run(['runners', 'rm', 'codexparity', '--yes'], { check: true });
 
       const self = d.daemon.ctx.nodeId;
       const upload = join(dir, 'drop.txt');

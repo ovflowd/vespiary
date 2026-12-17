@@ -11,11 +11,11 @@ run) and docs.github.com. Tags: **[V]** verified, with its source in the
 
 ## The three runner kinds
 
-| Kind     | Who starts the work                            | What it needs                                                         | Isolation                                                                                                   | Status                   |
-| -------- | ---------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `claude` | A claude.ai user, in a self-hosted environment | An environment secret; outbound HTTPS                                 | One user per instance, wiped between sessions; sessions can read the secret                                 | Supported (v1)           |
-| `codex`  | One paired device of one ChatGPT login         | An interactive ChatGPT login on the host                              | Not achievable to the spec's bar today                                                                      | Left out                 |
-| `github` | A workflow run in a GitHub repository          | A GitHub App or fine-grained token held by the daemon; outbound HTTPS | One user per slot, wiped after each job; jobs read their own runner's registration, nothing of the daemon's | Designed here, not built |
+| Kind     | Who starts the work                            | What it needs                                                         | Isolation                                                                                                   | Status                       |
+| -------- | ---------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `claude` | A claude.ai user, in a self-hosted environment | An environment secret; outbound HTTPS                                 | One user per instance, wiped between sessions; sessions can read the secret                                 | Supported (v1)               |
+| `codex`  | One paired device of one ChatGPT login         | An interactive ChatGPT login on the host                              | Not achievable to the spec's bar; built as an experimental kind with that said plainly                      | Experimental, off by default |
+| `github` | A workflow run in a GitHub repository          | A GitHub App or fine-grained token held by the daemon; outbound HTTPS | One user per slot, wiped after each job; jobs read their own runner's registration, nothing of the daemon's | Designed here, not built     |
 
 ## Fitting the adapter
 

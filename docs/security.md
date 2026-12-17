@@ -21,16 +21,16 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                         | Proves it with                                                                   | Can                                                                                                                                                |
-| --------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                     | Everything (admin)                                                                                                                                 |
-| Dashboard users             | A passkey. There are no passwords.                                               | Everything (admin)                                                                                                                                 |
-| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
-| The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                           |
-| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                      |
-| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it           | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
-| People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
+| Who                         | Proves it with                                                                                  | Can                                                                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                 |
+| Dashboard users             | A passkey. There are no passwords.                                                              | Everything (admin)                                                                                                                                 |
+| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node`                | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
+| The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                           |
+| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                      |
+| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
+| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
 
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
 away with `vespiary tokens revoke <id>`.
@@ -428,6 +428,39 @@ What this does not cover: a session can read what any process of its own user ca
 own work order (spent by then) and anything its repository's owner gave the claude.ai session. The
 reset is best effort against a session that escapes its user; see
 [runners.md](runners.md#not-yet-verified) for what has not been tested on a real host.
+
+### Codex remote control loosens this, and is off by default
+
+The experimental `codex` kind ([runners.md](runners.md#codex-remote-control-experimental)) gives up
+part of the above, which is why `runners.codex.enabled` is `false` until an admin turns it on:
+
+- **The credential is readable by sessions.** Each instance's ChatGPT login lives in its CODEX_HOME,
+  and Codex's sandbox lets the commands a session runs read it. Anyone who can steer a session, a
+  paired device or a repository's text, can act as that ChatGPT account. There is no single-use
+  work order as for Claude.
+- **No reset between sessions.** An instance keeps its home, threads and files; one session sees
+  what earlier ones left. It is reset (signed out, CODEX_HOME and work directory emptied) only when
+  its pool is removed or shrinks, and a pool added later never inherits the previous login.
+- **A Codex drain ends turns.** Turns run inside the server, so draining, stopping or restarting an
+  instance ends them (within 5 minutes with the default launch). The CLI, the dashboard and the API
+  ask first whenever an instance runs, and so does turning `runners.codex.enabled` off (409 with
+  `confirm: "force"` from the settings API).
+- **The sandbox is the client's choice.** A paired Codex app picks each thread's sandbox mode and
+  approval policy. Only the machine-wide `/etc/codex/requirements.toml` can pin them, which would also
+  bind Vespiary's own Codex jobs, so Vespiary leaves it to you.
+- **A sign-in's device code is shared among admins.** Unlike a provider sign-in, which answers only
+  the caller that started it, an instance's sign-in shows its link and device code to every admin
+  while it waits (the CLI's `--status`, the dashboard, a second `login`). Whoever enters the code
+  picks the ChatGPT account the instance signs in to. The code is never logged or audited, and goes
+  when the sign-in ends.
+- **A hidden flag.** The default launch runs `codex app-server --remote-control`, an undocumented
+  Codex interface that may change in any release. Health is read from the process and its output,
+  which its sessions could write to.
+
+What stays: each instance is a Unix user of its own with the same unit hardening as a slot (user
+namespaces stay allowed for Codex's bubblewrap), its MCP token has the `runner` role, every job that
+follows a runner request is held for a human, and pairing codes are shown once to an admin and never
+stored, logged or audited.
 
 ## Commit signing
 

@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import {
@@ -17,6 +19,12 @@ import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { toast } from '../lib/toast.mjs';
+import {
+  CodexDialog,
+  CodexInstanceTable,
+  CodexNote,
+  RemoteCodexNote,
+} from './runners/codex.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -26,6 +34,9 @@ const RUNNERS_REFRESH_MS = 15_000;
 /** Slot states that mean a session is (or is about to be) running. */
 const LIVE = new Set(['busy', 'starting', 'stopping']);
 
+/** A running Codex instance may be in the middle of turns at any time. */
+const CODEX_LIVE = new Set([...LIVE, 'running', 'degraded']);
+
 /**
  * How many live sessions a pool, or one of its slots, holds.
  *
@@ -33,15 +44,66 @@ const LIVE = new Set(['busy', 'starting', 'stopping']);
  * @param {number} [slot] - One slot
  * @returns {number} The live sessions
  */
-const liveSessions = (pool, slot) =>
-  (pool.slots ?? []).filter(
+const liveSessions = (pool, slot) => {
+  const live = pool.kind === 'codex' ? CODEX_LIVE : LIVE;
+
+  return (pool.slots ?? []).filter(
     (/** @type {any} */ item) =>
-      (slot === undefined || item.n === slot) && LIVE.has(item.status?.state)
+      (slot === undefined || item.n === slot) && live.has(item.status?.state)
   ).length;
+};
 
 /**
- * Runs a lifecycle action. A stop that ends live sessions names them and
- * asks first; drain and restart never end one.
+ * Whether an action ends live work, as the API decides: a stop always; for
+ * Codex also a drain, a restart, and a start of a failed pool, since turns
+ * run inside the instance's server.
+ *
+ * @param {any} pool - The pool
+ * @param {string} action - The action
+ * @returns {boolean} Whether to ask first
+ */
+const endsLiveWork = (pool, action) =>
+  action === 'stop' ||
+  (pool.kind === 'codex' &&
+    (action === 'drain' ||
+      action === 'restart' ||
+      (action === 'start' && pool.status?.state === 'failed')));
+
+/** How the Codex confirmation names an action. */
+const ACTION_GERUND = /** @type {Record<string, string>} */ ({
+  drain: 'Draining',
+  stop: 'Stopping',
+  restart: 'Restarting',
+});
+
+/**
+ * Asks before an action that ends live work, naming what ends.
+ *
+ * @param {any} pool - The pool
+ * @param {{ action: string, target: string, live: number }} what - The
+ * action, what it acts on, and how much live work it ends
+ * @returns {Promise<boolean>} Whether the user agreed
+ */
+const confirmEnding = (pool, { action, target, live }) =>
+  pool.kind === 'codex'
+    ? confirmAction({
+        title: `End the Codex turns of ${live} running instance(s) on ${target}?`,
+        body: `${ACTION_GERUND[action] ?? 'Restarting'} stops the server: the app-server lets running turns finish for up to 5 minutes, the foreground mode ends them at once. Paired devices lose the instance until it runs again.`,
+        confirmLabel: 'End turns',
+        danger: true,
+        typed: target,
+      })
+    : confirmAction({
+        title: `End ${live} live session(s) on ${target}?`,
+        body: 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
+        confirmLabel: 'Stop and end sessions',
+        danger: true,
+        typed: target,
+      });
+
+/**
+ * Runs a lifecycle action. One that ends live work names it and asks
+ * first; a Claude drain or restart never ends a session.
  *
  * @param {any} pool - The pool
  * @param {'start' | 'stop' | 'restart' | 'drain'} action - What to do
@@ -50,17 +112,14 @@ const liveSessions = (pool, slot) =>
  */
 const runAction = async (pool, action, slot) => {
   const target = slot === undefined ? pool.name : `${pool.name}/${slot}`;
-  const live = liveSessions(pool, slot);
+  const restart =
+    action === 'restart' ||
+    (action === 'start' && pool.status?.state === 'failed');
+  const live = liveSessions(pool, restart ? undefined : slot);
   let force = false;
 
-  if (action === 'stop' && live > 0) {
-    const ok = await confirmAction({
-      title: `End ${live} live session(s) on ${target}?`,
-      body: 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
-      confirmLabel: 'Stop and end sessions',
-      danger: true,
-      typed: target,
-    });
+  if (endsLiveWork(pool, action) && live > 0) {
+    const ok = await confirmEnding(pool, { action, target, live });
     if (!ok) {
       return false;
     }
@@ -86,7 +145,10 @@ const runAction = async (pool, action, slot) => {
 const removePool = async pool => {
   const ok = await confirmAction({
     title: `Remove runner pool ${pool.name}?`,
-    body: 'Its slots stop taking sessions on this Vespiary and their MCP tokens are revoked. The stored environment secret stays unless you delete it from the CLI.',
+    body:
+      pool.kind === 'codex'
+        ? "Its node resets every instance: their ChatGPT logins, Codex threads and files are deleted, and their MCP tokens are revoked. Paired devices lose access; revoke them in the Codex app's device list too."
+        : 'Its slots stop taking sessions on this Vespiary and their MCP tokens are revoked. The stored environment secret stays unless you delete it from the CLI.',
     confirmLabel: 'Remove pool',
     danger: true,
     typed: pool.name,
@@ -161,11 +223,20 @@ const PoolFacts = ({ pool }) => {
   return html`<dl class="kv small">
     <${Entry} term="Node">${pool.nodeId}<//>
     <${Entry} term="Desired">${pool.desired}<//>
-    <${Entry} term="Sessions">${status.busy ?? 0} of ${pool.instances} slots<//>
+    ${
+      pool.kind === 'codex'
+        ? html`<${Entry} term="Instances"
+              >${pool.instances}, one ChatGPT login each<//
+            >
+            <${Entry} term="Launch">${pool.options?.launch ?? 'app-server'}<//>`
+        : html`<${Entry} term="Sessions"
+              >${status.busy ?? 0} of ${pool.instances} slots<//
+            >
+            <${Entry} term="Secret"
+              >${pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'}<//
+            >`
+    }
     <${Entry} term="MCP">${pool.mcpEnabled ? 'runner role' : 'off'}<//>
-    <${Entry} term="Secret"
-      >${pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'}<//
-    >
     <${Entry} term="Seen"><${Time} at=${pool.observedAt} /><//>
     ${
       status.lastError
@@ -193,7 +264,7 @@ const PoolActions = ({ pool, run, remove }) =>
         ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
               >Drain<//
             ><${ActionButton} class="small" onClick=${() => run('restart')}
-              >Restart orchestrator<//
+              >${pool.kind === 'codex' ? 'Restart' : 'Restart orchestrator'}<//
             >`
         : html`<${ActionButton}
             class="small primary"
@@ -222,6 +293,11 @@ const PoolActions = ({ pool, run, remove }) =>
  * @returns {Markup} The card
  */
 const PoolCard = ({ pool, reload }) => {
+  const [dialog, setDialog] = useState(
+    /** @type {{ pool: any, slot: number, what: 'pair' | 'login' } | null} */ (
+      null
+    )
+  );
   /**
    * Runs an action, then reloads.
    *
@@ -248,9 +324,28 @@ const PoolCard = ({ pool, reload }) => {
     title=${`${pool.name} (${pool.kind})`}
     actions=${html`<${StateBadge} state=${pool.status?.state} />`}
   >
+    ${
+      pool.kind === 'codex'
+        ? html`<${CodexNote} /><${RemoteCodexNote} pool=${pool} />`
+        : null
+    }
     <${PoolFacts} pool=${pool} />
     <${PoolActions} pool=${pool} run=${run} remove=${remove} />
-    <${SlotTable} pool=${pool} run=${run} />
+    ${
+      pool.kind === 'codex'
+        ? html`<${CodexInstanceTable}
+              pool=${pool}
+              run=${run}
+              open=${(/** @type {number} */ slot, /** @type {any} */ what) =>
+                setDialog({ pool, slot, what })}
+            />
+            <${CodexDialog}
+              open=${dialog}
+              onClose=${() => setDialog(null)}
+              onSignedIn=${() => void reload()}
+            />`
+        : html`<${SlotTable} pool=${pool} run=${run} />`
+    }
   <//>`;
 };
 
@@ -299,7 +394,7 @@ export const RunnersPage = () => {
 
   return html`<${PageHeader}
       title="Runners"
-      description="claude.ai sessions served by your nodes, one slot and one user per session. Jobs that follow their requests wait for your approval."
+      description="claude.ai sessions served by your nodes, one slot and one user per session, and (experimental) Codex remote control, one ChatGPT login per instance. Jobs that follow their requests wait for your approval."
     />
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}

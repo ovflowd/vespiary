@@ -1,8 +1,9 @@
 import { forbidden, unavailable } from '#core/errors.mjs';
+import { planCodexInstall } from '#runners/codex/install.mjs';
 import { runnerHostChecks } from '#runners/doctor.mjs';
 import { planRunnerInstall, runRunnerInstall } from '#runners/install.mjs';
 
-import { examples, intArg } from '../arguments.mjs';
+import { choice, examples, intArg } from '../arguments.mjs';
 import { bind } from '../context.mjs';
 
 /** @import { Command } from 'commander' */
@@ -29,15 +30,27 @@ const runnerStepLine = step => {
 };
 
 /**
- * Creates the slot users, units, polkit rule, hook and manifest for remote
- * runners, as root; `--print` only shows the plan.
+ * The install plan of the kind asked for: Claude's slots, or Codex's
+ * instances (experimental, with a manifest of their own).
  *
- * @param {CommandContext} ctx - The command context
- * @returns {Promise<void>}
+ * @param {CommandContext['opts']} opts - The options
+ * @returns {{ manifest: any, steps: RunnerInstallStep[] }} The plan
  */
-const installRunners = async ctx => {
-  const { opts } = ctx;
-  const plan = planRunnerInstall({
+const planFor = opts => {
+  if (opts.kind === 'codex') {
+    return planCodexInstall({
+      instances: opts.instances,
+      root: opts.root,
+      vespiaryHome: opts.vespiaryHome,
+      vespiaryUser: opts.user,
+      daemonPort: opts.daemonPort,
+      memoryMax: opts.memory,
+      cpuQuota: opts.cpu,
+      binary: opts.binary,
+    });
+  }
+
+  return planRunnerInstall({
     instances: opts.instances,
     root: opts.root,
     vespiaryHome: opts.vespiaryHome,
@@ -48,6 +61,45 @@ const installRunners = async ctx => {
     cpuQuota: opts.cpu,
     binary: opts.binary,
   });
+};
+
+/**
+ * What to do after an install.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} manifest - What was installed
+ * @returns {void}
+ */
+const printNext = (ctx, manifest) => {
+  if (manifest.kind === 'codex') {
+    ctx.out.success(
+      `${manifest.instances.length} Codex instance(s) under ${manifest.root} (experimental)`
+    );
+    ctx.out.line(
+      '  next: vespiary config set runners.codex.enabled true, then vespiary runners add codex --node <id> --instances <n>'
+    );
+
+    return;
+  }
+
+  ctx.out.success(
+    `${manifest.slots.length} runner slot(s) under ${manifest.root}`
+  );
+  ctx.out.line(
+    '  next: vespiary runners add claude --node <id> --instances <n> --secret @file'
+  );
+};
+
+/**
+ * Creates the slot users, units, polkit rule, hook and manifest for remote
+ * runners, as root; `--print` only shows the plan.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const installRunners = async ctx => {
+  const { opts } = ctx;
+  const plan = planFor(opts);
 
   if (opts.print) {
     ctx.out.result(plan, data => {
@@ -88,14 +140,9 @@ const installRunners = async ctx => {
   };
 
   await runRunnerInstall(plan.steps, { env: ctx.io.env, onStep: announce });
-  ctx.out.result({ manifest: plan.manifest }, data => {
-    ctx.out.success(
-      `${data.manifest.slots.length} runner slot(s) under ${data.manifest.root}`
-    );
-    ctx.out.line(
-      '  next: vespiary runners add claude --node <id> --instances <n> --secret @file'
-    );
-  });
+  ctx.out.result({ manifest: plan.manifest }, data =>
+    printNext(ctx, data.manifest)
+  );
 };
 
 /**
@@ -110,14 +157,23 @@ export const registerInstallRunners = (io, install) => {
     .command('runners')
     .requiredOption(
       '--instances <n>',
-      'slots: one user, unit and session each',
+      'slots: one user, unit and session each (codex: one login each)',
       intArg({ min: 1, max: 64 })
     )
     .option(
-      '--binary <path>',
-      'the claude binary the units run (default /usr/local/bin/claude)'
+      '--kind <kind>',
+      'claude, or codex (experimental remote control)',
+      choice(['claude', 'codex'], 'kind'),
+      'claude'
     )
-    .option('--root <dir>', 'runner files (default /var/lib/vespiary-runners)')
+    .option(
+      '--binary <path>',
+      'the binary the units run (default /usr/local/bin/claude or codex)'
+    )
+    .option(
+      '--root <dir>',
+      'runner files (default /var/lib/vespiary-runners, codex /var/lib/vespiary-codex)'
+    )
     .option(
       '--vespiary-home <dir>',
       "the daemon's data directory (default /var/lib/vespiary)"
@@ -144,6 +200,7 @@ export const registerInstallRunners = (io, install) => {
   examples(command, [
     'sudo vespiary install runners --instances 4 --binary /usr/local/bin/claude',
     'vespiary install runners --instances 2 --print',
+    'sudo vespiary install runners --kind codex --instances 1 --binary /usr/local/bin/codex',
   ]);
   bind(io, command, installRunners);
 };

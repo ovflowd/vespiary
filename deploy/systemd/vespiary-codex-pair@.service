@@ -1,0 +1,30 @@
+# A manual pairing code for Codex instance %i: run by the daemon on an admin request. The code goes to a file
+# only the daemon reads, never to a log. Rendered by `vespiary install runners --kind codex`.
+
+[Unit]
+Description=Vespiary Codex pairing code for instance %i
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+
+[Service]
+Type=oneshot
+Slice=vespiary-runners.slice
+User=vespiary-codex-%i
+Group=vespiary-codex-%i
+Environment=HOME=/var/lib/vespiary-codex/home/%i
+Environment=CODEX_HOME=/var/lib/vespiary-codex/home/%i/.codex
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i
+SocketBindDeny=tcp:7700
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml
+ExecStart=/var/lib/vespiary-codex/bin/codex remote-control pair --json
+StandardOutput=truncate:/var/lib/vespiary-codex/out/pair-%i.json
+StandardError=append:/var/lib/vespiary-codex/logs/codex-%i.log
+TimeoutStartSec=90

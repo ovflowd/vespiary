@@ -1,0 +1,34 @@
+# Signs Codex instance %i out and empties its CODEX_HOME and work directory: run by the daemon once no pool
+# uses the instance. Rendered by `vespiary install runners --kind codex`.
+
+[Unit]
+Description=Vespiary Codex reset of instance %i
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+Conflicts=vespiary-codex@%i.service vespiary-codex-login@%i.service vespiary-codex-pair@%i.service
+
+[Service]
+Type=oneshot
+Slice=vespiary-runners.slice
+User=vespiary-codex-%i
+Group=vespiary-codex-%i
+Environment=HOME=/var/lib/vespiary-codex/home/%i
+Environment=CODEX_HOME=/var/lib/vespiary-codex/home/%i/.codex
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i
+SocketBindDeny=tcp:7700
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml
+ExecStart=-/var/lib/vespiary-codex/bin/codex logout
+ExecStart=/usr/bin/chmod -R u+rwX -- /var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i
+ExecStart=/usr/bin/find /var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i -mindepth 1 -delete
+ExecStart=/usr/bin/install -d -m 0700 -- /var/lib/vespiary-codex/home/%i/.codex
+StandardOutput=append:/var/lib/vespiary-codex/logs/codex-%i.log
+StandardError=inherit
+TimeoutStartSec=120

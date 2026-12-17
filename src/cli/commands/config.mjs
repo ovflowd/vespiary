@@ -15,7 +15,11 @@ import { coerceValue, schemaAt } from '../schema-values.mjs';
 import { editSettings } from '../settings-edit.mjs';
 import { exportSeed, parseSeedDocument } from '../settings-export.mjs';
 import { formatPath, parsePath, resolvePath } from '../settings-path.mjs';
-import { isSecretPath, sectionSchema, updateSection } from '../settings.mjs';
+import {
+  isSecretPath,
+  sectionSchema,
+  updateSectionConfirmed,
+} from '../settings.mjs';
 import { registerListCommands } from './config-lists.mjs';
 
 /** @import { Command } from 'commander' */
@@ -145,7 +149,7 @@ const setSetting = async (ctx, pathText, raw) => {
     secret,
     schema: schemaAt(schema, resolved),
   });
-  const entry = await updateSection(client, section, draft => {
+  const entry = await updateSectionConfirmed(ctx, client, section, draft => {
     setAt(draft, resolvePath(draft, path.slice(1), { create: true }), value);
   });
   const stored = getAt(entry.value, resolved);
@@ -199,7 +203,7 @@ const registerValueCommands = (io, config) => {
     'vespiary config set dashboard.origins https://vespiary.example.com',
     'vespiary config set messaging.channels.telegram.enabled off',
   ]);
-  bind(io, clientOptions(set), setSetting);
+  bind(io, clientOptions(set, { yes: true }), setSetting);
 
   const unset = config
     .command('unset')
@@ -211,7 +215,7 @@ const registerValueCommands = (io, config) => {
       'reset a setting to its default (or remove a map key / list element)'
     );
 
-  bind(io, clientOptions(unset), async (ctx, pathText) => {
+  bind(io, clientOptions(unset, { yes: true }), async (ctx, pathText) => {
     const client = await ctx.client();
     const path = parsePath(pathText);
 
@@ -222,7 +226,7 @@ const registerValueCommands = (io, config) => {
     }
 
     const section = assertSection(String(path[0]));
-    const entry = await updateSection(client, section, draft => {
+    const entry = await updateSectionConfirmed(ctx, client, section, draft => {
       deleteAt(draft, resolvePath(draft, path.slice(1)));
     });
 
@@ -251,7 +255,12 @@ const registerSectionCommands = (io, config) => {
     await ctx.confirm(`Reset every ${section} setting to its default?`);
 
     const client = await ctx.client();
-    const entry = await updateSection(client, section, () => ({}));
+    const entry = await updateSectionConfirmed(
+      ctx,
+      client,
+      section,
+      () => ({})
+    );
 
     ctx.out.result(entry, () =>
       ctx.out.success(`${section} reset to defaults (version ${entry.version})`)

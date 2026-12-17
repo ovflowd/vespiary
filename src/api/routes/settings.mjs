@@ -2,9 +2,16 @@ import { z } from 'zod';
 
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
+import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
+import {
+  actorOf,
+  audit,
+  mountRoutes,
+  queryFlag,
+  validate,
+} from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -14,6 +21,10 @@ const IF_MATCH = /^(?:W\/)?"?(\d+)"?$/;
 const sectionParams = z.strictObject({ section: z.string().min(1).max(64) });
 
 const objectBody = z.record(z.string(), z.unknown());
+
+// A write that would end live work, such as turning Codex runners off
+// while they run, needs `?force=true`; the CLI and the dashboard ask first.
+const writeQuery = z.object({ force: queryFlag });
 
 /**
  * Reads the expected settings version from `If-Match`: `"3"`, `W/"3"` or
@@ -105,10 +116,20 @@ const getSection = async (ctx, request, reply) => {
  */
 const patchSettings = async (ctx, request) => {
   const patches = validate(objectBody, request.body, 'body');
+  const { force } = validate(writeQuery, request.query, 'query');
   const sections = Object.keys(patches);
 
   if (sections.length === 0) {
     throw invalid('nothing to change');
+  }
+
+  for (const section of sections) {
+    await refuseCodexOffWhileLive(ctx.services, {
+      section,
+      value: patches[section],
+      replace: false,
+      force,
+    });
   }
 
   const entries = await ctx.services.settings.updateMany(
@@ -135,6 +156,15 @@ const writeSection = ({ replace }) =>
   async function writeSectionHandler(ctx, request, reply) {
     const { section } = validate(sectionParams, request.params, 'params');
     const value = validate(objectBody, request.body, 'body');
+    const { force } = validate(writeQuery, request.query, 'query');
+
+    await refuseCodexOffWhileLive(ctx.services, {
+      section,
+      value,
+      replace,
+      force,
+    });
+
     const entry = await ctx.services.settings.update(section, value, {
       ...actorOf(request),
       expectedVersion: expectedVersion(request),

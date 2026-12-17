@@ -5,6 +5,8 @@ import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
 import { parseBoolean } from '../values.mjs';
+import { registerCodexRunnerCommands } from './runners-codex.mjs';
+import { confirmEnding, patchPool } from './runners-live.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -16,10 +18,13 @@ const ACTIONS = /** @type {const} */ ([
   ['start', 'start a pool, or let a slot take sessions again'],
   [
     'drain',
-    'take no new sessions; running ones finish (never ends a live session)',
+    'take no new sessions; running ones finish (a Codex drain stops the server: asks first)',
   ],
   ['stop', 'drain and end live sessions now (asks first when any is live)'],
-  ['restart', "restart a pool's orchestrator; sessions keep running"],
+  [
+    'restart',
+    "restart a pool's orchestrator, sessions keep running (Codex: the servers, asks first)",
+  ],
 ]);
 
 /**
@@ -65,6 +70,29 @@ const SLOT_COLUMNS = [
   { key: 'desired' },
   { key: 'state', get: stateCell },
   { key: 'runner', get: runnerCell },
+  { key: 'seen', from: 'observedAt', format: 'time' },
+];
+
+/**
+ * Whether Vespiary saw a Codex instance's sign-in succeed.
+ *
+ * @param {any} row - The instance
+ * @returns {string} yes, no, or the last error
+ */
+const signedInCell = row => {
+  if (row.status?.signedIn) {
+    return 'yes';
+  }
+
+  return row.status?.loginError ? 'failed' : 'no';
+};
+
+/** @type {Column[]} */
+const CODEX_COLUMNS = [
+  { key: 'instance', from: 'n', align: 'right' },
+  { key: 'desired' },
+  { key: 'state', get: stateCell },
+  { key: 'signed in', get: signedInCell },
   { key: 'seen', from: 'observedAt', format: 'time' },
 ];
 
@@ -157,6 +185,15 @@ const printPool = (ctx, pool) => {
 
   if (pool.status?.lastError) {
     ctx.out.warn(`last error (from the runner): ${pool.status.lastError}`);
+  }
+
+  if (pool.kind === 'codex') {
+    ctx.out.warn(
+      'experimental: each instance is one ChatGPT login and its paired devices, not a pool of runners'
+    );
+    ctx.out.table(pool.slots ?? [], CODEX_COLUMNS, { empty: 'no instances' });
+
+    return;
   }
 
   ctx.out.table(pool.slots ?? [], SLOT_COLUMNS, { empty: 'no slots' });
@@ -294,6 +331,7 @@ const registerChanges = (io, runners) => {
 
   examples(add, [
     'vespiary runners add claude --node n_abc --instances 4 --secret @/root/environment-secret',
+    'vespiary runners add codex --node n_abc --instances 1   # experimental: runners.codex.enabled',
   ]);
   bind(io, clientOptions(add), async (ctx, kind) => {
     const secret = await secretOption(ctx);
@@ -311,6 +349,15 @@ const registerChanges = (io, runners) => {
 
     ctx.out.result(pool, data => {
       ctx.out.success(`added ${data.name} (${data.instances} slots, stopped)`);
+
+      if (data.kind === 'codex') {
+        ctx.out.line(
+          `  next: vespiary runners login ${data.name}/1, vespiary runners start ${data.name}, vespiary runners pair ${data.name}/1`
+        );
+
+        return;
+      }
+
       ctx.out.line(`  next: vespiary runners start ${data.name}`);
     });
   });
@@ -337,7 +384,7 @@ const registerSet = (io, runners) => {
     .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
     .description("change a pool's size, label, MCP access, options or secret");
 
-  bind(io, clientOptions(set), async (ctx, pool) => {
+  bind(io, clientOptions(set, { yes: true }), async (ctx, pool) => {
     const secret = await secretOption(ctx);
     const client = await ctx.client();
     const patch = {
@@ -355,16 +402,25 @@ const registerSet = (io, runners) => {
     }
 
     let body = null;
+    let note = null;
 
     if (changes) {
-      body = await client.patch(`/runners/${enc(pool)}`, patch);
+      const changed = await patchPool(ctx, client, pool, patch);
+
+      ({ body, note } = changed);
     }
 
     if (secret !== undefined) {
       body = await client.put(`/runners/${enc(pool)}/secret`, { secret });
     }
 
-    ctx.out.result(body, data => ctx.out.success(`updated ${data.name}`));
+    ctx.out.result(body, data => {
+      ctx.out.success(`updated ${data.name}`);
+
+      if (note) {
+        ctx.out.warn(note);
+      }
+    });
   });
 };
 
@@ -384,9 +440,15 @@ const registerRemove = (io, runners) => {
     .description('remove a stopped pool and revoke its MCP tokens');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, pool) => {
-    await ctx.confirm(`Remove runner pool ${pool}?`);
-
     const client = await ctx.client();
+    const current = await client.get(`/runners/${enc(pool)}`);
+
+    await ctx.confirm(
+      current.kind === 'codex'
+        ? `Remove runner pool ${pool}? Its node resets every instance: their ChatGPT logins, paired devices and files are deleted.`
+        : `Remove runner pool ${pool}?`
+    );
+
     const query = ctx.opts.deleteSecret ? '?deleteSecret=true' : '';
 
     await client.delete(`/runners/${enc(pool)}${query}`);
@@ -414,23 +476,12 @@ const registerActions = (io, runners) => {
     bind(io, clientOptions(command, { yes: true }), async (ctx, target) => {
       const { pool, slot } = parseTarget(target);
       const client = await ctx.client();
-      let force = false;
-
-      if (action === 'stop') {
-        const current = await client.get(`/runners/${enc(pool)}`);
-        const live = current.slots.filter(
-          (/** @type {any} */ item) =>
-            (slot === undefined || item.n === slot) &&
-            ['busy', 'starting', 'stopping'].includes(item.status?.state)
-        ).length;
-
-        if (live > 0) {
-          await ctx.confirm(
-            `${live} live session(s) on ${target} end now and lose uncommitted work. Stop anyway?`
-          );
-          force = true;
-        }
-      }
+      const current = await client.get(`/runners/${enc(pool)}`);
+      const force = await confirmEnding(ctx, current, {
+        action,
+        slot,
+        target,
+      });
 
       const body = await client.post(`/runners/${enc(pool)}/${action}`, {
         slot,
@@ -456,7 +507,9 @@ const registerActions = (io, runners) => {
 export const registerRunnerCommands = (io, program) => {
   const runners = program
     .command('runners')
-    .description('remote runners: claude.ai sessions on your nodes');
+    .description(
+      'remote runners: claude.ai sessions, and Codex remote control (experimental), on your nodes'
+    );
 
   registerReads(io, runners);
   registerDiagnostics(io, runners);
@@ -464,4 +517,5 @@ export const registerRunnerCommands = (io, program) => {
   registerSet(io, runners);
   registerRemove(io, runners);
   registerActions(io, runners);
+  registerCodexRunnerCommands(io, runners);
 };

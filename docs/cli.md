@@ -105,7 +105,8 @@ The rest are groups of subcommands:
   `files` for the folders nodes share: `list`, `roots`, `ls`, `stat`, `fetch`, `put`, `policy`
   ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
-  `drain`, `rm`, `logs`, `doctor`
+  `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
+  ([runners.md](runners.md#codex-remote-control-experimental))
 - `tokens`, API tokens: `ls`, `create`, `revoke`
 - `auth`, dashboard access: `passkeys`, `revoke`, `invite`, `invites`, `uninvite`, `sessions`,
   `logout`, `logout-all`
@@ -119,7 +120,7 @@ The rest are groups of subcommands:
   ([updates.md](updates.md)): `ls`, `check`, `apply`, `cancel`
 - `mcp tools [--role <role>]` lists the MCP tools a token role can call
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
-  `runners` as root ([runners.md](runners.md#set-up))
+  `runners` as root ([runners.md](runners.md#set-up); `--kind codex` for Codex remote control)
 
 `gate`, `exec-wrapper`, `sign` and `signer serve` are internal: the gate hook, the job launcher and
 the commit signer.

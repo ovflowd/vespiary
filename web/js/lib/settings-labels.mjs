@@ -49,6 +49,10 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Jobs the orchestrator queues while a runner request is open, or this long after one changed, wait for approval.',
   'runners.approval.timeoutSec':
     'An unanswered approval of a held job cancels the job after this long.',
+  'runners.codex.enabled':
+    'Experimental Codex remote control: one ChatGPT login per instance, not a pool. Off stops every Codex instance.',
+  'runners.codex.manifest':
+    'The file `vespiary install runners --kind codex` writes as root.',
 });
 
 /** Fields edited on their own pages rather than in the generic form. */

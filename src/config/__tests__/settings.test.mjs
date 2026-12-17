@@ -113,6 +113,7 @@ describe('settings schema', () => {
       manifest: '/etc/vespiary/runners.json',
       pollSec: 10,
       approval: { windowMin: 1440, timeoutSec: 86_400 },
+      codex: { enabled: false, manifest: '/etc/vespiary/runners-codex.json' },
       alerts: { downAfterSec: 180, repeatMin: 30 },
     });
   });
@@ -122,6 +123,19 @@ describe('settings schema', () => {
       SECTION_SCHEMAS.runners.safeParse({ manifest: 'runners.json' }).success,
       false
     );
+    assert.equal(
+      SECTION_SCHEMAS.runners.safeParse({
+        codex: { manifest: 'runners-codex.json' },
+      }).success,
+      false
+    );
+  });
+
+  it('keeps experimental Codex runners off unless turned on', () => {
+    const parsed = SECTION_SCHEMAS.runners.parse({ codex: { enabled: true } });
+
+    assert.equal(parsed.codex.enabled, true);
+    assert.equal(SECTION_SCHEMAS.runners.parse({}).codex.enabled, false);
   });
 
   it('rejects unknown keys and bad values', () => {
