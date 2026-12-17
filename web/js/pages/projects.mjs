@@ -129,29 +129,33 @@ const ProjectRow = ({ project, onEdit, onRemove }) =>
     <td>
       ${project.defaultBranch ?? html`<span class="muted">default</span>`}
     </td>
-    <td class="row">
-      ${project.pushBranches ? html`<${Badge} tone="info" plain=${true}>pushes branches<//>` : null}
-      ${project.setupCommand ? html`<${Badge} plain=${true} title=${project.setupCommand}>setup command<//>` : null}
-      ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}
+    <td>
+      <div class="row">
+        ${project.pushBranches ? html`<${Badge} tone="info" plain=${true}>pushes branches<//>` : null}
+        ${project.setupCommand ? html`<${Badge} plain=${true} title=${project.setupCommand}>setup command<//>` : null}
+        ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}
+      </div>
     </td>
     <td class="small">
       <${Time} at=${project.createdAt} />
     </td>
     <td class="actions-cell">
-      <button
-        type="button"
-        class="small"
-        onClick=${() => onEdit(project)}
-        aria-label=${`Edit ${project.name}`}
-      >
-        Edit
-      </button>
-      <${ActionButton}
-        class="small danger"
-        label=${`Remove ${project.name}`}
-        onClick=${() => onRemove(project)}
-        ><${Icon} name="trash"
-      /><//>
+      <div class="row-actions">
+        <button
+          type="button"
+          class="small"
+          onClick=${() => onEdit(project)}
+          aria-label=${`Edit ${project.name}`}
+        >
+          Edit
+        </button>
+        <${ActionButton}
+          class="small icon danger"
+          label=${`Remove ${project.name}`}
+          onClick=${() => onRemove(project)}
+          ><${Icon} name="trash"
+        /><//>
+      </div>
     </td>
   </tr>`;
 

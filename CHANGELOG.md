@@ -39,6 +39,9 @@ Release notes are generated from the merged pull requests (see
 - `vespiary doctor` and the executor's startup log warn when commit signing is on but commits are
   authored as the default `vespiary@localhost`. `executor.gitUser` is per node: set it on every
   satellite that signs.
+- Dashboard tables: row action buttons have even gaps and one height, icon-only ones are square,
+  and they stay on one line. The projects table's options column no longer breaks its row, and long
+  values such as git URLs wrap inside their cell.
 - The orchestrator now notices when its provider's usage limit is reached. It pauses the guard (no
   nudges, heartbeats, restarts or stale alerts), tells everyone once with the reset time, retries
   once after the reset and says when it is back. Someone who writes in a chat during the pause gets

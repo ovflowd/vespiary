@@ -101,13 +101,15 @@ const PasskeyRow = ({ passkey, onRemove }) =>
     <td><${Time} at=${passkey.lastUsedAt} /></td>
     <td class="small">${passkey.transports.join(', ') || DASH}</td>
     <td class="actions-cell">
-      <${ActionButton}
-        class="small danger"
-        onClick=${() => onRemove(passkey)}
-        label=${`Remove passkey ${passkey.label}`}
-      >
-        <${Icon} name="trash" />
-      <//>
+      <div class="row-actions">
+        <${ActionButton}
+          class="small icon danger"
+          onClick=${() => onRemove(passkey)}
+          label=${`Remove passkey ${passkey.label}`}
+        >
+          <${Icon} name="trash" />
+        <//>
+      </div>
     </td>
   </tr>`;
 

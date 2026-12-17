@@ -897,12 +897,46 @@ th.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* Long unbroken values (git URLs, paths, ids) would otherwise widen the table
+   past its card. */
+td code {
+  overflow-wrap: anywhere;
+}
+/* 1% width shrinks the column to its buttons, leaving the rest to the data. */
 td.actions-cell {
+  width: 1%;
   white-space: nowrap;
   text-align: right;
 }
-td.actions-cell > .row {
+/* Flex layouts inside a cell live on an inner box: a td with display: flex is
+   no longer a table cell, so the row loses its height and alignment. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+/* In a table the row scrolls sideways instead: wrapped buttons would make
+   one row several times taller than the others. */
+td.actions-cell > .row-actions {
   flex-wrap: nowrap;
+}
+/* Inline buttons align on their text baseline, which drops an icon-only one;
+   a fixed height keeps text and icon buttons level and the icons square. */
+.row-actions > button {
+  flex: none;
+  height: 1.9rem;
+  min-height: 1.9rem;
+}
+.row-actions > button.icon {
+  width: 1.9rem;
+  min-width: 1.9rem;
+  padding: 0;
+}
+/* The square box has no room for the spinner and the icon side by side. */
+.row-actions > button.icon[aria-busy='true'] > svg.icon {
+  display: none;
 }
 tr:last-child td {
   border-bottom: 0;
