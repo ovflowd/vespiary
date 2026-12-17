@@ -144,10 +144,12 @@ const saveBranch = async (runtime, item, metadata) => {
     commits: git.commits,
     committed: git.committed,
     pushed: git.pushed,
+    // Null, not absent: completing merges into the old metadata, so a clean
+    // run must overwrite the error an earlier one left.
+    gitError: git.error,
   });
 
   if (git.error) {
-    metadata.gitError = git.error;
     await alert(
       runtime,
       item.id,

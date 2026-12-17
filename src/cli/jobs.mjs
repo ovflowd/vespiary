@@ -75,6 +75,22 @@ export const withPosition = async (client, job) => {
 };
 
 /**
+ * A job's state for a table, flagging a branch that was not pushed: a job can
+ * succeed and still leave its work only on the node that ran it.
+ *
+ * @param {Output} out - The output
+ * @param {any} job - The job
+ * @returns {string} The styled state
+ */
+const stateText = (out, job) => {
+  if (job.pushError) {
+    return out.style('yellow', `${job.state}, not pushed`);
+  }
+
+  return out.style(STATE_COLORS[job.state] ?? 'reset', job.state);
+};
+
+/**
  * Prints jobs as a table, with their queue position when asked.
  *
  * @param {Output} out - The output
@@ -86,7 +102,7 @@ export const withPosition = async (client, job) => {
 export const printJobTable = (out, { jobs, names, position }) => {
   const rows = jobs.map(job => ({
     ...job,
-    stateText: out.style(STATE_COLORS[job.state] ?? 'reset', job.state),
+    stateText: stateText(out, job),
     projectName: names.get(job.projectId) ?? job.projectId,
     providerText: formatProvider(job),
     tries: `${job.attempts}/${job.maxAttempts}`,
@@ -108,6 +124,14 @@ export const printJob = (out, job, names) => {
     job.state === 'queued'
       ? [/** @type {[string, unknown]} */ (['position', job.position])]
       : [];
+  const push = job.pushError
+    ? [
+        /** @type {[string, unknown]} */ ([
+          'push',
+          `branch not pushed: ${job.pushError}`,
+        ]),
+      ]
+    : [];
 
   out.pairs([
     ['id', job.id],
@@ -129,6 +153,7 @@ export const printJob = (out, job, names) => {
     ['finished', formatTime(job.finishedAt)],
     ['exit code', job.exitCode],
     ['error', job.error],
+    ...push,
     ['summary', job.resultSummary],
   ]);
 };

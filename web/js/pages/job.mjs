@@ -15,6 +15,7 @@ import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { LogView } from './job/log-view.mjs';
+import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -132,6 +133,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
             </div>`
           : null
       }
+      <${PushNotice} reason=${job.pushError} />
       <div class="grid wide">
         <${JobDetails} job=${job} />
         <${JobTimeline} job=${job} />

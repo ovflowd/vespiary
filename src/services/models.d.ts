@@ -45,6 +45,11 @@ export interface Job {
   resultSummary: string | null;
   pid: number | null;
   metadata: Record<string, any>;
+  /**
+   * Why the job's branch was not saved or pushed (it may still have
+   * succeeded), or null.
+   */
+  pushError: string | null;
   /** The 1-based place among queued jobs (queue listings only). */
   position?: number;
 }

@@ -14,4 +14,5 @@
    check; if nothing is pending, one line is enough. Two ignored nudges get the session restarted.
 5. **Failed and parked jobs.** A job that failed for an environmental reason (sandbox without network, missing tools,
    killed by a reboot) is retried (`job_retry`); its verdict does not count. A job that keeps failing is parked:
-   tell its owner and move on with the rest of the queue.
+   tell its owner and move on with the rest of the queue. A succeeded job marked "branch not pushed" did its work, but
+   the branch stayed on the node that ran it: do not count it as delivered, and tell its owner the reason.

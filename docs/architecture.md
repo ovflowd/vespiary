@@ -103,8 +103,9 @@ For each job, the executor:
    `status.json` when the agent exits.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, pushes the branch if the project says so, completes or
-   fails the job, and revokes its token. If the queue is unreachable, it retries the result for up
-   to about a minute and a half while it holds the lease.
+   fails the job, and revokes its token. A commit or push that fails does not fail the job: the job
+   succeeds with `pushError` saying why, and an alert. If the queue is unreachable, it retries the
+   result for up to about a minute and a half while it holds the lease.
 
 Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
 them when it starts. A job that died in between finishes from its `status.json`, or fails as

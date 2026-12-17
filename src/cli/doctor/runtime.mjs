@@ -1,3 +1,5 @@
+import { signingIdentityWarning } from '#executor/commit-signing.mjs';
+
 /** @import { Check, DaemonRuntime } from '../types.d.ts' */
 
 /**
@@ -149,8 +151,35 @@ const accountsCheck = accounts =>
   });
 
 /**
+ * Whether commits this node signs carry an email a forge can verify.
+ *
+ * @param {any} settings - Every settings section
+ * @returns {Check[]} The signing check, none when signing is off
+ */
+const signingChecks = settings => {
+  const executor = settings.executor;
+  if (!executor?.signing?.enabled) {
+    return [];
+  }
+
+  const warning = signingIdentityWarning(executor);
+  const check = { id: 'signing', label: 'commit signing' };
+
+  return [
+    warning
+      ? {
+          ...check,
+          status: 'warn',
+          detail: `${warning} (vespiary config set executor.gitUser.email <email>)`,
+        }
+      : { ...check, status: 'ok', detail: `as ${executor.gitUser.email}` },
+  ];
+};
+
+/**
  * State the daemon reports that keeps work from happening: a failed
- * orchestrator, a paused swarm, chat channels and accounts in error.
+ * orchestrator, a paused swarm, chat channels and accounts in error, and
+ * signed commits no forge can verify.
  *
  * @param {any} status - `GET /status`
  * @param {any} settings - Every settings section
@@ -163,4 +192,5 @@ export const runtimeChecks = (status, settings, runtime) => [
   swarmCheck(settings),
   ...channelChecks(runtime.channels),
   accountsCheck(runtime.accounts),
+  ...signingChecks(settings),
 ];

@@ -306,6 +306,33 @@ describe('resume prompt', () => {
     });
     assert.match(continued, /previous conversation on this node continues/);
   });
+
+  it('flags an unacknowledged job whose branch was not pushed', async () => {
+    await using t = await createTestServices();
+    const project = await createProject(t.services);
+    const job = await t.services.queue.enqueue(
+      { project: project.name, title: 'Fix login', prompt: 'fix it' },
+      { by: 'token:x' }
+    );
+    const leased = await t.services.queue.lease({ nodeId: 'n_1' });
+    assert.equal(leased?.id, job.id);
+    await t.services.queue.markRunning(job.id, leased.leaseToken, { pid: 1 });
+    await t.services.queue.complete(job.id, leased.leaseToken, {
+      resultSummary: 'Fixed the login.',
+      metadata: { gitError: 'GH013: unverified signature' },
+    });
+    const text = await buildResumePrompt({
+      services: t.services,
+      now: t.clock.now(),
+      reason: 'x',
+      nodeName: 'beta',
+      continued: false,
+    });
+    assert.match(
+      text,
+      new RegExp(`${job.id} succeeded \\(branch not pushed\\): Fixed`)
+    );
+  });
 });
 
 describe('tmux control', () => {

@@ -311,7 +311,7 @@ export const queueTools = [
     title: 'Finished jobs to handle',
     description:
       'Finished jobs (succeeded, failed, cancelled, parked) not acknowledged yet, newest first, with their result ' +
-      'summaries. Read each result, act on it, then ack_jobs.',
+      'summaries and any branch that was not pushed. Read each result, act on it, then ack_jobs.',
     access: 'read',
     input: z.strictObject({
       limit: z.number().int().min(1).max(500).default(50),
@@ -332,8 +332,11 @@ export const queueTools = [
           ? `\n  result: ${job.resultSummary.replaceAll(/\s+/g, ' ').slice(0, 300)}`
           : '';
         const error = job.error ? `\n  error: ${job.error.slice(0, 300)}` : '';
+        const push = job.pushError
+          ? `\n  branch not pushed: ${job.pushError.replaceAll(/\s+/g, ' ').slice(0, 300)}`
+          : '';
 
-        return `${jobLine(job, names)}${summary}${error}`;
+        return `${jobLine(job, names)}${summary}${error}${push}`;
       });
 
       return result(lines.join('\n') || 'Every finished job is acknowledged.', {

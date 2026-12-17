@@ -60,7 +60,7 @@ describe('signed commits', () => {
       'parked',
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
-    assert.equal(done.metadata.gitError, undefined);
+    assert.equal(done.metadata.gitError, null);
     assert.equal(done.metadata.committed, true);
     const branch = `vespiary/${job.id}`;
     assert.equal(git(source, ['rev-list', '--count', `main..${branch}`]), '2');

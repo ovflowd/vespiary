@@ -72,6 +72,10 @@ Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.
 | `GET /jobs/:id/output?tail=&follow=1`, `/log`                         | R, own job | Output or stderr, kept on the node that ran the job. `follow` streams `chunk` and `end` events    |
 | `GET /jobs/:id/result`, `/usage`, `/samples`                          | R, own job | Result report, usage, CPU and memory. Any node serves a succeeded job's result, up to 64 KB       |
 
+A job carries `pushError`: why the executor could not commit or push its branch, such as a push the
+remote rejected, or `null`. Such a job can still be `succeeded`; its work then stays only on the
+node that ran it.
+
 ### Requests and approvals
 
 | Route                                              | Who      | What                                                                                                                                     |
