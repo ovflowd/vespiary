@@ -6,6 +6,7 @@ import {
   swarmSchema,
 } from './sections/agents.mjs';
 import { messagingSchema } from './sections/messaging.mjs';
+import { runnersSchema } from './sections/runners.mjs';
 import {
   dashboardSchema,
   executorSchema,
@@ -26,6 +27,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   executor: executorSchema,
   security: securitySchema,
   janitor: janitorSchema,
+  runners: runnersSchema,
 });
 
 export const SETTINGS_SECTIONS = /** @type {SettingsSection[]} */ (

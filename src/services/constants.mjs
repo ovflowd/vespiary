@@ -61,6 +61,7 @@ export const TOKEN_ROLES = /** @type {const} */ ([
   'agent',
   'observer',
   'node',
+  'runner',
 ]);
 
 export const AUTH_KINDS = /** @type {const} */ ([
@@ -130,6 +131,11 @@ export const APPROVAL_SHORT_REF_LENGTH = 4;
 export const APPROVAL_LONG_REF_LENGTH = 6;
 /** An approval `queue_clear` files for itself and then acts on. */
 export const QUEUE_CLEAR_KIND = 'queue.clear';
+/**
+ * An approval Vespiary files for a job the orchestrator queued after reading
+ * a remote runner's request; deciding it releases or cancels the job.
+ */
+export const RUNNER_JOB_KIND = 'runner.job';
 
 /** How long an account that failed stays behind its healthy peers. */
 export const ACCOUNT_COOLDOWN_MS = 15 * MINUTE_MS;

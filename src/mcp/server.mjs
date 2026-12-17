@@ -16,6 +16,7 @@ import { jobTools } from './tools/jobs.mjs';
 import { peopleTools } from './tools/people.mjs';
 import { queueTools } from './tools/queue.mjs';
 import { requestTools } from './tools/requests.mjs';
+import { runnerTools } from './tools/runners.mjs';
 import { canUse, jobSummary } from './tools/shared.mjs';
 import { statusTools } from './tools/status.mjs';
 
@@ -33,6 +34,7 @@ export const TOOLS = Object.freeze([
   ...queueTools,
   ...jobTools,
   ...peopleTools,
+  ...runnerTools,
 ]);
 
 /**

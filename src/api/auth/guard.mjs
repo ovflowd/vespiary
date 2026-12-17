@@ -243,8 +243,23 @@ export const jobFor = (auth, requested) => {
  * @param {Auth} auth - The caller
  * @returns {string} The token reference, or the actor label without a token
  */
-export const callerRef = auth =>
-  auth.tokenId ? `token:${auth.tokenId}` : auth.actor;
+export const callerRef = auth => {
+  if (auth.role === 'runner') {
+    return `runner:${auth.scope ?? 'unscoped'}#${auth.tokenId ?? auth.actor}`;
+  }
+
+  return auth.tokenId ? `token:${auth.tokenId}` : auth.actor;
+};
+
+/**
+ * Whether a caller sees only what it made itself: a job's agent, or a remote
+ * runner session. Both are the callers most exposed to prompt injection.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {boolean} True for `agent` and `runner` tokens
+ */
+export const isScopedRole = auth =>
+  auth.role === 'agent' || auth.role === 'runner';
 
 /**
  * Throws unless the caller may read job `id`: read roles may read any job, an

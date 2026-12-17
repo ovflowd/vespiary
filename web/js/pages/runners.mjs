@@ -1,0 +1,325 @@
+import { ActionButton } from '../components/buttons.mjs';
+import { confirmAction } from '../components/dialog.mjs';
+import {
+  ACTIONS_COLUMN,
+  Card,
+  CliHint,
+  DataTable,
+  Empty,
+  Entry,
+  ErrorNotice,
+  Loaded,
+  PageHeader,
+  StateBadge,
+  Time,
+} from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { toast } from '../lib/toast.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+/** How often pools reload besides live events. */
+const RUNNERS_REFRESH_MS = 15_000;
+
+/** Slot states that mean a session is (or is about to be) running. */
+const LIVE = new Set(['busy', 'starting', 'stopping']);
+
+/**
+ * How many live sessions a pool, or one of its slots, holds.
+ *
+ * @param {any} pool - The pool with its slots
+ * @param {number} [slot] - One slot
+ * @returns {number} The live sessions
+ */
+const liveSessions = (pool, slot) =>
+  (pool.slots ?? []).filter(
+    (/** @type {any} */ item) =>
+      (slot === undefined || item.n === slot) && LIVE.has(item.status?.state)
+  ).length;
+
+/**
+ * Runs a lifecycle action. A stop that ends live sessions names them and
+ * asks first; drain and restart never end one.
+ *
+ * @param {any} pool - The pool
+ * @param {'start' | 'stop' | 'restart' | 'drain'} action - What to do
+ * @param {number} [slot] - One slot instead of the pool
+ * @returns {Promise<boolean>} False when the user backed out
+ */
+const runAction = async (pool, action, slot) => {
+  const target = slot === undefined ? pool.name : `${pool.name}/${slot}`;
+  const live = liveSessions(pool, slot);
+  let force = false;
+
+  if (action === 'stop' && live > 0) {
+    const ok = await confirmAction({
+      title: `End ${live} live session(s) on ${target}?`,
+      body: 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
+      confirmLabel: 'Stop and end sessions',
+      danger: true,
+      typed: target,
+    });
+    if (!ok) {
+      return false;
+    }
+
+    force = true;
+  }
+
+  await api.post(
+    `/runners/${encodeURIComponent(pool.name)}/${action}`,
+    slot === undefined ? { force } : { slot, force }
+  );
+  toast(`${target}: ${action} requested.`, 'ok');
+
+  return true;
+};
+
+/**
+ * Removes a stopped pool after a typed confirmation.
+ *
+ * @param {any} pool - The pool
+ * @returns {Promise<boolean>} False when the user backed out
+ */
+const removePool = async pool => {
+  const ok = await confirmAction({
+    title: `Remove runner pool ${pool.name}?`,
+    body: 'Its slots stop taking sessions on this Vespiary and their MCP tokens are revoked. The stored environment secret stays unless you delete it from the CLI.',
+    confirmLabel: 'Remove pool',
+    danger: true,
+    typed: pool.name,
+  });
+  if (ok) {
+    await api.del(`/runners/${encodeURIComponent(pool.name)}`);
+    toast(`${pool.name} removed.`, 'ok');
+  }
+
+  return ok;
+};
+
+/**
+ * The slots of a pool, with a stop or drain button each.
+ *
+ * @param {{ pool: any, run: (action: any, slot?: number) => Promise<void> }}
+ * props - The pool, and how to run an action
+ * @returns {Markup} The table
+ */
+const SlotTable = ({ pool, run }) =>
+  html`<${DataTable}
+    caption=${`Slots of ${pool.name}`}
+    columns=${['Slot', 'State', 'Desired', 'Runner', 'Seen', ACTIONS_COLUMN]}
+  >
+    ${(pool.slots ?? []).map(
+      (/** @type {any} */ slot) =>
+        html`<tr>
+          <td>${slot.n}</td>
+          <td><${StateBadge} state=${slot.status?.state} /></td>
+          <td>${slot.desired}</td>
+          <td><code>${slot.status?.runnerId ?? ''}</code></td>
+          <td><${Time} at=${slot.observedAt} /></td>
+          <td class="row end">
+            ${
+              slot.desired === 'running'
+                ? html`<${ActionButton}
+                    class="small"
+                    onClick=${() => run('drain', slot.n)}
+                    >Drain<//
+                  >`
+                : html`<${ActionButton}
+                    class="small"
+                    onClick=${() => run('start', slot.n)}
+                    >Enable<//
+                  >`
+            }
+            ${
+              LIVE.has(slot.status?.state)
+                ? html`<${ActionButton}
+                    class="small danger"
+                    onClick=${() => run('stop', slot.n)}
+                    >End session<//
+                  >`
+                : null
+            }
+          </td>
+        </tr>`
+    )}
+  <//>`;
+
+/**
+ * What a pool is and what its orchestrator last reported.
+ *
+ * @param {{ pool: any }} props - The pool
+ * @returns {Markup} The key-value list
+ */
+const PoolFacts = ({ pool }) => {
+  const status = pool.status ?? {};
+
+  return html`<dl class="kv small">
+    <${Entry} term="Node">${pool.nodeId}<//>
+    <${Entry} term="Desired">${pool.desired}<//>
+    <${Entry} term="Sessions">${status.busy ?? 0} of ${pool.instances} slots<//>
+    <${Entry} term="MCP">${pool.mcpEnabled ? 'runner role' : 'off'}<//>
+    <${Entry} term="Secret"
+      >${pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'}<//
+    >
+    <${Entry} term="Seen"><${Time} at=${pool.observedAt} /><//>
+    ${
+      status.lastError
+        ? html`<${Entry} term="Last error (from the runner)"
+            ><code>${status.lastError}</code><//
+          >`
+        : null
+    }
+  </dl>`;
+};
+
+/**
+ * A pool's actions: drain and restart while it runs, start otherwise; stop,
+ * or remove once stopped.
+ *
+ * @param
+ * {{ pool: any, run: (action: any) => Promise<void>, remove: () => Promise<void> }}
+ * props - The pool and its actions
+ * @returns {Markup} The button row
+ */
+const PoolActions = ({ pool, run, remove }) =>
+  html`<div class="row end">
+    ${
+      pool.desired === 'running'
+        ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
+              >Drain<//
+            ><${ActionButton} class="small" onClick=${() => run('restart')}
+              >Restart orchestrator<//
+            >`
+        : html`<${ActionButton}
+            class="small primary"
+            onClick=${() => run('start')}
+            >Start<//
+          >`
+    }
+    ${
+      pool.desired === 'stopped'
+        ? html`<${ActionButton} class="small danger" onClick=${remove}
+            >Remove<//
+          >`
+        : html`<${ActionButton}
+            class="small danger"
+            onClick=${() => run('stop')}
+            >Stop<//
+          >`
+    }
+  </div>`;
+
+/**
+ * One pool: its state, the orchestrator's last report, actions and slots.
+ *
+ * @param {{ pool: any, reload: () => Promise<void> }} props - The pool and a
+ * reload
+ * @returns {Markup} The card
+ */
+const PoolCard = ({ pool, reload }) => {
+  /**
+   * Runs an action, then reloads.
+   *
+   * @param {'start' | 'stop' | 'restart' | 'drain'} action - The action
+   * @param {number} [slot] - One slot
+   * @returns {Promise<void>}
+   */
+  const run = async (action, slot) => {
+    const done = await runAction(pool, action, slot);
+    if (done) {
+      await reload();
+    }
+  };
+
+  /** Removes the pool, then reloads. */
+  const remove = async () => {
+    const done = await removePool(pool);
+    if (done) {
+      await reload();
+    }
+  };
+
+  return html`<${Card}
+    title=${`${pool.name} (${pool.kind})`}
+    actions=${html`<${StateBadge} state=${pool.status?.state} />`}
+  >
+    <${PoolFacts} pool=${pool} />
+    <${PoolActions} pool=${pool} run=${run} remove=${remove} />
+    <${SlotTable} pool=${pool} run=${run} />
+  <//>`;
+};
+
+/**
+ * The results of `runners doctor` on the node serving the dashboard.
+ *
+ * @returns {Markup} The card
+ */
+const DoctorCard = () => {
+  const doctor = useResource(
+    signal => api.get('/runners/doctor', { signal }),
+    []
+  );
+  /** @type {any[]} */
+  const checks = doctor.data?.checks ?? [];
+
+  return html`<${Card} title="Checks on this node">
+    <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
+    <ul class="bar-list">
+      ${checks.map(
+        check =>
+          html`<li>
+            <${StateBadge} state=${check.ok ? 'connected' : 'error'} />
+            <strong>${check.name}</strong>: ${check.detail}
+          </li>`
+      )}
+    </ul>
+    <${CliHint} cli="vespiary runners doctor" />
+  <//>`;
+};
+
+/**
+ * Remote runners: claude.ai sessions on your nodes, each in a slot of its
+ * own user. Sessions and what they ask for are untrusted: jobs that follow
+ * their requests wait for an approval.
+ *
+ * @returns {Markup} The page
+ */
+export const RunnersPage = () => {
+  const runners = useResource(signal => api.get('/runners', { signal }), [], {
+    events: ['runner.updated'],
+    intervalMs: RUNNERS_REFRESH_MS,
+  });
+  /** @type {any[]} */
+  const pools = runners.data?.pools ?? [];
+
+  return html`<${PageHeader}
+      title="Runners"
+      description="claude.ai sessions served by your nodes, one slot and one user per session. Jobs that follow their requests wait for your approval."
+    />
+    <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
+    <${Loaded}
+      loading=${runners.loading}
+      empty=${pools.length === 0}
+      fallback=${html`<${Card}>
+        <${Empty} title="No runner pools">
+          <p>
+            Install the slots on a node as root, then add a pool with the
+            environment secret from claude.ai.
+          </p>
+          <${CliHint}
+            cli="sudo vespiary install runners --instances 4 && vespiary runners add claude --node <id> --instances 4 --secret @file"
+          />
+        <//>
+      <//>`}
+    >
+      <div class="stack">
+        ${pools.map(
+          pool => html`<${PoolCard} pool=${pool} reload=${runners.reload} />`
+        )}
+      </div>
+    <//>
+    <${DoctorCard} />`;
+};

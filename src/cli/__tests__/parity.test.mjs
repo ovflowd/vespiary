@@ -57,6 +57,7 @@ const ROUTES_ONLY = new Set([
   'janitor',
   'messaging',
   'orchestrator',
+  'runners',
 ]);
 
 /** @type {TestDaemon} */
@@ -390,6 +391,42 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'drain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
+
+      await run(
+        [
+          'runners',
+          'add',
+          'claude',
+          '--node',
+          d.daemon.ctx.nodeId,
+          '--instances',
+          '2',
+          '--name',
+          'parity',
+          '--secret',
+          '-',
+        ],
+        { stdin: 'environment-secret\n', check: true }
+      );
+      await run(['runners', 'ls'], { check: true });
+      await run(['runners', 'show', 'parity'], { check: true });
+      await run(['runners', 'set', 'parity', '--instances', '1'], {
+        check: true,
+      });
+      await run(['runners', 'set', 'parity', '--secret', '-'], {
+        stdin: 'rotated-secret\n',
+        check: true,
+      });
+      for (const action of ['start', 'drain', 'restart']) {
+        await run(['runners', action, 'parity'], { check: true });
+      }
+      await run(['runners', 'drain', 'parity/1'], { check: true });
+      await run(['runners', 'stop', 'parity', '--yes'], { check: true });
+      await run(['runners', 'logs', 'parity']);
+      await run(['runners', 'doctor'], { check: true });
+      await run(['runners', 'rm', 'parity', '--yes', '--delete-secret'], {
+        check: true,
+      });
 
       await run(['orchestrator', 'status'], { check: true });
       await run(['orchestrator', 'pane']);

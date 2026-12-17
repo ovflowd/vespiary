@@ -1,0 +1,37 @@
+# The vendor orchestrator of a remote runner kind (%i). It alone holds the environment secret; for each queued
+# session it runs the spawn-runner hook, which starts one slot with a single-use work order. Rendered by
+# `vespiary install runners`. No dependency on vespiary.service: restarting the daemon never touches runners.
+
+[Unit]
+Description=Vespiary remote runner orchestrator (%i)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=10
+
+[Service]
+Type=simple
+Slice=vespiary-runners.slice
+User=vespiary-runner-orch
+Group=vespiary-runner-orch
+EnvironmentFile=/var/lib/vespiary-runners/config/orchestrator/%i.env
+LoadCredential=environment-secret:/var/lib/vespiary/runners/%i/environment-secret
+ExecStart=/var/lib/vespiary-runners/bin/%i self-hosted-runner orchestrator --environment-secret-file %d/environment-secret $ORCHESTRATOR_ARGS
+StandardOutput=append:/var/lib/vespiary-runners/logs/orchestrator-%i.log
+StandardError=inherit
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=10min
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/vespiary-runners/orders
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml

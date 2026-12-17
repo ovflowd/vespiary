@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
+import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { may } from '#services/permissions.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
@@ -190,7 +191,9 @@ export const queueTools = [
         await assertNoUnauthorizedAsk(call, args.project);
       }
 
-      const job = await call.services.queue.enqueue(
+      const { job, approvalRef } = await enqueueFor(
+        call.services,
+        call.auth,
         {
           project: args.project,
           title: args.title,
@@ -215,7 +218,16 @@ export const queueTools = [
         projectId: job.projectId,
         kind: job.kind,
         requestId: args.request_id ?? null,
+        approvalRef,
       });
+
+      if (approvalRef) {
+        return result(
+          `Parked ${job.id}: ${job.title}. A remote runner's request is open, so the job waits for a human to ` +
+            `approve ${approvalRef}; it is queued once approved and cancelled if denied.`,
+          { job: jobSummary(job), approvalRef }
+        );
+      }
 
       return result(
         `Queued ${job.id}: ${job.title} (${job.provider}, priority ${job.priority}).`,

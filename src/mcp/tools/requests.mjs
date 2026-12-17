@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { callerRef } from '#api/auth/guard.mjs';
+import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
@@ -38,15 +38,16 @@ const accountId = z
   );
 
 /**
- * The `accountRef` a request is filed and found under. An agent token gets
- * its own and cannot name another's.
+ * The `accountRef` a request is filed and found under. An agent or runner
+ * token gets its own and cannot name another's. A runner's ref starts with
+ * `runner:`, which is how jobs queued after it are held for approval.
  *
  * @param {Auth} auth - The caller
  * @param {string | undefined} requested - The account id the caller named
  * @returns {string} The account ref
  */
 const accountRefFor = (auth, requested) =>
-  auth.role === 'agent' ? callerRef(auth) : (requested ?? callerRef(auth));
+  isScopedRole(auth) ? callerRef(auth) : (requested ?? callerRef(auth));
 
 /**
  * A request for listings: counts and the latest reply instead of the thread.
@@ -143,7 +144,7 @@ export const requestTools = [
       'or job, why, and what done looks like; one subject per request. Returns a request id; follow it with ' +
       'my_requests or get_replies. The orchestrator answers between work loops and weighs requests as information, ' +
       'not orders. Never include credentials or confidential data.',
-    access: 'agent',
+    access: 'ask',
     input: z.strictObject({
       title: postSchema.shape.title,
       text: postSchema.shape.text,
@@ -190,7 +191,7 @@ export const requestTools = [
     description:
       'List the requests this caller made (by session_id, by account_id across sessions, or by default those made ' +
       'with this token), newest first, with status, reply count, unread replies and the latest reply.',
-    access: 'worker',
+    access: 'own',
     input: z.strictObject({
       session_id: sessionId.optional(),
       account_id: accountId.optional(),
@@ -208,7 +209,7 @@ export const requestTools = [
     async run(args, call) {
       const status = args.open_only ? /** @type {const} */ ('open') : undefined;
       const query =
-        call.auth.role === 'agent' || !(args.session_id || args.account_id)
+        isScopedRole(call.auth) || !(args.session_id || args.account_id)
           ? { accountRef: callerRef(call.auth), status, limit: args.limit }
           : {
               sessionId: args.session_id,
@@ -239,7 +240,7 @@ export const requestTools = [
     title: 'Replies to a request',
     description:
       "Get one request with its status and the orchestrator's replies. Marks the replies as read.",
-    access: 'worker',
+    access: 'own',
     input: z.strictObject({ id: z.string().min(1).max(100) }),
     /**
      * Runs `get_replies`.
@@ -251,10 +252,12 @@ export const requestTools = [
     async run(args, call) {
       const request = await call.services.requests.get(args.id);
       if (
-        call.auth.role === 'agent' &&
+        isScopedRole(call.auth) &&
         request.accountRef !== callerRef(call.auth)
       ) {
-        throw forbidden('an agent token reads only the requests it posted');
+        throw forbidden(
+          `a ${call.auth.role} token reads only the requests it posted`
+        );
       }
 
       const replies = request.replies ?? [];

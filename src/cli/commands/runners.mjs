@@ -1,0 +1,467 @@
+import { invalid } from '#core/errors.mjs';
+import { RUNNER_KIND_IDS } from '#runners/kinds.mjs';
+
+import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
+import { bind, clientOptions } from '../context.mjs';
+import { readSecret } from '../input.mjs';
+import { parseBoolean } from '../values.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Column, CommandContext, Io } from '../types.d.ts' */
+
+const POOL = 'pool name or id, or <pool>/<slot> for one slot';
+
+/** What each action says when it is done. */
+const ACTIONS = /** @type {const} */ ([
+  ['start', 'start a pool, or let a slot take sessions again'],
+  [
+    'drain',
+    'take no new sessions; running ones finish (never ends a live session)',
+  ],
+  ['stop', 'drain and end live sessions now (asks first when any is live)'],
+  ['restart', "restart a pool's orchestrator; sessions keep running"],
+]);
+
+/**
+ * A pool's or slot's observed state.
+ *
+ * @param {any} row - The pool or slot
+ * @returns {string} The state
+ */
+const stateCell = row => row.status?.state ?? 'unknown';
+
+/**
+ * How many sessions a pool serves.
+ *
+ * @param {any} row - The pool
+ * @returns {number} The count
+ */
+const busyCell = row => row.status?.busy ?? 0;
+
+/**
+ * The runner id a slot's `/healthz` reported.
+ *
+ * @param {any} row - The slot
+ * @returns {string} The id, or empty
+ */
+const runnerCell = row => row.status?.runnerId ?? '';
+
+/** @type {Column[]} */
+const POOL_COLUMNS = [
+  { key: 'name' },
+  { key: 'kind' },
+  { key: 'node', from: 'nodeId' },
+  { key: 'desired' },
+  { key: 'state', get: stateCell },
+  { key: 'busy', get: busyCell, align: 'right' },
+  { key: 'slots', from: 'instances', align: 'right' },
+  { key: 'mcp', from: 'mcpEnabled', format: 'yesNo' },
+  { key: 'secret', from: 'hasSecret', format: 'yesNo' },
+];
+
+/** @type {Column[]} */
+const SLOT_COLUMNS = [
+  { key: 'slot', from: 'n', align: 'right' },
+  { key: 'desired' },
+  { key: 'state', get: stateCell },
+  { key: 'runner', get: runnerCell },
+  { key: 'seen', from: 'observedAt', format: 'time' },
+];
+
+/**
+ * Splits `<pool>/<slot>` into its parts.
+ *
+ * @param {string} target - The pool, or pool and slot
+ * @returns {{ pool: string, slot: number | undefined }} The parts
+ */
+export const parseTarget = target => {
+  const match = /^(.+)\/(\d+)$/.exec(target);
+
+  if (!match) {
+    return { pool: target, slot: undefined };
+  }
+
+  return { pool: String(match[1]), slot: Number(match[2]) };
+};
+
+/**
+ * Kind options from `--option key=value`: numbers and booleans are parsed,
+ * anything else stays a string.
+ *
+ * @param {[string, string][] | undefined} pairs - The options
+ * @returns {Record<string, unknown> | undefined} The options, or undefined
+ */
+const optionValues = pairs => {
+  if (!pairs) {
+    return undefined;
+  }
+
+  return Object.fromEntries(
+    pairs.map(([key, value]) => {
+      if (/^-?\d+$/.test(value)) {
+        return [key, Number(value)];
+      }
+
+      if (value === 'true' || value === 'false') {
+        return [key, value === 'true'];
+      }
+
+      return [key, value];
+    })
+  );
+};
+
+/**
+ * Reads `--secret` when given.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<string | undefined>} The secret
+ */
+const secretOption = async ctx => {
+  if (ctx.opts.secret === undefined) {
+    return undefined;
+  }
+
+  const secret = await readSecret({
+    io: ctx.io,
+    out: ctx.out,
+    flag: '--secret',
+    value: ctx.opts.secret,
+    label: 'environment secret',
+  });
+
+  return secret;
+};
+
+/**
+ * Prints a pool and its slots.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} pool - The pool
+ * @returns {void}
+ */
+const printPool = (ctx, pool) => {
+  ctx.out.pairs([
+    ['name', pool.name],
+    ['id', pool.id],
+    ['kind', pool.kind],
+    ['node', pool.nodeId],
+    ['desired', pool.desired],
+    ['state', pool.status?.state ?? 'unknown'],
+    ['busy', pool.status?.busy ?? 0],
+    ['label', pool.label ?? pool.name],
+    ['mcp', pool.mcpEnabled ? 'yes' : 'no'],
+    ['secret', pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'],
+    ['options', JSON.stringify(pool.options)],
+  ]);
+
+  if (pool.status?.lastError) {
+    ctx.out.warn(`last error (from the runner): ${pool.status.lastError}`);
+  }
+
+  ctx.out.table(pool.slots ?? [], SLOT_COLUMNS, { empty: 'no slots' });
+};
+
+/**
+ * Registers `runners ls` and `show`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerReads = (io, runners) => {
+  const ls = runners
+    .command('ls')
+    .alias('list')
+    .option('--node <id>', "only this node's pools")
+    .description('list runner pools with their state');
+
+  bind(io, clientOptions(ls), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/runners');
+    const pools = ctx.opts.node
+      ? body.pools.filter(
+          (/** @type {any} */ pool) => pool.nodeId === ctx.opts.node
+        )
+      : body.pools;
+
+    ctx.out.result({ pools, kinds: body.kinds }, data =>
+      ctx.out.table(data.pools, POOL_COLUMNS, {
+        empty: 'no runner pools (vespiary runners add claude --node <id>)',
+      })
+    );
+  });
+
+  const show = runners
+    .command('show')
+    .argument('<pool>', 'pool name or id')
+    .description('show a pool, its slots and what the runner last reported');
+
+  bind(io, clientOptions(show), async (ctx, pool) => {
+    const client = await ctx.client();
+    const body = await client.get(`/runners/${enc(pool)}`);
+
+    ctx.out.result(body, data => printPool(ctx, data));
+  });
+};
+
+/**
+ * Registers `runners doctor` and `logs`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerDiagnostics = (io, runners) => {
+  const doctor = runners
+    .command('doctor')
+    .description("check this node's runner install, units, secret and health");
+
+  bind(io, clientOptions(doctor), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/runners/doctor');
+
+    ctx.out.result(body, data => {
+      for (const check of data.checks) {
+        if (check.ok) {
+          ctx.out.success(`${check.name}: ${check.detail}`);
+        } else {
+          ctx.out.error(`${check.name}: ${check.detail}`);
+        }
+      }
+
+      ctx.out.line(
+        'The vendor check is an interactive session: run `claude self-hosted-runner doctor` as an admin.'
+      );
+    });
+  });
+
+  const logs = runners
+    .command('logs')
+    .argument('<target>', POOL)
+    .option('--lines <n>', 'how many lines', intArg({ min: 1, max: 100_000 }))
+    .description("the end of the orchestrator's log, or of one slot's");
+
+  bind(io, clientOptions(logs), async (ctx, target) => {
+    const { pool, slot } = parseTarget(target);
+    const client = await ctx.client();
+    const body = await client.get(`/runners/${enc(pool)}/logs`, {
+      slot,
+      lines: ctx.opts.lines,
+    });
+
+    ctx.out.result(body, data => {
+      for (const line of data.lines) {
+        ctx.out.line(line);
+      }
+    });
+  });
+};
+
+/**
+ * Registers `runners add`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerChanges = (io, runners) => {
+  const add = runners
+    .command('add')
+    .argument(
+      '<kind>',
+      RUNNER_KIND_IDS.join('|'),
+      choice(RUNNER_KIND_IDS, 'kind')
+    )
+    .requiredOption(
+      '--node <id>',
+      'the node that runs it (see vespiary nodes ls)'
+    )
+    .requiredOption(
+      '--instances <n>',
+      'slots, at most what the install created',
+      intArg({ min: 1, max: 64 })
+    )
+    .option('--name <name>', 'pool name (default: <kind>-<node name>)')
+    .option('--label <label>', 'how the runners appear on claude.ai')
+    .option('--no-mcp', "don't give sessions Vespiary's MCP server")
+    .option(
+      '--secret <value>',
+      'the environment secret: - (stdin or prompt), @file or env:NAME'
+    )
+    .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
+    .description('add a runner pool on a node (stopped until you start it)');
+
+  examples(add, [
+    'vespiary runners add claude --node n_abc --instances 4 --secret @/root/environment-secret',
+  ]);
+  bind(io, clientOptions(add), async (ctx, kind) => {
+    const secret = await secretOption(ctx);
+    const client = await ctx.client();
+    const pool = await client.post('/runners', {
+      kind,
+      node: ctx.opts.node,
+      instances: ctx.opts.instances,
+      name: ctx.opts.name,
+      label: ctx.opts.label,
+      mcp: ctx.opts.mcp,
+      secret,
+      options: optionValues(ctx.opts.option) ?? {},
+    });
+
+    ctx.out.result(pool, data => {
+      ctx.out.success(`added ${data.name} (${data.instances} slots, stopped)`);
+      ctx.out.line(`  next: vespiary runners start ${data.name}`);
+    });
+  });
+};
+
+/**
+ * Registers `runners set`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerSet = (io, runners) => {
+  const set = runners
+    .command('set')
+    .argument('<pool>', 'pool name or id')
+    .option('--instances <n>', 'slots', intArg({ min: 1, max: 64 }))
+    .option('--label <label>', 'how the runners appear on claude.ai')
+    .option('--mcp <on|off>', "give sessions Vespiary's MCP server")
+    .option(
+      '--secret <value>',
+      'replace the environment secret: -, @file or env:NAME'
+    )
+    .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
+    .description("change a pool's size, label, MCP access, options or secret");
+
+  bind(io, clientOptions(set), async (ctx, pool) => {
+    const secret = await secretOption(ctx);
+    const client = await ctx.client();
+    const patch = {
+      instances: ctx.opts.instances,
+      label: ctx.opts.label,
+      mcp: ctx.opts.mcp === undefined ? undefined : parseBoolean(ctx.opts.mcp),
+      options: optionValues(ctx.opts.option),
+    };
+    const changes = Object.values(patch).some(value => value !== undefined);
+
+    if (!changes && secret === undefined) {
+      throw invalid(
+        'nothing to change: pass --instances, --label, --mcp, --option or --secret'
+      );
+    }
+
+    let body = null;
+
+    if (changes) {
+      body = await client.patch(`/runners/${enc(pool)}`, patch);
+    }
+
+    if (secret !== undefined) {
+      body = await client.put(`/runners/${enc(pool)}/secret`, { secret });
+    }
+
+    ctx.out.result(body, data => ctx.out.success(`updated ${data.name}`));
+  });
+};
+
+/**
+ * Registers `runners rm`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerRemove = (io, runners) => {
+  const rm = runners
+    .command('rm')
+    .alias('remove')
+    .argument('<pool>', 'pool name or id')
+    .option('--delete-secret', 'also delete the stored environment secret')
+    .description('remove a stopped pool and revoke its MCP tokens');
+
+  bind(io, clientOptions(rm, { yes: true }), async (ctx, pool) => {
+    await ctx.confirm(`Remove runner pool ${pool}?`);
+
+    const client = await ctx.client();
+    const query = ctx.opts.deleteSecret ? '?deleteSecret=true' : '';
+
+    await client.delete(`/runners/${enc(pool)}${query}`);
+    ctx.out.result({ pool, deleted: true }, () =>
+      ctx.out.success(`removed ${pool}`)
+    );
+  });
+};
+
+/**
+ * Registers the lifecycle actions. A stop that would end live sessions
+ * names them and asks first.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} runners - The `runners` command
+ * @returns {void}
+ */
+const registerActions = (io, runners) => {
+  for (const [action, description] of ACTIONS) {
+    const command = runners
+      .command(action)
+      .argument('<target>', POOL)
+      .description(description);
+
+    bind(io, clientOptions(command, { yes: true }), async (ctx, target) => {
+      const { pool, slot } = parseTarget(target);
+      const client = await ctx.client();
+      let force = false;
+
+      if (action === 'stop') {
+        const current = await client.get(`/runners/${enc(pool)}`);
+        const live = current.slots.filter(
+          (/** @type {any} */ item) =>
+            (slot === undefined || item.n === slot) &&
+            ['busy', 'starting', 'stopping'].includes(item.status?.state)
+        ).length;
+
+        if (live > 0) {
+          await ctx.confirm(
+            `${live} live session(s) on ${target} end now and lose uncommitted work. Stop anyway?`
+          );
+          force = true;
+        }
+      }
+
+      const body = await client.post(`/runners/${enc(pool)}/${action}`, {
+        slot,
+        force,
+      });
+
+      ctx.out.result(body, data =>
+        ctx.out.success(
+          `${target}: ${action} requested (desired ${data.desired}); the node acts within a tick`
+        )
+      );
+    });
+  }
+};
+
+/**
+ * Registers `vespiary runners`: remote runner pools.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerRunnerCommands = (io, program) => {
+  const runners = program
+    .command('runners')
+    .description('remote runners: claude.ai sessions on your nodes');
+
+  registerReads(io, runners);
+  registerDiagnostics(io, runners);
+  registerChanges(io, runners);
+  registerSet(io, runners);
+  registerRemove(io, runners);
+  registerActions(io, runners);
+};

@@ -22,6 +22,7 @@ describe('settings schema', () => {
       'executor',
       'security',
       'janitor',
+      'runners',
     ]);
     assert.deepEqual(settings.instance, {
       name: 'vespiary',
@@ -108,6 +109,19 @@ describe('settings schema', () => {
       diskCriticalPct: 90,
       docker: { enabled: false, buildCacheMaxGb: 10 },
     });
+    assert.deepEqual(settings.runners, {
+      manifest: '/etc/vespiary/runners.json',
+      pollSec: 10,
+      approval: { windowMin: 60, timeoutSec: 86_400 },
+      alerts: { downAfterSec: 180, repeatMin: 30 },
+    });
+  });
+
+  it('wants an absolute runners manifest path', () => {
+    assert.equal(
+      SECTION_SCHEMAS.runners.safeParse({ manifest: 'runners.json' }).success,
+      false
+    );
   });
 
   it('rejects unknown keys and bad values', () => {

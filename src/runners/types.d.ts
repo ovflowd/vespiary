@@ -1,0 +1,184 @@
+import type { z } from 'zod';
+
+import type { DESIRED_STATES, RUNNER_ACTIONS } from './constants.mjs';
+import type { manifestSchema } from './manifest.mjs';
+
+export type DesiredState = (typeof DESIRED_STATES)[number];
+export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
+export type RunnerManifest = z.output<typeof manifestSchema>;
+
+/** What the reconciler last saw of a pool's vendor orchestrator. */
+export interface PoolStatus {
+  /**
+   * `not-installed`, `stopped`, `starting`, `running`, `degraded` (up but not
+   * connected), `draining`, `drained`, `failed`, `down` or `unknown`.
+   */
+  state: string;
+  unit?: string;
+  activeState?: string;
+  busy?: number;
+  connected?: boolean | null;
+  /** Untrusted text from the vendor process: shown to admins only. */
+  lastError?: string | null;
+  version?: string | null;
+  downSince?: number | null;
+  appliedRestart?: number;
+  /** When the reconciler last started the orchestrator. */
+  startedAt?: number | null;
+  installed?: number;
+  detail?: string;
+}
+
+/** What the reconciler last saw of one slot. */
+export interface SlotStatus {
+  /** `idle`, `busy`, `starting`, `stopping`, `failed` or `disabled`. */
+  state: string;
+  activeState?: string;
+  activeSince?: number | null;
+  runnerId?: string | null;
+  sessions?: number;
+  /** The slot's own health port answered. */
+  healthy?: boolean;
+}
+
+export interface RunnerPool {
+  id: string;
+  nodeId: string;
+  kind: string;
+  name: string;
+  desired: DesiredState;
+  instances: number;
+  label: string | null;
+  mcpEnabled: boolean;
+  options: Record<string, unknown>;
+  hasSecret: boolean;
+  secretVersion: number;
+  restartGeneration: number;
+  status: PoolStatus;
+  observedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RunnerSlot {
+  poolId: string;
+  n: number;
+  desired: DesiredState;
+  status: SlotStatus;
+  tokenId: string | null;
+  observedAt: number | null;
+}
+
+export interface RunnerMessage {
+  id: string;
+  poolId: string;
+  from: string;
+  to: string | null;
+  text: string;
+  createdAt: number;
+}
+
+/** The state of one systemd unit, as `systemctl show` reports it. */
+export interface UnitState {
+  activeState: string;
+  subState: string;
+  mainPid: number;
+  result: string;
+}
+
+/** How the reconciler drives systemd; tests swap in a fake. */
+export interface UnitDriver {
+  show(units: string[]): Promise<Map<string, UnitState>>;
+  start(unit: string): Promise<void>;
+  stop(unit: string): Promise<void>;
+  restart(unit: string): Promise<void>;
+  resetFailed(unit: string): Promise<void>;
+}
+
+/** A `/healthz` answer: the vendor's fields, all optional. */
+export interface HealthBody {
+  status?: string;
+  runner_id?: string;
+  active_sessions?: number;
+  connected?: boolean;
+  last_error?: string | null;
+  last_poll_age_ms?: number | null;
+  queue_counts?: Record<string, number>;
+  version?: string;
+}
+
+export interface Probe {
+  ok: boolean;
+  body: HealthBody | null;
+  error: string | null;
+}
+
+export type ProbeFn = (port: number) => Promise<Probe>;
+
+/** Files the reconciler writes for the slot users and the orchestrator. */
+export interface RunnerFiles {
+  write(path: string, content: string, mode: number): Promise<boolean>;
+  remove(path: string): Promise<void>;
+  exists(path: string): Promise<boolean>;
+}
+
+/** One step of `vespiary install runners`. */
+export type InstallStep =
+  | { kind: 'run'; argv: string[]; why: string }
+  | { kind: 'write'; path: string; mode: number; content: string }
+  | { kind: 'dir'; path: string; mode: number; owner: string; group: string }
+  | { kind: 'line'; path: string; line: string };
+
+export interface InstallOptions {
+  instances: number;
+  root: string;
+  vespiaryHome: string;
+  vespiaryUser: string;
+  healthPort: number;
+  firstUid: number;
+  memoryMax: string;
+  cpuQuota: string;
+  binary: string;
+  kinds: string[];
+}
+
+/** What a runner kind adds: its flags, options and health parsing. */
+export interface RunnerKind {
+  id: string;
+  /** The provider whose CLI it runs, or null for a standalone kind. */
+  provider: string | null;
+  experimental: boolean;
+  minVersion: string;
+  title: string;
+  options: z.ZodType<Record<string, unknown>>;
+  orchestratorArgs(input: KindArgsInput): string[];
+  slotArgs(input: KindArgsInput & { slot: number }): string[];
+}
+
+export interface KindArgsInput {
+  pool: RunnerPool;
+  manifest: RunnerManifest;
+  options: Record<string, any>;
+}
+
+/** What the reconciler drives: systemd, probes, files and the manifest. */
+export interface ReconcilerDeps {
+  driver: UnitDriver;
+  probe: ProbeFn;
+  files: RunnerFiles;
+  readManifest(path: string): Promise<RunnerManifest | null>;
+}
+
+/** One line of `vespiary runners doctor`. */
+export interface DoctorCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface DoctorOptions {
+  systemdDir?: string;
+  polkitRule?: string;
+  probe: ProbeFn;
+  systemdVersion?: () => Promise<number | null>;
+}

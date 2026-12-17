@@ -1,0 +1,223 @@
+import { access, constants, realpath, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { runCommand } from '#core/process.mjs';
+
+import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
+import { readManifest, runnerLayout } from './manifest.mjs';
+
+/** @import { Services } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   DoctorCheck,
+ *   DoctorOptions,
+ *   RunnerManifest,
+ *   RunnerPool,
+ * } from './types.d.ts'
+ */
+
+/** systemd needs `%d` and `LoadCredential=` (248) and `SocketBind*` (249). */
+const MIN_SYSTEMD = 250;
+
+/**
+ * Whether a path exists and the daemon can use it as asked.
+ *
+ * @param {string} path - The path
+ * @param {number} [mode] - The access to check
+ * @returns {Promise<boolean>} True when it can
+ */
+const can = async (path, mode = constants.F_OK) => {
+  try {
+    await access(path, mode);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The major version of the running systemd, from `systemctl --version`.
+ *
+ * @returns {Promise<number | null>} The version, or null when unknown
+ */
+const runningSystemd = async () => {
+  const result = await runCommand('systemctl', ['--version'], {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    timeoutMs: 5000,
+  });
+  const match = /systemd (\d+)/.exec(result.stdout);
+
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * A check whose detail depends on the outcome.
+ *
+ * @param {string} name - What was checked
+ * @param {boolean} ok - Whether it passed
+ * @param {[string, string]} details - What to say when it passed, and when
+ * not
+ * @returns {DoctorCheck} The check
+ */
+const check = (name, ok, [passed, failed]) => ({
+  name,
+  ok,
+  detail: ok ? passed : failed,
+});
+
+/**
+ * Reads the install's manifest as a check.
+ *
+ * @param {string} path - The manifest
+ * @returns {Promise<{ manifest: RunnerManifest | null, check: DoctorCheck }>}
+ * The manifest and its check
+ */
+const manifestCheck = async path => {
+  try {
+    const manifest = await readManifest(path);
+
+    return {
+      manifest,
+      check: check('install', manifest !== null, [
+        `${manifest?.slots.length} slot(s) under ${manifest?.root}`,
+        `no ${path}: run vespiary install runners as root`,
+      ]),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return { manifest: null, check: check('install', false, ['', message]) };
+  }
+};
+
+/**
+ * The files the install wrote: binary, units, polkit rule, hook, and the
+ * rootless Docker tools.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @param {DoctorOptions} options - Where systemd and polkit keep them
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const installChecks = async (manifest, options) => {
+  const layout = runnerLayout(manifest);
+  const systemdDir = options.systemdDir ?? '/etc/systemd/system';
+  const rule =
+    options.polkitRule ?? '/etc/polkit-1/rules.d/50-vespiary-runners.rules';
+  const hook = join(layout.hooksDir, 'spawn-runner');
+  const binary = await realpath(layout.binary).catch(() => null);
+  const checks = [
+    check('binary', binary !== null, [
+      String(binary),
+      `${layout.binary} is missing: vespiary install runners --binary`,
+    ]),
+  ];
+
+  for (const unit of [
+    `${ORCHESTRATOR_UNIT}@.service`,
+    `${SLOT_UNIT}@.service`,
+  ]) {
+    const present = await can(join(systemdDir, unit));
+
+    checks.push(check(`unit ${unit}`, present, ['installed', 'missing']));
+  }
+
+  const ruled = await can(rule);
+  const hooked = await can(hook, constants.X_OK);
+  const docker = await can('/usr/bin/dockerd-rootless.sh', constants.X_OK);
+
+  checks.push(
+    check('polkit rule', ruled, [rule, `${rule} is missing`]),
+    check('spawn hook', hooked, [hook, `${hook} is missing or not executable`]),
+    check('rootless docker', docker, [
+      'dockerd-rootless.sh found',
+      'install docker-ce-rootless-extras and uidmap for containers in sessions',
+    ])
+  );
+
+  return checks;
+};
+
+/**
+ * A pool's secret file and, when it should run, its orchestrator's health.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @param {RunnerPool} pool - The pool
+ * @param {DoctorOptions} options - The probe
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const poolChecks = async (manifest, pool, options) => {
+  const file = runnerLayout(manifest).secretFile(pool.kind);
+  const secret = await stat(file).catch(() => null);
+  const written = secret !== null && (secret.mode & 0o077) === 0;
+  const checks = [
+    pool.hasSecret
+      ? check(`pool ${pool.name} secret`, written, [
+          'written for the orchestrator, mode 0600',
+          'not written yet, or readable by others',
+        ])
+      : check(`pool ${pool.name} secret`, false, [
+          '',
+          `none set: vespiary runners set ${pool.name} --secret @file`,
+        ]),
+  ];
+
+  if (pool.desired !== 'running') {
+    return checks;
+  }
+
+  const port = manifest.orchestrator.healthPort;
+  const probe = await options.probe(port);
+
+  checks.push(
+    check(
+      `pool ${pool.name} health`,
+      probe.ok && probe.body?.connected !== false,
+      [
+        `connected: ${String(probe.body?.connected ?? 'unknown')}`,
+        `127.0.0.1:${port}: ${probe.error ?? 'not connected to claude.ai'}`,
+      ]
+    )
+  );
+
+  return checks;
+};
+
+/**
+ * Checks what this node needs for its runner pools: the install, the
+ * binary, the units, the polkit rule, the secret files and health. It never
+ * runs the vendor binary; the vendor's own `doctor` is an interactive
+ * session for an admin to run.
+ *
+ * @param {Services} services - The service layer
+ * @param {string} nodeId - This node
+ * @param {DoctorOptions} options - Where to look, and the health probe
+ * @returns {Promise<{ checks: DoctorCheck[], ok: boolean }>} The checks
+ */
+export const runnerDoctor = async (services, nodeId, options) => {
+  const settings = await services.settings.get('runners');
+  const read = await manifestCheck(settings.manifest);
+  const version = await (options.systemdVersion ?? runningSystemd)();
+  const checks = [
+    read.check,
+    check('systemd', version !== null && version >= MIN_SYSTEMD, [
+      `systemd ${version}`,
+      `systemd ${version ?? 'unknown'}; runners need ${MIN_SYSTEMD} or later`,
+    ]),
+  ];
+
+  if (read.manifest) {
+    const installed = await installChecks(read.manifest, options);
+    const pools = await services.runners.listPools({ nodeId });
+
+    checks.push(...installed);
+
+    for (const pool of pools) {
+      const found = await poolChecks(read.manifest, pool, options);
+
+      checks.push(...found);
+    }
+  }
+
+  return { checks, ok: checks.every(item => item.ok) };
+};

@@ -245,6 +245,15 @@ runcmd:
       /usr/local/bin/vespiary install gpu --user vespiary-agent --docker rootful || echo "vespiary install gpu failed"
       modprobe nvidia || true
     fi
+  # Remote runners (docs/runners.md): slot users, units and the polkit rule, all under /home so a rebuild keeps
+  # their uids' files. The environment secret is set later over the CLI, never here: Azure shows custom data.
+  - |
+    set -eu
+    if [ "${runner_instances}" -gt 0 ]; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends polkitd uidmap
+      npm install --global --prefix /opt/vespiary-runner-cli --no-fund --no-audit '@anthropic-ai/claude-code@${runner_version}'
+      /usr/local/bin/vespiary install runners --instances "${runner_instances}" --root /home/vespiary-runners --vespiary-home /home/vespiary --binary /opt/vespiary-runner-cli/bin/claude
+    fi
   - systemctl daemon-reload
   - systemctl enable --now vespiary-agent.socket
   - systemctl enable --now vespiary.socket

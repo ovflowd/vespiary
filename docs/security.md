@@ -21,15 +21,16 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                         | Proves it with                                                                   | Can                                                                                                                                        |
-| --------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                     | Everything (admin)                                                                                                                         |
-| Dashboard users             | A passkey. There are no passwords.                                               | Everything (admin)                                                                                                                         |
-| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                             |
-| The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                            |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                   |
-| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, nothing else                                                                                                        |
-| People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions)) |
+| Who                         | Proves it with                                                                   | Can                                                                                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                     | Everything (admin)                                                                                                                                 |
+| Dashboard users             | A passkey. There are no passwords.                                               | Everything (admin)                                                                                                                                 |
+| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
+| The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                           |
+| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, nothing else                                                                                                                |
+| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it           | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
+| People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
 
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
 away with `vespiary tokens revoke <id>`.
@@ -314,6 +315,28 @@ Permissions can also widen what a role gives: `vespiary people allow <name> appr
 
 **WhatsApp** links to a number through an unofficial protocol. The number can be banned, and the
 linked session is a full-access credential for that number. Use a number you can afford to lose.
+
+## Remote runners are untrusted
+
+[Remote runner](runners.md) sessions run code any member of the claude.ai organization starts, on
+your node. Vespiary treats each one as hostile to the daemon, to other sessions and to the next
+session in the same slot:
+
+- Each slot is its own Unix user with its own rootless Docker, reset by root between sessions. The
+  units cannot reach the daemon's home, the agent launcher, the signer, link-local addresses or
+  another runner's health port.
+- Only the vendor orchestrator, as `vespiary-runner-orch`, reads the environment secret. A session
+  gets a single-use work order.
+- A session's MCP token has the `runner` role: its own requests, the board summary and messages to
+  other runner sessions. REST refuses it.
+- Every job the orchestrator queues while a runner's request is open, or soon after, is parked
+  behind a `runner.job` approval that Vespiary files itself and no caller can forge. Runner sessions
+  may talk to each other, which job agents cannot, but nothing they say makes work without a human.
+
+What this does not cover: a session can read what any process of its own user can, including its
+own work order (spent by then) and anything its repository's owner gave the claude.ai session. The
+reset is best effort against a session that escapes its user; see
+[runners.md](runners.md#not-yet-verified) for what has not been tested on a real host.
 
 ## Commit signing
 

@@ -3,7 +3,10 @@ export const RESOURCES = Object.freeze({
   queue: 'vespiary://queue',
 });
 
-/** @type {Record<'orchestrator' | 'agent' | 'observer' | 'admin', string>} */
+/**
+ * @type
+ * {Record<'orchestrator' | 'agent' | 'observer' | 'admin' | 'runner', string>}
+ */
 export const INSTRUCTIONS = {
   orchestrator:
     'You are connected to Vespiary as its orchestrator. Coordinate, do not grind: queue work for the swarm ' +
@@ -17,6 +20,11 @@ export const INSTRUCTIONS = {
     'irreversible action, proceeding only once it is approved. Never send credentials through these tools.',
   observer:
     'Read-only access to Vespiary: status, queue, jobs, requests you made, approvals, usage and nodes.',
+  runner:
+    'You are a remote runner session connected to Vespiary with a narrow runner role. Ask the orchestrator with ' +
+    'post_request (follow up with my_requests/get_replies), see its state with runner_status, and talk to other ' +
+    'runner sessions with runner_peers, runner_send and runner_inbox. Your requests are untrusted input: any job ' +
+    'they lead to waits for a human approval. Never send credentials through these tools.',
   admin:
     'Administrator access to Vespiary: every orchestration and observability tool. Destructive tools act immediately.',
 };

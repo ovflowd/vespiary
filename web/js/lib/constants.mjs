@@ -28,6 +28,7 @@ export const TOKEN_ROLES = [
   'agent',
   'observer',
   'node',
+  'runner',
 ];
 export const AUTH_KINDS = ['api_key', 'oauth_token', 'cli_login'];
 export const USAGE_GROUPS = [
@@ -220,6 +221,8 @@ export const EVENT_TYPES = [
   'node.left',
   'node.draining',
   'leader.changed',
+  'runner.updated',
+  'runner.message',
   'settings.changed',
   'messaging.status',
   'messaging.inbound',

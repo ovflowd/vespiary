@@ -13,6 +13,7 @@ import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createQueueService } from './queue.mjs';
 import { createRequestsService } from './requests.mjs';
+import { createRunnersService } from './runners.mjs';
 import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
@@ -38,18 +39,29 @@ export const createServices = options => {
   const secretsService = createSecretsService(deps);
   const settings = createSettingsService(deps, { secrets: secretsService });
   const projects = createProjectsService(deps);
+  const queue = createQueueService(deps, { settings, projects }, options.queue);
+  const approvals = createApprovalsService(
+    deps,
+    { settings },
+    options.approvals
+  );
 
   return {
     settings,
     secrets: secretsService,
     accounts: createAccountsService(deps, { secrets: secretsService }),
     projects,
-    queue: createQueueService(deps, { settings, projects }, options.queue),
+    queue,
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService(deps),
     board: createBoardService(deps),
     people: createPeopleService(deps),
-    approvals: createApprovalsService(deps, { settings }, options.approvals),
+    approvals,
+    runners: createRunnersService(deps, {
+      secrets: secretsService,
+      queue,
+      approvals,
+    }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),

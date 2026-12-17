@@ -26,6 +26,8 @@ const DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   executor: 'How jobs are launched and how their commits are authored.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events and samples.',
+  runners:
+    'Remote runners: health polling, alerts and the approval of jobs their sessions lead to.',
 });
 
 /**

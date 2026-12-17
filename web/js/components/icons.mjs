@@ -29,6 +29,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   ],
   usage: ['M3 3v18h18', 'M7 15l4-4 3 3 6-6'],
   nodes: ['M2 4h20v6H2z', 'M2 14h20v6H2z', 'M6 7h.01', 'M6 17h.01'],
+  runners: ['M5 3l14 9-14 9z'],
   accounts: [
     'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8z',
     'M15.5 7.5l3 3L22 7l-3-3',

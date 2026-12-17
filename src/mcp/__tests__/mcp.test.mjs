@@ -35,6 +35,13 @@ const ORCHESTRATOR_ONLY = [
   'list_claims',
 ];
 const AGENT_PLUS = ['post_request', 'request_approval', 'report_progress'];
+/** Tools only a remote runner session's token lists (runner-role.test.mjs). */
+const RUNNER_ONLY = new Set([
+  'runner_status',
+  'runner_peers',
+  'runner_send',
+  'runner_inbox',
+]);
 /** Read tools a job's agent shares, limited to its own job and requests. */
 const WORKER = [
   'get_status',
@@ -165,7 +172,12 @@ describe('MCP server', () => {
 
   it('lists exactly the tools each role may use', async () => {
     const admin = await toolNames(clients.admin);
-    assert.deepEqual(admin, TOOLS.map(tool => tool.name).toSorted());
+    assert.deepEqual(
+      admin,
+      TOOLS.map(tool => tool.name)
+        .filter(name => !RUNNER_ONLY.has(name))
+        .toSorted()
+    );
     assert.deepEqual(
       admin,
       [...ORCHESTRATOR_ONLY, ...AGENT_PLUS, ...READ].toSorted()

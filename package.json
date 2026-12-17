@@ -43,6 +43,7 @@
     "#metrics/*": "./src/metrics/*",
     "#orchestrator/*": "./src/orchestrator/*",
     "#providers/*": "./src/providers/*",
+    "#runners/*": "./src/runners/*",
     "#security/*": "./src/security/*",
     "#services/*": "./src/services/*",
     "#src/*": "./src/*",

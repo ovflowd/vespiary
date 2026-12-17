@@ -66,6 +66,8 @@ export const EVENT_TYPES = Object.freeze([
   'node.left',
   'node.draining',
   'leader.changed',
+  'runner.updated',
+  'runner.message',
   'settings.changed',
   'messaging.status',
   'messaging.inbound',
@@ -88,6 +90,8 @@ export const ID_PREFIX = Object.freeze({
   sample: 'sm',
   audit: 'au',
   credential: 'c',
+  runnerPool: 'rn',
+  runnerMessage: 'rm',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */
