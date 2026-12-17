@@ -42,7 +42,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | --------------------- | ------------------------------------------------------------------------------------- |
 | `vespiary init`       | Sets this node up, or adds what is missing ([below](#vespiary-init))                  |
 | `vespiary daemon`     | Runs the daemon in the foreground, one per home                                       |
-| `vespiary status`     | Node, leader, orchestrator, queue counts, today's usage                               |
+| `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage                  |
 | `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure    |
 | `vespiary setup-code` | Prints a one-time code for registering the first passkey                              |
 | `vespiary version`    | Prints the version                                                                    |
@@ -55,7 +55,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 `vespiary usage limits` prints the 5-hour and weekly [usage windows](providers.md#usage-windows) of
 each account.
 
-`doctor` also checks Node, git, the config, the store, the orchestrator, chat channels, accounts,
+`doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels, accounts,
 passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or reviewer
 agent CLI is missing, or when the executor leases no jobs, and prints the reason. On Linux it runs
 bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher when there is an

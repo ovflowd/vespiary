@@ -61,6 +61,7 @@ export const EVENT_TYPES = Object.freeze([
   'orchestrator.state',
   'orchestrator.nudged',
   'orchestrator.restarted',
+  'orchestrator.handoff',
   'node.joined',
   'node.left',
   'node.draining',

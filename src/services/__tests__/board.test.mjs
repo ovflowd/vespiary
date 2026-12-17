@@ -97,6 +97,42 @@ for (const driver of DRIVERS) {
       assert.ok(full.text.length <= 100_000);
     });
 
+    it('writes sections serializably, so concurrent writers keep both', async () => {
+      /** @type {unknown[]} */
+      const isolation = [];
+      const tx = t.store.tx.bind(t.store);
+      t.store.tx = (fn, options) => {
+        isolation.push(options?.serializable ?? false);
+
+        return tx(fn, options);
+      };
+      await Promise.all([
+        t.services.board.set('main here', { by: 'test' }, { section: 'main' }),
+        t.services.board.set(
+          'second here',
+          { by: 'test' },
+          { section: 'second' }
+        ),
+      ]);
+      const both = await t.services.board.get();
+      assert.match(both.text, /main here/);
+      assert.match(both.text, /second here/);
+      await t.services.board.dropSection('second', { by: 'test' });
+      await t.services.board.pruneSections(['main'], { by: 'test' });
+      t.store.tx = tx;
+
+      assert.ok(isolation.length >= 4);
+      assert.ok(isolation.every(Boolean), 'every section write serializable');
+      await t.services.board.set(
+        'second again',
+        { by: 'test' },
+        { section: 'second' }
+      );
+      const board = await t.services.board.get();
+      assert.match(board.text, /main here/);
+      assert.match(board.text, /second again/);
+    });
+
     it('drops the sections of orchestrators no longer configured', async () => {
       for (const id of ['main', 'second', 'third']) {
         await t.services.board.set(

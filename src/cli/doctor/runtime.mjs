@@ -28,26 +28,34 @@ const executorChecks = executor => {
 };
 
 /**
- * Whether the orchestrator runs, unless it is disabled.
+ * Whether one orchestrator runs, unless it is disabled.
  *
- * @param {any} orchestrator - The orchestrator part of `GET /status`
- * @param {any} settings - Every settings section
+ * @param {any} orchestrator - Its entry in `GET /status`
+ * @param {boolean} enabled - Whether its settings switch it on
+ * @param {string} id - The orchestrator
  * @returns {Check} The orchestrator check
  */
-const orchestratorCheck = (orchestrator, settings) => {
-  const check = { id: 'orchestrator', label: 'orchestrator' };
+const orchestratorCheck = (orchestrator, enabled, id) => {
+  const main = id === 'main';
+  const check = {
+    id: main ? 'orchestrator' : `orchestrator:${id}`,
+    label: main ? 'orchestrator' : `orchestrator ${id}`,
+  };
 
-  if (settings.orchestrator?.enabled === false) {
+  if (!enabled) {
     return { ...check, status: 'skip', detail: 'disabled in settings' };
   }
 
   if (orchestrator.state === 'failed') {
     const error = orchestrator.error ? `: ${orchestrator.error}` : '';
+    const restart = main
+      ? 'vespiary orchestrator restart'
+      : `vespiary orchestrators restart ${id}`;
 
     return {
       ...check,
       status: 'fail',
-      detail: `failed${error} (vespiary orchestrator restart)`,
+      detail: `failed${error} (${restart})`,
     };
   }
 
@@ -58,6 +66,31 @@ const orchestratorCheck = (orchestrator, settings) => {
     status: orchestrator.state === 'stopped' ? 'warn' : 'ok',
     detail: `${orchestrator.state ?? 'unknown'}${reason}`,
   };
+};
+
+/**
+ * One check per orchestrator: `main` from the status' own orchestrator part,
+ * as older daemons report only that, then every other enabled one.
+ *
+ * @param {any} status - `GET /status`
+ * @param {any} settings - Every settings section
+ * @returns {Check[]} The orchestrator checks
+ */
+const orchestratorChecks = (status, settings) => {
+  const others = (status.orchestrators ?? []).filter(
+    (/** @type {any} */ entry) => entry.id !== 'main' && entry.enabled
+  );
+
+  return [
+    orchestratorCheck(
+      status.orchestrator ?? {},
+      settings.orchestrator?.enabled !== false,
+      'main'
+    ),
+    ...others.map((/** @type {any} */ entry) =>
+      orchestratorCheck(entry, true, entry.id)
+    ),
+  ];
 };
 
 /**
@@ -188,7 +221,7 @@ const signingChecks = settings => {
  */
 export const runtimeChecks = (status, settings, runtime) => [
   ...executorChecks(runtime.executor),
-  orchestratorCheck(status.orchestrator ?? {}, settings),
+  ...orchestratorChecks(status, settings),
   swarmCheck(settings),
   ...channelChecks(runtime.channels),
   accountsCheck(runtime.accounts),

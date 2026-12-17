@@ -75,7 +75,7 @@ const readParts = async ({ services, ctx }) => {
   const openRequests = await services.requests.countOpen();
   const unacked = await services.jobs.unacked({ limit: UNACKED_SHOWN });
   const usageToday = await services.usage.totals({ since: startOfUtcDay(now) });
-  const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const orchestrator = await services.eventsLog.orchestratorState();
   const windows = await services.usageWindows.ofOrchestrator(
     orchestrator?.data
   );

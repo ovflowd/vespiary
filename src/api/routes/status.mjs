@@ -1,5 +1,6 @@
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
+import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
@@ -46,6 +47,32 @@ const nodesSummary = nodes => ({
 });
 
 /**
+ * Every configured orchestrator's newest state, so a failure of one is seen
+ * without it standing in for the others.
+ *
+ * @param {RouteContext['services']} services - Settings and the event log
+ * @returns {Promise<Record<string, unknown>[]>} One entry per orchestrator,
+ * `main` first
+ */
+const fleetSummary = async services => {
+  const section = await services.settings.get('orchestrator');
+  const fleet = [];
+  for (const spec of orchestratorSpecs(section)) {
+    const event = await services.eventsLog.orchestratorState(spec.id);
+    fleet.push({
+      id: spec.id,
+      enabled: spec.enabled,
+      state: event ? String(event.data.state ?? 'unknown') : 'unknown',
+      at: event?.at ?? null,
+      error: event?.data.error ?? null,
+      reason: event?.data.reason ?? null,
+    });
+  }
+
+  return fleet;
+};
+
+/**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * approvals, today's usage and the cluster.
  *
@@ -61,7 +88,8 @@ const getStatus = async ctx => {
   const usageToday = await services.usage.totals({
     since: startOfUtcDay(now),
   });
-  const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const orchestrator = await services.eventsLog.orchestratorState();
+  const orchestrators = await fleetSummary(services);
   const usageLimited = await services.kv.get(
     USAGE_LIMITED_KV.namespace,
     USAGE_LIMITED_KV.key
@@ -95,6 +123,7 @@ const getStatus = async ctx => {
       usageLimited: usageLimited ?? null,
       usageWindows: windows?.windows ?? [],
     },
+    orchestrators,
     jobs: counts,
     requests: { open: openRequests },
     approvals: { pending: pendingApprovals },

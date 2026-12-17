@@ -1,3 +1,4 @@
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { every } from '#core/schedule.mjs';
 
 import {
@@ -6,6 +7,8 @@ import {
   EVENT_TAIL_INTERVAL_MS,
   MAX_EVENT_LIST_LIMIT,
   MAX_LIST_LIMIT,
+  ORCHESTRATOR_STATE_PAGE,
+  ORCHESTRATOR_STATE_SCAN,
   RECENT_LIMIT,
 } from './constants.mjs';
 import {
@@ -154,6 +157,56 @@ const latest = async ({ store }, type, filter = {}) => {
 };
 
 /**
+ * The orchestrator an event is about: events from before there were several
+ * carry no id and were all `main`'s.
+ *
+ * @param {VespiaryEvent} event - An `orchestrator.*` event
+ * @returns {string} The orchestrator's id
+ */
+export const orchestratorOf = event =>
+  typeof event.data.orchestratorId === 'string'
+    ? event.data.orchestratorId
+    : MAIN_ORCHESTRATOR;
+
+/**
+ * The newest `orchestrator.state` event of one orchestrator. Every
+ * orchestrator writes the same type, so the newest row of the type can be
+ * another one's; the data column is JSON in one dialect and JSONB in the
+ * other, so the match happens here, over a bounded window of newest rows.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} [id] - The orchestrator, `main` by default
+ * @returns {Promise<VespiaryEvent | null>} The event, or null
+ */
+const orchestratorState = async ({ store }, id = MAIN_ORCHESTRATOR) => {
+  let before = Number.MAX_SAFE_INTEGER;
+
+  for (
+    let scanned = 0;
+    scanned < ORCHESTRATOR_STATE_SCAN;
+    scanned += ORCHESTRATOR_STATE_PAGE
+  ) {
+    const rows = await store.all(
+      'SELECT * FROM events WHERE type = ? AND id < ? ORDER BY id DESC LIMIT ?',
+      ['orchestrator.state', before, ORCHESTRATOR_STATE_PAGE]
+    );
+    const events = rows.map(toEvent);
+    const match = events.find(event => orchestratorOf(event) === id);
+    if (match) {
+      return match;
+    }
+
+    if (events.length < ORCHESTRATOR_STATE_PAGE) {
+      return null;
+    }
+
+    before = events.at(-1)?.id ?? 0;
+  }
+
+  return null;
+};
+
+/**
  * The id of the newest event.
  *
  * @param {ServiceDeps} deps - The store
@@ -279,6 +332,7 @@ export const createEventsLogService = deps =>
     list,
     recent,
     latest,
+    orchestratorState,
     maxId,
     prune,
     startRemoteTail,

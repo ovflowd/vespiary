@@ -49,7 +49,7 @@ Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.
 
 | Route                                         | Who  | What                                                                                                                 |
 | --------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- |
-| `GET /status`                                 | R    | Node (with the leader's lease epoch), leader, orchestrator (state, provider, model, mode), queue counts, usage today |
+| `GET /status`                                 | R    | Node (with the leader's lease epoch), leader, `main` orchestrator, each orchestrator's state, queues, usage of today |
 | `GET /events?since=<id>&types=job.,approval.` | R    | Server-sent events: replays after `since` (or `Last-Event-ID`), then streams                                         |
 | `GET /events/recent?limit=&types=`            | R    | The newest events, newest first. Exact types, default 20, at most 100                                                |
 | `GET /board`, `PUT /board`                    | R, O | The orchestrator's status board                                                                                      |

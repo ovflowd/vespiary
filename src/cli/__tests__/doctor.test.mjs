@@ -294,6 +294,43 @@ describe('doctor runtime checks', () => {
     );
   });
 
+  it('checks each enabled orchestrator on its own', () => {
+    const none = { channels: null, accounts: [], executor: null };
+    const checks = runtimeChecks(
+      {
+        orchestrator: { state: 'running' },
+        orchestrators: [
+          { id: 'main', enabled: true, state: 'running' },
+          { id: 'second', enabled: true, state: 'failed', error: 'exit 1' },
+          { id: 'spare', enabled: false, state: 'failed' },
+        ],
+      },
+      healthy,
+      none
+    );
+    const byId = Object.fromEntries(checks.map(check => [check.id, check]));
+    assert.equal(byId.orchestrator?.status, 'ok', "main's own state");
+    assert.equal(byId['orchestrator:second']?.status, 'fail');
+    assert.match(
+      String(byId['orchestrator:second']?.detail),
+      /exit 1 \(vespiary orchestrators restart second\)/
+    );
+    assert.equal(byId['orchestrator:spare'], undefined, 'disabled is skipped');
+
+    const mainFailed = runtimeChecks(
+      {
+        orchestrator: { state: 'failed' },
+        orchestrators: [
+          { id: 'main', enabled: true, state: 'failed' },
+          { id: 'second', enabled: true, state: 'running' },
+        ],
+      },
+      healthy,
+      none
+    ).find(check => check.id === 'orchestrator');
+    assert.equal(mainFailed?.status, 'fail', 'a healthy other hides nothing');
+  });
+
   it('fails an executor that leases no jobs, with the reason', () => {
     const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
       channels: null,
