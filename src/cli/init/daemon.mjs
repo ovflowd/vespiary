@@ -13,7 +13,8 @@ import {
   LOCAL_LISTEN_HOSTS,
 } from '../constants.mjs';
 
-/** @import { Client, Listen, SetupCodeResult } from '../types.d.ts' */
+/** @import { Client, Listen } from '../types.d.ts' */
+/** @import { SetupCodeResult } from './types.d.ts' */
 
 /**
  * The prefix that points a printed `vespiary ...` command at this home when

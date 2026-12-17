@@ -409,15 +409,6 @@ export interface InitInput {
   force?: boolean;
 }
 
-export interface SetupCode {
-  code: string;
-  expiresAt: number;
-}
-
-export type SetupCodeResult =
-  | { completed: true }
-  | ({ completed: false } & SetupCode);
-
 /** What seeding changed, and what it left alone because it already existed. */
 export interface SeedOutcome {
   seeded: SeedReport;

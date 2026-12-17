@@ -39,9 +39,9 @@ import { seedThroughDaemon, seedThroughStore } from './store.mjs';
  *   InitReport,
  *   InstallResult,
  *   ServiceResult,
- *   SetupCode,
  * } from '../types.d.ts'
  */
+/** @import { SetupCode } from './types.d.ts' */
 /** @import { DataOutcome } from './store.mjs' */
 
 /**
