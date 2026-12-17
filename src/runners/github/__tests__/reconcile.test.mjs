@@ -336,8 +336,15 @@ describe('GitHub Actions runner pools', () => {
 
     await tell(name, { job: { repo: 'acme/api', runId: 5 }, finish: true });
     await driver.exited(1);
-    await tick();
-    assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
+    // The replacement is registered by a later pass, not necessarily the
+    // first one after the exit.
+    await waitUntil(
+      async () => {
+        await tick();
+        return fake.count(/POST .*generate-jitconfig/) === 2;
+      },
+      { what: 'the replacement runner registered' }
+    );
   });
 
   it('drains an idle runner by deleting its registration first, then stopping it', async () => {
