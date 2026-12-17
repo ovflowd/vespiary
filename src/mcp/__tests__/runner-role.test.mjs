@@ -121,6 +121,13 @@ describe('the runner MCP role', () => {
       assert.equal(response.status, 403, path);
     }
 
+    assert.equal(
+      one.getServerCapabilities()?.resources,
+      undefined,
+      'no resources, not even the whole board'
+    );
+    await assert.rejects(one.readResource({ uri: 'vespiary://board' }));
+
     const status = await call(one, 'runner_status');
     assert.equal(status.isError, false, status.text);
     assert.equal(status.data.runner, 'pool/1');
@@ -157,6 +164,14 @@ describe('the runner MCP role', () => {
     assert.equal(approval.kind, 'runner.job');
     assert.equal(approval.jobId, job[0]?.id);
 
+    for (const tool of ['queue_resume', 'job_retry']) {
+      const around = await call(orchestrator, tool, { id: job[0]?.id });
+      assert.equal(around.isError, true, `${tool}: ${around.text}`);
+      assert.match(around.text, /approve a remote runner's work/);
+    }
+    const stillParked = await d.services.queue.list({ state: 'parked' });
+    assert.equal(stillParked.length, 1);
+
     await d.services.approvals.decide(ref, {
       approve: true,
       by: 'alice',
@@ -169,7 +184,7 @@ describe('the runner MCP role', () => {
     assert.equal(queuedNow.length, 1);
   });
 
-  it('cancels a held job when its approval is denied, and holds nothing once runner requests are done', async () => {
+  it('cancels a held job when its approval is denied, keeps holding for the window after runner requests close', async () => {
     const queued = await call(orchestrator, 'queue_enqueue', {
       project: 'demo',
       title: 'second',
@@ -183,11 +198,39 @@ describe('the runner MCP role', () => {
     });
     const settled = await d.services.runners.settleHeldJobs();
     assert.equal(settled.cancelled.length, 1);
+    const [denied] = settled.cancelled;
+
+    for (const tool of ['queue_resume', 'job_retry']) {
+      const around = await call(orchestrator, tool, { id: denied });
+      assert.equal(around.isError, true, `${tool}: ${around.text}`);
+    }
+    const resumed = await d.services.queue.resume(
+      /** @type {string} */ (denied),
+      { by: 'admin' },
+      { release: true }
+    );
+    assert.equal(resumed.state, 'queued');
+    await d.services.queue.cancel(resumed.id, { by: 'admin' });
+    const again = await d.services.queue.retry(resumed.id, {
+      by: 'orchestrator',
+    });
+    assert.equal(again.state, 'queued', 'a released hold stays released');
+    await d.services.queue.cancel(again.id, { by: 'admin' });
 
     const open = await d.services.requests.listOpen();
     for (const request of open) {
       await d.services.requests.close(request.id, { by: 'admin' });
     }
+    const settings = await d.services.settings.get('runners');
+    assert.equal(settings.approval.windowMin, 1440);
+    const later = await call(orchestrator, 'queue_enqueue', {
+      project: 'demo',
+      title: 'after the request closed',
+      prompt: 'later',
+    });
+    assert.ok(later.data.approvalRef, 'a closed request still holds jobs');
+    await d.services.queue.cancel(later.data.job.id, { by: 'admin' });
+
     await sleep(5);
     const exposure = await d.services.runners.exposure(1);
     assert.equal(exposure.tainted, false);

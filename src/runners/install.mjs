@@ -6,6 +6,7 @@ import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
+  DEFAULT_DAEMON_PORT,
   DEFAULT_FIRST_UID,
   DEFAULT_HEALTH_PORT,
   DEFAULT_RUNNERS_ROOT,
@@ -55,6 +56,7 @@ export const installOptions = options => {
     vespiaryHome: options.vespiaryHome ?? '/var/lib/vespiary',
     vespiaryUser: options.vespiaryUser ?? 'vespiary',
     healthPort: options.healthPort ?? DEFAULT_HEALTH_PORT,
+    daemonPort: options.daemonPort ?? DEFAULT_DAEMON_PORT,
     firstUid: options.firstUid ?? DEFAULT_FIRST_UID,
     memoryMax: options.memoryMax ?? '4G',
     cpuQuota: options.cpuQuota ?? '200%',
@@ -104,6 +106,7 @@ export const installManifest = options => ({
   root: options.root,
   vespiaryHome: options.vespiaryHome,
   kinds: options.kinds,
+  daemonPort: options.daemonPort,
   orchestrator: {
     user: ORCHESTRATOR_USER,
     uid: options.firstUid - 1,
@@ -276,7 +279,7 @@ const fileSteps = (manifest, options) => {
   const last = manifest.slots.at(-1)?.healthPort ?? options.healthPort;
   const ports = {
     portRange: `${options.healthPort}-${last}`,
-    daemonPort: 7700,
+    daemonPort: manifest.daemonPort,
   };
 
   return [

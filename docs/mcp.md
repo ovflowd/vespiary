@@ -82,7 +82,8 @@ after, every job the orchestrator queues waits for a human approval
 ([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)).
 
 The server also has two resources: `vespiary://board`, the board as markdown, and
-`vespiary://queue`, the queue as JSON. An `agent` token gets only the board.
+`vespiary://queue`, the queue as JSON. An `agent` token gets only the board, and a `runner` token
+neither (`runner_status` shows the start of the board).
 
 ## What the server will not do
 

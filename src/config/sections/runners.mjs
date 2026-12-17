@@ -15,7 +15,7 @@ export const runnersSchema = z
       .strictObject({
         // Jobs the orchestrator queues while a runner request is open, or
         // within this long of the last one changing, wait for a human.
-        windowMin: positiveInt.max(10_080).default(60),
+        windowMin: positiveInt.max(10_080).default(1440),
         timeoutSec: positiveInt.min(60).max(86_400).default(86_400),
       })
       .prefault({}),

@@ -119,29 +119,31 @@ const SlotTable = ({ pool, run }) =>
           <td>${slot.desired}</td>
           <td><code>${slot.status?.runnerId ?? ''}</code></td>
           <td><${Time} at=${slot.observedAt} /></td>
-          <td class="row end">
-            ${
-              slot.desired === 'running'
-                ? html`<${ActionButton}
-                    class="small"
-                    onClick=${() => run('drain', slot.n)}
-                    >Drain<//
-                  >`
-                : html`<${ActionButton}
-                    class="small"
-                    onClick=${() => run('start', slot.n)}
-                    >Enable<//
-                  >`
-            }
-            ${
-              LIVE.has(slot.status?.state)
-                ? html`<${ActionButton}
-                    class="small danger"
-                    onClick=${() => run('stop', slot.n)}
-                    >End session<//
-                  >`
-                : null
-            }
+          <td class="actions-cell">
+            <div class="row-actions">
+              ${
+                slot.desired === 'running'
+                  ? html`<${ActionButton}
+                      class="small"
+                      onClick=${() => run('drain', slot.n)}
+                      >Drain<//
+                    >`
+                  : html`<${ActionButton}
+                      class="small"
+                      onClick=${() => run('start', slot.n)}
+                      >Enable<//
+                    >`
+              }
+              ${
+                LIVE.has(slot.status?.state)
+                  ? html`<${ActionButton}
+                      class="small danger"
+                      onClick=${() => run('stop', slot.n)}
+                      >End session<//
+                    >`
+                  : null
+              }
+            </div>
           </td>
         </tr>`
     )}

@@ -134,7 +134,13 @@ const cancelJob = async (ctx, request) => {
 const control = action =>
   async function controlHandler(ctx, request) {
     const { id } = validate(idParams, request.params, 'params');
-    const job = await ctx.services.queue[action](id, actorOf(request));
+    // Only an admin reaches this route, so it may release a job held for a
+    // remote runner's approval.
+    const pending =
+      action === 'park'
+        ? ctx.services.queue.park(id, actorOf(request))
+        : ctx.services.queue[action](id, actorOf(request), { release: true });
+    const job = await pending;
 
     await audit(ctx.services, request, { action: `job.${action}`, target: id });
 

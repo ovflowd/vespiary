@@ -6,6 +6,9 @@ export const DEFAULT_RUNNERS_ROOT = '/var/lib/vespiary-runners';
 /** The orchestrator's health port; slot n listens on this plus n. */
 export const DEFAULT_HEALTH_PORT = 18_080;
 
+/** The daemon's API port when the install is not told another. */
+export const DEFAULT_DAEMON_PORT = 7700;
+
 /** The most slots one node may install. */
 export const MAX_SLOTS = 64;
 

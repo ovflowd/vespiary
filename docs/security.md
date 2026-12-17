@@ -329,9 +329,14 @@ session in the same slot:
   gets a single-use work order.
 - A session's MCP token has the `runner` role: its own requests, the board summary and messages to
   other runner sessions. REST refuses it.
-- Every job the orchestrator queues while a runner's request is open, or soon after, is parked
-  behind a `runner.job` approval that Vespiary files itself and no caller can forge. Runner sessions
-  may talk to each other, which job agents cannot, but nothing they say makes work without a human.
+- Every job the orchestrator queues while a runner's request is open, or within
+  `runners.approval.windowMin` (a day by default) after one last changed, is parked behind a
+  `runner.job` approval that Vespiary files itself and no caller can forge. Only that approval or
+  an admin releases the job; the orchestrator cannot resume or retry it. Runner sessions may talk to
+  each other, which job agents cannot.
+- The window is the limit of this: the orchestrator may remember or reread a runner's words after
+  it, and a job it queues then is not held
+  ([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)).
 
 What this does not cover: a session can read what any process of its own user can, including its
 own work order (spent by then) and anything its repository's owner gave the claude.ai session. The

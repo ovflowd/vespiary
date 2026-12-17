@@ -57,7 +57,8 @@ sudo vespiary install runners --instances 4 --binary /usr/local/bin/claude
 
 `--print` shows the plan without running it. Options: `--root` (default
 `/var/lib/vespiary-runners`), `--vespiary-home` and `--user` for the daemon, `--health-port`
-(default 18080; slot n uses 18080 + n), `--memory` and `--cpu` per slot. The install writes
+(default 18080; slot n uses 18080 + n), `--daemon-port` (the daemon's `listen.port`, default 7700,
+which no session may bind), `--memory` and `--cpu` per slot. The install writes
 `/etc/vespiary/runners.json`, the root-owned list of what the daemon may drive. Running it again
 with more instances adds slots.
 
@@ -110,7 +111,10 @@ the runner reported; that text comes from the vendor process and is shown to adm
   rootless dockerd (`vespiary-dockerd.service`, a root-owned global user unit).
 - **Reset between sessions** (`<root>/bin/session-reset`, as root): `docker system prune` (images
   too unless `keepImages`), the user's manager and every process stopped, crontab removed, its files
-  in `/var/tmp`, `/dev/shm` and `/dev/mqueue` deleted, home and work directory rebuilt.
+  in `/var/tmp`, `/dev/shm` and `/dev/mqueue` deleted, home and work directory rebuilt. After the
+  session it also removes the slot's MCP token. With `keepImages`, the image store is kept only
+  when `~/.local`, `~/.local/share` and its `docker` directory are real directories the slot user
+  owns; a symlink there gets the whole home removed instead.
 - **Units.** No new privileges, a private `/tmp`, no access to the daemon's home, the agent launcher
   or the signer, no link-local addresses (cloud metadata, Azure's wire server), per-slot memory and
   CPU limits on the unit and on the user's slice where rootless containers run, and no binding of
@@ -147,17 +151,25 @@ The `runner` role sees only:
 | `runner_send`, `runner_inbox` | Messages between runner sessions, readable only by sessions started after they were sent |
 
 Runner tokens are refused on every REST route. Unlike jobs' agents, runner sessions may talk to each
-other, but nothing they say makes work by itself.
+other. Jobs the orchestrator queues after reading them are held for a human, within the limits
+below.
 
 ### Jobs that follow a runner's request need approval
 
 The orchestrator reads runner requests as untrusted text. While a runner's request is open, or for
-`runners.approval.windowMin` (60) minutes after one last changed, **every job the orchestrator
-queues is parked** behind a `runner.job` approval. Owners and approvers decide it like any other
+`runners.approval.windowMin` minutes (1440, a day) after one last changed, **every job the
+orchestrator queues is parked** behind a `runner.job` approval. Owners and approvers decide it like any other
 approval: on the Approvals page, with `vespiary approvals approve <ref>`, or by replying in chat
 (WhatsApp, Telegram and the rest). Approved, the job is queued; denied, withdrawn or expired
 (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces this; the
-orchestrator's prompt cannot opt out of it. Jobs people queue themselves are never held.
+orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume or retry a held job,
+before or after a denial: only its approval or an admin releases it. Jobs people queue themselves
+are never held.
+
+The window is a heuristic. Vespiary does not know what the orchestrator remembers: its session
+resumes across restarts and it can reread a closed request, so a job it queues after the window on
+a runner's words (for example "in two days, queue X") is **not** held. Raise the window (up to
+10080, a week) if that matters, and treat the orchestrator's later work with the same care.
 
 ## Health and alerts
 

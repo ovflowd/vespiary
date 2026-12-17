@@ -100,8 +100,10 @@ Release notes are generated from the merged pull requests (see
   one. Systemd units in `deploy/systemd/`, and a `runner_instances` parameter in the Coder Azure VM
   template.
 - Jobs the orchestrator queues while a remote runner's request is open, or within
-  `runners.approval.windowMin` of one, are parked behind a `runner.job` approval and run only once a
-  human approves (dashboard, CLI or chat).
+  `runners.approval.windowMin` (a day by default) of one, are parked behind a `runner.job` approval
+  and run only once a human approves (dashboard, CLI or chat); the orchestrator cannot resume or
+  retry them. The window is a heuristic: a job queued after it on a runner's words is not held
+  ([docs/runners.md](docs/runners.md#jobs-that-follow-a-runners-request-need-approval)).
 - The store gains `runner_pools`, `runner_slots` and `runner_messages`, and `api_tokens` accepts
   the `runner` role (migration `004_runners`).
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
