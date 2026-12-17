@@ -127,11 +127,12 @@ const leaseCalls = primary => ({
 /**
  * Satellite side of the cluster API: the queue methods the executor uses,
  * with the same names and fencing semantics as the queue service (E_CONFLICT
- * when the lease is lost), carried over HTTPS to the primary's
- * `/api/v1/cluster/*`. The node id comes from the token binding on the
+ * when the lease is lost), carried to the primary's `/api/v1/cluster/*` over
+ * the node's tunnel while it is up, else over HTTPS. The node id comes from the token binding on the
  * primary, never from the request.
  *
- * @param {PrimaryClientOptions} options - The primary URL and node token
+ * @param {PrimaryClientOptions} options - The primary URL, node token and
+ * tunnel
  * @returns {RemoteQueueClient} The client
  */
 export const createRemoteQueueClient = options => {
@@ -145,6 +146,7 @@ export const createRemoteQueueClient = options => {
   return {
     remote: true,
     baseUrl: primary.baseUrl,
+    tunnel: options.tunnel ?? null,
 
     /**
      * Reads the primary's identity and this token's binding.

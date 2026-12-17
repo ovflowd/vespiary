@@ -7,6 +7,7 @@ import {
 import { isLoopbackAddress } from '#core/net.mjs';
 
 import { PRIMARY_TIMEOUT_MS } from './constants.mjs';
+import { TUNNEL_FALLBACK } from './tunnel-client.mjs';
 
 /** @import { PrimaryClient, PrimaryClientOptions } from './types.d.ts' */
 
@@ -101,7 +102,8 @@ const primaryError = (response, payload) => {
 };
 
 /**
- * A JSON client for the primary's API, authenticated with the node token.
+ * A JSON client for the primary's API, authenticated with the node token:
+ * over the tunnel while it is up, else over HTTPS.
  *
  * @param {PrimaryClientOptions} options - The primary URL, token, fetch and
  * default timeout
@@ -127,6 +129,18 @@ export const createPrimaryClient = options => {
      * @returns {Promise<any>} The parsed answer
      */
     async request(method, path, body, requestOptions = {}) {
+      const callTimeoutMs = requestOptions.timeoutMs ?? timeoutMs;
+
+      if (options.tunnel) {
+        const tunnelled = await options.tunnel.request(method, path, body, {
+          timeoutMs: callTimeoutMs,
+        });
+
+        if (tunnelled !== TUNNEL_FALLBACK) {
+          return tunnelled;
+        }
+      }
+
       /** @type {Record<string, string>} */
       const headers = {
         authorization: `Bearer ${options.token}`,
@@ -140,7 +154,7 @@ export const createPrimaryClient = options => {
           method,
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: AbortSignal.timeout(requestOptions.timeoutMs ?? timeoutMs),
+          signal: AbortSignal.timeout(callTimeoutMs),
           redirect: 'error',
         });
       } catch (error) {

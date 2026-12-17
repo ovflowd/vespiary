@@ -20,15 +20,30 @@ import {
  */
 
 /**
+ * Capabilities that need the node up: its jobs or runners stop when it goes
+ * quiet. A node with none of them (a laptop that only shares files) may
+ * sleep.
+ */
+const ALWAYS_ON = new Set(['agents', 'runners']);
+
+/**
  * Whether a node still heartbeats.
  *
  * @param {NodeInfo} node - The node row
  * @param {number} now - The current time in ms
  * @param {number} [staleAfterMs] - How long without a heartbeat is stale
- * @returns {NodeHealth} `stale` past the threshold, else `online`
+ * @returns {NodeHealth} `online` within the threshold; past it `stale`, or
+ * `asleep` for a node that runs nothing needing it up, which raises no alert
  */
-export const nodeHealth = (node, now, staleAfterMs = STALE_AFTER_MS) =>
-  now - node.lastSeenAt > staleAfterMs ? 'stale' : 'online';
+export const nodeHealth = (node, now, staleAfterMs = STALE_AFTER_MS) => {
+  if (now - node.lastSeenAt <= staleAfterMs) {
+    return 'online';
+  }
+
+  return node.capabilities.some(capability => ALWAYS_ON.has(capability))
+    ? 'stale'
+    : 'asleep';
+};
 
 /**
  * Every node with its health, the jobs it holds and whether it holds the

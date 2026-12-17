@@ -3,7 +3,11 @@ import { isLoopbackHost } from './primary.mjs';
 import { getRemoteQueue } from './queue.mjs';
 import { registerClusterRoutes } from './routes.mjs';
 import { createSatelliteAgent } from './satellite.mjs';
+import { createTunnelHub } from './tunnel-hub.mjs';
 
+/** @import { FastifyInstance } from 'fastify' */
+/** @import { IncomingMessage } from 'node:http' */
+/** @import { Duplex } from 'node:stream' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
@@ -32,9 +36,53 @@ const warnIfInsecure = (ctx, client) => {
 };
 
 /**
+ * Accepts node tunnels on the TCP listener. Any other upgrade is refused:
+ * nothing else in Vespiary speaks WebSocket.
+ *
+ * @param {FastifyInstance} app - The root Fastify instance
+ * @param {ModuleContext} ctx - The module context
+ * @param {ClusterModuleOptions['tunnel']} [timings] - The hub's timings
+ * @returns {Promise<void>}
+ */
+const mountTunnelHub = async (app, ctx, timings) => {
+  if (ctx.config.cluster.mode === 'satellite') {
+    return;
+  }
+
+  /** @type {import('./types.d.ts').TunnelHubOptions['inject']} */
+  const inject = request => app.inject(request);
+  const hub = createTunnelHub(ctx, { ...timings, inject });
+
+  /**
+   * Hands a tunnel upgrade to the hub and refuses any other.
+   *
+   * @param {IncomingMessage} req - The upgrade request
+   * @param {Duplex} socket - The raw connection
+   * @param {Buffer} head - Bytes read past the headers
+   * @returns {void}
+   */
+  const onUpgrade = (req, socket, head) => {
+    const { pathname } = new URL(req.url ?? '/', 'http://upgrade');
+
+    if (pathname !== hub.path) {
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+
+      return;
+    }
+
+    void hub.handleUpgrade(req, socket, head);
+  };
+
+  app.server.on('upgrade', onUpgrade);
+  app.addHook('preClose', async () => {
+    await hub.close();
+  });
+};
+
+/**
  * Cluster module, on every node. Standalone/member: serves the satellite API
- * and, while leader, watches for nodes that stopped heartbeating. Satellite:
- * keeps this node joined to its primary.
+ * and the node tunnels and, while leader, watches for nodes that stopped
+ * heartbeating. Satellite: keeps this node joined to its primary.
  *
  * @param {ClusterModuleOptions} [options] - Monitor and satellite timings
  * @returns {Module} The cluster module
@@ -88,5 +136,14 @@ export const createClusterModule = (options = {}) => {
     },
 
     routes: registerClusterRoutes,
+
+    /**
+     * Mounts the tunnel hub on the TCP listener.
+     *
+     * @param {FastifyInstance} app - The root Fastify instance
+     * @param {ModuleContext} ctx - The module context
+     * @returns {Promise<void>}
+     */
+    rootRoutes: (app, ctx) => mountTunnelHub(app, ctx, options.tunnel),
   };
 };

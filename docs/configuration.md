@@ -28,6 +28,7 @@ cluster:
   nodeName: node-a # default: the host name
   primaryUrl: null # satellite: https://primary.example.com
   nodeToken: null # satellite: a node token, as env:NAME or file:/path
+  transport: tunnel # satellite: tunnel (default) or https (polling only)
   labels: [] # job labels this node accepts
   capacity: null # jobs at once on this node; null = swarm.maxConcurrentJobs
   gpuCapacity: 1 # jobs with the gpu label at once on this node
@@ -47,6 +48,10 @@ seed: {} # see Seed below
   a time ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 - `member` mode needs a PostgreSQL store, and `satellite` mode needs `primaryUrl` and `nodeToken`.
   Without them the daemon refuses to start. [cluster.md](cluster.md) explains the modes.
+- `cluster.transport` is how a satellite reaches its primary: `tunnel`, the default, keeps one
+  outbound WebSocket open that carries its calls and the primary's calls to it, and uses HTTPS
+  while the tunnel is down; `https` only polls, so the primary can't reach the node
+  ([cluster.md](cluster.md#the-tunnel)).
 - `cluster.capabilities` is what the node does the first time it registers: `agents` (run jobs),
   `runners` and `files`. After that the store keeps it, and you change it with
   [`vespiary nodes capabilities`](cluster.md#capabilities). Without `agents` the node runs no jobs.
@@ -72,6 +77,7 @@ take `env:NAME` or `file:/path`.
 | `VESPIARY_NODE_NAME`       | `cluster.nodeName`                                                               |
 | `VESPIARY_PRIMARY_URL`     | `cluster.primaryUrl`                                                             |
 | `VESPIARY_NODE_TOKEN`      | `cluster.nodeToken`                                                              |
+| `VESPIARY_NODE_TRANSPORT`  | `cluster.transport` (`tunnel` or `https`)                                        |
 | `VESPIARY_NODE_LABELS`     | `cluster.labels`, comma-separated                                                |
 | `VESPIARY_NODE_CAPACITY`   | `cluster.capacity`                                                               |
 | `VESPIARY_GPU_CAPACITY`    | `cluster.gpuCapacity`                                                            |

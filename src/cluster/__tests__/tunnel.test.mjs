@@ -1,0 +1,417 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { after, before, describe, it } from 'node:test';
+
+import { WebSocket } from 'ws';
+
+import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { createProject } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { TUNNEL_PATH } from '../constants.mjs';
+import { createClusterModule } from '../index.mjs';
+import { jobFileSource } from '../job-files.mjs';
+import { getQueue } from '../queue.mjs';
+import { createRemoteQueueClient } from '../remote-queue.mjs';
+import { createTunnelClient, tunnelUrl } from '../tunnel-client.mjs';
+import { getTunnelHub } from '../tunnel-hub.mjs';
+import {
+  nodeFrame,
+  OP_PARAMS,
+  parseFrame,
+  primaryFrame,
+} from '../tunnel-protocol.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { TunnelHub } from '../types.d.ts' */
+
+const silent = createLogger({ level: 'silent' });
+
+/**
+ * Opens a raw WebSocket to the primary's tunnel path and resolves with the
+ * socket once open, or with the HTTP status it was refused with.
+ *
+ * @param {string} url
+ * @param {Record<string, string>} headers
+ * @returns {Promise<{ ws: WebSocket } | { status: number }>}
+ */
+const rawTunnel = (url, headers) =>
+  new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, { headers });
+    ws.on('open', () => resolve({ ws }));
+    ws.on('unexpected-response', (_request, response) => {
+      resolve({ status: response.statusCode ?? 0 });
+      response.resume();
+      ws.terminate();
+    });
+    ws.on('error', reject);
+  });
+
+/**
+ * @param {WebSocket} ws
+ * @returns {Promise<number>}
+ */
+const closeCode = async ws => {
+  const [code] = await once(ws, 'close');
+  return code;
+};
+
+/**
+ * Parses a node request frame for a method and path.
+ *
+ * @param {string} method
+ * @param {string} path
+ */
+const request = (method, path) =>
+  parseFrame(
+    nodeFrame,
+    JSON.stringify({ type: 'request', id: 1, method, path }),
+    false
+  );
+
+describe('tunnel protocol', () => {
+  it('accepts only the satellite API calls and known ops', () => {
+    assert.ok(request('POST', '/cluster/lease'));
+    assert.ok(request('GET', '/cluster/leased'));
+    assert.equal(request('GET', '/status'), null, 'no generic forwarding');
+    assert.equal(request('POST', '/cluster/leased'), null);
+    assert.equal(request('GET', '/cluster/../secrets'), null);
+    assert.equal(parseFrame(nodeFrame, Buffer.from('{}'), true), null);
+    assert.equal(parseFrame(nodeFrame, 'not json', false), null);
+    assert.equal(
+      parseFrame(
+        primaryFrame,
+        JSON.stringify({ type: 'call', id: 1, op: 'exec', params: {} }),
+        false
+      ),
+      null,
+      'the primary cannot ask a node to run anything'
+    );
+    assert.equal(
+      OP_PARAMS.logs.safeParse({ jobId: '../../etc', kind: 'output' }).success,
+      false
+    );
+    assert.equal(
+      OP_PARAMS.logs.safeParse({
+        jobId: 'j_1',
+        kind: 'output',
+        tail: 5,
+        offset: 0,
+      }).success,
+      false
+    );
+  });
+
+  it('builds the tunnel URL under the primary prefix', () => {
+    assert.equal(
+      tunnelUrl('https://vespiary.example.com/base/'),
+      `wss://vespiary.example.com/base${TUNNEL_PATH}`
+    );
+    assert.equal(
+      tunnelUrl('http://127.0.0.1:7700'),
+      `ws://127.0.0.1:7700${TUNNEL_PATH}`
+    );
+  });
+});
+
+describe('node tunnel', () => {
+  /** @type {TestDaemon} */
+  let primary;
+  /** @type {TunnelHub} */
+  let hub;
+
+  before(async () => {
+    primary = await startTestDaemon({
+      modules: [
+        createClusterModule({ tunnel: { pingMs: 50, graceMs: 5_000 } }),
+      ],
+    });
+    await createProject(primary.services, 'demo');
+    hub = /** @type {TunnelHub} */ (getTunnelHub(primary.daemon.ctx));
+  });
+
+  after(async () => {
+    await primary.stop();
+  });
+
+  /** @param {string} label */
+  const nodeToken = async label => {
+    const created = await primary.services.tokens.create({
+      label,
+      role: 'node',
+    });
+    return created;
+  };
+
+  /**
+   * @param {string} token
+   * @param {string} nodeId
+   */
+  const joinAs = (token, nodeId) =>
+    createRemoteQueueClient({ primaryUrl: primary.url, token }).join({
+      nodeId,
+      name: nodeId,
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+
+  it('carries a satellite daemon both ways with no inbound port on the node', async () => {
+    const { token } = await nodeToken('tunnel-sat');
+    await using satellite = await startTestDaemon({
+      env: {
+        VESPIARY_CLUSTER_MODE: 'satellite',
+        VESPIARY_PRIMARY_URL: primary.url,
+        VESPIARY_NODE_TOKEN: token,
+        VESPIARY_NODE_NAME: 'behind-nat',
+      },
+      modules: [
+        createClusterModule({ satellite: { intervalMs: 50, retryMinMs: 50 } }),
+      ],
+    });
+    const nodeId = satellite.daemon.ctx.nodeId;
+    await waitUntil(() => hub.connected(nodeId), { what: 'the tunnel' });
+
+    const status = await primary.adminFetch('/api/v1/cluster/status');
+    const view = await status.json();
+    const row = view.nodes.find(
+      (/** @type {any} */ node) => node.id === nodeId
+    );
+    assert.equal(row.tunnel.connected, true);
+    assert.equal(row.tunnel.version, VERSION);
+
+    const live = await primary.adminFetch(`/api/v1/nodes/${nodeId}/live`);
+    assert.equal(live.status, 200);
+    const body = await live.json();
+    assert.equal(body.via, 'tunnel');
+    assert.equal(body.health.ok, true);
+    assert.equal(body.status.name, 'behind-nat');
+    assert.deepEqual(body.status.capabilities, ['agents']);
+
+    const queue = /** @type {any} */ (getQueue(satellite.daemon.ctx));
+    assert.equal(queue.tunnel.connected(), true);
+    const queued = await primary.services.queue.enqueue(
+      { project: 'demo', title: 'over the tunnel', prompt: 'p' },
+      { by: 'test' }
+    );
+    const leased = await queue.lease({ nodeId, capacity: 1 });
+    assert.equal(leased?.id, queued.id);
+    assert.equal(leased?.leaseNode, nodeId);
+    assert.equal(
+      leased?.agent.mcpUrl,
+      `${primary.url}/mcp`,
+      'the MCP URL is the host the node reached, not the inject default'
+    );
+
+    const files = satellite.daemon.ctx.paths.job(queued.id);
+    await mkdir(files.dir, { recursive: true });
+    await writeFile(files.output, '{"line":1}\n{"line":2}\n');
+    const output = await primary.adminFetch(
+      `/api/v1/jobs/${queued.id}/output?tail=1`
+    );
+    assert.equal(output.status, 200);
+    const tailed = await output.text();
+    assert.equal(tailed, '{"line":2}\n');
+
+    const source = await jobFileSource(primary.daemon.ctx, queued.id, 'output');
+    assert.equal(source.remote, nodeId);
+    const all = await source.tail(0);
+    await writeFile(files.output, '{"line":1}\n{"line":2}\n{"line":3}\n');
+    const appended = await source.from(all.size ?? 0);
+    assert.equal(appended.text, '{"line":3}\n');
+
+    await assert.rejects(
+      hub.call(nodeId, 'logs', { jobId: 'j_neverran', kind: 'log' }),
+      /** @param {any} error */ error => error.code === 'E_NOT_FOUND'
+    );
+  });
+
+  it('refuses tunnels that are not a joined node token for its own node', async () => {
+    const url = tunnelUrl(primary.url);
+    const anonymous = await rawTunnel(url, {});
+    assert.deepEqual(anonymous, { status: 401 });
+
+    const admin = await primary.services.tokens.create({
+      label: 'admin',
+      role: 'admin',
+    });
+    const asAdmin = await rawTunnel(url, {
+      authorization: `Bearer ${admin.token}`,
+      'x-vespiary-node': 'n_x',
+    });
+    assert.deepEqual(asAdmin, { status: 403 });
+
+    const unbound = await nodeToken('unbound');
+    const notJoined = await rawTunnel(url, {
+      authorization: `Bearer ${unbound.token}`,
+      'x-vespiary-node': 'n_unbound',
+    });
+    assert.deepEqual(notJoined, { status: 403 });
+
+    const bound = await nodeToken('bound');
+    await joinAs(bound.token, 'n_boundone');
+    const other = await nodeToken('other');
+    await joinAs(other.token, 'n_othernode');
+    const spoofed = await rawTunnel(url, {
+      authorization: `Bearer ${bound.token}`,
+      'x-vespiary-node': 'n_othernode',
+    });
+    assert.deepEqual(spoofed, { status: 403 }, 'no tunnel for another node');
+
+    const elsewhere = await rawTunnel(
+      `${primary.url.replace('http', 'ws')}/mcp`,
+      {
+        authorization: `Bearer ${bound.token}`,
+      }
+    );
+    assert.deepEqual(elsewhere, { status: 404 }, 'no other upgrades');
+  });
+
+  it('closes a tunnel on a bad frame, a call outside the API and a revoked token', async () => {
+    const url = tunnelUrl(primary.url);
+    const created = await nodeToken('strict');
+    await joinAs(created.token, 'n_strict');
+    const headers = {
+      authorization: `Bearer ${created.token}`,
+      'x-vespiary-node': 'n_strict',
+    };
+
+    const first = /** @type {{ ws: WebSocket }} */ (
+      await rawTunnel(url, headers)
+    );
+    first.ws.send(
+      JSON.stringify({
+        type: 'request',
+        id: 1,
+        method: 'GET',
+        path: '/cluster/info',
+      })
+    );
+    const firstCode = await closeCode(first.ws);
+    assert.equal(firstCode, 4002, 'hello comes first');
+
+    const second = /** @type {{ ws: WebSocket }} */ (
+      await rawTunnel(url, headers)
+    );
+    second.ws.send(
+      JSON.stringify({ type: 'hello', session: 'session-1', version: VERSION })
+    );
+    const [welcome] = await once(second.ws, 'message');
+    assert.equal(JSON.parse(String(welcome)).type, 'welcome');
+    second.ws.send(
+      JSON.stringify({ type: 'request', id: 2, method: 'GET', path: '/tokens' })
+    );
+    const secondCode = await closeCode(second.ws);
+    assert.equal(secondCode, 4002, 'no generic forwarding');
+
+    const third = /** @type {{ ws: WebSocket }} */ (
+      await rawTunnel(url, headers)
+    );
+    third.ws.send(
+      JSON.stringify({ type: 'hello', session: 'session-1', version: VERSION })
+    );
+    const [again] = await once(third.ws, 'message');
+    assert.equal(JSON.parse(String(again)).resumed, true);
+    third.ws.send(
+      JSON.stringify({
+        type: 'request',
+        id: 3,
+        method: 'GET',
+        path: '/cluster/info',
+      })
+    );
+    const [info] = await once(third.ws, 'message');
+    const answer = JSON.parse(String(info));
+    assert.equal(answer.ok, true);
+    assert.equal(answer.result.boundNode, 'n_strict');
+
+    await primary.services.tokens.revoke(created.id);
+    const thirdCode = await closeCode(third.ws);
+    assert.equal(thirdCode, 4001);
+  });
+
+  it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async () => {
+    const created = await nodeToken('resume');
+    await joinAs(created.token, 'n_resume');
+    const tunnel = createTunnelClient({
+      primaryUrl: primary.url,
+      token: created.token,
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: primary.url,
+      token: created.token,
+      tunnel,
+    });
+    const node = {
+      nodeId: 'n_resume',
+      log: silent,
+      retryMinMs: 20,
+      handlers: {
+        health: async () => ({
+          ok: true,
+          version: VERSION,
+          uptimeMs: 1,
+          time: 1,
+        }),
+        status: async () => ({}),
+        logs: async () => ({ text: '' }),
+      },
+    };
+
+    const viaHttps = await client.info();
+    assert.equal(
+      viaHttps.boundNode,
+      'n_resume',
+      'HTTPS while there is no tunnel'
+    );
+
+    tunnel.start(node);
+    await waitUntil(() => hub.connected('n_resume'), { what: 'the tunnel' });
+    const over = await client.info();
+    assert.equal(over.boundNode, 'n_resume');
+
+    await tunnel.stop();
+    await waitUntil(() => !hub.connected('n_resume'), { what: 'the drop' });
+    const waiting = hub.call('n_resume', 'health', {}, { timeoutMs: 5_000 });
+    tunnel.start(node);
+    const health = await waiting;
+    assert.equal(health.ok, true);
+
+    const malformed = createTunnelClient({
+      primaryUrl: primary.url,
+      token: created.token,
+    });
+    await tunnel.stop();
+    malformed.start({
+      ...node,
+      handlers: { ...node.handlers, status: async () => ({ nope: 1 }) },
+    });
+    await waitUntil(() => hub.connected('n_resume'), { what: 'the tunnel' });
+    await assert.rejects(
+      hub.call('n_resume', 'status'),
+      /** @param {any} error */ error => error.code === 'E_UNAVAILABLE',
+      "a node's answer must match the op"
+    );
+    await malformed.stop();
+  });
+
+  it('keeps calls on HTTPS when the primary has no tunnel', async () => {
+    await using old = await startTestDaemon({ modules: [] });
+    const tunnel = createTunnelClient({
+      primaryUrl: old.url,
+      token: 'vsp_node_x_aaaaaaaaaaaaaaaaaaaaaaaa',
+    });
+    tunnel.start({
+      nodeId: 'n_old',
+      log: silent,
+      retryMinMs: 20,
+      handlers: /** @type {any} */ ({}),
+    });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(tunnel.connected(), false);
+    await tunnel.stop();
+  });
+});

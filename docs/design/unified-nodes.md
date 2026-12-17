@@ -1,6 +1,7 @@
 # Design: unified nodes
 
-Status: step 1 built (capabilities), steps 2 and 3 proposed.
+Status: step 1 built (capabilities); step 2's tunnel and reverse proxy built, `nodes add` and
+macOS/Windows nodes still to come; step 3 proposed.
 
 A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
 **capabilities**, each optional and each switched on or off later without joining again:
@@ -63,6 +64,23 @@ forward through the store's event table when a request lands on another member.
 
 Reconnects back off from 2 to 60 seconds. Proxies in front of the primary need WebSocket upgrades
 and an idle timeout above 30 seconds.
+
+What the first build of the tunnel does, and where it differs from the plan above:
+
+- JSON text frames, no binary: `hello`/`welcome`, then `request`/`response` from the node (only the
+  satellite API routes, run through the primary's own API with `inject`, so auth, validation and
+  rate limits are the ones HTTPS has) and `call`/`response` from the primary (`health`, `status`,
+  `logs`). Schemas in `src/cluster/tunnel-protocol.mjs`.
+- The HTTPS routes stay with no end date: the satellite uses them while the tunnel is down, and
+  for its first join, since the primary accepts a tunnel only from a joined node.
+- `health` is ws ping/pong plus a `health` call; liveness still comes from the heartbeat call,
+  which now rides the tunnel. `asleep` is in.
+- Resuming: the node's session id survives reconnects, and the primary's calls (all reads) wait
+  out a drop within 60 seconds and are sent again. The node's own calls in flight fail as a dropped
+  HTTPS request would, and their callers retry as before.
+- Not yet: `mcp` (workers still reach `instance.publicUrl`, which a satellite already reaches),
+  `files` (step 3), and forwarding between PostgreSQL members (a call to a satellite tunnelled to
+  another member fails with `E_UNAVAILABLE`).
 
 ## File sharing (step 3)
 

@@ -12,6 +12,20 @@ Each release's notes are its section of this file (see
   `vespiary init --capabilities` (and `cluster.capabilities` in `config.yaml`) sets what a node
   starts with, and init only offers agent CLIs to a joining node that runs agents. Runners and file
   sharing come next ([design](docs/design/unified-nodes.md)).
+- Satellites keep one outbound WebSocket tunnel to the primary (`/api/v1/cluster/tunnel`, over the
+  same HTTPS address), so a node behind NAT needs no open port, VPN or Tailscale. The tunnel
+  carries the satellite's calls (HTTPS remains the fallback while it is down, and for older
+  primaries) and the primary's read-only calls to the node: `vespiary nodes live <node>` and
+  `GET /api/v1/nodes/:id/live` ask a node how it is, and `jobs output`/`log` (follow included) read
+  a satellite's job files through it. Only a joined node token can open its own node's tunnel;
+  frames are schema-checked both ways and size-limited, and there is no generic forwarding
+  ([security](docs/security.md#node-tunnels)). New setting `cluster.transport` (`tunnel`, the
+  default, or `https`) and `VESPIARY_NODE_TRANSPORT`. `vespiary nodes ls`, `/cluster/status` and
+  the Nodes page show each satellite's tunnel. Reverse proxies must pass WebSocket upgrades on that
+  path.
+- A node with neither `agents` nor `runners` that goes quiet shows as `asleep` and raises no stale
+  alert.
+- New dependency: `ws`, for the tunnel.
 
 ## 0.2.0 (2026-12-17)
 

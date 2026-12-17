@@ -9,6 +9,9 @@ the orchestrator to keep going when a machine dies. Each node sets its mode with
 | `member`     | A shared PostgreSQL            | Everything; one member leads at a time      |
 | `satellite`  | None of its own for jobs       | Jobs only, leased from a primary over HTTPS |
 
+A satellite needs no open port, VPN or tailnet: it keeps [one outbound tunnel](#the-tunnel) to the
+primary's HTTPS address, so it works from behind NAT.
+
 ## Which one to pick
 
 - **More capacity:** keep your main machine `standalone` as the primary, and add helpers as
@@ -63,12 +66,14 @@ new orchestrator continues the work, not the conversation.
 ## Node health
 
 Every node heartbeats every 15 seconds. A node silent for 60 seconds is `stale`, and the leader
-posts an alert to the chat groups, and another when it comes back. `vespiary nodes ls`, or the
+posts an alert to the chat groups, and another when it comes back. A node with neither `agents` nor
+`runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert. `vespiary nodes ls`, or the
 dashboard's Nodes page, shows each node's health, capacity and running jobs, and which one leads.
 
 To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new.
 
 ```sh
+vespiary nodes live <node-id>        # ask a node how it is, over its tunnel
 vespiary nodes drain <node-id>
 vespiary nodes undrain <node-id>
 vespiary nodes rm <node-id>          # forget a node that is gone for good
@@ -132,7 +137,7 @@ The Helm chart runs members as a StatefulSet ([deployment/kubernetes.md](deploym
 
 ## Satellites
 
-A satellite leases jobs from a primary over HTTPS with a `node` token, runs them with its own agent
+A satellite leases jobs from a primary with a `node` token, runs them with its own agent
 CLIs and accounts, and reports progress, usage and results back. It has no access to the primary's
 store, secrets, chat or settings.
 
@@ -161,7 +166,8 @@ channels, which live on the primary.
 
 `init --join` checks that the URL answers, that the token is a `node` token, and that the target is
 not itself a satellite. It accepts plain `http://` only for loopback. `--insecure` allows it
-elsewhere, for a private network you trust such as a WireGuard or Tailscale address.
+elsewhere, for a private network you trust. The primary needs no VPN or tailnet to reach the
+satellite: the satellite only connects out, to the URL it joined.
 
 A job with labels runs only on a node that has all of them. A job without labels runs anywhere.
 A job also needs its project's labels. The `gpu` label is special: `--gpu` adds it, and a node runs
@@ -188,7 +194,9 @@ What stays where:
   job still succeeds, with `pushError` saying why, and `vespiary doctor` and the daemon's log warn
   about the default email.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
-  `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples.
+  `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
+  the satellite's tunnel is up, the primary's `vespiary jobs output` and `log`, follow included, and
+  the dashboard read the files from the satellite through it.
 
 If the primary is unreachable, running jobs keep going and the satellite keeps retrying. When it
 cannot renew a job's lease for most of the lease's life, it stops the job itself, so two nodes never
@@ -196,3 +204,35 @@ run it at once. It retries delivering a result for up to about a minute and a ha
 the lease. If the primary stays unreachable longer, the lease runs out and the job goes back to the
 queue and runs again. Lost answers do no harm: a retried lease request gets the lease already given,
 and a usage report sent twice counts once.
+
+### The tunnel
+
+Once joined, a satellite opens one WebSocket to the primary (`wss://<primary>/api/v1/cluster/tunnel`,
+`ws://` for a loopback primary) with its node token, and keeps it open. Nothing listens on the
+satellite. The tunnel carries:
+
+- **The satellite's calls:** join, heartbeats, leases, results, usage and samples, the same calls
+  and checks as over HTTPS. While the tunnel is down, they go over HTTPS, so a tunnel that never
+  comes up costs nothing but a warning in the log.
+- **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,
+  `GET /api/v1/nodes/:id/live`) and the job files it keeps. Runners and file sharing will use it
+  too. These are reads, so a call in flight when the tunnel drops is sent again when it comes back,
+  for up to its timeout.
+
+The primary pings every tunnel every 15 seconds and drops one that misses a pong. The satellite
+reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds. `vespiary nodes ls`
+and the Nodes page show each satellite's tunnel as up or down.
+
+A reverse proxy in front of the primary must pass WebSocket upgrades on `/api/v1/cluster/tunnel`
+and keep idle connections open for more than 30 seconds. With Caddy and Traefik that works as is;
+with nginx, add `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers to that
+location. An older primary without the tunnel answers the upgrade with 404, and the satellite keeps
+using HTTPS.
+
+`cluster.transport: https` (or `VESPIARY_NODE_TRANSPORT=https`) turns the tunnel off on a satellite.
+It then only polls, as before, and the primary can't call it. [security.md](security.md#node-tunnels)
+explains what a tunnel can and can't do.
+
+Each member of a PostgreSQL cluster holds the tunnels of the satellites connected to it. A call to
+a satellite whose tunnel is on another member fails with `E_UNAVAILABLE` for now; point satellites
+at one member's address, or ask that member.

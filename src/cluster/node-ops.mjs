@@ -1,0 +1,99 @@
+import { notFound } from '#core/errors.mjs';
+import { pathExists, readFrom, readTailOrGzipped } from '#core/fs.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import { TUNNEL_LOG_BYTES } from './constants.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TunnelHandlers } from './types.d.ts' */
+
+/** Lines a `logs` call returns when it names neither a tail nor an offset. */
+const DEFAULT_TAIL = 200;
+
+/**
+ * The read-only answers a node gives its primary over the tunnel: its health,
+ * its own status, and the output and stderr of jobs it ran, which stay on
+ * the node. Every parameter was checked against `OP_PARAMS` already.
+ *
+ * @param {ModuleContext} ctx - The node's module context
+ * @returns {TunnelHandlers} The handlers
+ */
+export const createNodeOps = ctx => {
+  const startedAt = ctx.clock.now();
+
+  /**
+   * How long this daemon has run.
+   *
+   * @returns {number} The uptime in ms
+   */
+  const uptimeMs = () => Math.max(0, ctx.clock.now() - startedAt);
+
+  return {
+    /**
+     * The node's liveness, as seen from the inside.
+     *
+     * @returns {Promise<object>} Version, uptime and the node's clock
+     */
+    async health() {
+      return {
+        ok: true,
+        version: VERSION,
+        uptimeMs: uptimeMs(),
+        time: ctx.clock.now(),
+      };
+    },
+
+    /**
+     * The node's own view of itself.
+     *
+     * @returns {Promise<object>} Its row, version, platform and uptime
+     */
+    async status() {
+      const self = await ctx.services.nodes.get(ctx.nodeId);
+
+      return {
+        nodeId: self.id,
+        name: self.name,
+        version: VERSION,
+        platform: process.platform,
+        capabilities: self.capabilities,
+        draining: self.draining,
+        capacity: self.capacity,
+        stats: self.stats ?? {},
+        uptimeMs: uptimeMs(),
+      };
+    },
+
+    /**
+     * The tail of a job file, or what was appended since an offset. Only
+     * jobs whose folder exists here, that is jobs this node ran.
+     *
+     * @param {{ jobId: string, kind: 'output' | 'log', tail?: number, offset?: number }}
+     * params - The job, which file, and a tail or an offset
+     * @returns {Promise<object>} The text, with the file size or new offset
+     */
+    async logs(params) {
+      const files = ctx.paths.job(params.jobId);
+      const path = params.kind === 'output' ? files.output : files.stderr;
+      const known = await pathExists(files.dir);
+
+      if (!known) {
+        throw notFound(`job ${params.jobId} did not run on this node`);
+      }
+
+      if (params.offset !== undefined) {
+        const chunk = await readFrom(path, params.offset, {
+          maxBytes: TUNNEL_LOG_BYTES,
+        });
+
+        return { text: chunk.text, offset: chunk.offset };
+      }
+
+      const tail = await readTailOrGzipped(path, params.tail ?? DEFAULT_TAIL, {
+        maxBytes: TUNNEL_LOG_BYTES,
+      });
+
+      return { text: tail.text, size: tail.size };
+    },
+  };
+};

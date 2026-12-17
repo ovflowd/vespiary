@@ -76,6 +76,7 @@ const ENV_OVERRIDES = [
   { name: 'VESPIARY_NODE_NAME', path: ['cluster', 'nodeName'] },
   { name: 'VESPIARY_PRIMARY_URL', path: ['cluster', 'primaryUrl'] },
   { name: 'VESPIARY_NODE_TOKEN', path: ['cluster', 'nodeToken'] },
+  { name: 'VESPIARY_NODE_TRANSPORT', path: ['cluster', 'transport'] },
   {
     name: 'VESPIARY_NODE_LABELS',
     path: ['cluster', 'labels'],

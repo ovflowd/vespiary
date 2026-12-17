@@ -8,6 +8,7 @@ import { TOKEN_BINDINGS } from '#services/constants.mjs';
 import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
 import { clusterView } from './health.mjs';
 import { joinBody, nodeBody } from './schemas.mjs';
+import { getTunnelHub } from './tunnel-hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -38,12 +39,18 @@ const primaryInfo = async ctx => {
  *
  * @param {ModuleContext} ctx - The module context
  * @returns {Promise<Record<string, unknown>>} The mode, this node and every
- * node's health
+ * node's health, with each satellite's tunnel
  */
 const clusterStatus = async ctx => {
   const view = await clusterView(ctx);
+  const hub = getTunnelHub(ctx);
+  const nodes = view.nodes.map(node =>
+    hub && node.role === 'satellite'
+      ? { ...node, tunnel: hub.info(node.id) }
+      : node
+  );
 
-  return { mode: ctx.config.cluster.mode, nodeId: ctx.nodeId, ...view };
+  return { mode: ctx.config.cluster.mode, nodeId: ctx.nodeId, ...view, nodes };
 };
 
 /**

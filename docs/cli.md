@@ -95,8 +95,8 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
-- `nodes`, cluster nodes: `ls`, `show`, `samples`, `capabilities` (what a node does: `agents`,
-  `runners`, `files`), `drain`, `undrain`, `rm`
+- `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`,
+  `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`
 - `tokens`, API tokens: `ls`, `create`, `revoke`

@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import { createRemoteQueueClient } from './remote-queue.mjs';
+import { createTunnelClient } from './tunnel-client.mjs';
 
 /**
  * @import {
@@ -41,9 +42,17 @@ export const getRemoteQueue = ctx => {
     );
   }
 
+  const tunnel =
+    cluster.transport === 'tunnel'
+      ? createTunnelClient({
+          primaryUrl: cluster.primaryUrl,
+          token: cluster.nodeToken,
+        })
+      : null;
   const client = createRemoteQueueClient({
     primaryUrl: cluster.primaryUrl,
     token: cluster.nodeToken,
+    tunnel,
   });
 
   clients.set(ctx.config, client);
@@ -53,9 +62,9 @@ export const getRemoteQueue = ctx => {
 
 /**
  * The queue the executor leases from: the shared store on standalone and
- * member nodes, the primary over HTTPS on a satellite. Both expose
- * lease/heartbeat/markRunning/complete/fail/leasedBy with the same fencing
- * semantics.
+ * member nodes, the primary (over its tunnel or HTTPS) on a satellite. Both
+ * expose lease/heartbeat/markRunning/complete/fail/leasedBy with the same
+ * fencing semantics.
  *
  * @param {Pick<ModuleContext, 'config' | 'services'>} ctx - Config and
  * services

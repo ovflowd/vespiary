@@ -10,6 +10,7 @@ import {
   RETRY_MIN_MS,
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
+import { createNodeOps } from './node-ops.mjs';
 
 /** @import { NodeCapability, NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -114,12 +115,14 @@ const runRounds = async (round, signal) => {
  * to this node id), then heartbeats every 15 s with the host stats the local
  * metrics module keeps on this node's row. Rejoins when the primary forgot
  * the node, and mirrors the primary's drain flag locally so the executor
- * stops leasing. Never throws: an unreachable primary is retried with
- * backoff.
+ * stops leasing. Once joined, it opens the node's tunnel, which then carries
+ * these calls and the primary's calls to the node. Never throws: an
+ * unreachable primary is retried with backoff.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {SatelliteOptions & { client: RemoteQueueClient }} options - The
- * primary's client, the heartbeat interval and the retry backoff
+ * primary's client, the heartbeat interval, the retry backoff and the
+ * tunnel's timings
  * @returns
  * {{ runOnce: () => Promise<boolean>, isJoined: () => boolean, start: () => void, stop: () => Promise<void> }}
  * The agent
@@ -151,6 +154,14 @@ export const createSatelliteAgent = (ctx, options) => {
 
         joined = true;
         log.info({ primary: client.baseUrl, instance }, 'joined the primary');
+        // The primary accepts a tunnel only from a joined node, so it opens
+        // after the first join; it keeps reconnecting on its own after that.
+        client.tunnel?.start({
+          nodeId: ctx.nodeId,
+          handlers: createNodeOps(ctx),
+          log,
+          ...options.tunnel,
+        });
       }
 
       await heartbeat(ctx, client);
@@ -216,6 +227,7 @@ export const createSatelliteAgent = (ctx, options) => {
     async stop() {
       controller?.abort();
       await running;
+      await client.tunnel?.stop();
     },
   };
 };

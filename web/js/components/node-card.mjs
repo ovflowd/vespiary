@@ -28,6 +28,45 @@ const runsNoJobs = node =>
   Array.isArray(node.capabilities) && !node.capabilities.includes('agents');
 
 /**
+ * A node's reachability. An asleep node only shares files, so going quiet is
+ * no fault.
+ *
+ * @param {{ health: string }} props - The node's health
+ * @returns {Markup} The badge
+ */
+const HealthBadge = ({ health }) => {
+  if (health === 'stale') {
+    return html`<${Badge} tone="danger">unreachable<//>`;
+  }
+
+  if (health === 'asleep') {
+    return html`<${Badge}
+      tone="neutral"
+      title="Silent, and runs nothing that needs it up"
+      >asleep<//
+    >`;
+  }
+
+  return html`<${Badge} tone="ok">online<//>`;
+};
+
+/**
+ * A satellite's tunnel to the primary, when the primary reports one.
+ *
+ * @param {{ tunnel: any }} props - The node's tunnel info
+ * @returns {Markup} The entry, or nothing for nodes without tunnels
+ */
+const TunnelEntry = ({ tunnel }) => {
+  if (!tunnel) {
+    return null;
+  }
+
+  return html`<${Entry} term="Tunnel"
+    >${tunnel.connected ? html`connected <${Time} at=${tunnel.since} />` : 'down, using HTTPS'}<//
+  >`;
+};
+
+/**
  * Leader, draining and reachability badges of a node.
  *
  * @param {{ node: any }} props - The node
@@ -38,7 +77,7 @@ const NodeBadges = ({ node }) =>
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
     ${runsNoJobs(node) ? html`<${Badge} plain=${true} title="No agents capability">no jobs<//>` : null}
-    ${node.health === 'stale' ? html`<${Badge} tone="danger">unreachable<//>` : html`<${Badge} tone="ok">online<//>`}
+    <${HealthBadge} health=${node.health} />
   </div>`;
 
 /**
@@ -68,6 +107,7 @@ const NodeFacts = ({ node, metrics, running }) => {
     >
     <${Entry} term="Running">${running}<//>
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
+    <${TunnelEntry} tunnel=${node.tunnel} />
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
   </dl>`;
 };
