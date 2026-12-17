@@ -67,8 +67,10 @@ The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
-- `orchestrator`: `status`, `start`, `stop`, `restart`, `nudge`, `pane`, `attach`, `use`, `enable`,
-  `disable`, `prompt`
+- `orchestrator`, the default orchestrator `main`: `status`, `start`, `stop`, `restart`, `nudge`,
+  `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
+- `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
+  `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `move`, `prio`, `clear`
@@ -118,7 +120,8 @@ Most dashboard pages match the group of the same name. The others:
 - Overview: `status`, `nodes ls` and `events`.
 - Nodes: `nodes`, and `janitor` for disk cleanup.
 - Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
-- Orchestrator: `orchestrator ...`, and `board show|set` for the board.
+- Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
+  the board.
 - Messaging & people: `messaging` and `people`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth`, `tokens`, `security log` and `audit`.
@@ -137,6 +140,24 @@ vespiary config set swarm.maxConcurrentJobs 6
 vespiary config get messaging.approvals --json
 vespiary config edit orchestrator           # YAML in $EDITOR, applied with version checks
 ```
+
+## Orchestrators
+
+`main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
+it. Add more, each with its own provider, model and account, to share the work and the usage limits
+([how they share it](architecture.md#several-orchestrators)):
+
+```sh
+vespiary orchestrators add work claude --account acc_01...   # a second Claude account
+vespiary orchestrators add night codex:gpt-5 --mode headless
+vespiary orchestrators ls                    # state, claims, usage limit, tokens today
+vespiary orchestrators set work --enabled off
+vespiary orchestrators restart work
+vespiary orchestrators attach work           # its tmux session; Ctrl-b d detaches
+vespiary orchestrators rm night              # ends its session and revokes its token
+```
+
+`main` cannot be removed, only disabled.
 
 ## `vespiary init`
 

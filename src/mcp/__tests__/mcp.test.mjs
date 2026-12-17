@@ -30,6 +30,9 @@ const ORCHESTRATOR_ONLY = [
   'job_retry',
   'ack_jobs',
   'notify_humans',
+  'claim_work',
+  'release_work',
+  'list_claims',
 ];
 const AGENT_PLUS = ['post_request', 'request_approval', 'report_progress'];
 /** Read tools a job's agent shares, limited to its own job and requests. */
@@ -844,5 +847,92 @@ describe('MCP server', () => {
     assert.equal(live.data.orchestrator.usageWindows[0]?.usedPercent, 23);
     assert.equal(status.orchestrator.usageWindows[0]?.usedPercent, 23);
     assert.match(text.text, /Orchestrator account usage windows: session 23%/);
+  });
+
+  it('shows each orchestrator its own requests, guards replies and shares claims and the board', async () => {
+    /** @type {Record<string, Client>} */
+    const peers = {};
+    for (const [id, scope] of [
+      ['main', 'orchestrator'],
+      ['second', 'orchestrator:second'],
+    ]) {
+      const created = await d.services.tokens.create({
+        label: scope,
+        role: 'orchestrator',
+        scope,
+      });
+      peers[id] = await connect(d.url, created.token);
+    }
+    const main = /** @type {Client} */ (peers.main);
+    const second = /** @type {Client} */ (peers.second);
+    try {
+      const mine = await d.services.requests.post({
+        text: 'for main',
+        source: 'mcp',
+        fromLabel: 'worker',
+      });
+      const theirs = await d.services.requests.post({
+        text: 'for second',
+        source: 'mcp',
+        fromLabel: 'worker',
+      });
+      await d.services.leases.acquire(
+        `orchestrator.claim:request:${mine.id}`,
+        'main',
+        60_000
+      );
+      await d.services.leases.acquire(
+        `orchestrator.claim:request:${theirs.id}`,
+        'second',
+        60_000
+      );
+
+      const listed = await ok(main, 'list_requests');
+      const ids = new Set(
+        listed.data.requests.map((/** @type {any} */ r) => r.id)
+      );
+      assert.ok(ids.has(mine.id));
+      assert.ok(!ids.has(theirs.id));
+      const all = await ok(main, 'list_requests', { all: true });
+      assert.match(all.text, /handled by second/);
+      const refused = await call(main, 'reply', {
+        id: theirs.id,
+        text: 'mine',
+      });
+      assert.equal(refused.isError, true);
+      assert.match(refused.text, /handled by orchestrator second/);
+      await ok(second, 'reply', { id: theirs.id, text: 'done', close: true });
+      await ok(main, 'reply', { id: mine.id, text: 'done', close: true });
+
+      await ok(main, 'claim_work', { key: 'demo/docs' });
+      const taken = await call(second, 'claim_work', { key: 'demo/docs' });
+      assert.equal(taken.isError, true);
+      assert.match(taken.text, /claimed by orchestrator main/);
+      const claims = await ok(second, 'list_claims');
+      assert.deepEqual(
+        claims.data.claims.map((/** @type {any} */ c) => [c.key, c.holder]),
+        [['demo/docs', 'main']]
+      );
+      const notTheirs = await call(second, 'release_work', {
+        key: 'demo/docs',
+      });
+      assert.equal(notTheirs.isError, true);
+      await ok(main, 'release_work', { key: 'demo/docs' });
+      await ok(second, 'claim_work', { key: 'demo/docs', ttl_min: 5 });
+      await ok(second, 'release_work', { key: 'demo/docs' });
+      const agentClaim = await call(clients.agent, 'claim_work', {
+        key: 'demo/x',
+      });
+      assert.equal(agentClaim.isError, true);
+
+      await ok(main, 'set_status', { text: 'main board' });
+      await ok(second, 'set_status', { text: 'second board' });
+      const board = await d.services.board.get();
+      assert.match(board.text, /## Orchestrator `main`\n\nmain board/);
+      assert.match(board.text, /## Orchestrator `second`\n\nsecond board/);
+    } finally {
+      await main.close();
+      await second.close();
+    }
   });
 });

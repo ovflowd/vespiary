@@ -1,9 +1,9 @@
 import {
   ADOPTED,
   FINISHED_JOB_EVENTS,
-  ORCHESTRATOR_ACTOR,
   WATCHED_SECTIONS,
 } from './constants.mjs';
+import { orchestratorOfActor } from './instances.mjs';
 import { ownerChatMessage } from './messages.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -70,14 +70,22 @@ const onRequestPosted = async (wiring, event) => {
   const { runtime, headless } = wiring;
   const { services } = runtime;
   const { data } = event;
-  if (
-    data.source !== 'chat' ||
-    typeof data.personId !== 'string' ||
-    typeof data.requestId !== 'string'
-  ) {
-    if (typeof data.requestId === 'string') {
-      headless.wake(`new request ${data.requestId} from ${String(data.from)}`);
-    }
+  if (typeof data.requestId !== 'string') {
+    return;
+  }
+
+  // Each orchestrator hears every request; only the one it goes to acts.
+  const mine = await runtime.coordinator.owns(
+    runtime.id,
+    'request',
+    data.requestId
+  );
+  if (!mine) {
+    return;
+  }
+
+  if (data.source !== 'chat' || typeof data.personId !== 'string') {
+    headless.wake(`new request ${data.requestId} from ${String(data.from)}`);
 
     return;
   }
@@ -101,7 +109,7 @@ const onRequestPosted = async (wiring, event) => {
     dm: request.chatKind === 'dm',
     text: request.text,
   });
-  const settings = await services.settings.get('orchestrator');
+  const settings = await runtime.orchestratorSettings();
   if (settings.mode === 'headless') {
     headless.wake(line);
 
@@ -126,7 +134,7 @@ const onApproval = async ({ runtime, headless }, event) => {
   }
 
   const approval = await runtime.services.approvals.get(event.data.ref);
-  if (approval.requestedBy !== ORCHESTRATOR_ACTOR) {
+  if (approval.requestedBy !== runtime.identity.actor) {
     return;
   }
 
@@ -146,15 +154,28 @@ const onApproval = async ({ runtime, headless }, event) => {
  *
  * @param {Wiring} wiring - The controller's parts
  * @param {VespiaryEvent} event - A `job.*` event
- * @returns {void}
+ * @returns {Promise<void>}
  */
-const onJobFinished = ({ headless }, event) => {
+const onJobFinished = async ({ runtime, headless }, event) => {
   if (!FINISHED_JOB_EVENTS.has(event.type)) {
     return;
   }
 
-  const id =
-    typeof event.data.jobId === 'string' ? event.data.jobId : event.subjectId;
+  const id = String(
+    typeof event.data.jobId === 'string' ? event.data.jobId : event.subjectId
+  );
+  const { coordinator } = runtime;
+  if (coordinator.ids().length > 1) {
+    // A job's result goes back to the orchestrator that queued it.
+    const job = await runtime.services.jobs.get(id);
+    const mine = await coordinator.owns(runtime.id, 'job', id, {
+      preferred: orchestratorOfActor(job.createdBy),
+    });
+    if (!mine) {
+      return;
+    }
+  }
+
   headless.wake(`job ${id} ${event.type.slice(4)}`);
 };
 
@@ -172,7 +193,7 @@ const applySettings = async (wiring, by) => {
     return;
   }
 
-  const settings = await runtime.services.settings.get('orchestrator');
+  const settings = await runtime.orchestratorSettings();
   try {
     await setup.refreshInstructions();
   } catch (error) {

@@ -1,238 +1,349 @@
-import { z } from 'zod';
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
 
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
-import { actorOf, audit, validate } from '#api/helpers.mjs';
-import { unavailable } from '#core/errors.mjs';
-
-import {
-  NOT_HERE,
-  PANE_VIEW_LINES,
-  TMUX_SESSION,
-  TMUX_SOCKET,
-} from './constants.mjs';
+import { TMUX_SOCKET } from './constants.mjs';
 import { createOrchestrator } from './controller.mjs';
+import { Coordinator } from './coordinator.mjs';
+import { identityOf, orchestratorSpecs } from './instances.mjs';
+import { registerRoutes } from './routes.mjs';
 import { createTmux } from './tmux.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { Orchestrator } from './controller.mjs' */
+/** @import { OrchestratorDeps, Tmux } from './types.d.ts' */
+
+/** @typedef {Omit<OrchestratorDeps, 'ctx' | 'tmux' | 'id' | 'coordinator'>} ControllerOptions */
 /**
- * @import {
- *   OrchestratorDeps,
- *   OrchestratorStatus,
- *   Tmux,
- * } from './types.d.ts'
+ * @typedef {object} TmuxOptions
+ * @property {Tmux} [tmux] - The session of `main`, for tests
+ * @property {(session: string) => Tmux} [createTmux] - Makes the session of
+ * each orchestrator, for tests
  */
-
-/** @typedef {Omit<OrchestratorDeps, 'ctx' | 'tmux'> & { tmux?: Tmux }} OrchestratorModuleOptions */
-
-const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
-
-const nudgeBody = z.strictObject({
-  text: z.string().trim().min(1).max(4000).optional(),
-});
-const paneQuery = z.object({
-  lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
-});
+/** @typedef {ControllerOptions & TmuxOptions} OrchestratorModuleOptions */
 
 /**
- * The status off the node that runs the orchestrator.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {OrchestratorModuleOptions} options - The module options, for the tmux
- * socket and session
- * @returns {Promise<Record<string, unknown>>} The status
+ * The orchestrators running on the leader: one controller per configured
+ * orchestrator, sharing one coordinator, added and removed as the
+ * `orchestrator` settings section changes.
  */
-const idleStatus = async (ctx, options) => {
-  const settings = await ctx.services.settings.get('orchestrator');
+class Fleet {
+  /** @type {Map<string, Orchestrator>} */
+  #controllers = new Map();
 
-  return {
-    state: 'stopped',
-    active: false,
-    leader: ctx.isLeader(),
-    node: ctx.nodeId,
-    enabled: settings.enabled,
-    provider: settings.provider,
-    model: settings.model,
-    mode: settings.mode,
-    session: null,
-    attach: {
-      socket: options.tmux?.socket ?? TMUX_SOCKET,
-      session: options.tmux?.session ?? TMUX_SESSION,
-    },
-  };
-};
+  /** @type {Map<string, Tmux>} */
+  #tmux = new Map();
 
-/**
- * Starts, stops or restarts the session.
- *
- * @param {Orchestrator} orchestrator - The controller
- * @param {(typeof SESSION_ACTIONS)[number]} action - What to do
- * @param {{ by: string }} actor - Who asked
- * @returns {Promise<OrchestratorStatus>} The status after it
- */
-const runSessionAction = (orchestrator, action, actor) => {
-  if (action === 'start') {
-    return orchestrator.startSession(actor);
-  }
+  /** @type {(() => void)[]} */
+  #unsubscribers = [];
 
-  if (action === 'stop') {
-    return orchestrator.stopSession(actor);
-  }
+  /** Serializes reconciling, so two settings changes never race. */
+  #locks = createKeyedLocks();
 
-  return orchestrator.restart(actor);
-};
-
-/**
- * Mounts the start, stop and restart routes.
- *
- * @param {FastifyInstance} app - The API server
- * @param {ModuleContext} ctx - The module context
- * @param {() => Orchestrator} current - The running controller; throws off its
- * node
- * @returns {void}
- */
-const registerSessionRoutes = (app, ctx, current) => {
-  for (const action of SESSION_ACTIONS) {
-    app.post(
-      `/orchestrator/${action}`,
-      { preHandler: requireAdmin() },
-      async request => {
-        const orchestrator = current();
-        const actor = actorOf(request);
-        const status = await runSessionAction(orchestrator, action, actor);
-        await audit(ctx.services, request, {
-          action: `orchestrator.${action}`,
-          target: ctx.nodeId,
-        });
-
-        return status;
-      }
-    );
-  }
-};
-
-/**
- * Mounts the orchestrator's routes.
- *
- * @param {FastifyInstance} app - The API server
- * @param {ModuleContext} ctx - The module context
- * @param
- * {{ controller: () => Orchestrator | null, options: OrchestratorModuleOptions }}
- * module - The controller and the module options
- * @returns {void}
- */
-const registerRoutes = (app, ctx, { controller, options }) => {
   /**
-   * The running controller.
+   * Creates the fleet of this node.
    *
-   * @returns {Orchestrator} The controller
+   * @param {ModuleContext} ctx - The module context
+   * @param {OrchestratorModuleOptions} options - Dependencies to replace, for
+   * tests
    */
-  const current = () => {
-    const instance = controller();
-    if (!instance) {
-      throw unavailable(NOT_HERE);
+  constructor(ctx, options) {
+    this.ctx = ctx;
+    this.options = options;
+    this.coordinator = new Coordinator({
+      services: ctx.services,
+      clock: ctx.clock,
+      log: ctx.log.child({ component: 'orchestrator' }),
+    });
+  }
+
+  /**
+   * The tmux session of an orchestrator: the injected one for `main` in
+   * tests, else one named after the orchestrator.
+   *
+   * @param {string} id - The orchestrator
+   * @returns {Tmux} Its session
+   */
+  tmuxOf(id) {
+    const known = this.#tmux.get(id);
+    if (known) {
+      return known;
     }
 
-    return instance;
-  };
-
-  app.get('/orchestrator/status', { preHandler: requireRead() }, async () => {
-    const instance = controller();
-
-    return instance ? instance.status() : idleStatus(ctx, options);
-  });
-
-  app.get(
-    '/orchestrator/pane',
-    { preHandler: requireAdmin() },
-    async request => {
-      const { lines } = validate(paneQuery, request.query, 'query');
-
-      return current().pane({ lines });
+    const { tmuxSession } = identityOf(id, this.ctx.paths);
+    const { tmux, createTmux: makeTmux } = this.options;
+    let created;
+    if (tmux && id === MAIN_ORCHESTRATOR) {
+      created = tmux;
+    } else if (makeTmux) {
+      created = makeTmux(tmuxSession);
+    } else {
+      created = createTmux({ session: tmuxSession });
     }
-  );
 
-  registerSessionRoutes(app, ctx, current);
+    this.#tmux.set(id, created);
 
-  app.post(
-    '/orchestrator/nudge',
-    { preHandler: requireAdmin() },
-    async request => {
-      const { text } = validate(nudgeBody, request.body, 'body');
-      const result = await current().nudge({ by: actorOf(request).by, text });
-      await audit(ctx.services, request, {
-        action: 'orchestrator.nudge',
-        target: ctx.nodeId,
-        data: { message: Boolean(text) },
+    return created;
+  }
+
+  /**
+   * The controller of an orchestrator, when it runs here.
+   *
+   * @param {string} id - The orchestrator
+   * @returns {Orchestrator | null} The controller
+   */
+  get(id) {
+    return this.#controllers.get(id) ?? null;
+  }
+
+  /**
+   * Every controller running here.
+   *
+   * @returns {Orchestrator[]} The controllers
+   */
+  all() {
+    return [...this.#controllers.values()];
+  }
+
+  /**
+   * Starts a controller for every configured orchestrator, and stops the ones
+   * no longer configured, killing their sessions.
+   *
+   * @returns {Promise<void>}
+   */
+  async #reconcileNow() {
+    const section = await this.ctx.services.settings.get('orchestrator');
+    const wanted = new Set(orchestratorSpecs(section).map(spec => spec.id));
+    for (const [id, controller] of this.#controllers) {
+      if (!wanted.has(id)) {
+        this.#controllers.delete(id);
+        await controller.retire();
+      }
+    }
+
+    for (const id of wanted) {
+      if (this.#controllers.has(id)) {
+        continue;
+      }
+
+      const controller = createOrchestrator({
+        ...this.options,
+        ctx: this.ctx,
+        id,
+        tmux: this.tmuxOf(id),
+        coordinator: this.coordinator,
       });
-
-      return result;
+      this.#controllers.set(id, controller);
+      await controller.start();
     }
-  );
-};
+  }
+
+  /**
+   * Reconciles after the ones already queued.
+   *
+   * @returns {Promise<void>}
+   */
+  reconcile() {
+    return this.#locks.run('reconcile', () => this.#reconcileNow());
+  }
+
+  /**
+   * Reconciles after a settings change, logging a failure.
+   *
+   * @param {VespiaryEvent} event - The `settings.changed` event
+   * @returns {Promise<void>}
+   */
+  async #onSettings(event) {
+    if (event.data.section !== 'orchestrator') {
+      return;
+    }
+
+    try {
+      await this.reconcile();
+    } catch (error) {
+      this.ctx.log.error({ err: error }, 'could not apply the orchestrators');
+    }
+  }
+
+  /**
+   * Drops the claim of a request that was closed, or of jobs acknowledged.
+   *
+   * @param {VespiaryEvent} event - `request.closed` or `job.updated`
+   * @returns {Promise<void>}
+   */
+  async #release(event) {
+    if (event.type === 'request.closed') {
+      await this.coordinator.release('request', String(event.data.requestId));
+
+      return;
+    }
+
+    if (event.data.acked !== true || !Array.isArray(event.data.jobIds)) {
+      return;
+    }
+
+    for (const id of event.data.jobIds) {
+      await this.coordinator.release('job', String(id));
+    }
+  }
+
+  /**
+   * Releases a finished item's claim, logging a failure.
+   *
+   * @param {VespiaryEvent} event - The event
+   * @returns {Promise<void>}
+   */
+  async #onDone(event) {
+    if (this.coordinator.ids().length <= 1) {
+      return;
+    }
+
+    try {
+      await this.#release(event);
+    } catch (error) {
+      this.ctx.log.warn({ err: error }, 'could not release a claim');
+    }
+  }
+
+  /**
+   * Starts every orchestrator and follows changes to the list.
+   *
+   * @returns {Promise<void>}
+   */
+  async start() {
+    const { events } = this.ctx;
+    this.#unsubscribers = [
+      events.on('settings.changed', event => void this.#onSettings(event)),
+      events.on('request.closed', event => void this.#onDone(event)),
+      events.on('job.updated', event => void this.#onDone(event)),
+    ];
+    await this.reconcile();
+  }
+
+  /**
+   * Stops every controller; their sessions keep running for the next leader.
+   *
+   * @returns {Promise<void>}
+   */
+  async stop() {
+    for (const unsubscribe of this.#unsubscribers) {
+      unsubscribe();
+    }
+
+    this.#unsubscribers = [];
+    await this.#locks.run('reconcile', async () => {});
+    const controllers = this.all();
+    this.#controllers.clear();
+    for (const controller of controllers) {
+      await controller.stop();
+    }
+  }
+}
 
 /**
- * The `orchestrator` module (leader only). Routes are mounted on every node;
- * off the leader they report the orchestrator as not running here and refuse
- * actions.
+ * The `orchestrator` module (leader only): runs every configured
+ * orchestrator. Routes are mounted on every node; off the leader they report
+ * the orchestrators as not running here and refuse actions.
  *
  * @param {OrchestratorModuleOptions} [options] - Dependencies to replace, for
  * tests
- * @returns {Module} The module
+ * @returns {Module & { fleet: () => Fleet | null }} The module
  */
 export const createOrchestratorModule = (options = {}) => {
-  /** @type {Orchestrator | null} */
-  let controller = null;
+  /** @type {Fleet | null} */
+  let fleet = null;
 
   /**
-   * The controller, when it runs on this node.
+   * Where an orchestrator's tmux session lives, before or without a fleet.
    *
-   * @returns {Orchestrator | null} The controller
+   * @param {ModuleContext} ctx - The module context
+   * @param {string} id - The orchestrator
+   * @returns {{ socket: string, session: string }} The tmux target
    */
-  const getController = () => controller;
+  const tmuxTarget = (ctx, id) => {
+    const tmux = fleet?.get(id)?.tmux;
+    if (tmux) {
+      return { socket: tmux.socket, session: tmux.session };
+    }
+
+    if (id === MAIN_ORCHESTRATOR && options.tmux) {
+      return { socket: options.tmux.socket, session: options.tmux.session };
+    }
+
+    return {
+      socket: TMUX_SOCKET,
+      session: identityOf(id, ctx.paths).tmuxSession,
+    };
+  };
 
   return {
     name: 'orchestrator',
     leaderOnly: true,
 
     /**
-     * Starts the controller: this node leads.
+     * The fleet, for tests.
+     *
+     * @returns {Fleet | null} The fleet while this node leads
+     */
+    fleet: () => fleet,
+
+    /**
+     * Starts the orchestrators: this node leads.
      *
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async start(ctx) {
-      const instance = createOrchestrator({
-        ...options,
-        ctx,
-        tmux: options.tmux ?? createTmux(),
-      });
+      const instance = new Fleet(ctx, options);
+      fleet = instance;
       await instance.start();
-      controller = instance;
     },
 
     /**
-     * Stops the controller; the session keeps running for the next leader.
+     * Stops the orchestrators; their sessions keep running for the next
+     * leader.
      *
      * @returns {Promise<void>}
      */
     async stop() {
-      const instance = controller;
-      controller = null;
+      const instance = fleet;
+      fleet = null;
       await instance?.stop();
     },
 
     /**
-     * Mounts the orchestrator routes, which reach the controller once it
-     * exists.
+     * Mounts the orchestrator routes, which reach the controllers once they
+     * exist.
      *
      * @param {FastifyInstance} app - The API server
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {
-      registerRoutes(app, ctx, { controller: getController, options });
+      registerRoutes(app, ctx, {
+        /**
+         * The controller of an orchestrator, while this node leads.
+         *
+         * @param {string} id - The orchestrator
+         * @returns {Orchestrator | null} The controller
+         */
+        get: id => fleet?.get(id) ?? null,
+        /**
+         * The tmux socket of an orchestrator.
+         *
+         * @param {string} id - The orchestrator
+         * @returns {string} The socket
+         */
+        tmuxSocket: id => tmuxTarget(ctx, id).socket,
+        /**
+         * The tmux session of an orchestrator.
+         *
+         * @param {string} id - The orchestrator
+         * @returns {string} The session
+         */
+        tmuxSession: id => tmuxTarget(ctx, id).session,
+      });
     },
   };
 };

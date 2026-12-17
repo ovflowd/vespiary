@@ -1,0 +1,202 @@
+import { join } from 'node:path';
+
+import {
+  MAIN_ORCHESTRATOR,
+  orchestratorInstanceSchema,
+} from '#config/sections/agents.mjs';
+import { conflict, notFound } from '#core/errors.mjs';
+import { parseInput } from '#services/utils.mjs';
+
+import { KV, TMUX_SESSION } from './constants.mjs';
+
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+/**
+ * @import {
+ *   OrchestratorIdentity,
+ *   OrchestratorSpec,
+ * } from './types.d.ts'
+ */
+
+/** @typedef {Settings['orchestrator']} OrchestratorSection */
+
+/** The fields each orchestrator has of its own. */
+const OWN_FIELDS = /** @type {const} */ ([
+  'provider',
+  'model',
+  'account',
+  'mode',
+  'enabled',
+]);
+
+/** The token scope and label prefix of every orchestrator but `main`. */
+const SCOPE_PREFIX = 'orchestrator:';
+
+/**
+ * Every configured orchestrator, `main` (the section's own fields) first.
+ *
+ * @param {OrchestratorSection} section - The `orchestrator` section
+ * @returns {OrchestratorSpec[]} The orchestrators
+ */
+export const orchestratorSpecs = section => [
+  {
+    id: MAIN_ORCHESTRATOR,
+    provider: section.provider,
+    model: section.model,
+    account: section.account,
+    mode: section.mode,
+    enabled: section.enabled,
+  },
+  ...section.instances,
+];
+
+/**
+ * The section as one orchestrator sees it: the shared prompt, guard and
+ * routing with its own provider, model, account, mode and switch. A removed
+ * orchestrator reads as disabled, so its controller stops.
+ *
+ * @param {OrchestratorSection} section - The `orchestrator` section
+ * @param {string} id - The orchestrator
+ * @returns {OrchestratorSection} Its settings
+ */
+export const settingsFor = (section, id) => {
+  const spec = orchestratorSpecs(section).find(item => item.id === id);
+  if (!spec) {
+    return { ...section, enabled: false };
+  }
+
+  return { ...section, ...spec };
+};
+
+/**
+ * Where one orchestrator keeps its state, folder, token and tmux session.
+ * `main` keeps the names a single orchestrator always had, so an upgrade
+ * adopts its running session and continues its conversation.
+ *
+ * @param {string} id - The orchestrator
+ * @param {Pick<Paths, 'home' | 'orchestrator'>} paths - The data paths
+ * @returns {OrchestratorIdentity} Its names
+ */
+export const identityOf = (id, paths) => {
+  if (id === MAIN_ORCHESTRATOR) {
+    return {
+      id,
+      kv: KV,
+      dir: paths.orchestrator,
+      scope: 'orchestrator',
+      actor: 'token:orchestrator',
+      tmuxSession: TMUX_SESSION,
+    };
+  }
+
+  return {
+    id,
+    kv: `${KV}:${id}`,
+    dir: join(paths.home, 'orchestrators', id),
+    scope: `${SCOPE_PREFIX}${id}`,
+    actor: `token:${SCOPE_PREFIX}${id}`,
+    tmuxSession: `${TMUX_SESSION}-${id}`,
+  };
+};
+
+/**
+ * The orchestrator a token scope belongs to.
+ *
+ * @param {string | null | undefined} scope - The token's scope
+ * @returns {string | null} Its id, or null for any other token
+ */
+export const orchestratorOfScope = scope => {
+  if (scope === 'orchestrator') {
+    return MAIN_ORCHESTRATOR;
+  }
+
+  return scope?.startsWith(SCOPE_PREFIX)
+    ? scope.slice(SCOPE_PREFIX.length)
+    : null;
+};
+
+/**
+ * The orchestrator an actor (`token:<label>`, as audit rows and `created_by`
+ * hold it) is.
+ *
+ * @param {string | null | undefined} actor - The actor
+ * @returns {string | null} Its id, or null for anyone else
+ */
+export const orchestratorOfActor = actor =>
+  actor?.startsWith('token:') ? orchestratorOfScope(actor.slice(6)) : null;
+
+/**
+ * The section patch that adds an orchestrator.
+ *
+ * @param {OrchestratorSection} section - The current section
+ * @param {unknown} input - The new orchestrator, validated here
+ * @returns {Partial<OrchestratorSection>} The patch
+ */
+export const addInstancePatch = (section, input) => {
+  const spec = parseInput(orchestratorInstanceSchema, input, 'orchestrator');
+  if (orchestratorSpecs(section).some(item => item.id === spec.id)) {
+    throw conflict(`orchestrator ${spec.id} already exists`);
+  }
+
+  return { instances: [...section.instances, spec] };
+};
+
+/**
+ * The section patch that changes one orchestrator's own fields; `main`'s are
+ * the section's top-level fields.
+ *
+ * @param {OrchestratorSection} section - The current section
+ * @param {string} id - The orchestrator
+ * @param {Partial<Omit<OrchestratorSpec, 'id'>>} patch - The fields to change
+ * @returns {Partial<OrchestratorSection>} The patch
+ */
+export const updateInstancePatch = (section, id, patch) => {
+  const own = Object.fromEntries(
+    OWN_FIELDS.filter(key => patch[key] !== undefined).map(key => [
+      key,
+      patch[key],
+    ])
+  );
+  if (id === MAIN_ORCHESTRATOR) {
+    return own;
+  }
+
+  const index = section.instances.findIndex(item => item.id === id);
+  if (index === -1) {
+    throw notFound(`orchestrator ${id} not found`);
+  }
+
+  const instances = section.instances.map((item, at) =>
+    at === index
+      ? parseInput(
+          orchestratorInstanceSchema,
+          { ...item, ...own },
+          'orchestrator'
+        )
+      : item
+  );
+
+  return { instances };
+};
+
+/**
+ * The section patch that removes an orchestrator. `main` cannot be removed,
+ * only disabled.
+ *
+ * @param {OrchestratorSection} section - The current section
+ * @param {string} id - The orchestrator
+ * @returns {Partial<OrchestratorSection>} The patch
+ */
+export const removeInstancePatch = (section, id) => {
+  if (id === MAIN_ORCHESTRATOR) {
+    throw conflict(
+      'the main orchestrator cannot be removed; disable it instead'
+    );
+  }
+
+  if (!section.instances.some(item => item.id === id)) {
+    throw notFound(`orchestrator ${id} not found`);
+  }
+
+  return { instances: section.instances.filter(item => item.id !== id) };
+};

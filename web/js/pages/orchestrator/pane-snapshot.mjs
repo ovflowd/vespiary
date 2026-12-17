@@ -11,7 +11,6 @@ import { atEnd, terminalColumns } from './terminal.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-const ATTACH = 'vespiary orchestrator attach';
 const RAW_ATTACH = 'tmux -L vespiary attach -r -t vespiary-orchestrator';
 
 /** How often the pane reloads while live. */
@@ -83,18 +82,19 @@ ${text || '(empty)'}</pre>
 };
 
 /**
- * A read-only snapshot of the orchestrator's tmux pane, refreshed every few
+ * A read-only snapshot of an orchestrator's tmux pane, refreshed every few
  * seconds.
  *
- * @param {{ attach?: { socket: string, session: string } }} props - Where the
- * tmux session lives
+ * @param {{ id: string, attach?: { socket: string, session: string } }} props
+ * - The orchestrator, and where its tmux session lives
  * @returns {Markup} The card
  */
-export const PaneSnapshot = ({ attach }) => {
+export const PaneSnapshot = ({ id, attach }) => {
   const [live, setLive] = useState(true);
   const pane = useResource(
-    signal => api.get('/orchestrator/pane', { signal }),
-    [],
+    signal =>
+      api.get(`/orchestrators/${encodeURIComponent(id)}/pane`, { signal }),
+    [id],
     { intervalMs: live ? PANE_REFRESH_MS : undefined }
   );
   const data = pane.data;
@@ -108,7 +108,7 @@ export const PaneSnapshot = ({ attach }) => {
   }
 
   return html`<${Card}
-    title="Pane"
+    title=${`Pane of ${id}`}
     actions=${html`<${CheckField}
         label="Refresh every 5 s"
         checked=${live}
@@ -122,7 +122,7 @@ export const PaneSnapshot = ({ attach }) => {
     ${body}
     <p class="muted small pane-note">
       Read-only snapshot. To type into the session, attach from the server:
-      <code>${ATTACH}</code> (or
+      <code>vespiary orchestrators attach ${id}</code> (or
       <code
         >${attach ? `tmux -L ${attach.socket} attach -r -t ${attach.session}` : RAW_ATTACH}</code
       >

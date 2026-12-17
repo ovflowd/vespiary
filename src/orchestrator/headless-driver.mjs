@@ -2,7 +2,7 @@ import { invalid } from '#core/errors.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
 
-import { KV, RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
+import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { runHeadlessTurn, turnUsage, wakePrompt } from './headless.mjs';
 import { buildResumePrompt } from './resume.mjs';
@@ -115,7 +115,7 @@ export class HeadlessDriver {
     const sessionId =
       saved && saved.accountId === accountId ? saved.id : undefined;
     if (saved && !sessionId) {
-      await this.runtime.services.kv.delete(KV, this.#sessionKey(providerId));
+      await this.runtime.kvDelete(this.#sessionKey(providerId));
     }
 
     if (sessionId || RESUME_REASONS.has(reason)) {
@@ -161,7 +161,7 @@ export class HeadlessDriver {
     if (resumed && !result.sessionId) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
-      await runtime.services.kv.delete(KV, this.#sessionKey(providerId));
+      await runtime.kvDelete(this.#sessionKey(providerId));
     } else if (account) {
       await runtime.blameAccount(account.id, result.error, this.#limited);
     }
@@ -185,7 +185,7 @@ export class HeadlessDriver {
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
-      cwd: runtime.ctx.paths.orchestrator,
+      cwd: runtime.dir,
       prompt: text,
       timeoutMs: TURN_TIMEOUT_MS,
       signal: this.#turnAbort.signal,
@@ -229,7 +229,7 @@ export class HeadlessDriver {
       ? turnUsage(result, sessionId, saved)
       : { spent: result.usage, baseline: undefined };
     if (result.sessionId) {
-      await this.runtime.services.kv.set(KV, this.#sessionKey(adapter.id), {
+      await this.runtime.kvSet(this.#sessionKey(adapter.id), {
         id: result.sessionId,
         accountId,
         ...(usage.baseline && { usage: usage.baseline }),
@@ -253,7 +253,7 @@ export class HeadlessDriver {
    */
   async #runTurn(prompt, reason) {
     const { runtime } = this;
-    const current = await runtime.services.settings.get('orchestrator');
+    const current = await runtime.orchestratorSettings();
     if (!current.enabled || runtime.manualStop) {
       return null;
     }
@@ -263,10 +263,7 @@ export class HeadlessDriver {
       return null;
     }
 
-    const saved = await runtime.services.kv.get(
-      KV,
-      this.#sessionKey(current.provider)
-    );
+    const saved = await runtime.kvGet(this.#sessionKey(current.provider));
     const prepared = await this.setup.prepare('headless', {
       preferAccount: saved?.accountId,
     });
@@ -423,7 +420,7 @@ export class HeadlessDriver {
    */
   async #begin() {
     const { runtime } = this;
-    const current = await runtime.services.settings.get('orchestrator');
+    const current = await runtime.orchestratorSettings();
     const security = await runtime.services.settings.get('security');
     const reason = await runtime.startReason();
     runtime.session = {
@@ -436,11 +433,8 @@ export class HeadlessDriver {
       gated: security.gate.enabled,
     };
     runtime.launches += 1;
-    await runtime.services.kv.set(KV, 'node', runtime.nodeId);
-    const previous = await runtime.services.kv.get(
-      KV,
-      this.#sessionKey(current.provider)
-    );
+    await runtime.kvSet('node', runtime.nodeId);
+    const previous = await runtime.kvGet(this.#sessionKey(current.provider));
     const prompt = await this.#resumePrompt({
       reason,
       continued: Boolean(previous),
@@ -464,7 +458,7 @@ export class HeadlessDriver {
     }
 
     if (action.type === 'restart') {
-      await runtime.services.kv.delete(KV, this.#sessionKey(session.provider));
+      await runtime.kvDelete(this.#sessionKey(session.provider));
       await runtime.logRestart(action.reason, 'guard');
       const prompt = await this.#resumePrompt({
         reason: `the guard started a fresh session (${action.reason})`,
@@ -508,7 +502,7 @@ export class HeadlessDriver {
     }
 
     const session = runtime.session;
-    const settings = await runtime.services.settings.get('orchestrator');
+    const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
     const pending = await runtime.gatherPending();
     const activity = this.#activity;

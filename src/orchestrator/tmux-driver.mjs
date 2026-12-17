@@ -4,7 +4,6 @@ import {
   ADOPTED,
   EXIT_LINES,
   FAILED_STARTS_ALERT,
-  KV,
   MAX_TYPED_LINE,
   NO_PANE_HINTS,
   PANE_LINES,
@@ -100,11 +99,11 @@ export class TmuxDriver {
     const { runtime } = this;
     const accountId = account?.id ?? null;
     const gated = build.gateCommand !== null;
-    await runtime.services.kv.set(KV, this.#startedKey(adapter.id), {
+    await runtime.kvSet(this.#startedKey(adapter.id), {
       accountId,
       gated,
     });
-    await runtime.services.kv.set(KV, 'node', runtime.nodeId);
+    await runtime.kvSet('node', runtime.nodeId);
     runtime.launches += 1;
     runtime.guard = {
       ...initialGuardState(runtime.clock.now()),
@@ -144,11 +143,8 @@ export class TmuxDriver {
       throw unavailable('this node no longer leads the cluster');
     }
 
-    const current = await runtime.services.settings.get('orchestrator');
-    const started = await runtime.services.kv.get(
-      KV,
-      this.#startedKey(current.provider)
-    );
+    const current = await runtime.orchestratorSettings();
+    const started = await runtime.kvGet(this.#startedKey(current.provider));
     const prepared = await this.setup.prepare('tmux', {
       preferAccount: started?.accountId,
     });
@@ -181,11 +177,8 @@ export class TmuxDriver {
    */
   async #adopt() {
     const { runtime } = this;
-    const settings = await runtime.services.settings.get('orchestrator');
-    const started = await runtime.services.kv.get(
-      KV,
-      this.#startedKey(settings.provider)
-    );
+    const settings = await runtime.orchestratorSettings();
+    const started = await runtime.kvGet(this.#startedKey(settings.provider));
     const accountId = await this.usage.adopt(settings.provider);
     runtime.log.info('adopted the running orchestrator session');
 
@@ -424,7 +417,7 @@ export class TmuxDriver {
    */
   async #watch(session, activity) {
     const { runtime } = this;
-    const settings = await runtime.services.settings.get('orchestrator');
+    const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
     const text = await this.tmux.capture({ lines: PANE_LINES });
     const now = runtime.clock.now();

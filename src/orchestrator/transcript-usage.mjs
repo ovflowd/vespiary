@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { KV } from './constants.mjs';
 import { readTranscriptUsage } from './transcripts.mjs';
 import { WindowsPoll } from './windows-poll.mjs';
 
@@ -39,7 +38,7 @@ export class TranscriptUsage {
       return;
     }
 
-    await this.runtime.services.kv.set(KV, this.key, {
+    await this.runtime.kvSet(this.key, {
       ...source.cursor,
       provider: source.provider,
       accountId: source.accountId,
@@ -80,7 +79,7 @@ export class TranscriptUsage {
    */
   async adopt(providerId) {
     await this.windows.adopt(providerId);
-    const saved = await this.runtime.services.kv.get(KV, this.key);
+    const saved = await this.runtime.kvGet(this.key);
     if (saved?.provider !== providerId) {
       return null;
     }

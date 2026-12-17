@@ -76,6 +76,16 @@ Release notes are generated from the merged pull requests (see
   use `--print` for that. `accounts login --cancel`, `DELETE /accounts/:id/login` and the dialog's
   "Stop the running sign-in" cancel a sign-in whose follower is gone; a retry from the same token or
   browser session replaces your own. See docs/security.md#provider-sign-ins.
+- Several orchestrators. `orchestrator.instances` (and `vespiary orchestrators add|set|rm`, the API
+  under `/orchestrators` and the dashboard's Orchestrators page) adds orchestrators besides `main`,
+  each with its own provider, account, tmux session, guard and token, so work goes faster and usage
+  limits are shared. Each open request and finished job is handed to one of them through a lease in
+  the store (`orchestrator.routing`: `least-loaded` or `round-robin`), and one that pauses on a
+  usage limit, crashes or stops hands its share to the others (`orchestrator.handoff` events). New
+  MCP tools `claim_work`, `release_work` and `list_claims`; `set_status` writes the caller's section
+  of a shared board, and `list_requests` shows each orchestrator its own requests. The existing
+  orchestrator becomes `main` with no change to its config, and `vespiary orchestrator …` keeps
+  acting on it. See [docs/design/multi-orchestrator.md](docs/design/multi-orchestrator.md).
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

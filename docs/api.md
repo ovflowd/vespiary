@@ -119,16 +119,19 @@ satellite, runs the provider as orchestrator), and `node` names the node, since 
 
 ### Orchestrator and chat
 
-| Route                                                                                             | Who  | What                                                                                          |
-| ------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------- |
-| `GET /orchestrator/status`                                                                        | R    | The orchestrator's state                                                                      |
-| `GET /orchestrator/pane`, `POST /orchestrator/nudge`, `/start`, `/stop`, `/restart`               | A    | Its tmux pane, a nudge, start, stop, restart                                                  |
-| `GET /messaging/platforms`, `GET /messaging/channels[/:id]`, `GET /messaging/channels/:id/status` | R    | Chat platforms and channels                                                                   |
-| `POST /messaging/channels`, `PATCH\|DELETE /messaging/channels/:id`                               | A    | Add, change or remove a channel                                                               |
-| `POST /messaging/channels/:id/test`, `/pair`, `/group`, `/connect`, `/disconnect`, `/logout`      | A    | Run a channel                                                                                 |
-| `GET /messaging/channels/:id/qr`, `/groups`, `/members`                                           | A    | Pairing, groups and members. `/qr?format=svg` returns the live WhatsApp QR in its `svg` field |
-| `POST /messaging/notify`                                                                          | O    | Send a message                                                                                |
-| `GET /messaging/brief`, `POST /messaging/brief`                                                   | R, A | Preview the daily brief, or send it now                                                       |
+| Route                                                                                             | Who  | What                                                                                                                               |
+| ------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /orchestrator/status`                                                                        | R    | The state of the orchestrator `main`                                                                                               |
+| `GET /orchestrator/pane`, `POST /orchestrator/nudge`, `/start`, `/stop`, `/restart`               | A    | Its tmux pane, a nudge, start, stop, restart                                                                                       |
+| `GET /orchestrators`, `GET /orchestrators/:id/status`                                             | R    | Every orchestrator with its state, claims and usage today, and the routing; one orchestrator's state. `/orchestrator/*` is `main`  |
+| `POST /orchestrators`, `PATCH\|DELETE /orchestrators/:id`                                         | A    | Add, change or remove an orchestrator ([several orchestrators](architecture.md#several-orchestrators)); `main` can only be changed |
+| `GET /orchestrators/:id/pane`, `POST /orchestrators/:id/nudge`, `/start`, `/stop`, `/restart`     | A    | The same controls for one orchestrator                                                                                             |
+| `GET /messaging/platforms`, `GET /messaging/channels[/:id]`, `GET /messaging/channels/:id/status` | R    | Chat platforms and channels                                                                                                        |
+| `POST /messaging/channels`, `PATCH\|DELETE /messaging/channels/:id`                               | A    | Add, change or remove a channel                                                                                                    |
+| `POST /messaging/channels/:id/test`, `/pair`, `/group`, `/connect`, `/disconnect`, `/logout`      | A    | Run a channel                                                                                                                      |
+| `GET /messaging/channels/:id/qr`, `/groups`, `/members`                                           | A    | Pairing, groups and members. `/qr?format=svg` returns the live WhatsApp QR in its `svg` field                                      |
+| `POST /messaging/notify`                                                                          | O    | Send a message                                                                                                                     |
+| `GET /messaging/brief`, `POST /messaging/brief`                                                   | R, A | Preview the daily brief, or send it now                                                                                            |
 
 ### Nodes, security and sign-in
 

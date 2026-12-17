@@ -1,4 +1,4 @@
-import { KV, WINDOWS_ENV_KEYS, WINDOWS_POLL_MS } from './constants.mjs';
+import { WINDOWS_ENV_KEYS, WINDOWS_POLL_MS } from './constants.mjs';
 
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -65,8 +65,7 @@ export class WindowsPoll {
           since: this.runtime.clock.now(),
         }
       : null;
-    await this.runtime.services.kv.set(
-      KV,
+    await this.runtime.kvSet(
       this.key,
       this.#source && {
         provider: adapter.id,
@@ -84,7 +83,7 @@ export class WindowsPoll {
    * @returns {Promise<void>}
    */
   async adopt(providerId) {
-    const saved = await this.runtime.services.kv.get(KV, this.key);
+    const saved = await this.runtime.kvGet(this.key);
     if (saved?.provider !== providerId) {
       this.#source = null;
 

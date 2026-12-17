@@ -44,6 +44,12 @@ const fakeRuntime = () => {
         get: async (namespace, key) => kv.get(`${namespace}/${key}`),
       },
     },
+    /** @param {string} key @param {unknown} value */
+    kvSet: async (key, value) => {
+      kv.set(`orchestrator/${key}`, value);
+    },
+    /** @param {string} key */
+    kvGet: async key => kv.get(`orchestrator/${key}`),
     /** @param {ObservedWindow[]} reported @param {any} source */
     recordWindows: async (reported, source) => {
       recorded.push({ reported, source });

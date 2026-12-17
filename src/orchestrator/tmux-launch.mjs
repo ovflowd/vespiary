@@ -91,14 +91,14 @@ export const startTmuxSession = async (
     `orchestrator-${randomBytes(8).toString('hex')}.env.json`
   );
   await writeJsonAtomic(envFile, env, { mode: 0o600 });
-  const dir = transcriptDir(adapter.id, env, paths.orchestrator);
+  const dir = transcriptDir(adapter.id, env, runtime.dir);
   let cursor = null;
   if (dir) {
     cursor = await startCursor(dir);
   }
 
   await tmux.newSession({
-    cwd: paths.orchestrator,
+    cwd: runtime.dir,
     argv: [...launcher, envFile, invocation.command, ...invocation.args],
   });
 

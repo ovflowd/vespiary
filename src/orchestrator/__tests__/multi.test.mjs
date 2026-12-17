@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { waitUntil } from '#test/wait.mjs';
+
+import { CLAIM_PREFIX } from '../constants.mjs';
+import { createOrchestratorModule } from '../index.mjs';
+import {
+  createFakeProvider,
+  createFakeTmux,
+  createHarness,
+  settle,
+} from './fixtures/fakes.mjs';
+
+/** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
+/** @typedef {ReturnType<typeof createFakeTmux>} FakeTmux */
+
+const LIMITED_PANE = [
+  '> check the queue',
+  "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)",
+  '',
+  '> ',
+].join('\n');
+
+/**
+ * Two orchestrators, `main` and `second`, on one fake provider, each in its
+ * own fake tmux session, driven by hand.
+ */
+const createFleetHarness = async () => {
+  const h = await createHarness();
+  /** @type {Map<string, FakeTmux>} */
+  const sessions = new Map();
+  const provider = createFakeProvider();
+  await h.services.settings.update('orchestrator', {
+    instances: [{ id: 'second', provider: 'claude' }],
+  });
+  const module = createOrchestratorModule({
+    createTmux: session => {
+      const tmux = createFakeTmux();
+      tmux.session = session;
+      sessions.set(session, tmux);
+      return tmux;
+    },
+    getProvider: () => provider,
+    sleep: async () => {},
+    tickMs: 0,
+    wakeDebounceMs: 0,
+    env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
+    nodePath: '/usr/bin/node',
+  });
+  await module.start?.(h.ctx);
+  const fleet = module.fleet();
+  assert.ok(fleet);
+  /** @param {string} id */
+  const controller = id => {
+    const found = fleet.get(id);
+    assert.ok(found, `orchestrator ${id} runs`);
+    return found;
+  };
+  /** @param {string} id */
+  const tmuxOf = id => /** @type {FakeTmux} */ (controller(id).tmux);
+  const tickAll = async () => {
+    await controller('main').tick();
+    await controller('second').tick();
+  };
+  /** The holder of each request's claim. */
+  const holders = async () => {
+    const leases = await h.services.leases.list(`${CLAIM_PREFIX}request:`);
+    return leases.map(lease => lease.holder).toSorted();
+  };
+  /** @param {string} id */
+  const pendingOf = async id => {
+    const status = await controller(id).status();
+    return status.pending.requests;
+  };
+  return {
+    h,
+    module,
+    provider,
+    sessions,
+    controller,
+    tmuxOf,
+    tickAll,
+    holders,
+    pendingOf,
+    async close() {
+      await module.stop?.();
+      await h.close();
+    },
+  };
+};
+
+/**
+ * How many times Enter was pressed in a session.
+ *
+ * @param {FakeTmux} tmux - The session
+ * @returns {number} The count
+ */
+const enters = tmux =>
+  tmux.typed.filter(entry => Array.isArray(entry) && entry.includes('Enter'))
+    .length;
+
+/** @typedef {Awaited<ReturnType<typeof createFleetHarness>>} FleetHarness */
+
+/**
+ * @param {FleetHarness} f
+ * @param {string[]} expected
+ */
+const expectHolders = async (f, expected) => {
+  const holders = await f.holders();
+  assert.deepEqual(holders, expected);
+};
+
+/**
+ * @param {FleetHarness} f
+ * @param {string} id
+ * @param {number} count
+ */
+const expectPending = async (f, id, count) => {
+  const pending = await f.pendingOf(id);
+  assert.equal(pending, count);
+};
+
+/** @param {Harness} h */
+const postRequests = async (h, count = 4) => {
+  for (let index = 0; index < count; index += 1) {
+    await h.services.requests.post({
+      text: `question ${index}`,
+      source: 'mcp',
+      fromLabel: 'worker',
+    });
+  }
+};
+
+describe('several orchestrators', () => {
+  /** @type {FleetHarness} */
+  let f;
+  beforeEach(async () => {
+    f = await createFleetHarness();
+    await f.tickAll();
+  });
+  afterEach(async () => {
+    await f.close();
+  });
+
+  it('runs each in its own session, folder and token', async () => {
+    assert.equal(f.tmuxOf('main').sessions.length, 1);
+    assert.equal(f.tmuxOf('second').sessions.length, 1);
+    assert.equal(f.tmuxOf('second').session, 'vespiary-orchestrator-second');
+    assert.equal(f.tmuxOf('main').sessions[0]?.cwd, f.h.paths.orchestrator);
+    assert.equal(
+      f.tmuxOf('second').sessions[0]?.cwd,
+      join(f.h.paths.home, 'orchestrators', 'second')
+    );
+    const labels = [];
+    for (const build of f.provider.builds) {
+      const token = await f.h.services.tokens.verify(String(build.mcp?.token));
+      labels.push(token?.label);
+    }
+    assert.deepEqual(labels.toSorted(), [
+      'orchestrator',
+      'orchestrator:second',
+    ]);
+    const instructions = await readFile(
+      join(f.h.paths.home, 'orchestrators', 'second', 'CLAUDE.md'),
+      'utf8'
+    );
+    assert.match(instructions, /You are orchestrator `second`\. `main` runs/);
+    const single = await readFile(
+      join(f.h.paths.orchestrator, 'CLAUDE.md'),
+      'utf8'
+    );
+    assert.match(single, /You are orchestrator `main`/);
+  });
+
+  it('splits requests so each is handled by exactly one', async () => {
+    await postRequests(f.h);
+    await f.tickAll();
+    await f.tickAll();
+    await expectHolders(f, ['main', 'main', 'second', 'second']);
+    await expectPending(f, 'main', 2);
+    await expectPending(f, 'second', 2);
+  });
+
+  it("types an owner's chat message into one session only", async () => {
+    const owner = await f.h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    await f.h.services.requests.post({
+      text: 'queue the docs fix',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+      chatKind: 'dm',
+    });
+    await waitUntil(
+      () => enters(f.tmuxOf('main')) + enters(f.tmuxOf('second')) === 1,
+      { what: "the owner's line" }
+    );
+    await settle();
+    assert.equal(enters(f.tmuxOf('main')) + enters(f.tmuxOf('second')), 1);
+  });
+
+  it('hands the share of one paused on a usage limit to the other', async () => {
+    await postRequests(f.h);
+    await f.tickAll();
+    f.tmuxOf('main').state.pane = LIMITED_PANE;
+    await f.tickAll();
+    await f.tickAll();
+    const main = await f.controller('main').status();
+    assert.ok(main.usageLimited, 'main is paused');
+    await expectHolders(f, ['second', 'second', 'second', 'second']);
+    await expectPending(f, 'second', 4);
+    await expectPending(f, 'main', 0);
+    const handoffs = f.h.recorded.filter(
+      event => event.type === 'orchestrator.handoff'
+    );
+    assert.equal(handoffs.length, 2);
+    const notYet = await f.h.services.kv.get('orchestrator', 'usageLimited');
+    assert.equal(
+      notYet,
+      undefined,
+      'no chat auto-reply while another orchestrator works'
+    );
+
+    f.tmuxOf('second').state.pane = LIMITED_PANE;
+    await f.tickAll();
+    const shared = await f.h.services.kv.get('orchestrator', 'usageLimited');
+    assert.equal(shared?.resetsAt, main.usageLimited?.resetsAt);
+  });
+
+  it('hands the share of one that crashed to the other', async () => {
+    await postRequests(f.h);
+    await f.tickAll();
+    const second = f.tmuxOf('second');
+    second.state.dead = true;
+    second.state.exitStatus = 1;
+    await f.controller('second').tick();
+    const crashed = await f.controller('second').status();
+    assert.equal(crashed.state, 'failed');
+    await f.controller('main').tick();
+    await expectHolders(f, ['main', 'main', 'main', 'main']);
+    await expectPending(f, 'main', 4);
+  });
+
+  it('forgets the claim of a closed request', async () => {
+    await postRequests(f.h, 2);
+    await f.tickAll();
+    const [request] = await f.h.services.requests.listOpen();
+    assert.ok(request);
+    await f.h.services.requests.close(request.id, { by: 'test' });
+    await waitUntil(
+      async () => {
+        const left = await f.holders();
+        return left.length === 1;
+      },
+      { what: 'the claim released' }
+    );
+  });
+
+  it('stops and kills the session of an orchestrator removed from the settings', async () => {
+    await f.h.services.settings.update('orchestrator', { instances: [] });
+    await waitUntil(() => f.module.fleet()?.get('second') === null, {
+      what: 'second removed',
+    });
+    const tmux = f.sessions.get('vespiary-orchestrator-second');
+    assert.equal(tmux?.state.alive, false);
+    await f.h.services.settings.update('orchestrator', {
+      instances: [{ id: 'third', provider: 'claude' }],
+    });
+    await waitUntil(() => f.module.fleet()?.get('third') !== null, {
+      what: 'third added',
+    });
+  });
+});

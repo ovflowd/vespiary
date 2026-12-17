@@ -116,6 +116,34 @@ const projectSection = projects => {
 };
 
 /**
+ * The section that tells one of several orchestrators how they share the
+ * work; empty when it is the only one.
+ *
+ * @param {{ id: string, peers: string[] } | undefined} self - This
+ * orchestrator and every enabled one
+ * @returns {string | null} The section
+ */
+const teamSection = self => {
+  if (!self || self.peers.length < 2) {
+    return null;
+  }
+
+  const others = self.peers.filter(peer => peer !== self.id);
+
+  return [
+    '## Other orchestrators',
+    `You are orchestrator \`${self.id}\`. ${others.map(peer => `\`${peer}\``).join(', ')} ${others.length === 1 ? 'runs' : 'run'} beside you on their own accounts, ` +
+      'sharing the queue, the requests and the board.',
+    '- Vespiary hands each request and each finished job to one of you. `list_requests` shows yours, and the nudges ' +
+      'name only yours; leave the others alone, even when you see them in `get_live_status`.',
+    '- Before you plan a piece of work (a project, a feature, a bug), claim it with `claim_work` and release it with ' +
+      '`release_work` when it is done. A claim another orchestrator holds is theirs: pick something else.',
+    '- `set_status` publishes your section of the shared board; the others publish theirs.',
+    '- When one of you pauses on a usage limit or stops, its requests and jobs move to the others by themselves.',
+  ].join('\n');
+};
+
+/**
  * The orchestrator's instructions file: the built-in sections (`prompt/*.md`,
  * in file name order), the projects, then the owner's
  * `orchestrator.promptAppend`.
@@ -124,12 +152,15 @@ const projectSection = projects => {
  * @param {PromptSettings} options.settings - The settings the prompt depends on
  * @param {Project[]} options.projects - The registered projects
  * @param {string} [options.promptDir] - Where the built-in sections are
+ * @param {{ id: string, peers: string[] }} [options.self] - This orchestrator
+ * and every enabled one, when there are several
  * @returns {Promise<string>} The instructions
  */
 export const buildInstructions = async ({
   settings,
   projects,
   promptDir = PROMPT_DIR,
+  self,
 }) => {
   const entries = await readdir(promptDir);
   const names = entries.filter(name => name.endsWith('.md')).toSorted();
@@ -142,6 +173,11 @@ export const buildInstructions = async ({
   }
 
   sections.push(projectSection(projects).trimEnd());
+  const team = teamSection(self);
+  if (team) {
+    sections.push(team);
+  }
+
   const append = settings.orchestrator.promptAppend.trim();
   if (append) {
     sections.push(`## Owner instructions\n${append}`);

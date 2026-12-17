@@ -4,12 +4,13 @@ import {
   newestWindows,
   readWrittenWindows,
 } from '#providers/usage-windows.mjs';
-import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
-import { APPROVAL_MEMORY_MS, KV } from './constants.mjs';
+import { APPROVAL_MEMORY_MS } from './constants.mjs';
 import { initialGuardState, usageLimitedOf } from './guard.mjs';
+import { settingsFor } from './instances.mjs';
 
 /** @import { Logger } from 'pino' */
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { Clock } from '#core/types.d.ts' */
 /**
  * @import {
@@ -21,15 +22,20 @@ import { initialGuardState, usageLimitedOf } from './guard.mjs';
  */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Coordinator } from './coordinator.mjs' */
 /**
  * @import {
  *   DecidedApproval,
  *   GuardAction,
+ *   CoordinatedMember,
  *   GuardState,
+ *   MemberHealth,
  *   Observation,
+ *   OrchestratorIdentity,
  *   OrchestratorState,
  *   PendingWork,
  *   Session,
+ *   UsageToday,
  * } from './types.d.ts'
  */
 
@@ -70,9 +76,6 @@ export class OrchestratorRuntime {
 
   #guardSaved = '';
 
-  /** The usage-limit pause last written for the other modules. */
-  #limitSaved = '';
-
   /**
    * Creates the runtime of one controller.
    *
@@ -80,10 +83,22 @@ export class OrchestratorRuntime {
    * @param {ModuleContext} deps.ctx - The module context
    * @param {(id: string) => ProviderAdapter} deps.getProvider - Looks up a
    * provider adapter
+   * @param {OrchestratorIdentity} deps.identity - Which orchestrator this is,
+   * and where it keeps its state
+   * @param {Coordinator} deps.coordinator - Shares work with the other
+   * orchestrators
    */
-  constructor({ ctx, getProvider }) {
+  constructor({ ctx, getProvider, identity, coordinator }) {
     /** @type {ModuleContext} */
     this.ctx = ctx;
+    this.identity = identity;
+    /** The orchestrator's id. */
+    this.id = identity.id;
+    /** Its key-value namespace. */
+    this.kv = identity.kv;
+    /** Its working folder. */
+    this.dir = identity.dir;
+    this.coordinator = coordinator;
     /** @type {Services} */
     this.services = ctx.services;
     /** @type {string} */
@@ -92,10 +107,115 @@ export class OrchestratorRuntime {
     this.clock = ctx.clock;
     this.getProvider = getProvider;
     /** @type {Logger} */
-    this.log = ctx.log.child({ component: 'orchestrator' });
+    this.log = ctx.log.child({
+      component: 'orchestrator',
+      orchestrator: identity.id,
+    });
     this.stateSince = ctx.clock.now();
     /** @type {GuardState} */
     this.guard = initialGuardState(ctx.clock.now());
+  }
+
+  /**
+   * This orchestrator's settings: the shared section with its own provider,
+   * model, account, mode and switch.
+   *
+   * @returns {Promise<Settings['orchestrator']>} The settings
+   */
+  async orchestratorSettings() {
+    const section = await this.services.settings.get('orchestrator');
+
+    return settingsFor(section, this.id);
+  }
+
+  /**
+   * Reads a value of this orchestrator's key-value namespace.
+   *
+   * @param {string} key - The key
+   * @returns {Promise<any>} The value, undefined when unset
+   */
+  kvGet(key) {
+    return this.services.kv.get(this.kv, key);
+  }
+
+  /**
+   * Writes a value of this orchestrator's key-value namespace.
+   *
+   * @param {string} key - The key
+   * @param {unknown} value - The value
+   * @returns {Promise<void>}
+   */
+  async kvSet(key, value) {
+    await this.services.kv.set(this.kv, key, value);
+  }
+
+  /**
+   * Deletes a value of this orchestrator's key-value namespace.
+   *
+   * @param {string} key - The key
+   * @returns {Promise<void>}
+   */
+  async kvDelete(key) {
+    await this.services.kv.delete(this.kv, key);
+  }
+
+  /**
+   * This orchestrator as a member of the coordination.
+   *
+   * @returns {CoordinatedMember} Its id and health
+   */
+  member() {
+    return { id: this.id, health: this.health.bind(this) };
+  }
+
+  /**
+   * How this orchestrator looks to the router.
+   *
+   * @returns {Promise<MemberHealth>} Whether it can take work
+   */
+  async health() {
+    const settings = await this.orchestratorSettings();
+    const limited = usageLimitedOf(this.guard.usageLimit);
+    const eligible = this.active && settings.enabled && !this.manualStop;
+
+    return {
+      eligible,
+      healthy: eligible && !limited && this.state !== 'failed',
+      limited,
+    };
+  }
+
+  /**
+   * Records whether a human stopped the orchestrator, so a daemon restart keeps
+   * it stopped.
+   *
+   * @param {boolean} manualStop - Stopped by hand
+   * @returns {Promise<void>}
+   */
+  async setManualStop(manualStop) {
+    this.manualStop = manualStop;
+    await this.kvSet('manualStop', manualStop);
+  }
+
+  /**
+   * Restores the guard and the manual stop saved by the last run.
+   *
+   * @returns {Promise<void>}
+   */
+  async restore() {
+    const saved = await this.kvGet('guard');
+    if (saved) {
+      this.guard = {
+        ...initialGuardState(this.clock.now()),
+        ...saved,
+        signature: null,
+        selfTyped: false,
+        lastActivityAt: this.clock.now(),
+      };
+    }
+
+    const stoppedFlag = await this.kvGet('manualStop');
+    this.manualStop = Boolean(stoppedFlag);
   }
 
   /**
@@ -137,7 +257,7 @@ export class OrchestratorRuntime {
   async #append(type, data) {
     await this.services.eventsLog.append(type, {
       subject: { kind: 'orchestrator', id: this.nodeId },
-      data,
+      data: { orchestratorId: this.id, ...data },
     });
   }
 
@@ -199,25 +319,13 @@ export class OrchestratorRuntime {
 
   /**
    * Writes the usage-limit pause where the status and the chat auto-reply read
-   * it, when it started, changed or ended.
+   * it, when it started, changed or ended; with several orchestrators, only
+   * while all of them are paused.
    *
    * @returns {Promise<void>}
    */
   async publishUsageLimit() {
-    const limited = usageLimitedOf(this.guard.usageLimit);
-    const json = JSON.stringify(limited);
-    if (json === this.#limitSaved) {
-      return;
-    }
-
-    const { namespace, key } = USAGE_LIMITED_KV;
-    if (limited) {
-      await this.services.kv.set(namespace, key, limited);
-    } else {
-      await this.services.kv.delete(namespace, key);
-    }
-
-    this.#limitSaved = json;
+    await this.coordinator.publishUsageLimit();
   }
 
   /**
@@ -286,6 +394,50 @@ export class OrchestratorRuntime {
         costUsd: entry.costUsd,
       });
     }
+
+    await this.#countToday(entries);
+  }
+
+  /**
+   * Adds usage to this orchestrator's tally of the day (UTC), which its status
+   * shows: the usage table has no column that tells orchestrators apart.
+   *
+   * @param {UsageEntry[]} entries - The usage
+   * @returns {Promise<void>}
+   */
+  async #countToday(entries) {
+    if (entries.length === 0) {
+      return;
+    }
+
+    const day = new Date(this.clock.now()).toISOString().slice(0, 10);
+    const saved = await this.kvGet('usageToday');
+    /** @type {UsageToday} */
+    const tally =
+      saved?.day === day
+        ? saved
+        : { day, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    for (const entry of entries) {
+      tally.inputTokens += entry.inputTokens ?? 0;
+      tally.outputTokens += entry.outputTokens ?? 0;
+      tally.costUsd += entry.costUsd ?? 0;
+    }
+
+    await this.kvSet('usageToday', tally);
+  }
+
+  /**
+   * This orchestrator's usage today (UTC).
+   *
+   * @returns {Promise<UsageToday>} The tally, zero before its first turn
+   */
+  async usageToday() {
+    const day = new Date(this.clock.now()).toISOString().slice(0, 10);
+    const saved = await this.kvGet('usageToday');
+
+    return saved?.day === day
+      ? saved
+      : { day, inputTokens: 0, outputTokens: 0, costUsd: 0 };
   }
 
   /**
@@ -353,7 +505,7 @@ export class OrchestratorRuntime {
     }
 
     this.#guardSaved = json;
-    await this.services.kv.set(KV, 'guard', this.guard);
+    await this.kvSet('guard', this.guard);
   }
 
   /**
@@ -366,6 +518,7 @@ export class OrchestratorRuntime {
   async gatherPending() {
     const requests = await this.services.requests.unanswered(0);
     const jobs = await this.services.jobs.unacked({ limit: 50 });
+    const creators = new Map(jobs.map(job => [job.id, job.createdBy]));
     const now = this.clock.now();
     for (const [ref, approval] of this.decidedApprovals) {
       if (now - approval.at > APPROVAL_MEMORY_MS) {
@@ -373,7 +526,7 @@ export class OrchestratorRuntime {
       }
     }
 
-    return {
+    const all = {
       requests: requests.map(request => ({
         id: request.id,
         from: request.fromLabel,
@@ -389,6 +542,8 @@ export class OrchestratorRuntime {
         .map(({ ref, state, summary }) => ({ ref, state, summary }))
         .toArray(),
     };
+
+    return this.coordinator.share(this.id, all, creators);
   }
 
   /**
@@ -437,7 +592,7 @@ export class OrchestratorRuntime {
       return 'its session ended (exit or crash)';
     }
 
-    const previous = await this.services.kv.get(KV, 'node');
+    const previous = await this.kvGet('node');
     if (previous && previous !== this.nodeId) {
       return `of a leader failover from node ${previous}`;
     }

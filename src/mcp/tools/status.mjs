@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { clusterView } from '#cluster/health.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
 
@@ -82,7 +83,8 @@ export const statusTools = [
     title: 'Publish status board',
     description:
       'Publish the status board that humans and agents read with get_status. Replace the whole text: current work, ' +
-      'blockers, what you wait for. Markdown, at most 100 000 characters.',
+      'blockers, what you wait for. Markdown, at most 100 000 characters. With several orchestrators, each publishes ' +
+      'its own section of the shared board.',
     access: 'orchestrator',
     input: z.strictObject({ text: boardTextSchema.min(1) }),
     annotations: { idempotentHint: true },
@@ -94,7 +96,9 @@ export const statusTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const board = await call.services.board.set(args.text, call.actor);
+      const board = await call.services.board.set(args.text, call.actor, {
+        section: orchestratorOfScope(call.auth.scope),
+      });
 
       return result('Status published.', { ...board });
     },

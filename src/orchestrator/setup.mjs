@@ -11,6 +11,7 @@ import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 
 import { STATUS_LINE_FILE } from './constants.mjs';
+import { orchestratorSpecs } from './instances.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -24,7 +25,13 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
  * } from '#providers/types.d.ts'
  */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Prepared, SessionMode } from './types.d.ts' */
+/**
+ * @import {
+ *   OrchestratorIdentity,
+ *   Prepared,
+ *   SessionMode,
+ * } from './types.d.ts'
+ */
 
 /**
  * The status line a tmux session's TUI runs (Claude Code reads it): it saves
@@ -134,21 +141,39 @@ export class SessionSetup {
    * @param {string} deps.apiUrl - The base URL agents use for REST and MCP
    * @param {NodeJS.ProcessEnv} deps.env - The daemon's environment, of which
    * sessions get a minimal part
+   * @param {OrchestratorIdentity} deps.identity - Which orchestrator this is
+   * @param {() => Promise<Settings['orchestrator']>} deps.settingsOf - Reads
+   * its settings
    */
-  constructor({ ctx, getProvider, apiUrl, env }) {
+  constructor({ ctx, getProvider, apiUrl, env, identity, settingsOf }) {
     this.services = ctx.services;
     this.paths = ctx.paths;
     this.getProvider = getProvider;
     this.apiUrl = apiUrl;
     this.env = env;
+    this.identity = identity;
+    this.settingsOf = settingsOf;
     this.detector = createDetector({ env, getProvider });
     this.gateConfigFile = join(ctx.paths.home, GATE_CONFIG_FILE);
-    this.filesDir = join(ctx.paths.orchestrator, '.vespiary');
+    this.filesDir = join(identity.dir, '.vespiary');
+  }
+
+  /**
+   * All settings, the `orchestrator` section as this orchestrator sees it.
+   *
+   * @returns {Promise<Settings>} The settings
+   */
+  async #allSettings() {
+    const all = await this.services.settings.getAll();
+    const orchestrator = await this.settingsOf();
+
+    return { ...all, orchestrator };
   }
 
   /**
    * The orchestrator's API token: issued once per controller, revoking any
-   * earlier one.
+   * earlier one. Each orchestrator has its own scope and label, so audit rows,
+   * requests and jobs show which one acted.
    *
    * @returns {Promise<string>} The token
    */
@@ -157,11 +182,12 @@ export class SessionSetup {
       return this.#token;
     }
 
-    await this.services.tokens.revokeScope('orchestrator');
+    const { scope } = this.identity;
+    await this.services.tokens.revokeScope(scope);
     const created = await this.services.tokens.create({
-      label: 'orchestrator',
+      label: scope,
       role: 'orchestrator',
-      scope: 'orchestrator',
+      scope,
     });
     this.#token = created.token;
 
@@ -174,13 +200,21 @@ export class SessionSetup {
    * @returns {Promise<void>}
    */
   async refreshInstructions() {
-    const all = await this.services.settings.getAll();
+    const all = await this.#allSettings();
     const adapter = this.getProvider(all.orchestrator.provider);
     const projects = await this.services.projects.list();
-    const text = await buildInstructions({ settings: all, projects });
-    await mkdir(this.paths.orchestrator, { recursive: true, mode: 0o700 });
+    const section = await this.services.settings.get('orchestrator');
+    const peers = orchestratorSpecs(section)
+      .filter(spec => spec.enabled)
+      .map(spec => spec.id);
+    const text = await buildInstructions({
+      settings: all,
+      projects,
+      self: { id: this.identity.id, peers },
+    });
+    await mkdir(this.identity.dir, { recursive: true, mode: 0o700 });
     await writeInstructions({
-      dir: this.paths.orchestrator,
+      dir: this.identity.dir,
       fileName: adapter.instructionsFile,
       text,
     });
@@ -226,7 +260,7 @@ export class SessionSetup {
    * environment
    */
   async prepare(mode, options = {}) {
-    const all = await this.services.settings.getAll();
+    const all = await this.#allSettings();
     const settings = all.orchestrator;
     const adapter = this.getProvider(settings.provider);
     const redetect = this.#redetect;
@@ -256,7 +290,7 @@ export class SessionSetup {
 
     /** @type {BuildOptions} */
     const build = {
-      cwd: this.paths.orchestrator,
+      cwd: this.identity.dir,
       settings: providerSettings,
       allProviders: all.providers,
       model: settings.model,
