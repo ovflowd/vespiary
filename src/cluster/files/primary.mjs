@@ -1,0 +1,308 @@
+import { forbidden, notFound, unavailable } from '#core/errors.mjs';
+
+import { getTunnelHub } from '../tunnel-hub.mjs';
+import { nodeFileShare } from './node.mjs';
+import { FILE_OP_PARAMS } from './protocol.mjs';
+import { fetchFile, putFile, stageBytes, stageSource } from './transfer.mjs';
+
+/** @import { NodeInfo } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { AskNode, FilesPolicy, NodeShare } from './types.d.ts' */
+
+/** Where the primary keeps each node's narrowing of what it shares. */
+export const FILES_POLICY_NS = 'node-files';
+
+/** @type {FilesPolicy} */
+export const DEFAULT_FILES_POLICY = Object.freeze({
+  readFetch: 'ask',
+  outboxFetch: 'auto',
+  writes: 'ask',
+  disabledRoots: [],
+});
+
+/** A file op over a tunnel can take longer than a status call. */
+const FILE_CALL_TIMEOUT_MS = 60_000;
+
+/**
+ * A node by id, or by name for humans and the orchestrator.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} ref - The node id or name
+ * @returns {Promise<NodeInfo>} The node
+ */
+const nodeByRef = async (ctx, ref) => {
+  const nodes = await ctx.services.nodes.list();
+  const node = nodes.find(one => one.id === ref || one.name === ref);
+
+  if (!node) {
+    throw notFound(`node ${ref} not found`);
+  }
+
+  return node;
+};
+
+/**
+ * A node that may share files: it exists and has `files`.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} ref - The node id or name
+ * @returns {Promise<NodeInfo>} The node
+ */
+const sharingNode = async (ctx, ref) => {
+  const node = await nodeByRef(ctx, ref);
+
+  if (!node.capabilities.includes('files')) {
+    throw forbidden(`node ${node.name} does not share files`);
+  }
+
+  return node;
+};
+
+/**
+ * How to ask one node a file op: this node answers itself, a satellite over
+ * its tunnel.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} nodeId - The node
+ * @returns {AskNode} The asker
+ */
+const askerFor = (ctx, nodeId) => async (op, params) => {
+  if (nodeId === ctx.nodeId) {
+    const parsed = FILE_OP_PARAMS[op].parse(params);
+    const answer = await nodeFileShare(ctx)[op](parsed);
+
+    return answer;
+  }
+
+  const hub = getTunnelHub(ctx);
+
+  if (!hub?.connected(nodeId)) {
+    throw unavailable(
+      `node ${nodeId} is not connected: it may be asleep or offline`
+    );
+  }
+
+  const answer = await hub.call(nodeId, op, params, {
+    timeoutMs: FILE_CALL_TIMEOUT_MS,
+  });
+
+  return answer;
+};
+
+/**
+ * The admin's narrowing for a node.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} nodeId - The node
+ * @returns {Promise<FilesPolicy>} The policy
+ */
+const policyOf = async (ctx, nodeId) => {
+  const stored = await ctx.services.kv.get(FILES_POLICY_NS, nodeId);
+
+  return { ...DEFAULT_FILES_POLICY, ...stored };
+};
+
+/**
+ * A node that shares files, with a root the policy leaves open, and how to
+ * ask it.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} ref - The node id or name
+ * @param {string} root - The root about to be used
+ * @returns {Promise<{ node: NodeInfo, ask: AskNode }>} The node and its asker
+ */
+const openRoot = async (ctx, ref, root) => {
+  const node = await sharingNode(ctx, ref);
+  const policy = await policyOf(ctx, node.id);
+
+  if (policy.disabledRoots.includes(root)) {
+    throw forbidden(`root ${root} is disabled on the primary`);
+  }
+
+  return { node, ask: askerFor(ctx, node.id) };
+};
+
+/**
+ * Every node with `files`, with what it shares right now. A node that
+ * cannot be reached is listed with its error instead of its roots.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<NodeShare[]>} The nodes
+ */
+const listShares = async ctx => {
+  const nodes = await ctx.services.nodes.list();
+  /** @type {NodeShare[]} */
+  const out = [];
+
+  for (const node of nodes) {
+    if (!node.capabilities.includes('files')) {
+      continue;
+    }
+
+    const policy = await policyOf(ctx, node.id);
+    let manifest = null;
+    let error = null;
+
+    try {
+      manifest = await askerFor(ctx, node.id)('files.roots', {});
+    } catch (caught) {
+      error = /** @type {Error} */ (caught).message;
+    }
+
+    const { id, name, platform, lastSeenAt } = node;
+
+    out.push({ id, name, platform, lastSeenAt, manifest, error, policy });
+  }
+
+  return out;
+};
+
+/**
+ * How a fetch from a root goes under the node's policy: automatic, after a
+ * human's approval, or not at all. `read` roots ask at least; `inbox` roots
+ * are never read.
+ *
+ * @param {FilesPolicy} policy - The node's policy
+ * @param {{ root: string, mode: string }} target - The root and its mode
+ * @returns {'auto' | 'ask' | 'deny'} The answer
+ */
+export const fetchAccess = (policy, target) => {
+  if (policy.disabledRoots.includes(target.root)) {
+    return 'deny';
+  }
+
+  if (target.mode === 'outbox') {
+    return policy.outboxFetch;
+  }
+
+  return target.mode === 'read' ? policy.readFetch : 'deny';
+};
+
+/**
+ * The file sharing of every node, as the primary drives it: it narrows what
+ * each node's own config allows with an admin's policy, talks to the node
+ * (itself, or a satellite over its tunnel), moves bytes in chunks checked
+ * against a sha256, and keeps what it fetched under
+ * `$VESPIARY_HOME/files/nodes/<node>/`. Approvals and audit sit in the
+ * callers: the MCP tools ask a human, admins on the API and CLI act at once.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns The node files helper
+ */
+export const createNodeFiles = ctx => ({
+  /**
+   * Every node with `files` and what it shares.
+   *
+   * @returns {Promise<NodeShare[]>} The nodes
+   */
+  list: () => listShares(ctx),
+
+  /**
+   * A node that may share files.
+   *
+   * @param {string} ref - The node id or name
+   * @returns {Promise<NodeInfo>} The node
+   */
+  sharingNode: ref => sharingNode(ctx, ref),
+
+  /**
+   * A node's policy.
+   *
+   * @param {string} nodeId - The node
+   * @returns {Promise<FilesPolicy>} The policy
+   */
+  policyOf: nodeId => policyOf(ctx, nodeId),
+
+  /**
+   * Narrows a node's policy. Only the narrowing lives here: the node's own
+   * config stays the ceiling.
+   *
+   * @param {string} ref - The node id or name
+   * @param {Partial<FilesPolicy>} patch - What to change
+   * @returns {Promise<FilesPolicy>} The new policy
+   */
+  async setPolicy(ref, patch) {
+    const node = await nodeByRef(ctx, ref);
+    const current = await policyOf(ctx, node.id);
+    const next = { ...current, ...patch };
+
+    await ctx.services.kv.set(FILES_POLICY_NS, node.id, next);
+
+    return next;
+  },
+
+  /**
+   * What one node shares, and its policy.
+   *
+   * @param {string} ref - The node id or name
+   * @returns {Promise<object>} The manifest and the policy
+   */
+  async roots(ref) {
+    const node = await sharingNode(ctx, ref);
+    const manifest = await askerFor(ctx, node.id)('files.roots', {});
+    const policy = await policyOf(ctx, node.id);
+
+    return { node: node.id, name: node.name, manifest, policy };
+  },
+
+  /**
+   * Asks a node a read-only file op on an open root.
+   *
+   * @param {string} ref - The node id or name
+   * @param {'files.ls' | 'files.stat'} op - The op
+   * @param {{ root: string } & Record<string, unknown>} params - Its parameters
+   * @returns {Promise<any>} The node's answer
+   */
+  async look(ref, op, params) {
+    const { ask } = await openRoot(ctx, ref, params.root);
+    const answer = await ask(op, params);
+
+    return answer;
+  },
+
+  /**
+   * Copies a file from a node to the primary.
+   *
+   * @param {string} ref - The node id or name
+   * @param {{ root: string, path: string, sha256?: string | null }} params
+   * - The file and the sha256 it must have
+   * @returns {ReturnType<typeof fetchFile>} Where it was saved
+   */
+  async fetch(ref, params) {
+    const { node, ask } = await openRoot(ctx, ref, params.root);
+    const saved = await fetchFile(ctx, { nodeId: node.id, ask }, params);
+
+    return saved;
+  },
+
+  /**
+   * Drops a staged file into a node's inbox root.
+   *
+   * @param {string} ref - The node id or name
+   * @param {{ root: string, name: string, sha256: string }} params - The
+   * inbox, the name and the staged file's sha256
+   * @returns {Promise<any>} The name the node gave it
+   */
+  async put(ref, params) {
+    const { ask } = await openRoot(ctx, ref, params.root);
+    const landed = await putFile(ctx, ask, params);
+
+    return landed;
+  },
+
+  /**
+   * Stages a file under `files/` for a drop.
+   *
+   * @param {string} source - The file
+   * @returns {ReturnType<typeof stageSource>} The staged copy
+   */
+  stageSource: source => stageSource(ctx, source),
+
+  /**
+   * Stages uploaded bytes for a drop.
+   *
+   * @param {Buffer} bytes - The content
+   * @returns {ReturnType<typeof stageBytes>} The staged copy
+   */
+  stageBytes: bytes => stageBytes(ctx, bytes),
+});

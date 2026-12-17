@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+import {
+  FILE_LIMITS,
+  FILE_MODES,
+  MAX_FILE_BYTES,
+} from '#cluster/files/constants.mjs';
 import { STORE_DRIVERS } from '#store/constants.mjs';
 
 import {
@@ -70,6 +75,46 @@ const executorSchema = z
   })
   .prefault({});
 
+const byteLimit = z.number().int().min(1).max(MAX_FILE_BYTES);
+
+// The node's own ceiling for file sharing: only this file says what the node
+// shares, so a primary or the orchestrator can narrow it but never widen it.
+const filesSchema = z
+  .strictObject({
+    roots: z
+      .array(
+        z.strictObject({
+          name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/i),
+          path: z.string().min(1).max(1024),
+          mode: z.enum(FILE_MODES),
+          maxFileBytes: byteLimit.optional(),
+        })
+      )
+      .max(32)
+      .refine(
+        roots => new Set(roots.map(root => root.name)).size === roots.length,
+        'root names must be unique'
+      )
+      .default([]),
+    deny: z.array(z.string().min(1).max(200)).max(200).default([]),
+    limits: z
+      .strictObject({
+        maxFileBytes: byteLimit.default(FILE_LIMITS.maxFileBytes),
+        maxBytesPerDay: z
+          .number()
+          .int()
+          .min(1)
+          .default(FILE_LIMITS.maxBytesPerDay),
+        inboxQuotaBytes: z
+          .number()
+          .int()
+          .min(1)
+          .default(FILE_LIMITS.inboxQuotaBytes),
+      })
+      .prefault({}),
+  })
+  .prefault({});
+
 export const bootstrapFileSchema = z.strictObject({
   home: z.string().min(1).optional(),
   listen: listenSchema,
@@ -83,6 +128,7 @@ export const bootstrapFileSchema = z.strictObject({
     .prefault({}),
   cluster: clusterSchema,
   executor: executorSchema,
+  files: filesSchema,
   masterKey: z
     .union([
       z.strictObject({ file: z.string().min(1) }),

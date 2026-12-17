@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { WebSocket } from 'ws';
 
-import { invalid, unavailable } from '#core/errors.mjs';
+import { invalid, notFound, unavailable } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import {
@@ -126,7 +126,13 @@ const answer = async (state, ws, node, frame) => {
       throw invalid(`bad ${frame.op} parameters`);
     }
 
-    const result = await node.handlers[frame.op](parsed.data);
+    const handler = node.handlers[frame.op];
+
+    if (!handler) {
+      throw notFound(`this node does not answer ${frame.op}`);
+    }
+
+    const result = await handler(parsed.data);
 
     reply = JSON.stringify({
       type: 'response',
@@ -363,7 +369,7 @@ const sendRequest = (state, ws, { frame, id, timeoutMs }) =>
  * A node's end of the tunnel: one outbound WebSocket to the primary,
  * authenticated with the node token, reconnecting with a backoff from 2 to
  * 60 s. It carries the node's satellite API calls (`request`) and answers the
- * primary's read-only calls with the handlers `start` gets. Nothing listens
+ * primary's calls with the handlers `start` gets. Nothing listens
  * on the node.
  *
  * @param {TunnelClientOptions} options - The primary and the token

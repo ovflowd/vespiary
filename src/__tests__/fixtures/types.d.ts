@@ -87,6 +87,8 @@ export interface TestDaemonOptions {
   env?: Record<string, string>;
   modules?: Module[];
   seed?: BootstrapConfig['seed'];
+  /** What the node shares, as its own config would say. */
+  files?: BootstrapConfig['files'];
   intervals?: Partial<typeof DEFAULT_INTERVALS>;
   queue?: QueueOptions;
 }

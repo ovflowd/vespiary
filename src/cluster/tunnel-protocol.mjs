@@ -5,6 +5,11 @@ import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { knownErrorCode, VespiaryError } from '#core/errors.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
+import {
+  FILE_OP_PARAMS,
+  FILE_OP_RESULTS,
+  FILE_OPS,
+} from './files/protocol.mjs';
 
 /**
  * The satellite API calls a node may make over its tunnel: the same routes it
@@ -26,8 +31,17 @@ export const TUNNEL_REQUESTS = Object.freeze({
   ],
 });
 
-/** What the primary may ask a node: read-only, so a resend is harmless. */
-export const TUNNEL_OPS = /** @type {const} */ (['health', 'status', 'logs']);
+/**
+ * What the primary may ask a node. Every op is safe to send twice: the reads
+ * change nothing, a file chunk is written at its own offset, and a node
+ * answers a resent commit with the first one's result.
+ */
+export const TUNNEL_OPS = /** @type {const} */ ([
+  'health',
+  'status',
+  'logs',
+  ...FILE_OPS,
+]);
 
 const frameId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
@@ -113,6 +127,7 @@ export const OP_PARAMS = Object.freeze({
       params => params.tail === undefined || params.offset === undefined,
       'pass tail or offset, not both'
     ),
+  ...FILE_OP_PARAMS,
 });
 
 /** What each op answers, checked on the primary before anyone sees it. */
@@ -139,6 +154,7 @@ export const OP_RESULTS = Object.freeze({
     size: z.number().int().min(0).optional(),
     offset: z.number().int().min(0).optional(),
   }),
+  ...FILE_OP_RESULTS,
 });
 
 /**

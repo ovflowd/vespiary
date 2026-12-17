@@ -432,6 +432,28 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
 
+      const self = d.daemon.ctx.nodeId;
+      const upload = join(dir, 'drop.txt');
+      await writeFile(upload, 'parity');
+      await run(['nodes', 'files', 'list'], { check: true });
+      await run(['nodes', 'files', 'roots', self]);
+      await run(['nodes', 'files', 'ls', self, 'outbox']);
+      await run(['nodes', 'files', 'stat', self, 'outbox', 'a.txt']);
+      await run([
+        'nodes',
+        'files',
+        'fetch',
+        self,
+        'outbox',
+        'a.txt',
+        '-o',
+        '-',
+      ]);
+      await run(['nodes', 'files', 'put', self, 'inbox', upload]);
+      await run(['nodes', 'files', 'policy', self, '--writes', 'ask'], {
+        check: true,
+      });
+
       await run(['orchestrator', 'status'], { check: true });
       await run(['orchestrator', 'pane']);
       for (const action of ['start', 'stop', 'restart', 'nudge']) {

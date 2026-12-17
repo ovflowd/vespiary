@@ -4,6 +4,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
 import { SAMPLE_COLUMNS } from '../columns.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { registerNodeFileCommands } from './node-files.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, Io } from '../types.d.ts' */
@@ -217,6 +218,7 @@ export const registerNodeCommands = (io, program) => {
 
   registerListing(io, nodes);
   registerCapabilities(io, nodes);
+  registerNodeFileCommands(io, nodes);
 
   for (const [name, description] of DRAINING) {
     const command = nodes

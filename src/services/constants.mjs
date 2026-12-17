@@ -137,6 +137,10 @@ export const QUEUE_CLEAR_KIND = 'queue.clear';
  */
 export const RUNNER_JOB_KIND = 'runner.job';
 
+/** Approvals the node file tools file for a fetch from a `read` root and a drop. */
+export const NODE_FILES_FETCH_KIND = 'node.files.fetch';
+export const NODE_FILES_PUT_KIND = 'node.files.put';
+
 /** How long an account that failed stays behind its healthy peers. */
 export const ACCOUNT_COOLDOWN_MS = 15 * MINUTE_MS;
 /**

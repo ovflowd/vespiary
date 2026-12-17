@@ -84,6 +84,31 @@ jobs:
           path: coverage/lcov.info
           retention-days: 5
 
+  # Nodes that only share files run on macOS and Windows too: their path guard and file share must hold on each
+  # platform's own filesystem (case folding, junctions, Mark of the Web), not only on Linux.
+  files:
+    name: Node file sharing on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Test
+        run: node --test src/cluster/files/__tests__/guard.test.mjs src/cluster/files/__tests__/share.test.mjs
+
   deploy:
     name: Chart and Coder templates
     runs-on: ubuntu-latest

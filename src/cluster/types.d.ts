@@ -220,8 +220,11 @@ export interface ClusterModuleOptions {
 
 export type TunnelOp = (typeof TUNNEL_OPS)[number];
 
+/** The reads every node answers; the file ops only where a share exists. */
 export type TunnelHandlers = {
-  [Op in TunnelOp]: (params: any) => Promise<unknown>;
+  [Op in 'health' | 'status' | 'logs']: (params: any) => Promise<unknown>;
+} & {
+  [Op in TunnelOp]?: (params: any) => Promise<unknown>;
 };
 
 export interface TunnelClientOptions {

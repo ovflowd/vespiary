@@ -210,6 +210,7 @@ export const loadBootstrapConfig = async (options = {}) => {
       nodeToken,
     },
     executor: file.executor,
+    files: file.files,
     masterKey: resolveMasterKey(file.masterKey, { home, inHome }),
     seed: file.seed,
   };

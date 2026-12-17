@@ -56,7 +56,11 @@ export const startTestDaemon = async (options = {}) => {
     VESPIARY_LISTEN_PORT: '0',
   };
   const loaded = await loadBootstrapConfig({ env });
-  const config = options.seed ? { ...loaded, seed: options.seed } : loaded;
+  const config = {
+    ...loaded,
+    ...(options.seed && { seed: options.seed }),
+    ...(options.files && { files: options.files }),
+  };
 
   const daemon = await startDaemon({
     env,

@@ -96,7 +96,9 @@ The rest are groups of subcommands:
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`,
-  `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`
+  `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`, and
+  `files` for the folders nodes share: `list`, `roots`, `ls`, `stat`, `fetch`, `put`, `policy`
+  ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`
 - `tokens`, API tokens: `ls`, `create`, `revoke`

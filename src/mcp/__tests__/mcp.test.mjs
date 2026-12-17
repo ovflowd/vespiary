@@ -33,6 +33,11 @@ const ORCHESTRATOR_ONLY = [
   'claim_work',
   'release_work',
   'list_claims',
+  'nodes_files_list',
+  'node_ls',
+  'node_stat',
+  'node_fetch',
+  'node_put',
 ];
 const AGENT_PLUS = ['post_request', 'request_approval', 'report_progress'];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */

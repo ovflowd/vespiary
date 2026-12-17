@@ -36,6 +36,13 @@ cluster:
 executor:
   agentUser: null # run jobs as this user (security.md#agent-user); the system unit sets vespiary-agent
   agentSocket: /run/vespiary-agent/launch.sock # the agent launcher (vespiary-agent.socket)
+files: # what this node shares with the files capability; only this file can widen it
+  roots: [] # e.g. [{ name: outbox, path: ~/Vespiary/Outbox, mode: outbox }]
+  deny: [] # extra deny patterns, on top of the built-in ones (.ssh, *.pem, keychains...)
+  limits:
+    maxFileBytes: 26214400 # 25 MiB per file; a root's own maxFileBytes can only be lower
+    maxBytesPerDay: 209715200 # 200 MiB read and written per day
+    inboxQuotaBytes: 1073741824 # 1 GiB in each inbox root
 masterKey:
   file: master.key # or { env: VESPIARY_MASTER_KEY }
 seed: {} # see Seed below
@@ -55,6 +62,10 @@ seed: {} # see Seed below
 - `cluster.capabilities` is what the node does the first time it registers: `agents` (run jobs),
   `runners` and `files`. After that the store keeps it, and you change it with
   [`vespiary nodes capabilities`](cluster.md#capabilities). Without `agents` the node runs no jobs.
+- `files` names the folders this node shares once an admin switches on its `files` capability:
+  each root has a `name`, a `path` (`~` is the user's home) and a `mode`, `read`, `outbox` or
+  `inbox`. It is the ceiling: the primary can only narrow it, and nothing on the primary can
+  edit it ([cluster.md](cluster.md#file-sharing)).
 
 ### Environment variables
 

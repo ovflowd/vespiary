@@ -1,6 +1,7 @@
 import { mountRoutes } from '#api/helpers.mjs';
 
 import { requireNode } from './binding.mjs';
+import { registerNodeFileRoutes } from './files/routes.mjs';
 import { joinRoutes } from './join-routes.mjs';
 import { leaseRoutes } from './lease-routes.mjs';
 import { nodeRoutes } from './node-routes.mjs';
@@ -10,7 +11,8 @@ import { nodeRoutes } from './node-routes.mjs';
 
 /**
  * Satellite-facing routes (`node` role, only on standalone and member nodes),
- * a read-only cluster overview, and live calls to nodes over their tunnels.
+ * a read-only cluster overview, live calls to nodes over their tunnels, and
+ * the files nodes share.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {ModuleContext} ctx - The module context
@@ -24,4 +26,5 @@ export const registerClusterRoutes = async (app, ctx) => {
     ...leaseRoutes(node),
     ...nodeRoutes(),
   ]);
+  await registerNodeFileRoutes(app, ctx, mountRoutes);
 };

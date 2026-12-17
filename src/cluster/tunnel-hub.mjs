@@ -406,7 +406,7 @@ const hubState = (ctx, options) => {
 /**
  * The primary's side of the node tunnels: authenticates upgrades on
  * `TUNNEL_PATH`, answers each node's satellite API calls, and carries the
- * read-only calls the primary makes to its nodes (`call`), which wait out a
+ * calls the primary makes to its nodes (`call`), which wait out a
  * reconnect within the grace period.
  *
  * @param {ModuleContext} ctx - The module context

@@ -3,6 +3,7 @@ import { pathExists, readFrom, readTailOrGzipped } from '#core/fs.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
+import { nodeFileShare } from './files/node.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TunnelHandlers } from './types.d.ts' */
@@ -11,9 +12,10 @@ import { TUNNEL_LOG_BYTES } from './constants.mjs';
 const DEFAULT_TAIL = 200;
 
 /**
- * The read-only answers a node gives its primary over the tunnel: its health,
- * its own status, and the output and stderr of jobs it ran, which stay on
- * the node. Every parameter was checked against `OP_PARAMS` already.
+ * The answers a node gives its primary over the tunnel: its health, its own
+ * status, the output and stderr of jobs it ran, which stay on the node, and
+ * the folders its own config shares. Every parameter was checked against
+ * `OP_PARAMS` already.
  *
  * @param {ModuleContext} ctx - The node's module context
  * @returns {TunnelHandlers} The handlers
@@ -29,6 +31,8 @@ export const createNodeOps = ctx => {
   const uptimeMs = () => Math.max(0, ctx.clock.now() - startedAt);
 
   return {
+    ...nodeFileShare(ctx),
+
     /**
      * The node's liveness, as seen from the inside.
      *
