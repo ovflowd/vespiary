@@ -1,4 +1,8 @@
-import { DEFAULT_BRANCH_PREFIX, FALLBACK_BRANCH_PREFIX } from './constants.mjs';
+import {
+  DEFAULT_BRANCH_PREFIX,
+  FALLBACK_BRANCH_PREFIX,
+} from '#services/constants.mjs';
+
 import { PermanentJobError } from './errors.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */

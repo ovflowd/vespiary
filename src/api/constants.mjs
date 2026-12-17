@@ -108,6 +108,8 @@ export const ETAG_LENGTH = 27;
 
 /** The most jobs one page of `GET /jobs` returns. */
 export const MAX_JOB_PAGE = 1000;
+/** Deleted job ids an audit entry lists at most. */
+export const AUDIT_DELETED_IDS = 100;
 
 /** The most lines `?tail` reads of a job file. */
 export const MAX_TAIL_LINES = 100_000;

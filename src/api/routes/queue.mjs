@@ -29,6 +29,8 @@ const clearBody = z.strictObject({
 
 const cancelBody = z.strictObject({ reason: z.string().max(500).optional() });
 
+const rerunBody = z.strictObject({});
+
 const moveBody = z.strictObject({
   to: z.enum(['up', 'down', 'top', 'bottom']),
 });
@@ -148,6 +150,48 @@ const control = action =>
   };
 
 /**
+ * Queues a finished job's work again as a new job. The same role and runner
+ * hold as enqueueing, since that is what it does; only an admin may rerun a
+ * job held for a runner approval that was never granted.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The new job (201)
+ */
+const rerunJob = async (ctx, request, reply) => {
+  const { id } = validate(idParams, request.params, 'params');
+
+  validate(rerunBody, request.body, 'body');
+
+  const auth = authOf(request);
+  const input = await ctx.services.queue.rerunInput(id, {
+    release: auth.role === 'admin',
+  });
+  const { job, approvalRef } = await enqueueFor(
+    ctx.services,
+    auth,
+    input,
+    actorOf(request)
+  );
+
+  await audit(ctx.services, request, {
+    action: 'job.rerun',
+    target: job.id,
+    data: {
+      rerunOf: id,
+      project: job.projectId,
+      title: job.title,
+      approvalRef,
+    },
+  });
+
+  reply.status(201);
+
+  return job;
+};
+
+/**
  * Moves a job within its priority band.
  *
  * @param {RouteContext} ctx - The route context
@@ -225,6 +269,12 @@ const ROUTES = [
     preHandler: requireAdmin(),
     handler: control(action),
   })),
+  {
+    method: 'POST',
+    url: '/jobs/:id/rerun',
+    preHandler: requireRole('orchestrator'),
+    handler: rerunJob,
+  },
   {
     method: 'POST',
     url: '/jobs/:id/move',

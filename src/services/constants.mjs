@@ -18,6 +18,22 @@ export const FINISHED_STATES = /** @type {const} */ ([
   'cancelled',
   'parked',
 ]);
+/**
+ * States of a job that is done and out of the queue: the history, which a
+ * human may delete from or rerun. Parked jobs still wait in the queue.
+ */
+export const HISTORY_STATES = /** @type {const} */ ([
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+/**
+ * The branch the executor names a job's work after when the job asks for none,
+ * and the one it falls back to when that name is taken. Reruns need them too,
+ * to tell a generated branch from one the job asked for.
+ */
+export const DEFAULT_BRANCH_PREFIX = 'vespiary/';
+export const FALLBACK_BRANCH_PREFIX = 'vespiary-';
 /** States a job shows in the queue view by default. */
 export const QUEUE_STATES = /** @type {const} */ ([
   'queued',
@@ -248,6 +264,11 @@ export const RESULT_SUMMARY_MAX = 4000;
 export const QUEUE_LIST_LIMIT = 5000;
 /** Job ids a `queue.cleared` event lists at most. */
 export const CLEAR_EVENT_IDS = 500;
+/** Job ids one DELETE statement names at most, well under every driver's
+ * limit on parameters. */
+export const DELETE_CHUNK = 500;
+/** Job ids one delete request may name, and a delete's reply lists. */
+export const MAX_DELETE_IDS = 1000;
 
 export const SAMPLE_LIMIT = 360;
 export const MAX_SAMPLE_LIMIT = 10_000;

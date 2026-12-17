@@ -66,7 +66,15 @@ export interface JobQuery {
   parentId?: string;
   createdBy?: string;
   before?: string;
+  after?: string;
   limit?: number;
+}
+
+/** A page of jobs: how many match the filters, and how many are newer. */
+export interface JobPage {
+  jobs: Job[];
+  total: number;
+  offset: number;
 }
 
 export interface LeaseRequest {

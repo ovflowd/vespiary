@@ -64,6 +64,15 @@ export const JobDetails = ({ job }) =>
       <${Entry} term="Kind">
         ${job.kind}${job.parentId ? html` of <a href=${href(`/jobs/${job.parentId}`)}>${job.parentId}</a>` : null}
       <//>
+      ${
+        job.metadata?.rerunOf
+          ? html`<${Entry} term="Rerun of"
+              ><a href=${href(`/jobs/${job.metadata.rerunOf}`)}
+                ><code>${job.metadata.rerunOf}</code></a
+              ><//
+            >`
+          : null
+      }
       <${WhereItRuns} job=${job} />
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}

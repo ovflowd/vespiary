@@ -304,7 +304,7 @@ export const park = async (deps, id, actor) => {
  * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
  * release
  */
-const releaseHold = (row, options) => {
+export const releaseHold = (row, options) => {
   const metadata = unparkedMetadata(row);
   const hold = /** @type {{ released?: boolean } | undefined} */ (
     metadata.runnerHold

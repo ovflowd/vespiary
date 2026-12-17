@@ -256,6 +256,122 @@ describe('API server', () => {
     assert.equal(entries.entries[0].via, 'socket');
   });
 
+  it('pages, reruns and deletes finished jobs over REST', async () => {
+    await d.services.projects.create({
+      name: 'hist',
+      sourceKind: 'path',
+      source: d.home,
+    });
+    /** @type {string[]} */
+    const ids = [];
+    for (const title of ['a', 'b', 'c']) {
+      const job = await d.services.queue.enqueue(
+        { project: 'hist', title, prompt: title },
+        { by: 'test' }
+      );
+      ids.push(job.id);
+    }
+    await d.services.queue.clear({ project: 'hist' }, { by: 'test' });
+
+    const first = await d.adminFetch(
+      '/api/v1/jobs?project=hist&state=cancelled&limit=2'
+    );
+    const page = await expectJson(first, 200);
+    assert.deepEqual(
+      page.jobs.map((/** @type {any} */ job) => job.id),
+      [ids[2], ids[1]]
+    );
+    assert.equal(page.total, 3);
+    assert.equal(page.offset, 0);
+    const both = await d.adminFetch(
+      `/api/v1/jobs?before=${ids[1]}&after=${ids[0]}`
+    );
+    await expectJson(both, 400);
+
+    const observer = await d.services.tokens.create({
+      label: 'hist-viewer',
+      role: 'observer',
+    });
+    const orchestrator = await d.services.tokens.create({
+      label: 'hist-orch',
+      role: 'orchestrator',
+    });
+    const watched = await d.httpFetch(`/api/v1/jobs/${ids[0]}/rerun`, {
+      token: observer.token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    await expectJson(watched, 403);
+    const rerun = await d.httpFetch(`/api/v1/jobs/${ids[0]}/rerun`, {
+      token: orchestrator.token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const copy = await expectJson(rerun, 201);
+    assert.equal(copy.metadata.rerunOf, ids[0]);
+    assert.equal(copy.createdBy, 'token:hist-orch');
+    const again = await d.adminFetch(`/api/v1/jobs/${copy.id}/rerun`, {
+      method: 'POST',
+    });
+    await expectJson(again, 409);
+    const extra = await d.adminFetch(`/api/v1/jobs/${ids[1]}/rerun`, {
+      method: 'POST',
+      body: { prompt: 'something else' },
+    });
+    await expectJson(extra, 400);
+
+    const notAdmin = await d.httpFetch(`/api/v1/jobs/${ids[0]}`, {
+      token: orchestrator.token,
+      method: 'DELETE',
+    });
+    await expectJson(notAdmin, 403);
+    const queued = await d.adminFetch(`/api/v1/jobs/${copy.id}`, {
+      method: 'DELETE',
+    });
+    await expectJson(queued, 409);
+    const one = await d.adminFetch(`/api/v1/jobs/${ids[0]}`, {
+      method: 'DELETE',
+    });
+    const deleted = await expectJson(one, 200);
+    assert.deepEqual(deleted.ids, [ids[0]]);
+    const gone = await d.adminFetch(`/api/v1/jobs/${ids[0]}`);
+    await expectJson(gone, 404);
+
+    const invalid = await d.adminFetch('/api/v1/jobs/delete', {
+      method: 'POST',
+      body: { all: true, state: 'queued' },
+    });
+    await expectJson(invalid, 400);
+    const empty = await d.adminFetch('/api/v1/jobs/delete', {
+      method: 'POST',
+      body: {},
+    });
+    await expectJson(empty, 400);
+    const bulk = await d.adminFetch('/api/v1/jobs/delete', {
+      method: 'POST',
+      body: { all: true, project: 'hist' },
+    });
+    const removed = await expectJson(bulk, 200);
+    assert.equal(removed.deleted, 2);
+    const left = await d.services.jobs.list({ project: 'hist' });
+    assert.deepEqual(
+      left.map(job => job.id),
+      [copy.id],
+      'the queued rerun stays'
+    );
+    const audit = await d.adminFetch('/api/v1/audit?action=jobs.delete');
+    const entries = await expectJson(audit, 200);
+    assert.equal(entries.entries[0].data.deleted, 2);
+    assert.equal(entries.entries[0].target, 'hist');
+    const single = await d.services.audit.list({ action: 'job.delete' });
+    assert.equal(single[0]?.target, ids[0]);
+    const reran = await d.services.audit.list({ action: 'job.rerun' });
+    assert.equal(reran[0]?.data.rerunOf, ids[0]);
+    await d.services.queue.clear({ project: 'hist' }, { by: 'test' });
+  });
+
   it('validates bodies and queries with zod', async () => {
     const bad = await d.adminFetch('/api/v1/queue', {
       method: 'POST',

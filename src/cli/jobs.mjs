@@ -112,6 +112,29 @@ export const printJobTable = (out, { jobs, names, position }) => {
 };
 
 /**
+ * Prints where a page of jobs sits and the options that page further.
+ *
+ * @param {Output} out - The output
+ * @param {{ jobs: any[], total?: number, offset?: number }} page - The jobs,
+ * how many match and how many of those are newer than the page
+ * @returns {void}
+ */
+export const printPageNote = (out, { jobs, total, offset = 0 }) => {
+  if (jobs.length === 0 || total === undefined) {
+    return;
+  }
+
+  const last = offset + jobs.length;
+  const hints = [
+    last < total ? `older: --before ${jobs.at(-1).id}` : null,
+    offset > 0 ? `newer: --after ${jobs[0].id}` : null,
+  ].filter(Boolean);
+  const more = hints.length > 0 ? ` (${hints.join(', ')})` : '';
+
+  out.line(out.style('dim', `${offset + 1}-${last} of ${total}${more}`));
+};
+
+/**
  * Prints one job in detail.
  *
  * @param {Output} out - The output
@@ -155,6 +178,9 @@ export const printJob = (out, job, names) => {
     ['error', job.error],
     ...push,
     ['summary', job.resultSummary],
+    ...(job.metadata?.rerunOf
+      ? [/** @type {[string, unknown]} */ (['rerun of', job.metadata.rerunOf])]
+      : []),
   ]);
 };
 

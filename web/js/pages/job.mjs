@@ -13,7 +13,7 @@ import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
+import { href, navigate } from '../lib/router.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
@@ -122,7 +122,12 @@ const JobView = ({ job, reload, tab, setTab }) =>
       description=${html`<a href=${href('/queue')}>Queue</a> › <code>${job.id}</code>`}
     >
       <${StateBadge} state=${job.state} />
-      <${JobActions} job=${job} reload=${reload} />
+      <${JobActions}
+        job=${job}
+        reload=${reload}
+        onRerun=${(/** @type {any} */ next) => navigate(`/jobs/${next.id}`)}
+        onDeleted=${() => navigate('/queue?view=history')}
+      />
     <//>
     <div class="stack">
       ${

@@ -90,17 +90,32 @@ const JobTitle = ({ job }) => {
  * history)
  * @property {string} project - Name of the job's project
  * @property {() => void} reload - Reloads the jobs
+ * @property {boolean} [selected] - Whether the job is picked (history only)
+ * @property {(id: string, on: boolean) => void} [onSelect] - Picks or drops
+ * the job; the row has a checkbox only with it
  */
 
 /**
  * One job in the queue table.
  *
- * @param {JobRowProps} props - The job, the view, its project's name and a
- * reload
+ * @param {JobRowProps} props - The job, the view, its project's name, a
+ * reload, and its selection
  * @returns {Markup} The table row
  */
-export const JobRow = ({ job, active, project, reload }) =>
+export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
   html`<tr>
+    ${
+      onSelect
+        ? html`<td class="select-cell">
+            <input
+              type="checkbox"
+              checked=${selected}
+              aria-label=${`Select ${job.title}`}
+              onChange=${(/** @type {any} */ event) => onSelect(job.id, event.currentTarget.checked)}
+            />
+          </td>`
+        : null
+    }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
     <td><${JobTitle} job=${job} /></td>
     <td>${project}</td>

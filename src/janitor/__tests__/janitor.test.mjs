@@ -393,6 +393,47 @@ describe('janitor', () => {
     );
   });
 
+  it('removes the whole directory of a job deleted from the history', async () => {
+    const finished = t.paths.job(jobs.clean);
+    await t.services.jobs.removeOne(jobs.clean, { by: 'test' });
+    const dry = await run();
+    assert.equal(actionFor(dry, finished.dir)?.note, 'job deleted');
+    const keptOnDryRun = await exists(finished.result);
+    assert.ok(keptOnDryRun);
+    const report = await run({ apply: true });
+    assert.equal(actionFor(report, finished.dir)?.done, true);
+    const left = await exists(finished.dir);
+    assert.equal(left, false);
+    const old = await readFile(t.paths.job(jobs.dirty).result, 'utf8');
+    assert.equal(
+      old,
+      'kept forever\n',
+      'jobs still in the history keep theirs'
+    );
+  });
+
+  it('leaves directories under jobs/ that are not named after a job', async () => {
+    const probe = join(t.paths.jobsDir, '.umask-probe');
+    await mkdir(probe, { recursive: true });
+    await age(probe, now - 2 * DAY);
+    const report = await run({ apply: true });
+    assert.equal(actionFor(report, probe), undefined);
+    const left = await exists(probe);
+    assert.ok(left, 'the executor readiness probe is not a deleted job');
+  });
+
+  it('never takes a job its satellite store does not know for a deleted one', async () => {
+    const remote = 'j_ran_here_for_the_primary';
+    const dirs = t.paths.job(remote);
+    await mkdir(dirs.dir, { recursive: true });
+    await writeFile(dirs.result, 'kept\n');
+    await age(dirs.dir, now - 2 * DAY);
+    const report = await run({ apply: true, satellite: true });
+    assert.equal(actionFor(report, dirs.dir), undefined);
+    const kept = await readFile(dirs.result, 'utf8');
+    assert.equal(kept, 'kept\n');
+  });
+
   it('aborts the pass when the store cannot say whether a job is finished', async () => {
     const services = {
       ...t.services,

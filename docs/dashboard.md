@@ -15,8 +15,8 @@ dark theme unless you pick one. Everything it does, the CLI does too
 | Page               | What it is for                                                                                                                                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview           | Running, queued, parked and failed jobs, open requests and approvals, live activity, and what is left to set up                                                                    |
-| Queue              | Active jobs and history, filters, queue a job, move up, down, to the top or bottom, set priority, cancel, park, resume, retry, clear                                               |
-| Job                | Live log, stderr and result, timeline, tokens and cost, CPU and memory, the job a review belongs to, why its branch was not pushed                                                 |
+| Queue              | Active jobs and a paged history, filters, queue a job, move up, down, to the top or bottom, set priority, cancel, park, resume, retry, rerun, clear, delete history                |
+| Job                | Live log, stderr and result, timeline, tokens and cost, CPU and memory, the job it reviews or reruns, why its branch was not pushed; rerun, delete                                 |
 | Orchestrator       | Each orchestrator's state, claims and tokens; add, remove; per one: start, stop, restart, nudge, model, pane; the board                                                            |
 | Requests           | Requests from people and agents, replies, message the orchestrator                                                                                                                 |
 | Approvals          | Pending approvals to approve or deny, and history                                                                                                                                  |

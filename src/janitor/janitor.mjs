@@ -4,7 +4,8 @@
  * at most every 8 h), `pressure` from there (every run, shorter ages),
  * `critical` from `janitor.diskCriticalPct` (default 90 %; shortest ages,
  * docker prune of everything unused). It never touches data, keys or job
- * results, nor anything in use: a worktree is removed only when `git status`
+ * results (except the files of a job deleted from the history), nor anything
+ * in use: a worktree is removed only when `git status`
  * finds it clean, so dirty trees stay, and a HEAD on no branch or tag (commits
  * nothing else references) is kept too; branches stay in the repository.
  */
@@ -242,6 +243,8 @@ const buildReport = ({
  * @param {boolean} [options.full] - Run the full pass even when it is not due
  * @param {boolean} options.leader - Prune shared tables (events, samples,
  * audit) only on the leader
+ * @param {boolean} [options.satellite] - This node's store is not the one its
+ * jobs live in, so a job it does not know was not deleted
  * @param {number | null} [options.lastFullAt] - When the last full pass ran
  * @param {JanitorDeps} options.deps - The system the janitor works on
  * @param {Logger} [options.log] - The logger
@@ -255,6 +258,7 @@ export const runJanitor = async ({
   apply,
   full = false,
   leader,
+  satellite = false,
   lastFullAt = null,
   deps,
   log,
@@ -271,7 +275,7 @@ export const runJanitor = async ({
   if (due) {
     const busy = await deps.busyPaths();
     const pass = createPass(
-      { services, paths, now, apply, level, busy },
+      { services, paths, now, apply, level, busy, satellite },
       {
         settings,
         actions,

@@ -1,7 +1,7 @@
 import { readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { DAY_MS, HOUR_MS } from '#core/constants.mjs';
+import { DAY_MS, HOUR_MS, ID_PREFIX } from '#core/constants.mjs';
 import { isNotFound } from '#core/fs.mjs';
 
 import {
@@ -20,7 +20,7 @@ import {
   safeRemoveTree,
   treeSize,
 } from './files.mjs';
-import { byLevel, jobActive, keep, perform } from './utils.mjs';
+import { byLevel, jobStatus, keep, perform } from './utils.mjs';
 
 /** @import { JanitorPass } from './types.d.ts' */
 
@@ -134,9 +134,43 @@ const cleanScratch = async (pass, scratch) => {
 };
 
 /**
+ * Removes the whole directory of a job deleted from the history: nothing
+ * reads its prompt, result or status any more.
+ *
+ * @param {JanitorPass} pass - The running pass
+ * @param {string} dir - The job's directory
+ * @returns {Promise<void>}
+ */
+const removeDeletedJob = async (pass, dir) => {
+  const info = await lstatOrNull(dir);
+  if (!info?.isDirectory()) {
+    return;
+  }
+
+  if (inUse(dir, pass.busy)) {
+    keep(pass, {
+      what: 'job-dir',
+      path: dir,
+      bytes: 0,
+      note: 'kept: a process uses it',
+    });
+
+    return;
+  }
+
+  const size = await treeSize(dir);
+  await perform(
+    pass,
+    { what: 'job-dir', path: dir, bytes: size, note: 'job deleted' },
+    () => safeRemoveTree(dir, [pass.paths.jobsDir])
+  );
+};
+
+/**
  * Scratch directories of finished jobs, and their logs: gzip when idle, delete
  * after the retention. The prompt, the result and status.json are kept (the
- * dashboard and the orchestrator read them).
+ * dashboard and the orchestrator read them) until the job is deleted from the
+ * history, which removes its whole directory.
  *
  * @param {JanitorPass} pass - The running pass
  * @returns {Promise<void>}
@@ -144,8 +178,20 @@ const cleanScratch = async (pass, scratch) => {
 export const cleanJobDirs = async pass => {
   const jobDirs = await listDirs(pass.paths.jobsDir);
   for (const dir of jobDirs) {
-    const active = await jobActive(pass, basename(dir));
-    if (active) {
+    // Only job ids: the store knows no other name, so anything else there (the
+    // executor's umask probe, say) would read as a deleted job and be removed.
+    const id = basename(dir);
+    if (!id.startsWith(`${ID_PREFIX.job}_`)) {
+      continue;
+    }
+
+    const status = await jobStatus(pass, id);
+    if (status === 'active') {
+      continue;
+    }
+
+    if (status === 'gone') {
+      await removeDeletedJob(pass, dir);
       continue;
     }
 

@@ -299,6 +299,92 @@ for (const driver of DRIVERS) {
       assert.equal(mac?.title, 'mlx job');
     });
 
+    it('reruns a finished job as a new job with the same options', async () => {
+      const original = await enqueue('again', {
+        priority: 7,
+        mode: 'ro',
+        labels: ['gpu'],
+        branch: 'feature/x',
+        metadata: { origin: 'chat' },
+      });
+      await assert.rejects(t.services.queue.rerun(original.id, by), {
+        code: 'E_CONFLICT',
+      });
+      const leased = await t.services.queue.lease({
+        nodeId: 'n1',
+        labels: ['gpu'],
+      });
+      await t.services.queue.complete(original.id, String(leased?.leaseToken), {
+        resultSummary: 'done',
+      });
+      const copy = await t.services.queue.rerun(original.id, { by: 'human' });
+      assert.notEqual(copy.id, original.id);
+      assert.equal(copy.state, 'queued');
+      assert.equal(copy.createdBy, 'human');
+      assert.deepEqual(copy.metadata, { rerunOf: original.id });
+      for (const key of /** @type {const} */ ([
+        'projectId',
+        'title',
+        'prompt',
+        'kind',
+        'provider',
+        'model',
+        'mode',
+        'baseRef',
+        'branch',
+        'labels',
+        'priority',
+        'maxAttempts',
+      ])) {
+        assert.deepEqual(copy[key], original[key], key);
+      }
+      const kept = await t.services.jobs.get(original.id);
+      assert.equal(kept.state, 'succeeded');
+      assert.equal(kept.resultSummary, 'done');
+      assert.equal(t.eventsOf('job.queued').at(-1)?.data.jobId, copy.id);
+      await assert.rejects(t.services.queue.rerun('j_missing', by), {
+        code: 'E_NOT_FOUND',
+      });
+    });
+
+    it('reruns without the branch the executor named or a deleted parent', async () => {
+      const parent = await enqueue('parent');
+      const child = await enqueue('child', {
+        mode: 'rw',
+        kind: 'review',
+        parentId: parent.id,
+      });
+      await t.services.queue.cancel(parent.id, by);
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.id, child.id);
+      const token = String(leased?.leaseToken);
+      await t.services.queue.markRunning(child.id, token, {
+        branch: `vespiary/${child.id}`,
+      });
+      await t.services.queue.complete(child.id, token, {});
+      await t.services.jobs.remove({ ids: [parent.id] }, by);
+
+      const copy = await t.services.queue.rerun(child.id, by);
+      assert.equal(copy.branch, null);
+      assert.equal(copy.parentId, null);
+      assert.equal(copy.mode, 'rw');
+      assert.equal(copy.kind, 'review');
+
+      const fallback = await enqueue('fallback', { mode: 'rw' });
+      const second = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(second?.id, copy.id);
+      await t.services.queue.cancel(copy.id, by);
+      const third = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(third?.id, fallback.id);
+      const thirdToken = String(third?.leaseToken);
+      await t.services.queue.markRunning(fallback.id, thirdToken, {
+        branch: `vespiary-${fallback.id}`,
+      });
+      await t.services.queue.complete(fallback.id, thirdToken, {});
+      const again = await t.services.queue.rerun(fallback.id, by);
+      assert.equal(again.branch, null);
+    });
+
     it('leases the first eligible job and honours labels, affinity, capacity and draining', async () => {
       await enqueue('gpu', { labels: ['gpu'], priority: 9 });
       await enqueue('pinned', { nodeAffinity: 'n2', priority: 8 });

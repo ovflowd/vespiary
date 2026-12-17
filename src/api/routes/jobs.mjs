@@ -4,15 +4,23 @@ import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
+import { removeSchema } from '#services/jobs.mjs';
 
-import { requireRead, requireReadOrOwnJob } from '../auth/guard.mjs';
 import {
+  requireAdmin,
+  requireRead,
+  requireReadOrOwnJob,
+} from '../auth/guard.mjs';
+import {
+  AUDIT_DELETED_IDS,
   DEFAULT_TAIL_LINES,
   FOLLOW_POLL_MS,
   MAX_JOB_PAGE,
   MAX_TAIL_LINES,
 } from '../constants.mjs';
 import {
+  actorOf,
+  audit,
   idParams,
   mountRoutes,
   queryFlag,
@@ -28,16 +36,21 @@ import { openSse } from '../sse.mjs';
 
 const FINISHED = new Set(/** @type {readonly string[]} */ (FINISHED_STATES));
 
-const listQuery = z.object({
-  state: z
-    .union([z.enum(JOB_STATES), z.array(z.enum(JOB_STATES))])
-    .optional()
-    .transform(value => (value === undefined ? undefined : [value].flat())),
-  project: z.string().min(1).optional(),
-  parent: z.string().min(1).optional(),
-  before: z.string().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(MAX_JOB_PAGE).optional(),
-});
+const listQuery = z
+  .object({
+    state: z
+      .union([z.enum(JOB_STATES), z.array(z.enum(JOB_STATES))])
+      .optional()
+      .transform(value => (value === undefined ? undefined : [value].flat())),
+    project: z.string().min(1).optional(),
+    parent: z.string().min(1).optional(),
+    before: z.string().min(1).optional(),
+    after: z.string().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(MAX_JOB_PAGE).optional(),
+  })
+  .refine(query => !(query.before && query.after), {
+    message: 'pass before or after, not both',
+  });
 
 const tailQuery = z.object({
   tail: z.coerce.number().int().min(0).max(MAX_TAIL_LINES).optional(),
@@ -106,23 +119,67 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
 };
 
 /**
- * Jobs filtered by state, project and parent, paged with `before` and `limit`.
+ * Jobs filtered by state, project and parent, paged with `before` (older) or
+ * `after` (newer) and `limit`, with how many match and how many of those are
+ * newer than the page.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ jobs: unknown[] }>} The matching jobs
+ * @returns {Promise<{ jobs: unknown[], total: number, offset: number }>} The
+ * matching jobs
  */
-const listJobs = async (ctx, request) => {
+const listJobs = (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const jobs = await ctx.services.jobs.list({
+
+  return ctx.services.jobs.page({
     state: query.state,
     project: query.project,
     parentId: query.parent,
     before: query.before,
+    after: query.after,
     limit: query.limit,
   });
+};
 
-  return { jobs };
+/**
+ * Deletes one finished job from the history.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted job
+ */
+const deleteJob = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const result = await ctx.services.jobs.removeOne(id, actorOf(request));
+
+  await audit(ctx.services, request, { action: 'job.delete', target: id });
+
+  return result;
+};
+
+/**
+ * Deletes finished jobs from the history: the ids named, or every one
+ * matching a project and states.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted jobs
+ */
+const deleteJobs = async (ctx, request) => {
+  const body = validate(removeSchema, request.body, 'body');
+  const result = await ctx.services.jobs.remove(body, actorOf(request));
+
+  await audit(ctx.services, request, {
+    action: 'jobs.delete',
+    target: 'project' in body ? (body.project ?? null) : null,
+    data: {
+      ...('ids' in body ? {} : body),
+      deleted: result.deleted,
+      ids: result.ids.slice(0, AUDIT_DELETED_IDS),
+    },
+  });
+
+  return result;
 };
 
 /**
@@ -229,6 +286,18 @@ const ownJob = requireReadOrOwnJob();
 /** @type {RouteSpec[]} */
 const ROUTES = [
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
+  {
+    method: 'POST',
+    url: '/jobs/delete',
+    preHandler: requireAdmin(),
+    handler: deleteJobs,
+  },
+  {
+    method: 'DELETE',
+    url: '/jobs/:id',
+    preHandler: requireAdmin(),
+    handler: deleteJob,
+  },
   { method: 'GET', url: '/jobs/:id', preHandler: ownJob, handler: getJob },
   {
     method: 'GET',
@@ -263,8 +332,8 @@ const ROUTES = [
 ];
 
 /**
- * Job reads: lists, details, output and log tails, results, usage and
- * samples.
+ * Job reads (lists, details, output and log tails, results, usage and
+ * samples) and deleting finished jobs from the history.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

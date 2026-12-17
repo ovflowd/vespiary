@@ -648,6 +648,82 @@ describe('queue, jobs, requests, approvals and board', () => {
     assert.equal(usage.jobId, first.id);
     const text = await ok(['jobs', 'ls']);
     assert.match(text.stdout, /cancelled/);
+    const paged = await ok([
+      'jobs',
+      'ls',
+      '--state',
+      'cancelled',
+      '--limit',
+      '1',
+    ]);
+    assert.match(
+      paged.stdout,
+      new RegExp(`1-1 of 2 \\(older: --before ${second.id}\\)`)
+    );
+    const older = await ok([
+      'jobs',
+      'ls',
+      '--state',
+      'cancelled',
+      '--limit',
+      '1',
+      '--before',
+      second.id,
+    ]);
+    assert.match(
+      older.stdout,
+      new RegExp(`2-2 of 2 \\(newer: --after ${first.id}\\)`)
+    );
+    const bothWays = await fails([
+      'jobs',
+      'ls',
+      '--before',
+      first.id,
+      '--after',
+      second.id,
+    ]);
+    assert.match(bothWays, /not both/);
+
+    const rerun = await json(['queue', 'rerun', first.id]);
+    assert.equal(rerun.metadata.rerunOf, first.id);
+    const rerunText = await ok(['jobs', 'show', rerun.id]);
+    assert.match(rerunText.stdout, new RegExp(`rerun of:\\s+${first.id}`));
+    const busy = await fails(['jobs', 'rm', rerun.id, '--yes']);
+    assert.match(busy, /only succeeded, failed or cancelled/);
+    const nothingNamed = await fails(['jobs', 'rm']);
+    assert.match(nothingNamed, /--all/);
+    const confirm = await fails(['jobs', 'rm', first.id]);
+    assert.match(confirm, /Delete job .*--yes/);
+    const filterWithoutAll = await fails([
+      'jobs',
+      'rm',
+      first.id,
+      '--state',
+      'cancelled',
+    ]);
+    assert.match(filterWithoutAll, /need --all/);
+    const partly = await ok([
+      'jobs',
+      'rm',
+      first.id,
+      first.id,
+      rerun.id,
+      '--yes',
+    ]);
+    assert.match(partly.stdout, /deleted 1 job/);
+    assert.match(partly.stdout, /skipped 1: unknown or not finished/);
+    const removed = await json([
+      'jobs',
+      'rm',
+      '--all',
+      '--state',
+      'cancelled',
+      '--yes',
+    ]);
+    assert.equal(removed.deleted, 1);
+    const none = await ok(['jobs', 'rm', '--all', '--yes']);
+    assert.match(none.stdout, /nothing to delete/);
+    await ok(['queue', 'cancel', rerun.id]);
   });
 
   it('handles requests and replies', async () => {
