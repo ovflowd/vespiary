@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import {
   Badge,
   Card,
@@ -15,20 +16,35 @@ import { href } from '../../lib/router.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
+ * Whether the signer's detail says more than its badge: a reachable signer
+ * reports a bare "ok".
+ *
+ * @param {{ reachable?: boolean, detail?: string }} data - GET /security/signer
+ * @returns {boolean} True when the detail is worth showing
+ */
+export const signerDetail = data =>
+  Boolean(data.detail) && !(data.reachable && data.detail === 'ok');
+
+/**
  * Whether signing is on and the signer answers.
  *
  * @param {{ data: any }} props - GET /security/signer
  * @returns {Markup} The key-value list
  */
-const SignerState = ({ data }) =>
+export const SignerState = ({ data }) =>
   html`<dl class="kv">
     <${Entry} term="Signing">
       ${data.enabled ? html`<${Badge} tone="ok">on<//>` : html`<${Badge} tone="neutral">off<//>`}
-      <a class="small" href=${href('/settings/executor')}>executor.signing</a>
+      <a
+        class="setting-link"
+        href=${href('/settings/executor')}
+        title="The executor.signing setting"
+        ><${Icon} name="settings" />Change in settings</a
+      >
     <//>
     <${Entry} term="Signer">
       ${data.reachable ? html`<${Badge} tone="ok">reachable<//>` : html`<${Badge} tone=${data.enabled ? 'danger' : 'neutral'}>unreachable<//>`}
-      <span class="muted small">${data.detail}</span>
+      ${signerDetail(data) ? html`<span class="muted small">${data.detail}</span>` : null}
     <//>
     <${Entry} term="Socket"><code>${data.socket}</code><//>
   </dl>`;

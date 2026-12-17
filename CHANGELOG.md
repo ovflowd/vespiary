@@ -71,3 +71,7 @@ Release notes are generated from the merged pull requests (see
   what it records (never seen later than its clock, never resetting more than 8 days out), since
   agents can write the files it is read from. The orchestrator's Claude Code TUI now runs
   Vespiary's status line, which replaces your own there.
+- Dashboard: the blocks of every page are spaced evenly (the Nodes and Queue pages no longer stack
+  cards edge to edge), text after a badge no longer runs into it, and the Security page's commit
+  signer shows a quiet "Change in settings" link and hides the redundant "ok" of a reachable
+  signer. Passkeys and sessions get empty states, the audit log a button to clear its filters.

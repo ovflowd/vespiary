@@ -148,6 +148,19 @@ a {
 a:hover {
   color: var(--accent-hover);
 }
+/* A pointer to where something is configured, quieter than a value beside it. */
+a.setting-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+a.setting-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
 code,
 kbd,
 pre,
@@ -306,6 +319,13 @@ hr {
   padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
   max-width: 1400px;
 }
+/* Pages render their blocks straight into the main area, so the spacing between
+   them lives here. A margin, not a flex gap, so it collapses with the header's
+   and the tabs' own margins instead of adding to them. Dialogs are skipped:
+   their top margin centres the modal. */
+.main > :not(dialog) ~ :not(dialog) {
+  margin-top: var(--gap);
+}
 
 .page-header {
   display: flex;
@@ -430,6 +450,12 @@ hr {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+/* Fields beside their submit button: line the button up with the inputs, not
+   with the middle of label and input. A field hint or error below an input
+   would move the button down to its last line. */
+form.row {
+  align-items: flex-end;
 }
 .row.end {
   justify-content: flex-end;
@@ -590,6 +616,17 @@ a.stat:hover {
   background: var(--neutral-soft);
   color: var(--text);
   white-space: nowrap;
+  /* htm drops the line break between a badge and the text after it, so the
+     space comes from here. */
+  margin-inline-end: 0.4rem;
+}
+/* Flex rows space their badges with gap already, and in a right-aligned cell
+   the margin would push the badge off the column's edge. (:last-child cannot
+   do this: it ignores the text nodes that follow a badge.) */
+.row > .badge,
+td.actions-cell > .badge,
+td.num > .badge {
+  margin-inline-end: 0;
 }
 .badge::before {
   content: '';
