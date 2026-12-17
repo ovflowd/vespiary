@@ -99,6 +99,13 @@ Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.
 | `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                            |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                            |
 
+A provider's `detected.authenticated` is true when the CLI's default home or any enabled account
+works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a
+login at all (`needed`: the provider is enabled, and the node runs jobs or, unless it is a
+satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node.
+`?refresh=1` probes each login account's home again; from a non-admin it reuses a result less than
+30 seconds old.
+
 ### Orchestrator and chat
 
 | Route                                                                                             | Who  | What                                                                                          |

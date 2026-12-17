@@ -6,6 +6,13 @@ export const DETECT_TIMEOUT_MS = 15_000;
 /** How long `createDetector` reuses a provider's detection result. */
 export const DETECT_CACHE_TTL_MS = 10 * 60_000;
 
+/**
+ * How long a non-admin `?refresh=1` still gets the cached login status: a
+ * refresh probes each login account's home, so a viewer may not set that off
+ * on every request.
+ */
+export const DETECT_REFRESH_FLOOR_MS = 30_000;
+
 /** How long an API key check against a provider's model list may take. */
 export const KEY_CHECK_TIMEOUT_MS = 15_000;
 

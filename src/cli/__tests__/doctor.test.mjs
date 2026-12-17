@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { agentCheck, providerRoles } from '../doctor/agents.mjs';
+import { agentCheck, agentChecks, providerRoles } from '../doctor/agents.mjs';
 import { nodeVersionOk } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
@@ -310,6 +313,94 @@ describe('doctor runtime checks', () => {
       agentCheck('codex', { installed: false }, roles.get('codex')).status,
       'fail'
     );
+  });
+
+  it('names the account a login comes from, and does not warn on a node that runs no jobs', () => {
+    const login = /** @type {const} */ ({
+      authenticated: true,
+      via: 'account',
+      account: { id: 'acc_1', label: 'work' },
+      checked: 1,
+    });
+    const viaAccount = agentCheck(
+      'codex',
+      { installed: true, version: '0.177.3', authenticated: true },
+      ['swarm'],
+      { login }
+    );
+    assert.equal(viaAccount.status, 'ok');
+    assert.equal(
+      viaAccount.detail,
+      '0.177.3, authenticated through account work, the swarm provider'
+    );
+
+    const loggedOut = {
+      installed: true,
+      version: '0.177.3',
+      authenticated: false,
+    };
+    assert.equal(agentCheck('codex', loggedOut, ['swarm']).status, 'warn');
+    const idle = agentCheck('codex', loggedOut, ['swarm'], { needed: false });
+    assert.equal(idle.status, 'ok');
+    assert.match(idle.detail, /not needed on this node/);
+  });
+
+  it('counts a login account of the daemon when the default home is logged out', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-doctor-'));
+    const codex = join(temp.path, 'codex');
+    await writeFile(
+      codex,
+      [
+        '#!/bin/sh',
+        'if [ "$1" = "--version" ]; then echo "codex-cli 0.177.3"; exit 0; fi',
+        'if [ "$1 $2" = "login status" ]; then test -f "$CODEX_HOME/auth.json"; exit $?; fi',
+        'exit 2',
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+    const home = join(temp.path, 'accounts', 'acc_1');
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'auth.json'), '{}');
+    const all = {
+      providers: {
+        claude: { enabled: false },
+        codex: { command: codex },
+        opencode: { enabled: false },
+        grok: { enabled: false },
+        perplexity: { enabled: false },
+      },
+      swarm: { provider: 'codex' },
+    };
+    const accounts = [
+      {
+        id: 'acc_1',
+        provider: 'codex',
+        label: 'me',
+        authKind: 'cli_login',
+        secret: { set: false },
+        enabled: true,
+      },
+    ];
+    const env = { PATH: process.env.PATH };
+    const plain = await agentChecks(all, env);
+    const without = plain.find(check => check.id === 'agent:codex');
+    assert.equal(without?.status, 'warn');
+    const counted = await agentChecks(all, env, { home: temp.path, accounts });
+    const withAccount = counted.find(check => check.id === 'agent:codex');
+    assert.equal(withAccount?.status, 'ok');
+    assert.match(withAccount?.detail ?? '', /authenticated through account me/);
+
+    // Same rule as GET /providers: a satellite that runs no jobs needs no
+    // login, even for the provider its settings name as orchestrator.
+    const satellite = await agentChecks(
+      { ...all, orchestrator: { enabled: true, provider: 'codex' } },
+      env,
+      { mode: 'satellite', capacity: 0 }
+    );
+    const idle = satellite.find(check => check.id === 'agent:codex');
+    assert.equal(idle?.status, 'ok');
+    assert.match(idle?.detail ?? '', /not logged in, not needed on this node/);
   });
 
   it('reports an agent CLI that is not executable instead of telling to install it', () => {

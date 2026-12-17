@@ -295,12 +295,59 @@ export interface DetectorOptions {
   getProvider?: (id: string) => ProviderAdapter;
 }
 
+/** Where a provider's login on this node comes from. */
+export interface LoginStatus {
+  /** Undefined when the CLI does not report its login state */
+  authenticated: boolean | undefined;
+  /** The CLI's default home, an enabled account, or none */
+  via: 'default' | 'account' | null;
+  account: { id: string; label: string } | null;
+  /** Login account homes on this node that were probed */
+  checked: number;
+}
+
+export interface LoginOptions {
+  adapter: ProviderAdapter;
+  /** Detection with the CLI's default home */
+  detected: DetectResult;
+  /** Every account; only the provider's enabled ones count */
+  accounts: Account[];
+  /** VESPIARY_HOME, where login accounts keep their homes */
+  home: string;
+  /** Detects again with an account's credential variables added */
+  detectWith: (env: Record<string, string>) => Promise<DetectResult>;
+}
+
+export interface StatusOptions {
+  /** Every account; only the provider's enabled ones count */
+  accounts: Account[];
+  /** VESPIARY_HOME */
+  home: string;
+  force?: boolean;
+  /** A forced look still reuses a status younger than this; default 0 */
+  refreshFloorMs?: number;
+}
+
+/** Detection whose `authenticated` counts the accounts, and the login. */
+export interface ProviderStatus {
+  detected: DetectResult;
+  login: LoginStatus;
+}
+
 export interface Detector {
   detect: (
     id: string,
     providers: Record<string, ProviderSettings>,
     opts?: { force?: boolean }
   ) => Promise<DetectResult>;
+  /** Detection plus whether the CLI or any account is logged in */
+  status: (
+    id: string,
+    providers: Record<string, ProviderSettings>,
+    opts: StatusOptions
+  ) => Promise<ProviderStatus>;
+  /** Forgets what was detected of a provider, or of every provider */
+  invalidate: (id?: string) => void;
 }
 
 /** A model-list endpoint that verifies an API key without spending tokens. */

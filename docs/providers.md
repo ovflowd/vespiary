@@ -52,6 +52,15 @@ vespiary accounts test <id>
 - **Logging in:** `accounts add --cli-login` and `vespiary accounts login <id>` print the command,
   such as `CODEX_HOME=$VESPIARY_HOME/accounts/<id> codex login` (the dashboard shows it under "Login
   command"). Run it as the daemon's user on each node that runs jobs, then `accounts test` it.
+- **Login status:** `vespiary providers`, the dashboard's Agent CLIs card and `vespiary doctor`
+  count a provider as logged in when the CLI's default home or any enabled account works on that
+  node: an API key or token account counts as is, a login account when its home on that node is
+  signed in. They name the account and the node. A node that runs no jobs (capacity 0), such as a
+  primary whose jobs run on satellites, doesn't need logins for providers it doesn't run as
+  orchestrator (a satellite never runs it), and shows them as not needed instead of as a warning.
+  Results are cached for 10 minutes; `accounts test` or `--refresh` looks again. Since a refresh
+  runs the CLI in every login account's home, a refresh by a non-admin reuses a result less than 30
+  seconds old.
 
 OpenCode keeps one login per user, shared by all its login accounts. It doesn't report whether it is
 logged in, so `accounts test` only checks that it is installed.

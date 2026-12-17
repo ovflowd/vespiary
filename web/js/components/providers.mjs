@@ -32,14 +32,28 @@ const rolesOf = provider => {
 };
 
 /**
- * Whether a CLI is logged in, when the daemon can tell.
+ * Whether a CLI is logged in on this node, when the daemon can tell: through
+ * its default home or an enabled account. A missing login this node does not
+ * need (it runs no jobs, and does not run the provider as orchestrator) is
+ * not a warning.
  *
- * @param {{ authenticated: boolean | undefined }} props - The detection result
+ * @param {{ provider: any }} props - An entry of GET /providers
  * @returns {Markup} A badge, or "unknown"
  */
-const LoginBadge = ({ authenticated }) => {
+export const LoginBadge = ({ provider }) => {
+  const authenticated = provider.detected?.authenticated;
+  const login = provider.login ?? {};
+
   if (authenticated === true) {
-    return html`<${Badge} tone="ok">yes<//>`;
+    return html`<${Badge} tone="ok">yes<//>
+      ${login.account ? html`<div class="muted small">account ${login.account.label}</div>` : null}`;
+  }
+
+  if (authenticated === false && login.needed === false) {
+    return html`<span class="muted">no</span>
+      <div class="muted small">
+        ${provider.enabled ? 'not needed on this node' : 'provider disabled'}
+      </div>`;
   }
 
   if (authenticated === false) {
@@ -65,7 +79,7 @@ const ProviderRow = ({ provider }) => {
       ${detect.installed ? html`<${Badge} tone="ok">${detect.version ?? 'yes'}<//>` : html`<${Badge} tone="warn">not found<//>`}
       ${detect.detail ? html`<div class="muted small">${detect.detail}</div>` : null}
     </td>
-    <td><${LoginBadge} authenticated=${detect.authenticated} /></td>
+    <td><${LoginBadge} provider=${provider} /></td>
     <td class="small">
       ${roles.join(', ') || DASH}
       ${problems.length > 0 ? html`<div class="muted" title=${problems.join('\n')}>${problems[0]}</div>` : null}
@@ -126,8 +140,10 @@ export const ProviderStatus = () => {
   const unsupported =
     providers.error instanceof ApiError && providers.error.status === 404;
 
+  const node = providers.data?.node;
+
   return html`<${Card}
-    title="Agent CLIs on this node"
+    title=${node ? `Agent CLIs on ${node.name}` : 'Agent CLIs on this node'}
     actions=${html`<${ActionButton} class="small" onClick=${() => setRefresh(refresh + 1)}><${Icon} name="refresh" />Check again<//>`}
   >
     ${
