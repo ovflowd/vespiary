@@ -88,19 +88,25 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
 };
 
 /**
- * Whether a node may take another job: it is not draining and is below its
- * capacity.
+ * Whether a node may take another job: it runs agents, is not draining and is
+ * below its capacity. A node without the `agents` capability never takes one,
+ * whatever capacity it reports.
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
  * @returns {Promise<boolean>} True when it may
  */
 const hasRoom = async ({ store }, { nodeId, capacity }) => {
-  const node = await store.get('SELECT draining FROM nodes WHERE id = ?', [
-    nodeId,
-  ]);
+  const node = await store.get(
+    'SELECT draining, capabilities FROM nodes WHERE id = ?',
+    [nodeId]
+  );
 
   if (node && Number(node.draining) === 1) {
+    return false;
+  }
+
+  if (node && !fromJson(node.capabilities, ['agents']).includes('agents')) {
     return false;
   }
 

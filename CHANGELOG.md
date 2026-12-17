@@ -5,6 +5,14 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- Nodes have capabilities, each optional: `agents` (run jobs), `runners` and `files`. A node
+  without `agents` runs no jobs by design, shows capacity 0 and needs no agent CLI or login.
+  `vespiary nodes capabilities <node> --enable files --disable agents`, `PATCH
+  /api/v1/nodes/:id/capabilities` and the Nodes page change them, admins only and audited.
+  `vespiary init --capabilities` (and `cluster.capabilities` in `config.yaml`) sets what a node
+  starts with, and init only offers agent CLIs to a joining node that runs agents. Runners and file
+  sharing come next ([design](docs/design/unified-nodes.md)).
+
 ## 0.2.0 (2026-12-17)
 
 The first published release.

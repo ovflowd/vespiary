@@ -6,6 +6,7 @@ import { ago, parseSince } from '#core/time.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
+import { runsAgents } from '#services/nodes.mjs';
 
 import { defineTool, isoTime, projectNames, result } from './shared.mjs';
 import { liveSnapshot, renderSnapshot, usageLine } from './snapshot.mjs';
@@ -108,7 +109,7 @@ export const statusTools = [
     name: 'nodes_list',
     title: 'Cluster nodes',
     description:
-      "List the cluster's nodes with role, health (online/stale/draining), capacity and which one leads.",
+      "List the cluster's nodes with role, health (online/stale/draining), capabilities (agents/runners/files; a node without agents runs no jobs), capacity and which one leads.",
     access: 'read',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true },
@@ -124,7 +125,7 @@ export const statusTools = [
       const now = call.ctx.clock.now();
       const lines = view.nodes.map(
         node =>
-          `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, capacity ${node.capacity ?? 'default'}, v${node.version}, seen ${ago(node.lastSeenAt, now)}`
+          `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, does ${node.capabilities.join(', ') || 'nothing'}, capacity ${runsAgents(node) ? (node.capacity ?? 'default') : 0}, v${node.version}, seen ${ago(node.lastSeenAt, now)}`
       );
 
       return result(lines.join('\n') || 'No nodes registered.', view);

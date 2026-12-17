@@ -53,5 +53,95 @@ for (const driver of DRIVERS) {
         code: 'E_NOT_FOUND',
       });
     });
+
+    it('keeps capabilities across restarts and limits them to the platform', async () => {
+      const linux = await t.services.nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'satellite',
+        version: '1',
+        platform: 'linux',
+      });
+      assert.deepEqual(linux.capabilities, ['agents']);
+      assert.deepEqual(linux.supported, ['agents', 'runners', 'files']);
+
+      const changed = await t.services.nodes.setCapabilities(
+        'n1',
+        { enable: ['files'], disable: ['agents'] },
+        { by: 'admin' }
+      );
+      assert.deepEqual(changed.capabilities, ['files']);
+      assert.equal(t.eventsOf('node.capabilities').length, 1);
+
+      const restarted = await t.services.nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'satellite',
+        version: '2',
+        capabilities: ['agents'],
+      });
+      assert.deepEqual(restarted.capabilities, ['files'], 'the store wins');
+      assert.equal(restarted.platform, 'linux', 'an older node keeps it');
+
+      await t.services.nodes.setCapabilities(
+        'n1',
+        { enable: ['files'] },
+        { by: 'admin' }
+      );
+      assert.equal(t.eventsOf('node.capabilities').length, 1, 'no change');
+      await assert.rejects(
+        t.services.nodes.setCapabilities(
+          'n1',
+          { enable: ['files'], disable: ['files'] },
+          { by: 'admin' }
+        ),
+        { code: 'E_INVALID' }
+      );
+
+      const mac = await t.services.nodes.register({
+        id: 'n2',
+        name: 'laptop',
+        role: 'satellite',
+        version: '1',
+        platform: 'darwin',
+        capabilities: ['agents', 'files'],
+      });
+      assert.deepEqual(mac.capabilities, ['files']);
+      await assert.rejects(
+        t.services.nodes.setCapabilities(
+          'n2',
+          { enable: ['agents'] },
+          { by: 'admin' }
+        ),
+        { code: 'E_CONFLICT', message: /laptop \(darwin\) cannot serve agents/ }
+      );
+    });
+
+    it('leases nothing to a node without agents', async () => {
+      await t.services.nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'standalone',
+        version: '1',
+        capabilities: ['files'],
+      });
+      const project = await createProject(t.services);
+      await t.services.queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'y' },
+        { by: 'a' }
+      );
+      const none = await t.services.queue.lease({ nodeId: 'n1', capacity: 4 });
+      assert.equal(none, null);
+      await t.services.nodes.setCapabilities(
+        'n1',
+        { enable: ['agents'] },
+        { by: 'admin' }
+      );
+      const leased = await t.services.queue.lease({
+        nodeId: 'n1',
+        capacity: 4,
+      });
+      assert.equal(leased?.title, 'x');
+    });
   });
 }

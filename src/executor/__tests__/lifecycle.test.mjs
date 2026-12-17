@@ -16,6 +16,26 @@ import { waitUntil } from '#test/wait.mjs';
 import { stateFile } from '../state.mjs';
 
 describe('executor lifecycle', () => {
+  it('has no capacity on a node without the agents capability', async t => {
+    const h = await createExecutorHarness();
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const before = await executor.status();
+    assert.ok(before.capacity > 0, 'an unregistered node runs agents');
+    await h.services.nodes.register({
+      id: h.ctx.nodeId,
+      name: 'files-only',
+      role: 'standalone',
+      version: '1',
+      capabilities: ['files'],
+    });
+    const after = await executor.status();
+    assert.equal(after.capacity, 0);
+  });
+
   it('runs a rw job on a git project end to end: worktree, agent, usage, commit, push, cleanup', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();

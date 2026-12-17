@@ -1,3 +1,5 @@
+import { capabilityChangeSchema } from '#services/nodes.mjs';
+
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import {
   actorOf,
@@ -82,6 +84,32 @@ const setDraining = action =>
   };
 
 /**
+ * Switches a node's capabilities on or off (admin only) and audits the
+ * change.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The node
+ */
+const setCapabilities = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const change = validate(capabilityChangeSchema, request.body ?? {}, 'body');
+  const node = await ctx.services.nodes.setCapabilities(
+    id,
+    change,
+    actorOf(request)
+  );
+
+  await audit(ctx.services, request, {
+    action: 'node.capabilities',
+    target: id,
+    data: { ...change, capabilities: node.capabilities },
+  });
+
+  return node;
+};
+
+/**
  * Removes a node from the cluster list (admin only) and audits it.
  *
  * @param {RouteContext} ctx - The route context
@@ -131,6 +159,12 @@ const ROUTES = [
     handler: setDraining('undrain'),
   },
   {
+    method: 'PATCH',
+    url: '/nodes/:id/capabilities',
+    preHandler: requireAdmin(),
+    handler: setCapabilities,
+  },
+  {
     method: 'DELETE',
     url: '/nodes/:id',
     preHandler: requireAdmin(),
@@ -139,7 +173,7 @@ const ROUTES = [
 ];
 
 /**
- * Cluster nodes: reads, samples, draining and removal.
+ * Cluster nodes: reads, samples, draining, capabilities and removal.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

@@ -13,7 +13,8 @@ import { mountRoutes } from '../helpers.mjs';
  * This node as the status shows it.
  *
  * @param {RouteContext} ctx - The route context
- * @param {{ draining: boolean } | undefined} self - This node's row, if any
+ * @param {{ draining: boolean, capabilities: string[] } | undefined} self
+ * - This node's row, if any
  * @returns {Record<string, unknown>} The node summary
  */
 const nodeSummary = (ctx, self) => ({
@@ -24,6 +25,7 @@ const nodeSummary = (ctx, self) => ({
   leader: ctx.isLeader(),
   leaderEpoch: ctx.leaderEpoch(),
   draining: self?.draining ?? false,
+  capabilities: self?.capabilities ?? ['agents'],
 });
 
 /**
@@ -41,6 +43,7 @@ const nodesSummary = nodes => ({
     name: node.name,
     role: node.role,
     draining: node.draining,
+    capabilities: node.capabilities,
     lastSeenAt: node.lastSeenAt,
     version: node.version,
   })),

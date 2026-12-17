@@ -220,6 +220,7 @@ export const EVENT_TYPES = [
   'node.joined',
   'node.left',
   'node.draining',
+  'node.capabilities',
   'leader.changed',
   'runner.updated',
   'runner.message',

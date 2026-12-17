@@ -1,4 +1,4 @@
-import type { PLATFORMS } from '#config/constants.mjs';
+import type { NODE_CAPABILITIES, PLATFORMS } from '#config/constants.mjs';
 import type { ObservedWindow } from '#providers/types.d.ts';
 
 import type {
@@ -14,6 +14,7 @@ import type {
 
 export type JobState = (typeof JOB_STATES)[number];
 export type QueueMove = (typeof QUEUE_MOVES)[number];
+export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
 
 export interface Job {
   id: string;
@@ -263,6 +264,12 @@ export interface NodeInfo {
   labels: string[];
   capacity: number | null;
   draining: boolean;
+  /** What the node does; no `agents` means it never leases jobs. */
+  capabilities: NodeCapability[];
+  /** `process.platform` as the node reported it, or null before it did. */
+  platform: string | null;
+  /** What its platform can serve, so clients offer only those. */
+  supported: NodeCapability[];
   version: string;
   startedAt: number;
   lastSeenAt: number;

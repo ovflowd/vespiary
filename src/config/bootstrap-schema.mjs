@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { STORE_DRIVERS } from '#store/constants.mjs';
 
-import { CLUSTER_MODES, LOG_LEVELS } from './constants.mjs';
+import { CLUSTER_MODES, LOG_LEVELS, NODE_CAPABILITIES } from './constants.mjs';
 import { httpUrl } from './fields.mjs';
 
 const seedRecords = z.array(z.record(z.string(), z.unknown())).default([]);
@@ -37,6 +37,14 @@ const clusterSchema = z
     // GPU jobs at once: they share the node's GPUs, which Docker does not
     // split between containers.
     gpuCapacity: z.number().int().min(0).default(1),
+    // What the node starts with when it first registers; the store keeps
+    // the set from then on, so a change an admin makes survives restarts.
+    // Null means `agents` where the platform runs them.
+    capabilities: z
+      .array(z.enum(NODE_CAPABILITIES))
+      .max(NODE_CAPABILITIES.length)
+      .nullable()
+      .default(null),
   })
   .prefault({});
 

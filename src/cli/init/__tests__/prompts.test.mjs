@@ -160,12 +160,15 @@ describe('promptMissing', () => {
       [/^Primary URL/, 'https://vespiary.example.com'],
       [/^Node token/, 'vsp_token'],
       [/^Listen address/, '127.0.0.1:7701'],
+      [/^What does this node do/, ['files']],
     ]);
     const input = emptyInput();
 
     await promptMissing(contextFor(prompt, dir), input);
 
-    assert.equal(asked.length, 5);
+    // Without agents it is not offered agent CLIs either.
+    assert.equal(asked.length, 6);
+    assert.deepEqual(input.capabilities, ['files']);
     assert.deepEqual(input.join, {
       url: 'https://vespiary.example.com',
       token: 'vsp_token',

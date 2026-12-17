@@ -116,9 +116,15 @@ export const readExistingConfig = async path => {
  * @returns {Record<string, unknown> | undefined} The overrides, if any
  */
 const clusterOverrides = input => {
-  const { cluster, nodeName, labels, capacity } = input;
+  const { cluster, nodeName, labels, capacity, capabilities } = input;
 
-  if (!cluster && !nodeName && !labels && capacity === undefined) {
+  if (
+    !cluster &&
+    !nodeName &&
+    !labels &&
+    capacity === undefined &&
+    !capabilities
+  ) {
     return undefined;
   }
 
@@ -127,6 +133,7 @@ const clusterOverrides = input => {
     ...(nodeName ? { nodeName } : {}),
     ...(labels ? { labels } : {}),
     ...(capacity === undefined ? {} : { capacity }),
+    ...(capabilities ? { capabilities } : {}),
   };
 };
 

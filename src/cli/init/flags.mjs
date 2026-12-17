@@ -55,6 +55,7 @@ const settingsFromFlags = (opts, cwd) => {
     nodeName: opts.nodeName,
     labels: opts.labels,
     capacity: opts.capacity,
+    capabilities: opts.capabilities,
     orchestrator: opts.orchestrator,
     swarm: opts.swarm,
     maxJobs: opts.maxJobs,

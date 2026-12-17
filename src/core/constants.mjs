@@ -65,6 +65,7 @@ export const EVENT_TYPES = Object.freeze([
   'node.joined',
   'node.left',
   'node.draining',
+  'node.capabilities',
   'leader.changed',
   'runner.updated',
   'runner.message',

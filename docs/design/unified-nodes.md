@@ -1,0 +1,108 @@
+# Design: unified nodes
+
+Status: step 1 built (capabilities), steps 2 and 3 proposed.
+
+A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
+**capabilities**, each optional and each switched on or off later without joining again:
+
+| Capability | What the node does                                              | Platforms             |
+| ---------- | --------------------------------------------------------------- | --------------------- |
+| `agents`   | Leases jobs and runs agent CLIs (Claude Code, Codex, OpenCode…) | Linux                 |
+| `runners`  | Hosts remote runner instances (`docs/design/remote-runners.md`) | Linux                 |
+| `files`    | Shares folders the node's own config names, through the primary | Linux, macOS, Windows |
+
+This replaces two ideas: satellites that always run agents, and a separate "devices" noun for
+machines that only share files. A laptop that only shares a folder, a GPU box that only runs jobs
+and a VM that only hosts runners are the same thing with different capabilities.
+
+## Capabilities
+
+- They live in the store, on the node's row (`nodes.capabilities`), next to `draining`. A node
+  declares the set it starts with (`cluster.capabilities` in its config, `init --capabilities`),
+  and the store keeps it from then on, so an admin's change survives restarts.
+- Admins change them from the primary: `vespiary nodes capabilities <node> --enable files`,
+  `PATCH /api/v1/nodes/:id/capabilities` or the dashboard's Nodes page. A capability the node's
+  platform cannot serve is refused (`E_CONFLICT`); the node reports its platform when it registers.
+- **No `agents` means no jobs, by design.** The queue never leases to such a node, its executor
+  reports capacity 0, and nothing treats it as broken: doctor and the providers page skip the
+  login warnings, as they already do for capacity 0. Draining stays a separate, temporary switch.
+- A satellite mirrors its capabilities from the primary on every heartbeat, as it mirrors draining.
+- `vespiary install agents` and an agent login are only needed on nodes with `agents`. Init asks
+  what a joining node does and skips the agent questions when the answer leaves `agents` out.
+
+## Joining (step 2)
+
+`vespiary nodes add <name> [--capabilities agents,files]` on the primary creates a `node` token
+bound up front to a new node id and prints the one command to run on the machine. The node agent
+is the same npm package on all three platforms. On macOS and Windows it runs only the `files`
+capability; `agents` and `runners` stay Linux-only because the executor and the runner supervisor
+rely on systemd, process groups and POSIX users.
+
+## The tunnel (step 2)
+
+Each node keeps **one outbound WebSocket over HTTPS** to the primary (`/cluster/tunnel`),
+authenticated with its node token, the same token `init --join` stores today. Nothing listens on
+the node, so it needs no open port, VPN or tailnet, and it works behind NAT. The tunnel multiplexes
+numbered streams:
+
+- `api`: the calls a satellite makes today over plain HTTPS (join, lease, heartbeat, results). They
+  move onto the tunnel, and the HTTPS routes stay for older nodes during one minor version.
+- `mcp`: a job's worker reaches the primary's MCP through the tunnel, so `instance.publicUrl` no
+  longer has to be reachable from the node.
+- `health`: pings both ways every 15 seconds. A dropped tunnel marks the node `stale` after 60
+  seconds as today; a node without `agents` or `runners` (a laptop with `files` only) shows
+  `asleep` instead and raises no alert.
+- `files`: chunked transfers with a sha256 per file and their own size limit, separate from the
+  1 MiB API body limit.
+
+The primary is the **reverse proxy for its nodes**: the dashboard, the CLI and the orchestrator talk
+only to the primary, which forwards to a node over its tunnel. `vespiary --node <id> …` and the
+dashboard's node pages work for satellites too, so a satellite's own dashboard is no longer
+needed. Members of a PostgreSQL cluster each hold the tunnels of the nodes connected to them and
+forward through the store's event table when a request lands on another member.
+
+Reconnects back off from 2 to 60 seconds. Proxies in front of the primary need WebSocket upgrades
+and an idle timeout above 30 seconds.
+
+## File sharing (step 3)
+
+Taken from the earlier devices design, now as the `files` capability:
+
+- **The node's config is the ceiling.** `files.roots` in the node's own config names each shared
+  folder with a mode: `read` (list, stat, fetch), `outbox` (files the human drops for Vespiary) or
+  `inbox` (create-only writes). Fixed deny globs (`.ssh`, `*.pem`, `*.key`, `.env*`, `.gnupg`,
+  `.aws`, keychains, browser profiles, password vaults) can't be removed. The primary can only
+  narrow this, never widen it, and nothing on the primary can edit the node's config.
+- Operations name a root and a relative path. The node rejects `..`, absolute paths and, on
+  Windows, drive-relative paths, alternate data streams, device names and 8.3 names, then resolves
+  symlinks and junctions and checks containment again.
+- Writes only create new files in `inbox` roots: no overwrite, delete, rename or executables, and
+  drops get Mark of the Web on Windows and `com.apple.quarantine` on macOS.
+- The orchestrator gets MCP tools (`node_files_ls`, `node_files_fetch`, `node_files_put`). Fetches
+  from `read` roots and every put go through a one-shot SYSTEM approval, approved in the CLI, the
+  dashboard or chat. Fetched files land in `files/nodes/<node>/` as untrusted data.
+
+## Security model
+
+- **The orchestrator never holds node credentials.** A node token lives only on its node. The
+  primary authenticates the tunnel; it never sends the token anywhere, and no MCP tool returns it.
+- **The node's own config is the ceiling** for files, and the platform for agents and runners. A
+  compromised primary or a prompt-injected orchestrator can switch capabilities only within that.
+- **Capabilities are admin-only.** Changing them needs an admin (passkey session, admin token or the
+  local socket), never the `orchestrator` or `agent` role, and every change is audited
+  (`node.capabilities`) and emits a `node.capabilities` event.
+- **Approvals** gate every file fetch from a `read` root, every put and every job a runner session
+  asks for, as SYSTEM approvals no caller can word or reuse.
+- **Audit** on both sides: the primary's audit log for every capability change, approval and file
+  operation, and the node's own JSONL log of what it served.
+- A stolen node token can only act as that node: answer for it with untrusted data, lease jobs if
+  it has `agents`. `vespiary nodes rm` and `vespiary tokens revoke` cut it off.
+
+## Steps
+
+1. **Capabilities** (this change): the store column and migration, the API, `vespiary nodes
+   capabilities`, the Nodes page, nodes without agents, and `init --capabilities`.
+2. **Tunnel and `nodes add`**: the WebSocket tunnel, the primary as reverse proxy for API and MCP,
+   `vespiary nodes add`, and macOS and Windows nodes with `files` only.
+3. **File sharing**: `files.roots`, the path guard, the transfer stream, the MCP tools, approvals
+   and audit. Then Tailscale can go from the docs.

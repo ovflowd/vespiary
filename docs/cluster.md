@@ -78,6 +78,32 @@ vespiary nodes rm <node-id>          # forget a node that is gone for good
 (`vespiary tokens ls`, then `vespiary tokens revoke <id>`), or it joins again the next time it
 starts.
 
+## Capabilities
+
+What a node does is a set of capabilities, each optional:
+
+| Capability | What the node does                                | Platforms             |
+| ---------- | ------------------------------------------------- | --------------------- |
+| `agents`   | Leases and runs agent jobs                        | Linux                 |
+| `runners`  | Hosts remote runner instances (coming next)       | Linux                 |
+| `files`    | Shares folders its own config names (coming next) | Linux, macOS, Windows |
+
+A node starts with `cluster.capabilities` from its config, or `agents` when that is unset, and
+the store keeps the set from then on. Admins change it from any node of the cluster:
+
+```sh
+vespiary nodes capabilities <node-id>                    # show them
+vespiary nodes capabilities <node-id> --disable agents   # stop running jobs there
+vespiary nodes capabilities <node-id> --enable agents,files
+```
+
+A node without `agents` leases no jobs and reports capacity 0, by design: doctor and the providers
+page don't ask it for agent logins, and the dashboard shows it as "no jobs", not broken. Running
+jobs finish. Unlike draining, which is for maintenance, this is what the node is for. A capability
+the node's platform can't serve is refused. Each change is audited and emits `node.capabilities`,
+and a satellite picks it up on its next heartbeat. The
+[unified nodes design](design/unified-nodes.md) has what comes next.
+
 ## Members
 
 Every member needs the same PostgreSQL URL, the same master key, `cluster.mode: member` and its
@@ -119,6 +145,11 @@ vespiary init --non-interactive --join https://vespiary.example.com --token - \
   --node-name gpu-box --labels gpu --capacity 2 --service systemd-user
 vespiary accounts add codex --cli-login
 ```
+
+Running agents is optional. `--capabilities none` (or `files`, once file sharing lands) joins a
+node that runs no jobs, needs no agent CLI or account, and can get `agents` later from the
+primary. An interactive `init` asks, and offers agent CLIs only when the answer includes
+`agents`.
 
 The first node that joins with a token binds it to its node id, and nobody else can use it after
 that. To bind it up front, create it with `--scope node:<id>`.

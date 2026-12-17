@@ -134,6 +134,8 @@ const joinCluster = async (ctx, request) => {
     labels: body.labels,
     capacity: body.capacity,
     version: body.version,
+    platform: body.platform ?? null,
+    capabilities: body.capabilities ?? null,
   });
 
   await services.audit.record({
@@ -145,6 +147,8 @@ const joinCluster = async (ctx, request) => {
       name: node.name,
       labels: node.labels,
       capacity: node.capacity,
+      capabilities: node.capabilities,
+      platform: node.platform,
       version: node.version,
     },
   });
@@ -159,7 +163,8 @@ const joinCluster = async (ctx, request) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ draining: boolean }>} Whether the node should drain
+ * @returns {Promise<{ draining: boolean, capabilities: string[] }>} Whether
+ * the node should drain, and what it does
  */
 const nodeHeartbeat = async (ctx, request) => {
   const body = validate(nodeBody, request.body, 'body');
@@ -172,7 +177,7 @@ const nodeHeartbeat = async (ctx, request) => {
 
   const node = await ctx.services.nodes.get(nodeId);
 
-  return { draining: node.draining };
+  return { draining: node.draining, capabilities: node.capabilities };
 };
 
 /**

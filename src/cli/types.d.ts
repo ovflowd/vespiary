@@ -3,7 +3,7 @@ import type { styleText } from 'node:util';
 
 import type { SeedReport, SeedServices } from '#config/types.d.ts';
 import type { LocalRuntimeStatus } from '#providers/types.d.ts';
-import type { Services } from '#services/types.d.ts';
+import type { NodeCapability, Services } from '#services/types.d.ts';
 
 import type { SERVICE_KINDS } from './constants.mjs';
 import type { AGENTS } from './installers.mjs';
@@ -386,6 +386,8 @@ export interface InitInput {
   nodeName?: string;
   labels?: string[];
   capacity?: number;
+  /** What the node does; undefined leaves the default (`agents` on Linux). */
+  capabilities?: NodeCapability[];
   join?: { url: string; token: string; insecure?: boolean };
   orchestrator?: ProviderChoice;
   swarm?: ProviderChoice;
