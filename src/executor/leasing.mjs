@@ -37,7 +37,8 @@ const agentsEnabled = async runtime => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<number>} 0 without the `agents` capability, else
- * `cluster.capacity` from config.yaml, else `swarm.maxConcurrentJobs`
+ * `cluster.capacity` from config.yaml, else `swarm.maxConcurrentJobs`, less
+ * the runner slots (Claude sessions, GitHub runners) running on this node
  */
 export const capacity = async runtime => {
   const agents = await agentsEnabled(runtime);
@@ -47,8 +48,12 @@ export const capacity = async runtime => {
   }
 
   const swarm = await runtime.ctx.services.settings.get('swarm');
+  const total = runtime.ctx.config.cluster.capacity ?? swarm.maxConcurrentJobs;
+  const runners = await runtime.ctx.services.runners.slotsInUse(
+    runtime.ctx.nodeId
+  );
 
-  return runtime.ctx.config.cluster.capacity ?? swarm.maxConcurrentJobs;
+  return Math.max(total - runners, 0);
 };
 
 /**

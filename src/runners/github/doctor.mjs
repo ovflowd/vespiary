@@ -1,0 +1,317 @@
+import { access, constants } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { runnerLayout } from '../manifest.mjs';
+import { createGithubClient } from './client.mjs';
+import { CI_UNIT, VERSION_WARN_MS } from './constants.mjs';
+import {
+  checkCredential,
+  githubOptions,
+  parseCredential,
+  parseScope,
+} from './options.mjs';
+import { checkScope, listRunners } from './registrar.mjs';
+import { cachedVersion } from './release.mjs';
+
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { DoctorCheck, RunnerManifest, RunnerPool } from '../types.d.ts' */
+/** @import { GithubDeps, GithubHostDeps, GithubOptions } from './types.d.ts' */
+
+/** How long an outbound check waits. */
+const REACH_TIMEOUT_MS = 5000;
+
+/**
+ * A check.
+ *
+ * @param {string} name - What was checked
+ * @param {boolean} ok - Whether it passed
+ * @param {string} detail - What was found
+ * @returns {DoctorCheck} The check
+ */
+const check = (name, ok, detail) => ({ name, ok, detail });
+
+/**
+ * Whether a path exists.
+ *
+ * @param {string} path - The path
+ * @param {number} [mode] - The access to check
+ * @returns {Promise<boolean>} True when it does
+ */
+const can = async (path, mode = constants.F_OK) => {
+  try {
+    await access(path, mode);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a URL answers at all: any HTTP status means the network path is
+ * open.
+ *
+ * @param {GithubDeps} deps - fetch
+ * @param {string} url - The URL
+ * @returns {Promise<string | null>} Null when it answered, else why not
+ */
+const reach = async (deps, url) => {
+  try {
+    await deps.fetch(url, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(REACH_TIMEOUT_MS),
+    });
+
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+/**
+ * Rootless Docker for the slots, and whether rootful Docker is installed
+ * too: container jobs bind `/var/run/docker.sock` whatever `DOCKER_HOST`
+ * says.
+ *
+ * @returns {Promise<DoctorCheck>} The check
+ */
+const dockerCheck = async () => {
+  const rootless = await can('/usr/bin/dockerd-rootless.sh', constants.X_OK);
+  const rootful = await can('/var/run/docker.sock');
+
+  if (!rootless) {
+    return check(
+      'github docker',
+      false,
+      'install docker-ce-rootless-extras and uidmap for container jobs'
+    );
+  }
+
+  if (rootful) {
+    return check(
+      'github docker',
+      false,
+      'rootful Docker is installed too: container jobs and Docker actions bind /var/run/docker.sock, so check that slot users cannot open it (untested)'
+    );
+  }
+
+  return check('github docker', true, 'rootless Docker per slot');
+};
+
+/**
+ * The install's GitHub part: the unit, the scripts and rootless Docker.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @param {{ systemdDir: string }} options - Where the units are
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+export const githubInstallChecks = async (manifest, options) => {
+  const github = manifest.github;
+
+  if (!github) {
+    return [
+      check(
+        'github install',
+        false,
+        'no GitHub slots: run vespiary install runners --kind github --max-slots <n> as root'
+      ),
+    ];
+  }
+
+  const layout = runnerLayout(manifest);
+  const unit = await can(join(options.systemdDir, `${CI_UNIT}@.service`));
+  const cleanup = await can(join(layout.ciBin, 'slot-cleanup'), constants.X_OK);
+  const checks = [
+    check(
+      'github install',
+      unit && cleanup,
+      unit && cleanup
+        ? `${github.slots.length} slot(s), ${github.arch}, Docker ${github.docker}`
+        : `${CI_UNIT}@.service or the cleanup script is missing: run vespiary install runners --kind github again`
+    ),
+  ];
+
+  if (github.docker === 'rootless') {
+    const docker = await dockerCheck();
+
+    checks.push(docker);
+  }
+
+  return checks;
+};
+
+/**
+ * Outbound HTTPS to the API and github.com.
+ *
+ * @param {string} name - The pool's check prefix
+ * @param {GithubDeps} github - fetch and the URLs
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const reachChecks = async (name, github) => {
+  const web = github.webUrl ?? 'https://github.com';
+  /** @type {DoctorCheck[]} */
+  const checks = [];
+
+  for (const url of [`${github.apiUrl}/`, `${web}/`]) {
+    const failure = await reach(github, url);
+
+    checks.push(
+      check(
+        `${name} reaches ${new URL(url).host}`,
+        failure === null,
+        failure ?? 'outbound HTTPS works'
+      )
+    );
+  }
+
+  return checks;
+};
+
+/**
+ * Free disk against the pool's floor.
+ *
+ * @param {string} name - The pool's check prefix
+ * @param {{ root: string, floorGb: number, host: GithubHostDeps }} target
+ * - The runners root, the floor and the host
+ * @returns {Promise<DoctorCheck>} The check
+ */
+const diskCheck = async (name, { root, floorGb, host }) => {
+  const free = await host.diskFree(root);
+
+  if (free === null) {
+    return check(`${name} disk`, false, `cannot read free space on ${root}`);
+  }
+
+  return check(
+    `${name} disk`,
+    free >= floorGb * 1024 ** 3,
+    `${Math.floor(free / 1024 ** 3)} GiB free, floor ${floorGb} GiB`
+  );
+};
+
+/**
+ * The cached runner and how long GitHub keeps giving it jobs.
+ *
+ * @param {string} name - The pool's check prefix
+ * @param {{ root: string, pool: RunnerPool }} target - The runners root and
+ * the pool, whose status has the end-of-life date
+ * @returns {Promise<DoctorCheck>} The check
+ */
+const versionCheck = async (name, { root, pool }) => {
+  const version = await cachedVersion(root);
+  const status = /** @type {Record<string, any>} */ (pool.status);
+  const deprecatesAt = Number(status.runner?.deprecatesAt ?? Number.NaN);
+
+  if (version === null) {
+    return check(
+      `${name} runner version`,
+      false,
+      'no verified runner cached yet: start the pool and the daemon downloads one'
+    );
+  }
+
+  if (
+    Number.isFinite(deprecatesAt) &&
+    deprecatesAt - Date.now() < VERSION_WARN_MS
+  ) {
+    const day = new Date(deprecatesAt).toISOString().slice(0, 10);
+
+    return check(
+      `${name} runner version`,
+      false,
+      `${version} stops getting jobs on ${day}`
+    );
+  }
+
+  return check(`${name} runner version`, true, `${version}, SHA-256 checked`);
+};
+
+/**
+ * The credential, its permissions and the scope's visibility, as GitHub
+ * answers them. A failure names the missing permission.
+ *
+ * @param {string} name - The pool's check prefix
+ * @param {{ secret: string, options: GithubOptions, github: GithubDeps }}
+ * target - The credential, the options and GitHub
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const accessChecks = async (name, { secret, options, github }) => {
+  const scope = parseScope(options.scope);
+
+  try {
+    const credential = parseCredential(secret);
+
+    checkCredential(credential, options);
+
+    const client = createGithubClient(github, credential, scope);
+    const result = await checkScope(client, scope, options);
+
+    await listRunners(client, scope, { prefix: 'vsp-' });
+
+    const visible =
+      scope.kind === 'org'
+        ? `runner group ${options.group} admits no public repositories`
+        : 'private repository';
+
+    return [
+      check(
+        `${name} permissions`,
+        true,
+        `${credential.type === 'app' ? 'GitHub App' : 'token'} reads ${options.scope} and its runners (write is checked at the first registration)`
+      ),
+      check(`${name} visibility`, result.allowed, result.reason ?? visible),
+      ...result.warnings.map(warning =>
+        check(`${name} fork pull requests`, false, warning)
+      ),
+    ];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return [check(`${name} permissions`, false, message)];
+  }
+};
+
+/**
+ * The checks of one GitHub pool: outbound access, free disk, the cached
+ * runner, its credential and permissions, and its scope's visibility.
+ *
+ * @param {Services} services - The service layer
+ * @param {{ manifest: RunnerManifest, pool: RunnerPool, github: GithubDeps,
+ * host: GithubHostDeps }} target - The install, the pool, GitHub and the
+ * host
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+export const githubPoolChecks = async (services, target) => {
+  const { manifest, pool, github, host } = target;
+  const name = `pool ${pool.name}`;
+  const options = /** @type {GithubOptions} */ (
+    githubOptions.parse(pool.options)
+  );
+  const root = runnerLayout(manifest).root;
+  const reached = await reachChecks(name, github);
+  const disk = await diskCheck(name, {
+    root,
+    floorGb: options.diskFloorGb,
+    host,
+  });
+  const version = await versionCheck(name, { root, pool });
+  const secret = await services.runners.revealSecret(pool.id);
+  const checks = [...reached, disk, version];
+
+  if (!secret) {
+    checks.push(
+      check(
+        `${name} credential`,
+        false,
+        `none set: vespiary runners set ${pool.name} --app-id <id> --app-key @key.pem, or --github-token -`
+      )
+    );
+
+    return checks;
+  }
+
+  const granted = await accessChecks(name, { secret, options, github });
+
+  return [...checks, ...granted];
+};

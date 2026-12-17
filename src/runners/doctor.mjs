@@ -5,7 +5,8 @@ import { runCommand } from '#core/process.mjs';
 
 import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
-import { readManifest, runnerLayout } from './manifest.mjs';
+import { githubInstallChecks, githubPoolChecks } from './github/doctor.mjs';
+import { orchestratorOf, readManifest, runnerLayout } from './manifest.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -132,7 +133,7 @@ const manifestCheck = async path => {
     return {
       manifest,
       check: check('install', manifest !== null, [
-        `${manifest?.slots.length} slot(s) under ${manifest?.root}`,
+        `${manifest?.slots.length} Claude and ${manifest?.github?.slots.length ?? 0} GitHub slot(s) under ${manifest?.root}`,
         `no ${path}: run vespiary install runners as root`,
       ]),
     };
@@ -218,7 +219,7 @@ const poolChecks = async (manifest, pool, options) => {
     return checks;
   }
 
-  const port = manifest.orchestrator.healthPort;
+  const port = orchestratorOf(manifest).healthPort;
   const probe = await options.probe(port);
 
   checks.push(
@@ -231,6 +232,35 @@ const poolChecks = async (manifest, pool, options) => {
       ]
     )
   );
+
+  return checks;
+};
+
+/**
+ * One pool's checks, by its kind.
+ *
+ * @param {Services} services - The service layer
+ * @param {{ manifest: RunnerManifest, pool: RunnerPool,
+ * options: DoctorOptions }} target - The install, the pool and the options
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const checksOf = async (services, { manifest, pool, options }) => {
+  if (pool.kind !== 'github') {
+    const checks = await poolChecks(manifest, pool, options);
+
+    return checks;
+  }
+
+  if (!options.github || !options.host) {
+    return [];
+  }
+
+  const checks = await githubPoolChecks(services, {
+    manifest,
+    pool,
+    github: options.github,
+    host: options.host,
+  });
 
   return checks;
 };
@@ -250,21 +280,36 @@ export const runnerDoctor = async (services, nodeId, options) => {
   const settings = await services.settings.get('runners');
   const pools = await services.runners.listPools({ nodeId });
   const codexPools = pools.filter(pool => pool.kind === 'codex');
-  const claudePools = pools.filter(pool => pool.kind !== 'codex');
+  const installPools = pools.filter(pool => pool.kind !== 'codex');
   const codexUsed = codexPools.length > 0 || settings.codex.enabled;
   const read = await manifestCheck(settings.manifest);
   const host = await runnerHostChecks(options);
-  // A node with only Codex instances needs no Claude install.
-  const claudeUsed = read.manifest !== null || claudePools.length > 0;
+  // A node with only Codex instances needs no Claude or GitHub install.
+  const claudeUsed = read.manifest !== null || installPools.length > 0;
   const checks = claudeUsed || !codexUsed ? [read.check, ...host] : host;
 
   if (read.manifest) {
-    const installed = await installChecks(read.manifest, options);
+    const manifest = read.manifest;
 
-    checks.push(...installed);
+    if (manifest.kinds.includes('claude')) {
+      const installed = await installChecks(manifest, options);
 
-    for (const pool of claudePools) {
-      const found = await poolChecks(read.manifest, pool, options);
+      checks.push(...installed);
+    }
+
+    if (
+      manifest.kinds.includes('github') ||
+      pools.some(pool => pool.kind === 'github')
+    ) {
+      const installed = await githubInstallChecks(manifest, {
+        systemdDir: options.systemdDir ?? '/etc/systemd/system',
+      });
+
+      checks.push(...installed);
+    }
+
+    for (const pool of installPools) {
+      const found = await checksOf(services, { manifest, pool, options });
 
       checks.push(...found);
     }

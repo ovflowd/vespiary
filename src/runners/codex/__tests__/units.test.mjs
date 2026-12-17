@@ -301,7 +301,7 @@ describe('codex kind and the fake codex', () => {
   });
 
   it('starts the app-server with the hidden flag, which pair reaches', async () => {
-    const args = runnerKind('codex').slotArgs({
+    const args = /** @type {any} */ (runnerKind('codex')).slotArgs({
       pool: /** @type {any} */ ({}),
       manifest: /** @type {any} */ (null),
       options: kindOptions('codex', {}),
@@ -340,7 +340,7 @@ describe('codex kind and the fake codex', () => {
   });
 
   it('uses the documented foreground mode, which pair cannot reach', async () => {
-    const args = runnerKind('codex').slotArgs({
+    const args = /** @type {any} */ (runnerKind('codex')).slotArgs({
       pool: /** @type {any} */ ({}),
       manifest: /** @type {any} */ (null),
       options: kindOptions('codex', { launch: 'foreground' }),

@@ -1,10 +1,16 @@
 # Remote runners
 
-A **remote runner** serves sessions that start outside Vespiary, such as claude.ai sessions on a
-[self-hosted environment](https://code.claude.com/docs/en/self-hosted-environments). Vespiary
-installs the runners on a node, starts and stops them, watches their health, and lets their
-sessions talk to the orchestrator over MCP. Runners never take jobs from the queue, and their
-sessions are not jobs.
+A **remote runner** serves work that starts outside Vespiary: claude.ai sessions on a
+[self-hosted environment](https://code.claude.com/docs/en/self-hosted-environments), or GitHub
+Actions workflow jobs ([below](#github-actions-runners)). Vespiary installs the runners on a node,
+starts and stops them, watches their health, and lets Claude sessions talk to the orchestrator over
+MCP. Runners never take jobs from the queue, and their sessions are not jobs.
+
+| Kind     | Who starts the work                                   | Credential                                                 | Isolation                                                                       | Status                                                             |
+| -------- | ----------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `claude` | A claude.ai user, in a self-hosted environment        | The environment secret, held by the vendor orchestrator    | One user per slot, reset by root between sessions; MCP with the `runner` role   | Supported, not yet live-tested                                     |
+| `codex`  | One paired device of one ChatGPT login                | A ChatGPT login in each instance, readable by its sessions | One user per instance, never reset between sessions; MCP with the `runner` role | [Experimental](#codex-remote-control-experimental), off by default |
+| `github` | A workflow run in a GitHub repository or organization | A GitHub App or fine-grained token, held by the daemon     | One user per slot, cleaned by root after every job; no MCP                      | Experimental, untested on GitHub                                   |
 
 Runner sessions are **untrusted**. Anyone in the claude.ai organization can start one, and a
 repository's text can steer it. Vespiary keeps each session in a user of its own, never gives it
@@ -19,9 +25,11 @@ The design behind this page is [design/remote-runners.md](design/remote-runners.
 | -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `claude` | Slots that serve claude.ai sessions queued on a self-hosted environment, one session per slot, reset after each | The environment secret, held by the orchestrator only                   | Supported                                                          |
 | `codex`  | Codex servers, each signed in to one ChatGPT account and reachable only from the devices paired with it         | A ChatGPT login in each instance's CODEX_HOME, readable by its sessions | [Experimental](#codex-remote-control-experimental), off by default |
+| `github` | Slots that each take one GitHub Actions job through a just-in-time registration, cleaned by root after each     | A GitHub App or fine-grained token, held by the daemon only             | [Experimental](#github-actions-runners), untested on GitHub        |
 
-Both run on nodes with the `runners` [capability](cluster.md#capabilities), as users of their own
-under systemd, and both hold every job that follows from their sessions' requests for a human.
+All run on nodes with the `runners` [capability](cluster.md#capabilities), as users of their own
+under systemd. Claude and Codex hold every job that follows from their sessions' requests for a
+human; GitHub runners get no MCP token, so nothing they do starts work in Vespiary.
 
 ## How it works
 
@@ -41,7 +49,8 @@ The `claude` kind runs the vendor's `claude self-hosted-runner` in orchestrator 
   stores what it saw. It never owns runner processes, so restarting the daemon ends no session.
 
 Runner kinds are separate from providers. A provider has models, accounts and swarm roles; a runner
-kind has a binary, flags and a health check. GitHub Actions runners will be another kind.
+kind has a binary, flags and a health check. GitHub Actions runners and Codex remote control are
+the other kinds.
 
 ## Requirements
 
@@ -195,17 +204,17 @@ error text stays on the dashboard.
 
 All admin only:
 
-| Route                                                          | What                                                                                        |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET /runners`, `GET /runners/:pool`                           | Pools with their slots, whether each is on the answering node (`local`), and the kinds      |
-| `POST /runners`, `PATCH /runners/:pool[?force=true]`           | Add or change a pool; shrinking a Codex pool answers 409 without `force`                    |
-| `PUT /runners/:pool/secret`                                    | Replace the environment secret                                                              |
-| `POST /runners/:pool/start\|stop\|restart\|drain`              | `{ "slot"?: n, "force"?: true }`; an action that ends live work answers 409 without `force` |
-| `DELETE /runners/:pool[?deleteSecret=true]`                    | Remove a stopped pool                                                                       |
-| `GET /runners/:pool/logs[?slot=n&lines=n]`                     | The end of a log, on the pool's node                                                        |
-| `GET /runners/doctor`                                          | This node's install, units, secret and health                                               |
-| `POST /runners/:pool/pair`                                     | Codex: `{ "slot"?: n }`, a pairing code shown once (`cache-control: no-store`)              |
-| `POST /runners/:pool/login`, `GET /runners/:pool/login?slot=n` | Codex: start an instance's device-code sign-in, or read where it is                         |
+| Route                                                          | What                                                                                                                                     |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /runners`, `GET /runners/:pool`                           | Pools with their slots, warnings, whether each is on the answering node (`local`), and the kinds; one GitHub pool also has its last jobs |
+| `POST /runners`, `PATCH /runners/:pool[?force=true]`           | Add or change a pool; shrinking a Codex pool answers 409 without `force`                                                                 |
+| `PUT /runners/:pool/secret`                                    | Replace the environment secret                                                                                                           |
+| `POST /runners/:pool/start\|stop\|restart\|drain`              | `{ "slot"?: n, "force"?: true }`; an action that ends live work answers 409 without `force`                                              |
+| `DELETE /runners/:pool[?deleteSecret=true]`                    | Remove a stopped pool (a GitHub pool once none of its registrations is left)                                                             |
+| `GET /runners/:pool/logs[?slot=n&lines=n]`                     | The end of a log, on the pool's node; a GitHub pool needs `slot`                                                                         |
+| `GET /runners/doctor`                                          | This node's install, units, secret and health                                                                                            |
+| `POST /runners/:pool/pair`                                     | Codex: `{ "slot"?: n }`, a pairing code shown once (`cache-control: no-store`)                                                           |
+| `POST /runners/:pool/login`, `GET /runners/:pool/login?slot=n` | Codex: start an instance's device-code sign-in, or read where it is                                                                      |
 
 ## Coder (Azure VM)
 
@@ -234,6 +243,245 @@ Hosts that run the vendor runner as hand-made `claude-runner@<port>.service` uni
    `/etc/subgid` ranges of the old `runner` user do not overlap the slots', and remove the user.
 5. Issue a new environment secret on claude.ai, set it with `vespiary runners set --secret`, and
    revoke the old one: any copy a session of the old fleet could read stops working.
+
+## GitHub Actions runners
+
+A node can host
+[self-hosted GitHub Actions runners](https://docs.github.com/en/actions/hosting-your-own-runners)
+for an organization or one repository, alone or next to agents, Claude runners and file sharing.
+It needs the `runners` capability; a node with only `runners` runs only CI. The design is
+[design/github-actions-runners.md](design/github-actions-runners.md).
+
+**Untested against GitHub.** Everything below ran against a fake GitHub API and a fake runner
+binary only. No organization, repository, App or token was used, and no workflow job has run on
+these units yet.
+
+### How it works
+
+- **Just-in-time runners.** For every free slot the daemon asks GitHub for a JIT config
+  (`generate-jitconfig`): one registration that takes **one job**. The runner takes it and exits,
+  root cleans the slot, and the daemon registers a fresh one. The daemon is the orchestrator: there
+  is no vendor process, and slots are never restarted (`Restart=no`).
+- **A fixed warm pool** of `--count` runners per node. Autoscaling with GitHub's runner scale set
+  API is designed, not built.
+- **One user per slot** (`vespiary-ci-<n>`, uids from 62001), in no group of the daemon's, the job
+  agents', Docker's or the Claude slots', with its own subordinate ids and, with `--docker
+  rootless`, its own rootless dockerd (`vespiary-ci-dockerd.service`, started only for the
+  `vespiary-ci-docker` group). Never the `docker` group.
+- **The JIT config never reaches argv.** The daemon writes it to
+  `$VESPIARY_HOME/runners/github/slot-<n>.env` (0600, the daemon's), systemd hands it to the unit
+  as a credential (`LoadCredential=`), and `ExecStartPost=` deletes the file. `slot-run` passes it
+  to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the variable and clears it, so
+  job steps do not inherit it. They can still read their own runner's registration, which is
+  single-use and already bound to their job. The daemon's file is never an `EnvironmentFile=`, so
+  nothing it writes reaches root's cleanup.
+- **Cleanup after every job** (`ExecStopPost=+`, as root): the slot's containers, volumes, networks
+  and images (its own dockerd only), every process of the slot user, its crontab, its files in
+  `/tmp`, `/var/tmp`, `/dev/shm` and `/dev/mqueue`, its job hook files, the runner copy, work folder
+  and tool cache, and its home, reset from a root-owned skeleton. With rootless Docker it then
+  starts the slot user's manager again, so the next job has a dockerd. Deletes inside the slot's directories run as the
+  slot user, so a planted link cannot point them anywhere else. **If any step fails, the slot goes
+  out of service and an alert is raised**; it stays out until you look and run
+  `vespiary runners restart <pool>`.
+- **No metadata services.** The unit and the slot user's slice deny `169.254.0.0/16` (the AWS, GCP
+  and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server) and IPv6
+  link-local. Jobs cannot bind the daemon's port and cannot read `$VESPIARY_HOME`, the agent
+  launcher or the signer.
+- **Jobs survive daemon restarts.** Runner units are systemd's. A restarted daemon reads the units,
+  its stored runner names and GitHub's runner list, and adopts what runs. While the daemon is down
+  no slot is replaced, so the warm pool shrinks; running jobs are unaffected.
+- **Capacity is shared.** On a node with `agents`, swarm jobs, Claude sessions and GitHub runners
+  (idle ones included) share `cluster.capacity` (or `swarm.maxConcurrentJobs`): the executor
+  leases fewer jobs while runners run, and the daemon keeps fewer runners warm while jobs run. On a
+  node without `agents`, the pool's count is the only limit.
+- **No MCP.** GitHub runners get no Vespiary token and cannot ask the orchestrator for anything, so
+  nothing they do starts work in Vespiary. If that ever changes, their requests need approval like
+  Claude runner sessions'.
+
+### Set up
+
+1. Create a **GitHub App** (preferred) owned by the organization, with **Self-hosted runners: Read
+   and write** (organization permission) for an organization scope, or **Administration: Read and
+   write** (repository permission) for a repository scope, plus **Metadata: Read**. Install it on
+   the organization or the repository. A **fine-grained personal access token** with the same
+   permissions works too. Classic tokens (`ghp_`) are refused unless the pool sets
+   `allowClassicToken`, since they reach every repository of their user.
+2. For an organization, create a **runner group** for Vespiary in the organization's Actions
+   settings, limited to the repositories that may use it, with public repositories not allowed.
+3. Install the slots as root:
+
+   ```sh
+   sudo vespiary install runners --kind github --max-slots 2 --docker rootless
+   ```
+
+   `--max-slots` creates the slot users and units (at most 64); `--docker none` (the default) or
+   `rootless`; `--arch x64|arm64` (default: this machine); `--memory` and `--cpu` per slot (4G and
+   200%). It adds to an existing Claude install and keeps it, and the other way round. `--print`
+   shows the plan.
+
+4. Add the pool and start it:
+
+   ```sh
+   vespiary runners add github --node <node id> --scope org:acme --group vespiary --labels gpu \
+     --count 2 --app-id 123456 --app-key @/root/vespiary-ci.private-key.pem
+   vespiary runners start github-<node name>
+   vespiary runners doctor
+   ```
+
+   For one repository: `--scope repo:acme/api`. For a fine-grained token:
+   `--github-token env:GITHUB_RUNNER_TOKEN` (or `-`, or `@file`). `--installation-id` skips looking
+   the App's installation up.
+
+The daemon downloads `actions-runner-linux-<arch>-<version>.tar.gz`, the newest GitHub offers the
+scope, refuses it unless its SHA-256 matches the one GitHub's `downloads` endpoint lists, and keeps
+it in `<root>/ci/cache`, which slot users can read and not change. Each start copies it into the
+slot, so a runner that updates itself changes only its own copy.
+
+### Options
+
+Each is a flag of `runners add` and `runners set`, or `--option key=value`:
+
+| Flag                | Option              | Default   | What it does                                                                                          |
+| ------------------- | ------------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `--scope`           | `scope`             | required  | `org:<org>` or `repo:<owner>/<repo>`                                                                  |
+| `--group`           | `group`             | `Default` | The organization runner group, by name; repository runners use the default group                      |
+| `--labels`          | `labels`            | none      | Extra labels, besides `self-hosted`, `linux`, `X64` or `ARM64`, `vespiary` and `vespiary-node-<node>` |
+| `--count`           | (the pool's size)   | required  | Warm runners on the node, at most the installed slots                                                 |
+| `--work-folder`     | `workFolder`        | `_work`   | The work folder, inside the runner's own directory                                                    |
+| `--memory`, `--cpu` | `memory`, `cpu`     | install's | Per-runner limits on the unit and its user's slice, set with `set-property --runtime` at each start   |
+| `--disk-floor`      | `diskFloorGb`       | `10`      | No new runner while the runners' filesystem has less free space, in GiB; alerts                       |
+| `--job-timeout`     | `jobTimeoutMin`     | `360`     | Vespiary cancels a job that runs longer and records it as cancelled by timeout                        |
+| `--persistent`      | `persistent`        | off       | See below. **Loosens isolation**                                                                      |
+| `--allow-public`    | `allowPublic`       | off       | Lets public repositories use the runners. **Loosens isolation**                                       |
+| `--allow-internal`  | `allowInternal`     | off       | Lets internal repositories use the runners. **Loosens isolation**                                     |
+|                     | `allowClassicToken` | off       | Accepts a classic token                                                                               |
+
+**Persistent runners** (`--persistent`) register once with `config.sh` and keep their
+registration, files and caches between jobs: there is **no cleanup between jobs**, so one job can
+leave code, credentials or poisoned caches for the next. Their registration token goes to
+`config.sh` only; the listener starts without it. Use them only for one trusted repository. The
+CLI, the API and the dashboard repeat the warning.
+
+### Public and internal repositories
+
+Anyone who can open a pull request on a public repository can run code on its self-hosted runners.
+Vespiary registers runners only when:
+
+- for a repository scope, the repository is private (internal needs `allowInternal`);
+- for an organization scope, the runner group does not allow public repositories.
+
+It checks this before the first registration and every five minutes. When the check fails, the
+pool is `blocked`: no new runner registers, every idle runner is deregistered and drained, and an
+alert is raised. `allowPublic` overrides, with a warning everywhere. `doctor` also warns when the
+scope runs workflows from fork pull requests on private repositories. For an organization scope,
+Vespiary cannot see each repository's visibility: the runner group is the boundary, so keep it
+limited to the repositories you mean.
+
+### Using the runners
+
+Workflows pick them by label or group:
+
+```yaml
+jobs:
+  build:
+    runs-on: [self-hosted, vespiary] # any Vespiary runner of the scope
+    # runs-on: [self-hosted, vespiary, gpu]           # one with your own label
+    # runs-on: [self-hosted, vespiary-node-gpu-box]   # one node
+    # runs-on: { group: vespiary }                    # an organization runner group
+```
+
+Vespiary never edits workflows. These machines are **not GitHub's hosted images**: they have
+`bash`, `git`, `curl` and what you installed, nothing else. Install toolchains on the node, use
+`actions/setup-node`, `actions/setup-python` and the like (they download into the slot's tool
+cache, which is wiped after each job), or run steps in containers with `--docker rootless`.
+
+**Caching:** nothing survives a job, by design. Use `actions/cache` (GitHub's cache service) for
+dependencies and build outputs, and a registry or pull-through mirror for images. Do not count on a
+warm `~/.npm` or Docker layer cache between jobs.
+
+**Docker:** with `--docker rootless`, `docker` in steps reaches the slot's own rootless dockerd.
+The runner bind-mounts `/var/run/docker.sock` into `container:` jobs and Docker actions whatever
+`DOCKER_HOST` says, so those may not work under rootless Docker, and on a node that also runs
+rootful Docker the slot user must not be able to open that socket (it is not in the `docker`
+group). Neither is tested.
+
+### Lifecycle
+
+| Command                             | What happens                                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `vespiary runners start <pool>`     | Registers a runner in every enabled slot                                                                          |
+| `vespiary runners drain <pool>`     | No new registrations. Each idle runner's registration is deleted first, then it stops; busy ones finish their job |
+| `vespiary runners stop <pool>`      | Deletes the registrations and stops every runner now, cancelling running jobs (asks first)                        |
+| `vespiary runners restart <pool>`   | Brings out-of-service slots back and clears back-offs, after you looked; nothing running ends                     |
+| `vespiary runners drain <pool>/<n>` | The same for one slot                                                                                             |
+| `vespiary runners set <pool> …`     | Changes options, count or credential; the next registration uses them                                             |
+| `vespiary runners rm <pool>`        | Removes a stopped pool once none of its registrations is left on GitHub                                           |
+| `vespiary runners logs <pool>/<n>`  | The end of a slot's runner log                                                                                    |
+| `vespiary runners show <pool>`      | Each runner's state, repository, workflow, job link, duration and memory, and the last jobs                       |
+
+**Drain never cancels a job.** SIGTERM and SIGINT both cancel a running job, so a runner is
+stopped only once its registration is deleted (GitHub can no longer give it a job) and it shows no
+job for 15 seconds (no job hook, no `Runner.Worker` process, GitHub not reporting it busy), or when
+it exits by itself. GitHub answering the delete with 422 counts as busy. Lowering `--count` drains
+the slots above it the same way.
+
+**Back-off.** A rate limit waits for `retry-after`, then `x-ratelimit-reset`, else at least a
+minute; other GitHub errors back the pool off from 30 seconds up to 15 minutes. A runner that exits
+with an error, or within a minute of starting, backs its slot off the same way, so a broken network
+cannot turn into a registration loop. A 403 or 404 names the exact permission that is missing.
+
+**Stale registrations.** Runner names are `vsp-<node>-<pool>-<slot>-<random>`. Registrations with
+the pool's prefix that no slot holds (a registration whose answer was lost, a runner that died) are
+deleted; nothing else in the scope is touched.
+
+**Runner versions.** Each start uses the newest verified runner. The daemon reads GitHub's
+end-of-life dates for that version and alerts 14 days ahead. A runner that exits to update (codes
+3, 4, 6 and 7) makes it refresh the cache first. If GitHub has no dates for the version (the
+endpoint answers 404), there is no version alert; the cache still follows the newest release every
+six hours, and a failed refresh raises the registration alert.
+
+### Status and alerts
+
+A GitHub pool is `running`, `starting`, `degraded` (some runners serve, registrations fail),
+`blocked` (visibility), `down`, `draining`, `drained`, `stopping`, `stopped` or `not-installed`. A
+slot is `idle` (online on GitHub), `registering`, `busy`, `draining`, `stopping`, `waiting`,
+`backoff`, `disabled` or `out-of-service`. State comes from the unit, the job hooks and GitHub's
+runner list, read at most every 30 seconds with ETags.
+
+Job details come from job hooks that run as the slot user and drop a small file for the daemon.
+That content is the job's, so the daemon keeps only a valid repository, workflow name and run id,
+drops a repository outside the scope, and builds the link itself
+(`https://github.com/<owner>/<repo>/actions/runs/<id>`). The last 50 jobs of each pool are kept.
+
+Alerts, each raised once and cleared once: cannot register (`runner.github.register`), a runner
+offline on GitHub while idle for two minutes (`offline`), the runner version within 14 days of its
+end of life (`version`), a failed cleanup (`cleanup`), free disk under the floor (`disk`) and a
+refused scope (`visibility`). They name the pool only; GitHub's messages stay on the dashboard.
+
+`vespiary runners doctor` checks, for each GitHub pool: outbound HTTPS to `api.github.com` and
+`github.com`, the credential and its read permissions (write is checked at the first
+registration), visibility and the fork pull request setting, rootless Docker, free disk and the
+cached runner version. Runners also need `*.actions.githubusercontent.com`, which doctor does not
+check.
+
+### Not supported yet
+
+- **Satellites.** A pool needs the store and the master key on its node, so GitHub pools run on
+  the primary and on members, like Claude pools. Satellites behind the tunnel are the next step:
+  the primary would mint the JIT config and hand it to the node over its tunnel.
+- **Autoscaling** with the runner scale set API, a preview API with only a Go client.
+- **Git accounts.** The credential is still the pool's own secret. [Git accounts](cli.md#git)
+  landed at the same time; a pool should be able to name a GitHub App account instead, once that
+  account can carry the runner permission (Self-hosted runners or Administration: write) next to
+  the Contents permission jobs use.
+- **Untested:** everything against real GitHub (JIT registration, the labels GitHub adds, whether
+  DELETE refuses a busy runner, the deprecations endpoint), the units and the cleanup on a real
+  host, `set-property` through polkit, rootless Docker with `container:` jobs and `services:`, and
+  persistent runners' `config.sh` reading its inputs from the environment. Checked by hand only:
+  with a transient user unit on systemd 262, a `LoadCredential=` source that `ExecStartPost=`
+  deletes still reaches every command and `ExecStopPost=` still runs. To repeat it:
+  `systemd-run --user -p Type=exec -p LoadCredential=start:$f -p "ExecStartPost=/bin/rm -f $f" -p
+  "ExecStopPost=/bin/touch $dir/post" /bin/sh -c 'cat $CREDENTIALS_DIRECTORY/start; sleep 1'`.
 
 ## Codex remote control (experimental)
 

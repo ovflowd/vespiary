@@ -6,7 +6,7 @@ import {
   SLOT_UNIT,
   SLOT_USER_PREFIX,
 } from './constants.mjs';
-import { runnerLayout } from './manifest.mjs';
+import { orchestratorOf, runnerLayout } from './manifest.mjs';
 
 /** @import { InstallOptions, RunnerManifest } from './types.d.ts' */
 
@@ -69,8 +69,8 @@ export const renderOrchestratorUnit = manifest => {
     '[Service]',
     'Type=simple',
     `Slice=${RUNNERS_SLICE}`,
-    `User=${manifest.orchestrator.user}`,
-    `Group=${manifest.orchestrator.user}`,
+    `User=${orchestratorOf(manifest).user}`,
+    `Group=${orchestratorOf(manifest).user}`,
     `EnvironmentFile=${layout.orchestratorDir}/%i.env`,
     `LoadCredential=environment-secret:${manifest.vespiaryHome}/runners/%i/environment-secret`,
     `ExecStart=${layout.binDir}/%i self-hosted-runner orchestrator --environment-secret-file %d/environment-secret $ORCHESTRATOR_ARGS`,
@@ -199,15 +199,17 @@ export const renderSlice = () =>
 /**
  * The global user unit that runs a rootless dockerd for each slot user. It is
  * root-owned, so a session cannot change what starts at its user's next
- * login.
+ * login. Claude and GitHub slots each have their own unit and group, so
+ * neither kind's users join the other's group.
  *
+ * @param {string} [group] - The group whose users it starts for
  * @returns {string} The unit
  */
-export const renderDockerdUserUnit = () =>
+export const renderDockerdUserUnit = (group = SLOTS_GROUP) =>
   [
     '[Unit]',
     'Description=Rootless Docker for a Vespiary runner slot',
-    `ConditionGroup=${SLOTS_GROUP}`,
+    `ConditionGroup=${group}`,
     '',
     '[Service]',
     'Environment=PATH=/usr/bin:/sbin:/usr/sbin:/bin',
@@ -237,7 +239,7 @@ export const renderPolkitRule = (manifest, vespiaryUser) => {
   const kinds = manifest.kinds.join('|');
 
   return `// Written by \`vespiary install runners\`. Lets ${vespiaryUser} manage the runner orchestrators and stop slots,
-// and ${manifest.orchestrator.user} start slots, on the installed units only.
+// and ${orchestratorOf(manifest).user} start slots, on the installed units only.
 polkit.addRule(function (action, subject) {
   if (action.id !== "org.freedesktop.systemd1.manage-units") {
     return polkit.Result.NOT_HANDLED;
@@ -254,7 +256,7 @@ polkit.addRule(function (action, subject) {
       return polkit.Result.YES;
     }
   }
-  if (subject.user === "${manifest.orchestrator.user}" && slot && ["start", "reset-failed"].indexOf(verb) >= 0) {
+  if (subject.user === "${orchestratorOf(manifest).user}" && slot && ["start", "reset-failed"].indexOf(verb) >= 0) {
     return polkit.Result.YES;
   }
   return polkit.Result.NOT_HANDLED;
@@ -274,7 +276,7 @@ export const renderSpawnHook = manifest => {
   const layout = runnerLayout(manifest);
 
   return `#!/bin/bash
-# spawn-runner: run by the vendor orchestrator as ${manifest.orchestrator.user}, once per queued session, with the
+# spawn-runner: run by the vendor orchestrator as ${orchestratorOf(manifest).user}, once per queued session, with the
 # work order in $CLAUDE_RUNNER_WORK_ORDER_FILE (deleted when this exits). Picks a free enabled slot, hands it the
 # order and starts it. Exit codes: 0 submitted, 1 retry later, 2 never retry. Written by \`vespiary install runners\`.
 set -euo pipefail

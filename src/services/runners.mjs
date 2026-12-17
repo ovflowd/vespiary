@@ -5,8 +5,14 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { DESIRED_STATES, MAX_SLOTS } from '#runners/constants.mjs';
-import { kindOptions, RUNNER_KIND_IDS } from '#runners/kinds.mjs';
+import { kindOptions, RUNNER_KIND_IDS, runnerKind } from '#runners/kinds.mjs';
 
+import {
+  listSlots,
+  recordSlotStatus,
+  setSlotToken,
+  slotsInUse,
+} from './runner-slots.mjs';
 import {
   exposure,
   holdJob,
@@ -90,21 +96,6 @@ const toPool = row => ({
 });
 
 /**
- * Maps a `runner_slots` row.
- *
- * @param {Row} row - The row
- * @returns {RunnerSlot} The slot
- */
-const toSlot = row => ({
-  poolId: row.pool_id,
-  n: Number(row.n),
-  desired: row.desired,
-  status: { state: 'unknown', ...fromJson(row.status, {}) },
-  tokenId: row.token_id ?? null,
-  observedAt: num(row.observed_at),
-});
-
-/**
  * Appends `runner.updated` for a pool, inside the caller's transaction.
  *
  * @param {ServiceDeps} deps - The transactor
@@ -176,22 +167,6 @@ const listPools = async ({ store }, query = {}) => {
 };
 
 /**
- * A pool's slots, by number.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} poolId - The pool id
- * @returns {Promise<RunnerSlot[]>} The slots
- */
-const listSlots = async ({ store }, poolId) => {
-  const rows = await store.all(
-    'SELECT * FROM runner_slots WHERE pool_id = ? ORDER BY n',
-    [poolId]
-  );
-
-  return rows.map(toSlot);
-};
-
-/**
  * Makes sure slots 1..`instances` have rows; rows above stay, so a slot
  * still busy when the pool shrinks keeps its status until it is done.
  *
@@ -222,6 +197,12 @@ const addPool = async (deps, input) => {
   const { store, tx, clock } = deps;
   const data = parseInput(addPoolSchema, input, 'runner pool');
   const options = kindOptions(data.kind, data.options);
+  const kind = runnerKind(data.kind);
+
+  if (data.secret) {
+    kind.checkSecret?.(data.secret);
+  }
+
   const node = await store.get('SELECT id, name FROM nodes WHERE id = ?', [
     data.node,
   ]);
@@ -269,7 +250,7 @@ const addPool = async (deps, input) => {
         name,
         data.instances,
         data.label ?? null,
-        toFlag(data.mcp),
+        toFlag(kind.mcp && data.mcp),
         toJson(options),
         secretRef,
         secretRef ? 1 : 0,
@@ -308,7 +289,7 @@ const updatePool = async (deps, idOrName, patch) => {
       [
         instances,
         data.label === undefined ? pool.label : data.label,
-        toFlag(data.mcp ?? pool.mcpEnabled),
+        toFlag(runnerKind(pool.kind).mcp && (data.mcp ?? pool.mcpEnabled)),
         toJson(options),
         deps.clock.now(),
         pool.id,
@@ -385,6 +366,8 @@ const setDesired = async (deps, idOrName, change) => {
  */
 const setSecret = async (deps, idOrName, value) => {
   const pool = await getPool(deps, idOrName);
+
+  runnerKind(pool.kind).checkSecret?.(value);
   const row = await poolRow(deps, pool.id);
   let ref = row.secret_ref;
 
@@ -450,6 +433,14 @@ const removePool = async (deps, idOrName, options = {}) => {
     );
   }
 
+  const left = pool.status.registrations ?? 0;
+
+  if (left > 0) {
+    throw conflict(
+      `runner pool ${pool.name} still has ${left} registration(s) on GitHub; wait until the stopped pool has deleted them, or delete them on GitHub`
+    );
+  }
+
   const slots = await listSlots(deps, pool.id);
 
   await deps.tx.run(async () => {
@@ -509,22 +500,6 @@ const recordStatus = async (deps, poolId, status, slots) => {
 };
 
 /**
- * Remembers which MCP token a slot's config holds.
- *
- * @param {RunnersDeps} deps - The store
- * @param {string} poolId - The pool
- * @param {number} n - The slot
- * @param {string | null} tokenId - The token, or null
- * @returns {Promise<void>}
- */
-const setSlotToken = async ({ store }, poolId, n, tokenId) => {
-  await store.run(
-    'UPDATE runner_slots SET token_id = ? WHERE pool_id = ? AND n = ?',
-    [tokenId, poolId, n]
-  );
-};
-
-/**
  * Remote runner pools, their slots and messages, and the hold on jobs that
  * follow a runner session's request.
  *
@@ -552,6 +527,8 @@ export const createRunnersService = (deps, services) =>
       revealSecret,
       removePool,
       recordStatus,
+      recordSlotStatus,
+      slotsInUse,
       setSlotToken,
       sendMessage,
       inbox,

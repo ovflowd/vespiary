@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { TEST_NODE_ID } from '#test/constants.mjs';
+import { startFakeGithub } from '#test/fake-github.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import { runnerDoctor } from '../../doctor.mjs';
+import { githubInstallOptions, githubManifest } from '../install.mjs';
+
+/** @import { TestServices } from '#test/types.d.ts' */
+
+describe('GitHub runner doctor', () => {
+  /** @type {TestServices} */
+  let t;
+  /** @type {string} */
+  let dir;
+  /** @type {Awaited<ReturnType<typeof startFakeGithub>>} */
+  let fake;
+  let free = 100 * 1024 ** 3;
+
+  beforeEach(async () => {
+    t = await createTestServices();
+    dir = await mkdtemp(join(tmpdir(), 'vespiary-gha-doctor-'));
+    fake = await startFakeGithub();
+    fake.repos['acme/api'] = { private: true, visibility: 'private' };
+    await t.services.nodes.register({
+      id: TEST_NODE_ID,
+      name: 'ci',
+      role: 'standalone',
+      version: '0',
+    });
+    const manifest = githubManifest(
+      githubInstallOptions(
+        {
+          maxSlots: 1,
+          root: join(dir, 'root'),
+          vespiaryHome: join(dir, 'home'),
+          arch: 'x64',
+        },
+        null
+      ),
+      null
+    );
+    const path = join(dir, 'runners.json');
+    await writeFile(path, JSON.stringify(manifest));
+    await t.services.settings.update('runners', { manifest: path });
+    await mkdir(join(dir, 'root', 'ci', 'cache'), { recursive: true });
+    await writeFile(join(dir, 'root', 'ci', 'cache', 'current'), '2.339.1\n');
+  });
+
+  afterEach(async () => {
+    await fake.close();
+    await t.cleanup();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * Runs the doctor with the fake GitHub and host.
+   *
+   * @returns {Promise<Record<string, { ok: boolean, detail: string }>>} The
+   * checks by name
+   */
+  const doctor = async () => {
+    const result = await runnerDoctor(t.services, TEST_NODE_ID, {
+      probe: async () => ({ ok: false, body: null, error: 'none' }),
+      systemdVersion: async () => 255,
+      polkitRules: async () => true,
+      systemdDir: dir,
+      github: { fetch, apiUrl: fake.url, webUrl: fake.url, now: Date.now },
+      host: {
+        diskFree: async () => free,
+        workerAlive: async () => false,
+        memoryOf: async () => null,
+        ensureRunner: async () => '2.339.1',
+      },
+    });
+
+    return Object.fromEntries(result.checks.map(item => [item.name, item]));
+  };
+
+  it('checks permissions, visibility, outbound access, disk and the cached runner', async () => {
+    await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'ci',
+      instances: 1,
+      secret: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA',
+      options: { scope: 'repo:acme/api' },
+    });
+
+    let checks = await doctor();
+    assert.equal(checks['pool ci permissions']?.ok, true);
+    assert.equal(checks['pool ci visibility']?.ok, true);
+    assert.equal(checks['pool ci disk']?.ok, true);
+    assert.equal(checks['pool ci runner version']?.ok, true);
+    assert.ok(
+      Object.keys(checks).some(name => /reaches 127\.0\.0\.1/.test(name))
+    );
+    assert.equal(checks['github install']?.ok, false);
+
+    fake.repos['acme/api'] = { private: false, visibility: 'public' };
+    free = 1024 ** 3;
+    checks = await doctor();
+    assert.equal(checks['pool ci visibility']?.ok, false);
+    assert.match(checks['pool ci visibility']?.detail ?? '', /public/);
+    assert.equal(checks['pool ci disk']?.ok, false);
+
+    fake.force({
+      match: /\/actions\/runners/,
+      status: 403,
+      body: { message: 'Resource not accessible' },
+    });
+    checks = await doctor();
+    assert.match(
+      checks['pool ci permissions']?.detail ?? '',
+      /"Administration: read" \(repository\)/
+    );
+  });
+
+  it('says when a pool has no credential', async () => {
+    await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'ci',
+      instances: 1,
+      options: { scope: 'org:acme' },
+    });
+
+    const checks = await doctor();
+    assert.match(checks['pool ci credential']?.detail ?? '', /none set/);
+  });
+});

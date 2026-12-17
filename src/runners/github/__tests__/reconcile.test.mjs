@@ -1,0 +1,882 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { createCiDriver } from '#test/ci-driver.mjs';
+import { TEST_NODE_ID } from '#test/constants.mjs';
+import { startFakeGithub } from '#test/fake-github.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { createRunnerFiles } from '../../files.mjs';
+import { ciUnit, runnerLayout } from '../../manifest.mjs';
+import { createReconciler } from '../../reconciler.mjs';
+import { watchRunners } from '../../watch.mjs';
+import { githubInstallOptions, githubManifest } from '../install.mjs';
+
+/** @import { TestServices } from '#test/types.d.ts' */
+
+const TOKEN = 'github_pat_11FAKEFAKEFAKE0123456789abcdefghijkl';
+const SECONDS = 1000;
+
+describe('GitHub Actions runner pools', () => {
+  /** @type {TestServices} */
+  let t;
+  /** @type {string} */
+  let dir;
+  /** @type {string} */
+  let control;
+  /** @type {Awaited<ReturnType<typeof startFakeGithub>>} */
+  let fake;
+  /** @type {ReturnType<typeof createCiDriver>} */
+  let driver;
+  /** @type {ReturnType<typeof githubManifest>} */
+  let manifest;
+  /** @type {any} */
+  let ctx;
+  /** @type {any} */
+  let deps;
+  /** @type {string[]} */
+  let logs;
+  /** @type {Set<number>} */
+  let workers;
+  /** @type {string[]} */
+  let envModes;
+  /** @type {string[]} */
+  let envFiles;
+  let free = 500 * 1024 ** 3;
+
+  beforeEach(async () => {
+    t = await createTestServices();
+    dir = await mkdtemp(join(tmpdir(), 'vespiary-gha-'));
+    control = join(dir, 'control');
+    await mkdir(control);
+    await t.services.nodes.register({
+      id: TEST_NODE_ID,
+      name: 'ci-box',
+      role: 'standalone',
+      version: '0.0.0',
+      capabilities: ['runners'],
+    });
+    manifest = githubManifest(
+      githubInstallOptions(
+        {
+          maxSlots: 2,
+          root: join(dir, 'root'),
+          vespiaryHome: join(dir, 'home'),
+          arch: 'x64',
+        },
+        null
+      ),
+      null
+    );
+    await mkdir(join(dir, 'home', 'runners', 'github'), { recursive: true });
+    fake = await startFakeGithub();
+    fake.repos['acme/api'] = { private: true, visibility: 'private' };
+    driver = createCiDriver({ manifest, dir: control, now: t.clock.now });
+    workers = new Set();
+    envModes = [];
+    envFiles = [];
+    free = 500 * 1024 ** 3;
+    logs = [];
+    const start = driver.start.bind(driver);
+    driver.start = async unit => {
+      const n = Number(/@(\d+)/.exec(unit)?.[1]);
+      const file = runnerLayout(manifest).ciEnv(n);
+      const info = await stat(file);
+      envModes.push((info.mode & 0o777).toString(8));
+      const hoisted1 = await readFile(file, 'utf8');
+      envFiles.push(hoisted1);
+      await start(unit);
+    };
+    ctx = {
+      services: t.services,
+      nodeId: TEST_NODE_ID,
+      log: createLogger({
+        level: 'debug',
+        destination: { write: (/** @type {string} */ line) => logs.push(line) },
+      }),
+      clock: t.clock,
+      events: t.events,
+      url: () => 'http://127.0.0.1:7700',
+      isLeader: () => true,
+      config: { cluster: { capacity: null } },
+    };
+    deps = {
+      driver,
+      probe: async () => ({ ok: false, body: null, error: 'none' }),
+      files: createRunnerFiles(),
+      readManifest: async () => manifest,
+      github: { fetch, apiUrl: fake.url, now: t.clock.now },
+      host: {
+        diskFree: async () => free,
+        workerAlive: async (/** @type {number} */ n) => workers.has(n),
+        memoryOf: async () => 64 * 1024 ** 2,
+        ensureRunner: async () => '2.339.1',
+      },
+    };
+  });
+
+  afterEach(async () => {
+    await driver.stopAll();
+    await fake.close();
+    await t.cleanup();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * Adds a GitHub pool and starts it.
+   *
+   * @param {Record<string, unknown>} [options] - Kind options
+   * @param {number} [instances] - Slots
+   * @returns {Promise<any>} The pool
+   */
+  const addRunning = async (options = {}, instances = 1) => {
+    const pool = await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'ci',
+      instances,
+      secret: JSON.stringify({ type: 'token', token: TOKEN }),
+      options: { scope: 'repo:acme/api', ...options },
+    });
+
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+
+    return pool;
+  };
+
+  /**
+   * One reconcile, after time passes for the runner list to be read again.
+   *
+   * @param {ReturnType<typeof createReconciler>} [reconciler] - Which
+   * @param {number} [ms] - How long passes first
+   * @returns {Promise<void>}
+   */
+  /** @type {ReturnType<typeof createReconciler>} */
+  let current;
+  const tick = async (reconciler = current, ms = 31 * SECONDS) => {
+    t.clock.advance(ms);
+    await reconciler.tick();
+  };
+
+  /**
+   * A slot's status.
+   *
+   * @param {string} id - The pool
+   * @param {number} [n] - The slot
+   * @returns {Promise<any>} The status
+   */
+  const slot = async (id, n = 1) => {
+    const slots = await t.services.runners.listSlots(id);
+
+    return slots.find(item => item.n === n)?.status;
+  };
+
+  /**
+   * The runner the fake API knows for a name.
+   *
+   * @param {string} name - The runner's name
+   * @returns {any} The runner
+   */
+  const registered = name =>
+    [...fake.runners.values()].find(runner => runner.name === name);
+
+  /**
+   * Waits until the fake runner of a slot is online on the fake API.
+   *
+   * @param {string} id - The pool
+   * @returns {Promise<string>} The runner's name
+   */
+  const online = async id => {
+    const status = await slot(id);
+    await waitUntil(() => registered(status.runnerName)?.status === 'online', {
+      what: 'the runner to come online',
+    });
+
+    return status.runnerName;
+  };
+
+  /**
+   * Tells a fake runner what to do.
+   *
+   * @param {string} name - The runner's name
+   * @param {object} value - The control
+   * @returns {Promise<void>}
+   */
+  const tell = (name, value) =>
+    writeFile(join(control, `${name}.json`), JSON.stringify(value));
+
+  beforeEach(() => {
+    current = createReconciler(ctx, deps);
+  });
+
+  it('registers a JIT runner per slot, handing the config over in a 0600 file, never in argv', async () => {
+    const pool = await addRunning();
+
+    await tick();
+
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+    const [body] = fake.jitBodies;
+    assert.match(body.name, /^vsp-ci-box-[a-z0-9]{4}-1-[a-z0-9]{6}$/);
+    assert.equal(body.runner_group_id, 1);
+    assert.equal(body.work_folder, '_work');
+    for (const label of [
+      'self-hosted',
+      'linux',
+      'X64',
+      'vespiary',
+      'vespiary-node-ci-box',
+    ]) {
+      assert.ok(body.labels.includes(label), label);
+    }
+    assert.deepEqual(envModes, ['600']);
+    assert.match(envFiles[0] ?? '', /^ACTIONS_RUNNER_INPUT_JITCONFIG=/);
+    assert.equal(existsSync(runnerLayout(manifest).ciEnv(1)), false);
+
+    const name = await online(pool.id);
+    await tick();
+    const hoisted2 = await slot(pool.id);
+    assert.equal(hoisted2.state, 'idle');
+    const hoisted3 = await t.services.runners.getPool(pool.id);
+    assert.equal(hoisted3.status.state, 'running');
+
+    const hoisted4 = await readFile(join(control, `${name}.argv.json`), 'utf8');
+    const argv = JSON.parse(hoisted4);
+    assert.ok(argv.inputs.includes('ACTIONS_RUNNER_INPUT_JITCONFIG'));
+    assert.equal(
+      JSON.stringify(argv.argv).includes(fake.jitConfigs[0] ?? 'x'),
+      false
+    );
+
+    const hoisted5 = await t.services.runners.getPool(pool.id);
+    const hoisted6 = await t.services.runners.listSlots(pool.id);
+    // Neither the credential nor the JIT config is in the API's data, the
+    // events, the audit log or the logs.
+    const seen = JSON.stringify([hoisted5, hoisted6, t.recorded, logs]);
+    assert.equal(seen.includes(TOKEN), false);
+    assert.equal(seen.includes(fake.jitConfigs[0] ?? 'x'), false);
+    assert.ok(fake.calls.every(call => call.auth === `Bearer ${TOKEN}`));
+  });
+
+  it('runs one job, records it with a link it builds itself, then registers a fresh runner', async () => {
+    const pool = await addRunning();
+    await tick();
+    const first = await online(pool.id);
+
+    await tell(first, {
+      job: { repo: 'acme/api', workflow: 'CI', runId: 77 },
+    });
+    await waitUntil(() => registered(first)?.busy === true, { what: 'busy' });
+    await waitUntil(async () => {
+      await tick();
+      const hoisted7 = await slot(pool.id);
+      return hoisted7.state === 'busy';
+    });
+    const busy = await slot(pool.id);
+    assert.equal(
+      busy.job.url,
+      'https://github.com/acme/api/actions/runs/77/attempts/1'
+    );
+    assert.equal(busy.job.workflow, 'CI');
+    assert.equal(busy.memoryBytes, 64 * 1024 ** 2);
+
+    await tell(first, {
+      job: { repo: 'acme/api', runId: 77 },
+      finish: true,
+      exit: 0,
+    });
+    await driver.exited(1);
+    await tick();
+
+    const jobs = await t.services.kv.get('runners', `github-jobs:${pool.id}`);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].result, 'completed');
+    assert.equal(jobs[0].runner, first);
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
+    const hoisted8 = await slot(pool.id);
+    const second = hoisted8.runnerName;
+    assert.notEqual(second, first);
+    assert.ok(driver.running.has(1));
+  });
+
+  it('keeps a job running across a daemon restart and adopts its runner', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { job: { repo: 'acme/api', runId: 5 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+    await tick();
+
+    // A new daemon: a fresh reconciler with nothing in memory.
+    current = createReconciler(ctx, deps);
+    await tick();
+    await tick();
+    const hoisted9 = await slot(pool.id);
+    assert.equal(hoisted9.state, 'busy');
+    const hoisted10 = await slot(pool.id);
+    assert.equal(hoisted10.runnerName, name);
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+    assert.equal(
+      driver.calls.filter(call => call.startsWith('stop')).length,
+      0
+    );
+
+    await tell(name, { job: { repo: 'acme/api', runId: 5 }, finish: true });
+    await driver.exited(1);
+    await tick();
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
+  });
+
+  it('drains an idle runner by deleting its registration first, then stopping it', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tick();
+
+    await t.services.runners.setDesired(pool.id, { desired: 'drained' });
+    await tick(current, 1 * SECONDS);
+    assert.equal(fake.count(/DELETE .*\/actions\/runners\/\d+/), 1);
+    const hoisted11 = await slot(pool.id);
+    assert.equal(hoisted11.state, 'draining');
+    assert.equal(driver.calls.includes(`stop ${ciUnit(1)}`), false);
+
+    await tick();
+    assert.ok(driver.calls.includes(`stop ${ciUnit(1)}`));
+    await driver.exited(1);
+    await tick();
+    const hoisted12 = await t.services.runners.getPool(pool.id);
+    assert.equal(hoisted12.status.state, 'drained');
+    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+  });
+
+  it('never signals a busy runner while draining, and lets its job finish', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { job: { repo: 'acme/api', runId: 9 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+
+    await t.services.runners.setDesired(pool.id, { desired: 'drained' });
+    await tick();
+    await tick();
+    assert.equal(fake.count(/DELETE /), 0);
+    assert.equal(
+      driver.calls.some(call => call.startsWith('stop')),
+      false
+    );
+    const hoisted13 = await slot(pool.id);
+    assert.equal(hoisted13.state, 'busy');
+
+    await tell(name, { job: { repo: 'acme/api', runId: 9 }, finish: true });
+    await driver.exited(1);
+    await tick();
+    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
+    const hoisted14 = await slot(pool.id);
+    assert.equal(hoisted14.state, 'disabled');
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+  });
+
+  it('handles the drain race: a refused delete or a job that appears after it keeps the runner', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tick();
+    await t.services.runners.setDesired(pool.id, { desired: 'drained' });
+
+    // GitHub refuses the delete: the runner may hold a job.
+    fake.force({
+      match: /^DELETE .*\/actions\/runners\/\d+$/,
+      status: 422,
+      body: { message: 'Job still running' },
+    });
+    await tick(current, 1 * SECONDS);
+    const hoisted15 = await slot(pool.id);
+    assert.equal(hoisted15.state, 'busy');
+    const hoisted16 = await slot(pool.id);
+    assert.equal(hoisted16.deregisteredAt ?? null, null);
+
+    // The delete goes through, then a job shows up before the grace ends.
+    await tick();
+    const hoisted18 = await slot(pool.id);
+    assert.ok(hoisted18.deregisteredAt);
+    workers.add(1);
+    await tick();
+    const hoisted19 = await slot(pool.id);
+    assert.equal(hoisted19.state, 'busy');
+    assert.equal(
+      driver.calls.some(call => call.startsWith('stop')),
+      false
+    );
+
+    workers.delete(1);
+    await tick();
+    assert.ok(driver.calls.includes(`stop ${ciUnit(1)}`));
+    await driver.exited(1);
+    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
+  });
+
+  it('takes a slot out of service when its cleanup fails, alerts once, and brings it back on restart', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    driver.failCleanup.add(1);
+    await tell(name, { job: { repo: 'acme/api', runId: 1 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+    await tick();
+    await tell(name, { job: { repo: 'acme/api', runId: 1 }, finish: true });
+    await driver.exited(1);
+    await tick();
+    await tick();
+
+    const hoisted20 = await slot(pool.id);
+    assert.equal(hoisted20.state, 'out-of-service');
+    const hoisted21 = await slot(pool.id);
+    assert.match(hoisted21.outOfService, /cleanup failed \(docker\)/);
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+    const stored = await t.services.runners.getPool(pool.id);
+    assert.ok(/** @type {any} */ (stored.status).problems.includes('cleanup'));
+
+    await watchRunners(ctx);
+    await watchRunners(ctx);
+    const alerts = t.recorded.filter(
+      event =>
+        event.type === 'alert' && event.data?.kind === 'runner.github.cleanup'
+    );
+    assert.equal(alerts.length, 1);
+
+    driver.failCleanup.delete(1);
+    await t.services.runners.setDesired(pool.id, { restart: true });
+    await tick();
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
+    assert.ok(driver.calls.includes(`reset-failed ${ciUnit(1)}`));
+    await watchRunners(ctx);
+    assert.ok(
+      t.recorded.some(event => event.data?.kind === 'runner.github.recovered')
+    );
+  });
+
+  it('backs off on a rate limit, calling GitHub again only once retry-after passed', async () => {
+    const pool = await addRunning();
+    fake.force({
+      match: /generate-jitconfig/,
+      status: 429,
+      headers: { 'retry-after': '120' },
+      body: { message: 'secondary rate limit' },
+    });
+
+    await tick();
+    const hoisted22 = await t.services.runners.getPool(pool.id);
+    const status = /** @type {any} */ (hoisted22.status);
+    assert.equal(status.backoffUntil, t.clock.now() + 120 * SECONDS);
+    assert.equal(driver.running.size, 0);
+
+    const calls = fake.calls.length;
+    await tick();
+    await tick();
+    assert.equal(fake.calls.length, calls);
+
+    await tick(current, 60 * SECONDS);
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
+    assert.ok(driver.running.has(1));
+  });
+
+  it('names the missing permission on a 403', async () => {
+    const pool = await addRunning();
+    fake.force({
+      match: /generate-jitconfig/,
+      status: 403,
+      headers: { 'x-accepted-github-permissions': 'administration=write' },
+      body: { message: 'Resource not accessible by personal access token' },
+      times: 5,
+    });
+
+    await tick();
+    const hoisted23 = await t.services.runners.getPool(pool.id);
+    const stored = /** @type {any} */ (hoisted23.status);
+    assert.match(
+      stored.lastError,
+      /missing permission "Administration: write" \(repository\)/
+    );
+    assert.match(stored.lastError, /administration=write/);
+    assert.ok(stored.problems.includes('register'));
+    assert.equal(stored.lastError.includes(TOKEN), false);
+
+    await watchRunners(ctx);
+    assert.ok(
+      t.recorded.some(event => event.data?.kind === 'runner.github.register')
+    );
+  });
+
+  it('refuses public repositories unless allowed, and drains idle runners when one turns public', async () => {
+    fake.repos['acme/api'] = { private: false, visibility: 'public' };
+    const pool = await addRunning();
+
+    await tick();
+    const hoisted24 = await t.services.runners.getPool(pool.id);
+    let stored = /** @type {any} */ (hoisted24.status);
+    assert.equal(stored.state, 'blocked');
+    assert.match(stored.lastError, /acme\/api is public/);
+    assert.equal(fake.count(/generate-jitconfig/), 0);
+
+    await t.services.runners.updatePool(pool.id, {
+      options: { allowPublic: true },
+    });
+    await tick();
+    assert.equal(fake.count(/generate-jitconfig/), 1);
+    const warned = await t.services.runners.getPool(pool.id);
+    assert.ok(
+      /** @type {any} */ (warned.status).warnings.some(
+        (/** @type {string} */ text) => /allowPublic/.test(text)
+      )
+    );
+
+    // Private again with no override, then public: the check runs again
+    // every five minutes and removes the idle runner.
+    await t.services.runners.updatePool(pool.id, {
+      options: { allowPublic: false },
+    });
+    fake.repos['acme/api'] = { private: true, visibility: 'private' };
+    await online(pool.id);
+    await tick();
+    fake.repos['acme/api'] = { private: false, visibility: 'public' };
+    await tick(current, 5 * 60 * SECONDS);
+    const hoisted26 = await t.services.runners.getPool(pool.id);
+    stored = /** @type {any} */ (hoisted26.status);
+    assert.ok(stored.problems.includes('visibility'));
+    assert.equal(fake.count(/DELETE .*\/actions\/runners\/\d+/), 1);
+    await tick();
+    assert.ok(driver.calls.includes(`stop ${ciUnit(1)}`));
+  });
+
+  it('refuses an organization runner group that admits public repositories', async () => {
+    fake.groups = [{ id: 7, name: 'ci', allows_public_repositories: true }];
+    const pool = await addRunning({ scope: 'org:acme', group: 'ci' });
+
+    await tick();
+    const hoisted27 = await t.services.runners.getPool(pool.id);
+    const stored = /** @type {any} */ (hoisted27.status);
+    assert.equal(stored.state, 'blocked');
+    assert.match(
+      stored.lastError,
+      /runner group ci of acme admits public repositories/
+    );
+
+    fake.groups = [{ id: 7, name: 'ci', allows_public_repositories: false }];
+    await tick(current, 5 * 60 * SECONDS);
+    assert.equal(fake.jitBodies[0].runner_group_id, 7);
+  });
+
+  it('backs a slot off after a fast exit', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { exit: 1 });
+    await driver.exited(1);
+
+    await tick(current, 1 * SECONDS);
+    const status = await slot(pool.id);
+    assert.equal(status.state, 'backoff');
+    assert.equal(status.exitCode, 1);
+    assert.equal(status.fastExits, 1);
+    assert.equal(fake.count(/generate-jitconfig/), 1);
+
+    await tick();
+    assert.equal(fake.count(/generate-jitconfig/), 2);
+  });
+
+  it('removes only stale registrations it created', async () => {
+    const pool = await addRunning({}, 1);
+    await tick();
+    const hoisted28 = await slot(pool.id);
+    const name = hoisted28.runnerName;
+    const prefix = name.replace(/1-[a-z0-9]{6}$/, '');
+    fake.runners.set(5, {
+      id: 5,
+      name: `${prefix}2-abcdef`,
+      status: 'offline',
+      busy: false,
+      labels: [],
+      scope: '/repos/acme/api',
+    });
+    fake.runners.set(6, {
+      id: 6,
+      name: 'someone-elses-runner',
+      status: 'online',
+      busy: false,
+      labels: [],
+      scope: '/repos/acme/api',
+    });
+
+    await tick();
+    assert.equal(fake.runners.has(5), false);
+    assert.equal(fake.runners.has(6), true);
+    assert.ok(registered(name));
+  });
+
+  it('cancels a job past its timeout and records it', async () => {
+    const pool = await addRunning({ jobTimeoutMin: 1 });
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { job: { repo: 'acme/api', runId: 3 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+    await tick();
+    await tick(current, 2 * 60 * SECONDS);
+    await driver.exited(1);
+    assert.ok(existsSync(join(control, `${name}.cancelled`)));
+
+    await tick();
+    const jobs = await t.services.kv.get('runners', `github-jobs:${pool.id}`);
+    assert.equal(jobs[0].result, 'cancelled');
+    assert.equal(jobs[0].cancelledBy, 'timeout');
+  });
+
+  it('times a job from its Runner.Worker, so a forged completed hook does not stop the clock', async () => {
+    const pool = await addRunning({ jobTimeoutMin: 1 });
+    await tick();
+    const name = await online(pool.id);
+    await tell(name, { job: { repo: 'acme/api', runId: 3 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+    workers.add(1);
+    await tick();
+    await writeFile(
+      join(runnerLayout(manifest).ciDir, 'events', '1', '0-completed.json'),
+      JSON.stringify({ phase: 'completed', at: 1 })
+    );
+    await tick();
+    const forged = await slot(pool.id);
+    assert.equal(forged.state, 'busy');
+
+    await tick(current, 2 * 60 * SECONDS);
+    await driver.exited(1);
+    assert.ok(existsSync(join(control, `${name}.cancelled`)));
+  });
+
+  it('keeps reading hook files past ones the job made unreadable', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    const events = join(runnerLayout(manifest).ciDir, 'events', '1');
+    await writeFile(join(events, '0-locked.json'), '{}', { mode: 0o000 });
+    await mkdir(join(events, '0-dir', 'inner'), { recursive: true });
+    await chmod(join(events, '0-dir'), 0o500);
+    await tell(name, { job: { repo: 'acme/api', runId: 8 } });
+    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
+
+    await tick();
+    const status = await slot(pool.id);
+    assert.equal(status.state, 'busy');
+    assert.equal(status.job.runId, 8);
+    await chmod(join(events, '0-dir'), 0o700);
+  });
+
+  it("applies the install's limits, or the pool's, to the unit and the slot user's slice at every start", async () => {
+    const pool = await addRunning();
+    await tick();
+    const uid = manifest.github?.slots[0]?.uid;
+    for (const unit of [ciUnit(1), `user-${uid}.slice`]) {
+      assert.ok(
+        driver.calls.includes(
+          `set-property ${unit} MemoryMax=4G CPUQuota=200%`
+        ),
+        unit
+      );
+    }
+
+    await t.services.runners.updatePool(pool.id, { options: { memory: '2G' } });
+    const name = await online(pool.id);
+    await tell(name, { exit: 0 });
+    await driver.exited(1);
+    await tick();
+    await tick();
+    for (const unit of [ciUnit(1), `user-${uid}.slice`]) {
+      assert.ok(
+        driver.calls.includes(
+          `set-property ${unit} MemoryMax=2G CPUQuota=200%`
+        ),
+        unit
+      );
+    }
+  });
+
+  it('drains a persistent runner only once a runner list shows its registration, deleting it first', async () => {
+    /** @type {string[]} */
+    const calls = [];
+    let active = false;
+    deps.driver = {
+      async show(/** @type {string[]} */ units) {
+        return new Map(
+          units.map(unit => [
+            unit,
+            {
+              activeState: active && unit === ciUnit(1) ? 'active' : 'inactive',
+              subState: 'running',
+              mainPid: 0,
+              result: 'success',
+            },
+          ])
+        );
+      },
+      async start(/** @type {string} */ unit) {
+        calls.push(`start ${unit}`);
+        active = true;
+      },
+      async stop(/** @type {string} */ unit) {
+        calls.push(`stop ${unit}`);
+        active = false;
+      },
+      async restart() {},
+      async resetFailed() {},
+      async setProperties() {},
+    };
+    current = createReconciler(ctx, deps);
+    const pool = await addRunning({ persistent: true });
+    await tick();
+    const { runnerName } = await slot(pool.id);
+    fake.runners.set(77, {
+      id: 77,
+      name: runnerName,
+      status: 'online',
+      busy: false,
+      labels: [],
+      scope: '/repos/acme/api',
+    });
+    await t.services.runners.setDesired(pool.id, { desired: 'drained' });
+    fake.force({
+      match: /^GET .*\/actions\/runners\b/,
+      status: 502,
+      body: { message: 'Bad gateway' },
+    });
+
+    await tick(current, SECONDS);
+    await tick(current, 16 * SECONDS);
+    assert.deepEqual(calls, [`start ${ciUnit(1)}`]);
+    assert.equal(fake.count(/DELETE .*\/77$/), 0);
+
+    await tick(current, 5 * 60 * SECONDS);
+    assert.equal(fake.count(/DELETE .*\/77$/), 1);
+    assert.deepEqual(calls, [`start ${ciUnit(1)}`]);
+
+    await tick(current, 16 * SECONDS);
+    assert.deepEqual(calls, [`start ${ciUnit(1)}`, `stop ${ciUnit(1)}`]);
+  });
+
+  it('counts registrations left on GitHub, and rm refuses while any is', async () => {
+    const pool = await addRunning();
+    await tick();
+    const name = await online(pool.id);
+    const prefix = name.replace(/1-[a-z0-9]{6}$/, '');
+    fake.runners.set(90, {
+      id: 90,
+      name: `${prefix}2-zzzzzz`,
+      status: 'online',
+      busy: true,
+      labels: [],
+      scope: '/repos/acme/api',
+    });
+    await t.services.runners.setDesired(pool.id, { desired: 'stopped' });
+    await tick();
+    await driver.exited(1);
+    await tick();
+    const stoppedPool = await t.services.runners.getPool(pool.id);
+    const stopped = /** @type {any} */ (stoppedPool.status);
+    assert.equal(stopped.state, 'stopped');
+    assert.equal(stopped.registrations, 1);
+    await assert.rejects(
+      t.services.runners.removePool(pool.id),
+      /1 registration\(s\) on GitHub/
+    );
+
+    fake.runners.set(90, {
+      .../** @type {any} */ (fake.runners.get(90)),
+      busy: false,
+    });
+    await tick();
+    await tick();
+    const hoisted = await t.services.runners.getPool(pool.id);
+    assert.equal(/** @type {any} */ (hoisted.status).registrations, 0);
+    await t.services.runners.removePool(pool.id);
+  });
+
+  it('starts no runner below the disk floor or without room on a node that runs agents', async () => {
+    const pool = await addRunning({ diskFloorGb: 10 });
+    free = 1024 ** 3;
+    await tick();
+    assert.equal(fake.count(/generate-jitconfig/), 0);
+    const hoisted29 = await t.services.runners.getPool(pool.id);
+    assert.ok(/** @type {any} */ (hoisted29.status).problems.includes('disk'));
+
+    free = 500 * 1024 ** 3;
+    await t.services.nodes.setCapabilities(
+      TEST_NODE_ID,
+      { enable: ['agents'], disable: [] },
+      { by: 'test' }
+    );
+    ctx.config = { cluster: { capacity: 0 } };
+    await tick();
+    assert.equal(fake.count(/generate-jitconfig/), 0);
+
+    ctx.config = { cluster: { capacity: 2 } };
+    await tick();
+    assert.equal(fake.count(/generate-jitconfig/), 1);
+    await online(pool.id);
+    await tick();
+    const hoisted30 = await t.services.runners.slotsInUse(TEST_NODE_ID);
+    assert.equal(hoisted30, 1);
+  });
+
+  it('registers a persistent runner with a registration token, never in the listener', async () => {
+    await addRunning({ persistent: true });
+    await tick();
+
+    assert.equal(fake.count(/POST .*registration-token/), 1);
+    assert.equal(fake.count(/generate-jitconfig/), 0);
+    const env = envFiles[0] ?? '';
+    assert.match(env, /^VESPIARY_CI_PERSISTENT=1$/m);
+    assert.match(
+      env,
+      /^ACTIONS_RUNNER_INPUT_URL=https:\/\/github.com\/acme\/api$/m
+    );
+    assert.match(
+      env,
+      /^ACTIONS_RUNNER_INPUT_TOKEN=AREGISTRATIONTOKENFAKE0001$/m
+    );
+  });
+
+  it('reports a pool without credential or install as down or not installed', async () => {
+    const pool = await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'bare',
+      instances: 1,
+      options: { scope: 'repo:acme/api' },
+    });
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+    await tick();
+    const hoisted31 = await t.services.runners.getPool(pool.id);
+    let stored = /** @type {any} */ (hoisted31.status);
+    assert.match(stored.lastError, /no GitHub credential/);
+    assert.equal(fake.calls.length, 0);
+
+    const { github: _github, ...claudeOnly } = manifest;
+    deps.readManifest = async () => ({ ...claudeOnly, kinds: [] });
+    current = createReconciler(ctx, deps);
+    await tick();
+    const hoisted32 = await t.services.runners.getPool(pool.id);
+    stored = hoisted32.status;
+    assert.equal(stored.state, 'not-installed');
+  });
+});

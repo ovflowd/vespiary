@@ -5,6 +5,8 @@ import { readCodexManifest } from './codex/manifest.mjs';
 import { MESSAGE_RETENTION_MS } from './constants.mjs';
 import { createSystemdDriver, probeHealth } from './driver.mjs';
 import { createRunnerFiles } from './files.mjs';
+import { GITHUB_API } from './github/constants.mjs';
+import { createGithubHost } from './github/host.mjs';
 import { readManifest } from './manifest.mjs';
 import { createReconciler } from './reconciler.mjs';
 import { registerRunnerRoutes } from './routes.mjs';
@@ -12,6 +14,26 @@ import { watchRunners } from './watch.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { ReconcilerDeps } from './types.d.ts' */
+
+/**
+ * The reconciler's collaborators: the real ones, or the test doubles given.
+ *
+ * @param {Partial<ReconcilerDeps>} options - Test doubles
+ * @returns {ReconcilerDeps} The collaborators
+ */
+const reconcilerDeps = options => ({
+  driver: options.driver ?? createSystemdDriver(),
+  probe: options.probe ?? probeHealth,
+  files: options.files ?? createRunnerFiles(),
+  readManifest: options.readManifest ?? readManifest,
+  readCodexManifest: options.readCodexManifest ?? readCodexManifest,
+  github: options.github ?? {
+    fetch: globalThis.fetch,
+    apiUrl: GITHUB_API,
+    now: Date.now,
+  },
+  host: options.host ?? createGithubHost(),
+});
 
 /**
  * Remote runners, on every node: the reconciler drives this node's pools,
@@ -23,13 +45,7 @@ import { watchRunners } from './watch.mjs';
  * @returns {Module} The module
  */
 export const createRunnersModule = (options = {}) => {
-  const deps = {
-    driver: options.driver ?? createSystemdDriver(),
-    probe: options.probe ?? probeHealth,
-    files: options.files ?? createRunnerFiles(),
-    readManifest: options.readManifest ?? readManifest,
-    readCodexManifest: options.readCodexManifest ?? readCodexManifest,
-  };
+  const deps = reconcilerDeps(options);
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {(() => void) | undefined} */
@@ -121,7 +137,13 @@ export const createRunnersModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {
-      await registerRunnerRoutes(app, { ...ctx, probe: deps.probe, deps });
+      await registerRunnerRoutes(app, {
+        ...ctx,
+        probe: deps.probe,
+        deps,
+        github: deps.github,
+        host: deps.host,
+      });
     },
   };
 };

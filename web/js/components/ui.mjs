@@ -38,6 +38,12 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
   connecting: 'info',
   needs_pairing: 'warn',
   error: 'danger',
+  busy: 'info',
+  blocked: 'danger',
+  backoff: 'warn',
+  'out-of-service': 'danger',
+  degraded: 'warn',
+  down: 'danger',
   unknown: 'neutral',
 });
 

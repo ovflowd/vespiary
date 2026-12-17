@@ -1,7 +1,9 @@
-import { forbidden, unavailable } from '#core/errors.mjs';
+import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 import { planCodexInstall } from '#runners/codex/install.mjs';
 import { runnerHostChecks } from '#runners/doctor.mjs';
+import { planGithubInstall } from '#runners/github/install.mjs';
 import { planRunnerInstall, runRunnerInstall } from '#runners/install.mjs';
+import { readManifest } from '#runners/manifest.mjs';
 
 import { choice, examples, intArg } from '../arguments.mjs';
 import { bind } from '../context.mjs';
@@ -29,14 +31,21 @@ const runnerStepLine = step => {
   }
 };
 
+/** The root-owned record of what is installed. */
+const MANIFEST = '/etc/vespiary/runners.json';
+
 /**
- * The install plan of the kind asked for: Claude's slots, or Codex's
- * instances (experimental, with a manifest of their own).
+ * The install plan for the kind asked for: Codex's instances
+ * (experimental, with a manifest of their own), or Claude's or GitHub's
+ * slots on top of what is installed: a GitHub install keeps the Claude
+ * slots, and the other way round.
  *
- * @param {CommandContext['opts']} opts - The options
- * @returns {{ manifest: any, steps: RunnerInstallStep[] }} The plan
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<any>} The plan
  */
-const planFor = opts => {
+const planFor = async ctx => {
+  const { opts } = ctx;
+
   if (opts.kind === 'codex') {
     return planCodexInstall({
       instances: opts.instances,
@@ -50,17 +59,43 @@ const planFor = opts => {
     });
   }
 
-  return planRunnerInstall({
-    instances: opts.instances,
-    root: opts.root,
-    vespiaryHome: opts.vespiaryHome,
-    vespiaryUser: opts.user,
-    healthPort: opts.healthPort,
-    daemonPort: opts.daemonPort,
-    memoryMax: opts.memory,
-    cpuQuota: opts.cpu,
-    binary: opts.binary,
-  });
+  const existing = await readManifest(MANIFEST);
+
+  if (opts.kind === 'github') {
+    return planGithubInstall(
+      {
+        maxSlots: opts.maxSlots ?? opts.instances,
+        root: opts.root,
+        vespiaryHome: opts.vespiaryHome,
+        vespiaryUser: opts.user,
+        daemonPort: opts.daemonPort,
+        docker: opts.docker,
+        arch: opts.arch,
+        memoryMax: opts.memory,
+        cpuQuota: opts.cpu,
+      },
+      existing
+    );
+  }
+
+  if (opts.instances === undefined) {
+    throw invalid('pass --instances: the number of Claude runner slots');
+  }
+
+  return planRunnerInstall(
+    {
+      instances: opts.instances,
+      root: opts.root,
+      vespiaryHome: opts.vespiaryHome,
+      vespiaryUser: opts.user,
+      healthPort: opts.healthPort,
+      daemonPort: opts.daemonPort,
+      memoryMax: opts.memory,
+      cpuQuota: opts.cpu,
+      binary: opts.binary,
+    },
+    existing
+  );
 };
 
 /**
@@ -82,16 +117,20 @@ const printNext = (ctx, manifest) => {
     return;
   }
 
+  const github = manifest.github?.slots.length ?? 0;
+
   ctx.out.success(
-    `${manifest.slots.length} runner slot(s) under ${manifest.root}`
+    `${manifest.slots.length} Claude and ${github} GitHub runner slot(s) under ${manifest.root}`
   );
   ctx.out.line(
-    '  next: vespiary runners add claude --node <id> --instances <n> --secret @file'
+    ctx.opts.kind === 'github'
+      ? '  next: vespiary runners add github --node <id> --scope org:<org> --count <n> --app-id <id> --app-key @key.pem'
+      : '  next: vespiary runners add claude --node <id> --instances <n> --secret @file'
   );
 };
 
 /**
- * Creates the slot users, units, polkit rule, hook and manifest for remote
+ * Creates the slot users, units, polkit rule, scripts and manifest for remote
  * runners, as root; `--print` only shows the plan.
  *
  * @param {CommandContext} ctx - The command context
@@ -99,7 +138,7 @@ const printNext = (ctx, manifest) => {
  */
 const installRunners = async ctx => {
   const { opts } = ctx;
-  const plan = planFor(opts);
+  const plan = await planFor(ctx);
 
   if (opts.print) {
     ctx.out.result(plan, data => {
@@ -146,6 +185,30 @@ const installRunners = async ctx => {
 };
 
 /**
+ * The options only a GitHub Actions install reads.
+ *
+ * @param {Command} command - The command
+ * @returns {Command} The command
+ */
+const githubInstallFlags = command =>
+  command
+    .option(
+      '--max-slots <n>',
+      'GitHub slots: one user, unit and job each',
+      intArg({ min: 1, max: 64 })
+    )
+    .option(
+      '--docker <mode>',
+      'GitHub: none (default) or rootless Docker per slot',
+      choice(['none', 'rootless'], 'Docker mode')
+    )
+    .option(
+      '--arch <arch>',
+      'GitHub: x64 or arm64 (default: this machine)',
+      choice(['x64', 'arm64'], 'architecture')
+    );
+
+/**
  * Registers `vespiary install runners`.
  *
  * @param {Io} io - The process streams and environment
@@ -155,15 +218,15 @@ const installRunners = async ctx => {
 export const registerInstallRunners = (io, install) => {
   const command = install
     .command('runners')
-    .requiredOption(
+    .option(
       '--instances <n>',
       'slots: one user, unit and session each (codex: one login each)',
       intArg({ min: 1, max: 64 })
     )
     .option(
       '--kind <kind>',
-      'claude, or codex (experimental remote control)',
-      choice(['claude', 'codex'], 'kind'),
+      'claude, github, or codex (experimental remote control)',
+      choice(['claude', 'github', 'codex'], 'kind'),
       'claude'
     )
     .option(
@@ -197,10 +260,12 @@ export const registerInstallRunners = (io, install) => {
       'create runner slot users, units and the polkit rule (root; docs/runners.md)'
     );
 
+  githubInstallFlags(command);
   examples(command, [
     'sudo vespiary install runners --instances 4 --binary /usr/local/bin/claude',
     'vespiary install runners --instances 2 --print',
     'sudo vespiary install runners --kind codex --instances 1 --binary /usr/local/bin/codex',
+    'sudo vespiary install runners --kind github --max-slots 2 --docker rootless',
   ]);
   bind(io, command, installRunners);
 };

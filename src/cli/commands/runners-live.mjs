@@ -92,7 +92,7 @@ export const confirmEnding = async (ctx, pool, { action, slot, target }) => {
   await ctx.confirm(
     pool.kind === 'codex'
       ? `${action} ends the Codex turns of ${live} running instance(s) of ${pool.name} (the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once). Go on?`
-      : `${live} live session(s) on ${target} end now and lose uncommitted work. Stop anyway?`
+      : `${live} live ${pool.kind === 'github' ? 'job(s)' : 'session(s)'} on ${target} end now and lose uncommitted work. Stop anyway?`
   );
 
   return true;
