@@ -441,11 +441,32 @@ describe('MCP server', () => {
 
       await d.services.queue.complete(job.id, leased.leaseToken, {
         resultSummary: 'done',
+        metadata: {
+          pushed: false,
+          gitError: 'GH013: unverified signature\n  - commit abc',
+        },
       });
       const late = await call(worker, 'report_progress', { text: 'x' });
       assert.match(late.text, /E_CONFLICT/);
       const unacked = await ok(clients.orchestrator, 'jobs_unacked');
       assert.match(unacked.text, new RegExp(`${job.id} \\[succeeded`));
+      assert.match(
+        unacked.text,
+        /branch not pushed: GH013: unverified signature - commit abc/
+      );
+      const details = await ok(clients.orchestrator, 'job_get', { id: job.id });
+      assert.match(details.text, /branch not pushed: GH013/);
+      assert.equal(
+        details.data.job.pushError,
+        'GH013: unverified signature\n  - commit abc'
+      );
+      const status = await ok(clients.orchestrator, 'get_live_status');
+      assert.equal(
+        status.data.unacked.find(
+          (/** @type {any} */ item) => item.id === job.id
+        )?.pushError,
+        details.data.job.pushError
+      );
       const ids = unacked.data.jobs.map((/** @type {any} */ item) => item.id);
       const acked = await ok(clients.orchestrator, 'ack_jobs', { ids });
       assert.ok(acked.data.acked.includes(job.id));

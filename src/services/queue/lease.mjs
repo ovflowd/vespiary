@@ -9,7 +9,7 @@ import {
   RESULT_SUMMARY_MAX,
   RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { toLeasedJob } from '../job-model.mjs';
+import { pushErrorOf, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
@@ -368,6 +368,7 @@ export const complete = async (deps, id, token, result = {}) => {
       projectId: row.project_id,
       nodeId: row.lease_node,
       title: row.title,
+      branchNotPushed: pushErrorOf(metadata) !== null,
     });
   });
 

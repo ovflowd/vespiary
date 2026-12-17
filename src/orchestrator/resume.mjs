@@ -114,8 +114,9 @@ const queueSection = (counts, running, queued) => {
 const unackedSection = unacked => {
   const lines = list(unacked, job => {
     const outcome = job.resultSummary ?? job.error ?? job.title;
+    const push = job.pushError ? ' (branch not pushed)' : '';
 
-    return `${job.id} ${job.state}: ${typeableLine(outcome, RESUME_CUTS.result)}`;
+    return `${job.id} ${job.state}${push}: ${typeableLine(outcome, RESUME_CUTS.result)}`;
   });
 
   return `Finished jobs not acknowledged (${unacked.length}):\n${lines}`;

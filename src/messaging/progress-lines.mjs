@@ -47,7 +47,10 @@ const jobLine = (type, data, job) => {
         `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${truncate(String(data.text ?? ''), PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
-      return [1, `\u2705 Done ${job}`];
+      return [
+        1,
+        `\u2705 Done ${job}${data.branchNotPushed ? ' (branch not pushed)' : ''}`,
+      ];
     case 'job.failed':
       return [1, `\u274C Failed ${job}${suffix(data.error)}`];
     case 'job.requeued':

@@ -4,6 +4,20 @@ import { fromJson, num } from './utils.mjs';
 /** @import { Job, JobState, LeasedJob } from './types.d.ts' */
 
 /**
+ * Why a finished job's branch was not saved or pushed, from the `gitError` its
+ * executor recorded. A satellite reports its metadata unchecked, so anything
+ * but a non-empty string counts as no error.
+ *
+ * @param {Record<string, unknown>} metadata - The job's result metadata
+ * @returns {string | null} The reason, or null when the branch is fine
+ */
+export const pushErrorOf = metadata => {
+  const error = metadata.gitError;
+
+  return typeof error === 'string' && error.trim() ? error.trim() : null;
+};
+
+/**
  * Maps a `jobs` row. The lease token is a fencing capability: it is left out
  * here and only handed to the leasing node.
  *
@@ -43,6 +57,7 @@ export const toJob = row => ({
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
   metadata: fromJson(row.metadata, {}),
+  pushError: pushErrorOf(fromJson(row.metadata, {})),
 });
 
 /**

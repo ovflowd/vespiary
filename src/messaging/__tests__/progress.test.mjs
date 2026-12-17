@@ -45,6 +45,11 @@ describe('progress reporter', () => {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
       title: 'Fix the login',
     });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAD4',
+      title: 'Signed change',
+      branchNotPushed: true,
+    });
     await emit(h, 'job.failed', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAC3',
       title: 'Broken',
@@ -55,7 +60,11 @@ describe('progress reporter', () => {
     const [batch] = groups(h);
     assert.ok(batch);
     assert.match(batch.text, /^⏳|Progress/);
-    assert.match(batch.text, /Done `AAAAB2` Fix the login/);
+    assert.match(batch.text, /Done `AAAAB2` Fix the login\n/);
+    assert.match(
+      batch.text,
+      /Done `AAAAD4` Signed change \(branch not pushed\)/
+    );
     assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
     assert.doesNotMatch(batch.text, /Queued thing/);
     assert.equal(groups(h).length, 1);

@@ -213,6 +213,25 @@ describe('doctor runtime checks', () => {
     swarm: { maxConcurrentJobs: 3 },
   };
 
+  /**
+   * The signing check for an email.
+   *
+   * @param {string | null} email - executor.gitUser.email
+   * @returns {any} The check
+   */
+  const signing = email =>
+    runtimeChecks(
+      { orchestrator: { state: 'idle' } },
+      {
+        ...healthy,
+        executor: {
+          gitUser: { name: 'Vespiary', email },
+          signing: { enabled: true },
+        },
+      },
+      { channels: null, accounts: [], executor: null }
+    ).find(check => check.id === 'signing');
+
   it('fails a failed orchestrator and warns about a paused swarm, broken channels and accounts', () => {
     const checks = runtimeChecks(
       { orchestrator: { state: 'failed', error: 'claude exited 1' } },
@@ -291,6 +310,15 @@ describe('doctor runtime checks', () => {
       String(executor?.detail),
       /no jobs are leased: executor.agentUser vespiary-agent does not exist/
     );
+  });
+
+  it('warns when commits are signed as the default vespiary@localhost', () => {
+    const unset = signing(null);
+    assert.equal(unset?.status, 'warn');
+    assert.match(String(unset?.detail), /vespiary@localhost/);
+    assert.match(String(unset?.detail), /executor\.gitUser\.email/);
+    assert.equal(signing('vespiary@localhost')?.status, 'warn');
+    assert.equal(signing('bot@example.com')?.status, 'ok');
   });
 
   it('only fails missing agents the settings use', () => {

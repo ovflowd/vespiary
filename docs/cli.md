@@ -56,7 +56,9 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or reviewer
 agent CLI is missing, or when the executor leases no jobs, and prints the reason. On Linux it runs
 bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher when there is an
-agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace.
+agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace. It
+warns when commits are signed but authored as the default `vespiary@localhost`, whose signatures no
+forge verifies.
 
 The rest are groups of subcommands:
 
@@ -67,7 +69,8 @@ The rest are groups of subcommands:
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `move`, `prio`, `clear`
-- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`
+- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`. A job whose branch
+  was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`

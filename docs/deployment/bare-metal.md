@@ -148,7 +148,10 @@ vespiary signer status
 ```
 
 Add the public key as a signing key to the account the commits are pushed as, and use one of its
-verified emails for `--email` and `executor.gitUser.email`.
+verified emails for `--email` and `executor.gitUser.email`. Without that email, commits are signed
+as `vespiary@localhost`, which no forge verifies: a branch rule that requires verified signatures
+rejects the push, and the job shows "branch not pushed". `vespiary doctor` and the daemon's log
+warn about it. A satellite has its own settings, so set the email on each one that signs.
 
 The executor passes the signing settings to the git of each read-write job and to its own end-of-job
 commit, so the `vespiary` user's git config never changes. The signer signs only in git's namespace,

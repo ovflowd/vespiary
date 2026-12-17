@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -119,6 +119,93 @@ describe('executor lifecycle', () => {
       0,
       'job token revoked'
     );
+  });
+
+  it('a job whose push is rejected still succeeds, with the reason as its pushError', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const hook = join(source, '.git', 'hooks', 'pre-receive');
+    await writeFile(
+      hook,
+      '#!/bin/sh\necho "GH013: Commits must have verified signatures." >&2\nexit 1\n'
+    );
+    await chmod(hook, 0o755);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Add a file',
+        prompt: 'Go.',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.committed, true);
+    assert.equal(done.metadata.pushed, false);
+    assert.match(done.pushError ?? '', /GH013/);
+    assert.equal(
+      git(source, ['branch', '--list', `vespiary/${job.id}`]),
+      '',
+      'the branch never reached the remote'
+    );
+  });
+
+  it('a clean push clears the push error an earlier run left', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Add a file',
+        prompt: 'Go.',
+        provider: 'claude',
+        metadata: { gitError: 'GH013: an earlier run was rejected' },
+      },
+      { by: 'test' }
+    );
+    assert.match(job.pushError ?? '', /GH013/);
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.pushed, true);
+    assert.equal(done.metadata.gitError, null);
+    assert.equal(done.pushError, null);
   });
 
   it('runs a read-only job in a detached worktree and makes no commit', async t => {

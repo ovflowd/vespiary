@@ -18,6 +18,15 @@ Release notes are generated from the merged pull requests (see
 - Codex jobs are no longer told they may commit. Codex's `workspace-write` sandbox keeps the
   worktree's git directory read-only, so `git commit` failed on `index.lock`; their prompt now says
   to leave changes uncommitted, and Vespiary commits them when the job ends as before.
+- A job whose branch could not be committed or pushed, such as a push GitHub rejected for an
+  unverified signature (GH013), no longer looks like a plain success. Jobs carry `pushError` in the
+  API and MCP (`job_get`, `jobs_unacked`, `get_live_status`, the orchestrator's resume prompt), and
+  the chat progress line reads "Done ... (branch not pushed)". `jobs ls` shows
+  `succeeded, not pushed`, `jobs show` the reason, and the dashboard a "not pushed" badge in the
+  queue and a notice on the job page. A later run that pushes cleanly clears it.
+- `vespiary doctor` and the executor's startup log warn when commit signing is on but commits are
+  authored as the default `vespiary@localhost`. `executor.gitUser` is per node: set it on every
+  satellite that signs.
 - The orchestrator now notices when its provider's usage limit is reached. It pauses the guard (no
   nudges, heartbeats, restarts or stale alerts), tells everyone once with the reset time, retries
   once after the reset and says when it is back. Someone who writes in a chat during the pause gets
