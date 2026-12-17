@@ -331,6 +331,24 @@ describe('doctor runtime checks', () => {
     assert.equal(mainFailed?.status, 'fail', 'a healthy other hides nothing');
   });
 
+  it('warns about an orchestrator on a sign-in or first-run screen', () => {
+    /** @type {[string, RegExp][]} */
+    const cases = [
+      ['needs_login', /vespiary accounts login/],
+      ['needs_setup', /vespiary orchestrator attach/],
+    ];
+    for (const [state, hint] of cases) {
+      const checks = runtimeChecks({ orchestrator: { state } }, healthy, {
+        channels: null,
+        accounts: [],
+        executor: { running: true, ready: true, notReady: null },
+      });
+      const orchestrator = checks.find(check => check.id === 'orchestrator');
+      assert.equal(orchestrator?.status, 'warn', state);
+      assert.match(String(orchestrator?.detail), hint);
+    }
+  });
+
   it('fails an executor that leases no jobs, with the reason', () => {
     const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
       channels: null,

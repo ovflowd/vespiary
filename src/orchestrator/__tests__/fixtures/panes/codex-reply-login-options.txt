@@ -1,0 +1,14 @@
+› what are the sign-in options on the codex screen?
+
+• Codex offers two ways to sign in:
+
+  1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Team, and Enterprise plans
+  2. Provide your own API key
+     Pay for what you use
+
+  Press Enter to continue picks the highlighted one.
+
+› 
+  ⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit
+  100% context left

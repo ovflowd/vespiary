@@ -28,6 +28,26 @@ const executorChecks = executor => {
 };
 
 /**
+ * What an orchestrator waiting on its CLI's sign-in or first-run screen needs
+ * from a person: no prompt gets it past them.
+ *
+ * @param {string | undefined} state - Its state
+ * @param {string} attach - The command that attaches to its pane
+ * @returns {string | null} The hint, null on any other state
+ */
+const screenHint = (state, attach) => {
+  if (state === 'needs_login') {
+    return `waiting on its CLI to sign in (vespiary accounts login <id>, or ${attach})`;
+  }
+
+  if (state === 'needs_setup') {
+    return `waiting on its CLI's first-run setup (${attach})`;
+  }
+
+  return null;
+};
+
+/**
  * Whether one orchestrator runs, unless it is disabled.
  *
  * @param {any} orchestrator - Its entry in `GET /status`
@@ -57,6 +77,16 @@ const orchestratorCheck = (orchestrator, enabled, id) => {
       status: 'fail',
       detail: `failed${error} (${restart})`,
     };
+  }
+
+  const waiting = screenHint(
+    orchestrator.state,
+    main
+      ? 'vespiary orchestrator attach'
+      : `vespiary orchestrators attach ${id}`
+  );
+  if (waiting) {
+    return { ...check, status: 'warn', detail: waiting };
   }
 
   const reason = orchestrator.reason ? ` (${orchestrator.reason})` : '';

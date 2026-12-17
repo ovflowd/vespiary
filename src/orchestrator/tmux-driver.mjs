@@ -12,7 +12,7 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
-import { classifyPane, paneSignature } from './pane.mjs';
+import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit,
@@ -211,17 +211,17 @@ export class TmuxDriver {
   }
 
   /**
-   * Types a message and presses Enter, unless a dialog is (or becomes)
-   * visible: a keypress could answer it. A short single line is typed; longer
-   * or multi-line text is pasted whole, so newlines don't press Enter early
-   * and nothing is cut.
+   * Types a message and presses Enter, unless a dialog or a sign-in or
+   * first-run screen is (or becomes) visible: a keypress could answer it. A
+   * short single line is typed; longer or multi-line text is pasted whole, so
+   * newlines don't press Enter early and nothing is cut.
    *
    * @param {string} text - The message
    * @returns {Promise<boolean>} True when it was sent
    */
   async typeLine(text) {
     const before = await this.tmux.capture({ lines: PANE_LINES });
-    if (this.#classify(before).dialog) {
+    if (blocksTyping(this.#classify(before))) {
       return false;
     }
 
@@ -241,7 +241,12 @@ export class TmuxDriver {
 
     await this.sleep(this.typeDelayMs);
     const typed = await this.tmux.capture({ lines: PANE_LINES });
-    if (this.#classify(typed).dialog) {
+    if (blocksTyping(this.#classify(typed))) {
+      // The typed text itself can read as a screen (a pasted sign-in menu
+      // hides the prompt), and left in the input box it would block every
+      // later try, so clear it; C-u only edits a line, it answers nothing.
+      await this.tmux.sendKeys('C-u');
+
       return false;
     }
 
@@ -427,6 +432,7 @@ export class TmuxDriver {
       now
     );
     const pending = await runtime.gatherPending();
+    const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
       now,
       state: runtime.guard,
@@ -437,6 +443,8 @@ export class TmuxDriver {
         signature: paneSignature(text),
         limited: view.limited,
         activity,
+        screen: view.screen,
+        accountReady,
       },
       pending,
       settings: settings.guard,

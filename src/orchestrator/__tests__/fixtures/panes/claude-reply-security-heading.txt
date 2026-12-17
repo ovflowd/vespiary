@@ -1,0 +1,15 @@
+> [Telegram] Claudio: summarise the review of the sandbox PR
+⏺ The review job (job_91c2) finished with two findings.
+
+  Security notes:
+
+  1. The sandbox profile still allows writes to /tmp; the reviewer wants
+     a private tmpdir instead.
+  2. The new env var is passed to jobs unfiltered.
+
+  I asked the job to fix both and acked it.
+
+────────────────────────────────────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts

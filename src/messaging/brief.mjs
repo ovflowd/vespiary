@@ -9,6 +9,7 @@ import {
   BRIEF_LATE_LIMIT_MS,
   BRIEF_NAMESPACE,
   BRIEF_JOBS_SCANNED,
+  BRIEF_ORCHESTRATOR_WARNINGS,
 } from './constants.mjs';
 import { compact } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
@@ -209,9 +210,14 @@ export const buildBrief = async (services, { now, timezone }) => {
     `\u{1F514} **Alerts (24 h)** ${alerts}`,
   ];
 
-  if (orchestrator === 'stale' || orchestrator === 'failed') {
+  const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
+    ? BRIEF_ORCHESTRATOR_WARNINGS[
+        /** @type {keyof typeof BRIEF_ORCHESTRATOR_WARNINGS} */ (orchestrator)
+      ]
+    : null;
+  if (warning) {
     lines.push(
-      `⚠️ **The orchestrator is ${orchestrator}**: check it with \`vespiary orchestrator status\``
+      `⚠️ **The orchestrator is ${warning}**: check it with \`vespiary orchestrator status\``
     );
   }
 

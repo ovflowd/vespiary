@@ -190,6 +190,8 @@ export function createFakeProvider(options = {}) {
       limited: [/^\s*⎿\s+You've hit your\b.*\blimit\b/i],
       prompt: [/^> \S/],
       reply: [/^\s*[⏺⎿]/],
+      login: [/^\s*Select login method:/m],
+      setup: [/^\s*Security notes:\s*$/m],
     },
     credentialEnv: [],
     credentialEnvFor: () => ({}),

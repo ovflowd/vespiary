@@ -69,4 +69,15 @@ export const CODEX_PANE_HINTS = Object.freeze({
   ],
   prompt: [/^› \S/],
   reply: [/^\s*[•■⚠]/],
+  // Its onboarding: how to sign in, the browser step, and whether to trust
+  // the working directory. Each pattern pairs a title with the screen's own
+  // numbered options or step, so a reply that quotes it does not match.
+  login: [
+    /^\s*(?:[>›]\s*)?1\.\s+Sign in with ChatGPT[\s\S]*^\s*(?:[>›]\s*)?2\.\s+Provide your own API key/m,
+    /^\s*Finish signing in via your browser/m,
+  ],
+  setup: [
+    /Do you trust the contents of this directory\?[\s\S]*^\s*(?:[>›]\s*)?\d\.\s+No, quit/m,
+    /^\s*(?:[>›]\s*)?\d\.\s+Yes, allow Codex to work in this folder without asking for approval/m,
+  ],
 });

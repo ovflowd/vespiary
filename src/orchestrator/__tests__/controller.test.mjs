@@ -5,12 +5,14 @@ import {
   readFile,
   rm,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { accountHome } from '#providers/accounts.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -21,6 +23,8 @@ import {
   DIALOG_PANE,
   settle,
 } from './fixtures/fakes.mjs';
+
+/** @import { InteractiveSeed } from '#providers/types.d.ts' */
 
 const MIN = 60_000;
 
@@ -256,6 +260,199 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(status.dialog, true);
   });
 
+  it('lets the adapter seed first-run answers, and starts even when that fails', async () => {
+    /** @type {InteractiveSeed[]} */
+    const seeds = [];
+    h.provider.seedInteractive = async seed => {
+      seeds.push(seed);
+      throw new Error('read-only home');
+    };
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+    assert.equal(seeds.length, 1);
+    assert.equal(seeds[0]?.cwd, h.paths.orchestrator);
+    assert.equal(seeds[0]?.vespiaryHome, h.paths.home);
+    assert.equal(seeds[0]?.env.HOME, '/home/test');
+  });
+
+  it('waits on a sign-in screen without nudging, then restarts once an account is usable', async () => {
+    await h.orchestrator.tick();
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane =
+      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    for (let step = 0; step < 12; step += 1) {
+      h.clock.advance(10 * MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.sessions.length, 1, 'no restart without an account');
+    const waiting = await h.orchestrator.status();
+    assert.equal(waiting.state, 'needs_login');
+    assert.equal(waiting.screen, 'login');
+    assert.equal(waiting.session?.accountId, null);
+    const alerts = h.recorded.filter(
+      event =>
+        event.type === 'alert' && event.data.kind === 'orchestrator.needs_login'
+    );
+    assert.equal(alerts.length, 1);
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin', text: 'hello' }),
+      /sign-in or setup screen/
+    );
+
+    const account = await addAccount(h, 'main');
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    const restarted = h.recorded.find(
+      event => event.type === 'orchestrator.restarted'
+    );
+    assert.equal(restarted?.data.by, 'guard');
+    assert.match(String(restarted?.data.reason), /an account became usable/);
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, account.id);
+  });
+
+  it('restarts for a CLI login only once it is signed in, and again after a new sign-in', async () => {
+    h.provider.loginFiles = ['.credentials.json'];
+    await h.orchestrator.tick();
+    h.tmux.state.pane =
+      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    await h.orchestrator.tick();
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    for (let step = 0; step < 3; step += 1) {
+      h.clock.advance(10 * MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.equal(h.tmux.sessions.length, 1, 'added but not signed in yet');
+    const home = accountHome(h.paths.home, account.id);
+    /** Writes the account's login file as `vespiary accounts login` would. */
+    const signIn = async () => {
+      await mkdir(home, { recursive: true });
+      const file = join(home, '.credentials.json');
+      await writeFile(file, '{"claudeAiOauth":{}}');
+      const at = new Date(h.clock.now());
+      await utimes(file, at, at);
+    };
+    h.clock.advance(MIN);
+    await signIn();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2, 'signed in: restarted with it');
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, account.id);
+
+    // The login was refused after all: the new session asks again.
+    h.tmux.state.pane =
+      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    for (let step = 0; step < 3; step += 1) {
+      h.clock.advance(10 * MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.equal(h.tmux.sessions.length, 2, 'the same login: no loop');
+    const waiting = await h.orchestrator.status();
+    assert.equal(waiting.state, 'needs_login');
+    h.clock.advance(MIN);
+    await signIn();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2, 'confirmed on a later pass');
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 3, 'a new sign-in: restarted again');
+  });
+
+  it('leaves a session alone when its CLI login is written as its own sign-in screen ends', async () => {
+    h.provider.loginFiles = ['.credentials.json'];
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, account.id);
+    const login =
+      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.tmux.state.pane = login;
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+
+    // Signed in inside the attached pane: the file lands while the sign-in
+    // screen still shows, and the CLI moves on before the next pass.
+    const home = accountHome(h.paths.home, account.id);
+    await mkdir(home, { recursive: true });
+    const file = join(home, '.credentials.json');
+    await writeFile(file, '{"claudeAiOauth":{}}');
+    h.clock.advance(MIN);
+    const at = new Date(h.clock.now());
+    await utimes(file, at, at);
+    await h.orchestrator.tick();
+    h.tmux.state.pane = '⏺ Ready.\n\n❯ \n  ? for shortcuts\n';
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    // Its token refresh later rewrites the file: still no restart.
+    h.clock.advance(MIN);
+    const later = new Date(h.clock.now());
+    await utimes(file, later, later);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
+  });
+
+  it('restarts onto another account once its own account is disabled', async () => {
+    h.provider.loginFiles = ['.credentials.json'];
+    const own = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    await h.orchestrator.tick();
+    h.tmux.state.pane =
+      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+    const other = await addAccount(h, 'main');
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1, 'its own account still counts');
+
+    await h.services.accounts.update(own.id, { enabled: false });
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, other.id);
+  });
+
+  it('reports a first-run screen as needs_setup and never restarts for it', async () => {
+    await h.orchestrator.tick();
+    await addAccount(h, 'main');
+    h.tmux.state.pane =
+      ' Security notes:\n\n 1. Claude can make mistakes\n\n Press Enter to continue…\n';
+    for (let step = 0; step < 6; step += 1) {
+      h.clock.advance(10 * MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.sessions.length, 1);
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'needs_setup');
+    assert.equal(
+      h.recorded.filter(
+        event =>
+          event.type === 'alert' &&
+          event.data.kind === 'orchestrator.needs_setup'
+      ).length,
+      1
+    );
+  });
+
   it('pauses on a usage-limit notice: one alert, no nudges, one retry after the reset, then restored', async () => {
     await h.orchestrator.tick();
     await postRequest(h);
@@ -329,6 +526,26 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.tick();
     assert.equal(typedLines(h).length, 1, 'the text went in');
     assert.equal(enterPresses(h), 0, 'but Enter is not pressed into a dialog');
+    assert.deepEqual(h.tmux.typed.at(-1), ['C-u'], 'and it is cleared again');
+  });
+
+  it('clears typed text that reads as a screen, so it does not block the next try', async () => {
+    await h.orchestrator.tick();
+    const signInPaste =
+      '> [message from user:admin via Vespiary admin] the CLI said\nSelect login method:\n  1. Claude account with subscription\n';
+    h.tmux.captures.push('> \n', signInPaste);
+    await assert.rejects(
+      h.orchestrator.nudge({
+        by: 'user:admin',
+        text: 'the CLI said\nSelect login method:\n1. Claude account with subscription',
+      }),
+      /sign-in or setup screen/
+    );
+    assert.equal(enterPresses(h), 0);
+    assert.deepEqual(h.tmux.typed.at(-1), ['C-u'], 'the input box is cleared');
+
+    await h.orchestrator.nudge({ by: 'user:admin', text: 'hello' });
+    assert.equal(enterPresses(h), 1, 'the next message goes through');
   });
 
   it('restarts after two ignored nudges, keeping the conversation', async () => {

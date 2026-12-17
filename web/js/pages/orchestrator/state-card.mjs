@@ -14,6 +14,14 @@ import { status } from '../../lib/status.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
+/** What a human does about each sign-in or first-run screen. */
+const SCREEN_HINTS = Object.freeze({
+  login:
+    'Its CLI has no usable login: add an account or finish signing one in (vespiary accounts add, vespiary accounts login) and it restarts once the login file is written (else vespiary orchestrator restart), or sign in through vespiary orchestrator attach.',
+  setup:
+    'Its CLI waits on first-run setup (theme, security notes, folder trust or API key confirmation): finish it through vespiary orchestrator attach, or restart it.',
+});
+
 /**
  * The state of the orchestrator and what it is doing.
  *
@@ -51,7 +59,11 @@ const nodeOf = data => {
 const StateHistory = ({ data }) => {
   const pending = data.pending;
 
-  return html`${
+  const screen =
+    SCREEN_HINTS[/** @type {keyof typeof SCREEN_HINTS} */ (data.screen)];
+
+  return html`${screen ? html`<${Entry} term="Needs you">${screen}<//>` : null}
+  ${
     pending
       ? html`<${Entry} term="Waiting for it">
           ${plural(pending.requests ?? 0, 'request')},

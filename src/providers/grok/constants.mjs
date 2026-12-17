@@ -73,4 +73,6 @@ export const GROK_PANE_HINTS = Object.freeze({
   limited: [],
   prompt: [],
   reply: [],
+  login: [],
+  setup: [],
 });

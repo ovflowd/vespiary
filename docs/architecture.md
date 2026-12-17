@@ -142,6 +142,49 @@ matches the session name exactly: without it tmux takes a prefix, and `vespiary-
 prefix of every other orchestrator's session. Vespiary never answers a dialog in the pane, and
 raises an alert when one stays open longer than the approval timeout.
 
+### Sign-in and first-run screens
+
+A CLI with no usable login sits on its sign-in screen (Claude Code's "Select login method:" or its
+OAuth page, Codex's "Sign in with ChatGPT"), and one on a fresh home on its first-run screens
+(Claude Code's theme picker, security notes, "Is this a project you created or one you trust?"
+and, for an API key it has not seen, "Detected a custom API key", Codex's "Do you trust the contents of this directory?"). No prompt gets past them, and a
+typed nudge would answer them, so the guard reports them as states of their own. A screen counts
+only while the CLI's own input prompt is gone, so a reply that quotes one is not mistaken for it:
+
+- `needs_login` or `needs_setup`, in the status and the `orchestrator.state` event; the status also
+  has `screen`: `login`, `setup` or `null`;
+- one `orchestrator.needs_login` or `orchestrator.needs_setup` alert, to every channel, when the
+  screen appears (at most once an hour per kind);
+- no nudge, heartbeat, restart or stale alert, and nothing typed in, an owner's chat message
+  included (it stays a request);
+- a session on the sign-in screen is restarted, at most once every 5 minutes, once a restart would
+  get past it. Without an account, that is when an enabled account of its provider (the pinned
+  one, if `orchestrator.account` pins one) is usable and signed in: a CLI-login account counts only
+  once its login file (Claude Code's `.credentials.json`, Codex's `auth.json`) is in its account
+  home, since `accounts add --cli-login` enables it before anyone signs in. With a CLI-login
+  account, that is when its login file was written after the session started (`vespiary accounts
+  login` finished) and the sign-in screen still shows on the next pass, so a session someone signs
+  in to through `orchestrator attach` is not restarted under them. A session adopted after a
+  daemon restart counts from the adoption, so a login written before it needs `vespiary
+  orchestrator restart`. A session whose account was disabled or deleted counts as one without an
+  account. A session on an API key or
+  token is left to a human, since a restart would pick the same key again. The check reads login
+  files, as the CLIs keep them on Linux; a CLI that keeps its login elsewhere (Claude Code on macOS
+  uses the Keychain) needs `vespiary orchestrator restart` once signed in.
+
+Before the session starts, Vespiary records the first-run answers for the orchestrator's own
+directory in Claude Code's global config (`.claude.json` in `CLAUDE_CONFIG_DIR`, else in `HOME`):
+trust for that directory only (`projects["<dir>"].hasTrustDialogAccepted`, the documented key), and
+in an account home under `$VESPIARY_HOME` also `hasCompletedOnboarding`, which skips the theme
+picker and security notes. That key is not a documented setting, so a release could ignore it; the
+guard still reports `needs_setup` then. Your own `~/.claude.json` only ever gets the trust entry.
+Codex gets no such seeding: finish its screens once with `vespiary orchestrator attach`.
+
+| Alert                      | Level | When                                                            |
+| -------------------------- | ----- | --------------------------------------------------------------- |
+| `orchestrator.needs_login` | warn  | The orchestrator waits on its CLI's sign-in screen              |
+| `orchestrator.needs_setup` | warn  | The orchestrator waits on its CLI's first-run (theme, trust...) |
+
 With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
 the batched events, resuming the same session.
 

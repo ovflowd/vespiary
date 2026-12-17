@@ -7,7 +7,7 @@ import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { buildResumePrompt } from './resume.mjs';
 import { startCursor, transcriptDir } from './transcripts.mjs';
 
-/** @import { Invocation } from '#providers/types.d.ts' */
+/** @import { Invocation, ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Prepared, Tmux, TranscriptCursor } from './types.d.ts' */
 
@@ -65,6 +65,36 @@ export const buildInteractiveInvocation = async (
 };
 
 /**
+ * Lets the adapter record first-run answers for the orchestrator's directory.
+ * A failure only costs a setup screen, which the guard reports, so it is
+ * logged and the session starts anyway.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {ProviderAdapter} adapter - The provider's adapter
+ * @param {Record<string, string>} env - The session's environment
+ * @returns {Promise<void>}
+ */
+const seedSession = async (runtime, adapter, env) => {
+  if (!adapter.seedInteractive) {
+    return;
+  }
+
+  const { paths } = runtime.ctx;
+  try {
+    await adapter.seedInteractive({
+      cwd: paths.orchestrator,
+      env,
+      vespiaryHome: paths.home,
+    });
+  } catch (error) {
+    runtime.log.warn(
+      { err: error, provider: adapter.id },
+      "could not pre-seed the CLI's first-run answers"
+    );
+  }
+};
+
+/**
  * Starts the tmux session through the launcher, which reads the environment
  * from a private file, so it never shows in a command line or the tmux server's
  * environment.
@@ -86,6 +116,7 @@ export const startTmuxSession = async (
 ) => {
   const { paths } = runtime.ctx;
   const env = envFor(invocation);
+  await seedSession(runtime, adapter, env);
   const envFile = join(
     paths.run,
     `orchestrator-${randomBytes(8).toString('hex')}.env.json`
