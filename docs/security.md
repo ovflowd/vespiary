@@ -106,7 +106,10 @@ Assume the orchestrator is prompt-injected, through chat or through a shared fil
   stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
   and password managers that config can only add to; Vespiary's own home and config never served.
 - **Writes are create-only drops** into `inbox` roots: no overwrite, delete or rename, no
-  executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine).
+  executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine). A drop
+  is staged, checked and copied through file handles opened without following a symlink, and the
+  bytes are hashed again as they are copied, so a link planted in staging or the inbox is refused
+  instead of written through, and a part changed after its check never lands.
 - **Approvals.** The orchestrator fetches from `outbox` roots without asking (that is what an
   outbox is for); every fetch from a `read` root and every drop needs a one-shot SYSTEM approval
   bound to the node, root, path or name and the sha256 of the content. A changed file needs a new
@@ -600,3 +603,18 @@ What CI enforces on every change, from the workflows in `.github/workflows` (the
 
 Secret scanning with push protection, Dependabot alerts and private vulnerability reporting are on
 for the repository ([SECURITY.md](../SECURITY.md)).
+
+What Scorecard's Pinned-Dependencies check still flags, on purpose:
+
+- **`scripts/install.sh` runs `npm install --global` on the release tarball.** The script checks
+  the tarball it downloads against the release's `SHA256SUMS` before npm sees it, and npm installs
+  that local file. `--package <spec>` installs what the user names instead, unchecked. Its dependencies come from the registry, the direct ones at the exact versions
+  `package.json` pins and the rest within their ranges, since a tarball from `npm pack` carries no
+  lock file.
+- **The Dockerfile's optional agent CLIs** are installed with `npm install --global` at the exact
+  versions passed as build arguments. Left empty, as in the published image, nothing is installed.
+- **`vespiary install agents --method native` and `vespiary install runtime ollama`** run the
+  vendor's install script. Vendors publish no checksum for these scripts, which change with every
+  release, so Vespiary checks the transport instead: redirects are followed one at a time and the
+  URL and every hop must be https, and the script is saved to a private temporary file and run
+  with bash, never piped. The default agent install, npm, needs no script at all.
