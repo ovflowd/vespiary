@@ -66,7 +66,8 @@ const CleanupActions = ({ actions }) => {
  * @returns {Markup} The summary and actions
  */
 const JanitorReport = ({ report }) =>
-  html`<dl class="kv small">
+  html`<div class="card-flow">
+    <dl class="kv small">
       <${Entry} term="Last pass">
         <${Time} at=${report.at} /> · ${report.apply ? 'applied' : 'dry run'}
       <//>
@@ -80,7 +81,8 @@ const JanitorReport = ({ report }) =>
         >${bytes(report.reclaimableBytes)}<//
       >
     </dl>
-    <${CleanupActions} actions=${report.actions} />`;
+    <${CleanupActions} actions=${report.actions} />
+  </div>`;
 
 /**
  * Runs the janitor, asking first when it is a real run.
@@ -151,23 +153,27 @@ export const JanitorCard = ({ nodeName }) => {
   return html`<${Card}
     title=${`Disk cleanup${nodeName ? ` on ${nodeName}` : ''}`}
   >
-    <${ErrorNotice} error=${stored.error} retry=${stored.reload} />
-    ${body}
-    <${CheckField}
-      label="Full pass"
-      checked=${full}
-      onChange=${setFull}
-      hint="Clean everything past its retention, even when the disk is not under pressure."
-    />
-    <div class="row end">
-      <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
-      <${ActionButton} class="small danger" onClick=${() => run(true)}
-        >Clean up now<//
-      >
+    <div class="card-flow">
+      <${ErrorNotice} error=${stored.error} retry=${stored.reload} />
+      ${body}
+      <div class="janitor-controls">
+        <${CheckField}
+          label="Full pass"
+          checked=${full}
+          onChange=${setFull}
+          hint="Clean everything past its retention, even when the disk is not under pressure."
+        />
+        <div class="row">
+          <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
+          <${ActionButton} class="small danger" onClick=${() => run(true)}
+            >Clean up now<//
+          >
+        </div>
+      </div>
+      <p class="muted small">
+        From the CLI: <code>vespiary janitor report</code> for the last pass,
+        <code>vespiary janitor run --apply</code> to clean up.
+      </p>
     </div>
-    <p class="muted small">
-      From the CLI: <code>vespiary janitor report</code>,
-      <code>vespiary janitor run --apply</code>
-    </p>
   <//>`;
 };

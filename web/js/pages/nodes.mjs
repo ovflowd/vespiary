@@ -1,6 +1,4 @@
-import { useMemo } from 'preact/hooks';
-
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton, CopyButton } from '../components/buttons.mjs';
 import { LineChart } from '../components/chart.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { NodeCard } from '../components/node-card.mjs';
@@ -16,7 +14,7 @@ import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { pct } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { loadCluster } from '../lib/node-stats.mjs';
+import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { JanitorCard } from './nodes/janitor-card.mjs';
@@ -25,6 +23,12 @@ import { JanitorCard } from './nodes/janitor-card.mjs';
 
 const HOUR_MS = 3_600_000;
 
+/** The CPU history window, in minutes, for its caption. */
+const HISTORY_MINUTES = HOUR_MS / 60_000;
+
+/** Height of the CPU sparkline in pixels; `.chart-empty` matches it in px. */
+const SPARK_HEIGHT = 56;
+
 /** How often the CPU history reloads. */
 const HISTORY_REFRESH_MS = 30_000;
 
@@ -32,40 +36,62 @@ const HISTORY_REFRESH_MS = 30_000;
 const CLUSTER_REFRESH_MS = 15_000;
 
 /**
- * A sparkline of a node's CPU over the last hour.
+ * Caption of the CPU sparkline: what it shows, and the peak and scale that
+ * make an almost flat line readable.
+ *
+ * @param {{ detail?: string }} props - Peak and scale, once there are samples
+ * @returns {Markup} The caption content
+ */
+const CpuCaption = ({ detail }) =>
+  html`<span>CPU, last ${HISTORY_MINUTES} min</span>
+    ${detail ? html`<span class="muted">${detail}</span>` : null}`;
+
+/**
+ * A sparkline of a node's CPU over the last hour, in a frame of fixed height so
+ * the cards of a row line up before and after samples arrive.
  *
  * @param {{ nodeId: string }} props - The node
  * @returns {Markup} The chart, or a note until there are samples
  */
 const CpuHistory = ({ nodeId }) => {
-  const since = useMemo(() => Date.now() - HOUR_MS, [nodeId]);
   const samples = useResource(
+    // `since` is computed per load, so each refresh asks for the last hour,
+    // not for everything since the page opened.
     signal =>
       api.get(
-        `/nodes/${encodeURIComponent(nodeId)}/samples?since=${since}&limit=720`,
+        `/nodes/${encodeURIComponent(nodeId)}/samples?since=${Date.now() - HOUR_MS}&limit=720`,
         { signal }
       ),
-    [nodeId, since],
+    [nodeId],
     { intervalMs: HISTORY_REFRESH_MS }
   );
   /** @type {any[]} */
   const points = samples.data?.samples ?? [];
   if (points.length < 2) {
-    return html`<p class="muted small">
-      CPU history appears after a few samples.
-    </p>`;
+    return html`<figure class="chart-figure">
+      <figcaption class="chart-caption"><${CpuCaption} /></figcaption>
+      <p class="chart-empty muted small">
+        CPU history appears after a few samples.
+      </p>
+    </figure>`;
   }
 
-  const last = points.at(-1);
+  /** @type {(number | null)[]} */
+  const values = points.map(point => point.cpuPct);
+  const { peak, ceiling } = cpuScale(values);
 
   return html`<${LineChart}
     x=${points.map(point => point.at)}
-    series=${[{ label: 'CPU %', values: points.map(point => point.cpuPct) }]}
-    summary=${`CPU over the last hour, now ${pct(last?.cpuPct)}`}
-    height=${70}
+    series=${[{ label: 'CPU %', values }]}
+    caption=${html`<${CpuCaption}
+      detail=${`peak ${pct(peak)} · scale 0–${ceiling}%`}
+    />`}
+    summary=${`CPU over the last ${HISTORY_MINUTES} minutes: now ${pct(points.at(-1)?.cpuPct)}, peak ${pct(peak)}, on a scale of 0 to ${ceiling}%.`}
+    height=${SPARK_HEIGHT}
     spark=${true}
     min=${0}
-    max=${100}
+    max=${ceiling}
+    windowMs=${HOUR_MS}
   />`;
 };
 
@@ -145,34 +171,39 @@ const NodeControls = ({ node, self, reload }) => {
 };
 
 /**
- * How to join a satellite node.
+ * How to join a satellite node, with the join command ready to copy.
  *
  * @returns {Markup} The card
  */
-const AddNodeCard = () =>
-  html`<${Card} title="Add a node">
-    <p>
-      Satellite workers join this node over HTTPS with a
-      <code>node</code> token:
-    </p>
-    <ol class="guide">
-      <li>
-        Create a token with role <code>node</code> under Security → API tokens
-        (or <code>vespiary tokens create --role node</code>).
-      </li>
-      <li>
-        On the new machine:
-        <code
-          >vespiary init --join ${window.location.origin} --token
-          ${'<token>'}</code
-        >
-      </li>
-    </ol>
-    <p class="muted small">
-      For failover of the orchestrator, run members against a shared PostgreSQL
-      instead (see the cluster docs).
-    </p>
+const AddNodeCard = () => {
+  const join = `vespiary init --join ${window.location.origin} --token <token>`;
+
+  return html`<${Card} title="Add a node">
+    <div class="card-flow">
+      <p>
+        Satellite workers join this node over HTTPS with a
+        <code>node</code> token:
+      </p>
+      <ol class="guide">
+        <li>
+          Create a token with role <code>node</code> under Security → API tokens
+          (or <code>vespiary tokens create --role node</code>).
+        </li>
+        <li>
+          On the new machine, with that token in place of
+          <code>${'<token>'}</code>:
+          <div class="secret-once">
+            <code>${join}</code><${CopyButton} text=${join} />
+          </div>
+        </li>
+      </ol>
+      <p class="muted small">
+        For failover of the orchestrator, run members against a shared
+        PostgreSQL instead (see the cluster docs).
+      </p>
+    </div>
   <//>`;
+};
 
 /**
  * The machines of this Vespiary, their load and jobs, and disk cleanup.

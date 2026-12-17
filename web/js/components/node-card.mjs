@@ -1,6 +1,6 @@
 import { bytes, DASH, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { nodeMetrics } from '../lib/node-stats.mjs';
+import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href } from '../lib/router.mjs';
 import { Badge, Entry, Meter, Time } from './ui.mjs';
 
@@ -24,7 +24,7 @@ const usedOf = (used, total) =>
  * @returns {Markup} The badges
  */
 const NodeBadges = ({ node }) =>
-  html`<div class="row">
+  html`<div class="row node-badges">
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
     ${node.health === 'stale' ? html`<${Badge} tone="danger">unreachable<//>` : html`<${Badge} tone="ok">online<//>`}
@@ -52,7 +52,7 @@ const NodeFacts = ({ node, metrics, running }) => {
     <${Entry} term="Uptime"
       >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
     >
-    <${Entry} term="Capacity">${node.capacity ?? 'settings default'}<//>
+    <${Entry} term="Capacity">${capacityLabel(node.capacity)}<//>
     <${Entry} term="Running">${running}<//>
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
@@ -89,8 +89,9 @@ const NodeJobs = ({ node, jobs }) => {
  * it holds. `node` is a /cluster/status entry with its `jobs` attached (see
  * loadCluster).
  *
- * @param {{ node: any, children?: Markup }} props - The node, and extra content
- * at the bottom
+ * @param {{ node: any, children?: Markup }} props - The node, and content
+ * pinned to the bottom of the card (chart, actions) so it lines up across a row
+ * of cards whatever their facts
  * @returns {Markup} The card
  */
 export const NodeCard = ({ node, children }) => {
@@ -98,16 +99,17 @@ export const NodeCard = ({ node, children }) => {
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
 
-  return html`<article class="card stack" aria-labelledby=${`node-${node.id}`}>
-    <div class="row between">
-      <div>
-        <h3 id=${`node-${node.id}`}>${node.name}</h3>
-        <span class="muted small"
-          >${node.role}${node.address ? ` · ${node.address}` : ''} ·
-          v${node.version}</span
-        >
-      </div>
+  return html`<article
+    class="card stack node-card"
+    aria-labelledby=${`node-${node.id}`}
+  >
+    <div class="node-card-head">
+      <h3 id=${`node-${node.id}`}>${node.name}</h3>
       <${NodeBadges} node=${node} />
+      <span class="muted small node-card-sub"
+        >${node.role}${node.address ? ` · ${node.address}` : ''} ·
+        v${node.version}</span
+      >
     </div>
     <${Meter}
       label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
@@ -125,6 +127,6 @@ export const NodeCard = ({ node, children }) => {
     />
     <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
     <${NodeJobs} node=${node} jobs=${jobs} />
-    ${children}
+    ${children ? html`<div class="node-card-foot">${children}</div>` : null}
   </article>`;
 };
