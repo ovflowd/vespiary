@@ -88,6 +88,8 @@ export interface LaunchResult {
 
 export type AgentRequest = z.input<typeof agentRequestSchema>;
 export type AgentReply = z.output<typeof agentReplySchema>;
+/** How bubblewrap ran for the sandbox probe (`vespiary doctor`). */
+export type SandboxProbe = NonNullable<AgentReply['sandbox']>;
 
 /** Text an agent's output stream carried so far. */
 export interface CollectedText {

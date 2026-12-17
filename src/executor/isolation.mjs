@@ -19,10 +19,11 @@ import {
   COMMAND_PROBE_TIMEOUT_MS,
 } from './constants.mjs';
 import { processStartTime } from './proc.mjs';
+import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
 import { runExecWrapper } from './wrapper.mjs';
 
-/** @import { AgentReply, AgentRequest } from './types.d.ts' */
+/** @import { AgentReply, AgentRequest, SandboxProbe } from './types.d.ts' */
 
 /**
  * Reads one newline-terminated line from a socket, decoding characters split
@@ -109,7 +110,7 @@ const sendReply = async (socket, reply) => {
 /**
  * Agent side: the instance systemd started for one connection (passed as `fd`).
  * Replies with this process's pid, then runs the job's wrapper, or exits after
- * a probe.
+ * a probe. A sandbox probe also runs bubblewrap first and adds how it went.
  *
  * @param {{ home: string, fd?: number }} options - Vespiary's home and the
  * connection's file descriptor
@@ -120,13 +121,20 @@ export const serveAgentRequest = async ({ home, fd = 0 }) => {
   const line = await readLine(socket);
   const request = agentRequestSchema.parse(JSON.parse(line));
   const startTime = await processStartTime(process.pid);
+  /** @type {SandboxProbe | undefined} */
+  let sandbox;
+  if (request.op === 'sandbox') {
+    sandbox = await probeSandbox(process.env);
+  }
+
   await sendReply(socket, {
     pid: process.pid,
     startTime,
     uid: typeof process.getuid === 'function' ? process.getuid() : null,
+    ...(sandbox ? { sandbox } : {}),
   });
 
-  if (request.op === 'probe') {
+  if (request.op !== 'launch') {
     return 0;
   }
 

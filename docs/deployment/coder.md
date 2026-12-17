@@ -101,8 +101,12 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
   - `vespiary`, which runs the daemon and the orchestrator from `/home/vespiary`.
   - `vespiary-agent`, which runs the jobs and cannot read `master.key`, the store, the admin socket
     or the git credentials ([security.md](../security.md#agent-user)).
-- Installs git, tmux, `bubblewrap` (Codex's sandbox) and other packages from apt, Node.js from
-  nodejs.org, checked against its checksums, and the `vespiary` package from npm.
+- Installs git, tmux, `bubblewrap` (Codex's sandbox), `libatomic1` (for Node.js 26) and other
+  packages from apt, Node.js from nodejs.org, checked against its checksums, and the `vespiary`
+  package from npm.
+- Loads the AppArmor profile [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), so bubblewrap
+  may create user namespaces under Ubuntu 24.04's restriction
+  ([bare-metal.md](bare-metal.md#codexs-sandbox-on-ubuntu)).
 - Runs `vespiary init` as `vespiary` with the parameters except the credentials, installs the agent
   CLIs you picked, and starts the agent launcher (`vespiary-agent.socket`) and `vespiary.service`.
 
