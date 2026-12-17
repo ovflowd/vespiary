@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Every stage uses the same Debian 13 slim Node 24 image, pinned by digest. Dependabot moves the tag and the digest.
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS deps
+# Every stage uses the same Debian 13 slim Node 26 image, pinned by digest. Dependabot moves the tag and the digest.
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
 WORKDIR /opt/vespiary
 COPY package.json package-lock.json ./
 # No dependency needs its install script: Baileys' only checks the Node version, protobufjs' only prints a notice.
@@ -14,7 +14,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 # A baked-in Claude Code must not try to update itself in the read-only /opt/agents: the image is rebuilt to move it.
 # Vespiary hands agents a filtered environment, so the switch goes in Claude Code's managed settings, which every
 # session reads.
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS agents
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS agents
 ARG CLAUDE_CODE_VERSION=""
 ARG CODEX_VERSION=""
 ARG OPENCODE_VERSION=""
@@ -34,7 +34,7 @@ RUN set -eu; \
     npm cache clean --force; \
   fi
 
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini tmux \
   && rm -rf /var/lib/apt/lists/* \

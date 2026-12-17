@@ -26,17 +26,17 @@ const instructions = dockerfile
   .filter(line => line && !line.startsWith('#'));
 
 describe('Dockerfile', () => {
-  it('pins every base image by digest', () => {
+  it('pins every stage to the same base image by digest', () => {
     const froms = instructions.filter(line => line.startsWith('FROM '));
     assert.ok(froms.length >= 2);
-    for (const from of froms) {
-      const image = /** @type {string} */ (from.split(/\s+/)[1]);
+    const images = froms.map(from => from.split(/\s+/)[1]);
+    for (const image of images) {
       assert.match(
-        image,
-        /^node:24\.\d+\.\d+-trixie-slim@sha256:[0-9a-f]{64}$/,
-        from
+        String(image),
+        /^node:\d+\.\d+\.\d+-trixie-slim@sha256:[0-9a-f]{64}$/
       );
     }
+    assert.equal(new Set(images).size, 1, 'Dependabot moves every stage');
   });
 
   it('runs as uid 10001 under tini with a health check and the data volume', () => {
