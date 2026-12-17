@@ -218,7 +218,8 @@ describe('GitHub workflows', () => {
     const notes = release.jobs['github-release'].steps
       .map((/** @type {any} */ step) => step.run)
       .join('\n');
-    assert.match(notes, /gh release create "\$TAG" .*--generate-notes/);
+    assert.match(notes, /gh release create "\$TAG" .*--notes-file notes.md/);
+    assert.match(notes, /CHANGELOG.md has no section/);
   });
 
   it('publishes to npm through trusted publishing only', async () => {

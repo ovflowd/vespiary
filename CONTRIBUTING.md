@@ -98,22 +98,23 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 
 A `v*` tag runs [`release.yml`](.github/workflows/release.yml): all of CI on the tag, the npm
 package (trusted publishing with provenance), the multi-arch image on GHCR with an SBOM and an
-attestation, and a GitHub release. Its notes, generated from the merged pull requests and grouped
-by [`.github/release.yml`](.github/release.yml), are the changelog.
+attestation, and a GitHub release whose notes are the version's section of
+[CHANGELOG.md](CHANGELOG.md).
 
-The first release, 0.1.0 (already in `package.json`), is published by hand, because npm trusts a
-workflow only for a package that already exists. Tag the commit with `git tag -s v0.1.0`, run
-`npm publish --access public` from it, and only then `git push origin v0.1.0`. The workflow finds
-0.1.0 on npm and goes on with the image and the release notes. Then add the trusted publisher in
+The first release, 0.2.0, is published by hand, because npm trusts a
+workflow only for a package that already exists. Tag the commit with `git tag -s v0.2.0`, run
+`npm publish --access public` from it, and only then `git push origin v0.2.0`. The workflow finds
+0.2.0 on npm and goes on with the image and the release notes. Then add the trusted publisher in
 the package's settings on npmjs.com (this repository, the workflow `release.yml` and the
 environment `npm`), or run
 `npm trust github vespiary --file release.yml --repo ovflowd/vespiary --env npm`.
 
 Every later release:
 
-1. In a pull request, bump the version with `npm version 0.2.0 --no-git-tag-version`, which changes
-   `package.json` and `package-lock.json`, and merge it.
-2. Tag the merge commit and push the tag: `git tag -s v0.2.0 && git push origin v0.2.0`.
+1. Bump the version with `npm version 0.3.0 --no-git-tag-version`, which changes `package.json` and
+   `package-lock.json`, and turn the Unreleased section of `CHANGELOG.md` into `## 0.3.0 (date)`
+   above a new, empty Unreleased.
+2. Tag that commit and push the tag: `git tag -s v0.3.0 && git push origin v0.3.0`.
 
 ## AI assistants
 

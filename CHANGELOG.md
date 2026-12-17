@@ -1,9 +1,13 @@
 # Changelog
 
-Release notes are generated from the merged pull requests (see
-[CONTRIBUTING.md](CONTRIBUTING.md#releasing)); this file lists what has not been released yet.
+Each release's notes are its section of this file (see
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing)). Unreleased lists what the next release will contain.
 
 ## Unreleased
+
+## 0.2.0 (2026-12-17)
+
+The first published release.
 
 - systemd socket activation: a new `vespiary.socket` holds the daemon's API address (`listen.host`
   and `listen.port`, `127.0.0.1:7700` by default) across daemon restarts and upgrades, so no other

@@ -1,6 +1,6 @@
 {
   "name": "vespiary",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted agent orchestrator: one orchestrator agent coordinating a swarm of coding agents from a crash-safe queue, reachable over chat and a passkey dashboard",
   "keywords": [
     "agents",
