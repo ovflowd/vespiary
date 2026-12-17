@@ -1,3 +1,4 @@
+import { Markdown } from '../../components/markdown.mjs';
 import { Card, Entry, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, dateTime, duration } from '../../lib/format.mjs';
@@ -97,7 +98,7 @@ export const JobTimeline = ({ job }) => {
     ${
       job.resultSummary
         ? html`<hr />
-            <p class="prose small">${job.resultSummary}</p>`
+            <${Markdown} class="small" text=${job.resultSummary} />`
         : null
     }
   <//>`;

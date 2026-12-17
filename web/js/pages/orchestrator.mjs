@@ -4,6 +4,7 @@ import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
+import { Markdown } from '../components/markdown.mjs';
 import {
   Card,
   ErrorNotice,
@@ -90,7 +91,7 @@ const BoardCard = () => {
   /** @type {Markup} */
   let body = html`<${Loading} />`;
   if (data?.text) {
-    body = html`<pre class="prose">${data.text}</pre>`;
+    body = html`<${Markdown} text=${data.text} />`;
   } else if (data) {
     body = html`<p class="muted">
       The orchestrator has not published a status yet.

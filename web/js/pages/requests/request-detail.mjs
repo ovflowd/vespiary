@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField, TextField } from '../../components/fields.mjs';
+import { Markdown } from '../../components/markdown.mjs';
 import {
   Badge,
   Card,
@@ -36,7 +37,7 @@ const Replies = ({ replies }) => {
             ${item.by} ·
             <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
           </div>
-          <pre class="prose">${item.text}</pre>
+          <${Markdown} text=${item.text} />
         </li>`
     )}
   </ol>`;
@@ -154,7 +155,7 @@ export const RequestDetail = ({ id, onChanged }) => {
       <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
-    <pre class="prose">${data.text}</pre>
+    <${Markdown} text=${data.text} />
     <hr />
     <h3>Replies</h3>
     <${Replies} replies=${data.replies} />
