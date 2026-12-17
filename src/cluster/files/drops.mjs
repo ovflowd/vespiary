@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
-  copyFile,
+  lstat,
   mkdir,
   open,
   readdir,
@@ -10,6 +11,7 @@ import {
 } from 'node:fs/promises';
 
 import { conflict, invalid } from '#core/errors.mjs';
+import { isNotFound } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import {
@@ -20,11 +22,23 @@ import {
   XATTR_TIMEOUT_MS,
 } from './constants.mjs';
 import { checkDropName, clashName } from './guard.mjs';
-import { rootFor, sha256File, spend, usedBytes } from './roots.mjs';
+import { rootFor, spend, usedBytes } from './roots.mjs';
 
-/** @import { ShareState } from './types.d.ts' */
+/** @import { FileHandle } from 'node:fs/promises' */
+/** @import { ShareState, SharedRoot } from './types.d.ts' */
 
 const INBOX = new Set(['inbox']);
+
+// Windows has neither flag. There O_EXCL still refuses a planted link when a
+// file is created (a first chunk, the inbox copy), but opening an existing
+// part follows one; the staging dir is private to the daemon's user.
+// O_NONBLOCK keeps a FIFO at a part's path from hanging the open: it is
+// refused as not a regular file instead.
+const NOFOLLOW = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+const PART_FLAGS = constants.O_RDWR | NOFOLLOW;
+const NEW_FLAGS =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW;
+const COPY_BYTES = 1024 * 1024;
 
 /**
  * Marks a drop as downloaded from elsewhere, so the system warns before it
@@ -83,28 +97,119 @@ const pruneParts = async state => {
 };
 
 /**
- * Copies a staged part to the first free name, never over an existing
- * file.
+ * Copies an open staged part into a new file and hashes the bytes as they
+ * are copied, so a part changed after it was checked shows up as a sha256
+ * that no longer matches.
+ *
+ * @param {FileHandle} source - The staged part
+ * @param {FileHandle} target - The new file
+ * @returns {Promise<string>} The sha256 of the bytes copied
+ */
+const copyHashed = async (source, target) => {
+  const hash = createHash('sha256');
+  const buffer = Buffer.alloc(COPY_BYTES);
+
+  for (let position = 0; ;) {
+    const { bytesRead } = await source.read(buffer, 0, COPY_BYTES, position);
+
+    if (bytesRead === 0) {
+      return hash.digest('hex');
+    }
+
+    const bytes = buffer.subarray(0, bytesRead);
+
+    // write may take fewer bytes than it was given; the rest must still land.
+    for (let written = 0; written < bytesRead;) {
+      const result = await target.write(bytes, written);
+
+      written += result.bytesWritten;
+    }
+
+    hash.update(bytes);
+    position += bytesRead;
+  }
+};
+
+/**
+ * The sha256 of an open file, read from its start.
+ *
+ * @param {FileHandle} handle - The file
+ * @returns {Promise<string>} The hex digest
+ */
+const sha256Of = async handle => {
+  const hash = createHash('sha256');
+
+  for await (const chunk of handle.createReadStream({
+    start: 0,
+    autoClose: false,
+  })) {
+    hash.update(chunk);
+  }
+
+  return hash.digest('hex');
+};
+
+/**
+ * Removes a file this commit created, only while the path still names it:
+ * in a shared inbox, someone may have moved it and put their own file there.
+ *
+ * @param {FileHandle} handle - The created file, still open
+ * @param {string} path - Where it was created
+ * @returns {Promise<void>}
+ */
+const removeCreated = async (handle, path) => {
+  const created = await handle.stat();
+  const current = await lstat(path).catch(() => null);
+
+  if (current?.ino === created.ino && current.dev === created.dev) {
+    await rm(path, { force: true });
+  }
+};
+
+/**
+ * Creates a new file at the first free name and copies the open staged part
+ * into it, never over an existing file or through a symlink planted in the
+ * inbox.
  *
  * @param {ShareState} state - The share
- * @param {{ part: string, dir: string, name: string }} drop - The staged
- * part, the inbox and the wanted name
+ * @param {{ source: FileHandle, dir: string, name: string, sha256: string }}
+ * drop - The open staged part, the inbox, the wanted name and the sha256
+ * the copy must have
  * @returns {Promise<{ name: string, path: string }>} Where it landed
  */
-const createOnly = async (state, { part, dir, name }) => {
+const createOnly = async (state, { source, dir, name, sha256 }) => {
   for (let n = 0; n <= MAX_NAME_CLASHES; n += 1) {
     const candidate = n === 0 ? name : clashName(name, n);
     const path = state.paths.join(dir, candidate);
+    let target;
 
     try {
-      await copyFile(part, path, constants.COPYFILE_EXCL);
-
-      return { name: candidate, path };
+      target = await open(path, NEW_FLAGS, 0o600);
     } catch (error) {
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') {
         throw error;
       }
+
+      continue;
     }
+
+    let copied = null;
+
+    try {
+      copied = await copyHashed(source, target);
+    } finally {
+      if (copied !== sha256) {
+        await removeCreated(target, path);
+      }
+
+      await target.close();
+    }
+
+    if (copied !== sha256) {
+      throw conflict('the staged drop changed while it was committed');
+    }
+
+    return { name: candidate, path };
   }
 
   throw conflict(`too many files named like ${name} already`);
@@ -119,6 +224,50 @@ const createOnly = async (state, { part, dir, name }) => {
  */
 const partOf = (state, upload) =>
   state.paths.join(state.options.stagingDir, `${upload}.part`);
+
+/**
+ * Opens a drop's staged part without following a symlink: the existing one,
+ * or a new one for the first chunk. One open, then fstat, so nothing can swap
+ * the file between the check and the write.
+ *
+ * @param {string} part - The part's path
+ * @param {number} offset - Where the chunk goes
+ * @returns {Promise<FileHandle>} The open part, which the caller closes
+ */
+const openPart = async (part, offset) => {
+  try {
+    const handle = await open(part, PART_FLAGS);
+
+    return handle;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw refusedPart(error);
+    }
+
+    if (offset > 0) {
+      throw conflict('a chunk before this one is missing');
+    }
+  }
+
+  const handle = await open(
+    part,
+    PART_FLAGS | constants.O_CREAT | constants.O_EXCL,
+    0o600
+  );
+
+  return handle;
+};
+
+/**
+ * A symlink where a part should be is refused like any other non-file.
+ *
+ * @param {unknown} error - What opening the part threw
+ * @returns {unknown} A conflict for a symlink, else the error itself
+ */
+const refusedPart = error =>
+  /** @type {NodeJS.ErrnoException} */ (error).code === 'ELOOP'
+    ? conflict('the staged drop is not a regular file')
+    : error;
 
 /**
  * Stages one chunk of a drop. Writing the same chunk again is harmless, so a
@@ -148,16 +297,19 @@ export const writeChunk = async (state, params) => {
     await pruneParts(state);
   }
 
-  const part = partOf(state, params.upload);
-  const staged = await stat(part).catch(() => null);
-
-  if ((staged?.size ?? 0) < params.offset) {
-    throw conflict('a chunk before this one is missing');
-  }
-
-  const handle = await open(part, staged ? 'r+' : 'wx', 0o600);
+  const handle = await openPart(partOf(state, params.upload), params.offset);
 
   try {
+    const staged = await handle.stat();
+
+    if (!staged.isFile()) {
+      throw conflict('the staged drop is not a regular file');
+    }
+
+    if (staged.size < params.offset) {
+      throw conflict('a chunk before this one is missing');
+    }
+
     await handle.write(bytes, 0, bytes.length, params.offset);
   } finally {
     await handle.close();
@@ -177,6 +329,64 @@ const forgetCommits = state => {
     if (state.clock.now() - done.at > COMMIT_MEMORY_MS) {
       state.commits.delete(id);
     }
+  }
+};
+
+/**
+ * Checks a staged part's size and sha256 and copies it into the inbox, all
+ * through one handle opened without following a symlink, so the file checked
+ * is the file copied. The part is read twice, once to check it and once to
+ * copy it: checking first keeps a bad drop from touching the inbox or the
+ * daily budget, and hashing the copy catches a part changed in between.
+ *
+ * @param {ShareState} state - The share
+ * @param {{ part: string, root: SharedRoot & { real: string }, name: string, size: number, sha256: string }}
+ * drop - The staged part, the inbox root, the wanted name, and the size and
+ * sha256 it must have
+ * @returns {Promise<{ name: string, path: string }>} Where it landed
+ */
+const landPart = async (state, drop) => {
+  let source;
+
+  try {
+    source = await open(drop.part, constants.O_RDONLY | NOFOLLOW);
+  } catch {
+    throw conflict('the staged drop is incomplete');
+  }
+
+  try {
+    const staged = await source.stat();
+
+    if (!staged.isFile() || staged.size !== drop.size) {
+      throw conflict('the staged drop is incomplete');
+    }
+
+    const sha256 = await sha256Of(source);
+
+    if (sha256 !== drop.sha256) {
+      await rm(drop.part, { force: true });
+
+      throw conflict('the staged drop does not match its sha256');
+    }
+
+    const used = await usedBytes(state, drop.root.real);
+
+    if (used + drop.size > state.limits.inboxQuotaBytes) {
+      throw conflict(`root ${drop.root.name} is over its quota`);
+    }
+
+    spend(state, drop.size);
+
+    const landed = await createOnly(state, {
+      source,
+      dir: drop.root.real,
+      name: drop.name,
+      sha256,
+    });
+
+    return landed;
+  } finally {
+    await source.close();
   }
 };
 
@@ -203,29 +413,13 @@ export const commitDrop = async (state, params) => {
   const root = await rootFor(state, params.root, INBOX);
   const name = checkDropName(params.name, state.deny, state.platform);
   const part = partOf(state, params.upload);
-  const staged = await stat(part).catch(() => null);
-
-  if (!staged || staged.size !== params.size) {
-    throw conflict('the staged drop is incomplete');
-  }
-
-  const sha256 = await sha256File(part);
-
-  if (sha256 !== params.sha256) {
-    await rm(part, { force: true });
-
-    throw conflict('the staged drop does not match its sha256');
-  }
-
-  const used = await usedBytes(state, root.real);
-
-  if (used + params.size > state.limits.inboxQuotaBytes) {
-    throw conflict(`root ${root.name} is over its quota`);
-  }
-
-  spend(state, params.size);
-
-  const landed = await createOnly(state, { part, dir: root.real, name });
+  const landed = await landPart(state, {
+    part,
+    root,
+    name,
+    size: params.size,
+    sha256: params.sha256,
+  });
 
   await rm(part, { force: true });
 
@@ -234,7 +428,7 @@ export const commitDrop = async (state, params) => {
     root: root.name,
     name: landed.name,
     size: params.size,
-    sha256,
+    sha256: params.sha256,
     marked,
   };
 
