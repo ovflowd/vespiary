@@ -25,6 +25,7 @@ import {
   hasPendingWork,
   nudgeText,
 } from './messages.mjs';
+import { viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
@@ -553,7 +554,7 @@ export class Orchestrator {
       lines: options.lines ?? PANE_VIEW_LINES,
     });
 
-    return { text, mode: 'tmux' };
+    return { text: viewableCapture(text), mode: 'tmux' };
   }
 }
 

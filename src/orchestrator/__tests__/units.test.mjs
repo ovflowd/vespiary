@@ -14,7 +14,12 @@ import {
   nudgeText,
   ownerChatMessage,
 } from '../messages.mjs';
-import { classifyPane, typeableLine, paneSignature } from '../pane.mjs';
+import {
+  classifyPane,
+  typeableLine,
+  paneSignature,
+  viewableCapture,
+} from '../pane.mjs';
 import {
   buildInstructions,
   renderTemplate,
@@ -77,6 +82,14 @@ describe('pane classification', () => {
     );
     assert.notEqual(paneSignature('a'), paneSignature('b'));
     assert.match(paneSignature('x'), /^[0-9a-f]{16}$/);
+  });
+
+  it('drops trailing spaces and the empty rows below the cursor from a snapshot', () => {
+    assert.equal(
+      viewableCapture('  indented   \n\n────   \n> \n   \n\n'),
+      '  indented\n\n────\n>'
+    );
+    assert.equal(viewableCapture(''), '');
   });
 
   it('makes text safe to type into a terminal', () => {

@@ -545,7 +545,7 @@ describe('orchestrator controller (tmux mode)', () => {
       /dialog is open/
     );
     const pane = await h.orchestrator.pane({ lines: 10 });
-    assert.equal(pane.text, DIALOG_PANE);
+    assert.equal(pane.text, DIALOG_PANE.trimEnd());
   });
 
   it('keeps the session on a daemon shutdown while leader, and kills it on leadership loss', async () => {

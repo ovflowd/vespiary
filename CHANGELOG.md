@@ -75,3 +75,7 @@ Release notes are generated from the merged pull requests (see
   cards edge to edge), text after a badge no longer runs into it, and the Security page's commit
   signer shows a quiet "Change in settings" link and hides the redundant "ok" of a reachable
   signer. Passkeys and sessions get empty states, the audit log a button to clear its filters.
+- The dashboard draws the orchestrator's tmux pane like a terminal: no second wrap of its lines, a
+  font sized to fit the pane, and refreshes that stay on the latest output unless you scrolled up.
+  `GET /orchestrator/pane` (and `vespiary orchestrator pane`) drops trailing spaces and the empty
+  rows below the cursor. Checkbox labels no longer look like bold field headings.

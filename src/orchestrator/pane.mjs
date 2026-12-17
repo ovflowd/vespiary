@@ -137,6 +137,22 @@ export const paneSignature = text =>
   hash('sha1', text.replaceAll(/\s+/g, ''), 'hex').slice(0, 16);
 
 /**
+ * A snapshot as people read it: `capture-pane -J` keeps trailing spaces and
+ * the empty rows below the cursor, which would make every line as wide as the
+ * pane and push the latest output up from the bottom of a viewer.
+ *
+ * @param {string} text - A `capture-pane` snapshot
+ * @returns {string} The lines without trailing whitespace or blank lines at
+ * the end
+ */
+export const viewableCapture = text =>
+  text
+    .split('\n')
+    .map(line => line.trimEnd())
+    .join('\n')
+    .trimEnd();
+
+/**
  * Text that is safe to paste into a TUI as one bracketed paste: line breaks
  * and tabs kept (as `\n`), every other control character dropped, since an
  * escape sequence could end the paste early.

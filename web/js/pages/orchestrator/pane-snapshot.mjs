@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField } from '../../components/fields.mjs';
@@ -7,6 +7,7 @@ import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { atEnd, terminalColumns } from './terminal.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -34,6 +35,54 @@ const PaneError = ({ error, retry }) =>
       />`;
 
 /**
+ * The pane's text, drawn like the terminal it came from: a tmux snapshot keeps
+ * its own line breaks and scrolls sideways rather than wrapping a second time,
+ * with a font sized to fit its widest line. Anything else (headless text, or a
+ * reply without a mode) has no terminal width, so it wraps. A refresh keeps the view on the latest output unless the
+ * user scrolled up to read.
+ *
+ * @param {{ text: string, mode?: string }} props - The snapshot and the
+ * orchestrator's mode
+ * @returns {Markup} The view
+ */
+const PaneText = ({ text, mode }) => {
+  const box = useRef(/** @type {HTMLPreElement | null} */ (null));
+  const pinned = useRef(true);
+  const terminal = mode === 'tmux';
+
+  useLayoutEffect(() => {
+    const view = box.current;
+    if (!view) {
+      return;
+    }
+
+    // Through the CSSOM: the CSP (style-src 'self') blocks style attributes.
+    view.style.setProperty('--cols', String(terminalColumns(text)));
+    if (pinned.current) {
+      view.scrollTop = view.scrollHeight;
+    }
+  }, [text]);
+
+  /** Follows the end again once the user scrolls back down to it. */
+  const onScroll = () => {
+    if (box.current) {
+      pinned.current = atEnd(box.current);
+    }
+  };
+
+  return html`<div class=${terminal ? 'terminal-fit' : undefined}>
+    <pre
+      ref=${box}
+      class=${terminal ? 'log tall terminal' : 'log tall'}
+      tabindex="0"
+      aria-label="Orchestrator pane (read-only)"
+      onScroll=${onScroll}
+    >
+${text || '(empty)'}</pre>
+  </div>`;
+};
+
+/**
  * A read-only snapshot of the orchestrator's tmux pane, refreshed every few
  * seconds.
  *
@@ -55,12 +104,7 @@ export const PaneSnapshot = ({ attach }) => {
   if (pane.loading) {
     body = html`<${Loading} />`;
   } else if (!pane.error) {
-    body = html`<pre
-      class="log tall"
-      tabindex="0"
-      aria-label="Orchestrator pane (read-only)"
-    >
-${text || '(empty)'}</pre>`;
+    body = html`<${PaneText} text=${text} mode=${data?.mode} />`;
   }
 
   return html`<${Card}
@@ -76,7 +120,7 @@ ${text || '(empty)'}</pre>`;
   >
     <${PaneError} error=${pane.error} retry=${pane.reload} />
     ${body}
-    <p class="muted small">
+    <p class="muted small pane-note">
       Read-only snapshot. To type into the session, attach from the server:
       <code>${ATTACH}</code> (or
       <code

@@ -124,3 +124,24 @@ describe('dashboard stylesheet layout', () => {
     }
   });
 });
+
+describe('dashboard stylesheet: toggles and terminal views', () => {
+  it('a checkbox label reads as body text, not as a bold field heading', () => {
+    const heading = rules.find(rule =>
+      rule.selector.split(',').some(part => part.trim() === '.field > label')
+    );
+    const toggle = rules.find(rule => rule.selector === '.field > label.check');
+    assert.ok(heading && toggle, 'both rules exist');
+    assert.deepEqual(declared(heading.body, 'font-weight'), ['600']);
+    assert.deepEqual(declared(toggle.body, 'font-weight'), ['400']);
+  });
+
+  it('a terminal snapshot never wraps a second time and scrolls sideways', () => {
+    const terminal = rules.find(rule => rule.selector === '.log.terminal');
+    assert.ok(terminal);
+    assert.deepEqual(declared(terminal.body, 'white-space'), ['pre']);
+    const log = rules.find(rule => rule.selector === '.log');
+    assert.ok(log);
+    assert.deepEqual(declared(log.body, 'overflow'), ['auto']);
+  });
+});
