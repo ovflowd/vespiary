@@ -116,14 +116,14 @@ gate and the approvals.
 
 The **GPU** parameter, with an NC-series VM size (it needs GPU quota in the region), also installs
 Docker and runs `vespiary install gpu` as root on every boot: the NVIDIA driver through
-`ubuntu-drivers`, the container toolkit and its Docker runtime. It labels the node `gpu` through a
-drop-in for `vespiary.service`, so jobs queued with `--gpu` run there
-([bare-metal.md](bare-metal.md#gpu-containers)). Building the driver makes every start several
-minutes slower. It gives jobs no Docker: the `docker` group would let every job become root on
-the VM and undo what the agent user protects ([security.md](../security.md#gpu-access)). Until you
-give `vespiary-agent` its own rootless Docker
-([bare-metal.md](bare-metal.md#docker-for-jobs)), `vespiary doctor`'s GPU check fails and GPU jobs
-can't start containers.
+`ubuntu-drivers`, the container toolkit and its Docker runtime. Building the driver makes every
+start several minutes slower. It gives jobs no Docker: the `docker` group would let every job
+become root on the VM and undo what the agent user protects
+([security.md](../security.md#gpu-access)). Give `vespiary-agent` its own rootless Docker
+([bare-metal.md](bare-metal.md#docker-for-jobs)), then add `gpu` to `cluster.labels` in
+`/home/vespiary/config.yaml` and restart `vespiary.service`, so jobs queued with `--gpu` run there
+([bare-metal.md](bare-metal.md#gpu-containers)). The template doesn't add the label itself: GPU
+jobs would land on a node where they can't use the GPU yet.
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.

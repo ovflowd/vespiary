@@ -105,7 +105,7 @@ data "coder_parameter" "instance_type" {
 data "coder_parameter" "gpu" {
   name         = "gpu"
   display_name = "GPU for job containers"
-  description  = "With an NC-series size: installs Docker, the NVIDIA driver and container toolkit on every boot (slower starts) and labels the node gpu. Jobs get no Docker access from this: give the agent user its own rootless Docker (docs/deployment/bare-metal.md#docker-for-jobs)."
+  description  = "With an NC-series size: installs Docker, the NVIDIA driver and container toolkit on every boot (slower starts). Jobs get no Docker access from this: give the agent user its own rootless Docker (docs/deployment/bare-metal.md#docker-for-jobs), then add the gpu label."
   type         = "bool"
   default      = false
   icon         = "/icon/azure.png"

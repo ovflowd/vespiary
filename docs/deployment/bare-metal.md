@@ -68,18 +68,23 @@ the distribution and Docker, and sets up what is missing:
 
 ```sh
 vespiary install gpu --print                        # what it would run
-vespiary install gpu --user vespiary-agent          # as root: runs it all
+vespiary install gpu --user vespiary-agent --docker rootless  # as root: runs it all
 ```
 
 - **NVIDIA**: it checks the driver (`nvidia-smi`; on Ubuntu it installs one with `ubuntu-drivers`,
   elsewhere it says how), adds NVIDIA's repository for apt, dnf, zypper or pacman, installs
   `nvidia-container-toolkit` and runs `nvidia-ctk runtime configure`. For rootless Docker
   (`--docker rootless`) it writes the runtime into the user's own `~/.config/docker/daemon.json`
-  and sets `no-cgroups`, which rootless containers need.
+  and sets `no-cgroups`, which rootless containers need. That setting is host-wide: rootful Docker's
+  GPU containers on the same machine then get no device cgroup rules either, which can make them
+  fail with `Failed to initialize NVML` on cgroup v2. Pick one Docker per machine for GPU jobs.
 - **AMD**: ROCm needs no runtime. It checks the `amdgpu` driver created `/dev/kfd`. For rootless
   Docker it adds the user to the groups that own it and `/dev/dri` (`render` on current
   distributions, `video` on older ones); rootful Docker opens the devices itself, so it leaves the
-  user out of them.
+  user out of them. AMD with rootless Docker is untested: inside the user namespace,
+  `--group-add` gives the container a mapped gid, not the host group that owns the devices, so a
+  container that doesn't run as root may still be refused `/dev/kfd`. `vespiary doctor` opens the
+  devices in a container and tells you.
 - **macOS**: Docker runs containers in a Linux VM that gets no GPU, so an Apple GPU can't be given to
   a container. Run GPU work natively (Metal, MLX) instead.
 
@@ -93,7 +98,8 @@ restart the daemon. `vespiary doctor` on a node with the label runs `docker run 
 ROCm devices) as the agent user, through the agent launcher, and fails if the container can't see
 the GPU.
 
-A job asks for the GPU with `vespiary queue add --gpu`, `gpu: true` in `queue_enqueue` or
+A job asks for the GPU with `vespiary queue add --gpu`, the GPU box when queuing a job in the
+dashboard, `gpu: true` in `queue_enqueue` or
 `POST /api/v1/queue`, or the `gpu` label on the job or its project. It then runs only on a node
 with the label, at most `cluster.gpuCapacity` (default 1) at once. Its agent gets
 `VESPIARY_GPU` (`nvidia`, `amd` or `none`) and `VESPIARY_DOCKER_GPU_ARGS` (`--gpus all`, or the
@@ -127,7 +133,8 @@ package may keep it elsewhere or leave it out. Pick a subordinate id range no ot
 (`/etc/subuid`). If the setup tool stops with a
 message about AppArmor (Ubuntu 24.04 and later restrict user namespaces), add the profile it prints
 and run it again. The drop-in goes on `vespiary-agent@.service`, not `vespiary.service`: jobs and
-`vespiary doctor`'s GPU check run in the agent unit, and the daemon itself needs no Docker. Without
+`vespiary doctor`'s GPU check run in the agent unit, and the daemon itself needs no Docker. The agent launcher puts its own `DOCKER_HOST` over the
+environment the daemon sends with each job, so the drop-in reaches every job. Without
 an agent user (`executor.agentUser` unset), jobs use whatever Docker the daemon's user reaches.
 
 Whether an agent's commands reach the socket depends on its provider's sandbox:

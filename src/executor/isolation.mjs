@@ -17,6 +17,7 @@ import {
   AGENT_LINE_MAX_BYTES,
   AGENT_REQUEST_TIMEOUT_MS,
   COMMAND_PROBE_TIMEOUT_MS,
+  LAUNCHER_ENV,
 } from './constants.mjs';
 import { probeGpu } from './gpu.mjs';
 import { processStartTime } from './proc.mjs';
@@ -111,30 +112,71 @@ const sendReply = async (socket, reply) => {
 };
 
 /**
+ * The environment a job runs with under the agent launcher: the one the
+ * daemon sent, with the agent unit's own `LAUNCHER_ENV` on top, so a drop-in
+ * on `vespiary-agent@.service` (its `DOCKER_HOST`) reaches the job the way it
+ * reaches `vespiary doctor`'s GPU probe.
+ *
+ * @param {Record<string, string>} requestEnv - The environment the daemon sent
+ * @param {NodeJS.ProcessEnv} unitEnv - The launcher's own environment
+ * @returns {Record<string, string>} The job's environment
+ */
+export const launcherEnv = (requestEnv, unitEnv) => {
+  /** @type {Record<string, string>} */
+  const env = { ...requestEnv };
+  for (const name of LAUNCHER_ENV) {
+    const value = unitEnv[name];
+    if (value !== undefined) {
+      env[name] = value;
+    }
+  }
+
+  return env;
+};
+
+/**
+ * @typedef {object} ServeOptions
+ * @property {string} home - Vespiary's home
+ * @property {number} [fd] - The connection's file descriptor
+ * @property {Socket} [socket] - The connection, for tests
+ * @property {NodeJS.ProcessEnv} [env] - The launcher's own environment, for
+ * tests
+ * @property {typeof runExecWrapper} [run] - Runs the wrapper, for tests
+ * @property {typeof probeGpu} [gpuProbe] - Runs the GPU probe, for tests
+ */
+
+/**
  * Agent side: the instance systemd started for one connection (passed as `fd`).
  * Replies with this process's pid, then runs the job's wrapper, or exits after
  * a probe. A sandbox probe also runs bubblewrap first and a GPU probe a GPU
  * container, and adds how it went.
  *
- * @param {{ home: string, fd?: number }} options - Vespiary's home and the
- * connection's file descriptor
+ * @param {ServeOptions} options - Vespiary's home and the connection
  * @returns {Promise<number>} The exit code
  */
-export const serveAgentRequest = async ({ home, fd = 0 }) => {
-  const socket = new Socket({ fd, readable: true, writable: true });
+export const serveAgentRequest = async options => {
+  const {
+    home,
+    fd = 0,
+    env = process.env,
+    run = runExecWrapper,
+    gpuProbe = probeGpu,
+  } = options;
+  const socket =
+    options.socket ?? new Socket({ fd, readable: true, writable: true });
   const line = await readLine(socket);
   const request = agentRequestSchema.parse(JSON.parse(line));
   const startTime = await processStartTime(process.pid);
   /** @type {SandboxProbe | undefined} */
   let sandbox;
   if (request.op === 'sandbox') {
-    sandbox = await probeSandbox(process.env);
+    sandbox = await probeSandbox(env);
   }
 
   /** @type {GpuProbe | undefined} */
   let gpu;
   if (request.op === 'gpu') {
-    gpu = await probeGpu(process.env);
+    gpu = await gpuProbe(env);
   }
 
   await sendReply(socket, {
@@ -149,7 +191,11 @@ export const serveAgentRequest = async ({ home, fd = 0 }) => {
     return 0;
   }
 
-  return runExecWrapper({ jobId: request.jobId, home, env: request.env });
+  return run({
+    jobId: request.jobId,
+    home,
+    env: launcherEnv(request.env, env),
+  });
 };
 
 /**

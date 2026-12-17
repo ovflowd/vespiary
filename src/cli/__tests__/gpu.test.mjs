@@ -351,6 +351,29 @@ describe('vespiary install gpu', () => {
       ]);
     });
 
+    it("warns that the agent user's jobs cannot reach a rootful Docker", async () => {
+      const warning = /cannot reach the system's rootful Docker/;
+      const rootful = planGpuInstall(nvidiaHost(), target({ agentUser: true }));
+      assert.ok(rootful.notes.some(note => warning.test(note)));
+      const rootless = planGpuInstall(
+        nvidiaHost(),
+        target({ agentUser: true, rootless: true })
+      );
+      assert.ok(!rootless.notes.some(note => warning.test(note)));
+      const other = planGpuInstall(nvidiaHost(), target());
+      assert.ok(!other.notes.some(note => warning.test(note)));
+      const me = userInfo();
+      const self = await gpuTarget(nvidiaHost(), {
+        user: null,
+        docker: 'rootful',
+        labels: [],
+        agentUser: me.username,
+        env: { PATH: '/usr/bin:/bin' },
+        readText: async () => null,
+      });
+      assert.ok(self.agentUser, 'the target is the configured agent user');
+    });
+
     it('downloads the zypper repository file, which a second run can repeat', () => {
       const plan = planGpuInstall(
         nvidiaHost({ distro: { id: 'opensuse-leap', family: 'suse' } }),

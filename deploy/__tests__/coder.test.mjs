@@ -274,7 +274,9 @@ describe('Coder template for Azure VMs', async () => {
       block,
       /vespiary install gpu --user vespiary-agent --docker rootful/
     );
-    assert.match(block, /Environment=VESPIARY_NODE_LABELS=gpu/);
+    // Labelled gpu only by the owner, once jobs have a Docker: an env
+    // override would also replace the labels in config.yaml.
+    assert.doesNotMatch(config.runcmd.join('\n'), /VESPIARY_NODE_LABELS/);
     assert.match(main, /Standard_NC4as_T4_v3/);
     // The docker group is root on the VM: no checkbox may hand it to jobs.
     const all = config.runcmd.join('\n');

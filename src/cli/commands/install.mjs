@@ -293,6 +293,7 @@ const installGpu = async ctx => {
     user: opts.user ?? config.executor.agentUser,
     docker: opts.docker,
     labels: config.cluster.labels,
+    agentUser: config.executor.agentUser,
     env: io.env,
   });
   const plan = planGpuInstall(host, target);

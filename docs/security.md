@@ -237,11 +237,14 @@ capacity only keeps well-behaved jobs from sharing one.
   `DOCKER_HOST` in the agent unit ([how](deployment/bare-metal.md#docker-for-jobs)). `vespiary install gpu --docker rootless` sets up the GPU for it.
 - **Rootless NVIDIA needs `no-cgroups`.** `vespiary install gpu --docker rootless` sets
   `nvidia-container-cli.no-cgroups` host-wide, so containers aren't limited to the GPUs they were
-  given. On a machine with several GPUs, every GPU container can reach all of them.
+  given. On a machine with several GPUs, every GPU container can reach all of them. It also
+  changes rootful Docker's GPU containers on the same machine, which then get no device cgroup
+  rules and can fail with `Failed to initialize NVML` on cgroup v2: don't give GPU jobs both.
 - **AMD device groups.** The user added to the groups that own `/dev/kfd` and `/dev/dri` can use
   the GPU directly, outside containers, and read what other processes leave in GPU memory.
   `vespiary install gpu` adds them only for rootless Docker, which needs them; rootful Docker opens
-  the devices itself.
+  the devices itself. AMD under rootless Docker is untested; see
+  [bare-metal.md](deployment/bare-metal.md#gpu-containers).
 - **The GPU is shared memory.** Jobs on one GPU can see each other's leftovers in its memory and
   compete for it. Keep `cluster.gpuCapacity` at 1 unless the jobs trust each other.
 - **Drivers are kernel code.** NVIDIA's and AMD's drivers and the container toolkit run as root;

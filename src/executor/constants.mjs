@@ -139,6 +139,13 @@ export const AGENT_LINE_MAX_BYTES = 1024 * 1024;
 export const AGENT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
+ * Variables the agent unit sets for itself that its jobs get over the
+ * daemon's: only that unit knows where the agent user's own services listen,
+ * such as its rootless Docker, and the daemon's environment never has them.
+ */
+export const LAUNCHER_ENV = Object.freeze(['DOCKER_HOST']);
+
+/**
  * systemd-run flags (systemd-run(1)): `--setenv=NAME` without a value copies
  * NAME from systemd-run's own environment, which keeps credentials off the
  * command line.
