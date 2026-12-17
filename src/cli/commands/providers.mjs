@@ -56,19 +56,45 @@ const authText = value => {
 const installedCell = row => installedText(row.detected);
 
 /**
- * The logged-in column of a provider row.
+ * Whether the provider is logged in on this node, and through which account
+ * when not the CLI's default home. A missing login the node does not need
+ * says why, so a primary whose jobs run on satellites does not look broken.
  *
- * @param {any} row - The provider
+ * @param {any} provider - The provider
  * @returns {string} The login text
  */
-const authCell = row => authText(row.detected?.authenticated);
+const loginText = provider => {
+  const text = authText(provider.detected?.authenticated);
+  const login = provider.login;
+
+  if (login?.account && provider.detected?.authenticated === true) {
+    return `${text} (account ${login.account.label})`;
+  }
+
+  if (login?.needed === false && provider.detected?.authenticated === false) {
+    return provider.enabled
+      ? `${text} (not needed on this node)`
+      : `${text} (provider disabled)`;
+  }
+
+  return text;
+};
+
+/**
+ * Which node the statuses describe, since logins are per node.
+ *
+ * @param {any} node - The `node` of GET /providers
+ * @returns {string} The node line
+ */
+const nodeText = node =>
+  `on node ${node.name} (${node.id}, ${node.mode}, capacity ${node.capacity})`;
 
 /** @type {Column[]} */
 const PROVIDER_COLUMNS = [
   { key: 'id' },
   { key: 'enabled', format: 'yesNo' },
   { key: 'installed', get: installedCell },
-  { key: 'auth', label: 'logged in', get: authCell },
+  { key: 'auth', label: 'logged in', get: loginText },
   { key: 'orchestrator', get: roleCell('orchestrator') },
   { key: 'swarm', get: roleCell('swarm') },
   { key: 'research', get: roleCell('research') },
@@ -106,10 +132,11 @@ const printProvider = (out, provider) => {
     ['provider', `${provider.label} (${provider.id})`],
     ['enabled', provider.enabled ? 'yes' : 'no'],
     ['installed', installedText(provider.detected)],
-    ['logged in', authText(provider.detected?.authenticated)],
+    ['logged in', loginText(provider)],
     ['detail', provider.detected?.detail ?? ''],
     ['capabilities', capabilities],
     ['credentials', provider.credentialEnv.join(', ') || '-'],
+    ['node', provider.node ? nodeText(provider.node) : ''],
   ]);
   printVerdicts(out, provider);
 };
@@ -137,6 +164,10 @@ export const registerProviderCommands = (io, program) => {
     const body = await client.get('/providers', { refresh: ctx.opts.refresh });
 
     ctx.out.result(body, data => {
+      if (data.node) {
+        ctx.out.line(ctx.out.style('dim', `Agent CLIs ${nodeText(data.node)}`));
+      }
+
       ctx.out.table(data.providers, PROVIDER_COLUMNS);
 
       for (const provider of data.providers) {

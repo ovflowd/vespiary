@@ -44,7 +44,12 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   }
 
   const daemon = await daemonChecks(client, config);
-  const agents = await agentChecks(daemon.settings, env);
+  const agents = await agentChecks(daemon.settings, env, {
+    home: config?.home ?? null,
+    accounts: daemon.runtime.accounts,
+    mode: config?.cluster.mode,
+    capacity: daemon.runtime.executor?.capacity ?? null,
+  });
 
   checks.push(...daemon.checks, ...agents);
 

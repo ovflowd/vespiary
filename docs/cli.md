@@ -73,7 +73,8 @@ The rest are groups of subcommands:
 - `board`, the orchestrator's status board: `show`, `set`
 - `accounts`, provider credentials: `ls`, `add`, `login`, `update`, `enable`, `disable`, `rm`,
   `test`
-- `providers`, the agent CLIs on this node (installed, logged in, roles): `ls`, `show`
+- `providers`, the agent CLIs on this node (installed, logged in with the default home or an
+  account, roles): `ls`, `show`
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`
 - `people`, with roles and chat identities: `ls`, `show`, `add`, `set`, `link`, `unlink`,
   `link-code`, `rm`
