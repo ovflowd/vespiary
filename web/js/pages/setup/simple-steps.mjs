@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
+import { Notice } from '../../components/notice.mjs';
 import { PeoplePanel } from '../../components/people.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -155,13 +156,12 @@ export const PeopleStep = () =>
  */
 export const DoneStep = () =>
   html`<div class="stack">
-    <div class="notice ok">
-      <strong>Vespiary is ready</strong>
+    <${Notice} tone="ok" title="Vespiary is ready">
       <p>
         The orchestrator picks up messages from chat and from the Requests page.
         Queue work yourself from the Queue page.
       </p>
-    </div>
+    <//>
     <ul class="nav">
       <li><a href=${href('/')}>Overview</a></li>
       <li><a href=${href('/queue')}>Queue a job</a></li>

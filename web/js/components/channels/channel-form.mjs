@@ -6,8 +6,9 @@ import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isSecretRef } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { CheckField, SelectField, TextField } from '../fields.mjs';
+import { CheckField, Fieldset, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
+import { Notice } from '../notice.mjs';
 
 /** @import { Markup, PlatformInfo } from '../../types.d.ts' */
 
@@ -69,12 +70,11 @@ export const PlatformGuide = ({ platform }) => {
     return null;
   }
 
-  return html`<div class="notice">
-    <strong>Set up ${info.label}</strong>
+  return html`<${Notice} title=${`Set up ${info.label}`}>
     <ol class="guide">
       ${info.steps.map(step => html`<li>${step}</li>`)}
     </ol>
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -116,8 +116,7 @@ const BEHAVIOURS = [
  * @returns {Markup} The fieldset
  */
 const BehaviourFields = ({ values, onChange }) =>
-  html`<fieldset>
-    <legend>Behaviour</legend>
+  html`<${Fieldset} legend="Behaviour">
     ${BEHAVIOURS.map(
       item =>
         html`<${CheckField}
@@ -126,7 +125,7 @@ const BehaviourFields = ({ values, onChange }) =>
           onChange=${(/** @type {boolean} */ on) => onChange({ ...values, [item.key]: on })}
         />`
     )}
-  </fieldset>`;
+  <//>`;
 
 /**
  * Saves the channel: PATCH for an existing one (secrets only when typed), POST

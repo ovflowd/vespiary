@@ -4,6 +4,7 @@ import { SubmitButton } from '../../components/buttons.mjs';
 import {
   CheckField,
   ChipsField,
+  FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
@@ -181,9 +182,9 @@ export const ProfileForm = ({ accounts, onDone }) => {
         value=${created.publicKey}
         what=${`${what} of the account whose verified email is ${created.userEmail}`}
       />
-      <div class="actions">
+      <${FormActions}>
         <button type="button" class="primary" onClick=${onDone}>Done</button>
-      </div>`;
+      <//>`;
   }
 
   return html`<form class="stack" onSubmit=${submit.onSubmit}>
@@ -194,11 +195,11 @@ export const ProfileForm = ({ accounts, onDone }) => {
       accounts=${accounts}
     />
     <${FormError} message=${submit.error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
       <${SubmitButton} busy=${submit.busy} disabled=${!draft.name.trim()}
         >Add<//
       >
-    </div>
+    <//>
   </form>`;
 };

@@ -106,4 +106,15 @@ const withHtmlWhitespace = strings => {
 export const html = (strings, ...values) =>
   build(/** @type {any} */ (withHtmlWhitespace(strings)), ...values);
 
+/**
+ * Joins the class names that apply, so a component can add its variants and a
+ * caller's extra classes without stray spaces.
+ *
+ * @param {...(string | false | null | undefined)} names - Class names; falsy
+ * ones are skipped
+ * @returns {string | undefined} The class attribute, or undefined for none
+ */
+export const classes = (...names) =>
+  names.filter(Boolean).join(' ') || undefined;
+
 export { render };

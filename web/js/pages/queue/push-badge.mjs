@@ -1,3 +1,4 @@
+import { Badge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -16,5 +17,7 @@ export const PushBadge = ({ reason }) => {
 
   const title = `Branch not pushed: ${reason}`;
 
-  return html` <span class="badge plain warn" title=${title}>not pushed</span>`;
+  return html` <${Badge} tone="warn" plain=${true} title=${title}
+    >not pushed<//
+  >`;
 };

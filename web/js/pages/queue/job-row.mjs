@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { JobActions } from '../../components/job-actions.mjs';
-import { StateBadge, Time } from '../../components/ui.mjs';
+import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -79,7 +79,7 @@ const JobTitle = ({ job }) => {
   const attempt = attemptLabel(job);
 
   return html`<a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
-    ${job.kind === 'review' ? html` <span class="badge plain info">review</span>` : null}
+    ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
     ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
 };
 

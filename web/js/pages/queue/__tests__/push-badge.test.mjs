@@ -9,6 +9,7 @@ globalThis.window = /** @type {any} */ ({
 });
 const { JobRow } = await import('../job-row.mjs');
 const { PushBadge } = await import('../push-badge.mjs');
+const { Badge } = await import('../../../components/ui.mjs');
 
 /**
  * Every node of a tree, depth first, without calling components.
@@ -66,8 +67,9 @@ describe('queue push badge', () => {
   it('flags a branch that was not pushed, with the reason, apart from the state badge', () => {
     const found = nodes(
       PushBadge({ reason: 'GH013: unverified signature' })
-    ).find(node => node?.type === 'span');
-    assert.match(found?.props.class ?? '', /\bbadge\b.*\bwarn\b/);
+    ).find(node => node?.type === Badge);
+    assert.equal(found?.props.tone, 'warn');
+    assert.equal(found?.props.plain, true);
     assert.match(found?.props.title ?? '', /GH013: unverified signature/);
     assert.equal(found?.props.children, 'not pushed');
     assert.ok(

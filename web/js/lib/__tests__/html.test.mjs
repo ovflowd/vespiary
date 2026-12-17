@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { html } from '../html.mjs';
+import { classes, html } from '../html.mjs';
 
 /** @param {any} node */
 const children = node => [node.props.children].flat();
@@ -52,5 +52,18 @@ describe('html tag', () => {
       value: 'x',
       placeholder: 'y',
     });
+  });
+});
+
+describe('classes', () => {
+  it('joins the names that apply and drops the rest', () => {
+    assert.equal(
+      classes('card', false, 'flush', null, undefined, ''),
+      'card flush'
+    );
+  });
+
+  it('gives no attribute at all when no name applies', () => {
+    assert.equal(classes(false, undefined), undefined);
   });
 });

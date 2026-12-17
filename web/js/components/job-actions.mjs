@@ -4,6 +4,7 @@ import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import { RowActions } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -142,7 +143,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted }) => {
   const queued = job.state === 'queued';
   const finished = FINISHED.has(job.state);
 
-  return html`<div class="row-actions">
+  return html`<${RowActions}>
     ${
       queued
         ? MOVES.map(
@@ -162,5 +163,5 @@ export const JobActions = ({ job, reload, onRerun, onDeleted }) => {
     ${finished ? html`<${JobButton} label=${`Rerun ${job.title} as a new job`} onClick=${rerun}>Rerun<//>` : null}
     ${CANCELLABLE.has(job.state) ? html`<${JobButton} class="small danger" label=${`Cancel ${job.title}`} onClick=${cancel}>Cancel<//>` : null}
     ${finished ? html`<${JobButton} class="small danger" label=${`Delete ${job.title}`} onClick=${remove}>Delete<//>` : null}
-  </div>`;
+  <//>`;
 };

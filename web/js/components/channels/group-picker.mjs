@@ -6,7 +6,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ActionButton } from '../buttons.mjs';
-import { SelectField, TextField } from '../fields.mjs';
+import { FormActions, SelectField, TextField } from '../fields.mjs';
 import { Icon } from '../icons.mjs';
 import { ErrorNotice, Loading } from '../ui.mjs';
 
@@ -108,7 +108,7 @@ export const GroupPicker = ({ channel, onDone }) => {
       onChange=${setValue}
       hint=${hint}
     />
-    <div class="actions">
+    <${FormActions}>
       ${
         list.length > 0
           ? html`<button
@@ -124,6 +124,6 @@ export const GroupPicker = ({ channel, onDone }) => {
         ><${Icon} name="refresh" />Refresh<//
       >
       <${ActionButton} class="primary" onClick=${save}>Save group<//>
-    </div>
+    <//>
   </div>`;
 };

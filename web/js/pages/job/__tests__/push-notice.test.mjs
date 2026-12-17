@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { Notice } from '../../../components/notice.mjs';
 import { PushNotice } from '../push-notice.mjs';
 
 /**
@@ -26,10 +27,12 @@ describe('job page push notice', () => {
     const notice = /** @type {any} */ (
       PushNotice({ reason: 'GH013: unverified signature' })
     );
-    assert.match(notice?.props.class ?? '', /\bwarn\b/);
-    assert.equal(notice?.props.role, 'status');
-    assert.match(text(notice), /Branch not pushed/);
-    assert.match(text(notice), /GH013: unverified signature/);
+    assert.equal(notice?.type, Notice);
+    const box = /** @type {any} */ (Notice(notice.props));
+    assert.match(box?.props.class ?? '', /\bwarn\b/);
+    assert.equal(box?.props.role, 'status');
+    assert.match(text(box), /Branch not pushed/);
+    assert.match(text(box), /GH013: unverified signature/);
   });
 
   it('shows nothing when the branch is fine', () => {

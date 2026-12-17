@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { LogBox } from '../../components/log-box.mjs';
 import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -69,16 +70,14 @@ const PaneText = ({ text, mode }) => {
     }
   };
 
-  return html`<div class=${terminal ? 'terminal-fit' : undefined}>
-    <pre
-      ref=${box}
-      class=${terminal ? 'log tall terminal' : 'log tall'}
-      tabindex="0"
-      aria-label="Orchestrator pane (read-only)"
-      onScroll=${onScroll}
-    >
-${text || '(empty)'}</pre>
-  </div>`;
+  return html`<${LogBox}
+    label="Orchestrator pane (read-only)"
+    text=${text}
+    tall=${true}
+    terminal=${terminal}
+    boxRef=${box}
+    onScroll=${onScroll}
+  />`;
 };
 
 /**

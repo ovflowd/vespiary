@@ -1,4 +1,5 @@
 import { SelectField } from '../../components/fields.mjs';
+import { FilterBar } from '../../components/list-controls.mjs';
 import { html } from '../../lib/html.mjs';
 import { setQuery } from '../../lib/router.mjs';
 
@@ -14,9 +15,8 @@ const filterBy = key => value =>
   setQuery({ [key]: value, before: null, after: null });
 
 /**
- * The project and state filters of the queue, kept in the URL, laid out like
- * the other filter rows of the app (the audit log's), with a summary of what
- * they match at the end of the row.
+ * The project and state filters of the queue, kept in the URL, with a summary
+ * of what they match at the end of the row.
  *
  * @param
  * {{ projects: any[], project: string, state: string, states: string[], children?: Markup }}
@@ -25,7 +25,7 @@ const filterBy = key => value =>
  * @returns {Markup} The filter row
  */
 export const QueueFilters = ({ projects, project, state, states, children }) =>
-  html`<div class="row filters" role="group" aria-label="Filters">
+  html`<${FilterBar} summary=${children}>
     <${SelectField}
       label="Project"
       value=${project}
@@ -41,5 +41,4 @@ export const QueueFilters = ({ projects, project, state, states, children }) =>
       onChange=${filterBy('state')}
       options=${states.map(item => ({ value: item, label: item || 'Any' }))}
     />
-    ${children ? html`<span class="spacer"></span>${children}` : null}
-  </div>`;
+  <//>`;

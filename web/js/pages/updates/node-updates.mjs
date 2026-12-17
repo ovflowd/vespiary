@@ -1,5 +1,6 @@
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Notice } from '../../components/notice.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -179,12 +180,12 @@ const PendingRequest = ({ node, reload }) => {
   // Not a live region: the detail changes while it waits and the page
   // reloads every few seconds, so screen readers would repeat it; the toasts
   // announce what the owner did.
-  return html`<div class="notice warn row between">
+  return html`<${Notice} tone="warn" class="row between">
     <span>
       <strong>${request.target} ${request.version}</strong>: ${state}
     </span>
     ${cancellable ? html`<${ActionButton} class="small" onClick=${cancel}>Cancel<//>` : null}
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -202,11 +203,13 @@ const LastResult = ({ last }) => {
 
   // Not a live region: its relative time changes on every reload, and screen
   // readers would read it out again each time.
-  return html`<div class=${`notice ${last.ok ? 'ok' : 'danger'}`}>
-    <strong>Last update ${last.ok ? 'done' : 'failed'}</strong>
+  return html`<${Notice}
+    tone=${last.ok ? 'ok' : 'danger'}
+    title=${`Last update ${last.ok ? 'done' : 'failed'}`}
+  >
     (<${Time} at=${last.at} />):
     ${text}${last.error ? html`<p class="small">${last.error}</p>` : null}${last.note ? html`<p class="small">${last.note}</p>` : null}
-  </div>`;
+  <//>`;
 };
 
 /**

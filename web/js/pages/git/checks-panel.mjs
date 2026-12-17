@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { KeyValues } from '../../components/key-values.mjs';
 import { Card, CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -24,13 +25,13 @@ export const ChecksPanel = () => {
     <${Card} title="Git checks">
       <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
       ${doctor.loading ? html`<${Loading} />` : null}
-      <dl class="kv">
+      <${KeyValues}>
         ${checks.map(
           check =>
             html`<dt>${check.label}</dt>
               <dd><${CheckBadge} check=${check} /></dd>`
         )}
-      </dl>
+      <//>
       <div class="row end">
         <${ActionButton} class="small" onClick=${doctor.reload}>Check again<//>
       </div>

@@ -1,4 +1,4 @@
-import { CopyButton } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons.mjs';
 import { Badge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 
@@ -41,10 +41,7 @@ export const PublicKey = ({ value, what }) =>
       Add this as ${what} on the host, then run the check: commits only show as
       verified once the host lists the key and the email is verified there.
     </p>
-    <pre class="mono small wrap">${value}</pre>
-    <div class="row">
-      <${CopyButton} text=${value} label="Copy public key" />
-    </div>
+    <${CopyValue} value=${value} label="Copy public key" />
   </div>`;
 
 /**

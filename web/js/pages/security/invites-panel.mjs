@@ -2,7 +2,11 @@ import { useState } from 'preact/hooks';
 
 import { SecretOnce } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import {
+  FormActions,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
 import { Card, CliHint, ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { dateTime, numberInput } from '../../lib/format.mjs';
@@ -65,11 +69,11 @@ const CreateInvite = ({ onCreated }) => {
           options=${TTL_OPTIONS}
         />
       </div>
-      <div class="actions">
+      <${FormActions}>
         <button type="submit" class="primary" disabled=${!label.trim()}>
           Create invite link
         </button>
-      </div>
+      <//>
     </form>
     <p class="muted small">
       Whoever opens the link can add a passkey with full admin rights, once.
@@ -127,11 +131,11 @@ const InviteLinkDialog = ({ invite, onClose }) =>
               value=${invite.url}
               note=${`Works once, until ${dateTime(invite.expiresAt)}. It is not shown again.`}
             />
-            <div class="actions">
+            <${FormActions}>
               <button type="button" class="primary" onClick=${onClose}>
                 Done
               </button>
-            </div>`
+            <//>`
         : null
     }
   <//>`;

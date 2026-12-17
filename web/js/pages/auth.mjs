@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { SubmitButton } from '../components/buttons.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
+import { Notice } from '../components/notice.mjs';
 import { ErrorNotice, FormError, Loading, Spinner } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
@@ -81,10 +82,13 @@ const SupportNotice = () => {
   const problem = passkeySupportProblem();
 
   return problem
-    ? html`<div class="notice warn" role="alert">
-        <strong>Passkeys are unavailable here</strong>
+    ? html`<${Notice}
+        tone="warn"
+        role="alert"
+        title="Passkeys are unavailable here"
+      >
         <p>${problem}</p>
-      </div>`
+      <//>`
     : null;
 };
 

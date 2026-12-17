@@ -1,5 +1,6 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -59,13 +60,11 @@ const SessionRow = ({ session, onRevoke }) =>
     <td class="small">${session.ip ?? DASH}</td>
     <td><${Time} at=${session.lastSeenAt} /></td>
     <td><${Time} at=${session.expiresAt} /></td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        <${ActionButton} class="small" onClick=${() => onRevoke(session)}
-          >${session.current ? 'Sign out' : 'End'}<//
-        >
-      </div>
-    </td>
+    <${ActionsCell}>
+      <${ActionButton} class="small" onClick=${() => onRevoke(session)}
+        >${session.current ? 'Sign out' : 'End'}<//
+      >
+    <//>
   </tr>`;
 
 /**
@@ -106,7 +105,7 @@ export const SessionsPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Sessions"
         columns=${['Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
       >

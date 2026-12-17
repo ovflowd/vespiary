@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { CopyButton } from '../../components/buttons.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { CopyValue } from '../../components/buttons.mjs';
+import {
+  FormActions,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
 import {
   Badge,
   ErrorNotice,
@@ -143,9 +147,9 @@ const StopRunning = ({ accountId, onStopped }) => {
 
   return html`<div class="stack">
     <${FormError} message=${error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${stop}>Stop the running sign-in</button>
-    </div>
+    <//>
   </div>`;
 };
 
@@ -159,22 +163,11 @@ const StopRunning = ({ accountId, onStopped }) => {
 export const LoginSteps = ({ session }) =>
   html`<div class="stack">
     <p>Open this link in a browser, on any device:</p>
-    <div class="secret-once">
-      <a
-        class="mono"
-        href=${session.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        >${session.url}</a
-      ><${CopyButton} text=${session.url} label="Copy link" />
-    </div>
+    <${CopyValue} value=${session.url} label="Copy link" link=${true} />
     ${
       session.userCode
         ? html`<p>Then enter this code:</p>
-            <div class="secret-once">
-              <code>${session.userCode}</code
-              ><${CopyButton} text=${session.userCode} label="Copy code" />
-            </div>`
+            <${CopyValue} value=${session.userCode} label="Copy code" />`
         : null
     }
   </div>`;
@@ -217,11 +210,11 @@ const PasteCode = ({ session, onSent }) => {
       mono=${true}
     />
     <${FormError} message=${error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="submit" class="primary" disabled=${!code.trim()}>
         Send code
       </button>
-    </div>
+    <//>
   </form>`;
 };
 
@@ -294,13 +287,11 @@ const StartForm = ({ info, onStart, busy }) => {
     }
     <details>
       <summary class="small">Run the login command by hand instead</summary>
-      <div class="secret-once">
-        <code>${info.command}</code><${CopyButton} text=${info.command} />
-      </div>
+      <${CopyValue} value=${info.command} />
     </details>
     ${
       flows.length > 0
-        ? html`<div class="actions">
+        ? html`<${FormActions}>
             <button
               type="button"
               class="primary"
@@ -309,7 +300,7 @@ const StartForm = ({ info, onStart, busy }) => {
             >
               Start sign-in
             </button>
-          </div>`
+          <//>`
         : null
     }
   </div>`;
@@ -379,11 +370,11 @@ export const SignIn = ({ account, onClose, onDone }) => {
         : null
     }
     ${info.loading && !session ? null : body}
-    <div class="actions">
+    <${FormActions}>
       ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}>Try again</button>` : null}
       <button type="button" class=${ended ? 'primary' : ''} onClick=${onClose}>
         ${session && !ended ? 'Cancel' : 'Close'}
       </button>
-    </div>
+    <//>
   </div>`;
 };

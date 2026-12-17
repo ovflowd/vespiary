@@ -5,6 +5,7 @@ import {
   isByteCount,
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
+import { Fieldset } from './fields.mjs';
 import {
   BooleanField,
   BytesField,
@@ -122,15 +123,14 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
  * @returns {Markup} The fieldset
  */
 const ObjectField = ({ path, label, schema, value, onChange }) =>
-  html`<fieldset>
-    <legend>${label}</legend>
+  html`<${Fieldset} legend=${label}>
     <${PropertyFields}
       path=${path}
       schema=${schema}
       value=${value}
       onChange=${onChange}
     />
-  </fieldset>`;
+  <//>`;
 
 /**
  * The editor of one setting, chosen by its schema.

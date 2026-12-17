@@ -10,6 +10,7 @@ import { ActionButton, SecretOnce } from './buttons.mjs';
 import { confirmAction, Modal } from './dialog.mjs';
 import { PersonForm } from './forms/person-form.mjs';
 import { Icon } from './icons.mjs';
+import { ItemCard } from './item-card.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -142,16 +143,12 @@ const PersonCard = ({ person, reload, onEdit, onLinkCode }) => {
     await reload();
   };
 
-  return html`<article
-    class="card stack"
-    aria-labelledby=${`person-${person.id}`}
+  return html`<${ItemCard}
+    title=${person.name}
+    aside=${html`<div class="row">
+      ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
+    </div>`}
   >
-    <div class="row between">
-      <h3 id=${`person-${person.id}`}>${person.name}</h3>
-      <div class="row">
-        ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
-      </div>
-    </div>
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
     <p class="small muted">May ${permissionsText(person)}.</p>
@@ -169,7 +166,7 @@ const PersonCard = ({ person, reload, onEdit, onLinkCode }) => {
         ><${Icon} name="trash"
       /><//>
     </div>
-  </article>`;
+  <//>`;
 };
 
 /**

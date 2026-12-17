@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { SelectField, TextField } from '../../components/fields.mjs';
+import {
+  Fieldset,
+  FormActions,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
 import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -85,30 +90,27 @@ const patchOf = draft => ({
  * @returns {Markup} The fieldset
  */
 const OrchestratorFields = ({ draft, set }) =>
-  html`<fieldset>
-    <legend>Orchestrator</legend>
-    <div class="form-grid">
-      <${SelectField}
-        label="Provider"
-        value=${draft.orchestratorProvider}
-        onChange=${set('orchestratorProvider')}
-        options=${PROVIDER_OPTIONS}
-      />
-      <${TextField}
-        label="Model"
-        value=${draft.orchestratorModel}
-        onInput=${set('orchestratorModel')}
-        placeholder="provider default"
-      />
-      <${SelectField}
-        label="Runs as"
-        value=${draft.mode}
-        onChange=${set('mode')}
-        options=${MODE_OPTIONS}
-        hint="tmux (recommended) keeps one long-lived session you can attach to; headless runs one turn per event."
-      />
-    </div>
-  </fieldset>`;
+  html`<${Fieldset} legend="Orchestrator" grid=${true}>
+    <${SelectField}
+      label="Provider"
+      value=${draft.orchestratorProvider}
+      onChange=${set('orchestratorProvider')}
+      options=${PROVIDER_OPTIONS}
+    />
+    <${TextField}
+      label="Model"
+      value=${draft.orchestratorModel}
+      onInput=${set('orchestratorModel')}
+      placeholder="provider default"
+    />
+    <${SelectField}
+      label="Runs as"
+      value=${draft.mode}
+      onChange=${set('mode')}
+      options=${MODE_OPTIONS}
+      hint="tmux (recommended) keeps one long-lived session you can attach to; headless runs one turn per event."
+    />
+  <//>`;
 
 /**
  * The swarm's provider, model and concurrency.
@@ -118,33 +120,30 @@ const OrchestratorFields = ({ draft, set }) =>
  * @returns {Markup} The fieldset
  */
 const SwarmFields = ({ draft, set }) =>
-  html`<fieldset>
-    <legend>Swarm</legend>
-    <div class="form-grid">
-      <${SelectField}
-        label="Provider"
-        value=${draft.swarmProvider}
-        onChange=${set('swarmProvider')}
-        options=${PROVIDER_OPTIONS}
-      />
-      <${TextField}
-        label="Model"
-        value=${draft.swarmModel}
-        onInput=${set('swarmModel')}
-        placeholder="provider default"
-      />
-      <${TextField}
-        label="Jobs at once per node"
-        type="number"
-        min=${0}
-        max=${256}
-        required=${true}
-        value=${draft.maxConcurrentJobs}
-        onInput=${set('maxConcurrentJobs')}
-        hint="Each job is a full agent: budget about 1 CPU core and 1–2 GiB of memory per job. 0 pauses the swarm."
-      />
-    </div>
-  </fieldset>`;
+  html`<${Fieldset} legend="Swarm" grid=${true}>
+    <${SelectField}
+      label="Provider"
+      value=${draft.swarmProvider}
+      onChange=${set('swarmProvider')}
+      options=${PROVIDER_OPTIONS}
+    />
+    <${TextField}
+      label="Model"
+      value=${draft.swarmModel}
+      onInput=${set('swarmModel')}
+      placeholder="provider default"
+    />
+    <${TextField}
+      label="Jobs at once per node"
+      type="number"
+      min=${0}
+      max=${256}
+      required=${true}
+      value=${draft.maxConcurrentJobs}
+      onInput=${set('maxConcurrentJobs')}
+      hint="Each job is a full agent: budget about 1 CPU core and 1–2 GiB of memory per job. 0 pauses the swarm."
+    />
+  <//>`;
 
 /**
  * Picks the orchestrator's and the swarm's provider and model.
@@ -207,10 +206,10 @@ export const AgentsStep = () => {
       you its link and code here, so the server needs no browser.
     </p>
     <${FormError} message=${error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="submit" class="primary">
         ${saved ? 'Saved, continue' : 'Save and continue'}
       </button>
-    </div>
+    <//>
   </form>`;
 };

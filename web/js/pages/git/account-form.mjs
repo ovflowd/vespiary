@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { SubmitButton } from '../../components/buttons.mjs';
 import {
   CheckField,
+  FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
@@ -178,19 +179,19 @@ export const AccountForm = ({ onDone, hostType = 'github' }) => {
         value=${created.publicKey}
         what="a deploy key with write access (or an SSH key of the user)"
       />
-      <div class="actions">
+      <${FormActions}>
         <button type="button" class="primary" onClick=${onDone}>Done</button>
-      </div>`;
+      <//>`;
   }
 
   return html`<form class="stack" onSubmit=${submit.onSubmit}>
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
       <${SubmitButton} busy=${submit.busy} disabled=${!draft.label.trim()}
         >Add<//
       >
-    </div>
+    <//>
   </form>`;
 };

@@ -9,6 +9,7 @@ import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
+import { Badge } from './ui.mjs';
 
 /** @import { Markup, NavItem, Status, Tone } from '../types.d.ts' */
 
@@ -190,9 +191,9 @@ const SidebarFooter = () => {
 
   return html`<div class="sidebar-footer">
     <span role="status">
-      <span class=${`badge ${CONNECTION_TONES[connection.value]}`}>
+      <${Badge} tone=${CONNECTION_TONES[connection.value]}>
         ${CONNECTION_TEXT[connection.value]}
-      </span>
+      <//>
     </span>
     ${
       current

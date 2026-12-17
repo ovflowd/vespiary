@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { FormActions } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
 
@@ -92,10 +93,10 @@ export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
  * @returns {Markup} The action row
  */
 export const DialogActions = ({ onCancel, label, disabled }) =>
-  html`<div class="actions">
+  html`<${FormActions}>
     <button type="button" onClick=${onCancel}>Cancel</button>
     <button type="submit" class="primary" disabled=${disabled}>${label}</button>
-  </div>`;
+  <//>`;
 
 const pending = signal(/** @type {ConfirmRequest | null} */ (null));
 
@@ -171,7 +172,7 @@ export const ConfirmHost = () => {
   >
     ${request?.body ? html`<div>${request.body}</div>` : null}
     ${request?.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${() => finish(false)}>Cancel</button>
       <button
         type="submit"
@@ -180,6 +181,6 @@ export const ConfirmHost = () => {
       >
         ${request?.confirmLabel}
       </button>
-    </div>
+    <//>
   <//>`;
 };

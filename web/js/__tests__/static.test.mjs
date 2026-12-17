@@ -221,7 +221,10 @@ describe('dashboard tables', () => {
         ),
       ].map(found => ({ file, next: found[1] }))
     );
-    assert.ok(cells.length >= 6, `found ${cells.length} actions cells`);
+    const shared = cells.filter(
+      cell => cell.file === 'js/components/row-actions.mjs'
+    );
+    assert.equal(shared.length, 1, 'ActionsCell renders the actions cell');
     for (const { file, next } of cells) {
       if (next === '<${JobActions}') {
         continue;
@@ -233,7 +236,7 @@ describe('dashboard tables', () => {
     );
     assert.match(
       jobActions?.text ?? '',
-      /return html`<div class="row-actions">/,
+      /return html`<\$\{RowActions\}>/,
       'JobActions renders its own .row-actions box'
     );
   });

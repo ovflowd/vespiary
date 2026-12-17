@@ -2,7 +2,12 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton, SubmitButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
-import { CheckField, SelectField } from '../../components/fields.mjs';
+import {
+  CheckField,
+  FormActions,
+  SelectField,
+} from '../../components/fields.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -80,10 +85,10 @@ const MappingForm = ({ row, data, onDone }) => {
       onChange=${set('tools')}
     />
     <${FormError} message=${submit.error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
       <${SubmitButton} busy=${submit.busy}>Save<//>
-    </div>
+    <//>
   </form>`;
 };
 
@@ -132,14 +137,12 @@ const ProjectRow = ({ row, data, onEdit }) =>
       />
     </td>
     <td>${row.tools ? html`<${Badge} tone="ok">gh/glab<//>` : null}</td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        <button type="button" class="small" onClick=${() => onEdit(row)}>
-          Edit
-        </button>
-        ${row.mapped ? html`<${ActionButton} class="small" onClick=${() => resetMapping(row)}>Use defaults<//>` : null}
-      </div>
-    </td>
+    <${ActionsCell}>
+      <button type="button" class="small" onClick=${() => onEdit(row)}>
+        Edit
+      </button>
+      ${row.mapped ? html`<${ActionButton} class="small" onClick=${() => resetMapping(row)}>Use defaults<//>` : null}
+    <//>
   </tr>`;
 
 /**
@@ -166,7 +169,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       fallback=${html`<${Card}><${Empty} title="No projects">Add a project first.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Repositories"
         columns=${['Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >

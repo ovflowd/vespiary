@@ -4,6 +4,8 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { Notice } from '../../components/notice.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -59,7 +61,7 @@ const AddPasskey = ({ onAdded }) => {
   };
 
   return html`<${Card} title="Add a passkey on this device">
-    ${problem ? html`<div class="notice warn"><p>${problem}</p></div>` : null}
+    ${problem ? html`<${Notice} tone="warn"><p>${problem}</p><//>` : null}
     <form class="row" onSubmit=${add}>
       <div class="spacer">
         <${TextField}
@@ -100,17 +102,15 @@ const PasskeyRow = ({ passkey, onRemove }) =>
     <td><${Time} at=${passkey.createdAt} /></td>
     <td><${Time} at=${passkey.lastUsedAt} /></td>
     <td class="small">${passkey.transports.join(', ') || DASH}</td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        <${ActionButton}
-          class="small icon danger"
-          onClick=${() => onRemove(passkey)}
-          label=${`Remove passkey ${passkey.label}`}
-        >
-          <${Icon} name="trash" />
-        <//>
-      </div>
-    </td>
+    <${ActionsCell}>
+      <${ActionButton}
+        class="small icon danger"
+        onClick=${() => onRemove(passkey)}
+        label=${`Remove passkey ${passkey.label}`}
+      >
+        <${Icon} name="trash" />
+      <//>
+    <//>
   </tr>`;
 
 /**
@@ -159,7 +159,7 @@ export const PasskeysPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No passkeys">Add one above to sign in from this device.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Passkeys"
         columns=${['Name', 'Added', 'Last used', 'Transports', ACTIONS_COLUMN]}
       >

@@ -246,3 +246,27 @@ export const ChipsField = ({ label, values, onChange, placeholder, hint }) => {
     ${hint ? html`<span class="hint" id=${`${id}-hint`}>${hint}</span>` : null}
   </div>`;
 };
+
+/**
+ * A group of related fields under a legend, `grid` laying them out in
+ * columns.
+ *
+ * @param {{ legend: Markup, grid?: boolean, children: Markup }} props - The
+ * group's name, whether its fields sit in a grid, and the fields
+ * @returns {Markup} The fieldset
+ */
+export const Fieldset = ({ legend, grid, children }) =>
+  html`<fieldset>
+    <legend>${legend}</legend>
+    ${grid ? html`<div class="form-grid">${children}</div>` : children}
+  </fieldset>`;
+
+/**
+ * The buttons that end a form or a dialog, right-aligned, the primary one
+ * last.
+ *
+ * @param {{ children: Markup }} props - The buttons
+ * @returns {Markup} The button row
+ */
+export const FormActions = ({ children }) =>
+  html`<div class="actions">${children}</div>`;

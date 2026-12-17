@@ -106,6 +106,30 @@ export const CopyButton = ({ text, label = 'Copy' }) => {
 };
 
 /**
+ * A value to copy (a command, a code, a link) with a copy button beside it.
+ * `link` shows a URL as a link that opens in a new tab, without handing the
+ * page a window reference or this page's address.
+ *
+ * @param {{ value: string, label?: string, link?: boolean }} props - The
+ * value, the button text, and whether the value is a link
+ * @returns {Markup} The value and its button
+ */
+export const CopyValue = ({ value, label = 'Copy', link }) =>
+  html`<div class="secret-once">
+    ${
+      link
+        ? html`<a
+            class="mono"
+            href=${value}
+            target="_blank"
+            rel="noopener noreferrer"
+            >${value}</a
+          >`
+        : html`<code>${value}</code>`
+    }<${CopyButton} text=${value} label=${label} />
+  </div>`;
+
+/**
  * A value shown once (new API token, invite link): copy it now, it is not
  * retrievable later.
  *
@@ -118,8 +142,6 @@ export const SecretOnce = ({
   note = 'Copy it now: it is not shown again.',
 }) =>
   html`<div class="stack">
-    <div class="secret-once">
-      <code>${value}</code><${CopyButton} text=${value} />
-    </div>
+    <${CopyValue} value=${value} />
     <p class="muted small">${note}</p>
   </div>`;

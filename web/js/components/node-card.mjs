@@ -2,7 +2,8 @@ import { bytes, DASH, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href } from '../lib/router.mjs';
-import { Badge, Entry, Meter, Time } from './ui.mjs';
+import { Entry, KeyValues } from './key-values.mjs';
+import { Badge, Meter, Time } from './ui.mjs';
 
 /** @import { Markup, NodeMetrics } from '../types.d.ts' */
 
@@ -94,7 +95,7 @@ const NodeFacts = ({ node, metrics, running }) => {
         .join(' · ')
     : DASH;
 
-  return html`<dl class="kv small">
+  return html`<${KeyValues} small=${true}>
     <${Entry} term="Load">${load}<//>
     <${Entry} term="Temperature"
       >${metrics.tempC === null ? DASH : `${Math.round(metrics.tempC)} °C`}<//
@@ -109,7 +110,7 @@ const NodeFacts = ({ node, metrics, running }) => {
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
     <${TunnelEntry} tunnel=${node.tunnel} />
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
-  </dl>`;
+  <//>`;
 };
 
 /**

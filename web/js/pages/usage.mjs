@@ -1,4 +1,5 @@
 import { LineChart } from '../components/chart.mjs';
+import { StatGrid } from '../components/stat-grid.mjs';
 import {
   Card,
   DataTable,
@@ -63,13 +64,13 @@ const Totals = ({ totals }) => {
     return null;
   }
 
-  return html`<div class="stats">
+  return html`<${StatGrid}>
     <${Stat} label="Tokens" value=${compact(totalTokens(totals))} />
     <${Stat} label="Input" value=${compact(totals.inputTokens)} />
     <${Stat} label="Output" value=${compact(totals.outputTokens)} />
     <${Stat} label="Cache read" value=${compact(totals.cacheReadTokens)} />
     <${Stat} label="Reported cost" value=${usd(totals.costUsd)} />
-  </div>`;
+  <//>`;
 };
 
 /**

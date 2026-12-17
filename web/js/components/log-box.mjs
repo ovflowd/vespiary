@@ -1,0 +1,50 @@
+import { classes, html } from '../lib/html.mjs';
+
+/** @import { Ref } from 'preact' */
+/** @import { Markup } from '../types.d.ts' */
+
+/**
+ * @typedef {object} LogBoxProps
+ * @property {string} label - Accessible name, e.g. `Agent output`
+ * @property {string} text - The text, shown as is
+ * @property {string} [empty] - What to show without text, `(empty)` by default
+ * @property {boolean} [tall] - Grow to most of the screen before scrolling
+ * @property {boolean} [terminal] - Terminal output: keep its own line breaks
+ * and shrink the font to fit its widest line, down to a readable size
+ * @property {Ref<HTMLPreElement>} [boxRef] - The text element, for callers
+ * that scroll it
+ * @property {() => void} [onScroll] - Called when the text scrolls
+ */
+
+/**
+ * Monospace text on a dark panel: logs, terminal output, raw JSON. It scrolls
+ * by itself and is a named region that takes keyboard focus, so it can be
+ * found and scrolled without a mouse (a bare `pre` may not carry a name).
+ *
+ * The text sits in a container whether or not it is a terminal view, the one
+ * its terminal font is sized against, so switching `terminal` keeps the same
+ * text element and where the reader scrolled to.
+ *
+ * @param {LogBoxProps} props - The text, its name and how it is laid out
+ * @returns {Markup} The text panel
+ */
+export const LogBox = ({
+  label,
+  text,
+  empty = '(empty)',
+  tall,
+  terminal,
+  boxRef,
+  onScroll,
+}) =>
+  html`<div class=${terminal ? 'terminal-fit' : undefined}>
+    <pre
+      ref=${boxRef}
+      class=${classes('log', tall && 'tall', terminal && 'terminal')}
+      role="region"
+      tabindex="0"
+      aria-label=${label}
+      onScroll=${onScroll}
+    >
+${text || empty}</pre>
+  </div>`;
