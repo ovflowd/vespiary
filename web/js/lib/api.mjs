@@ -68,7 +68,8 @@ export const fieldErrors = details => {
  *
  * @param {string} method - HTTP method
  * @param {unknown} body - JSON body, or undefined for none
- * @param {RequestOptions} options - Extra headers and an abort signal
+ * @param {RequestOptions} options - Extra headers, an abort signal and
+ * whether the request outlives the page
  * @returns {RequestInit} Options for `fetch`
  */
 const requestInit = (method, body, options) => {
@@ -87,6 +88,7 @@ const requestInit = (method, body, options) => {
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin',
     signal: options.signal,
+    keepalive: options.keepalive,
   };
 };
 

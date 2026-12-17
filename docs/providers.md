@@ -136,7 +136,12 @@ home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`), with a minimal environm
 the link, the code and the outcome from the CLI's output, and shows them to you. The CLI prints
 them and waits; it opens nothing, so the link works from your laptop or phone. When the CLI
 finishes, the daemon runs the account's test and the provider status looks again. A sign-in waits
-at most 15 minutes, one runs per account at a time, and Ctrl-C (or closing the dialog) cancels it.
+at most 15 minutes and one runs per account at a time. Leaving it any way before it ends cancels
+it: Ctrl-C, cancelling the code prompt, a code the daemon refuses when stdin is not a terminal (on a
+terminal you are asked again), closing the dialog or the browser tab. Starting again from the same
+token or browser session replaces your own running sign-in. One whose follower is gone (another
+admin's terminal, a crashed laptop) is stopped with `vespiary accounts login <id> --cancel` or the
+dialog's "Stop the running sign-in", by any admin.
 Logins live on the node that ran them: sign in on each node that runs the account's jobs, by
 pointing `--url` at it or running the command there.
 
@@ -152,7 +157,8 @@ pointing `--url` at it or running the command there.
 Codex's device code login must be turned on in your ChatGPT security settings, or by a workspace
 admin, or the sign-in fails with a message saying so. Claude Code's and Codex's flows were checked
 against Claude Code 2.1.352 and Codex 0.178.0; Grok's output is matched loosely (a link on an x.ai
-host and a code), since xAI doesn't document it. If a CLI changes its wording and the sign-in can't
+host and a code of 4-12 letters or digits, with a digit or in capitals), since xAI doesn't document
+it, and its link shows as soon as it is read even when no code matches. If a CLI changes its wording and the sign-in can't
 find the link, `accounts login --print` still gives you the command to run by hand.
 
 ## Claude Code

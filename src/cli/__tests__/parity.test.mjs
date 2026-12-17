@@ -163,7 +163,8 @@ const signInAccount = async behaviour => {
 
 /**
  * Reaches the sign-in routes the dashboard calls: a pasted code the fake CLI
- * refuses, and a sign-in cancelled with Ctrl-C while it starts.
+ * refuses, a sign-in cancelled with Ctrl-C while it starts, and one stopped
+ * by account while another command follows it.
  *
  * @returns {Promise<void>}
  */
@@ -180,6 +181,13 @@ async function signInRoutes() {
   process.emit('SIGINT');
   const cancelled = await pending;
   assert.equal(cancelled.code, 130, cancelled.stderr);
+
+  const followed = run(['accounts', 'login', slow]);
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  const stopped = await run(['accounts', 'login', slow, '--cancel']);
+  assert.equal(stopped.code, 0, stopped.stderr);
+  const ended = await followed;
+  assert.equal(ended.code, 1, ended.stderr);
 }
 
 before(async () => {

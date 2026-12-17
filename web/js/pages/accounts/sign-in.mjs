@@ -18,21 +18,51 @@ import { loginEnded, loginStatus } from '../../lib/login.mjs';
 
 /**
  * Cancels a sign-in nobody follows any more; one that already ended is fine.
+ * `keepalive` lets the request finish when the page itself goes away.
  *
  * @param {{ id: string }} session - The sign-in
  * @returns {Promise<void>}
  */
 const cancelLogin = async session => {
   try {
-    await api.del(`/login-sessions/${encodeURIComponent(session.id)}`);
+    await api.del(`/login-sessions/${encodeURIComponent(session.id)}`, {
+      keepalive: true,
+    });
   } catch {
     // It ended or expired on its own meanwhile.
   }
 };
 
 /**
- * Follows a sign-in until it ends, and cancels it when the dialog goes away
- * first, so no CLI waits on a node for nobody.
+ * Whether a polling error means the sign-in is gone for good: the node no
+ * longer knows it (it ended long ago, or the daemon restarted), or this tab
+ * is signed out.
+ *
+ * @param {unknown} error - The error
+ * @returns {boolean} True when polling again cannot help
+ */
+export const isGone = error => {
+  const status = /** @type {{ status?: number }} */ (error)?.status;
+
+  return status === 404 || status === 401;
+};
+
+/**
+ * Whether a start failed because the account's sign-in is already running.
+ * Only that one can be stopped from the dialog, not the node's limit.
+ *
+ * @param {unknown} error - The start's error
+ * @returns {boolean} True for the account's own conflict
+ */
+export const isRunningConflict = error => {
+  const { status, message } = /** @type {any} */ (error ?? {});
+
+  return status === 409 && /already running/.test(message ?? '');
+};
+
+/**
+ * Follows a sign-in until it ends, and cancels it when the dialog, or the
+ * whole page, goes away first, so no CLI waits on a node for nobody.
  *
  * @param {any} session - The sign-in, or null before it starts
  * @param {(session: any) => void} update - Takes each new state
@@ -42,6 +72,8 @@ const cancelLogin = async session => {
 const useFollow = (session, update, fail) => {
   const id = session?.id ?? null;
   const ended = loginEnded(session);
+  const live = useRef(session);
+  live.current = session;
 
   useEffect(() => {
     if (!id || ended) {
@@ -53,6 +85,17 @@ const useFollow = (session, update, fail) => {
         const next = await api.get(`/login-sessions/${encodeURIComponent(id)}`);
         update(next);
       } catch (error) {
+        if (isGone(error)) {
+          clearInterval(timer);
+          update({
+            ...live.current,
+            state: 'failed',
+            url: null,
+            userCode: null,
+            detail: 'the node no longer knows this sign-in: start again',
+          });
+        }
+
         fail(/** @type {Error} */ (error));
       }
     }, LOGIN_POLL_MS);
@@ -60,18 +103,50 @@ const useFollow = (session, update, fail) => {
     return () => clearInterval(timer);
   }, [id, ended]);
 
-  const live = useRef(session);
-  live.current = session;
-
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    /** Cancels the running sign-in when the tab closes or reloads. */
+    const leave = () => {
       const current = live.current;
       if (current?.id === id && !loginEnded(current)) {
         void cancelLogin(current);
       }
-    },
-    [id]
-  );
+    };
+    window.addEventListener('pagehide', leave);
+
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [id]);
+};
+
+/**
+ * Offers to stop the account's running sign-in after a start met one: one
+ * whose CLI or tab is gone would otherwise hold the account until it times
+ * out.
+ *
+ * @param {{ accountId: string, onStopped: () => void }} props - The account
+ * and what to do once it is stopped
+ * @returns {Markup} The button
+ */
+const StopRunning = ({ accountId, onStopped }) => {
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  /** Stops the sign-in, then lets the dialog start again. */
+  const stop = async () => {
+    try {
+      await api.del(`/accounts/${encodeURIComponent(accountId)}/login`);
+      onStopped();
+    } catch (caught) {
+      setError(/** @type {Error} */ (caught).message);
+    }
+  };
+
+  return html`<div class="stack">
+    <${FormError} message=${error} />
+    <div class="actions">
+      <button type="button" onClick=${stop}>Stop the running sign-in</button>
+    </div>
+  </div>`;
 };
 
 /**
@@ -291,8 +366,18 @@ export const SignIn = ({ account, onClose, onDone }) => {
     />`;
   }
 
+  const running = !session && isRunningConflict(error);
+
   return html`<div class="stack">
     <${ErrorNotice} error=${info.error ?? error} retry=${info.reload} />
+    ${
+      running
+        ? html`<${StopRunning}
+            accountId=${account.id}
+            onStopped=${() => setError(null)}
+          />`
+        : null
+    }
     ${info.loading && !session ? null : body}
     <div class="actions">
       ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}>Try again</button>` : null}

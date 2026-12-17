@@ -1,6 +1,6 @@
 import { createDetector } from './detector.mjs';
 import { createLoginSessions } from './login-sessions.mjs';
-import { createLoginTerminals } from './login-terminal.mjs';
+import { clearStaleLogins, createLoginTerminals } from './login-terminal.mjs';
 import { listProviders } from './registry.mjs';
 import { validateProviderRoles } from './roles.mjs';
 import { registerProviderRoutes } from './routes.mjs';
@@ -69,6 +69,12 @@ export const createProvidersModule = (options = {}) => {
      */
     async start(ctx) {
       const { services } = ctx;
+
+      // Tests bring their own terminals and leave the real tmux alone.
+      if (!options.terminals) {
+        await clearStaleLogins();
+      }
+
       cleanups.push(
         services.settings.registerValidator((section, _value, all) =>
           validateProviderRoles(section, all)

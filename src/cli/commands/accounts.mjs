@@ -11,7 +11,7 @@ import {
 import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
-import { runGuidedLogin } from '../login.mjs';
+import { cancelLogin, runGuidedLogin } from '../login.mjs';
 import {
   ACCOUNT_WINDOW_COLUMNS,
   fetchLimits,
@@ -225,13 +225,13 @@ const registerListAndAdd = (io, accounts) => {
 };
 
 /**
- * Registers `accounts login` and `accounts update`.
+ * Registers `accounts login`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} accounts - The `accounts` command
  * @returns {void}
  */
-const registerLoginAndUpdate = (io, accounts) => {
+const registerLogin = (io, accounts) => {
   const login = accounts
     .command('login')
     .argument('<account>', ACCOUNT_REF)
@@ -240,6 +240,10 @@ const registerLoginAndUpdate = (io, accounts) => {
       'the sign-in method (see --print), e.g. console or setup-token for Claude'
     )
     .option('--print', 'only print the login command and the methods')
+    .option(
+      '--cancel',
+      'cancel the running sign-in of the account, whoever started it'
+    )
     .description(
       "sign an account in through the daemon's node: prints a link and a code, takes the code the page shows"
     );
@@ -248,6 +252,7 @@ const registerLoginAndUpdate = (io, accounts) => {
     'vespiary accounts login codex/default',
     'vespiary accounts login claude/team --method setup-token',
     'vespiary --url https://vespiary.example accounts login acc_123',
+    'vespiary accounts login codex/default --cancel',
   ]);
   bind(io, clientOptions(login), async (ctx, ref) => {
     const client = await ctx.client();
@@ -261,9 +266,24 @@ const registerLoginAndUpdate = (io, accounts) => {
       return;
     }
 
+    if (ctx.opts.cancel) {
+      await cancelLogin(ctx, client, id);
+
+      return;
+    }
+
     await runGuidedLogin(ctx, client, { id, method: ctx.opts.method });
   });
+};
 
+/**
+ * Registers `accounts update`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} accounts - The `accounts` command
+ * @returns {void}
+ */
+const registerUpdate = (io, accounts) => {
   const update = accounts
     .command('update')
     .argument('<account>', ACCOUNT_REF)
@@ -311,6 +331,7 @@ export const registerAccountCommands = (io, program) => {
     .description('provider credentials the swarm and orchestrator use');
 
   registerListAndAdd(io, accounts);
-  registerLoginAndUpdate(io, accounts);
+  registerLogin(io, accounts);
+  registerUpdate(io, accounts);
   registerAccountChecks(io, accounts);
 };

@@ -9,7 +9,7 @@ import { accountHome } from './accounts.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
-import { loginFlowsFor } from './login-sessions.mjs';
+import { loginFlowsFor } from './login-cli.mjs';
 import { loginNeeded } from './login.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { adapterRoleProblem } from './roles.mjs';
@@ -325,6 +325,21 @@ const registerLoginRoutes = (app, ctx, logins) => {
       reply.status(201);
 
       return session;
+    }
+  );
+
+  // Any admin may stop an account's sign-in, whoever started it, so one
+  // whose follower is gone does not hold the account until it times out.
+  app.delete(
+    '/accounts/:id/login',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+      const account = await ctx.services.accounts.get(id);
+
+      noStore(reply);
+
+      return logins.cancelAccount(account.id);
     }
   );
 

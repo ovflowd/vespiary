@@ -1,17 +1,13 @@
-import { mkdir } from 'node:fs/promises';
-
-import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
-import { minimalEnv } from '#core/process.mjs';
 
-import { accountHome } from './accounts.mjs';
 import {
-  ACCOUNT_HOME_MODE,
   LOGIN_MAX_ACTIVE,
   LOGIN_POLL_MS,
   LOGIN_RETAIN_MS,
   LOGIN_TIMEOUT_MS,
 } from './constants.mjs';
+import { pickFlow, startCli } from './login-cli.mjs';
 import { readLoginOutput } from './login-output.mjs';
 import { getProvider } from './registry.mjs';
 
@@ -67,6 +63,8 @@ import { getProvider } from './registry.mjs';
  * @property {string | null} token - A `token` flow's token, until stored
  * @property {boolean} codeSent - Whether a pasted code went in
  * @property {boolean} busy - Whether a tick is running
+ * @property {boolean} starting - Whether its CLI is still being started; the
+ * account stays taken until it is, even when the session was cancelled
  * @property {LoginTerminal | null} terminal - The CLI, while it runs
  * @property {NodeJS.Timeout | null} timer - The poll timer
  */
@@ -110,55 +108,6 @@ const viewOf = session => {
     expiresAt: session.expiresAt,
     detail: session.detail,
   };
-};
-
-/**
- * The guided sign-ins an account can use: its provider's flows for its kind.
- *
- * @param {Account} account - The account
- * @returns {LoginFlow[]} The flows, the default first
- */
-export const loginFlowsFor = account => {
-  const adapter = getProvider(account.provider);
-
-  return (adapter.login?.flows ?? []).filter(
-    flow => flow.authKind === account.authKind
-  );
-};
-
-/**
- * The flow a sign-in runs: the one asked for, or the account's default.
- *
- * @param {Account} account - The account
- * @param {string | undefined} method - The method asked for
- * @returns {LoginFlow} The flow
- */
-const pickFlow = (account, method) => {
-  const adapter = getProvider(account.provider);
-  const flows = loginFlowsFor(account);
-
-  if (flows.length === 0) {
-    if (account.authKind === 'api_key') {
-      throw invalid(
-        `account ${account.id} uses an API key: replace the key instead`
-      );
-    }
-
-    throw invalid(
-      adapter.login?.unguided ??
-        `${adapter.label} has no guided sign-in for ${account.authKind} accounts`
-    );
-  }
-
-  const flow = method ? flows.find(item => item.method === method) : flows[0];
-
-  if (!flow) {
-    throw invalid(
-      `unknown sign-in method ${JSON.stringify(method)}: use ${flows.map(item => item.method).join(', ')}`
-    );
-  }
-
-  return flow;
 };
 
 /**
@@ -254,6 +203,11 @@ const verify = async (manager, session) => {
   session.token = null;
   await release(session);
 
+  // A cancel while the CLI was stopped wins: nothing is stored.
+  if (isFinal(session)) {
+    return;
+  }
+
   try {
     if (session.flow.kind === 'token') {
       if (!token) {
@@ -266,6 +220,11 @@ const verify = async (manager, session) => {
     }
 
     const result = await accounts.test(session.account.id);
+
+    if (isFinal(session)) {
+      return;
+    }
+
     manager.deps.onFinished?.(session.account.provider);
     const detail =
       result.detail ?? (result.ok ? 'signed in' : 'the account test failed');
@@ -307,11 +266,11 @@ const advance = (session, output) => {
     return;
   }
 
-  if (session.flow.kind !== 'device') {
-    session.state = 'waiting_for_code';
-  } else if (session.userCode) {
-    session.state = 'waiting_for_user';
-  }
+  // A device link shows even before its code is read: device links often
+  // carry the code, and a code printed in an unexpected shape must not hide
+  // the link for the whole sign-in.
+  session.state =
+    session.flow.kind === 'device' ? 'waiting_for_user' : 'waiting_for_code';
 };
 
 /**
@@ -426,20 +385,43 @@ const owned = ({ sessions }, id, owner) => {
 };
 
 /**
- * The environment of a sign-in's CLI: the non-secret basics and the
- * account's home, nothing of the daemon's own credentials.
+ * Whether a session holds its account: it runs, or its CLI is still being
+ * started (and would be stopped by name once it is).
  *
- * @param {LoginSessionsDeps} deps - The daemon's environment
- * @param {ProviderAdapter} adapter - The provider
- * @param {string} home - The account's home
- * @returns {Record<string, string>} The environment
+ * @param {LoginSession} session - The session
+ * @returns {boolean} True while it holds the account
  */
-const loginEnv = (deps, adapter, home) => ({
-  LANG: 'C.UTF-8',
-  ...minimalEnv(deps.env ?? process.env),
-  TERM: 'xterm-256color',
-  ...adapter.credentialEnvFor('cli_login', null, home),
-});
+const occupies = session => !isFinal(session) || session.starting;
+
+/**
+ * The running sign-in of an account, if any.
+ *
+ * @param {Manager} manager - The sign-ins
+ * @param {string} accountId - The account
+ * @returns {LoginSession | undefined} The session
+ */
+const activeFor = ({ sessions }, accountId) =>
+  [...sessions.values()].find(
+    item => item.account.id === accountId && !isFinal(item)
+  );
+
+/**
+ * Cancels the caller's own running sign-in of an account, so a retry after a
+ * lost CLI or a reloaded tab starts over instead of meeting a conflict. A
+ * session still starting, or someone else's, is left alone.
+ *
+ * @param {Manager} manager - The sign-ins
+ * @param {Account} account - The account
+ * @param {LoginOwner} owner - Who starts the new one
+ * @returns {Promise<void>}
+ */
+const replaceOwn = async (manager, account, owner) => {
+  const previous = activeFor(manager, account.id);
+
+  if (previous && previous.owner.key === owner.key && !previous.starting) {
+    await finish(manager, previous, 'cancelled', 'replaced by a new sign-in');
+  }
+};
 
 /**
  * Refuses a second sign-in of an account, and more than a node should run.
@@ -449,53 +431,16 @@ const loginEnv = (deps, adapter, home) => ({
  * @returns {void}
  */
 const assertRoom = ({ sessions }, account) => {
-  const active = [...sessions.values()].filter(item => !isFinal(item));
+  const active = [...sessions.values()].filter(occupies);
 
   if (active.some(item => item.account.id === account.id)) {
     throw conflict(
-      `a sign-in for ${account.id} is already running: cancel it first`
+      `a sign-in for ${account.id} is already running: cancel it with \`vespiary accounts login ${account.id} --cancel\` or from the dashboard`
     );
   }
 
   if (active.length >= LOGIN_MAX_ACTIVE) {
     throw conflict('too many sign-ins are running on this node');
-  }
-};
-
-/**
- * Starts a flow's CLI in the account's home.
- *
- * @param {LoginSessionsDeps} deps - Settings and the terminal factory
- * @param {Account} account - The account
- * @param {LoginFlow} flow - The flow
- * @returns {Promise<LoginTerminal>} The running CLI
- */
-const startCli = async (deps, account, flow) => {
-  const adapter = getProvider(account.provider);
-  const providers = await deps.providers();
-  const settings = /** @type {{ command?: string }} */ (
-    providers[adapter.id] ?? {}
-  );
-  const home = accountHome(deps.home, account.id);
-  await mkdir(home, { recursive: true, mode: ACCOUNT_HOME_MODE });
-
-  try {
-    const terminal = await deps.terminals({
-      name: `vespiary-login-${account.id}`,
-      command: settings.command ?? adapter.id,
-      args: flow.args,
-      env: loginEnv(deps, adapter, home),
-      cwd: home,
-      tty: flow.tty,
-    });
-
-    return terminal;
-  } catch (error) {
-    const reason = /** @type {Error} */ (error).message;
-    throw unavailable(
-      `cannot start the ${adapter.label} sign-in: ${reason}`,
-      error
-    );
   }
 };
 
@@ -512,8 +457,8 @@ const startCli = async (deps, account, flow) => {
 const start = async (manager, account, { method, owner }) => {
   const { deps } = manager;
   const flow = pickFlow(account, method);
+  await replaceOwn(manager, account, owner);
   assertRoom(manager, account);
-  const terminal = await startCli(deps, account, flow);
   const now = deps.clock.now();
   /** @type {LoginSession} */
   const session = {
@@ -532,10 +477,31 @@ const start = async (manager, account, { method, owner }) => {
     token: null,
     codeSent: false,
     busy: false,
-    terminal,
+    starting: true,
+    terminal: null,
     timer: null,
   };
+  // Taken before the first await, so a concurrent start meets a conflict.
   manager.sessions.set(session.id, session);
+  /** @type {LoginTerminal} */
+  let terminal;
+
+  try {
+    terminal = await startCli(deps, account, flow);
+  } catch (error) {
+    manager.sessions.delete(session.id);
+    throw error;
+  }
+
+  if (isFinal(session)) {
+    await terminal.stop().catch(() => {});
+    session.starting = false;
+
+    return viewOf(session);
+  }
+
+  session.terminal = terminal;
+  session.starting = false;
   session.timer = setInterval(() => {
     void guardedTick(manager, session);
   }, manager.pollMs);
@@ -635,6 +601,27 @@ export const createLoginSessions = deps => {
      */
     async cancel(id, owner) {
       const session = owned(manager, id, owner);
+      await finish(manager, session, 'cancelled', 'cancelled');
+
+      return viewOf(session);
+    },
+
+    /**
+     * Cancels the running sign-in of an account, whoever started it: the way
+     * out when the one following it is gone (another admin's CLI, a closed
+     * tab). The answer carries no link or code, since a finished session
+     * shows none.
+     *
+     * @param {string} accountId - The account
+     * @returns {Promise<LoginSessionView>} The cancelled session
+     */
+    async cancelAccount(accountId) {
+      const session = activeFor(manager, accountId);
+
+      if (!session) {
+        throw notFound(`no sign-in of ${accountId} is running`);
+      }
+
       await finish(manager, session, 'cancelled', 'cancelled');
 
       return viewOf(session);

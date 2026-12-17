@@ -12,12 +12,23 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { accountHome } from '../accounts.mjs';
 import { createLoginSessions } from '../login-sessions.mjs';
-import { startPipeTerminal, startTmuxTerminal } from '../login-terminal.mjs';
+import {
+  clearStaleLogins,
+  startPipeTerminal,
+  startTmuxTerminal,
+} from '../login-terminal.mjs';
 import { getProvider } from '../registry.mjs';
 import { createAccountTester } from '../testers.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
-/** @import { LoginOwner, LoginSessionView } from '../types.d.ts' */
+/**
+ * @import {
+ *   LoginOwner,
+ *   LoginSessionView,
+ *   LoginTerminal,
+ *   LoginTerminalOptions,
+ * } from '../types.d.ts'
+ */
 
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
@@ -277,8 +288,9 @@ describe('guided sign-in', () => {
       { mode: 'hang' }
     );
     const started = await t.start(account);
-    await assert.rejects(t.start(account), error =>
-      hasErrorCode(error, 'E_CONFLICT')
+    await assert.rejects(
+      t.logins.start(account, { owner: { ...OWNER, key: 'web:other' } }),
+      error => hasErrorCode(error, 'E_CONFLICT')
     );
     const cancelled = await t.logins.cancel(started.id, OWNER);
     assert.equal(cancelled.state, 'cancelled');
@@ -402,4 +414,195 @@ describe('guided sign-in', () => {
       assert.equal(left.filter(name => name.endsWith('.env.json')).length, 0);
     }
   );
+
+  it('lets only one of two concurrent starts run', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const pending = t.start(account);
+    const results = await Promise.allSettled([
+      t.logins.start(account, { owner: { ...OWNER, key: 'web:a' } }),
+      t.logins.start(account, { owner: { ...OWNER, key: 'web:b' } }),
+    ]);
+    // The first start above still holds the account while it starts.
+    assert.ok(results.every(result => result.status === 'rejected'));
+    await pending;
+
+    const other = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const pair = await Promise.allSettled([
+      t.logins.start(other, { owner: { ...OWNER, key: 'web:a' } }),
+      t.logins.start(other, { owner: { ...OWNER, key: 'web:b' } }),
+    ]);
+    const won = pair.filter(result => result.status === 'fulfilled');
+    const lost = pair.filter(result => result.status === 'rejected');
+    assert.equal(won.length, 1);
+    assert.equal(lost.length, 1);
+    assert.ok(hasErrorCode(lost[0].reason, 'E_CONFLICT'));
+    await t.logins.stopAll();
+  });
+
+  it("replaces the caller's own running sign-in, and lets any admin cancel one by account", async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const first = await t.start(account);
+    await t.until(first.id, ['waiting_for_user']);
+    const second = await t.start(account);
+    const replaced = t.logins.get(first.id, OWNER);
+    assert.equal(replaced.state, 'cancelled');
+    assert.equal(replaced.detail, 'replaced by a new sign-in');
+
+    const cancelled = await t.logins.cancelAccount(account.id);
+    assert.equal(cancelled.id, second.id);
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal(cancelled.url, null);
+    await assert.rejects(t.logins.cancelAccount(account.id), error =>
+      hasErrorCode(error, 'E_NOT_FOUND')
+    );
+  });
+});
+
+/**
+ * A terminal that shows fixed output and exits as told, for states the fake
+ * CLI cannot reach on cue.
+ *
+ * @param {{ output: string, exit?: { code: number | null } | null }} script
+ * - What it shows and how it exits
+ * @returns {{ factory: (options: LoginTerminalOptions) => Promise<LoginTerminal>,
+ *   started: LoginTerminalOptions[], stopGate: PromiseWithResolvers<void> }}
+ *   The factory, the options it got and a gate that holds `stop`
+ */
+const scriptedTerminals = script => {
+  /** @type {LoginTerminalOptions[]} */
+  const started = [];
+  /** @type {PromiseWithResolvers<void>} */
+  const stopGate = Promise.withResolvers();
+
+  return {
+    started,
+    stopGate,
+    factory: async options => {
+      started.push(options);
+
+      return {
+        read: async () => script.output,
+        writeLine: async () => {},
+        exit: async () => script.exit ?? null,
+        stop: () => stopGate.promise,
+      };
+    },
+  };
+};
+
+/**
+ * Sign-ins on a scripted terminal, with recorded credential updates.
+ *
+ * @param {ReturnType<typeof scriptedTerminals>} terminals - The terminals
+ * @param {NodeJS.ProcessEnv} [env] - The daemon's environment
+ */
+const scripted = (terminals, env) => {
+  /** @type {any[]} */
+  const updates = [];
+  const logins = createLoginSessions({
+    services: /** @type {any} */ ({
+      audit: { record: async () => {} },
+      accounts: {
+        update: async (/** @type {string} */ id, /** @type {any} */ patch) => {
+          updates.push({ id, patch });
+        },
+        test: async () => ({ ok: true, detail: 'ok' }),
+      },
+    }),
+    log: { info: () => {}, warn: () => {} },
+    clock: { now: () => Date.now() },
+    home,
+    providers,
+    terminals: terminals.factory,
+    env,
+    pollMs: 20,
+  });
+
+  return { logins, updates };
+};
+
+describe('guided sign-in edge cases', () => {
+  it('stores no token when the sign-in is cancelled while it verifies', async () => {
+    const terminals = scriptedTerminals({
+      output:
+        'Long-lived authentication token created\nYour OAuth token: sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAA\n',
+      exit: { code: 0 },
+    });
+    const { logins, updates } = scripted(terminals);
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'oauth_token',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'verifying');
+    await logins.cancel(started.id, OWNER);
+    terminals.stopGate.resolve();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(logins.get(started.id, OWNER).state, 'cancelled');
+    assert.deepEqual(updates, []);
+  });
+
+  it('shows a device link even when no code could be read', async () => {
+    const terminals = scriptedTerminals({
+      output: 'Open https://accounts.x.ai/device?user_code=xyz to sign in\n',
+    });
+    const { logins } = scripted(terminals);
+    terminals.stopGate.resolve();
+    const account = await makeAccount({
+      provider: 'grok',
+      authKind: 'cli_login',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(
+      () => logins.get(started.id, OWNER).state === 'waiting_for_user'
+    );
+    const waiting = logins.get(started.id, OWNER);
+    assert.equal(waiting.url, 'https://accounts.x.ai/device?user_code=xyz');
+    assert.equal(waiting.userCode, null);
+    await logins.stopAll();
+  });
+
+  it('gives the CLI a browser that opens nothing', async () => {
+    const terminals = scriptedTerminals({ output: '' });
+    const { logins } = scripted(terminals, {
+      PATH: '/usr/bin',
+      DISPLAY: ':0',
+      BROWSER: 'firefox',
+      ANTHROPIC_API_KEY: 'sk-daemon',
+    });
+    terminals.stopGate.resolve();
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'cli_login',
+    });
+    await logins.start(account, { owner: OWNER });
+    const [options] = terminals.started;
+    assert.equal(options.env.BROWSER, 'true');
+    assert.equal(options.env.DISPLAY, undefined);
+    assert.equal(options.env.ANTHROPIC_API_KEY, undefined);
+    await logins.stopAll();
+  });
+
+  it('ends the sign-ins a previous daemon left behind', async () => {
+    /** @type {string[][]} */
+    const calls = [];
+    await clearStaleLogins({
+      run: async args => {
+        calls.push(args);
+        throw new Error('no server running');
+      },
+    });
+    assert.deepEqual(calls, [['kill-server']]);
+  });
 });

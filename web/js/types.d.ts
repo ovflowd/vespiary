@@ -10,6 +10,7 @@ export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
 export interface RequestOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  keepalive?: boolean;
 }
 
 /** One event of the shared `/events` stream. */
