@@ -246,6 +246,8 @@ describe('isolated executor (executor.agentUser)', () => {
       },
       { what: "the agent's pid" }
     );
+    const pidText = await readFile(h.paths.job(job.id).pidfile, 'utf8');
+    const wrapperPid = Number(JSON.parse(pidText).pid);
     await h.services.queue.cancel(job.id, { by: 'test' });
     await waitUntil(
       () => pathExists(join(h.paths.job(job.id).dir, STOP_FILE)),
@@ -254,6 +256,12 @@ describe('isolated executor (executor.agentUser)', () => {
     await waitUntil(async () => !isAlive(/** @type {number} */ (agentPid)), {
       what: 'the agent to stop',
     });
+    // The wrapper outlives its agent to clear scratch and write status.json:
+    // removing the home under it fails the cleanup with ENOTEMPTY.
+    await waitUntil(async () => !isAlive(wrapperPid), {
+      what: 'the wrapper to exit',
+    });
+    await waitForState(h.services, job.id, ['cancelled']);
   });
 
   it('leases nothing while the agent launcher runs as another user than configured', async t => {
