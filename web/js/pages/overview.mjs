@@ -1,9 +1,11 @@
+import { Entry, KeyValues } from '../components/key-values.mjs';
 import { NodeCard } from '../components/node-card.mjs';
+import { Notice } from '../components/notice.mjs';
+import { StatGrid } from '../components/stat-grid.mjs';
 import {
   Badge,
   Card,
   Empty,
-  Entry,
   ErrorNotice,
   Loaded,
   Loading,
@@ -46,8 +48,7 @@ const RecentAlerts = () => {
     return null;
   }
 
-  return html`<div class="notice warn" role="status">
-    <strong>Recent alerts</strong>
+  return html`<${Notice} tone="warn" role="status" title="Recent alerts">
     <ul>
       ${alerts.value.slice(0, ALERTS_SHOWN).map(
         alert =>
@@ -57,7 +58,7 @@ const RecentAlerts = () => {
           </li>`
       )}
     </ul>
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -74,8 +75,11 @@ const UsageLimitBanner = ({ current }) => {
     return null;
   }
 
-  return html`<div class="notice danger" role="alert">
-    <strong>The orchestrator is paused on its usage limit</strong>
+  return html`<${Notice}
+    tone="danger"
+    role="alert"
+    title="The orchestrator is paused on its usage limit"
+  >
     <p>
       ${
         limited.resetsAt
@@ -86,7 +90,7 @@ const UsageLimitBanner = ({ current }) => {
       Paused since <${Time} at=${limited.since} />.
     </p>
     <p class="muted small">${limited.text}</p>
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -99,7 +103,7 @@ const Stats = ({ current }) => {
   const { jobs } = current;
   const today = current.usage.today;
 
-  return html`<div class="stats overview-stats">
+  return html`<${StatGrid} class="overview-stats">
     <${Stat}
       label="Running"
       value=${(jobs.running ?? 0) + (jobs.leased ?? 0)}
@@ -132,7 +136,7 @@ const Stats = ({ current }) => {
       href=${href('/usage')}
       hint=${usd(today?.costUsd ?? null)}
     />
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -154,7 +158,7 @@ const OrchestratorCard = ({ current, leader }) => {
   >
     ${
       orchestrator
-        ? html`<dl class="kv">
+        ? html`<${KeyValues}>
             <${Entry} term="State"
               ><${StateBadge} state=${orchestrator.state}
             /><//>
@@ -163,7 +167,7 @@ const OrchestratorCard = ({ current, leader }) => {
             ${orchestrator.model ? html`<${Entry} term="Model">${orchestrator.model}<//>` : null}
             <${Entry} term="Leader">${leaderName}<//>
             ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
-          </dl>`
+          <//>`
         : html`<${Loading} />`
     }
   <//>`;

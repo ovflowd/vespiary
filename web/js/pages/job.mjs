@@ -2,8 +2,10 @@ import { useState } from 'preact/hooks';
 
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
+import { Notice } from '../components/notice.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
+  Card,
   ErrorNotice,
   Loading,
   PageHeader,
@@ -91,7 +93,7 @@ const JobFiles = ({ job, tab, setTab }) => {
   const active = ACTIVE_STATES.includes(job.state);
   const finished = FINISHED_STATES.includes(job.state);
 
-  return html`<section class="card" aria-label="Logs and result">
+  return html`<${Card} label="Logs and result">
     <${Tabs}
       label="Job files"
       value=${tab}
@@ -105,7 +107,7 @@ const JobFiles = ({ job, tab, setTab }) => {
           : html`<${LogView} jobId=${job.id} kind=${tab} active=${active} />`
       }
     </div>
-  </section>`;
+  <//>`;
 };
 
 /**
@@ -132,10 +134,9 @@ const JobView = ({ job, reload, tab, setTab }) =>
     <div class="stack">
       ${
         job.error
-          ? html`<div class="notice danger" role="status">
-              <strong>Last error</strong>
+          ? html`<${Notice} tone="danger" role="status" title="Last error">
               <p>${job.error}</p>
-            </div>`
+            <//>`
           : null
       }
       <${PushNotice} reason=${job.pushError} />

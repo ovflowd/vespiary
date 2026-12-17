@@ -7,6 +7,7 @@ import {
 } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -173,7 +174,7 @@ const FleetRow = ({ item, selected, onSelect, onRemove }) => {
     <td class="num">
       ${tokens === null ? DASH : compact(tokens)}${usage?.costUsd ? ` · ${usd(usage.costUsd)}` : ''}
     </td>
-    <td class="actions-cell">
+    <${ActionsCell}>
       ${
         item.id === MAIN
           ? null
@@ -185,7 +186,7 @@ const FleetRow = ({ item, selected, onSelect, onRemove }) => {
               <${Icon} name="trash" />Remove
             </button>`
       }
-    </td>
+    <//>
   </tr>`;
 };
 

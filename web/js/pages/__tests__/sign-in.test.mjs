@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { CopyValue } from '../../components/buttons.mjs';
 import {
   isGone,
   LoginProgress,
@@ -9,7 +10,8 @@ import {
 } from '../accounts/sign-in.mjs';
 
 /**
- * Every text child and the `href`s of a rendered tree, in order.
+ * Every text child and the `href`s of a rendered tree, in order, with the
+ * copyable values rendered.
  *
  * @param {any} node - A node of the html tag's output
  * @returns {string[]} The pieces
@@ -27,6 +29,11 @@ const texts = node => {
     const text = String(node).trim();
 
     return text ? [text] : [];
+  }
+
+  // A copyable value shows its value as text and hands it to its button.
+  if (node.type === CopyValue) {
+    return texts(CopyValue(node.props));
   }
 
   const own = [node.props?.href, node.props?.text].filter(Boolean);

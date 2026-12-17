@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
+import { FormActions } from '../../components/fields.mjs';
 import { SchemaForm } from '../../components/schema-form.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
@@ -152,7 +153,7 @@ const SectionNote = ({ section, entry }) =>
  * @returns {Markup} The action row
  */
 const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
-  html`<div class="actions">
+  html`<${FormActions}>
     ${NO_RESET.has(section) ? null : html`<button type="button" class="ghost" onClick=${onReset}>Reset to defaults</button>`}
     <button type="button" onClick=${onDiscard} disabled=${!dirty}>
       Discard changes
@@ -165,7 +166,7 @@ const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
     >
       Save ${humanize(section)}
     </button>
-  </div>`;
+  <//>`;
 
 /**
  * The stored values of a section and the edited copy, which follows the stored

@@ -2,7 +2,8 @@ import { useId } from 'preact/hooks';
 
 import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
+import { Notice } from './notice.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
 
@@ -79,17 +80,27 @@ export const PageHeader = ({ title, description, children }) =>
  * A titled section of a page.
  *
  * @param
- * {{ title?: Markup, actions?: Markup, children?: Markup, flush?: boolean, id?: string, class?: string }}
- * props - Heading, header actions, body, and `flush` for edge-to-edge content
+ * {{ title?: Markup, label?: string, actions?: Markup, children?: Markup, flush?: boolean, id?: string, class?: string }}
+ * props - Heading, the accessible name of a card without one, header actions,
+ * body, and `flush` for edge-to-edge content
  * @returns {Markup} The card
  */
-export const Card = ({ title, actions, children, flush, id, class: extra }) => {
+export const Card = ({
+  title,
+  label,
+  actions,
+  children,
+  flush,
+  id,
+  class: extra,
+}) => {
   const headingId = usePrefixedId('card');
 
   return html`<section
-    class=${['card', flush ? 'flush' : '', extra ?? ''].join(' ').trim()}
+    class=${classes('card', flush && 'flush', extra)}
     id=${id}
     aria-labelledby=${title ? headingId : undefined}
+    aria-label=${title ? undefined : label}
   >
     ${
       title || actions
@@ -137,11 +148,10 @@ export const ErrorNotice = ({
     return null;
   }
 
-  return html`<div class="notice danger" role="alert">
-    <strong>${title}</strong>
+  return html`<${Notice} tone="danger" role="alert" title=${title}>
     <p>${error.message}</p>
     ${retry ? html`<button type="button" class="small" onClick=${retry}>Try again</button>` : null}
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -152,7 +162,7 @@ export const ErrorNotice = ({
  */
 export const FormError = ({ message }) =>
   message
-    ? html`<div class="notice danger" role="alert"><p>${message}</p></div>`
+    ? html`<${Notice} tone="danger" role="alert"><p>${message}</p><//>`
     : null;
 
 /**
@@ -190,7 +200,7 @@ export const Loaded = ({ loading, empty, fallback, children }) => {
  * @returns {Markup} The badge
  */
 export const Badge = ({ tone = 'neutral', plain, children, title }) =>
-  html`<span class=${`badge ${tone}${plain ? ' plain' : ''}`} title=${title}
+  html`<span class=${classes('badge', tone, plain && 'plain')} title=${title}
     >${children}</span
   >`;
 
@@ -312,18 +322,19 @@ export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
- * {{ caption: Markup, columns: (Column | null)[], class?: string, children: Markup }}
- * props - Caption, column headers (null ones are skipped), wrapper classes and
- * the rows
+ * {{ caption: Markup, columns: (Column | null)[], card?: boolean, class?: string, children: Markup }}
+ * props - Caption, column headers (null ones are skipped), `card` to sit in a
+ * card of its own edge to edge, the wrapper's classes otherwise, and the rows
  * @returns {Markup} The table
  */
 export const DataTable = ({
   caption,
   columns,
+  card,
   class: wrapper = 'table-wrap',
   children,
 }) =>
-  html`<div class=${wrapper}>
+  html`<div class=${card ? 'card flush table-wrap' : wrapper}>
     <table>
       <caption class="sr-only">
         ${caption}
@@ -339,16 +350,9 @@ export const DataTable = ({
     </table>
   </div>`;
 
-/**
- * A term and its value in a `dl.kv` list.
- *
- * @param {{ term: Markup, children: Markup, class?: string }} props - The term,
- * its value and classes of the value
- * @returns {Markup} The pair
- */
-export const Entry = ({ term, children, class: valueClass }) =>
-  html`<dt>${term}</dt>
-    <dd class=${valueClass}>${children}</dd>`;
+// Moved to its own module with KeyValues; pages written before still import it
+// from here.
+export { Entry } from './key-values.mjs';
 
 /**
  * Points to the CLI command that does the same as a panel.

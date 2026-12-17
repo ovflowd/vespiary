@@ -5,6 +5,7 @@ import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
 import { TextField } from '../fields.mjs';
+import { Notice } from '../notice.mjs';
 import { ErrorNotice, Loading } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -135,14 +136,13 @@ const usePairing = (channelId, onPaired) => {
  */
 const PairingCode = ({ info, error }) => {
   if (info?.code) {
-    return html`<div class="notice">
-      <strong>Pairing code</strong>
+    return html`<${Notice} title="Pairing code">
       <p class="mono big">${info.code}</p>
       <p class="small">
         On the phone: WhatsApp → Linked devices → Link a device → Link with
         phone number instead, and type this code.
       </p>
-    </div>`;
+    <//>`;
   }
 
   if (info?.svg) {
@@ -226,10 +226,9 @@ export const PairingPanel = ({ channelId, onPaired }) => {
   );
 
   if (paired) {
-    return html`<div class="notice ok" role="status">
-      <strong>Paired</strong>
+    return html`<${Notice} tone="ok" role="status" title="Paired">
       <p>WhatsApp is linked. Pick the group next.</p>
-    </div>`;
+    <//>`;
   }
 
   /** @param {any} pairing - The answer with the pairing code */

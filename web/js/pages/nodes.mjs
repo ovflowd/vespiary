@@ -1,4 +1,4 @@
-import { ActionButton, CopyButton } from '../components/buttons.mjs';
+import { ActionButton, CopyValue } from '../components/buttons.mjs';
 import { LineChart } from '../components/chart.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { NodeCard } from '../components/node-card.mjs';
@@ -195,9 +195,7 @@ const AddNodeCard = () => {
         <li>
           On the new machine, with that token in place of
           <code>${'<token>'}</code>:
-          <div class="secret-once">
-            <code>${join}</code><${CopyButton} text=${join} />
-          </div>
+          <${CopyValue} value=${join} />
           Add <code>--capabilities files</code> for a node that runs no jobs.
         </li>
       </ol>

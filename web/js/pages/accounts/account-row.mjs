@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import { Badge, Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -156,14 +157,12 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
       <${Time} at=${account.lastUsedAt} />
       ${account.lastError ? html`<div class="error" title=${account.lastError}>${account.lastError}</div>` : null}
     </td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        <${AccountControls}
-          account=${account}
-          reload=${reload}
-          onReplace=${onReplace}
-          onLogin=${onLogin}
-        />
-      </div>
-    </td>
+    <${ActionsCell}>
+      <${AccountControls}
+        account=${account}
+        reload=${reload}
+        onReplace=${onReplace}
+        onLogin=${onLogin}
+      />
+    <//>
   </tr>`;

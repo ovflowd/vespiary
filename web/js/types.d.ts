@@ -6,6 +6,9 @@ export type Markup = ComponentChildren;
 /** Visual tone of badges, notices and toasts. */
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
 
+/** Tone of a notice: notices have no neutral tint. */
+export type NoticeTone = Exclude<Tone, 'neutral'>;
+
 /** Options every `api.*` call accepts. */
 export interface RequestOptions {
   signal?: AbortSignal;

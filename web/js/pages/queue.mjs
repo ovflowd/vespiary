@@ -24,7 +24,7 @@ import {
   DeleteButtons,
   HISTORY_PAGE,
   HISTORY_STATES,
-  Pager,
+  HistoryPager,
 } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { QueueFilters } from './queue/queue-filters.mjs';
@@ -159,7 +159,7 @@ const JobsTable = ({ active, list, projects, reload, selection }) => {
   const projectName = id => projects.find(item => item.id === id)?.name ?? id;
 
   return html`<${DataTable}
-    class="card flush table-wrap"
+    card=${true}
     caption=${active ? 'Active jobs' : 'Finished jobs'}
     columns=${[
       selection
@@ -295,7 +295,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
         reload=${jobs.reload}
         selection=${active ? undefined : selection}
       />
-      ${active ? null : html`<${Pager} page=${jobs.data} />`}
+      ${active ? null : html`<${HistoryPager} page=${jobs.data} />`}
     <//>
   </div>`;
 };

@@ -1,5 +1,6 @@
 import { LineChart } from '../../components/chart.mjs';
-import { Card, Entry, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, num, pct, totalTokens, usd } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -18,7 +19,7 @@ const ACTIVE_REFRESH_MS = 15_000;
  * @returns {Markup} The key-value list
  */
 const TokenTotals = ({ totals, byModel }) =>
-  html`<dl class="kv">
+  html`<${KeyValues}>
       <${Entry} term="Total">${num(totalTokens(totals))}<//>
       <${Entry} term="Input">${num(totals.inputTokens)}<//>
       <${Entry} term="Output">${num(totals.outputTokens)}<//>
@@ -27,7 +28,7 @@ const TokenTotals = ({ totals, byModel }) =>
       <//>
       <${Entry} term="Reasoning">${num(totals.reasoningTokens)}<//>
       <${Entry} term="Cost">${usd(totals.costUsd)}<//>
-    </dl>
+    <//>
     ${
       byModel.length > 1
         ? html`<ul class="bar-list small">

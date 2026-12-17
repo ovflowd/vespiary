@@ -3,11 +3,11 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields.mjs';
+import { Entry, KeyValues } from '../../components/key-values.mjs';
 import {
   Badge,
   Card,
   DataTable,
-  Entry,
   ErrorNotice,
   Loading,
   Time,
@@ -67,7 +67,7 @@ const CleanupActions = ({ actions }) => {
  */
 const JanitorReport = ({ report }) =>
   html`<div class="card-flow">
-    <dl class="kv small">
+    <${KeyValues} small=${true}>
       <${Entry} term="Last pass">
         <${Time} at=${report.at} /> · ${report.apply ? 'applied' : 'dry run'}
       <//>
@@ -80,7 +80,7 @@ const JanitorReport = ({ report }) =>
       <${Entry} term=${report.apply ? 'Freed' : 'Reclaimable'}
         >${bytes(report.reclaimableBytes)}<//
       >
-    </dl>
+    <//>
     <${CleanupActions} actions=${report.actions} />
   </div>`;
 

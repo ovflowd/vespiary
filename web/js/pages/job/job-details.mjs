@@ -1,5 +1,6 @@
+import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Markdown } from '../../components/markdown.mjs';
-import { Card, Entry, Time } from '../../components/ui.mjs';
+import { Card, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -59,7 +60,7 @@ const WhereItRuns = ({ job }) =>
  */
 export const JobDetails = ({ job }) =>
   html`<${Card} title="Details">
-    <dl class="kv">
+    <${KeyValues}>
       <${Entry} term="Project"><${ProjectName} id=${job.projectId} /><//>
       <${Entry} term="Kind">
         ${job.kind}${job.parentId ? html` of <a href=${href(`/jobs/${job.parentId}`)}>${job.parentId}</a>` : null}
@@ -79,7 +80,7 @@ export const JobDetails = ({ job }) =>
       <//>
       <${Entry} term="Attempts">${job.attempts} of ${job.maxAttempts}<//>
       ${job.labels?.length ? html`<${Entry} term="Labels">${job.labels.join(', ')}<//>` : null}
-    </dl>
+    <//>
   <//>`;
 
 /**
@@ -94,7 +95,7 @@ export const JobTimeline = ({ job }) => {
     : null;
 
   return html`<${Card} title="Timeline">
-    <dl class="kv">
+    <${KeyValues}>
       <${Entry} term="Created"
         >${dateTime(job.createdAt)} by ${job.createdBy}<//
       >
@@ -103,7 +104,7 @@ export const JobTimeline = ({ job }) => {
       <${Entry} term="Run time">${duration(ran)}<//>
       ${job.exitCode === null ? null : html`<${Entry} term="Exit code">${job.exitCode}<//>`}
       ${job.availableAt && job.state === 'queued' ? html`<${Entry} term="Retry after"><${Time} at=${job.availableAt} /><//>` : null}
-    </dl>
+    <//>
     ${
       job.resultSummary
         ? html`<hr />

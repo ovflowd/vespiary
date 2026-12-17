@@ -54,6 +54,11 @@ Each release's notes are its section of this file (see
 
 The first published release.
 
+- The dashboard's notices, item cards, key-value lists, table row actions, filter rows, pagers, log
+  views, copyable values, fieldsets and form buttons are shared components now, with the same roles,
+  labels and layout on every page. Along the way, log views and an approval's details are named
+  regions that can be scrolled from the keyboard, the audit log's filters are a labelled search
+  form, and the fleet table's Remove button has the height of the other row actions.
 - GitHub Actions runner pools can register with a GitHub App or token
   [git account](docs/cli.md#git) instead of a credential of their own (`vespiary runners add|set
   github --account <label>`, `--account none` to go back); the account cannot be removed while a

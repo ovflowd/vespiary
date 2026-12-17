@@ -1,10 +1,10 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { Entry, KeyValues } from '../../components/key-values.mjs';
 import {
   Badge,
   Card,
   CliHint,
-  Entry,
   ErrorNotice,
   Loading,
 } from '../../components/ui.mjs';
@@ -32,7 +32,7 @@ export const signerDetail = data =>
  * @returns {Markup} The key-value list
  */
 export const SignerState = ({ data }) =>
-  html`<dl class="kv">
+  html`<${KeyValues}>
     <${Entry} term="Signing">
       ${data.enabled ? html`<${Badge} tone="ok">on<//>` : html`<${Badge} tone="neutral">off<//>`}
       <a
@@ -47,7 +47,7 @@ export const SignerState = ({ data }) =>
       ${signerDetail(data) ? html`<span class="muted small">${data.detail}</span>` : null}
     <//>
     <${Entry} term="Socket"><code>${data.socket}</code><//>
-  </dl>`;
+  <//>`;
 
 /**
  * Whether this node reaches the commit signer that keeps the signing key away

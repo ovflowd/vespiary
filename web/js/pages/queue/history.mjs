@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { Pager } from '../../components/list-controls.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -34,39 +35,25 @@ export const pageRange = ({ jobs, total, offset }) =>
     : `${offset + 1}–${offset + jobs.length} of ${total}`;
 
 /**
- * Previous and next buttons under the history, with the range shown; hidden
- * when everything fits on one page.
+ * Newer and older pages of the history, with the range shown; nothing when
+ * everything fits on one page.
  *
  * @param {{ page: HistoryPage }} props - The page shown
  * @returns {Markup} The page controls
  */
-export const Pager = ({ page }) => {
+export const HistoryPager = ({ page }) => {
   const { jobs, total, offset } = page;
-  const newer = offset > 0;
-  const older = offset + jobs.length < total;
-  if (!newer && !older) {
-    return null;
-  }
 
-  return html`<nav class="pager" aria-label="History pages">
-    <span class="muted small" aria-live="polite">${pageRange(page)}</span>
-    <button
-      type="button"
-      class="small"
-      disabled=${!newer}
-      onClick=${() => setQuery({ after: jobs[0]?.id, before: null })}
-    >
-      <span aria-hidden="true">‹</span> Newer
-    </button>
-    <button
-      type="button"
-      class="small"
-      disabled=${!older}
-      onClick=${() => setQuery({ before: jobs.at(-1)?.id, after: null })}
-    >
-      Older <span aria-hidden="true">›</span>
-    </button>
-  </nav>`;
+  return html`<${Pager}
+    label="History pages"
+    range=${pageRange(page)}
+    hasPrevious=${offset > 0}
+    hasNext=${offset + jobs.length < total}
+    onPrevious=${() => setQuery({ after: jobs[0]?.id, before: null })}
+    onNext=${() => setQuery({ before: jobs.at(-1)?.id, after: null })}
+    previousLabel="Newer"
+    nextLabel="Older"
+  />`;
 };
 
 /**

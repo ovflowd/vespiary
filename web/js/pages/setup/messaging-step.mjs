@@ -3,6 +3,8 @@ import { useState } from 'preact/hooks';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { GroupPicker } from '../../components/channels/group-picker.mjs';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
+import { FormActions } from '../../components/fields.mjs';
+import { Notice } from '../../components/notice.mjs';
 import { Card, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
@@ -29,13 +31,12 @@ const ExistingChannels = ({ channels }) => {
     return null;
   }
 
-  return html`<div class="notice ok">
-    <strong>Already configured</strong>
+  return html`<${Notice} tone="ok" title="Already configured">
     <p>
       ${channels.map(item => `${item.label || item.id} (${platformLabel(item.platform)})`).join(', ')}.
       Add another or continue.
     </p>
-  </div>`;
+  <//>`;
 };
 
 /**
@@ -51,9 +52,9 @@ const PairCard = ({ channel, onNext }) =>
       channelId=${channel.id}
       onPaired=${() => setTimeout(onNext, AFTER_PAIRING_MS)}
     />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${onNext}>I'll pair later</button>
-    </div>
+    <//>
   <//>`;
 
 /**
@@ -66,11 +67,11 @@ const PairCard = ({ channel, onNext }) =>
 const GroupCard = ({ channel, onNext }) =>
   html`<${Card} title="Pick the group">
     <${GroupPicker} channel=${channel} onDone=${onNext} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" class="ghost" onClick=${onNext}>
         Pick it later
       </button>
-    </div>
+    <//>
   <//>`;
 
 /**
@@ -81,8 +82,11 @@ const GroupCard = ({ channel, onNext }) =>
  * @returns {Markup} The notice
  */
 const ReadyNotice = ({ channel, onAnother }) =>
-  html`<div class="notice ok" role="status">
-    <strong>${channel?.label || channel?.id} is set up</strong>
+  html`<${Notice}
+    tone="ok"
+    role="status"
+    title=${`${channel?.label || channel?.id} is set up`}
+  >
     <p>
       Test it under
       <a href=${href('/integrations/chat')}>Integrations → Chat</a> at any time.
@@ -90,7 +94,7 @@ const ReadyNotice = ({ channel, onAnother }) =>
     <button type="button" class="small" onClick=${onAnother}>
       Add another channel
     </button>
-  </div>`;
+  <//>`;
 
 /**
  * The card of the current phase: add, pair, pick a group, or done.

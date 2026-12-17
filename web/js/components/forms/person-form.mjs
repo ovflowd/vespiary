@@ -11,7 +11,7 @@ import {
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { CheckField, ChipsField, TextField } from '../fields.mjs';
+import { CheckField, ChipsField, Fieldset, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -91,8 +91,7 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
   const patch = change =>
     onChange({ .../** @type {Permissions} */ (permissions), ...change });
 
-  return html`<fieldset>
-    <legend>Permissions</legend>
+  return html`<${Fieldset} legend="Permissions">
     <${CheckField}
       label="Set permissions for this person"
       checked=${Boolean(permissions)}
@@ -134,7 +133,7 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
             />`
         : null
     }
-  </fieldset>`;
+  <//>`;
 };
 
 /** What a user id looks like on each platform. */
@@ -163,8 +162,7 @@ const RolesField = ({ roles, onChange, error }) => {
    */
   const toggle = (role, on) => onChange(toggled(roles, role, on));
 
-  return html`<fieldset>
-    <legend>Roles</legend>
+  return html`<${Fieldset} legend="Roles">
     ${PERSON_ROLES.map(
       role =>
         html`<${CheckField}
@@ -175,7 +173,7 @@ const RolesField = ({ roles, onChange, error }) => {
         />`
     )}
     ${error ? html`<span class="error">${error}</span>` : null}
-  </fieldset>`;
+  <//>`;
 };
 
 /**
@@ -187,8 +185,7 @@ const RolesField = ({ roles, onChange, error }) => {
  * @returns {Markup} The fieldset
  */
 const IdentitiesField = ({ identities, onChange }) =>
-  html`<fieldset>
-    <legend>Chat identities</legend>
+  html`<${Fieldset} legend="Chat identities">
     <p class="muted small">
       The platform user id of this person. Easier: save, then send them a link
       code and they reply
@@ -203,7 +200,7 @@ const IdentitiesField = ({ identities, onChange }) =>
           placeholder=${IDENTITY_PLACEHOLDERS[platform.id]}
         />`
     )}
-  </fieldset>`;
+  <//>`;
 
 /**
  * Aliases and description: how chat and the orchestrator know a person.

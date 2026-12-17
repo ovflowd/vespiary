@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { CopyButton, SubmitButton } from '../../components/buttons.mjs';
+import { CopyValue, SubmitButton } from '../../components/buttons.mjs';
 import {
   CheckField,
+  FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
@@ -66,9 +67,9 @@ const Waiting = ({ session, onDone }) => {
     return html`<p>
         ${session.state === 'done' ? 'Signed in: the account is saved.' : `${session.state}: ${session.detail ?? ''}`}
       </p>
-      <div class="actions">
+      <${FormActions}>
         <button type="button" class="primary" onClick=${onDone}>Done</button>
-      </div>`;
+      <//>`;
   }
 
   return html`<p>
@@ -81,14 +82,11 @@ const Waiting = ({ session, onDone }) => {
       >
       and enter this code:
     </p>
-    <p class="mono">${session.userCode}</p>
-    <div class="row">
-      <${CopyButton} text=${session.userCode} label="Copy code" />
-    </div>
+    <${CopyValue} value=${session.userCode} label="Copy code" />
     <p class="muted small">Waiting for the host to confirm…</p>
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${cancel}>Cancel</button>
-    </div>`;
+    <//>`;
 };
 
 /**
@@ -186,13 +184,13 @@ export const DeviceSignIn = ({ account, onDone }) => {
   return html`<form class="stack" onSubmit=${submit.onSubmit}>
     <${DeviceFields} draft=${draft} set=${set} />
     <${FormError} message=${submit.error} />
-    <div class="actions">
+    <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
       <${SubmitButton}
         busy=${submit.busy}
         disabled=${!draft.label.trim() || !draft.clientId.trim()}
         >Get a code<//
       >
-    </div>
+    <//>
   </form>`;
 };

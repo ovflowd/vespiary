@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -96,18 +97,16 @@ const AccountRow = ({ account }) =>
     <td>
       ${account.expiresAt ? html`<${Time} at=${account.expiresAt} />` : 'never'}
     </td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        <${ActionButton} class="small" onClick=${() => testAccount(account)}
-          >Test<//
-        >
-        <${ActionButton}
-          class="small danger"
-          onClick=${() => removeAccount(account)}
-          >Remove<//
-        >
-      </div>
-    </td>
+    <${ActionsCell}>
+      <${ActionButton} class="small" onClick=${() => testAccount(account)}
+        >Test<//
+      >
+      <${ActionButton}
+        class="small danger"
+        onClick=${() => removeAccount(account)}
+        >Remove<//
+      >
+    <//>
   </tr>`;
 
 /**
@@ -142,7 +141,7 @@ export const AccountsPanel = ({ data, loading, reload }) => {
       fallback=${html`<${Card}><${Empty} title="No git accounts">Without one, jobs use the git credentials of the daemon's own user. A GitHub App gives each job a one-hour token for its repository only.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Git accounts"
         columns=${['Account', 'Host', 'Method', 'Last test', 'Expires', ACTIONS_COLUMN]}
       >

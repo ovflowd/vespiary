@@ -148,7 +148,7 @@ export const RequestsPage = ({ id }) => {
       id=${`panel-${status}`}
       aria-labelledby=${`tab-${status}`}
     >
-      <div class="card flush">
+      <${Card} flush=${true}>
         <${ErrorNotice} error=${list.error} retry=${list.reload} />
         <${Loaded}
           loading=${list.loading}
@@ -157,7 +157,7 @@ export const RequestsPage = ({ id }) => {
         >
           <${RequestList} items=${items} status=${status} selected=${id} />
         <//>
-      </div>
+      <//>
       <div>
         ${
           id

@@ -8,10 +8,12 @@ import {
 } from '../../components/dialog.mjs';
 import {
   CheckField,
+  FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -68,11 +70,9 @@ const TokenRow = ({ token, onRevoke }) =>
     <td>
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}>Revoke<//>`}
-      </div>
-    </td>
+    <${ActionsCell}>
+      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}>Revoke<//>`}
+    <//>
   </tr>`;
 
 /**
@@ -90,9 +90,9 @@ const CreatedToken = ({ token }) =>
         status</code
       >.
     </p>
-    <div class="actions">
+    <${FormActions}>
       <button type="submit" class="primary">Done</button>
-    </div>`;
+    <//>`;
 
 /** @typedef {{ label: string, role: string, ttl: string }} TokenDraft */
 
@@ -251,7 +251,7 @@ export const TokensPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No API tokens">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
       >

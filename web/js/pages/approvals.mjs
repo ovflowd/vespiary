@@ -1,11 +1,13 @@
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
+import { ItemCard } from '../components/item-card.mjs';
+import { Entry, KeyValues } from '../components/key-values.mjs';
+import { LogBox } from '../components/log-box.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   Card,
   Empty,
-  Entry,
   ErrorNotice,
   Loaded,
   PageHeader,
@@ -73,7 +75,7 @@ const decideApproval = async (approval, action) => {
  * @returns {Markup} The key-value list
  */
 const ApprovalFacts = ({ approval }) =>
-  html`<dl class="kv small">
+  html`<${KeyValues} small=${true}>
     <${Entry} term="Requested by"
       >${approval.requestedBy} · <${Time} at=${approval.createdAt}
     /><//>
@@ -89,7 +91,7 @@ const ApprovalFacts = ({ approval }) =>
             <${Time} at=${approval.decidedAt} />
           <//>`
     }
-  </dl>`;
+  <//>`;
 
 /**
  * Withdraw, deny and approve buttons of a pending approval.
@@ -141,28 +143,25 @@ const ApprovalCard = ({ approval, onDecided }) => {
     onDecided();
   };
 
-  return html`<article
-    class="card stack"
-    aria-labelledby=${`approval-${approval.id}`}
+  return html`<${ItemCard}
+    title=${html`<code>${approval.ref}</code> ${approval.kind}`}
+    aside=${html`<${StateBadge} state=${approval.state} />`}
   >
-    <div class="row between">
-      <h3 id=${`approval-${approval.id}`}>
-        <code>${approval.ref}</code> ${approval.kind}
-      </h3>
-      <${StateBadge} state=${approval.state} />
-    </div>
     <${Markdown} text=${approval.summary} />
     <${ApprovalFacts} approval=${approval} />
     ${
       hasDetail
         ? html`<details>
             <summary>Details</summary>
-            <pre class="log">${JSON.stringify(approval.detail, null, 2)}</pre>
+            <${LogBox}
+              label=${`Details of ${approval.ref}`}
+              text=${JSON.stringify(approval.detail, null, 2)}
+            />
           </details>`
         : null
     }
     ${approval.state === 'pending' ? html`<${Decisions} approval=${approval} decide=${decide} />` : null}
-  </article>`;
+  <//>`;
 };
 
 /**

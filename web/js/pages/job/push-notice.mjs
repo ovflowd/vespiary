@@ -1,3 +1,4 @@
+import { Notice } from '../../components/notice.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -11,8 +12,7 @@ import { html } from '../../lib/html.mjs';
  */
 export const PushNotice = ({ reason }) =>
   reason
-    ? html`<div class="notice warn" role="status">
-        <strong>Branch not pushed</strong>
+    ? html`<${Notice} tone="warn" role="status" title="Branch not pushed">
         <p>${reason}</p>
-      </div>`
+      <//>`
     : null;

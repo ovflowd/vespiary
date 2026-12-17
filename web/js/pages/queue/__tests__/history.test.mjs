@@ -7,7 +7,17 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { Pager, pageRange } = await import('../history.mjs');
+const { HistoryPager, pageRange } = await import('../history.mjs');
+const { Pager } = await import('../../../components/list-controls.mjs');
+
+/**
+ * The page controls of the history as they render.
+ *
+ * @param {any} page - The page shown
+ * @returns {any} The rendered pager, or null
+ */
+const pagerOf = page =>
+  Pager(/** @type {any} */ (HistoryPager({ page })).props);
 
 /**
  * Jobs with ids, newest first.
@@ -25,9 +35,7 @@ const jobsOf = ids => ids.map(id => ({ id }));
  * @returns {boolean[]} Newer, then Older
  */
 const disabled = offset => {
-  const pager = /** @type {any} */ (
-    Pager({ page: { jobs: jobsOf(['y', 'x']), total: 6, offset } })
-  );
+  const pager = pagerOf({ jobs: jobsOf(['y', 'x']), total: 6, offset });
   return [pager?.props.children]
     .flat()
     .filter(child => child?.type === 'button')
@@ -44,9 +52,7 @@ describe('queue history pages', () => {
   });
 
   it('shows no page controls when everything fits on one page', () => {
-    const pager = Pager({
-      page: { jobs: jobsOf(['b', 'a']), total: 2, offset: 0 },
-    });
+    const pager = pagerOf({ jobs: jobsOf(['b', 'a']), total: 2, offset: 0 });
     assert.equal(pager, null);
   });
 

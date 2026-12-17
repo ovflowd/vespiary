@@ -8,7 +8,9 @@ import { ActionButton } from '../buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../dialog.mjs';
 import { TextField } from '../fields.mjs';
 import { Icon } from '../icons.mjs';
-import { Badge, Entry, StateBadge, Time } from '../ui.mjs';
+import { ItemCard } from '../item-card.mjs';
+import { Entry, KeyValues } from '../key-values.mjs';
+import { Badge, StateBadge, Time } from '../ui.mjs';
 import { ChannelForm } from './channel-form.mjs';
 import { GroupPicker } from './group-picker.mjs';
 import { PairingPanel } from './pairing-panel.mjs';
@@ -73,7 +75,7 @@ const duties = channel =>
  * @returns {Markup} The key-value list
  */
 const ChannelDetails = ({ channel }) =>
-  html`<dl class="kv small">
+  html`<${KeyValues} small=${true}>
     ${channel.account ? html`<${Entry} term="Account">${channel.account}<//>` : null}
     <${Entry} term="Group">
       ${channel.group ? html`<code>${channel.group}</code>` : html`<span class="muted">not picked yet</span>`}
@@ -81,7 +83,7 @@ const ChannelDetails = ({ channel }) =>
     <${Entry} term="Does">${duties(channel)}<//>
     ${channel.since ? html`<${Entry} term="Since"><${Time} at=${channel.since} /><//>` : null}
     ${channel.enabled ? null : html`<${Entry} term="State"><${Badge} tone="warn">disabled<//><//>`}
-  </dl>`;
+  <//>`;
 
 /**
  * Connect or disconnect, depending on the connection state of an enabled
@@ -240,19 +242,11 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
     onChanged();
   };
 
-  return html`<article
-    class="card stack"
-    aria-labelledby=${`channel-${channel.id}`}
+  return html`<${ItemCard}
+    title=${channel.label || channel.id}
+    subtitle=${html`${platformLabel(channel.platform)} · <code>${channel.id}</code>`}
+    aside=${html`<${StateBadge} state=${state} />`}
   >
-    <div class="row between">
-      <div>
-        <h3 id=${`channel-${channel.id}`}>${channel.label || channel.id}</h3>
-        <span class="muted small"
-          >${platformLabel(channel.platform)} · <code>${channel.id}</code></span
-        >
-      </div>
-      <${StateBadge} state=${state} />
-    </div>
     ${channel.detail ? html`<p class="muted small">${channel.detail}</p>` : null}
     <${ChannelDetails} channel=${channel} />
     <${ChannelControls}
@@ -289,5 +283,5 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
       open=${dialog === 'test'}
       onClose=${close}
     />
-  </article>`;
+  <//>`;
 };

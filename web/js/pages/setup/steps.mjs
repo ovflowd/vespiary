@@ -1,3 +1,4 @@
+import { FormActions } from '../../components/fields.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
 
@@ -33,7 +34,7 @@ export const StepFooter = ({
   const previous = STEPS[index - 1];
   const next = STEPS[index + 1];
 
-  return html`<div class="actions">
+  return html`<${FormActions}>
     ${previous && previous.id !== 'passkey' ? html`<a class="button" href=${href(`/setup/${previous.id}`)}>Back</a>` : null}
     ${skippable && next ? html`<a class="button ghost" href=${href(`/setup/${next.id}`)}>Skip for now</a>` : null}
     ${
@@ -48,5 +49,5 @@ export const StepFooter = ({
           </button>`
         : null
     }
-  </div>`;
+  <//>`;
 };

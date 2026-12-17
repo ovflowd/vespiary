@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CheckField } from '../../components/fields.mjs';
+import { LogBox } from '../../components/log-box.mjs';
 import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { MAX_LOG_CHARS } from '../../lib/constants.mjs';
@@ -199,12 +200,12 @@ export const LogView = ({ jobId, kind, active }) => {
       />
     </div>
     <${ErrorNotice} error=${error} />
-    <pre
-      class="log tall"
-      ref=${box}
-      tabindex="0"
-      aria-label=${kind === 'output' ? 'Agent output' : 'Agent stderr'}
-    >
-${text || (error ? '' : '(empty)')}</pre>
+    <${LogBox}
+      label=${kind === 'output' ? 'Agent output' : 'Agent stderr'}
+      text=${text}
+      empty=${error ? '' : '(empty)'}
+      tall=${true}
+      boxRef=${box}
+    />
   </div>`;
 };

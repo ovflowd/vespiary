@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { TextField } from '../../components/fields.mjs';
+import { FilterBar } from '../../components/list-controls.mjs';
 import {
   Card,
   CliHint,
@@ -60,11 +61,8 @@ const AuditRow = ({ entry }) =>
 const AuditFilters = ({ filtered, onApply }) => {
   const [action, setAction] = useState('');
   const [actor, setActor] = useState('');
-  /** @param {SubmitEvent} event - The form's submit */
-  const apply = event => {
-    event.preventDefault();
-    onApply({ action: action.trim(), actor: actor.trim() });
-  };
+  /** Applies what the fields say. */
+  const apply = () => onApply({ action: action.trim(), actor: actor.trim() });
   /** Empties both fields and shows every entry again. */
   const clear = () => {
     setAction('');
@@ -72,7 +70,7 @@ const AuditFilters = ({ filtered, onApply }) => {
     onApply({ action: '', actor: '' });
   };
 
-  return html`<form class="row" onSubmit=${apply}>
+  return html`<${FilterBar} label="Audit log filters" onSubmit=${apply}>
     <${TextField}
       label="Action"
       value=${action}
@@ -87,7 +85,7 @@ const AuditFilters = ({ filtered, onApply }) => {
     />
     <button type="submit">Filter</button>
     ${filtered ? html`<button type="button" class="ghost" onClick=${clear}>Clear</button>` : null}
-  </form>`;
+  <//>`;
 };
 
 /**
@@ -125,7 +123,7 @@ export const AuditPanel = () => {
       fallback=${html`<${Card}><${Empty} title=${filtered ? 'No matching audit entries' : 'No audit entries yet'} /><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Audit log"
         columns=${['When', 'Who', 'Action', 'Target', 'Data']}
       >

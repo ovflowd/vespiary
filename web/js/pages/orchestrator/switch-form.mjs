@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { confirmAction } from '../../components/dialog.mjs';
 import {
   CheckField,
+  FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
@@ -131,7 +132,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${SwitchFields} draft=${draft} set=${set} />
     <${FormError} message=${form.error} />
-    <div class="actions">
+    <${FormActions}>
       <a class="button" href=${href('/settings/orchestrator')}
         >All orchestrator settings</a
       >
@@ -143,6 +144,6 @@ export const SwitchForm = ({ id, status, onSaved }) => {
       >
         Save
       </button>
-    </div>
+    <//>
   </form>`;
 };

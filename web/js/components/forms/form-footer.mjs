@@ -1,5 +1,6 @@
 import { html } from '../../lib/html.mjs';
 import { SubmitButton } from '../buttons.mjs';
+import { FormActions } from '../fields.mjs';
 import { FormError } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -16,7 +17,7 @@ import { FormError } from '../ui.mjs';
  */
 export const FormFooter = ({ busy, label, onCancel, error }) =>
   html`<${FormError} message=${error} />
-    <div class="actions">
+    <${FormActions}>
       ${onCancel ? html`<button type="button" onClick=${onCancel}>Cancel</button>` : null}
       <${SubmitButton} busy=${busy}>${label}<//>
-    </div>`;
+    <//>`;

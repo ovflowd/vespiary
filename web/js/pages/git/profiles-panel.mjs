@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -98,17 +99,15 @@ const ProfileRow = ({ profile }) =>
     </td>
     <td>${SIGNING[profile.signing] ?? profile.signing}</td>
     <td><${CheckBadge} check=${profile.lastCheck} /></td>
-    <td class="actions-cell">
-      <div class="row-actions">
-        ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}
-        ${profile.signing === 'none' ? null : html`<${ActionButton} class="small" onClick=${() => checkProfile(profile)}>Check<//>`}
-        <${ActionButton}
-          class="small danger"
-          onClick=${() => removeProfile(profile)}
-          >Remove<//
-        >
-      </div>
-    </td>
+    <${ActionsCell}>
+      ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}
+      ${profile.signing === 'none' ? null : html`<${ActionButton} class="small" onClick=${() => checkProfile(profile)}>Check<//>`}
+      <${ActionButton}
+        class="small danger"
+        onClick=${() => removeProfile(profile)}
+        >Remove<//
+      >
+    <//>
   </tr>`;
 
 /**
@@ -140,7 +139,7 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
       fallback=${html`<${Card}><${Empty} title="No profiles">Commits use executor.gitUser of each node. A default profile applies on every node, satellites included.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        card=${true}
         caption="Git profiles"
         columns=${['Profile', 'Commits as', 'Signing', 'Last check', ACTIONS_COLUMN]}
       >

@@ -1,7 +1,7 @@
+import { Entry, KeyValues } from '../../components/key-values.mjs';
 import {
   Badge,
   Card,
-  Entry,
   ErrorNotice,
   Loading,
   StateBadge,
@@ -85,7 +85,7 @@ const StateHistory = ({ data }) => {
  * @returns {Markup} The list
  */
 const StateFacts = ({ data }) =>
-  html`<dl class="kv">
+  html`<${KeyValues}>
     <${Entry} term="State"><${StateBadges} data=${data} /><//>
     ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
     <${Entry} term="Provider"
@@ -98,7 +98,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Node">${nodeOf(data)}<//>
     ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
     <${StateHistory} data=${data} />
-  </dl>`;
+  <//>`;
 
 /**
  * The orchestrator's state card.
