@@ -28,6 +28,7 @@
   --warn: #7d5200;
   --warn-soft: #fbefd6;
   --danger: #b0231b;
+  --danger-contrast: #ffffff;
   --danger-soft: #fbe3e1;
   --info: #1b5fb8;
   --info-soft: #e1ecfa;
@@ -58,6 +59,7 @@
     --warn: #f2b544;
     --warn-soft: #3a2d12;
     --danger: #ff8a80;
+    --danger-contrast: #1c1a15;
     --danger-soft: #401a17;
     --info: #7fb2ff;
     --info-soft: #172a45;
@@ -88,6 +90,7 @@
   --warn: #f2b544;
   --warn-soft: #3a2d12;
   --danger: #ff8a80;
+  --danger-contrast: #1c1a15;
   --danger-soft: #401a17;
   --info: #7fb2ff;
   --info-soft: #172a45;
@@ -739,7 +742,7 @@ button.danger:hover {
 }
 button.danger.solid {
   background: var(--danger);
-  color: #fff;
+  color: var(--danger-contrast);
 }
 button.ghost,
 .button.ghost {
@@ -965,7 +968,9 @@ td.actions-cell > .row-actions {
 .row-actions > button.icon[aria-busy='true'] > svg.icon {
   display: none;
 }
-tr:last-child td {
+/* The card or wrapper draws the bottom edge; a row header's own border would
+   show as a second line under the first column. */
+tbody tr:last-child > :is(td, th) {
   border-bottom: 0;
 }
 
