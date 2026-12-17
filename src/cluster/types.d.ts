@@ -110,6 +110,8 @@ export interface LeaseRequest {
   capacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /** Most jobs of a provider the node runs at once (local models) */
+  providerLimits?: Record<string, number>;
 }
 
 export interface CompleteResult {

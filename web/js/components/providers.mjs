@@ -32,6 +32,42 @@ const rolesOf = provider => {
 };
 
 /**
+ * A local model runtime has no login: whether its server answers stands in.
+ *
+ * @param {{ local: any }} props - `detected.local` of the provider
+ * @returns {Markup} A badge
+ */
+const ServerBadge = ({ local }) => {
+  if (local.running) {
+    return html`<${Badge} tone="ok">server up<//>
+      <div class="muted small">no login needed</div>`;
+  }
+
+  return local.installed
+    ? html`<${Badge} tone="warn">server down<//>`
+    : html`<span class="muted">no login needed</span>`;
+};
+
+/**
+ * The models a local runtime has, under its installed cell.
+ *
+ * @param {{ local: any }} props - `detected.local` of the provider
+ * @returns {Markup} The model list, or nothing without models
+ */
+const LocalModels = ({ local }) => {
+  if (!local?.running || local.models.length === 0) {
+    return null;
+  }
+
+  const names = local.models.map((/** @type {any} */ model) => model.name);
+
+  return html`<div class="muted small" title=${names.join('\n')}>
+    ${names.length} model${names.length === 1 ? '' : 's'}:
+    ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}
+  </div>`;
+};
+
+/**
  * Whether a CLI is logged in on this node, when the daemon can tell: through
  * its default home or an enabled account. A missing login this node does not
  * need (it runs no jobs, and does not run the provider as orchestrator) is
@@ -41,6 +77,11 @@ const rolesOf = provider => {
  * @returns {Markup} A badge, or "unknown"
  */
 export const LoginBadge = ({ provider }) => {
+  const local = provider.detected?.local;
+  if (local) {
+    return html`<${ServerBadge} local=${local} />`;
+  }
+
   const authenticated = provider.detected?.authenticated;
   const login = provider.login ?? {};
 
@@ -78,6 +119,7 @@ const ProviderRow = ({ provider }) => {
     <td>
       ${detect.installed ? html`<${Badge} tone="ok">${detect.version ?? 'yes'}<//>` : html`<${Badge} tone="warn">not found<//>`}
       ${detect.detail ? html`<div class="muted small">${detect.detail}</div>` : null}
+      <${LocalModels} local=${detect.local} />
     </td>
     <td><${LoginBadge} provider=${provider} /></td>
     <td class="small">
@@ -105,6 +147,14 @@ const ProviderTable = ({ list }) => {
         INSTALLABLE_AGENTS.includes(provider.id)
     )
     .map(provider => provider.id);
+  const missingRuntimes = list
+    .filter(
+      provider =>
+        provider.enabled &&
+        provider.detected?.local?.supported &&
+        !provider.detected.local.installed
+    )
+    .map(provider => provider.id);
 
   return html`<${DataTable}
       caption="Agent CLIs"
@@ -117,6 +167,16 @@ const ProviderTable = ({ list }) => {
         ? html`<p class="muted small">
             Install the missing CLIs on every node with
             <code>vespiary install agents ${notInstalled.join(',')}</code>.
+          </p>`
+        : null
+    }
+    ${
+      missingRuntimes.length > 0
+        ? html`<p class="muted small">
+            To run models on this node's own GPU, install a runtime with
+            <code
+              >${`vespiary install runtime ${missingRuntimes[0]} --model <model>`}</code
+            >.
           </p>`
         : null
     }`;

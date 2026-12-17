@@ -125,6 +125,70 @@ export interface DetectResult {
   errorCode?: string;
   /** Grok: which backend `via: auto` resolved to */
   via?: GrokBackend;
+  /** Ollama, MLX: the model runtime on this node */
+  local?: LocalRuntimeStatus;
+}
+
+/** A model a local runtime has on disk. */
+export interface LocalModel {
+  /** The name a run asks for, such as `qwen3-coder:30b` */
+  name: string;
+  /** Bytes on disk, when the runtime says */
+  size?: number;
+  /** Parameter count and quantization, such as `30.5B Q4_K_M` */
+  detail?: string;
+}
+
+/** What a local model runtime looks like from this node. */
+export interface LocalRuntimeStatus {
+  runtime: LocalRuntimeId;
+  url: string;
+  /** This platform can run the runtime at all (MLX: Apple silicon only) */
+  supported: boolean;
+  /** Its CLI is on PATH, or its server answers */
+  installed: boolean;
+  /** Its server answers at `url` */
+  running: boolean;
+  version?: string;
+  models: LocalModel[];
+  /** The configured model is among `models` (null without one) */
+  modelPulled: boolean | null;
+}
+
+export type LocalRuntimeId = 'ollama' | 'mlx';
+
+/** How Vespiary finds and talks to one local runtime. */
+export interface LocalRuntime {
+  id: LocalRuntimeId;
+  label: string;
+  /** Default CLI, for detection */
+  command: string;
+  /** Where its server listens by default */
+  defaultUrl: string;
+  /** Arguments that exit 0 when the CLI works */
+  probeArgs: string[];
+  /** The probe prints the runtime's version (`--help` does not) */
+  probeVersion: boolean;
+  /** OpenCode provider id the models go under */
+  opencodeProvider: string;
+  /** The platforms it runs on, as `process.platform`-`process.arch` */
+  platforms: string[] | null;
+  /** Lists the models its server has */
+  listModels: (url: string, fetcher: typeof fetch) => Promise<LocalModel[]>;
+  /** The server's version, when it reports one */
+  serverVersion: (
+    url: string,
+    fetcher: typeof fetch
+  ) => Promise<string | undefined>;
+  /** What to run to install it on this platform, for hints */
+  installHint: string;
+}
+
+/** What local detection may be given instead of the real world. */
+export interface LocalDetectDeps {
+  fetch?: typeof fetch;
+  platform?: string;
+  arch?: string;
 }
 
 /** A provider's `providers.<id>` settings section. */
@@ -308,6 +372,8 @@ export interface OpencodeRun {
   extraArgs: string[];
   /** Non-secret provider env from settings */
   env: Record<string, string>;
+  /** Merged over the inline config, such as a local model provider */
+  config?: Record<string, any>;
 }
 
 /** A provider that runs on OpenCode under its own model naming. */
@@ -316,6 +382,8 @@ export interface OpencodePreset {
   /** `provider/model` */
   model: string | null;
   parser: string;
+  /** Merged over the inline config, such as a local model provider */
+  config?: Record<string, any>;
 }
 
 export interface OpencodeConfigInput {

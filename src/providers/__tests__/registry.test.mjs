@@ -10,10 +10,10 @@ import {
 } from './fixtures/build-options.mjs';
 
 describe('provider registry', () => {
-  it('lists all five adapters in a stable order', () => {
+  it('lists every adapter in a stable order', () => {
     assert.deepEqual(
       listProviders().map(adapter => adapter.id),
-      ['claude', 'codex', 'opencode', 'grok', 'perplexity']
+      ['claude', 'codex', 'opencode', 'grok', 'perplexity', 'ollama', 'mlx']
     );
   });
 

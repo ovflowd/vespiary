@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { AUTH_KIND_LABELS, PROVIDERS } from '../../lib/constants.mjs';
+import { ACCOUNT_PROVIDERS, AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -9,12 +9,21 @@ import { toast } from '../../lib/toast.mjs';
 import { SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 
-/** @import { AuthKind, Markup } from '../../types.d.ts' */
+/** @import { AuthKind, Markup, ProviderInfo } from '../../types.d.ts' */
 
-const PROVIDER_OPTIONS = PROVIDERS.map(item => ({
+const PROVIDER_OPTIONS = ACCOUNT_PROVIDERS.map(item => ({
   value: item.id,
   label: item.label,
 }));
+
+/**
+ * A provider that takes accounts, by id, else the first one.
+ *
+ * @param {string} id - The provider id
+ * @returns {ProviderInfo | undefined} Its dashboard info
+ */
+const accountProvider = id =>
+  ACCOUNT_PROVIDERS.find(item => item.id === id) ?? ACCOUNT_PROVIDERS[0];
 
 /**
  * The secret field of an API key or OAuth token account.
@@ -88,7 +97,7 @@ export const AccountForm = ({
   provider: initialProvider = 'claude',
 }) => {
   const [provider, setProvider] = useState(initialProvider);
-  const info = PROVIDERS.find(item => item.id === provider) ?? PROVIDERS[0];
+  const info = accountProvider(provider);
   const kinds = Object.keys(info?.auth ?? {});
   const [authKind, setAuthKind] = useState(kinds[0] ?? 'api_key');
   const kind = kinds.includes(authKind) ? authKind : (kinds[0] ?? 'api_key');

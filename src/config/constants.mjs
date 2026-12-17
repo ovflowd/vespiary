@@ -4,7 +4,15 @@ export const PROVIDER_IDS = /** @type {const} */ ([
   'opencode',
   'grok',
   'perplexity',
+  'ollama',
+  'mlx',
 ]);
+
+/**
+ * Providers that run a model on the node itself: they need no account, and
+ * one GPU runs one job at a time unless told otherwise.
+ */
+export const LOCAL_PROVIDER_IDS = /** @type {const} */ (['ollama', 'mlx']);
 
 export const PLATFORMS = /** @type {const} */ ([
   'whatsapp',

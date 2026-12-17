@@ -24,6 +24,9 @@ export const leaseBody = z.strictObject({
   capacity: z.number().int().min(0).max(1000).nullable().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   projects: z.array(z.string().min(1).max(100)).max(500).optional(),
+  providerLimits: z
+    .record(z.string().min(1).max(32), z.number().int().min(1).max(1000))
+    .optional(),
 });
 
 const leaseRef = {

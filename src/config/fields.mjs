@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
-import { PROVIDER_IDS } from './constants.mjs';
+import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from './constants.mjs';
 
 export const providerId = z.enum(PROVIDER_IDS);
+
+/** A provider an account can belong to: local models need none. */
+export const accountProviderId = providerId.refine(
+  id => !(/** @type {readonly string[]} */ (LOCAL_PROVIDER_IDS).includes(id)),
+  'a local model provider runs on the node itself and needs no account'
+);
 export const nonNegativeInt = z.number().int().min(0);
 export const positiveInt = z.number().int().min(1);
 

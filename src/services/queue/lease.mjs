@@ -104,6 +104,33 @@ const hasRoom = async ({ store }, { nodeId, capacity }) => {
 };
 
 /**
+ * The providers this node already runs as many jobs of as its limit allows.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<string[]>} The providers to skip
+ */
+const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
+  const limited = Object.entries(providerLimits ?? {});
+  if (limited.length === 0) {
+    return [];
+  }
+
+  const rows = await store.all(
+    `SELECT provider, COUNT(*) AS n FROM jobs
+     WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}
+       AND provider IN ${sqlList(limited.map(([provider]) => provider))}
+     GROUP BY provider`,
+    [nodeId, ...limited.map(([provider]) => provider)]
+  );
+  const active = new Map(rows.map(row => [row.provider, Number(row.n)]));
+
+  return limited
+    .filter(([provider, limit]) => (active.get(provider) ?? 0) >= limit)
+    .map(([provider]) => provider);
+};
+
+/**
  * The first queued jobs the node can take, in scheduling order. Eligibility
  * is filtered here, not after the LIMIT, so jobs this node cannot take never
  * hide ones it can. Jobs whose accounts wait for a usage limit to reset stay
@@ -111,10 +138,11 @@ const hasRoom = async ({ store }, { nodeId, capacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {number} now - The current time
+ * @param {{ now: number, skip: string[] }} filter - The current time, and
+ * providers at their limit on this node
  * @returns {Promise<Row[]>} The candidates
  */
-const findCandidates = ({ store }, request, now) => {
+const findCandidates = ({ store }, request, { now, skip }) => {
   /** @type {SqlValue[]} */
   const params = [now, request.nodeId, toJson(request.labels ?? [])];
   let projectFilter = '';
@@ -122,6 +150,12 @@ const findCandidates = ({ store }, request, now) => {
   if (request.projects?.length) {
     projectFilter = `AND project_id IN ${sqlList(request.projects)}`;
     params.push(...request.projects);
+  }
+
+  let providerFilter = '';
+  if (skip.length > 0) {
+    providerFilter = `AND provider NOT IN ${sqlList(skip)}`;
+    params.push(...skip);
   }
 
   params.push(now, now);
@@ -132,6 +166,7 @@ const findCandidates = ({ store }, request, now) => {
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
+       ${providerFilter}
        AND ${NOT_LIMITED}
      ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES}`,
     params
@@ -204,7 +239,8 @@ const leaseInTx = async (deps, request) => {
   }
 
   const now = clock.now();
-  const candidates = await findCandidates(deps, request, now);
+  const skip = await fullProviders(deps, request);
+  const candidates = await findCandidates(deps, request, { now, skip });
   const row = await claimFirst(deps, candidates, {
     nodeId: request.nodeId,
     now,

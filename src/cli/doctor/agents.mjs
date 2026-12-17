@@ -95,6 +95,17 @@ const loginText = (authenticated, context) => {
 };
 
 /**
+ * Whether a local model runtime this node uses is down: it has no login, and
+ * a server that does not answer is what fails its runs.
+ *
+ * @param {DetectResult} result - What detection found
+ * @param {string[]} usedAs - Roles the settings give this provider
+ * @returns {boolean} True when the runtime is used and down
+ */
+const serverDown = (result, usedAs) =>
+  usedAs.length > 0 && result.local?.running === false;
+
+/**
  * The check of one agent CLI from what its adapter detected.
  *
  * @param {string} id - The provider id
@@ -130,7 +141,7 @@ export const agentCheck = (id, result, usedAs = [], context = {}) => {
 
   return {
     ...check,
-    status: login.warn ? 'warn' : 'ok',
+    status: login.warn || serverDown(result, usedAs) ? 'warn' : 'ok',
     detail: `${result.version ?? 'installed'}${login.text}${role}${detail}`,
     data: { ...result, ...(context.login ? { login: context.login } : {}) },
   };

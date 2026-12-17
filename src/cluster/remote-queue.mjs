@@ -188,6 +188,7 @@ export const createRemoteQueueClient = options => {
         capacity: request.capacity ?? null,
         labels: request.labels,
         projects: request.projects,
+        providerLimits: request.providerLimits,
       });
 
       pendingLease = null;

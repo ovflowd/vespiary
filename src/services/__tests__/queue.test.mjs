@@ -257,6 +257,28 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('skips a provider at its per-node limit and leases the next job', async () => {
+      await enqueue('local one', { provider: 'ollama', priority: 9 });
+      await enqueue('local two', { provider: 'ollama', priority: 8 });
+      await enqueue('hosted', { provider: 'codex' });
+      const limits = { ollama: 1 };
+      const first = await t.services.queue.lease({
+        nodeId: 'n1',
+        providerLimits: limits,
+      });
+      assert.equal(first?.title, 'local one');
+      const second = await t.services.queue.lease({
+        nodeId: 'n1',
+        providerLimits: limits,
+      });
+      assert.equal(second?.title, 'hosted');
+      const other = await t.services.queue.lease({
+        nodeId: 'n2',
+        providerLimits: limits,
+      });
+      assert.equal(other?.title, 'local two');
+    });
+
     it('leases the first eligible job and honours labels, affinity, capacity and draining', async () => {
       await enqueue('gpu', { labels: ['gpu'], priority: 9 });
       await enqueue('pinned', { nodeAffinity: 'n2', priority: 8 });

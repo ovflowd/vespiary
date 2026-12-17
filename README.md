@@ -26,6 +26,8 @@ is a daemon that does that, on a VM, in a container or on a few boxes at home.
 Claude Code, Codex, OpenCode and Grok can each take either role, and the two
 roles can use different ones. Perplexity runs read-only research jobs, or either
 role with a Perplexity Agent API model ([docs/providers.md](docs/providers.md)).
+Local models run on a node's own GPU through Ollama, or MLX on Apple silicon,
+with no account and no cost.
 
 > [!WARNING]
 > Vespiary runs coding agents with your accounts and git credentials, and lets

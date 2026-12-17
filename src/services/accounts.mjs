@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { PROVIDER_IDS } from '#config/constants.mjs';
+import { accountProviderId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -46,7 +46,7 @@ const weight = z.number().int().min(1).max(MAX_ACCOUNT_WEIGHT);
 
 const createSchema = z
   .strictObject({
-    provider: z.enum(PROVIDER_IDS),
+    provider: accountProviderId,
     label,
     authKind: z.enum(AUTH_KINDS),
     secret,
