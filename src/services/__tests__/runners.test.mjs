@@ -72,6 +72,7 @@ for (const driver of DRIVERS) {
           {
             name: 'claude-box',
             kind: 'claude',
+            experimental: false,
             state: 'unknown',
             busy: 0,
             slots: 1,

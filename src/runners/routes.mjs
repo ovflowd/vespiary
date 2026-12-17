@@ -7,20 +7,48 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { readTail } from '#core/fs.mjs';
 import { addPoolSchema, updatePoolSchema } from '#services/runners.mjs';
 
+import { codexLayout } from './codex/manifest.mjs';
+import {
+  CODEX_ROUTES,
+  refuseCodexSecret,
+  requireCodexEnabled,
+} from './codex/routes.mjs';
 import { DEFAULT_LOG_LINES, RUNNER_ACTIONS } from './constants.mjs';
 import { runnerDoctor } from './doctor.mjs';
 import { RUNNER_KINDS } from './kinds.mjs';
-import { logFile, readManifest, runnerLayout } from './manifest.mjs';
+import { logFile, runnerLayout } from './manifest.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { DesiredState, ProbeFn, RunnerPool } from './types.d.ts' */
+/**
+ * @import {
+ *   DesiredState,
+ *   ProbeFn,
+ *   ReconcilerDeps,
+ *   RunnerPool,
+ * } from './types.d.ts'
+ */
 
-/** @typedef {ModuleContext & { probe: ProbeFn }} RunnersRouteContext */
+/**
+ * @typedef {ModuleContext & { probe: ProbeFn, deps: ReconcilerDeps }}
+ * RunnersRouteContext
+ */
 
 /** @type {Record<string, DesiredState>} */
 const ACTION_DESIRED = { start: 'running', stop: 'stopped', drain: 'drained' };
+
+/**
+ * How a refusal names an action that would end live work.
+ *
+ * @type {Record<string, string>}
+ */
+const ACTION_VERB = {
+  start: 'restarting',
+  stop: 'stopping',
+  drain: 'draining',
+  restart: 'restarting',
+};
 
 const poolParams = z.strictObject({
   pool: z.string().min(1).max(MAX_ID_LENGTH),
@@ -32,23 +60,27 @@ const actionBody = z.strictObject({
 });
 const secretBody = z.strictObject({ secret: z.string().min(1).max(16_384) });
 const removeQuery = z.object({ deleteSecret: queryFlag });
+const updateQuery = z.object({ force: queryFlag });
 const logsQuery = z.object({
   slot: z.coerce.number().int().min(1).optional(),
   lines: z.coerce.number().int().min(1).max(MAX_TAIL_LINES).optional(),
 });
 
 /**
- * A pool with its slots, for the API.
+ * A pool with its slots, for the API, and whether it is on the node that
+ * answers: sign-in and pairing of a Codex instance run there only.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
- * @returns {Promise<RunnerPool & { slots: unknown[] }>} The pool
+ * @returns {Promise<RunnerPool & { slots: unknown[], local: boolean }>} The
+ * pool
  */
 const withSlots = async (ctx, pool) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
 
   return {
     ...pool,
+    local: pool.nodeId === ctx.nodeId,
     slots: slots.map(({ tokenId: _tokenId, ...slot }) => slot),
   };
 };
@@ -61,6 +93,7 @@ const withSlots = async (ctx, pool) => {
  */
 const listPools = async ctx => {
   const pools = await ctx.services.runners.listPools();
+  const settings = await ctx.services.settings.get('runners');
   const withAll = [];
 
   for (const pool of pools) {
@@ -75,6 +108,8 @@ const listPools = async ctx => {
       id: kind.id,
       title: kind.title,
       experimental: kind.experimental,
+      shape: kind.shape,
+      enabled: kind.id !== 'codex' || settings.codex.enabled,
       minVersion: kind.minVersion,
     })),
   };
@@ -104,6 +139,10 @@ const getPool = async (ctx, request) => {
  */
 const addPool = async (ctx, request, reply) => {
   const body = validate(addPoolSchema, request.body, 'body');
+
+  refuseCodexSecret(body.kind, body.secret);
+  await requireCodexEnabled(ctx, body.kind, 'cannot add a Codex pool');
+
   const pool = await ctx.services.runners.addPool(body);
 
   await audit(ctx.services, request, {
@@ -123,7 +162,10 @@ const addPool = async (ctx, request, reply) => {
 };
 
 /**
- * Changes a pool's size, label, MCP access or options.
+ * Changes a pool's size, label, MCP access or options. Shrinking a Codex
+ * pool stops the instances it drops and resets them, which signs them out
+ * and forgets their paired devices, so it needs `?force=true`; the CLI
+ * and the dashboard ask first.
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -132,7 +174,24 @@ const addPool = async (ctx, request, reply) => {
 const updatePool = async (ctx, request) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const body = validate(updatePoolSchema, request.body, 'body');
-  const updated = await ctx.services.runners.updatePool(pool, body);
+  const { force } = validate(updateQuery, request.query, 'query');
+  const found = await ctx.services.runners.getPool(pool);
+
+  if (
+    found.kind === 'codex' &&
+    body.instances !== undefined &&
+    body.instances < found.instances &&
+    !force
+  ) {
+    const live = await liveSessions(ctx, found, undefined, body.instances);
+
+    throw conflict(
+      `shrinking ${found.name} to ${body.instances} stops and resets instances ${body.instances + 1} to ${found.instances}: their ChatGPT login, paired devices and files are deleted${live > 0 ? `, and Codex turns running on ${live} of them end` : ''}`,
+      { live, confirm: 'force' }
+    );
+  }
+
+  const updated = await ctx.services.runners.updatePool(found.id, body);
 
   await audit(ctx.services, request, {
     action: 'runner.pool.set',
@@ -144,29 +203,87 @@ const updatePool = async (ctx, request) => {
 };
 
 /**
- * How many live sessions an action would end: a stop of the pool or of a
- * slot ends them; drain and restart never do, since sessions run in their
- * own units.
+ * How many live sessions a pool, a slot, or the slots above a size hold.
+ * A Codex instance counts while its server runs, since it may be in the
+ * middle of turns at any time.
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {RunnerPool} pool - The pool
  * @param {number | undefined} slot - The slot, if one
- * @returns {Promise<number>} The sessions it would end
+ * @param {number} [above] - Only slots above this number
+ * @returns {Promise<number>} The live sessions
  */
-const liveSessions = async (ctx, pool, slot) => {
+const liveSessions = async (ctx, pool, slot, above = 0) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
+  // A running Codex instance may be in the middle of turns at any time.
+  const states =
+    pool.kind === 'codex'
+      ? ['busy', 'starting', 'stopping', 'running', 'degraded']
+      : ['busy', 'starting', 'stopping'];
   const live = slots.filter(
     item =>
       (slot === undefined || item.n === slot) &&
-      ['busy', 'starting', 'stopping'].includes(item.status.state)
+      item.n > above &&
+      states.includes(item.status.state)
   );
 
   return live.length;
 };
 
 /**
- * Starts, stops, restarts or drains a pool or one slot. A stop that would
- * end live sessions needs `force`; the CLI and the dashboard ask first.
+ * Whether an action ends what is running. A stop always does. For Claude
+ * pools nothing else does: sessions run in units of their own. A Codex
+ * instance's turns run inside its server, so a drain (which stops it), a
+ * restart, and a start of a failed pool (which restarts every instance)
+ * end them too: the app-server lets them finish for up to five minutes,
+ * the foreground mode ends them at once.
+ *
+ * @param {RunnerPool} pool - The pool
+ * @param {string} action - The action
+ * @returns {boolean} Whether it ends live work
+ */
+export const endsLiveWork = (pool, action) => {
+  if (action === 'stop') {
+    return true;
+  }
+
+  if (pool.kind !== 'codex') {
+    return false;
+  }
+
+  return (
+    action === 'drain' ||
+    action === 'restart' ||
+    (action === 'start' && pool.status.state === 'failed')
+  );
+};
+
+/**
+ * The refusal of an action that would end live work without `force`,
+ * naming what it ends.
+ *
+ * @param {RunnerPool} pool - The pool
+ * @param {{ action: string, slot: number | undefined, live: number }} what
+ * - The action, the slot it names, and the live work it ends
+ * @returns {Error} The conflict to throw
+ */
+const endingRefusal = (pool, { action, slot, live }) => {
+  const ends =
+    pool.kind === 'codex'
+      ? `ends the Codex turns of ${live} running instance(s): the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once`
+      : `ends ${live} live session(s); uncommitted work in them is lost`;
+  const target = slot ? `slot ${slot} of ${pool.name}` : pool.name;
+
+  return conflict(`${ACTION_VERB[action]} ${target} ${ends}`, {
+    live,
+    confirm: 'force',
+  });
+};
+
+/**
+ * Starts, stops, restarts or drains a pool or one slot. An action that
+ * would end live sessions (`endsLiveWork`) needs `force`; the CLI and the
+ * dashboard ask first.
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -181,13 +298,14 @@ const act = async (ctx, request, reply) => {
   );
   const body = validate(actionBody, request.body, 'body');
   const pool = await ctx.services.runners.getPool(name);
-  const live = await liveSessions(ctx, pool, body.slot);
+  const restart =
+    action === 'restart' ||
+    (action === 'start' && pool.status.state === 'failed');
+  // A restart reaches every instance, whatever slot was named.
+  const live = await liveSessions(ctx, pool, restart ? undefined : body.slot);
 
-  if (action === 'stop' && live > 0 && !body.force) {
-    throw conflict(
-      `stopping ${body.slot ? `slot ${body.slot} of ` : ''}${pool.name} ends ${live} live session(s); uncommitted work in them is lost`,
-      { live, confirm: 'force' }
-    );
+  if (action === 'start' || action === 'restart') {
+    await requireCodexEnabled(ctx, pool.kind, `cannot ${action} ${pool.name}`);
   }
 
   if (action === 'restart' && body.slot) {
@@ -196,11 +314,17 @@ const act = async (ctx, request, reply) => {
     );
   }
 
-  const change =
-    action === 'restart' ||
-    (action === 'start' && pool.status.state === 'failed')
-      ? { restart: true }
-      : { desired: ACTION_DESIRED[action], slot: body.slot ?? null };
+  if (endsLiveWork(pool, action) && live > 0 && !body.force) {
+    throw endingRefusal(pool, {
+      action,
+      slot: restart ? undefined : body.slot,
+      live,
+    });
+  }
+
+  const change = restart
+    ? { restart: true }
+    : { desired: ACTION_DESIRED[action], slot: body.slot ?? null };
   const updated = await ctx.services.runners.setDesired(pool.id, change);
 
   await audit(ctx.services, request, {
@@ -223,7 +347,11 @@ const act = async (ctx, request, reply) => {
 const setSecret = async (ctx, request) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const { secret } = validate(secretBody, request.body, 'body');
-  const updated = await ctx.services.runners.setSecret(pool, secret);
+  const found = await ctx.services.runners.getPool(pool);
+
+  refuseCodexSecret(found.kind, secret);
+
+  const updated = await ctx.services.runners.setSecret(found.id, secret);
 
   await audit(ctx.services, request, {
     action: 'runner.secret.set',
@@ -263,6 +391,37 @@ const removePool = async (ctx, request, reply) => {
 };
 
 /**
+ * The log of a pool's orchestrator or slot, or of a Codex instance's server
+ * (the first when none is named).
+ *
+ * @param {{ manifest: string, codex: { manifest: string } }} settings - Where
+ * the manifests are
+ * @param {{ pool: RunnerPool, slot: number | undefined,
+ * deps: ReconcilerDeps }} target - The pool, the slot or instance, and the
+ * manifest readers
+ * @returns {Promise<string>} The file
+ */
+const logPath = async (settings, { pool, slot, deps }) => {
+  if (pool.kind === 'codex') {
+    const manifest = await deps.readCodexManifest(settings.codex.manifest);
+
+    if (!manifest) {
+      throw conflict('Codex runners are not installed on this node');
+    }
+
+    return codexLayout(manifest).log(slot ?? 1);
+  }
+
+  const manifest = await deps.readManifest(settings.manifest);
+
+  if (!manifest) {
+    throw conflict('runners are not installed on this node');
+  }
+
+  return logFile(runnerLayout(manifest), pool.kind, slot ?? null);
+};
+
+/**
  * The end of the orchestrator's or a slot's log. Logs live on the pool's
  * node, so another node refuses.
  *
@@ -282,16 +441,12 @@ const readLogs = async (ctx, request) => {
   }
 
   const settings = await ctx.services.settings.get('runners');
-  const manifest = await readManifest(settings.manifest);
-
-  if (!manifest) {
-    throw conflict('runners are not installed on this node');
-  }
-
-  const tail = await readTail(
-    logFile(runnerLayout(manifest), found.kind, query.slot ?? null),
-    query.lines ?? DEFAULT_LOG_LINES
-  );
+  const path = await logPath(settings, {
+    pool: found,
+    slot: query.slot,
+    deps: ctx.deps,
+  });
+  const tail = await readTail(path, query.lines ?? DEFAULT_LOG_LINES);
 
   return { lines: tail.text ? tail.text.replace(/\n$/, '').split('\n') : [] };
 };
@@ -355,6 +510,7 @@ const ROUTES = [
     preHandler: requireAdmin(),
     handler: readLogs,
   },
+  ...CODEX_ROUTES,
   {
     method: 'POST',
     url: '/runners/:pool/:action',

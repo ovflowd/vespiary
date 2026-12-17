@@ -1,0 +1,47 @@
+# One Codex remote-control instance (%i), experimental: one CODEX_HOME, one ChatGPT login, reachable by the
+# devices paired with it. Not a pool. Rendered by `vespiary install runners --kind codex`. No dependency on
+# vespiary.service: restarting the daemon never touches it.
+
+[Unit]
+Description=Vespiary Codex remote control %i (experimental)
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Slice=vespiary-runners.slice
+User=vespiary-codex-%i
+Group=vespiary-codex-%i
+Environment=HOME=/var/lib/vespiary-codex/home/%i
+Environment=CODEX_HOME=/var/lib/vespiary-codex/home/%i/.codex
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i
+SocketBindDeny=tcp:7700
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml
+WorkingDirectory=/var/lib/vespiary-codex/work/%i
+EnvironmentFile=/var/lib/vespiary-codex/config/%i/codex.env
+EnvironmentFile=-/var/lib/vespiary-codex/config/%i/mcp.env
+ExecStartPre=/usr/bin/install -m 0600 -- /var/lib/vespiary-codex/config/%i/config.toml /var/lib/vespiary-codex/home/%i/.codex/config.toml
+ExecStartPre=/bin/echo --- vespiary-codex start ---
+ExecStart=/var/lib/vespiary-codex/bin/codex $CODEX_ARGS
+StandardOutput=append:/var/lib/vespiary-codex/logs/codex-%i.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=5min
+MemoryMax=4G
+CPUQuota=200%
+TasksMax=4096

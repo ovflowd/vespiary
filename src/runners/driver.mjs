@@ -63,13 +63,11 @@ export const createSystemdDriver = (options = {}) => {
    * Runs `systemctl` and throws `E_UNAVAILABLE` when it fails.
    *
    * @param {string[]} args - Its arguments
+   * @param {number} [timeoutMs] - How long it may take
    * @returns {Promise<string>} Its stdout
    */
-  const systemctl = async args => {
-    const result = await run('systemctl', args, {
-      env,
-      timeoutMs: SYSTEMCTL_TIMEOUT_MS,
-    });
+  const systemctl = async (args, timeoutMs = SYSTEMCTL_TIMEOUT_MS) => {
+    const result = await run('systemctl', args, { env, timeoutMs });
 
     if (result.code !== 0) {
       throw unavailable(
@@ -109,6 +107,17 @@ export const createSystemdDriver = (options = {}) => {
      */
     async start(unit) {
       await systemctl(['start', '--no-block', '--', unit]);
+    },
+    /**
+     * Starts a oneshot and waits until it has run: systemd returns once its
+     * ExecStart exits, and fails when it failed.
+     *
+     * @param {string} unit - The unit
+     * @param {number} timeoutMs - How long it may take
+     * @returns {Promise<void>}
+     */
+    async run(unit, timeoutMs) {
+      await systemctl(['start', '--', unit], timeoutMs);
     },
     /**
      * Stops a unit without waiting: a slot stops only once its session ends.

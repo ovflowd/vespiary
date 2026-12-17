@@ -1,0 +1,309 @@
+import { useEffect, useState } from 'preact/hooks';
+
+import { ActionButton, SecretOnce } from '../../components/buttons.mjs';
+import { Modal } from '../../components/dialog.mjs';
+import {
+  ACTIONS_COLUMN,
+  Badge,
+  DataTable,
+  ErrorNotice,
+  Loading,
+  StateBadge,
+  Time,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
+import { html } from '../../lib/html.mjs';
+import { LoginSteps } from '../accounts/sign-in.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** Sign-in states that do not change any more. */
+const FINAL = new Set(['done', 'failed', 'none']);
+
+/**
+ * What a Codex pool is, said plainly on its card: experimental, one login
+ * per instance, not a pool of runners.
+ *
+ * @returns {Markup} The note
+ */
+export const CodexNote = () =>
+  html`<p class="muted small">
+    <${Badge} tone="warn">experimental<//> Each instance is one Codex server
+    signed in to one ChatGPT account, reachable from the devices paired with it.
+    It is not a pool like Claude's runners: sessions are not spread across
+    instances. Sessions can read the instance's ChatGPT login, and jobs that
+    follow their requests wait for your approval.
+  </p>`;
+
+/**
+ * Shows a pairing code once, as soon as the instance's server gives one.
+ *
+ * @param {{ pool: any, slot: number }} props - The pool and instance
+ * @returns {Markup} The dialog body
+ */
+const PairBody = ({ pool, slot }) => {
+  const [result, setResult] = useState(/** @type {any} */ (null));
+  const [error, setError] = useState(/** @type {Error | null} */ (null));
+
+  useEffect(() => {
+    /** Asks once; the code is never fetched again. */
+    const ask = async () => {
+      try {
+        const body = await api.post(
+          `/runners/${encodeURIComponent(pool.name)}/pair`,
+          { slot }
+        );
+
+        setResult(body);
+      } catch (caught) {
+        setError(/** @type {Error} */ (caught));
+      }
+    };
+
+    void ask();
+  }, [pool.name, slot]);
+
+  if (error) {
+    return html`<${ErrorNotice} error=${error} />`;
+  }
+
+  if (!result) {
+    return html`<${Loading} label="Asking the instance for a code…" />`;
+  }
+
+  return html`<div class="stack">
+    <p>
+      Enter this code in a Codex app signed in to the same ChatGPT account,
+      before <${Time} at=${result.expiresAt} />.
+    </p>
+    <${SecretOnce}
+      value=${result.code}
+      note="It is not shown again, and Vespiary keeps no copy."
+    />
+  </div>`;
+};
+
+/**
+ * Starts an instance's ChatGPT sign-in and follows it: the link and device
+ * code while it waits, then how it ended.
+ *
+ * @param {{ pool: any, slot: number, onDone: () => void }} props - The pool,
+ * instance and what to do once signed in
+ * @returns {Markup} The dialog body
+ */
+const LoginBody = ({ pool, slot, onDone }) => {
+  const [view, setView] = useState(/** @type {any} */ (null));
+  const [error, setError] = useState(/** @type {Error | null} */ (null));
+
+  /**
+   * Starts the sign-in, or reads where it is, into the view.
+   *
+   * @param {boolean} start - Start it rather than read it
+   * @returns {Promise<void>}
+   */
+  const load = async start => {
+    try {
+      let body;
+
+      if (start) {
+        body = await api.post(
+          `/runners/${encodeURIComponent(pool.name)}/login`,
+          { slot }
+        );
+      } else {
+        body = await api.get(
+          `/runners/${encodeURIComponent(pool.name)}/login?slot=${slot}`
+        );
+      }
+
+      setView(body);
+    } catch (caught) {
+      setError(/** @type {Error} */ (caught));
+    }
+  };
+
+  useEffect(() => {
+    void load(true);
+  }, [pool.name, slot]);
+
+  useEffect(() => {
+    if (!view || FINAL.has(view.state)) {
+      if (view?.state === 'done') {
+        onDone();
+      }
+
+      return undefined;
+    }
+
+    const timer = setTimeout(() => void load(false), LOGIN_POLL_MS);
+
+    return () => clearTimeout(timer);
+  }, [view]);
+
+  if (error) {
+    return html`<${ErrorNotice} error=${error} />`;
+  }
+
+  if (!view || view.state === 'starting') {
+    return html`<${Loading} label="Starting the sign-in…" />`;
+  }
+
+  if (view.state === 'done') {
+    return html`<p>
+      Signed in. If the instance was running, restart the pool to use the login;
+      running turns are not cut short for it.
+    </p>`;
+  }
+
+  if (view.state === 'failed' || view.state === 'none') {
+    return html`<${ErrorNotice}
+      error=${new Error(view.detail ?? 'The sign-in ended.')}
+    />`;
+  }
+
+  return html`<${LoginSteps} session=${view} />`;
+};
+
+/**
+ * The pairing or sign-in dialog of one Codex instance.
+ *
+ * @param {{ open: { pool: any, slot: number, what: 'pair' | 'login' } | null,
+ * onClose: () => void, onSignedIn: () => void }} props - What is open, and
+ * the close and signed-in handlers
+ * @returns {Markup} The dialog
+ */
+export const CodexDialog = ({ open, onClose, onSignedIn }) =>
+  html`<${Modal}
+    open=${open !== null}
+    title=${open?.what === 'pair' ? `Pair a device with ${open.pool.name}/${open.slot}` : `Sign ${open?.pool.name}/${open?.slot} in to ChatGPT`}
+    onClose=${onClose}
+  >
+    ${
+      open?.what === 'pair'
+        ? html`<${PairBody} pool=${open.pool} slot=${open.slot} />`
+        : null
+    }
+    ${
+      open?.what === 'login'
+        ? html`<${LoginBody}
+            pool=${open.pool}
+            slot=${open.slot}
+            onDone=${onSignedIn}
+          />`
+        : null
+    }
+  <//>`;
+
+/**
+ * Whether Vespiary saw an instance's sign-in succeed.
+ *
+ * @param {any} slot - The instance
+ * @returns {Markup} A badge
+ */
+const SignedIn = ({ slot }) => {
+  if (slot.status?.detail) {
+    return html`<${Badge} tone="warn" title=${slot.status.detail}
+      >resetting<//
+    >`;
+  }
+
+  if (slot.status?.signedIn && slot.status.needsRestart) {
+    return html`<${Badge}
+      tone="warn"
+      title="Signed in again while running: restart the pool to use it"
+      >signed in, restart to use<//
+    >`;
+  }
+
+  if (slot.status?.signedIn) {
+    return html`<${Badge} tone="ok">signed in<//>`;
+  }
+
+  return slot.status?.loginError
+    ? html`<${Badge} tone="danger" title=${slot.status.loginError}
+        >sign-in failed<//
+      >`
+    : html`<${Badge} tone="warn">not signed in<//>`;
+};
+
+/**
+ * Why sign-in and pairing are missing for a pool on another node: they run
+ * as the instance's user, on its node only.
+ *
+ * @param {{ pool: any }} props - The pool
+ * @returns {Markup} The note, or nothing for a pool on this node
+ */
+export const RemoteCodexNote = ({ pool }) =>
+  pool.local
+    ? null
+    : html`<p class="muted small">
+        Sign-in and pairing run as the instance's user on node ${pool.nodeId},
+        so its own daemon starts them: open this page, or run
+        <code>vespiary runners login</code> and
+        <code>vespiary runners pair</code>, on that node. Nodes that host pools
+        share the store, and no tunnel between them carries a sign-in or a
+        pairing code.
+      </p>`;
+
+/**
+ * The instances of a Codex pool, with sign-in, pairing, drain and stop.
+ *
+ * @param {{ pool: any, run: (action: any, slot?: number) => Promise<void>,
+ * open: (slot: number, what: 'pair' | 'login') => void }} props - The pool,
+ * how to run an action, and how to open a dialog
+ * @returns {Markup} The table
+ */
+export const CodexInstanceTable = ({ pool, run, open }) =>
+  html`<${DataTable}
+    caption=${`Instances of ${pool.name}`}
+    columns=${['Instance', 'State', 'Login', 'Desired', 'Seen', ACTIONS_COLUMN]}
+  >
+    ${(pool.slots ?? []).map(
+      (/** @type {any} */ slot) =>
+        html`<tr>
+          <td>${slot.n}</td>
+          <td><${StateBadge} state=${slot.status?.state} /></td>
+          <td><${SignedIn} slot=${slot} /></td>
+          <td>${slot.desired}</td>
+          <td><${Time} at=${slot.observedAt} /></td>
+          <td class="actions-cell">
+            <div class="row-actions">
+              ${
+                pool.local
+                  ? html`<${ActionButton}
+                      class="small"
+                      onClick=${() => open(slot.n, 'login')}
+                      >Sign in<//
+                    >`
+                  : null
+              }
+              ${
+                pool.local &&
+                slot.status?.state === 'running' &&
+                pool.options?.launch !== 'foreground'
+                  ? html`<${ActionButton}
+                      class="small primary"
+                      onClick=${() => open(slot.n, 'pair')}
+                      >Pair device<//
+                    >`
+                  : null
+              }
+              ${
+                slot.desired === 'running'
+                  ? html`<${ActionButton}
+                      class="small"
+                      onClick=${() => run('drain', slot.n)}
+                      >Drain<//
+                    >`
+                  : html`<${ActionButton}
+                      class="small"
+                      onClick=${() => run('start', slot.n)}
+                      >Enable<//
+                    >`
+              }
+            </div>
+          </td>
+        </tr>`
+    )}
+  <//>`;

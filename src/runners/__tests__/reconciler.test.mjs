@@ -110,6 +110,7 @@ describe('runner reconciler', () => {
       probe: port => probeHealth(port, 500),
       files: createRunnerFiles(),
       readManifest: async () => installed,
+      readCodexManifest: async () => null,
     });
 
   /**

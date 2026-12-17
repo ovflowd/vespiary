@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
 
+import { codexKind } from './codex/kind.mjs';
 import { runnerLayout } from './manifest.mjs';
 
 /** @import { KindArgsInput, RunnerKind } from './types.d.ts' */
@@ -33,6 +34,9 @@ const claude = {
   id: 'claude',
   provider: 'claude',
   experimental: false,
+  shape: 'orchestrated',
+  serves: 'new claude.ai sessions wait for another runner',
+  repeatAlerts: true,
   // `--health-host` on both the orchestrator and the runner.
   minVersion: '2.1.341',
   title: 'Claude Code (claude.ai self-hosted environment)',
@@ -106,11 +110,12 @@ const claude = {
 /**
  * Runner kinds by id. A kind is separate from a provider: GitHub Actions has
  * no models or accounts and will be a kind with `provider: null`. Codex's
- * remote control is left out (docs/runners.md#codex).
+ * remote control is experimental and off until `runners.codex.enabled`
+ * (docs/runners.md#codex-remote-control-experimental).
  *
  * @type {Readonly<Record<string, RunnerKind>>}
  */
-export const RUNNER_KINDS = Object.freeze({ claude });
+export const RUNNER_KINDS = Object.freeze({ claude, codex: codexKind });
 
 export const RUNNER_KIND_IDS = Object.keys(RUNNER_KINDS);
 

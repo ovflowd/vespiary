@@ -1,0 +1,33 @@
+# Signs Codex instance %i in to ChatGPT with a device code, into its own CODEX_HOME. Started by the daemon on
+# an admin request. Rendered by `vespiary install runners --kind codex`.
+
+[Unit]
+Description=Vespiary Codex sign-in for instance %i
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+After=network-online.target
+
+[Service]
+Type=exec
+Slice=vespiary-runners.slice
+User=vespiary-codex-%i
+Group=vespiary-codex-%i
+Environment=HOME=/var/lib/vespiary-codex/home/%i
+Environment=CODEX_HOME=/var/lib/vespiary-codex/home/%i/.codex
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/vespiary-codex/home/%i /var/lib/vespiary-codex/work/%i
+SocketBindDeny=tcp:7700
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml
+ExecStartPre=-/usr/bin/install -m 0600 -- /var/lib/vespiary-codex/config/%i/config.toml /var/lib/vespiary-codex/home/%i/.codex/config.toml
+ExecStart=/var/lib/vespiary-codex/bin/codex login --device-auth
+StandardOutput=truncate:/var/lib/vespiary-codex/out/login-%i.txt
+StandardError=inherit
+Restart=no
+RuntimeMaxSec=16min

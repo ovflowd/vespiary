@@ -95,7 +95,7 @@ export const runnerTools = [
     name: 'runner_peers',
     title: 'Other runner sessions',
     description:
-      'The runner slots that are serving a session now, as <pool>/<slot> addresses for runner_send.',
+      'The runner slots that are serving a session now, and Codex instances that are running, as <pool>/<slot> addresses for runner_send.',
     access: 'runner',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true },
@@ -118,7 +118,12 @@ export const runnerTools = [
         for (const slot of slots) {
           const address = `${pool.name}/${slot.n}`;
 
-          if (slot.status.state === 'busy' && address !== me.ref) {
+          // A Codex instance is one long-running server: running is busy.
+          const live =
+            slot.status.state === 'busy' ||
+            (pool.kind === 'codex' && slot.status.state === 'running');
+
+          if (live && address !== me.ref) {
             peers.push(address);
           }
         }

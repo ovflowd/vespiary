@@ -10,7 +10,8 @@ import { runnerLayout } from './manifest.mjs';
 
 /** @import { InstallOptions, RunnerManifest } from './types.d.ts' */
 
-const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
+export const DOCS =
+  'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
 
 /** The group every slot user is in, for the global rootless Docker unit. */
 export const SLOTS_GROUP = 'vespiary-runners';
@@ -22,17 +23,17 @@ export const DOCKERD_USER_UNIT = 'vespiary-dockerd.service';
  * Link-local addresses, including the cloud metadata services and Azure's
  * wire server: a session must not reach instance credentials.
  */
-const METADATA_DENY =
+export const METADATA_DENY =
   'IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16';
 
 /**
- * Lines shared by the orchestrator and slot units: no privileges, a private
- * /tmp, and none of the daemon's sockets.
+ * Lines shared by every runner unit: no privileges, a private /tmp, and none
+ * of the daemon's sockets.
  *
- * @param {RunnerManifest} manifest - The install
+ * @param {Pick<RunnerManifest, 'vespiaryHome'>} manifest - The install
  * @returns {string[]} The lines
  */
-const hardening = manifest => [
+export const hardening = manifest => [
   'NoNewPrivileges=yes',
   'PrivateTmp=yes',
   'RestrictSUIDSGID=yes',
@@ -401,6 +402,16 @@ exit 0
  */
 export const renderOrchestratorEnv = args =>
   `ORCHESTRATOR_ARGS=${args.map(quoteEnv).join(' ')}\n`;
+
+/**
+ * An environment file with one variable of flags, for `$VAR` in ExecStart.
+ *
+ * @param {string} variable - The variable
+ * @param {string[]} args - The flags
+ * @returns {string} The file
+ */
+export const renderArgsEnv = (variable, args) =>
+  `${variable}=${args.map(quoteEnv).join(' ')}\n`;
 
 /**
  * The environment file of one slot, written by the daemon.

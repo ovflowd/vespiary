@@ -21,7 +21,19 @@ const sectionRoute = section =>
  * @param {unknown} error - The error
  * @returns {boolean} True for `E_CONFLICT`
  */
-const isConflict = error => hasErrorCode(error, 'E_CONFLICT');
+const isConflict = error =>
+  hasErrorCode(error, 'E_CONFLICT') && !needsForce(error);
+
+/**
+ * Whether the daemon refused a write that would end live work until it is
+ * confirmed, such as turning Codex runners off while they run.
+ *
+ * @param {unknown} error - The error
+ * @returns {boolean} True when `?force=true` would let it through
+ */
+export const needsForce = error =>
+  hasErrorCode(error, 'E_CONFLICT') &&
+  /** @type {any} */ (error).details?.confirm === 'force';
 
 /**
  * Read-modify-write of one section with `If-Match`, so a concurrent edit from
@@ -32,10 +44,13 @@ const isConflict = error => hasErrorCode(error, 'E_CONFLICT');
  * @param {Client} client - The daemon
  * @param {string} section - The section name
  * @param {(value: any) => any} mutate - Computes the new value
+ * @param {{ force?: boolean }} [options] - Whether a write that ends live
+ * work was confirmed
  * @returns {Promise<SettingsEntry>} The stored section
  */
-export const updateSection = async (client, section, mutate) => {
+export const updateSection = async (client, section, mutate, options = {}) => {
   const route = sectionRoute(section);
+  const target = options.force ? `${route}?force=true` : route;
 
   for (let attempt = 1; ; attempt += 1) {
     const entry = await client.get(route);
@@ -43,7 +58,7 @@ export const updateSection = async (client, section, mutate) => {
     const next = mutate(draft) ?? draft;
 
     try {
-      const updated = await client.put(route, next, {
+      const updated = await client.put(target, next, {
         headers: { 'if-match': `"${entry.version}"` },
       });
 
@@ -53,6 +68,37 @@ export const updateSection = async (client, section, mutate) => {
         throw error;
       }
     }
+  }
+};
+
+/**
+ * `updateSection`, asking first when the daemon says the write ends live
+ * work, then sending it again confirmed.
+ *
+ * @param {{ confirm(question: string): Promise<void> }} ctx - The command
+ * context
+ * @param {Client} client - The daemon
+ * @param {string} section - The section name
+ * @param {(value: any) => any} mutate - Computes the new value
+ * @returns {Promise<SettingsEntry>} The stored section
+ */
+export const updateSectionConfirmed = async (ctx, client, section, mutate) => {
+  try {
+    const entry = await updateSection(client, section, mutate);
+
+    return entry;
+  } catch (error) {
+    if (!needsForce(error)) {
+      throw error;
+    }
+
+    await ctx.confirm(`${/** @type {Error} */ (error).message}. Go on?`);
+
+    const entry = await updateSection(client, section, mutate, {
+      force: true,
+    });
+
+    return entry;
   }
 };
 

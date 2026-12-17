@@ -1,6 +1,7 @@
 import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
 
 import { KV_ALERTS_KEY, KV_NAMESPACE } from './constants.mjs';
+import { RUNNER_KINDS } from './kinds.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RunnerPool } from './types.d.ts' */
@@ -48,9 +49,26 @@ const isDown = (pool, now, downAfter) => {
 };
 
 /**
+ * The text of a `runner.down` alert: the pool, its state and what stops
+ * working, never the runner's own error text.
+ *
+ * @param {RunnerPool} pool - The pool
+ * @returns {string} The text
+ */
+const downText = pool => {
+  const { state, busy = 0 } = pool.status;
+  const kind = RUNNER_KINDS[pool.kind];
+  const sessions =
+    kind?.shape === 'standalone' ? '' : ` (${busy} session(s) still running)`;
+
+  return `Runner pool ${pool.name} is ${state}${sessions}; ${kind?.serves ?? 'its sessions wait'}.`;
+};
+
+/**
  * Leader-side check of every runner pool: alerts once a pool that should
  * run has been down for `downAfterSec`, repeats every `repeatMin` while it
- * stays down, and says when it is back. Which alerts are raised lives in kv,
+ * stays down (kinds such as Codex alert only once), and says when it is
+ * back. Which alerts are raised lives in kv,
  * so a new leader does not repeat them.
  *
  * @param {ModuleContext} ctx - The module context
@@ -72,15 +90,17 @@ export const watchRunners = async ctx => {
   let changed = false;
 
   for (const pool of pools) {
-    const { state, busy = 0 } = pool.status;
+    const { state } = pool.status;
     const down = isDown(pool, now, downAfter);
     const last = raised[pool.id];
+    // Kinds that do not repeat alert once, then again only on recovery.
+    const again = RUNNER_KINDS[pool.kind]?.repeatAlerts !== false;
 
-    if (down && (last === undefined || now - last >= repeat)) {
+    if (down && (last === undefined || (again && now - last >= repeat))) {
       await raise(ctx, pool, {
         level: 'warn',
         kind: 'runner.down',
-        text: `Runner pool ${pool.name} is ${state} (${busy} session(s) still running); new claude.ai sessions wait for another runner.`,
+        text: downText(pool),
       });
       raised[pool.id] = now;
       changed = true;

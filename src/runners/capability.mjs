@@ -1,3 +1,5 @@
+import { RUNNER_KINDS } from './kinds.mjs';
+
 /** @import { Services } from '#services/types.d.ts' */
 
 /**
@@ -8,8 +10,8 @@
  * @param {Services} services - The service layer
  * @param {string} nodeId - The node
  * @returns {Promise<{ enabled: boolean, pools: { name: string,
- * kind: string, state: string, busy: number, slots: number }[] }>} The
- * capability
+ * kind: string, experimental: boolean, state: string, busy: number,
+ * slots: number }[] }>} The capability
  */
 export const runnerCapability = async (services, nodeId) => {
   const pools = await services.runners.listPools({ nodeId });
@@ -19,6 +21,7 @@ export const runnerCapability = async (services, nodeId) => {
     pools: pools.map(pool => ({
       name: pool.name,
       kind: pool.kind,
+      experimental: RUNNER_KINDS[pool.kind]?.experimental ?? false,
       state: pool.status.state,
       busy: pool.status.busy ?? 0,
       slots: pool.instances,

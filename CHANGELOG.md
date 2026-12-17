@@ -83,6 +83,29 @@ Each release's notes are its section of this file (see
   `POST /nodes/:id/undrain` refuses with `409`. New routes: `GET /updates`,
   `POST /updates/check`, `POST /updates/apply`, `DELETE /updates/requests/:node`,
   `POST /cluster/updates`.
+- Codex remote control is an experimental runner kind, `codex`, off until
+  `runners.codex.enabled` is turned on. Each instance is one Codex server as its own user
+  (`vespiary-codex-<n>`) with its own CODEX_HOME, signed in to one ChatGPT account and reachable from
+  the devices paired with it: one login, not a pool like Claude's runners. `vespiary install runners
+  --kind codex` creates the users, units and polkit rule; `vespiary runners login <pool>/<n>` signs
+  an instance in with a ChatGPT device code into its own CODEX_HOME, and `vespiary runners pair
+  <pool>/<n>` (or **Pair device** on the Runners page) shows a short-lived pairing code once, to an
+  admin, never stored or logged and audited only as "pairing started". The default launch runs
+  `codex app-server --remote-control`, a hidden Codex flag, because Codex's documented foreground
+  mode cannot be paired; `--option launch=foreground` uses that mode instead. Health comes from the
+  unit, Codex's `--json` status and its log: a server that runs but was never signed in through
+  Vespiary, or whose ChatGPT login stopped working, is `degraded`. `runner.down` is raised once and
+  `runner.recovered` on recovery.
+  Sessions get the `runner` MCP role and every job that follows their requests needs approval. A
+  Codex drain or restart ends running turns, so it asks first, as a stop does, and so does turning
+  `runners.codex.enabled` off while an instance runs (the settings API answers 409 with
+  `confirm: "force"`, and `config set` and the settings page ask); a new sign-in or a changed
+  option never restarts a running instance by itself. Removing or shrinking a pool resets the instances it drops
+  (`codex logout`, then their CODEX_HOME and work directory are emptied), so a later pool never
+  inherits their login or paired devices. Sign-in and pairing run on the pool's own node, and a
+  waiting sign-in's device code is visible to every admin. Sessions
+  can read the instance's ChatGPT login ([runners](docs/runners.md#codex-remote-control-experimental),
+  [security](docs/security.md#codex-remote-control-loosens-this-and-is-off-by-default)).
 
 ## 0.2.0 (2026-12-17)
 

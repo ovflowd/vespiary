@@ -87,11 +87,11 @@ starts.
 
 What a node does is a set of capabilities, each optional:
 
-| Capability | What the node does                          | Platforms             |
-| ---------- | ------------------------------------------- | --------------------- |
-| `agents`   | Leases and runs agent jobs                  | Linux                 |
-| `runners`  | Hosts remote runner instances (coming next) | Linux                 |
-| `files`    | Shares folders its own config names         | Linux, macOS, Windows |
+| Capability | What the node does                                                                             | Platforms             |
+| ---------- | ---------------------------------------------------------------------------------------------- | --------------------- |
+| `agents`   | Leases and runs agent jobs                                                                     | Linux                 |
+| `runners`  | Hosts remote runners: Claude, and experimental Codex remote control ([runners.md](runners.md)) | Linux                 |
+| `files`    | Shares folders its own config names                                                            | Linux, macOS, Windows |
 
 A node starts with `cluster.capabilities` from its config, or `agents` when that is unset, and
 the store keeps the set from then on. Admins change it from any node of the cluster:

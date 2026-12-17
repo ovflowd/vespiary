@@ -7,7 +7,7 @@ import { api, ApiError } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { humanize, MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
-import { loadSection, patchSection } from '../../lib/settings.mjs';
+import { loadSection, needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup, Resource, SettingsEntry } from '../../types.d.ts' */
@@ -24,6 +24,10 @@ const NO_RESET = new Set(['messaging']);
  * @returns {string} The error text
  */
 const saveErrorText = (caught, section) => {
+  if (needsForce(caught)) {
+    return /** @type {Error} */ (caught).message;
+  }
+
   if (caught instanceof ApiError && caught.status === 409) {
     return 'Someone changed these settings meanwhile. Reload to see their version, then apply your change again.';
   }
@@ -87,6 +91,39 @@ const resetSection = async section => {
   } catch (caught) {
     toast(/** @type {Error} */ (caught).message, 'danger');
     return false;
+  }
+};
+
+/**
+ * Saves a section's edits, asking first when the daemon says the change
+ * ends live work, then saving it again confirmed.
+ *
+ * @param {string} section - The settings section
+ * @param {Record<string, unknown>} patch - The edits
+ * @param {SettingsEntry | null | undefined} stored - The version they were
+ * made on
+ * @returns {Promise<void>}
+ */
+const saveSection = async (section, patch, stored) => {
+  try {
+    await patchSection(section, patch, stored?.version);
+  } catch (caught) {
+    if (!needsForce(caught)) {
+      throw caught;
+    }
+
+    const ok = await confirmAction({
+      title: `Save ${humanize(section)}?`,
+      body: `${/** @type {Error} */ (caught).message}.`,
+      confirmLabel: 'Save anyway',
+      danger: true,
+    });
+
+    if (!ok) {
+      throw caught;
+    }
+
+    await patchSection(section, patch, stored?.version, { force: true });
   }
 };
 
@@ -185,11 +222,7 @@ export const SectionEditor = ({ section, schema }) => {
     useSectionDraft(section);
   const form = useSubmit(
     async () => {
-      await patchSection(
-        section,
-        withoutManaged(section, draft),
-        entry.data?.version
-      );
+      await saveSection(section, withoutManaged(section, draft), entry.data);
       toast(`${humanize(section)} settings saved.`, 'ok');
       await saved();
     },

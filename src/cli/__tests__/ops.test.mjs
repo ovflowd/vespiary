@@ -235,6 +235,47 @@ describe('security, signer, janitor and MCP', () => {
     assert.notEqual(refused.code, 0, 'signing cannot be on without a key');
   });
 
+  it('asks before turning Codex runners off while an instance runs', async () => {
+    await json(['config', 'set', 'runners.codex.enabled', 'true']);
+    const pool = await d.services.runners.addPool({
+      node: d.daemon.ctx.nodeId,
+      kind: 'codex',
+      name: 'codex-guard',
+      instances: 1,
+    });
+
+    await d.services.runners.recordStatus(
+      pool.id,
+      { state: 'running', busy: 0 },
+      [{ n: 1, status: { state: 'running' } }]
+    );
+
+    const refused = await cli(
+      ['config', 'set', 'runners.codex.enabled', 'false'],
+      { env: { VESPIARY_SOCKET: d.socket } }
+    );
+
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, /turns running on 1 of them end/);
+    assert.match(refused.stderr, /--yes/);
+
+    const forced = await json([
+      'config',
+      'set',
+      'runners.codex.enabled',
+      'false',
+      '--yes',
+    ]);
+
+    assert.equal(forced.value, false);
+    await d.services.runners.recordStatus(
+      pool.id,
+      { state: 'stopped', busy: 0 },
+      [{ n: 1, status: { state: 'stopped' } }]
+    );
+    await d.services.runners.removePool(pool.id);
+  });
+
   it('runs the janitor as a dry run and keeps the report', async () => {
     const run = await json(['janitor', 'run']);
     assert.equal(run.report.apply, false);

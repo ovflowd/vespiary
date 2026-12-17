@@ -28,6 +28,19 @@ const confirmNoAgents = node =>
   });
 
 /**
+ * Where a runner node's pools are managed, and why Codex sign-in and
+ * pairing are not.
+ *
+ * @returns {Markup} The note
+ */
+const RunnersNote = () =>
+  html`<p class="muted small">
+    Pools are managed on the Runners page. Codex sign-in and pairing run as the
+    instance's user, so they start from this node's own dashboard, or
+    <code>vespiary runners login</code> and <code>pair</code> there.
+  </p>`;
+
+/**
  * The capability checkboxes of a node. Ones its platform cannot serve are
  * shown but disabled, so the reason is visible instead of the option missing.
  *
@@ -104,5 +117,6 @@ export const NodeCapabilities = ({ node, reload }) => {
         </label>`;
       })}
     </div>
+    ${current.includes('runners') ? html`<${RunnersNote} />` : null}
   </fieldset>`;
 };
