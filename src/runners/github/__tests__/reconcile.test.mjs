@@ -5,6 +5,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   stat,
   writeFile,
@@ -216,8 +217,12 @@ describe('GitHub Actions runner pools', () => {
    * @param {object} value - The control
    * @returns {Promise<void>}
    */
-  const tell = (name, value) =>
-    writeFile(join(control, `${name}.json`), JSON.stringify(value));
+  const tell = async (name, value) => {
+    const file = join(control, `${name}.json`);
+    // Written aside and renamed, so the fake runner never reads half a file.
+    await writeFile(`${file}.tmp`, JSON.stringify(value));
+    await rename(`${file}.tmp`, file);
+  };
 
   beforeEach(() => {
     current = createReconciler(ctx, deps);
@@ -269,6 +274,40 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(seen.includes(TOKEN), false);
     assert.equal(seen.includes(fake.jitConfigs[0] ?? 'x'), false);
     assert.ok(fake.calls.every(call => call.auth === `Bearer ${TOKEN}`));
+  });
+
+  it('registers with a git account instead of a credential of its own, and keeps the account while a pool uses it', async () => {
+    const account = await t.services.git.createAccount({
+      label: 'acme-ci',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: TOKEN,
+    });
+    const pool = await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'ci',
+      instances: 1,
+      options: { scope: 'repo:acme/api', account: account.id },
+    });
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+
+    await tick();
+
+    assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
+    assert.ok(fake.calls.every(call => call.auth === `Bearer ${TOKEN}`));
+    await assert.rejects(
+      t.services.git.removeAccount(account.id),
+      /used by runner pool\(s\) ci/
+    );
+
+    // A new secret on the account makes a new client.
+    const rotated = 'github_pat_11ROTATEDROTATED0123456789abcdefghijk';
+    await t.services.git.updateAccount(account.id, { secret: rotated });
+    t.clock.advance(1);
+    await tick();
+    assert.ok(fake.calls.some(call => call.auth === `Bearer ${rotated}`));
   });
 
   it('runs one job, records it with a link it builds itself, then registers a fresh runner', async () => {
@@ -499,6 +538,51 @@ describe('GitHub Actions runner pools', () => {
     await tick(current, 60 * SECONDS);
     assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
     assert.ok(driver.running.has(1));
+  });
+
+  it('backs off longer while a credential keeps failing, and alerts once', async () => {
+    const pool = await addRunning();
+    fake.force({
+      match: /./,
+      status: 401,
+      body: { message: 'Bad credentials' },
+      times: 1000,
+    });
+
+    /** @type {number[]} */
+    const waits = [];
+    let calls = 0;
+
+    // Ten minutes of passes every 10 s, the default poll.
+    for (let pass = 0; pass < 60; pass += 1) {
+      const before = fake.calls.length;
+      await tick(current, 10 * SECONDS);
+      const hoisted = await t.services.runners.getPool(pool.id);
+      const status = /** @type {any} */ (hoisted.status);
+
+      if (fake.calls.length > before) {
+        calls += 1;
+        waits.push(status.backoffUntil - t.clock.now());
+      }
+      // Between calls the failure still stands.
+      assert.ok(status.problems.includes('register'), `pass ${pass}`);
+      assert.match(String(status.lastError), /Bad credentials|401/);
+      await watchRunners(ctx);
+    }
+
+    assert.deepEqual(
+      waits.slice(0, 4),
+      [30, 60, 120, 240].map(seconds => seconds * SECONDS)
+    );
+    assert.ok(calls <= 6, `${calls} calls`);
+    const register = t.recorded.filter(
+      event => event.data?.kind === 'runner.github.register'
+    );
+    assert.equal(register.length, 1);
+    assert.equal(
+      t.recorded.some(event => event.data?.kind === 'runner.github.recovered'),
+      false
+    );
   });
 
   it('names the missing permission on a 403', async () => {
@@ -806,6 +890,13 @@ describe('GitHub Actions runner pools', () => {
       t.services.runners.removePool(pool.id),
       /1 registration\(s\) on GitHub/
     );
+    // Runners registered under the old scope would keep serving it.
+    await assert.rejects(
+      t.services.runners.updatePool(pool.id, {
+        options: { scope: 'repo:acme/web' },
+      }),
+      /before changing its scope .*1 registration\(s\) left/
+    );
 
     fake.runners.set(90, {
       .../** @type {any} */ (fake.runners.get(90)),
@@ -815,7 +906,24 @@ describe('GitHub Actions runner pools', () => {
     await tick();
     const hoisted = await t.services.runners.getPool(pool.id);
     assert.equal(/** @type {any} */ (hoisted.status).registrations, 0);
+    const moved = await t.services.runners.updatePool(pool.id, {
+      options: { scope: 'repo:acme/web', group: 'CI' },
+    });
+    assert.equal(moved.options.scope, 'repo:acme/web');
     await t.services.runners.removePool(pool.id);
+  });
+
+  it('refuses to change the scope or group of a running GitHub pool', async () => {
+    const pool = await addRunning();
+    await tick();
+    await assert.rejects(
+      t.services.runners.updatePool(pool.id, { options: { group: 'CI' } }),
+      /stop runner pool ci .*before changing its group/
+    );
+    const labelled = await t.services.runners.updatePool(pool.id, {
+      options: { labels: ['gpu'] },
+    });
+    assert.deepEqual(labelled.options.labels, ['gpu']);
   });
 
   it('starts no runner below the disk floor or without room on a node that runs agents', async () => {

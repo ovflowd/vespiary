@@ -10,12 +10,19 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const config = JSON.parse(
-  Buffer.from(
-    String(process.env.ACTIONS_RUNNER_INPUT_JITCONFIG),
-    'base64'
-  ).toString('utf8')
-);
+const encoded = String(process.env.ACTIONS_RUNNER_INPUT_JITCONFIG);
+const decoded = Buffer.from(encoded, 'base64');
+
+// The real runner decodes with Convert.FromBase64String, which throws on a config that lost its padding or picked up
+// stray characters; Buffer.from would quietly accept it.
+if (decoded.toString('base64') !== encoded) {
+  process.stderr.write(
+    'ACTIONS_RUNNER_INPUT_JITCONFIG is not canonical base64\n'
+  );
+  process.exit(3);
+}
+
+const config = JSON.parse(decoded.toString('utf8'));
 const dir = String(process.env.FAKE_GH_DIR);
 const events = String(process.env.VESPIARY_CI_EVENTS);
 const control = join(dir, `${config.name}.json`);
@@ -98,7 +105,14 @@ const tick = async () => {
     return;
   }
 
-  const wanted = JSON.parse(readFileSync(control, 'utf8'));
+  let wanted;
+
+  try {
+    wanted = JSON.parse(readFileSync(control, 'utf8'));
+  } catch {
+    // The test is still writing it: the next tick reads it whole.
+    return;
+  }
 
   if (!wanted.job && wanted.exit !== undefined) {
     process.exit(wanted.exit);

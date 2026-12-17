@@ -280,7 +280,15 @@ const poolStatus = (pass, slots, host) => {
     // Left on GitHub: a stopped pool is removed only once none are.
     registrations: memo.list ? memo.list.runners.length : null,
     problems: [...pass.problems].toSorted(),
-    warnings: [...optionWarnings(pass.options), ...(scope?.warnings ?? [])],
+    warnings: [
+      ...optionWarnings(pass.options),
+      ...(scope?.warnings ?? []),
+      ...(memo.list?.truncated
+        ? [
+            'the scope has more than 10,000 runners: Vespiary reads only the first 10,000, so it may miss stale registrations of its own',
+          ]
+        : []),
+    ],
   };
 };
 
@@ -325,7 +333,8 @@ const fillSlots = async (pass, waiting, context) => {
 
 /**
  * Notes the problems the pass saw besides failed calls: an expiring runner
- * version and a refused scope.
+ * version and a refused scope. Failures in a row are counted by the calls
+ * themselves, never reset here.
  *
  * @param {GithubPass} pass - The pass
  * @returns {void}
@@ -340,10 +349,6 @@ const notePoolProblems = pass => {
   if (pass.blocked) {
     pass.problems.add('visibility');
     pass.lastError = pass.memo.scope?.reason ?? pass.lastError;
-  }
-
-  if (!pass.lastError) {
-    pass.memo.failures = 0;
   }
 };
 
@@ -389,6 +394,8 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
     // An admin looked: faults and back-offs start over.
     Object.assign(memo, { failures: 0, scope: null });
     pass.blockedUntil = 0;
+    pass.lastError = null;
+    pass.problems.delete('register');
   }
 
   if (memo.updatedAt !== pool.updatedAt) {

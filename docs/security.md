@@ -471,11 +471,16 @@ stored, logged or audited.
 [GitHub Actions runners](runners.md#github-actions-runners) run whatever workflow code reaches
 them, so Vespiary treats every job as hostile:
 
-- The GitHub App key or token stays in the daemon: stored encrypted, decrypted only to call
-  GitHub, never logged, returned or put in an alert. A runner gets a single-use JIT config as a
-  systemd credential from a 0600 file, never in argv, and its job can read only that registration.
-  Nothing the daemon writes for a start reaches root's cleanup commands: it is a credential, not an
-  environment file.
+- The GitHub App key or token stays in the daemon: stored encrypted (the pool's own secret, or a
+  [git account](#git-accounts-and-signing) the pool names), decrypted only to call GitHub, never
+  logged, returned or put in an alert. A runner gets a single-use JIT config from a 0600 file,
+  never in argv, and its job can read only that registration. A persistent runner's registration
+  token reaches `config.sh` through variables the shell exports, never through `env(1)`'s argv.
+- Root takes the daemon's start file by renaming it into a root-only spool and accepts only a
+  regular, single-link, 0600 file of the daemon's, so a compromised daemon cannot make root read
+  another file (a link to `/etc/shadow` or the signer's key) on its behalf. Nothing the daemon
+  writes for a start reaches root's commands: it is neither an environment file nor a systemd
+  credential source.
 - One user per slot, outside the daemon's, the job agents', the signer's, Docker's and the Claude
   slots' groups. Root cleans everything the slot user left after each job; a failed cleanup takes
   the slot out of service until an admin restarts the pool.
@@ -495,7 +500,11 @@ the registration token of its start (valid for an hour, it registers more runner
 Known limits: the slot unit and the slot user's slice (its rootless Docker) each get the memory
 and CPU limits, so a slot with Docker can use up to twice them. The polkit rule lets the daemon
 user `set-property` those units and slices, which includes their address filters: a compromised
-daemon could lift the metadata block for CI slots (it already holds the GitHub credential).
+daemon could lift the metadata block for CI slots (it already holds the GitHub credential). There is
+no disk quota per slot: one job can fill the runners' filesystem for the other slots (put the
+runners' root on a filesystem of its own). The Claude orchestrator and slots still load their
+daemon-written files with `LoadCredential=`, which systemd reads as root, following links; the
+GitHub slots no longer do.
 
 ## Git accounts and signing
 

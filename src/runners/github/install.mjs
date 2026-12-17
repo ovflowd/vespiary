@@ -29,6 +29,7 @@ import {
   renderCiUserSliceDropIn,
   renderJobHook,
   renderSlotCleanup,
+  renderSlotCredential,
   renderSlotPrepare,
   renderSlotRun,
 } from './units.mjs';
@@ -288,6 +289,8 @@ const dirSteps = (manifest, options) => {
     dir(join(layout.ciDir, 'slots'), ['root', 'root', 0o755]),
     dir(join(layout.ciDir, 'home'), ['root', 'root', 0o755]),
     dir(join(layout.ciDir, 'state'), ['root', daemon, 0o750]),
+    // Where root holds a start file it took from the daemon.
+    dir(join(layout.ciDir, 'spool'), ['root', 'root', 0o700]),
     dir(join(layout.ciDir, 'events'), ['root', 'root', 0o755]),
     dir(layout.logsDir, ['root', daemon, 0o750]),
     dir(layout.secretsDir, [daemon, daemon, 0o700]),
@@ -339,6 +342,11 @@ const fileSteps = (manifest, options) => {
     file(
       '/etc/polkit-1/rules.d/51-vespiary-ci.rules',
       renderCiPolkitRule(manifest, options.vespiaryUser)
+    ),
+    file(
+      join(layout.ciBin, 'slot-credential'),
+      renderSlotCredential(manifest),
+      0o755
     ),
     file(
       join(layout.ciBin, 'slot-prepare'),

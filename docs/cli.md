@@ -112,7 +112,8 @@ The rest are groups of subcommands:
   `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
   ([runners.md](runners.md#codex-remote-control-experimental)). GitHub Actions pools:
   `runners add github --node <id> --scope org:<org>|repo:<owner>/<repo> --group <group> --labels
-  <a,b> --count <n>` with `--app-id <id> --app-key @key.pem` or `--github-token -`, and
+  <a,b> --count <n>` with `--app-id <id> --app-key @key.pem`, `--github-token -` or
+  `--account <git account>`, and
   `--persistent`, `--allow-public`, `--allow-internal`, `--job-timeout`, `--memory`,
   `--cpu`, `--disk-floor`, `--work-folder` ([runners.md](runners.md#github-actions-runners))
 - `tokens`, API tokens: `ls`, `create`, `revoke`

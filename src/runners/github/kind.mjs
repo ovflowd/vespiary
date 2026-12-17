@@ -18,7 +18,8 @@ export const github = {
   // The daemon hands each slot one job, as a vendor orchestrator would.
   shape: 'orchestrated',
   serves: 'queued workflow jobs wait for another runner',
-  repeatAlerts: true,
+  // Alerts go out once and again on recovery, never on a timer.
+  repeatAlerts: false,
   // The oldest runner GitHub still registers (changelog of 2026-06-12).
   minVersion: '2.329.0',
   title: 'GitHub Actions (self-hosted runners)',

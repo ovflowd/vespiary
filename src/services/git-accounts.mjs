@@ -198,8 +198,8 @@ export const recordAccountCheck = async (deps, id, { check, expiresAt }) => {
 };
 
 /**
- * Removes an account and its secret. Refused while a mapping or profile uses
- * it.
+ * Removes an account and its secret. Refused while a mapping, a profile or
+ * a GitHub runner pool uses it.
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
  * transactor and secrets
@@ -216,6 +216,17 @@ export const removeAccount = async (deps, idOrLabel) => {
   if (Number(used?.mappings) > 0 || Number(used?.profiles) > 0) {
     throw conflict(
       `git account ${account.label} is used by ${used?.mappings} mappings and ${used?.profiles} profiles`
+    );
+  }
+
+  // Pools keep the account's id in their options' JSON.
+  const pools = await deps.store.all(
+    "SELECT name FROM runner_pools WHERE kind = 'github' AND options LIKE ?",
+    [`%"account":${JSON.stringify(account.id)}%`]
+  );
+  if (pools.length > 0) {
+    throw conflict(
+      `git account ${account.label} is used by runner pool(s) ${pools.map(row => row.name).join(', ')}`
     );
   }
 

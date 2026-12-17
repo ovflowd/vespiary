@@ -349,7 +349,8 @@ const fakeGithubState = () => {
         runner => runner.scope === scope
       );
       const page = Number(url.searchParams.get('page') ?? 1);
-      const list = page === 1 ? runners : [];
+      const size = Number(url.searchParams.get('per_page') ?? 30);
+      const list = runners.slice((page - 1) * size, page * size);
       const etag = `"${createHash('sha1').update(JSON.stringify(list)).digest('hex')}"`;
 
       if (request.headers['if-none-match'] === etag) {
@@ -361,7 +362,7 @@ const fakeGithubState = () => {
       send(
         response,
         200,
-        { total_count: list.length, runners: list },
+        { total_count: runners.length, runners: list },
         { etag }
       );
     },

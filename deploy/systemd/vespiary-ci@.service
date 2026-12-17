@@ -1,7 +1,7 @@
 # One GitHub Actions runner slot (%i) as its own user: one job, then root cleans the slot. The daemon starts it
-# with a single-use JIT config in a credential only it and systemd can read, deleted once the unit runs. Rendered
-# by `vespiary install runners --kind github`. No dependency on vespiary.service: restarting the daemon never
-# touches a running job.
+# with a single-use JIT config in a 0600 file; root moves that file out of the daemon's reach, checks it and hands
+# a copy to the slot user only. Rendered by `vespiary install runners --kind github`. No dependency on
+# vespiary.service: restarting the daemon never touches a running job.
 
 [Unit]
 Description=Vespiary GitHub Actions runner slot %i
@@ -14,7 +14,7 @@ Type=exec
 Slice=vespiary-runners.slice
 User=vespiary-ci-%i
 Group=vespiary-ci-%i
-LoadCredential=ci-start:/var/lib/vespiary/runners/github/slot-%i.env
+Environment=VESPIARY_CI_START=/run/vespiary-ci/%i.start
 Environment=HOME=/var/lib/vespiary-runners/ci/home/%i
 Environment=RUNNER_TOOL_CACHE=/var/lib/vespiary-runners/ci/slots/%i/tools
 Environment=AGENT_TOOLSDIRECTORY=/var/lib/vespiary-runners/ci/slots/%i/tools
@@ -23,15 +23,15 @@ Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/var/lib/vespiary-runners/ci/bin/job
 Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/var/lib/vespiary-runners/ci/bin/job-completed
 Environment=VESPIARY_CI_EVENTS=/var/lib/vespiary-runners/ci/events/%i
 UMask=0077
+ExecStartPre=+/var/lib/vespiary-runners/ci/bin/slot-credential %i
 ExecStartPre=/var/lib/vespiary-runners/ci/bin/slot-prepare %i
 ExecStart=/var/lib/vespiary-runners/ci/bin/slot-run %i
-ExecStartPost=+/bin/rm -f /var/lib/vespiary/runners/github/slot-%i.env
 ExecStopPost=+/var/lib/vespiary-runners/ci/bin/slot-cleanup %i
 StandardOutput=append:/var/lib/vespiary-runners/logs/ci-%i.log
 StandardError=inherit
 Restart=no
 KillMode=control-group
-TimeoutStopSec=2min
+TimeoutStopSec=10min
 MemoryMax=4G
 CPUQuota=200%
 TasksMax=4096

@@ -41,6 +41,21 @@ const ranFor = job =>
   job?.startedAt ? duration((job.endedAt ?? Date.now()) - job.startedAt) : DASH;
 
 /**
+ * Where a GitHub pool's credential comes from: a git account, its own
+ * secret, or none.
+ *
+ * @param {any} pool - The pool
+ * @returns {string} The text
+ */
+const credentialText = pool => {
+  if (pool.options.account) {
+    return `git account ${pool.options.account}`;
+  }
+
+  return pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none';
+};
+
+/**
  * A GitHub pool's scope, runner, problems and warnings.
  *
  * @param {{ pool: any }} props - The pool
@@ -63,9 +78,7 @@ export const GithubFacts = ({ pool }) => {
           until ? html` (no jobs after <${Time} at=${until} />)` : ''
         }<//
       >
-      <${Entry} term="Credential"
-        >${pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'}<//
-      >
+      <${Entry} term="Credential">${credentialText(pool)}<//>
       <${Entry} term="Problems"
         >${(status.problems ?? []).join(', ') || 'none'}<//
       >

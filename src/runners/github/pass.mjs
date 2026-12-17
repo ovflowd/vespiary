@@ -8,12 +8,8 @@ import {
   RELEASE_INTERVAL_MS,
   VISIBILITY_TTL_MS,
 } from './constants.mjs';
-import {
-  checkCredential,
-  githubOptions,
-  parseCredential,
-  parseScope,
-} from './options.mjs';
+import { poolCredential } from './credential.mjs';
+import { githubOptions, parseScope } from './options.mjs';
 import {
   checkScope,
   deleteRunner,
@@ -43,13 +39,15 @@ import {
  * cache: after a daemon restart everything is read again before any mint.
  *
  * @typedef {object} GithubMemo
- * @property {number} secretVersion - The credential the client was made for
+ * @property {string} secretVersion - The credential the client was made
+ * for: the pool's secret version or its git account's
  * @property {GithubClient | null} client - The pool's client
  * @property {{ at: number, allowed: boolean, reason: string | null,
  * groupId: number, warnings: string[] } | null} scope - The last visibility
  * check
  * @property {{ at: number, etag: string | null,
- * runners: GithubRunner[] } | null} list - The last runner list
+ * runners: GithubRunner[], truncated?: boolean } | null} list - The last
+ * runner list, and whether the scope had more runners than it reads
  * @property {{ at: number, version: string | null,
  * deprecatesAt: number | null }} release - The runner in the cache
  * @property {number} failures - GitHub calls that failed in a row
@@ -74,7 +72,7 @@ export const backoff = failures =>
  * @returns {GithubMemo} The memo
  */
 export const newGithubMemo = () => ({
-  secretVersion: -1,
+  secretVersion: '',
   client: null,
   scope: null,
   list: null,
@@ -112,9 +110,24 @@ export class GithubPass {
     this.problems = new Set();
     /** @type {string | null} */
     this.lastError = null;
-    this.blockedUntil = Number(
-      /** @type {Record<string, any>} */ (pool.status).backoffUntil ?? 0
-    );
+    const previous = /** @type {Record<string, any>} */ (pool.status);
+
+    this.blockedUntil = Number(previous.backoffUntil ?? 0);
+
+    if (this.blockedUntil > this.now) {
+      // A pass inside a back-off makes no call, so it learns nothing new:
+      // the failure that started it still stands, for the alert and the
+      // dashboard alike.
+      this.lastError =
+        typeof previous.lastError === 'string' ? previous.lastError : null;
+
+      if (
+        Array.isArray(previous.problems) &&
+        previous.problems.includes('register')
+      ) {
+        this.problems.add('register');
+      }
+    }
     /** @type {(SlotJob & { slot: number, runner: string | null })[]} */
     this.finished = [];
     this.log = ctx.log.child({ component: 'runners', pool: pool.name });
@@ -157,6 +170,10 @@ export class GithubPass {
     try {
       const result = await call(client);
 
+      // Only a call that went through ends a run of failures: a pass
+      // inside a back-off makes none.
+      this.memo.failures = 0;
+
       return result;
     } catch (error) {
       this.memo.failures += 1;
@@ -188,33 +205,35 @@ export class GithubPass {
   async connect() {
     const memo = this.memo;
 
-    if (memo.client && memo.secretVersion === this.pool.secretVersion) {
-      return;
-    }
-
-    memo.client = null;
-
-    const secret = await this.ctx.services.runners.revealSecret(this.pool.id);
-
-    if (!secret) {
-      this.lastError = `no GitHub credential: vespiary runners set ${this.pool.name} --app-id <id> --app-key @key.pem, or --github-token -`;
-      this.problems.add('register');
-
-      return;
-    }
-
     try {
-      const credential = parseCredential(secret);
+      const found = await poolCredential(
+        this.ctx.services,
+        this.pool,
+        this.options
+      );
 
-      checkCredential(credential, this.options);
+      if (memo.client && memo.secretVersion === found.version) {
+        return;
+      }
+
+      memo.client = null;
+
+      if (!found.credential) {
+        this.lastError = `no GitHub credential: vespiary runners set ${this.pool.name} --account <git account>, --app-id <id> --app-key @key.pem, or --github-token -`;
+        this.problems.add('register');
+
+        return;
+      }
+
       memo.client = createGithubClient(
         this.deps.github,
-        credential,
+        found.credential,
         this.scope
       );
-      memo.secretVersion = this.pool.secretVersion;
+      memo.secretVersion = found.version;
       memo.scope = null;
     } catch (error) {
+      memo.client = null;
       this.lastError = error instanceof Error ? error.message : String(error);
       this.problems.add('register');
     }
@@ -265,6 +284,12 @@ export class GithubPass {
       this.memo.list = { ...last, at: this.now };
     } else if (result) {
       this.memo.list = { at: this.now, ...result };
+
+      if (result.truncated) {
+        this.log.warn(
+          'the scope has more runners than Vespiary reads; some of its own may be missed'
+        );
+      }
     }
   }
 

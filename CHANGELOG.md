@@ -5,6 +5,19 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- GitHub Actions runner pools can register with a GitHub App or token
+  [git account](docs/cli.md#git) instead of a credential of their own (`vespiary runners add|set
+  github --account <label>`, `--account none` to go back); the account cannot be removed while a
+  pool uses it.
+- GitHub Actions runner fixes: a JIT config ending in a single `=` reached the runner corrupted;
+  root now takes the daemon's start file by renaming it into a root-only spool and accepts only a
+  regular, single-link, 0600 file of the daemon's, where `LoadCredential=` read it as root and
+  followed links (rerun `sudo vespiary install runners --kind github` for the new unit); a
+  persistent runner's registration token no longer passes through `env(1)`'s argv; the back-off
+  doubles up to 15 minutes while errors last, and its alert goes out once instead of flapping;
+  changing a pool's scope or group needs a stopped pool with no registration left; the runner list
+  reads past 1000 runners; and a slot's stop timeout is 10 minutes, above its cleanup's.
+
 ## 0.2.0 (2026-12-17)
 
 The first published release.

@@ -39,6 +39,7 @@ import {
   renderCiUnit,
   renderJobHook,
   renderSlotCleanup,
+  renderSlotCredential,
   renderSlotPrepare,
   renderSlotRun,
 } from '../units.mjs';
@@ -67,21 +68,29 @@ describe('GitHub runner units', () => {
     assert.equal(shipped, renderCiUnit(manifestOf({ maxSlots: 1 })));
   });
 
-  it('gives the runner its JIT config as a credential, never argv or an environment file, and blocks metadata', () => {
+  it('hands the runner its JIT config through root, never argv, an environment file or a daemon-written credential source, and blocks metadata', () => {
     const unit = renderCiUnit(manifestOf());
     const start = /^ExecStart=(.*)$/m.exec(unit)?.[1] ?? '';
+    const pre = [...unit.matchAll(/^ExecStartPre=(.*)$/gm)].map(
+      match => match[1]
+    );
 
-    assert.match(
-      unit,
-      /^LoadCredential=ci-start:\/var\/lib\/vespiary\/runners\/github\/slot-%i\.env$/m
-    );
-    // systemd reads an EnvironmentFile again for every command: once
-    // ExecStartPost deleted it, ExecStopPost (the cleanup) would not spawn.
+    // systemd reads a LoadCredential source as root, following links: a
+    // daemon could point it anywhere.
+    assert.doesNotMatch(unit, /^LoadCredential=/m);
+    // systemd reads an EnvironmentFile again for every command: once the
+    // file is gone, ExecStopPost (the cleanup) would not spawn.
     assert.doesNotMatch(unit, /^EnvironmentFile=/m);
+    assert.deepEqual(pre, [
+      '+/var/lib/vespiary-runners/ci/bin/slot-credential %i',
+      '/var/lib/vespiary-runners/ci/bin/slot-prepare %i',
+    ]);
     assert.match(
       unit,
-      /^ExecStartPost=\+\/bin\/rm -f \/var\/lib\/vespiary\/runners\/github\/slot-%i\.env$/m
+      /^Environment=VESPIARY_CI_START=\/run\/vespiary-ci\/%i\.start$/m
     );
+    // Above the cleanup's own five-minute Docker prune.
+    assert.match(unit, /^TimeoutStopSec=10min$/m);
     assert.doesNotMatch(start, /jitconfig|JITCONFIG/i);
     assert.equal(start, '/var/lib/vespiary-runners/ci/bin/slot-run %i');
     assert.match(
@@ -118,6 +127,7 @@ describe('GitHub runner units', () => {
   it('writes scripts that parse as bash', () => {
     const manifest = manifestOf();
     for (const script of [
+      renderSlotCredential(manifest),
       renderSlotPrepare(manifest),
       renderSlotRun(manifest),
       renderSlotCleanup(manifest),
@@ -154,6 +164,60 @@ describe('GitHub runner units', () => {
     assert.ok(stop > 0 && home > stop && start > home);
   });
 
+  it("takes the daemon's start file as root only when it is a plain 0600 file of the daemon's, never through a link", async () => {
+    const root = await mkdtemp(join(tmpdir(), 'vespiary-slot-cred-'));
+    try {
+      const home = join(root, 'home');
+      const inbox = join(home, 'runners', 'github');
+      const out = join(root, 'run');
+      const shims = join(root, 'shims');
+      const secret = join(root, 'shadow');
+      await mkdir(inbox, { recursive: true });
+      await mkdir(shims);
+      await writeFile(secret, 'root:secret\n', { mode: 0o600 });
+      // No root here: the shim drops the owner and group install would set.
+      await writeFile(
+        join(shims, 'install'),
+        `#!/bin/bash\nargs=()\nwhile [ $# -gt 0 ]; do case $1 in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac; done\nexec /usr/bin/install "\${args[@]}"\n`,
+        { mode: 0o755 }
+      );
+      const script = renderSlotCredential(
+        manifestOf({ root: join(root, 'r'), vespiaryHome: home })
+      ).replaceAll('/run/vespiary-ci', out);
+      const run = () =>
+        spawnSync('bash', ['-c', script, 'x', '1'], {
+          env: { PATH: `${shims}:${process.env.PATH}` },
+          encoding: 'utf8',
+        });
+      const given = join(inbox, 'slot-1.env');
+
+      await writeFile(given, 'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n', {
+        mode: 0o600,
+      });
+      const accepted = run();
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(existsSync(given), false);
+      const copied = await readFile(join(out, '1.start'), 'utf8');
+      assert.equal(copied, 'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n');
+
+      await symlink(secret, given);
+      const linked = run();
+      assert.equal(linked.status, 1);
+      assert.match(linked.stderr, /not a regular file/);
+      assert.equal(existsSync(join(out, '1.start')), false);
+      const untouched = await readFile(secret, 'utf8');
+      assert.equal(untouched, 'root:secret\n');
+
+      await writeFile(given, 'x=1\n', { mode: 0o644 });
+      const open = run();
+      assert.equal(open.status, 1);
+      assert.match(open.stderr, /mode 644/);
+      assert.equal(existsSync(join(out, '1.start')), false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('runs the listener with only the JIT config from the credential, and config.sh with a persistent registration', async () => {
     const root = await mkdtemp(join(tmpdir(), 'vespiary-slot-run-'));
     try {
@@ -161,6 +225,7 @@ describe('GitHub runner units', () => {
       const ci = join(root, 'r', 'ci');
       const runner = join(ci, 'cache', '2.339.1');
       const credentials = join(root, 'creds');
+      const startFile = join(credentials, 'ci-start');
       await mkdir(join(runner, 'bin'), { recursive: true });
       await mkdir(join(ci, 'slots', '1'), { recursive: true });
       await mkdir(join(ci, 'events', '1'), { recursive: true });
@@ -173,14 +238,12 @@ describe('GitHub runner units', () => {
       await writeFile(join(runner, 'config.sh'), record, { mode: 0o755 });
       const run = (/** @type {string} */ script) =>
         spawnSync('bash', ['-c', script, 'x', '1'], {
-          env: { PATH: process.env.PATH, CREDENTIALS_DIRECTORY: credentials },
+          env: { PATH: process.env.PATH, VESPIARY_CI_START: startFile },
           encoding: 'utf8',
         });
 
-      await writeFile(
-        join(credentials, 'ci-start'),
-        renderCiEnv({ jitConfig: 'eyJhIjoxfQ==' })
-      );
+      // One '=' of padding: `read` with IFS='=' would drop it.
+      await writeFile(startFile, renderCiEnv({ jitConfig: 'eyJhIjoxMH0=' }));
       for (const script of [
         renderSlotPrepare(manifest),
         renderSlotRun(manifest),
@@ -194,7 +257,7 @@ describe('GitHub runner units', () => {
       );
       assert.equal(
         listenerEnv,
-        'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxfQ==\n'
+        'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n'
       );
       const listenerArgs = await readFile(
         join(root, 'Runner.Listener.args'),
@@ -204,7 +267,7 @@ describe('GitHub runner units', () => {
       assert.equal(existsSync(join(root, 'config.sh.env')), false);
 
       await writeFile(
-        join(credentials, 'ci-start'),
+        startFile,
         renderCiEnv({
           persistent: {
             url: 'https://github.com/acme',
@@ -225,6 +288,13 @@ describe('GitHub runner units', () => {
       }
       const configured = await readFile(join(root, 'config.sh.env'), 'utf8');
       assert.match(configured, /^ACTIONS_RUNNER_INPUT_TOKEN=AREGTOKEN$/m);
+      assert.match(
+        configured,
+        /^ACTIONS_RUNNER_INPUT_URL=https:\/\/github\.com\/acme$/m
+      );
+      // Exported by the shell, never handed to env(1), whose argv any local
+      // user can read.
+      assert.doesNotMatch(renderSlotPrepare(manifest), /\benv "/);
       assert.match(configured, /^ACTIONS_RUNNER_INPUT_RUNNERGROUP=Big group$/m);
       const configArgs = await readFile(join(root, 'config.sh.args'), 'utf8');
       assert.equal(configArgs, '--unattended --replace --disableupdate\n');

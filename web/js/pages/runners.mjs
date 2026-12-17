@@ -114,7 +114,10 @@ const confirmEnding = (pool, { action, target, live }) =>
           pool.kind === 'github'
             ? 'Stopping cancels the workflow jobs now; GitHub marks them cancelled. Drain instead to let them finish.'
             : 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
-        confirmLabel: 'Stop and end sessions',
+        confirmLabel:
+          pool.kind === 'github'
+            ? 'Stop and cancel jobs'
+            : 'Stop and end sessions',
         danger: true,
         typed: target,
       });
