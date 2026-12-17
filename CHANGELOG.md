@@ -215,6 +215,13 @@ The first published release.
   [security.md](docs/security.md#git-accounts-and-signing) says what that gives a job.
 - `vespiary doctor` reports git identities, profiles whose key is not registered, and tokens that
   failed their test or expire within 14 days.
+- A design for importing projects from connected Git hosts, SFTP, SCP and Samba, and for one
+  Integrations page over provider accounts, Git, file remotes, CI runners and chat
+  ([design/project-sources.md](docs/design/project-sources.md)).
+
+## 0.2.0 (2026-12-17)
+
+The first published release.
 
 - systemd socket activation: a new `vespiary.socket` holds the daemon's API address (`listen.host`
   and `listen.port`, `127.0.0.1:7700` by default) across daemon restarts and upgrades, so no other

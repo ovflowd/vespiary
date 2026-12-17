@@ -57,6 +57,9 @@ Proposals written before the code, and the decisions behind what was built.
   signing keys, short-lived tokens for jobs and satellites ([built](cli.md#git))
 - [GitHub Actions runners](design/github-actions-runners.md): one-job self-hosted CI runners as a
   second runner kind, not built yet
+- [Project sources and integrations](design/project-sources.md): importing repositories from
+  connected Git hosts, SFTP, SCP and Samba projects synced through git snapshots with approved
+  write-back, and one Integrations page over accounts, Git, file remotes, CI and chat, not built yet
 
 ## Contributing
 
