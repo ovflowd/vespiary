@@ -21,10 +21,12 @@ import { status } from '../../lib/status.mjs';
  * @returns {Markup} The badges
  */
 const StateBadges = ({ data }) =>
-  html`<${StateBadge} state=${data.state} />
-    ${data.busy ? html` <${Badge} tone="info" plain=${true}>working<//>` : null}
-    ${data.dialog ? html` <${Badge} tone="warn" plain=${true}>waiting on a dialog<//>` : null}
-    ${data.enabled === false ? html` <${Badge} tone="warn" plain=${true}>disabled in settings<//>` : null}`;
+  html`<div class="row">
+    <${StateBadge} state=${data.state} />
+    ${data.busy ? html`<${Badge} tone="info" plain=${true}>working<//>` : null}
+    ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>waiting on a dialog<//>` : null}
+    ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>disabled in settings<//>` : null}
+  </div>`;
 
 /**
  * The node the orchestrator runs on, by name when it is this one.
