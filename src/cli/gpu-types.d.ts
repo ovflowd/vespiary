@@ -15,6 +15,8 @@ export interface GpuHost {
   docker: { installed: boolean; rootless: boolean | null };
   /** nvidia-ctk is on PATH. */
   toolkit: boolean;
+  /** nvidia-ctk's config already sets no-cgroups, which rootless needs. */
+  noCgroups: boolean;
   /** The groups that own /dev/kfd and the render nodes (AMD). */
   deviceGroups: string[];
 }

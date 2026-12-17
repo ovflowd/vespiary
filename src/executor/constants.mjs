@@ -226,18 +226,27 @@ export const GPU_DEVICES = Object.freeze(
 /** The `docker run` flags that give a container each vendor's GPUs. */
 export const DOCKER_GPU_ARGS = Object.freeze({
   nvidia: Object.freeze(['--gpus', 'all']),
-  // ROCm's documented minimum; /dev/dri is owned by video or render.
-  amd: Object.freeze([
-    '--device',
-    '/dev/kfd',
-    '--device',
-    '/dev/dri',
-    '--group-add',
-    'video',
-  ]),
+  // ROCm's documented minimum. The groups that own the devices are added by
+  // gid (amdDeviceGids): images rarely define `render`, and docker refuses a
+  // group name the image lacks.
+  amd: Object.freeze(['--device', '/dev/kfd', '--device', '/dev/dri']),
 });
-/** What the probe runs in the container to show it sees the GPU. */
+/** The group AMD containers get when the devices' groups can't be read. */
+export const AMD_FALLBACK_GROUP = 'video';
+/** Where AMD's render nodes live; each `renderD*` in it is one GPU. */
+export const DRI_DIR = '/dev/dri';
+/**
+ * What the probe runs in the container to show it sees the GPU. For AMD it
+ * opens the devices for reading and writing, as ROCm does, instead of only
+ * finding them: a device a container lists but can't open is the usual
+ * failure.
+ */
 export const GPU_PROBE_COMMAND = Object.freeze({
   nvidia: Object.freeze(['nvidia-smi', '-L']),
-  amd: Object.freeze(['ls', '/dev/kfd']),
+  amd: Object.freeze([
+    'sh',
+    '-c',
+    'for d in /dev/kfd /dev/dri/renderD*; do test -r "$d" -a -w "$d" || ' +
+      '{ echo "cannot open $d" >&2; exit 1; }; done; echo "/dev/kfd and the render nodes open"',
+  ]),
 });

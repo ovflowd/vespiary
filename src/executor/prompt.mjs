@@ -1,8 +1,6 @@
-import { dockerGpuArgs } from './gpu.mjs';
-
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
-/** @import { GpuVendor, Workspace } from './types.d.ts' */
+/** @import { GpuGrant, Workspace } from './types.d.ts' */
 
 /**
  * @typedef {object} PromptInput
@@ -11,7 +9,7 @@ import { dockerGpuArgs } from './gpu.mjs';
  * @property {Workspace} workspace - Its workspace
  * @property {boolean} push - Whether Vespiary pushes the branch
  * @property {boolean} [commits] - Whether the agent can commit
- * @property {GpuVendor | null} [gpu] - The GPU found for a job that asked
+ * @property {GpuGrant | null} [gpu] - The GPU found for a job that asked
  * for one, null when the node shows none; left out when it asked for none
  */
 
@@ -64,13 +62,13 @@ const branchRule = (job, workspace, { push, commits }) => {
 /**
  * The rule about the GPU a job asked for: how its containers get it.
  *
- * @param {GpuVendor | null} vendor - The GPU found on this node, if any
+ * @param {GpuGrant | null} grant - The GPU found on this node, if any
  * @returns {string} The rule
  */
-const gpuRule = vendor =>
-  vendor
-    ? `- This job may use the node's ${vendor === 'nvidia' ? 'NVIDIA' : 'AMD'} GPU. Give a container it with ` +
-      `docker run $VESPIARY_DOCKER_GPU_ARGS (${dockerGpuArgs(vendor).join(' ')}), and remove the containers you ` +
+const gpuRule = grant =>
+  grant
+    ? `- This job may use the node's ${grant.vendor === 'nvidia' ? 'NVIDIA' : 'AMD'} GPU. Give a container it with ` +
+      `docker run $VESPIARY_DOCKER_GPU_ARGS (${grant.dockerArgs.join(' ')}), and remove the containers you ` +
       'started before you finish.'
     : '- This job asked for a GPU, but this node shows none: say so in your summary instead of working around it.';
 

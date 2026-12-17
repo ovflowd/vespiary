@@ -10,7 +10,7 @@ import { agentAccess, gateCommand } from './agent-access.mjs';
 import { signingConfig } from './commit-signing.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { gpuEnv, gpuVendor, wantsGpu } from './gpu.mjs';
+import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
 import { resetAttempt } from './job-files.mjs';
 import {
   agentEnv,
@@ -28,7 +28,7 @@ import { saveState } from './state.mjs';
 /**
  * @import {
  *   ExecutorRuntime,
- *   GpuVendor,
+ *   GpuGrant,
  *   PreparedJob,
  *   ResolvedJob,
  *   TrackedJob,
@@ -98,17 +98,17 @@ export const chooseModel = (item, all, detected) => {
  * The GPU a job asked for, as found on this node.
  *
  * @param {TrackedJob} item - The job
- * @returns {Promise<GpuVendor | null | undefined>} The vendor, null when the
- * node shows none, undefined when the job asked for none
+ * @returns {Promise<GpuGrant | null | undefined>} The GPU and its docker
+ * flags, null when the node shows none, undefined when the job asked for none
  */
 const requestedGpu = async item => {
   if (!wantsGpu(item.state.job)) {
     return undefined;
   }
 
-  const vendor = await gpuVendor();
+  const grant = await gpuGrant();
 
-  return vendor;
+  return grant;
 };
 
 /**
@@ -120,7 +120,7 @@ const requestedGpu = async item => {
  * @param {TrackedJob} item - The job
  * @param {{ project: Project, workspace: Workspace, commits: boolean }}
  * target - Where the job runs and whether its agent can commit
- * @returns {Promise<GpuVendor | null | undefined>} The GPU the job asked for
+ * @returns {Promise<GpuGrant | null | undefined>} The GPU the job asked for
  * (see requestedGpu)
  */
 const prepareScratch = async (

@@ -234,18 +234,21 @@ capacity only keeps well-behaved jobs from sharing one.
 - **Docker is the boundary, not the GPU.** A job that can use the system Docker (the `docker` group,
   or a rootful socket) can mount any host path into a container and is root on the machine, agent
   user or not. Give the agent user its own rootless Docker instead, and point jobs at it with
-  `DOCKER_HOST` in the agent unit. `vespiary install gpu --docker rootless` sets up the GPU for it.
+  `DOCKER_HOST` in the agent unit ([how](deployment/bare-metal.md#docker-for-jobs)). `vespiary install gpu --docker rootless` sets up the GPU for it.
 - **Rootless NVIDIA needs `no-cgroups`.** `vespiary install gpu --docker rootless` sets
   `nvidia-container-cli.no-cgroups` host-wide, so containers aren't limited to the GPUs they were
   given. On a machine with several GPUs, every GPU container can reach all of them.
 - **AMD device groups.** The user added to the groups that own `/dev/kfd` and `/dev/dri` can use
   the GPU directly, outside containers, and read what other processes leave in GPU memory.
+  `vespiary install gpu` adds them only for rootless Docker, which needs them; rootful Docker opens
+  the devices itself.
 - **The GPU is shared memory.** Jobs on one GPU can see each other's leftovers in its memory and
   compete for it. Keep `cluster.gpuCapacity` at 1 unless the jobs trust each other.
 - **Drivers are kernel code.** NVIDIA's and AMD's drivers and the container toolkit run as root;
   keep them updated like the kernel.
-- The Coder Azure VM template's GPU option adds `vespiary-agent` to the `docker` group, which makes
-  every job root on that VM ([deployment/coder.md](deployment/coder.md)).
+- The Coder Azure VM template's GPU option installs the driver and toolkit but gives jobs no
+  Docker: never add `vespiary-agent` to the `docker` group to make it work
+  ([deployment/bare-metal.md](deployment/bare-metal.md#docker-for-jobs)).
 
 ## Chat is untrusted input
 

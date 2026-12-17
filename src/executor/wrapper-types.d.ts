@@ -100,6 +100,11 @@ export type SandboxProbe = NonNullable<AgentReply['sandbox']>;
 /** How a GPU container ran for the GPU probe (`vespiary doctor`). */
 export type GpuProbe = NonNullable<AgentReply['gpu']>;
 export type GpuVendor = 'nvidia' | 'amd';
+/** The GPU a job gets, and the `docker run` flags that hand it over. */
+export interface GpuGrant {
+  vendor: GpuVendor;
+  dockerArgs: string[];
+}
 
 /** Text an agent's output stream carried so far. */
 export interface CollectedText {

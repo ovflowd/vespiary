@@ -6,6 +6,7 @@ import { applyGpuPlan, stepCommand } from '../gpu/apply.mjs';
 import { detectGpuHost, parseLspci, parseOsRelease } from '../gpu/detect.mjs';
 import { planGpuInstall } from '../gpu/plan.mjs';
 import { printGpu } from '../gpu/print.mjs';
+import { gpuTarget, hasNvidiaRuntime } from '../gpu/target.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
 /** @import { GpuHost } from '../types.d.ts' */
@@ -32,6 +33,7 @@ const nvidiaHost = (extra = {}) => ({
   distro: { id: 'ubuntu', family: 'debian' },
   docker: { installed: true, rootless: false },
   toolkit: false,
+  noCgroups: false,
   deviceGroups: [],
   ...extra,
 });
@@ -46,6 +48,7 @@ const target = (extra = {}) => ({
   home: '/nonexistent',
   self: false,
   rootless: false,
+  runtimeConfigured: false,
   userGroups: ['vespiary'],
   labels: ['gpu'],
   ...extra,
@@ -111,10 +114,14 @@ describe('vespiary install gpu', () => {
       const host = await detectGpuHost({
         env: { PATH: bin },
         platform: 'linux',
-        readText: async () => 'ID=debian\n',
+        readText: async path =>
+          path === '/etc/os-release'
+            ? 'ID=debian\n'
+            : '[nvidia-container-cli]\nno-cgroups = true\n',
         exists: async () => false,
       });
       assert.equal(host.vendor, 'nvidia');
+      assert.equal(host.noCgroups, true);
       assert.deepEqual(host.gpus, ['Tesla T4']);
       assert.equal(host.driverLoaded, true);
       assert.equal(host.driverVersion, '580.65');
@@ -139,6 +146,7 @@ describe('vespiary install gpu', () => {
       assert.equal(host.vendor, 'nvidia');
       assert.equal(host.driverLoaded, false);
       assert.equal(host.toolkit, false);
+      assert.equal(host.noCgroups, false);
       assert.deepEqual(host.docker, { installed: false, rootless: null });
     });
 
@@ -245,21 +253,134 @@ describe('vespiary install gpu', () => {
 
     it('asks for Docker and the gpu label when they are missing', () => {
       const plan = planGpuInstall(
-        nvidiaHost({ docker: { installed: false, rootless: null } }),
+        nvidiaHost({
+          driverLoaded: false,
+          docker: { installed: false, rootless: null },
+        }),
         target({ labels: [] })
       );
-      assert.equal(plan.steps[0]?.id, 'docker');
+      assert.deepEqual(ids(plan), [
+        'nvidia-driver',
+        'toolkit-key',
+        'toolkit-repo',
+        'toolkit-update',
+        'toolkit',
+        'docker',
+        'runtime',
+        'restart',
+      ]);
       assert.match(plan.notes.at(-1) ?? '', /add the gpu label/);
     });
 
-    it('adds the user to the AMD device groups it lacks, or the driver first', () => {
+    it('as root installs the driver and toolkit before stopping at a missing Docker', async () => {
+      const plan = planGpuInstall(
+        nvidiaHost({ docker: { installed: false, rootless: null } }),
+        target()
+      );
+      const results = await applyGpuPlan(plan, {
+        isRoot: true,
+        env: {},
+        write: async () => {},
+        run: async () => ({ code: 0, stdout: '', stderr: '' }),
+      });
+      assert.deepEqual(
+        results.map(result => `${result.id}:${result.status}`),
+        [
+          'toolkit-key:ran',
+          'toolkit-repo:ran',
+          'toolkit-update:ran',
+          'toolkit:ran',
+          'docker:manual',
+          'runtime:pending',
+          'restart:pending',
+        ]
+      );
+    });
+
+    it('leaves a configured runtime alone, so Docker is not restarted under running jobs', () => {
+      const rootful = planGpuInstall(
+        nvidiaHost({ toolkit: true }),
+        target({ runtimeConfigured: true })
+      );
+      assert.deepEqual(rootful.steps, []);
+      const rootless = planGpuInstall(
+        nvidiaHost({ toolkit: true, noCgroups: true }),
+        target({ rootless: true, runtimeConfigured: true })
+      );
+      assert.deepEqual(rootless.steps, []);
+      const cgroupsOnly = planGpuInstall(
+        nvidiaHost({ toolkit: true }),
+        target({ rootless: true, runtimeConfigured: true })
+      );
+      assert.deepEqual(ids(cgroupsOnly), ['no-cgroups']);
+    });
+
+    it('reads whether daemon.json registers the nvidia runtime', async () => {
+      assert.ok(hasNvidiaRuntime('{"runtimes":{"nvidia":{"path":"x"}}}'));
+      assert.ok(!hasNvidiaRuntime('{"runtimes":{}}'));
+      assert.ok(!hasNvidiaRuntime('{"runtimes":"nvidia"}'));
+      assert.ok(!hasNvidiaRuntime('not json'));
+      assert.ok(!hasNvidiaRuntime(null));
+      /** @type {string[]} */
+      const read = [];
+      const me = userInfo();
+      const fake = async (/** @type {string} */ path) => {
+        read.push(path);
+        return '{"runtimes":{"nvidia":{}}}';
+      };
+      const host = nvidiaHost();
+      const rootful = await gpuTarget(host, {
+        user: null,
+        docker: 'rootful',
+        labels: [],
+        env: { PATH: '/usr/bin:/bin' },
+        readText: fake,
+      });
+      assert.ok(rootful.runtimeConfigured);
+      const rootless = await gpuTarget(host, {
+        user: null,
+        docker: 'rootless',
+        labels: [],
+        env: { PATH: '/usr/bin:/bin' },
+        readText: fake,
+      });
+      assert.ok(rootless.runtimeConfigured);
+      assert.deepEqual(read, [
+        '/etc/docker/daemon.json',
+        `${me.homedir}/.config/docker/daemon.json`,
+      ]);
+    });
+
+    it('downloads the zypper repository file, which a second run can repeat', () => {
+      const plan = planGpuInstall(
+        nvidiaHost({ distro: { id: 'opensuse-leap', family: 'suse' } }),
+        target()
+      );
+      const repo = plan.steps.find(step => step.id === 'toolkit-repo');
+      assert.deepEqual(repo?.argv?.slice(0, 1), ['curl']);
+      assert.ok(
+        repo?.argv?.includes('/etc/zypp/repos.d/nvidia-container-toolkit.repo')
+      );
+      assert.ok(
+        plan.steps.every(step => !step.argv?.includes('addrepo')),
+        'zypper addrepo fails when the repository exists'
+      );
+    });
+
+    it('adds the user to the AMD device groups it lacks for rootless Docker only, or the driver first', () => {
       const amd = /** @type {Partial<GpuHost>} */ ({
         vendor: 'amd',
         deviceGroups: ['render', 'video'],
       });
-      const plan = planGpuInstall(
+      const rootful = planGpuInstall(
         nvidiaHost(amd),
         target({ userGroups: ['video'] })
+      );
+      assert.deepEqual(rootful.steps, [], 'rootful Docker opens the devices');
+      assert.match(rootful.notes[0] ?? '', /stays out of their groups/);
+      const plan = planGpuInstall(
+        nvidiaHost(amd),
+        target({ userGroups: ['video'], rootless: true })
       );
       assert.deepEqual(plan.steps[0]?.argv, [
         'usermod',
@@ -269,7 +390,7 @@ describe('vespiary install gpu', () => {
       ]);
       const done = planGpuInstall(
         nvidiaHost(amd),
-        target({ userGroups: ['video', 'render'] })
+        target({ userGroups: ['video', 'render'], rootless: true })
       );
       assert.deepEqual(done.steps, []);
       const noDriver = planGpuInstall(
