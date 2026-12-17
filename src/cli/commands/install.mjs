@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
-import { forbidden, invalid } from '#core/errors.mjs';
+import { forbidden, invalid, unavailable } from '#core/errors.mjs';
+import { runnerHostChecks } from '#runners/doctor.mjs';
 import { planRunnerInstall, runRunnerInstall } from '#runners/install.mjs';
 
 import { choice, examples, intArg, list } from '../arguments.mjs';
@@ -520,6 +521,16 @@ const installRunners = async ctx => {
   if (process.getuid?.() !== 0) {
     throw forbidden(
       'installing runners creates users and units: run it as root, or pass --print to see the plan'
+    );
+  }
+
+  const host = await runnerHostChecks();
+  const missing = host.filter(item => !item.ok);
+
+  // On an older host the units install fine and then never start.
+  if (missing.length > 0) {
+    throw unavailable(
+      `this host cannot run the runner units: ${missing.map(item => item.detail).join('; ')}`
     );
   }
 

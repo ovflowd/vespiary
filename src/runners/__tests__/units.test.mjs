@@ -99,6 +99,8 @@ describe('runner install plan', () => {
     assert.match(slot, /^LoadCredential=work-order:/m);
     assert.doesNotMatch(slot, /environment-secret:|runners\/claude/);
     assert.match(slot, /^Restart=no$/m);
+    // The order is deleted by ExecStartPost, only after the runner started.
+    assert.match(slot, /^Type=exec$/m);
     assert.match(slot, /^ExecStopPost=\+\S+session-reset %i$/m);
     const orchestrator = renderOrchestratorUnit(manifest);
     assert.match(orchestrator, /^LoadCredential=environment-secret:/m);

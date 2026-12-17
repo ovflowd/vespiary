@@ -60,8 +60,9 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
   users with fixed uids and non-overlapping subordinate ranges, linger, cron and at denials, the
   directories with their owners and modes, and `/etc/vespiary/runners.json`, the manifest of what
   the daemon may drive. `deploy/systemd/` ships the rendered defaults; a test keeps them equal.
-- **Requirements.** systemd 250 or later (`LoadCredential=`, `%d`, `SocketBind*`). Ubuntu 20.04,
-  the existing runner VM, cannot run these units.
+- **Requirements.** systemd 250 or later (`LoadCredential=`, `%d`, `SocketBind*`) and polkit
+  0.106 or later (JavaScript rules): Ubuntu 24.04 or Debian 12. Ubuntu 20.04, the existing runner
+  VM, and 22.04 cannot run these units; the install refuses them.
 
 ## Store and settings
 

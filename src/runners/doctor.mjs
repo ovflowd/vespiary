@@ -20,6 +20,12 @@ import { readManifest, runnerLayout } from './manifest.mjs';
 const MIN_SYSTEMD = 250;
 
 /**
+ * polkit reads JavaScript rules from 0.106 on. Before that (Ubuntu 22.04 and
+ * older) it ignores the rule, and only a grant on every unit would work.
+ */
+const MIN_POLKIT_MINOR = 106;
+
+/**
  * Whether a path exists and the daemon can use it as asked.
  *
  * @param {string} path - The path
@@ -49,6 +55,51 @@ const runningSystemd = async () => {
   const match = /systemd (\d+)/.exec(result.stdout);
 
   return match ? Number(match[1]) : null;
+};
+
+/**
+ * Whether the running polkit reads JavaScript rules, from
+ * `pkaction --version`: "0.105" does not, "0.120" and "124" do.
+ *
+ * @returns {Promise<boolean | null>} Whether it does, or null when unknown
+ */
+const runningPolkitRules = async () => {
+  const result = await runCommand('pkaction', ['--version'], {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    timeoutMs: 5000,
+  });
+  const match = /version (\d+)(?:\.(\d+))?/.exec(result.stdout);
+
+  if (!match) {
+    return null;
+  }
+
+  return Number(match[1]) > 0 || Number(match[2] ?? 0) >= MIN_POLKIT_MINOR;
+};
+
+/**
+ * What keeps this host from running the runner units: a systemd without
+ * credentials or socket bind rules, or a polkit that ignores JavaScript
+ * rules. The units would install but never start.
+ *
+ * @param {Pick<DoctorOptions, 'systemdVersion' | 'polkitRules'>} [options]
+ * - Doubles for the version checks
+ * @returns {Promise<DoctorCheck[]>} The two checks
+ */
+export const runnerHostChecks = async (options = {}) => {
+  const version = await (options.systemdVersion ?? runningSystemd)();
+  const rules = await (options.polkitRules ?? runningPolkitRules)();
+
+  return [
+    check('systemd', version !== null && version >= MIN_SYSTEMD, [
+      `systemd ${version}`,
+      `systemd ${version ?? 'unknown'}; runners need ${MIN_SYSTEMD} or later (Ubuntu 24.04, Debian 12)`,
+    ]),
+    check('polkit', rules === true, [
+      'reads JavaScript rules',
+      `polkit ${rules === null ? 'not found' : 'older than 0.106 ignores JavaScript rules'}; runners need 0.106 or later (Ubuntu 24.04, Debian 12)`,
+    ]),
+  ];
 };
 
 /**
@@ -197,14 +248,8 @@ const poolChecks = async (manifest, pool, options) => {
 export const runnerDoctor = async (services, nodeId, options) => {
   const settings = await services.settings.get('runners');
   const read = await manifestCheck(settings.manifest);
-  const version = await (options.systemdVersion ?? runningSystemd)();
-  const checks = [
-    read.check,
-    check('systemd', version !== null && version >= MIN_SYSTEMD, [
-      `systemd ${version}`,
-      `systemd ${version ?? 'unknown'}; runners need ${MIN_SYSTEMD} or later`,
-    ]),
-  ];
+  const host = await runnerHostChecks(options);
+  const checks = [read.check, ...host];
 
   if (read.manifest) {
     const installed = await installChecks(read.manifest, options);

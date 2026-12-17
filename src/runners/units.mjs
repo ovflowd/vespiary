@@ -112,7 +112,9 @@ export const renderSlotUnit = (manifest, limits) => {
     'After=network-online.target',
     '',
     '[Service]',
-    'Type=simple',
+    // ExecStartPost deletes the order: with `simple` it could run before
+    // the runner has its credential, and systemd 257+ warns of that race.
+    'Type=exec',
     `Slice=${RUNNERS_SLICE}`,
     `User=${SLOT_USER_PREFIX}%i`,
     `Group=${SLOT_USER_PREFIX}%i`,

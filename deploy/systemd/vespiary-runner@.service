@@ -8,7 +8,7 @@ Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
 After=network-online.target
 
 [Service]
-Type=simple
+Type=exec
 Slice=vespiary-runners.slice
 User=vespiary-runner-%i
 Group=vespiary-runner-%i
