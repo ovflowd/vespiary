@@ -19,6 +19,7 @@ import { GPU_DETECT_TIMEOUT_MS, NVIDIA_TOOLKIT } from '../constants.mjs';
  * @property {'rootful' | 'rootless' | undefined} docker - The Docker mode
  * asked for, else detected
  * @property {string[]} labels - This node's labels
+ * @property {string | null} [agentUser] - `executor.agentUser`, if set
  * @property {NodeJS.ProcessEnv} env - The environment commands run in
  * @property {(path: string) => Promise<string | null>} [readText] - Reads a
  * file, null when it can't, for tests
@@ -126,5 +127,6 @@ export const gpuTarget = async (host, options) => {
     runtimeConfigured: hasNvidiaRuntime(daemonText),
     userGroups: groups ? groups.split(/\s+/) : [],
     labels: options.labels,
+    agentUser: Boolean(options.agentUser) && user === options.agentUser,
   };
 };

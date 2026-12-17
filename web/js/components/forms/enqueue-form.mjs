@@ -6,7 +6,7 @@ import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ChipsField, SelectField, TextField } from '../fields.mjs';
+import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -126,9 +126,11 @@ const JobBasics = ({ projects, draft, set, errors }) =>
  *
  * @param {Record<string, string>} draft - Field values
  * @param {string[]} labels - Node labels the job needs
+ * @param {boolean} [gpu] - Whether its containers get the GPU, as
+ * `queue add --gpu`
  * @returns {Record<string, unknown>} The request body
  */
-const jobBody = (draft, labels) => {
+export const jobBody = (draft, labels, gpu = false) => {
   const model = draft.model?.trim();
   const baseRef = draft.baseRef?.trim();
 
@@ -142,6 +144,7 @@ const jobBody = (draft, labels) => {
     ...(model ? { model } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
     ...(baseRef ? { baseRef } : {}),
+    ...(gpu ? { gpu: true } : {}),
   };
 };
 
@@ -166,9 +169,10 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
     baseRef: '',
   });
   const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
+  const [gpu, setGpu] = useState(false);
 
   const form = useSubmit(async () => {
-    const job = await api.post('/queue', jobBody(draft, labels));
+    const job = await api.post('/queue', jobBody(draft, labels, gpu));
     toast('Job queued.', 'ok');
     onDone(job);
   });
@@ -185,7 +189,13 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       label="Labels"
       values=${labels}
       onChange=${setLabels}
-      hint="Only nodes with these labels pick it up. gpu also gives its containers the GPU."
+      hint="Only nodes with these labels pick it up."
+    />
+    <${CheckField}
+      label="GPU"
+      checked=${gpu}
+      onChange=${setGpu}
+      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
     />
     <${FormFooter}
       busy=${form.busy}

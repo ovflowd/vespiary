@@ -25,6 +25,8 @@ import {
  * already registers NVIDIA's runtime
  * @property {string[]} userGroups - The groups that user is in
  * @property {string[]} labels - This node's labels
+ * @property {boolean} [agentUser] - Whether that user is
+ * `executor.agentUser`, whose jobs reach only its own rootless Docker
  */
 
 /**
@@ -431,6 +433,13 @@ export const planGpuInstall = (host, target) => {
 
   plan.steps.push(...vendorPlan.docker);
   plan.notes.push(...vendorPlan.notes);
+  if (target.agentUser && !target.rootless) {
+    plan.notes.push(
+      `${target.user}'s jobs cannot reach the system's rootful Docker without the docker group, which makes them root: ` +
+        'give it a rootless Docker (docs/deployment/bare-metal.md#docker-for-jobs) and use --docker rootless'
+    );
+  }
+
   if (!target.labels.includes(GPU_LABEL)) {
     plan.notes.push(
       `add the ${GPU_LABEL} label to this node (cluster.labels in config.yaml or VESPIARY_NODE_LABELS) and ` +

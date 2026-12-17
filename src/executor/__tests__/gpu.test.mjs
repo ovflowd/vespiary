@@ -23,7 +23,7 @@ import {
   probeGpu,
   wantsGpu,
 } from '../gpu.mjs';
-import { requestAgent } from '../isolation.mjs';
+import { launcherEnv, requestAgent, serveAgentRequest } from '../isolation.mjs';
 
 const LAUNCHER_ENTRY = new URL(
   './fixtures/agent-launcher-entry.mjs',
@@ -204,5 +204,65 @@ describe('GPU', () => {
     assert.notEqual(reply.gpu.code, 0, 'no docker on its PATH');
     const probe = await requestAgent(socket, { op: 'probe' });
     assert.equal(probe.gpu, undefined, 'a plain probe runs no container');
+  });
+
+  it("gives a job the Docker its agent unit sets, the one doctor's probe uses", async t => {
+    const socket = join(dir, 'unit-env.sock');
+    const unitEnv = {
+      PATH: '/usr/bin',
+      DOCKER_HOST: 'unix:///run/user/990/docker.sock',
+    };
+    /** @type {Record<string, string> | undefined} */
+    let jobEnv;
+    /** @type {NodeJS.ProcessEnv | undefined} */
+    let probeEnv;
+    const server = createServer(connection => {
+      serveAgentRequest({
+        home: dir,
+        socket: connection,
+        env: unitEnv,
+        run: async options => {
+          jobEnv = /** @type {Record<string, string>} */ (options.env);
+          return 0;
+        },
+        gpuProbe: async env => {
+          probeEnv = env;
+          return { vendor: 'nvidia', code: 0, errorCode: null, output: 'ok' };
+        },
+      });
+    });
+    server.listen(socket);
+    await once(server, 'listening');
+    t.after(() => server.close());
+
+    await requestAgent(socket, {
+      op: 'launch',
+      jobId: 'job-1',
+      env: { PATH: '/daemon/bin', VESPIARY_JOB_ID: 'job-1' },
+    });
+    await requestAgent(socket, { op: 'gpu' });
+
+    assert.equal(jobEnv?.DOCKER_HOST, unitEnv.DOCKER_HOST);
+    assert.equal(jobEnv?.DOCKER_HOST, probeEnv?.DOCKER_HOST);
+    assert.equal(
+      jobEnv?.PATH,
+      '/daemon/bin',
+      'the rest is what the daemon sent'
+    );
+    assert.equal(jobEnv?.VESPIARY_JOB_ID, 'job-1');
+  });
+
+  it("puts the unit's DOCKER_HOST over the daemon's, and keeps the daemon's without one", () => {
+    const daemon = { DOCKER_HOST: 'unix:///var/run/docker.sock' };
+    assert.deepEqual(
+      launcherEnv(daemon, { DOCKER_HOST: 'unix:///run/user/990/docker.sock' }),
+      { DOCKER_HOST: 'unix:///run/user/990/docker.sock' }
+    );
+    assert.deepEqual(launcherEnv(daemon, {}), daemon);
+    assert.deepEqual(
+      launcherEnv({}, { SECRET: 'x' }),
+      {},
+      'only the listed variables cross from the unit'
+    );
   });
 });
