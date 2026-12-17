@@ -5,7 +5,9 @@ import { Icon } from './icons.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /**
- * The toasts on screen, announced politely as they appear. Mount once.
+ * The toasts on screen, announced politely as they appear, errors at once.
+ * Mount once. The list is the live region: a list item cannot take a live
+ * role of its own without leaving the list.
  *
  * @returns {Markup} The toast list
  */
@@ -13,11 +15,10 @@ export const Toasts = () =>
   html`<ul class="toasts" aria-live="polite" aria-relevant="additions">
     ${toasts.value.map(
       item =>
-        html`<li
-          class=${`toast ${item.kind}`}
-          role=${item.kind === 'danger' ? 'alert' : 'status'}
-        >
-          <p>${item.text}</p>
+        html`<li class=${`toast ${item.kind}`}>
+          <p role=${item.kind === 'danger' ? 'alert' : undefined}>
+            ${item.text}
+          </p>
           <button
             type="button"
             class="ghost icon small"

@@ -59,6 +59,10 @@ The first published release.
   labels and layout on every page. Along the way, log views and an approval's details are named
   regions that can be scrolled from the keyboard, the audit log's filters are a labelled search
   form, and the fleet table's Remove button has the height of the other row actions.
+- In the dark theme, the button that confirms a destructive action had white text on light red
+  (2.3:1) and now has dark text; toasts no longer take their list items out of the list with a
+  live-region role; and the last row of a table with row headers no longer draws a second line under
+  its first column.
 - GitHub Actions runner pools can register with a GitHub App or token
   [git account](docs/cli.md#git) instead of a credential of their own (`vespiary runners add|set
   github --account <label>`, `--account none` to go back); the account cannot be removed while a
