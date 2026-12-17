@@ -5,6 +5,17 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- Vespiary is distributed through GitHub releases only, never npm. A `v*` tag's release now carries
+  the package tarball (`npm pack` of the tagged commit, which must match `package.json`), its
+  `SHA256SUMS` and a build provenance attestation (`gh attestation verify`); a pre-release version
+  becomes a GitHub pre-release, and a backport older than the latest release is not marked latest.
+  `scripts/install.sh` downloads the tarball of the latest release (or `--version`), checks it
+  against `SHA256SUMS` before npm installs it, and `--package` still installs any spec as given. The
+  install guides show the same check and how to pack `main` from a clone.
+- The Coder `vm-azure` template's `vespiary_package` variable (an npm spec) is now
+  `vespiary_version`: `latest` (the default) or an exact version, installed from its release
+  tarball after the `SHA256SUMS` check, or `main`, packed from a clone. Rename the variable if you
+  set it.
 - Nodes have capabilities, each optional: `agents` (run jobs), `runners` and `files`. A node
   without `agents` runs no jobs by design, shows capacity 0 and needs no agent CLI or login.
   `vespiary nodes capabilities <node> --enable files --disable agents`, `PATCH

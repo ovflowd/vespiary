@@ -26,12 +26,12 @@ coder templates push vespiary-azure --variable azure_subscription_id=<subscripti
 The Azure template authenticates the way the `azurerm` provider does on the provisioner: managed
 identity, a service principal in `ARM_*` variables, or the Azure CLI. Other variables:
 
-| Template   | Variable           | Default                           | Notes                                                                                                  |
-| ---------- | ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | No image is published before the first release: push your own build and set it here                    |
-| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                   |
-| `vm-azure` | `vespiary_package` | `vespiary@latest`                 | Any npm spec. Until the first release on npm, the URL of a tarball from `npm pack`                     |
-| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt` |
+| Template   | Variable           | Default                           | Notes                                                                                                      |
+| ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | No image is published before the first release: push your own build and set it here                        |
+| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                       |
+| `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.2.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
+| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
 
 ## Parameters
 
@@ -102,8 +102,9 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
   - `vespiary-agent`, which runs the jobs and cannot read `master.key`, the store, the admin socket
     or the git credentials ([security.md](../security.md#agent-user)).
 - Installs git, tmux, `bubblewrap` (Codex's sandbox), `libatomic1` (for Node.js 26) and other
-  packages from apt, Node.js from nodejs.org, checked against its checksums, and the `vespiary`
-  package from npm.
+  packages from apt, Node.js from nodejs.org, checked against its checksums, and Vespiary from
+  its GitHub release tarball, checked against the release's `SHA256SUMS` (`main` is packed from a
+  clone instead).
 - Loads the AppArmor profile [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), so bubblewrap
   may create user namespaces under Ubuntu 24.04's restriction
   ([bare-metal.md](bare-metal.md#codexs-sandbox-on-ubuntu)).

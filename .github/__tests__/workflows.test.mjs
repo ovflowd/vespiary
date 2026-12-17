@@ -202,7 +202,7 @@ describe('GitHub workflows', () => {
     }
   });
 
-  it('releases only after the whole of CI passed on the tag: npm, then the image, then the GitHub release', async () => {
+  it('releases only after the whole of CI passed on the tag: the image, then the GitHub release', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
     assert.ok(
       'workflow_call' in ci.on,
@@ -212,8 +212,12 @@ describe('GitHub workflows', () => {
     assert.deepEqual(Object.keys(release.on), ['push']);
     assert.deepEqual(release.on.push.tags, ['v*']);
     assert.equal(release.jobs.ci.uses, './.github/workflows/ci.yml');
-    assert.equal(release.jobs.npm.needs, 'ci');
-    assert.equal(release.jobs.image.needs, 'npm');
+    assert.deepEqual(Object.keys(release.jobs), [
+      'ci',
+      'image',
+      'github-release',
+    ]);
+    assert.equal(release.jobs.image.needs, 'ci');
     assert.equal(release.jobs['github-release'].needs, 'image');
     const notes = release.jobs['github-release'].steps
       .map((/** @type {any} */ step) => step.run)
@@ -222,16 +226,80 @@ describe('GitHub workflows', () => {
     assert.match(notes, /CHANGELOG.md has no section/);
   });
 
-  it('publishes to npm through trusted publishing only', async () => {
+  it('publishes nothing to npm', async () => {
+    const text = await readText('.github/workflows/release.yml');
+    assert.doesNotMatch(
+      text,
+      /npm publish|registry-url|NODE_AUTH_TOKEN|NPM_TOKEN/
+    );
     const release = await readYaml('.github/workflows/release.yml');
-    const job = release.jobs.npm;
-    assert.equal(job.permissions['id-token'], 'write');
-    const text = JSON.stringify(job);
-    assert.doesNotMatch(text, /NODE_AUTH_TOKEN|NPM_TOKEN/);
-    assert.ok(
-      job.steps.some((/** @type {any} */ step) =>
-        /\bnpm publish --access public\b/.test(step.run ?? '')
-      )
+    for (const [name, job] of jobsOf(release)) {
+      assert.equal(job.environment, undefined, name);
+    }
+    const manifest = await readText('package.json');
+    assert.equal(JSON.parse(manifest).publishConfig, undefined);
+  });
+
+  it('never looks Vespiary up on, or installs it from, the npm registry', async () => {
+    // Update checks and install hints must point at the GitHub release, the only place Vespiary is published.
+    const pattern = String.raw`registry\.npmjs\.org/vespiary\b|\bnpm (install|i|view|show|info|exec)\b.*[ '"]vespiary(@|[^-./[:alnum:]]|$)|\bnpx vespiary\b`;
+    const found = await run(
+      'git',
+      [
+        'grep',
+        '-nIE',
+        pattern,
+        '--',
+        '.',
+        ':!CHANGELOG.md',
+        ':!.github/__tests__/workflows.test.mjs',
+      ],
+      { cwd: ROOT }
+    ).catch((/** @type {any} */ error) => {
+      // git grep exits 1 when nothing matches.
+      if (error.code === 1) {
+        return { stdout: '' };
+      }
+      throw error;
+    });
+    assert.equal(found.stdout, '');
+  });
+
+  it('attaches the packed tarball, its SHA256SUMS and an attestation to the release', async () => {
+    const release = await readYaml('.github/workflows/release.yml');
+    const job = release.jobs['github-release'];
+    assert.deepEqual(job.permissions, {
+      contents: 'write',
+      'id-token': 'write',
+      attestations: 'write',
+    });
+    /** @type {any[]} */
+    const steps = job.steps;
+    const runs = steps.map(step => step.run ?? '');
+    const check = runs.findIndex(script =>
+      /tag \$TAG does not match package.json/.test(script)
+    );
+    const pack = runs.findIndex(script =>
+      /\bnpm pack --ignore-scripts\b/.test(script)
+    );
+    const attest = steps.findIndex(step =>
+      step.uses?.startsWith('actions/attest@')
+    );
+    const create = runs.findIndex(script => /gh release create/.test(script));
+    assert.ok(check >= 0 && check < pack && pack < attest && attest < create);
+    assert.match(
+      /** @type {string} */ (runs[pack]),
+      /sha256sum "\$tarball" > SHA256SUMS/
+    );
+    assert.equal(steps[attest].with['subject-path'], 'vespiary-*.tgz');
+    assert.match(
+      /** @type {string} */ (runs[create]),
+      /"vespiary-\$version\.tgz" SHA256SUMS$/m
+    );
+    assert.match(/** @type {string} */ (runs[create]), /--prerelease/);
+    assert.match(
+      /** @type {string} */ (runs[create]),
+      /sort -V[^\n]*\n\s*set -- "\$@" --latest=false/
     );
   });
 

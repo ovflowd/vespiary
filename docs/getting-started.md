@@ -20,17 +20,36 @@ For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) 
 
 ## 1. Install
 
-There is no release yet, so install from a clone:
+Vespiary is not on npm: it is installed from the tarball of a
+[GitHub release](https://github.com/ovflowd/vespiary/releases), which also has the tarball's
+`SHA256SUMS` and a build provenance attestation. Pick a version and check the download before you
+install it:
+
+```sh
+version=0.2.0
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/vespiary-$version.tgz"
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary   # optional, with the GitHub CLI
+npm install --global "./vespiary-$version.tgz"
+```
+
+[`scripts/install.sh`](../scripts/install.sh) does the same for the latest release
+(`--version 0.2.0` for another) and then runs `vespiary init`, which is step 3 here:
+`curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh`.
+
+To run `main`, pack a clone and install the tarball, not the folder, which `npm install --global .`
+would only link to:
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
-npm ci --omit=dev
-npm install --global .
+npm pack --ignore-scripts
+npm install --global ./vespiary-*.tgz
 ```
 
-If you can't write to npm's global prefix, add `--prefix ~/.local` to the last command and put
-`~/.local/bin` on your `PATH`. Then check the install:
+If you can't write to npm's global prefix, add `--prefix ~/.local` to `npm install` and put
+`~/.local/bin` on your `PATH` (the install script does this by itself). Then check the install:
 
 ```sh
 vespiary version

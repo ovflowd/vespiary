@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs Vespiary from npm and runs `vespiary init`. It never runs sudo: without a writable global npm prefix it
-# installs under ~/.local.
+# Installs Vespiary from its GitHub release and runs `vespiary init`. Vespiary is not on npm: the script downloads the
+# release's tarball, checks it against the release's SHA256SUMS and installs it with npm. It never runs sudo: without a
+# writable global npm prefix it installs under ~/.local.
 #
 #   curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
 #   sh install.sh --version 0.1.0 -- --orchestrator claude --swarm codex --project web=https://github.com/me/web.git
@@ -16,23 +17,60 @@ usage() {
 Usage: install.sh [options] [-- <vespiary init options>]
 
 Options:
-  --version <version>   install this version (default: latest)
-  --package <spec>      install this npm spec instead, e.g. a tarball or github:ovflowd/vespiary#main
+  --version <version>   install this release (default: latest)
+  --package <spec>      install this npm spec instead, unchecked, e.g. a tarball you packed or github:ovflowd/vespiary#main
   --prefix <dir>        npm prefix to install into (default: npm's global prefix if writable, else ~/.local)
   --no-init             install only, do not run `vespiary init`
   -h, --help            show this help
 USAGE
 }
 
+RELEASES=https://github.com/ovflowd/vespiary/releases
+
 fail() {
   printf 'install.sh: %s\n' "$1" >&2
   exit 1
+}
+
+# Prints the SHA-256 of a file: sha256sum on Linux, shasum on macOS.
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  else
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  fi
+}
+
+# Downloads a release's tarball into $work and checks it against the release's SHA256SUMS, setting $package to it. The
+# latest release's SHA256SUMS names its version, so both files come from the same release even if a newer one lands
+# in between.
+download() {
+  command -v curl >/dev/null 2>&1 || fail "curl is needed to download the release"
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail "sha256sum or shasum is needed"
+  if [ "$version" = latest ]; then
+    sums_url="$RELEASES/latest/download/SHA256SUMS"
+  else
+    sums_url="$RELEASES/download/v$version/SHA256SUMS"
+  fi
+  curl -fsSL -o "$work/SHA256SUMS" "$sums_url" || fail "cannot download $sums_url"
+  tarball=$(sed -n 's/^[0-9a-f]\{64\}  \(vespiary-[0-9][0-9A-Za-z.+-]*\.tgz\)$/\1/p' "$work/SHA256SUMS" | head -n 1)
+  [ -n "$tarball" ] || fail "$sums_url lists no vespiary tarball"
+  release=${tarball#vespiary-}
+  release=${release%.tgz}
+  [ "$version" = latest ] || [ "$release" = "$version" ] || fail "$sums_url lists $tarball, not vespiary-$version.tgz"
+  curl -fsSL -o "$work/$tarball" "$RELEASES/download/v$release/$tarball" || fail "cannot download $tarball"
+  expected=$(grep "  $tarball\$" "$work/SHA256SUMS" | cut -d ' ' -f 1)
+  actual=$(sha256 "$work/$tarball")
+  [ "$actual" = "$expected" ] || fail "$tarball does not match SHA256SUMS: got $actual, expected $expected"
+  printf 'Checked %s against SHA256SUMS\n' "$tarball"
+  package="$work/$tarball"
 }
 
 # Everything runs from main, called on the last line, so a download cut short runs nothing.
 main() {
   version=latest
   package=
+  work=
   prefix=
   run_init=1
 
@@ -73,10 +111,10 @@ main() {
   done
 
   case "$version" in
+    *[!0-9A-Za-z.+-]*) fail "--version must be a version number or latest, not $version" ;;
     latest | [0-9]*) ;;
     *) fail "--version must be a version number or latest, not $version" ;;
   esac
-  [ -n "$package" ] || package="vespiary@$version"
 
   command -v node >/dev/null 2>&1 || fail "Node.js $MIN_NODE_MAJOR.$MIN_NODE_MINOR or later is needed: https://nodejs.org/en/download"
   command -v npm >/dev/null 2>&1 || fail "npm is needed; it ships with Node.js"
@@ -101,8 +139,18 @@ main() {
     fi
   fi
 
+  if [ -z "$package" ]; then
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    download
+  fi
+
   printf 'Installing %s into %s\n' "$package" "$prefix"
   npm install --global --prefix "$prefix" --no-fund --no-audit "$package"
+  if [ -n "$work" ]; then
+    rm -rf "$work"
+    trap - EXIT
+  fi
 
   bin="$prefix/bin/vespiary"
   [ -x "$bin" ] || fail "npm finished, but $bin is missing"

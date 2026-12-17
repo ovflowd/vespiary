@@ -96,25 +96,23 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 
 ## Releasing
 
-A `v*` tag runs [`release.yml`](.github/workflows/release.yml): all of CI on the tag, the npm
-package (trusted publishing with provenance), the multi-arch image on GHCR with an SBOM and an
-attestation, and a GitHub release whose notes are the version's section of
-[CHANGELOG.md](CHANGELOG.md).
+Vespiary is not published to npm: GitHub releases are where it is installed from. A `v*` tag runs
+[`release.yml`](.github/workflows/release.yml): all of CI on the tag, then the multi-arch image on
+GHCR with an SBOM and an attestation, then a GitHub release. The release job checks that the tag
+matches `package.json`, packs the tarball with `npm pack` from the tagged commit, writes its
+`SHA256SUMS`, attests its build provenance, and creates the release with the tarball and
+`SHA256SUMS` as assets and the version's section of [CHANGELOG.md](CHANGELOG.md) as notes. A
+version with a pre-release part, such as `0.3.0-rc.1`, becomes a pre-release, which installs and
+update checks skip, and a version older than the current latest release, such as a `0.2.1` backport
+after `0.3.0`, is not marked latest.
 
-The first release, 0.2.0, is published by hand, because npm trusts a
-workflow only for a package that already exists. Tag the commit with `git tag -s v0.2.0`, run
-`npm publish --access public` from it, and only then `git push origin v0.2.0`. The workflow finds
-0.2.0 on npm and goes on with the image and the release notes. Then add the trusted publisher in
-the package's settings on npmjs.com (this repository, the workflow `release.yml` and the
-environment `npm`), or run
-`npm trust github vespiary --file release.yml --repo ovflowd/vespiary --env npm`.
-
-Every later release:
+To release:
 
 1. Bump the version with `npm version 0.3.0 --no-git-tag-version`, which changes `package.json` and
    `package-lock.json`, and turn the Unreleased section of `CHANGELOG.md` into `## 0.3.0 (date)`
-   above a new, empty Unreleased.
-2. Tag that commit and push the tag: `git tag -s v0.3.0 && git push origin v0.3.0`.
+   above a new, empty Unreleased. Commit that to `main`.
+2. Tag that commit with a signed tag and push the tag:
+   `git tag -s v0.3.0 -m v0.3.0 && git push origin v0.3.0`.
 
 ## AI assistants
 
@@ -129,7 +127,7 @@ follows a [code of conduct](CODE_OF_CONDUCT.md).
 ## Reporting a problem
 
 Questions and ideas are welcome as issues too. For a bug, include `vespiary version`, how you run
-it (from a checkout, npm, container, chart or Coder), your Node.js version and operating system,
+it (from a release tarball, a checkout, the container, the chart or Coder), your Node.js version and operating system,
 the providers and chat platforms you use, and what you saw. `vespiary doctor --json` helps.
 
 Never paste tokens, API keys, `master.key`, WhatsApp session files, prompts or job output from

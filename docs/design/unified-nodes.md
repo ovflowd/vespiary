@@ -35,7 +35,7 @@ and a VM that only hosts runners are the same thing with different capabilities.
 
 `vespiary nodes add <name> [--capabilities agents,files]` on the primary creates a `node` token
 bound up front to a new node id and prints the one command to run on the machine. The node agent
-is the same npm package on all three platforms. On macOS and Windows it runs only the `files`
+is the same package on all three platforms. On macOS and Windows it runs only the `files`
 capability; `agents` and `runners` stay Linux-only because the executor and the runner supervisor
 rely on systemd, process groups and POSIX users.
 
