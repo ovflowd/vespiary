@@ -361,7 +361,9 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const job = await call.services.queue.resume(args.id, call.actor);
+      const job = await call.services.queue.resume(args.id, call.actor, {
+        release: call.auth.role === 'admin',
+      });
       await audit(call, 'job.resume', job.id);
 
       return result(`Resumed ${job.id}.`, { job: jobSummary(job) });
@@ -383,7 +385,9 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const job = await call.services.queue.retry(args.id, call.actor);
+      const job = await call.services.queue.retry(args.id, call.actor, {
+        release: call.auth.role === 'admin',
+      });
       await audit(call, 'job.retry', job.id);
 
       return result(`Requeued ${job.id}.`, { job: jobSummary(job) });

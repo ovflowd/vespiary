@@ -6,7 +6,7 @@ import {
   PROVIDER_IDS,
 } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, invalid } from '#core/errors.mjs';
+import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import {
@@ -33,7 +33,8 @@ import {
   unparkedMetadata,
 } from './rows.mjs';
 
-/** @import { Actor, Job, JobState, QueueDeps } from '../types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor, Job, JobState, QueueDeps, ReleaseOptions } from '../types.d.ts' */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -290,15 +291,50 @@ export const park = async (deps, id, actor) => {
 };
 
 /**
+ * Refuses to queue again a job parked behind a remote runner's approval,
+ * unless the caller releases it: the approval settling it, or an admin. The
+ * orchestrator that queued it may be acting on the runner session's words,
+ * so it must not resume or retry the job around the human, before or after a
+ * denial.
+ *
+ * @param {Row} row - The job's row
+ * @param {ReleaseOptions} options - Whether the caller may release it
+ * @returns {Record<string, unknown>} The metadata to write, with the hold
+ * marked released when it was
+ * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
+ * release
+ */
+const releaseHold = (row, options) => {
+  const metadata = unparkedMetadata(row);
+  const hold = /** @type {{ released?: boolean } | undefined} */ (
+    metadata.runnerHold
+  );
+
+  if (!hold || hold.released) {
+    return metadata;
+  }
+
+  if (!options.release) {
+    throw forbidden(
+      `job ${row.id} waits for a human to approve a remote runner's work: decide its approval instead`
+    );
+  }
+
+  return { ...metadata, runnerHold: { ...hold, released: true } };
+};
+
+/**
  * Queues a parked or cancelled job again at its old place, with its
  * attempts reset.
  *
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {Actor} actor - Who resumed it
+ * @param {ReleaseOptions} [options] - Whether the caller may release a job
+ * held for a runner approval
  * @returns {Promise<Job>} The queued job
  */
-export const resume = async (deps, id, actor) => {
+export const resume = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
   await tx.run(async () => {
@@ -310,11 +346,13 @@ export const resume = async (deps, id, actor) => {
       );
     }
 
+    const metadata = releaseHold(row, options);
+
     await store.run(
       `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, finished_at = NULL,
          lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,
-      [clock.now(), toJson(unparkedMetadata(row)), id, row.state]
+      [clock.now(), toJson(metadata), id, row.state]
     );
     await tx.append('job.requeued', jobSubject(row), {
       jobId: id,
@@ -334,9 +372,11 @@ export const resume = async (deps, id, actor) => {
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {Actor} actor - Who retried it
+ * @param {ReleaseOptions} [options] - Whether the caller may release a job
+ * held for a runner approval
  * @returns {Promise<Job>} The queued job
  */
-export const retry = async (deps, id, actor) => {
+export const retry = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
   await tx.run(async () => {
@@ -348,6 +388,7 @@ export const retry = async (deps, id, actor) => {
       );
     }
 
+    const metadata = releaseHold(row, options);
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(
@@ -355,7 +396,7 @@ export const retry = async (deps, id, actor) => {
          result_summary = NULL, started_at = NULL, finished_at = NULL, lease_node = NULL, lease_token = NULL,
          lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,
-      [rank, clock.now(), toJson(unparkedMetadata(row)), id, row.state]
+      [rank, clock.now(), toJson(metadata), id, row.state]
     );
     await tx.append('job.requeued', jobSubject(row), {
       jobId: id,

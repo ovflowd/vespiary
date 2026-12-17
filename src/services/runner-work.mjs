@@ -197,7 +197,7 @@ export const settleHeldJobs = async deps => {
   for (const row of rows) {
     const hold = fromJson(row.metadata, {}).runnerHold;
 
-    if (!hold?.approvalId) {
+    if (!hold?.approvalId || hold.released) {
       continue;
     }
 
@@ -211,7 +211,11 @@ export const settleHeldJobs = async deps => {
     }
 
     if (approval.state === 'approved') {
-      await deps.queue.resume(id, { by: approval.decidedBy ?? 'approval' });
+      await deps.queue.resume(
+        id,
+        { by: approval.decidedBy ?? 'approval' },
+        { release: true }
+      );
       outcome.released.push(id);
     } else if (approval.state !== 'pending') {
       await deps.queue.cancel(id, {

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -93,6 +95,24 @@ describe('runner install plan', () => {
     assert.equal(slot, renderSlotUnit(manifest, options));
   });
 
+  it("keeps sessions off the daemon's configured port", () => {
+    const { manifest, steps } = planRunnerInstall({
+      instances: 1,
+      daemonPort: 7790,
+    });
+    assert.equal(manifest.daemonPort, 7790);
+    const dropIns = steps.flatMap(step =>
+      step.kind === 'write' && step.path.endsWith('.conf') ? [step] : []
+    );
+    assert.ok(dropIns.length > 0);
+    for (const step of dropIns) {
+      assert.match(step.content, /^SocketBindDeny=tcp:7790$/m, step.path);
+      assert.doesNotMatch(step.content, /tcp:7700$/m, step.path);
+    }
+    const old = manifestSchema.parse({ ...manifest, daemonPort: undefined });
+    assert.equal(old.daemonPort, 7700);
+  });
+
   it('gives sessions a work order, never the environment secret', () => {
     const manifest = installManifest(installOptions({ instances: 1 }));
     const slot = renderSlotUnit(manifest, installOptions({}));
@@ -101,7 +121,8 @@ describe('runner install plan', () => {
     assert.match(slot, /^Restart=no$/m);
     // The order is deleted by ExecStartPost, only after the runner started.
     assert.match(slot, /^Type=exec$/m);
-    assert.match(slot, /^ExecStopPost=\+\S+session-reset %i$/m);
+    assert.match(slot, /^ExecStartPre=\+\S+session-reset %i pre$/m);
+    assert.match(slot, /^ExecStopPost=\+\S+session-reset %i post$/m);
     const orchestrator = renderOrchestratorUnit(manifest);
     assert.match(orchestrator, /^LoadCredential=environment-secret:/m);
     assert.match(orchestrator, /^KillMode=mixed$/m);
@@ -180,7 +201,11 @@ describe('runner scripts', () => {
 echo "$*" >> ${dir}/calls
 if [ "$1" = show ]; then
   unit=\${@: -1}
-  cat "${dir}/state-$unit" 2>/dev/null || echo inactive
+  if [ "$2" = --property=Job ]; then
+    cat "${dir}/job-$unit" 2>/dev/null
+  else
+    cat "${dir}/state-$unit" 2>/dev/null || echo inactive
+  fi
 fi
 `
     );
@@ -225,6 +250,106 @@ fi
     );
     const copied = await readFile(join(dir, 'root', 'orders', '2.jwt'), 'utf8');
     assert.equal(copied, 'work-order-jwt');
+  });
+
+  it('skips a slot that was handed an order PID 1 has not loaded yet', async () => {
+    const orders = join(dir, 'root', 'orders');
+    await mkdir(orders, { recursive: true });
+    await writeFile(join(orders, '1.jwt'), 'earlier-order');
+    await writeFile(join(dir, 'job-vespiary-runner@2.service'), '42\n');
+    const result = await runHook({ CLAUDE_RUNNER_ORDER_ID: 'order-3' });
+    assert.equal(result.code, 1);
+    const kept = await readFile(join(orders, '1.jwt'), 'utf8');
+    assert.equal(kept, 'earlier-order');
+    assert.ok(!result.calls.some(call => call.startsWith('start')));
+  });
+
+  /**
+   * Runs the reset script as the current user, with stubs for what needs
+   * root, against a slot whose home and config live in the test directory.
+   *
+   * @param {string} phase - pre or post
+   * @returns {Promise<void>}
+   */
+  const runReset = async phase => {
+    const manifest = installManifest(
+      installOptions({ instances: 1, root: join(dir, 'root') })
+    );
+    const bin = join(dir, 'reset-bin');
+    await mkdir(bin, { recursive: true });
+    const stubs = {
+      id: '#!/bin/bash\nexec /usr/bin/id -u\n',
+      systemctl: '#!/bin/bash\nexit 0\n',
+      pkill: '#!/bin/bash\nexit 0\n',
+      crontab: '#!/bin/bash\nexit 0\n',
+      runuser: '#!/bin/bash\nexit 0\n',
+      chown: '#!/bin/bash\nexit 0\n',
+      install:
+        '#!/bin/bash\nwhile [ $# -gt 0 ]; do case $1 in -o|-g|-m) shift 2;; -d) shift;; *) mkdir -p -- "$1"; shift;; esac; done\n',
+      // The system-wide sweep of the slot uid's files must not touch the
+      // test runner's own files.
+      find: '#!/bin/bash\n[ "$1" = /var/tmp ] && exit 0\nexec /usr/bin/find "$@"\n',
+    };
+    for (const [name, text] of Object.entries(stubs)) {
+      await writeFile(join(bin, name), text);
+      await chmod(join(bin, name), 0o755);
+    }
+    const script = join(dir, 'session-reset');
+    await writeFile(script, renderResetScript(manifest));
+    await run('bash', [script, '1', phase], {
+      env: { PATH: `${bin}:${process.env.PATH}` },
+    });
+  };
+
+  it('keeps the MCP token minted for the next session until that session ends', async () => {
+    const root = join(dir, 'root');
+    await mkdir(join(root, 'config', 'slot-1'), { recursive: true });
+    await mkdir(join(root, 'orders'), { recursive: true });
+    await mkdir(join(root, 'skel'), { recursive: true });
+    const token = join(root, 'config', 'slot-1', '.claude.json');
+    await writeFile(token, '{}');
+    await writeFile(join(root, 'orders', '1.jwt'), 'order');
+
+    await runReset('pre');
+    assert.equal(existsSync(token), true, 'ExecStartPre keeps the token');
+    assert.equal(existsSync(join(root, 'orders', '1.jwt')), true);
+
+    await runReset('post');
+    assert.equal(existsSync(token), false);
+    assert.equal(existsSync(join(root, 'orders', '1.jwt')), false);
+  });
+
+  it('keeps images only through real directories, never a symlink the session left', async () => {
+    const root = join(dir, 'root');
+    const home = join(root, 'home', '1');
+    await mkdir(join(root, 'config', 'slot-1'), { recursive: true });
+    await writeFile(
+      join(root, 'config', 'slot-1', 'reset.env'),
+      'KEEP_IMAGES=1\n'
+    );
+    await mkdir(join(root, 'skel'), { recursive: true });
+    await mkdir(join(home, '.local', 'share', 'docker'), { recursive: true });
+    await writeFile(join(home, '.local', 'share', 'docker', 'layer'), 'x');
+    await writeFile(join(home, '.local', 'share', 'notes'), 'x');
+    await writeFile(join(home, 'junk'), 'x');
+
+    await runReset('post');
+    assert.equal(
+      existsSync(join(home, '.local', 'share', 'docker', 'layer')),
+      true
+    );
+    assert.equal(existsSync(join(home, '.local', 'share', 'notes')), false);
+    assert.equal(existsSync(join(home, 'junk')), false);
+
+    const elsewhere = join(dir, 'elsewhere');
+    await mkdir(join(elsewhere, 'share', 'docker'), { recursive: true });
+    await writeFile(join(elsewhere, 'share', 'precious'), 'x');
+    await rm(join(home, '.local'), { recursive: true });
+    await symlink(elsewhere, join(home, '.local'));
+
+    await runReset('post');
+    assert.equal(existsSync(join(elsewhere, 'share', 'precious')), true);
+    assert.equal(existsSync(join(home, '.local', 'share', 'docker')), false);
   });
 
   it('asks to retry when every slot is busy, and refuses a strange order id', async () => {

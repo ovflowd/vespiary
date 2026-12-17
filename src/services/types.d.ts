@@ -64,6 +64,11 @@ export interface Actor {
   by: string;
 }
 
+/** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
+export interface ReleaseOptions {
+  release?: boolean;
+}
+
 export interface Transactor {
   /** Runs `fn` in one store transaction; events appended inside go out on the bus only after commit. */
   run<T>(fn: () => Promise<T>, options?: TxOptions): Promise<T>;

@@ -17,10 +17,10 @@ Environment=SELF_HOSTED_RUNNER_HOST_CONFIG_DIR=/var/lib/vespiary-runners/config/
 Environment=HOME=/var/lib/vespiary-runners/home/%i
 Environment=DISABLE_AUTOUPDATER=1
 LoadCredential=work-order:/var/lib/vespiary-runners/orders/%i.jwt
-ExecStartPre=+/var/lib/vespiary-runners/bin/session-reset %i
+ExecStartPre=+/var/lib/vespiary-runners/bin/session-reset %i pre
 ExecStart=/var/lib/vespiary-runners/bin/claude self-hosted-runner --environment-secret-file %d/work-order $RUNNER_ARGS
 ExecStartPost=+/bin/rm -f /var/lib/vespiary-runners/orders/%i.jwt
-ExecStopPost=+/var/lib/vespiary-runners/bin/session-reset %i
+ExecStopPost=+/var/lib/vespiary-runners/bin/session-reset %i post
 StandardOutput=append:/var/lib/vespiary-runners/logs/slot-%i.log
 StandardError=inherit
 Restart=no

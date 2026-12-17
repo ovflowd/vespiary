@@ -112,7 +112,7 @@ describe('settings schema', () => {
     assert.deepEqual(settings.runners, {
       manifest: '/etc/vespiary/runners.json',
       pollSec: 10,
-      approval: { windowMin: 60, timeoutSec: 86_400 },
+      approval: { windowMin: 1440, timeoutSec: 86_400 },
       alerts: { downAfterSec: 180, repeatMin: 30 },
     });
   });

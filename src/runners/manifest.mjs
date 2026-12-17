@@ -6,6 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 
 import {
+  DEFAULT_DAEMON_PORT,
   MAX_SLOTS,
   ORCHESTRATOR_UNIT,
   SLOT_UNIT,
@@ -22,6 +23,9 @@ export const manifestSchema = z.strictObject({
   root: absolute,
   vespiaryHome: absolute,
   kinds: z.array(z.string().min(1).max(32)).min(1),
+  // No session may bind it. Manifests written before it was recorded name
+  // none, and the daemon then listened on the default.
+  daemonPort: port.default(DEFAULT_DAEMON_PORT),
   orchestrator: z.strictObject({
     user: z.string().min(1).max(32),
     uid: z.number().int().min(1),

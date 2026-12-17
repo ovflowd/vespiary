@@ -21,7 +21,7 @@ run), the code.claude.com self-hosted pages, and `--help` and `/healthz` capture
 | Process model               | The vendor **orchestrator mode**: one `claude self-hosted-runner orchestrator` per node and kind, spawning one-session slots through a hook | Sessions never hold the long-lived environment secret, only a single-use work order. A fixed pool would let every session read the secret               |
 | Users                       | One Unix user per slot, `vespiary-runner-<n>`, with its own rootless dockerd, reset between sessions                                        | The 2.1.351 binary warns that sessions under one user can use each other's GitHub connection. Cost: N users and N dockerds, images pulled after a prune |
 | Trust                       | Runner sessions and everything they say are untrusted                                                                                       | Any member of the claude.ai organization can start one; dispatch has no per-environment access control, and a repository's text can steer a session     |
-| Work from sessions          | Requests are delivered, not held. Every job the orchestrator queues while one is open, or soon after, waits for a human                     | The orchestrator reads them as untrusted text and may act on them. Enforced in the queue path, not in the prompt                                        |
+| Work from sessions          | Requests are delivered, not held. Every job the orchestrator queues while one is open, or within a day, waits for a human                   | The orchestrator reads them as untrusted text and may act on them. Enforced in the queue path, not in the prompt                                        |
 | Sessions and MCP            | On by default, with a narrow `runner` role; runner sessions may message each other                                                          | Unlike swarm jobs, which stay isolated. Talking makes no work by itself, and all work they lead to is approved                                          |
 | Control                     | Desired state in the store, a reconciler on each node, `systemctl` through a polkit rule for installed units only                           | The daemon never owns runner processes, so a daemon restart ends no session. polkit cannot let the daemon enable units, so reboots reconcile            |
 | Port during daemon restarts | Socket activation is a separate change (`feat-socket-activation`)                                                                           | Keeps this work scoped; slots meanwhile may not bind the daemon's port (`SocketBindDeny=`)                                                              |
@@ -112,7 +112,10 @@ probes `/healthz` on loopback; and stores pool and slot status. Vendor text (`la
   event: approved is queued, denied, withdrawn or expired is cancelled. Chat approvals work through
   the existing flow. Humans' own enqueues are never held. Rejected: holding the requests themselves
   (it hides information the orchestrator should weigh) and tracking which requests the orchestrator
-  read (the pane and resume paths would need it too; the window is simpler and stricter).
+  read (the pane and resume paths would need it too). The window is simpler but only a heuristic: an
+  orchestrator that remembers or rereads a runner's words after it is not held, so it defaults to a
+  day and the docs say so. Only the approval (`settleHeldJobs`) or an admin may resume or retry a
+  held job.
 
 ## Health and alerts
 

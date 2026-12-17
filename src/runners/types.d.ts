@@ -135,6 +135,7 @@ export interface InstallOptions {
   vespiaryHome: string;
   vespiaryUser: string;
   healthPort: number;
+  daemonPort: number;
   firstUid: number;
   memoryMax: string;
   cpuQuota: string;

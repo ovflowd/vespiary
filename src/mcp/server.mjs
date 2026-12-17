@@ -98,7 +98,9 @@ const resourceText = (uri, mimeType, text) => ({
 });
 
 /**
- * Registers the board, and the queue for read roles.
+ * Registers the board, and the queue for read roles. Runner sessions get
+ * neither: anyone in the claude.ai organization can start one, so they see
+ * only the clipped board `runner_status` gives.
  *
  * @param {McpServer} server - The MCP server
  * @param {ModuleContext} ctx - The module context
@@ -106,6 +108,10 @@ const resourceText = (uri, mimeType, text) => ({
  * @returns {void}
  */
 const registerResources = (server, ctx, role) => {
+  if (role === 'runner') {
+    return;
+  }
+
   server.registerResource(
     'board',
     RESOURCES.board,

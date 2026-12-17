@@ -123,10 +123,10 @@ export const renderSlotUnit = (manifest, limits) => {
     `Environment=HOME=${layout.root}/home/%i`,
     'Environment=DISABLE_AUTOUPDATER=1',
     `LoadCredential=work-order:${layout.ordersDir}/%i.jwt`,
-    `ExecStartPre=+${layout.resetScript} %i`,
+    `ExecStartPre=+${layout.resetScript} %i pre`,
     `ExecStart=${layout.binary} self-hosted-runner --environment-secret-file %d/work-order $RUNNER_ARGS`,
     `ExecStartPost=+/bin/rm -f ${layout.ordersDir}/%i.jwt`,
-    `ExecStopPost=+${layout.resetScript} %i`,
+    `ExecStopPost=+${layout.resetScript} %i post`,
     `StandardOutput=append:${layout.logsDir}/slot-%i.log`,
     'StandardError=inherit',
     'Restart=no',
@@ -304,6 +304,10 @@ done
 while read -r n; do
   [[ $n =~ ^[0-9]+$ ]] || continue
   unit="${SLOT_UNIT}@$n.service"
+  # A slot handed an order is busy until PID 1 has loaded it: after start --no-block it can still look inactive
+  # while its start job waits, and its order would be overwritten. The reset after a session clears both.
+  [ -e "$orders/$n.jwt" ] && continue
+  [ -z "$(systemctl show --property=Job --value -- "$unit")" ] || continue
   state=$(systemctl show --property=ActiveState --value -- "$unit")
   if [ "$state" = failed ]; then
     systemctl reset-failed -- "$unit"
@@ -333,11 +337,13 @@ export const renderResetScript = manifest => {
   const layout = runnerLayout(manifest);
 
   return `#!/bin/bash
-# session-reset <slot>: runs as root (ExecStartPre=+ and ExecStopPost=+ of ${SLOT_UNIT}@.service). Written by
-# \`vespiary install runners\`.
+# session-reset <slot> pre|post: runs as root (ExecStartPre=+ and ExecStopPost=+ of ${SLOT_UNIT}@.service).
+# Written by \`vespiary install runners\`.
 set -uo pipefail
 n=\${1:?slot}
+phase=\${2:?phase}
 [[ $n =~ ^[0-9]+$ ]] || exit 2
+[[ $phase =~ ^(pre|post)$ ]] || exit 2
 user=${SLOT_USER_PREFIX}$n
 uid=$(id -u -- "$user") || exit 2
 root=${layout.root}
@@ -359,8 +365,18 @@ systemctl stop "user@$uid.service" >/dev/null 2>&1 || true
 pkill -KILL -u "$uid" >/dev/null 2>&1 || true
 crontab -r -u "$user" >/dev/null 2>&1 || true
 find /var/tmp /dev/shm /dev/mqueue -xdev -user "$uid" -delete >/dev/null 2>&1 || true
-rm -f -- "$root/config/slot-$n/.claude.json"
-if [ "$keep_images" = 1 ] && [ -d "$home/.local/share/docker" ]; then
+if [ "$phase" = post ]; then
+  # The daemon writes the next session's MCP token while the slot is idle, so only the reset after a session
+  # removes it, along with an order a failed start left behind.
+  rm -f -- "$root/config/slot-$n/.claude.json" "${layout.ordersDir}/$n.jwt" "${layout.ordersDir}/$n.order"
+fi
+# Root keeps the image store only through real directories the slot user owns: a symlink the session left
+# would have the deletes below follow it elsewhere.
+owned_dir() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = "$uid" ]
+}
+if [ "$keep_images" = 1 ] && owned_dir "$home" && owned_dir "$home/.local" && owned_dir "$home/.local/share" &&
+  owned_dir "$home/.local/share/docker"; then
   find "$home" -mindepth 1 -maxdepth 1 ! -name .local -exec rm -rf -- {} +
   find "$home/.local" -mindepth 1 -maxdepth 1 ! -name share -exec rm -rf -- {} +
   find "$home/.local/share" -mindepth 1 -maxdepth 1 ! -name docker -exec rm -rf -- {} +
@@ -370,7 +386,8 @@ fi
 rm -rf -- "$work"
 install -d -o "$user" -g "$user" -m 0700 "$home" "$work"
 cp -rT -- ${layout.skeleton} "$home"
-chown -R "$user:$user" "$home"
+# Not into the image store: its files belong to the user's subordinate ids.
+find "$home" -path "$home/.local/share/docker" -prune -o -exec chown -h -- "$user:$user" {} +
 systemctl start "user@$uid.service" >/dev/null 2>&1 || true
 exit 0
 `;
