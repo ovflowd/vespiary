@@ -1,6 +1,7 @@
 import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 
 import {
   ACTIVE_STATES_SQL,
@@ -194,6 +195,14 @@ const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
     params.push(...request.projects);
   }
 
+  // A satellite never gets a file project's job: pulling its snapshot needs
+  // the remote's credential, which only nodes with the store can read.
+  let fileFilter = '';
+  if (request.noFileProjects) {
+    fileFilter = `AND project_id NOT IN (SELECT id FROM projects WHERE source_kind IN ${sqlList(FILE_REMOTE_KINDS)})`;
+    params.push(...FILE_REMOTE_KINDS);
+  }
+
   let providerFilter = '';
   if (skip.length > 0) {
     providerFilter = `AND provider NOT IN ${sqlList(skip)}`;
@@ -214,6 +223,7 @@ const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
+       ${fileFilter}
        ${providerFilter}
        AND ${NOT_LIMITED}
        ${gpuFilter}

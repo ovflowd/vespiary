@@ -91,6 +91,11 @@ export interface LeaseRequest {
   providerLimits?: Record<string, number>;
   /** Repeating a request whose response was lost returns the job it leased. */
   requestId?: string;
+  /**
+   * Set for a satellite, which holds no secrets: jobs of file projects, whose
+   * snapshots need the remote's credentials, stay for nodes with the store.
+   */
+  noFileProjects?: boolean;
 }
 
 export interface JobFailure {
@@ -117,13 +122,25 @@ export type FailureOutcome = 'requeued' | 'parked' | 'failed';
 export interface Project {
   id: string;
   name: string;
-  sourceKind: 'git' | 'path';
+  /** `sftp`, `scp` and `smb` are file projects, pulled into a snapshot. */
+  sourceKind: 'git' | 'path' | 'sftp' | 'scp' | 'smb';
+  /** A git URL, a local folder, or a file project's folder on its remote. */
   source: string;
   defaultBranch: string | null;
   setupCommand: string | null;
   pushBranches: boolean;
   labels: string[];
   providerOverrides: Record<string, unknown>;
+  /** A file project's remote. */
+  remoteId: string | null;
+  /** A file project's sync limits and excludes; defaults when empty. */
+  sync: {
+    maxAgeMin?: number;
+    maxBytes?: number;
+    maxFiles?: number;
+    timeoutSec?: number;
+    exclude?: string[];
+  };
   createdAt: number;
 }
 

@@ -86,10 +86,13 @@ export const templateVars = settings => {
  * @returns {string} The line
  */
 const projectLine = project => {
+  const sources = {
+    git: project.source,
+    path: `local folder ${project.source}`,
+  };
   const source =
-    project.sourceKind === 'git'
-      ? project.source
-      : `local folder ${project.source}`;
+    sources[/** @type {'git' | 'path'} */ (project.sourceKind)] ??
+    `${project.sourceKind} folder ${project.source}, a snapshot; changes are written back only after a human approves them`;
   const details = [
     project.defaultBranch
       ? `default branch \`${project.defaultBranch}\``

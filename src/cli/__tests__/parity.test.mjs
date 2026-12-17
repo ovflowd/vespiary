@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createGitModule } from '#git/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
+import { createSourcesModule } from '#sources/index.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
@@ -76,6 +77,12 @@ const gitHost = createFakeHost({
       expires_in: 600,
       interval: 60,
     },
+  },
+  'GET https://api.github.com/user/repos': {
+    body: [{ full_name: 'octo/site', default_branch: 'main' }],
+  },
+  'GET https://api.github.com/repos/octo/site/branches': {
+    body: [{ name: 'main' }],
   },
   'POST https://git.invalid/login/oauth/access_token': call => ({
     body:
@@ -331,9 +338,70 @@ async function gitRoutes() {
   await run(['git', 'map', 'ls'], { check: true });
   await run(['git', 'map', 'rm', 'demo'], { check: true });
   await run(['git', 'profiles', 'rm', 'bot', '--yes'], { check: true });
+  await run(['projects', 'repos'], { check: true });
+  await run(['projects', 'repos', 'pat', '--search', 'site'], { check: true });
+  await run(['projects', 'branches', 'pat', 'octo/site'], { check: true });
+  await run(
+    ['projects', 'import', 'git:pat', 'octo/site', '--name', 'imported'],
+    {
+      check: true,
+    }
+  );
+  await run(['projects', 'rm', 'imported', '--yes'], { check: true });
   for (const account of ['pat', 'key', 'device']) {
     await run(['git', 'accounts', 'rm', account, '--yes'], { check: true });
   }
+}
+
+/**
+ * Reaches the file remote routes the Projects page calls. Nothing listens on
+ * port 9, so scans and pulls fail fast; the routes are reached all the same.
+ *
+ * @returns {Promise<void>}
+ */
+async function fileRemoteRoutes() {
+  await run(
+    [
+      'projects',
+      'sources',
+      'add',
+      'web',
+      '--kind',
+      'sftp',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '9',
+      '--user',
+      'deploy',
+      '--password',
+      '-',
+    ],
+    { check: true, stdin: 'pw\n' }
+  );
+  await run(['projects', 'sources', 'ls'], { check: true });
+  await run(['projects', 'sources', 'show', 'web'], { check: true });
+  await run(['projects', 'sources', 'update', 'web', '--user', 'other'], {
+    check: true,
+  });
+  await run(['projects', 'sources', 'pin', 'web', '--yes']);
+  await run(['projects', 'sources', 'pin', 'web', '--fingerprint', 'SHA256:x']);
+  await run(['projects', 'sources', 'test', 'web']);
+  await run(['projects', 'sources', 'browse', 'web', 'www']);
+  await run(['projects', 'import', 'web', 'www', '--name', 'site'], {
+    check: true,
+  });
+  await run(['projects', 'pull', 'site']);
+  await run(['projects', 'snapshot', 'site'], { check: true });
+  await run(['projects', 'set', 'site', 'maxAge', '10'], { check: true });
+  await run(['projects', 'set', 'site', 'exclude', 'cache,*.log'], {
+    check: true,
+  });
+  const site = await json(['projects', 'show', 'site']);
+  assert.deepEqual(site.sync, { maxAgeMin: 10, exclude: ['cache', '*.log'] });
+  await run(['projects', 'writes', '--project', 'site'], { check: true });
+  await run(['projects', 'rm', 'site', '--yes'], { check: true });
+  await run(['projects', 'sources', 'rm', 'web', '--yes'], { check: true });
 }
 
 before(async () => {
@@ -343,6 +411,10 @@ before(async () => {
     .map(module => {
       if (module.name === 'providers') {
         return createProvidersModule({ terminals: startPipeTerminal });
+      }
+
+      if (module.name === 'sources') {
+        return createSourcesModule({ fetch: gitHost.fetch });
       }
 
       return module.name === 'git'
@@ -421,6 +493,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['projects', 'ls'], { check: true });
       await run(['projects', 'show', 'demo'], { check: true });
       await run(['projects', 'set', 'demo', 'branch', 'main'], { check: true });
+      await fileRemoteRoutes();
 
       const account = await json(
         ['accounts', 'add', 'opencode', '--api-key', '-'],

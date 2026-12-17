@@ -1,3 +1,5 @@
+import { isFileProject } from '#services/projects.mjs';
+
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /** @import { GpuGrant, Workspace } from './types.d.ts' */
@@ -20,6 +22,11 @@ const SHARED_REPO_RULE =
 
 const READ_ONLY_RULE =
   '- This is a read-only job: do not modify files. Your final message is the result.';
+
+const FILE_PROJECT_RULE =
+  '- This folder is a snapshot of files on a remote server, not a repository with a remote. Symbolic links are ' +
+  'never copied back. When you finish, Vespiary asks a human to approve writing your changes back to the server; ' +
+  'files changed there meanwhile are not overwritten.';
 
 const CLOSING_RULES = [
   "- Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the " +
@@ -104,6 +111,10 @@ export const promptText = (
 
   if (gpu !== undefined) {
     lines.push(gpuRule(gpu));
+  }
+
+  if (isFileProject(project)) {
+    lines.push(FILE_PROJECT_RULE);
   }
 
   lines.push(...CLOSING_RULES, '', '---', '', job.prompt);

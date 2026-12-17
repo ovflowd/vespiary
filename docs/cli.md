@@ -94,7 +94,10 @@ The rest are groups of subcommands:
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, and `models` for a local runtime's models
-- `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`
+- `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`, `import` from a
+  [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
+  [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
+  and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`)
 - `git`, [git accounts, commit profiles and which project uses which](#git): `show` (the
   default), `doctor`, and the groups `accounts` (`ls`, `add`, `set`, `rm`, `test`, `login`),
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
@@ -166,6 +169,82 @@ vespiary config set swarm.maxConcurrentJobs 6
 vespiary config get messaging.approvals --json
 vespiary config edit orchestrator           # YAML in $EDITOR, applied with version checks
 ```
+
+## Importing from Git accounts
+
+With a [Git account](#git) connected, pick a repository instead of typing its URL, as hosted
+platforms do:
+
+```sh
+vespiary projects repos                       # the accounts, and whether each lists repositories
+vespiary projects repos work --search site    # what the account's credential reaches
+vespiary projects branches work octo/site
+vespiary projects import git:work octo/site --branch main --push --profile bot
+```
+
+The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
+URL for a key) and is mapped to it, with the profile and `--tools` given. Token and OAuth accounts
+list what the credential reaches on GitHub, GitLab (projects with Developer access) and Gitea or
+Forgejo; a GitHub App lists every installation's repositories, with a read-only token minted for the
+listing and revoked right after. The list is cached ten minutes per account (`--refresh` asks
+again), and the search filters it. SSH keys and generic hosts have no listing: give the repository's
+URL, and `branches` asks `git ls-remote` with the account's credential.
+
+## Projects from file remotes
+
+A project can come from a folder on an SFTP server, an SCP server (for servers without the SFTP
+subsystem) or a Samba share. Add the server once, pin its SSH host key, then import folders from it:
+
+```sh
+vespiary projects sources add web --kind sftp --host files.example --user deploy \
+  --root /srv/www --key @~/.ssh/deploy_ed25519
+vespiary projects sources pin web          # lists the keys, asks before pinning the ed25519 one
+vespiary projects sources pin web --fingerprint SHA256:...   # pins the key you compared
+vespiary projects sources browse web public
+vespiary projects import web public --name site --exclude 'cache,*.log'
+
+vespiary projects sources add nas --kind smb --host nas.lan --share docs --user me --password -
+vespiary projects import nas reports
+```
+
+Keys and passwords are read from stdin (`-`), a file (`@path`) or the environment (`env:NAME`).
+`--protection sign` lowers a Samba remote from encryption to signing, for servers that cannot
+encrypt ([security](security.md#file-remotes)). A remote's `--label` values are the labels its
+projects start with when imported, from the CLI or the dashboard; `import --label` replaces them.
+
+Before a job, the executor pulls the folder into a local git repository, one commit per snapshot on
+`vespiary/source`, and the job works on a worktree of it as on any git project; jobs always start
+from the snapshot, so a file project has no default branch. A snapshot younger than the project's
+`sync.maxAgeMin` (default 5 minutes) is reused; `vespiary projects pull site` pulls now and
+`vespiary projects snapshot site` shows the last pull and what it left out. Symbolic links, unsafe
+names and excluded paths are not kept (sftp never copies a link, so it is not even listed), and a
+pull over `sync.maxBytes` (1 GiB) or `sync.maxFiles` (100,000) is refused once its copy is down; the
+copy itself, excluded paths included, is bounded only by `sync.timeoutSec` (600 seconds), which
+also bounds a write back. Change them with `projects set`, which keeps the other sync options:
+
+```sh
+vespiary projects set site maxAge 30               # sync.maxAgeMin
+vespiary projects set site exclude 'cache,*.log'   # sync.exclude
+vespiary projects set site sync.maxBytes 5368709120
+vespiary projects set site sync.timeoutSec null    # back to the default
+```
+
+When a job finishes with changes, Vespiary files a `source.write` approval listing them, one per
+line as `delete:`, `add:` or `change:` and the path, every delete first; a delete that does not fit
+in the approval is held back and never written. Excluded paths are never written back either, since
+their remote copy was never compared, nor are paths at or under a link or other entry the snapshot
+left out. Once it is approved, the node that ran the job reads the remote again and writes the files
+back, unless the remote changed under them since the snapshot: a file the job touched that changed,
+a link or folder where the job adds a file, or a new name that differs only by case from one there.
+Then nothing is written, the write ends as a `conflict`, the job's branch keeps the work, and an
+alert says so. A project's writes are applied one at a time. A file the job changed keeps its mode
+on the remote (a new one gets 0644, or 0755 when executable, less the server's umask); its owner and
+group become the login user's, as with any upload. Files go to temporary names first and are renamed
+into place only once all are written; a failure while they are renamed can still leave part of the
+write in place, and the write ends as `failed`, with an alert. A write whose remote or project folder
+was changed after the approval was filed fails without writing, and removing a project denies its
+pending writes and withdraws their approvals. `vespiary projects writes` and the Projects page's
+Write-backs tab show each write and its outcome; approve or deny with `vespiary approvals`.
 
 ## Orchestrators
 

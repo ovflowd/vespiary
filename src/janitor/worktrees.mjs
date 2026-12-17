@@ -33,7 +33,8 @@ const projectRepositories = async ({ services, paths }, git) => {
   const projects = await services.projects.list();
   for (const project of projects) {
     const name = basename(paths.worktree(project.name));
-    if (project.sourceKind === 'git') {
+    // File projects work in the snapshot repository in repos/, like clones.
+    if (project.sourceKind !== 'path') {
       repos.set(name, join(paths.repo(project.name), '.git'));
       continue;
     }

@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  listBranches,
+  listRepos,
+  parseLsRemote,
+  searchRepos,
+} from '../repos.mjs';
+
+/**
+ * A fetch that answers from a table of path prefixes, recording each call.
+ *
+ * @param {Record<string, unknown>} routes - Body by path (query included)
+ * @returns {{ fetch: import('../types.d.ts').FetchLike, calls: { url: string, auth?: string }[] }}
+ * The fake and its calls
+ */
+const fakeFetch = routes => {
+  /** @type {{ url: string, auth?: string }[]} */
+  const calls = [];
+
+  return {
+    calls,
+    async fetch(url, init) {
+      calls.push({ url, auth: init?.headers?.authorization });
+      const path = url.replace(/^https:\/\/[^/]+(?:\/api\/v\d)?/u, '');
+      const body = routes[path];
+
+      if (body === undefined) {
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }
+
+      return Response.json(body);
+    },
+  };
+};
+
+const pageOf = (/** @type {number} */ count, /** @type {number} */ from) =>
+  Array.from({ length: count }, (_, i) => ({
+    full_name: `org/repo-${String(from + i).padStart(3, '0')}`,
+    default_branch: 'main',
+    permissions: { push: i % 2 === 0 },
+  }));
+
+describe('repository listing', () => {
+  it('reads every page of a GitHub token listing', async () => {
+    const fake = fakeFetch({
+      '/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1':
+        pageOf(100, 0),
+      '/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=2':
+        pageOf(3, 100),
+    });
+    const repos = await listRepos(
+      { fetch: fake.fetch, base: 'https://api.github.com', auth: 'Bearer t' },
+      'github'
+    );
+    assert.equal(repos.length, 103);
+    assert.equal(repos[0]?.path, 'org/repo-000');
+    assert.equal(repos[0]?.canPush, true);
+    assert.equal(repos[1]?.canPush, false);
+    assert.equal(fake.calls[0]?.auth, 'Bearer t');
+  });
+
+  it('reads an App installation, GitLab and Gitea', async () => {
+    const fake = fakeFetch({
+      '/installation/repositories?per_page=100&page=1': {
+        repositories: [{ full_name: 'me/app', default_branch: 'trunk' }],
+      },
+      '/projects?membership=true&min_access_level=30&order_by=path&sort=asc&per_page=100&page=1':
+        [
+          {
+            id: 7,
+            path_with_namespace: 'group/sub/proj',
+            default_branch: 'main',
+            visibility: 'private',
+          },
+          { id: 8, path_with_namespace: 'group/open', visibility: 'public' },
+        ],
+      '/user/repos?limit=100&page=1': [
+        { full_name: 'me/forge', permissions: { push: true } },
+      ],
+      '/user/repos?limit=100&page=2': [],
+      '/projects/7/repository/branches?per_page=100&page=1': [
+        { name: 'main' },
+        { name: 'dev' },
+      ],
+      '/repos/me/forge/branches?limit=100&page=1': [{ name: 'main' }],
+      '/repos/me/forge/branches?limit=100&page=2': [],
+    });
+    const app = await listRepos(
+      { fetch: fake.fetch, base: 'https://api.github.com', auth: 'Bearer i' },
+      'github-app'
+    );
+    assert.deepEqual(
+      app.map(repo => [repo.path, repo.defaultBranch]),
+      [['me/app', 'trunk']]
+    );
+    const lab = {
+      fetch: fake.fetch,
+      base: 'https://gitlab.com/api/v4',
+      auth: 'Bearer g',
+    };
+    const projects = await listRepos(lab, 'gitlab');
+    assert.equal(projects[1]?.id, '7');
+    assert.equal(projects[0]?.private, false, 'group/open is public');
+    assert.equal(projects[1]?.private, true);
+    const branches = await listBranches(lab, {
+      kind: 'gitlab',
+      repo: /** @type {any} */ (projects[1]),
+    });
+    assert.deepEqual(branches, ['main', 'dev']);
+    const tea = {
+      fetch: fake.fetch,
+      base: 'https://git.example/api/v1',
+      auth: 'token x',
+    };
+    const forge = await listRepos(tea, 'gitea');
+    const teaBranches = await listBranches(tea, {
+      kind: 'gitea',
+      repo: /** @type {any} */ (forge[0]),
+    });
+    assert.deepEqual(teaBranches, ['main']);
+  });
+
+  it('reads past Gitea pages its server cut short', async () => {
+    const fake = fakeFetch({
+      '/user/repos?limit=100&page=1': pageOf(50, 0),
+      '/user/repos?limit=100&page=2': pageOf(50, 50),
+      '/user/repos?limit=100&page=3': pageOf(7, 100),
+      '/user/repos?limit=100&page=4': [],
+    });
+    const repos = await listRepos(
+      { fetch: fake.fetch, base: 'https://git.example/api/v1', auth: null },
+      'gitea'
+    );
+    assert.equal(repos.length, 107);
+  });
+
+  it('turns host errors and unreadable answers into VespiaryErrors', async () => {
+    const fake = fakeFetch({
+      '/user/repos?limit=100&page=1': { not: 'a list' },
+    });
+    const tea = {
+      fetch: fake.fetch,
+      base: 'https://git.example/api/v1',
+      auth: null,
+    };
+    await assert.rejects(listRepos(tea, 'gitea'), {
+      code: 'E_UNAVAILABLE',
+      message: /cannot read/,
+    });
+    await assert.rejects(listRepos(tea, 'github'), {
+      code: 'E_INVALID',
+      message: /HTTP 404/,
+    });
+    const down = {
+      fetch: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+      base: 'https://git.example/api/v1',
+      auth: null,
+    };
+    await assert.rejects(listRepos(down, 'gitea'), {
+      code: 'E_UNAVAILABLE',
+      message: /did not answer: ECONNREFUSED/,
+    });
+  });
+
+  it('parses ls-remote and searches the cached list', () => {
+    const listing = parseLsRemote(
+      [
+        'ref: refs/heads/main\tHEAD',
+        `${'a'.repeat(40)}\tHEAD`,
+        `${'b'.repeat(40)}\trefs/heads/main`,
+        `${'c'.repeat(40)}\trefs/heads/feature/x`,
+        `${'d'.repeat(40)}\trefs/tags/v1`,
+      ].join('\n')
+    );
+    assert.deepEqual(listing, {
+      branches: ['feature/x', 'main'],
+      defaultBranch: 'main',
+    });
+    const repos = /** @type {any[]} */ ([
+      { path: 'org/web-site', description: 'The marketing site' },
+      { path: 'org/api', description: null },
+    ]);
+    assert.deepEqual(
+      searchRepos(repos, 'org SITE').map(repo => repo.path),
+      ['org/web-site']
+    );
+    assert.equal(searchRepos(repos, ' ').length, 2);
+  });
+});

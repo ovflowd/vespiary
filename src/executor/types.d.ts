@@ -11,6 +11,7 @@ import type {
   Invocation,
 } from '#providers/types.d.ts';
 import type { LeasedJob, Project } from '#services/types.d.ts';
+import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { GitGrants } from './git-access.mjs';
@@ -117,6 +118,8 @@ export interface ExecutorOptions {
   isolation?: { socket: string; uid: number };
   /** How git grants reach hosts (tests pass a fake fetch). */
   git?: GitModuleOptions;
+  /** sftp, scp and smbclient for file projects (tests pass fakes). */
+  sourceTools?: SourceTools;
 }
 
 export interface ExecutorTimings {
@@ -157,6 +160,8 @@ export interface ExecutorRuntime {
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
   gitEnvironment: Record<string, string>;
+  /** sftp, scp and smbclient for file projects' snapshots and writes. */
+  sourceTools: SourceTools;
   workspaces: WorkspaceManager;
   detector: ReturnType<typeof createDetector>;
   timings: ExecutorTimings;

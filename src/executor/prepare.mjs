@@ -21,6 +21,7 @@ import {
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
 import { bestEffort } from './runtime.mjs';
+import { prepareSource } from './sources.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -214,6 +215,7 @@ const resolveJob = async (runtime, item, all) => {
 
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
+  await prepareSource(runtime, project, job.id);
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
   item.state.workspace = workspace;
   item.state.push =

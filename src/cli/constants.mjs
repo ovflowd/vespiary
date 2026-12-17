@@ -160,6 +160,14 @@ export const PROJECT_KEYS = Object.freeze(
     pushBranches: 'pushBranches',
     labels: 'labels',
     providerOverrides: 'providerOverrides',
+    sync: 'sync',
+    maxAge: 'sync.maxAgeMin',
+    'sync.maxAgeMin': 'sync.maxAgeMin',
+    exclude: 'sync.exclude',
+    'sync.exclude': 'sync.exclude',
+    'sync.maxBytes': 'sync.maxBytes',
+    'sync.maxFiles': 'sync.maxFiles',
+    'sync.timeoutSec': 'sync.timeoutSec',
   })
 );
 

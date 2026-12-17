@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import {
+  accountRepos,
+  gitSources,
+  importGitProject,
+  repoBranches,
+} from '../git-import.mjs';
+
+const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString();
+
+const API = 'https://api.github.com';
+
+describe('importing from Git accounts', () => {
+  /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+  let t;
+
+  beforeEach(async () => {
+    t = await createTestServices();
+  });
+  afterEach(() => t.cleanup());
+
+  /**
+   * The import dependencies over a fake host.
+   *
+   * @param {ReturnType<typeof createFakeHost>} host - The fake
+   * @returns {import('../git-import.mjs').GitImportDeps} The dependencies
+   */
+  const depsWith = host => ({
+    services: t.services,
+    host: { fetch: host.fetch, now: () => t.clock.now() },
+    home: t.paths.home,
+  });
+
+  it('lists, caches, searches and imports a token account’s repositories', async () => {
+    let listed = 0;
+    const host = createFakeHost({
+      [`GET ${API}/user/repos`]: () => {
+        listed += 1;
+
+        return {
+          body: [
+            {
+              full_name: 'octo/site',
+              default_branch: 'main',
+              clone_url: 'https://github.com/octo/site.git',
+              description: 'The web site',
+              permissions: { push: true },
+            },
+            { full_name: 'octo/api', default_branch: 'trunk' },
+          ],
+        };
+      },
+      [`GET ${API}/repos/octo/site/branches`]: {
+        body: [{ name: 'main' }, { name: 'next' }],
+      },
+    });
+    const deps = depsWith(host);
+    await t.services.git.createAccount({
+      label: 'pat',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'github_pat_x',
+    });
+
+    const sources = await gitSources(deps);
+    assert.equal(/** @type {any} */ (sources[0]).lists, true);
+    assert.doesNotMatch(JSON.stringify(sources), /github_pat_x|secretRef/);
+
+    const all = await accountRepos(deps, 'pat');
+    assert.equal(all.total, 2);
+    assert.equal(host.calls[0]?.headers.authorization, 'Bearer github_pat_x');
+    const found = await accountRepos(deps, 'pat', { search: 'web' });
+    assert.deepEqual(
+      found.repos.map(repo => repo.path),
+      ['octo/site']
+    );
+    assert.equal(listed, 1, 'the listing is cached');
+    t.clock.advance(11 * 60_000);
+    await accountRepos(deps, 'pat');
+    assert.equal(listed, 2, 'a stale listing is fetched again');
+    await accountRepos(deps, 'pat', { refresh: true });
+    assert.equal(listed, 3);
+
+    const branches = await repoBranches(deps, 'pat', 'octo/site');
+    assert.deepEqual(branches, {
+      branches: ['main', 'next'],
+      defaultBranch: 'main',
+    });
+
+    const project = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/site',
+      name: 'site',
+      branch: 'next',
+      tools: true,
+    });
+    assert.equal(project.source, 'https://github.com/octo/site.git');
+    assert.equal(project.defaultBranch, 'next');
+    const mapping = await t.services.git.getMapping(project.id);
+    assert.equal(mapping?.tools, true);
+    await assert.rejects(
+      importGitProject(deps, { account: 'pat', repo: 'octo/gone', name: 'x' }),
+      /does not reach octo\/gone/
+    );
+  });
+
+  it('lists every installation of a GitHub App and revokes its listing tokens', async () => {
+    const host = createFakeHost({
+      [`GET ${API}/app/installations`]: { body: [{ id: 1 }, { id: 2 }] },
+      [`POST ${API}/app/installations/1/access_tokens`]: {
+        status: 201,
+        body: { token: 'ghs_one' },
+      },
+      [`POST ${API}/app/installations/2/access_tokens`]: {
+        status: 201,
+        body: { token: 'ghs_two' },
+      },
+      [`GET ${API}/installation/repositories`]: call => ({
+        body: {
+          repositories: [
+            {
+              full_name:
+                call.headers.authorization === 'Bearer ghs_one'
+                  ? 'org/one'
+                  : 'org/two',
+            },
+          ],
+        },
+      }),
+      [`DELETE ${API}/installation/token`]: { status: 204 },
+    });
+    await t.services.git.createAccount({
+      label: 'app',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'github-app',
+      appId: '42',
+      secret: APP_KEY,
+    });
+    const listing = await accountRepos(depsWith(host), 'app');
+    assert.deepEqual(
+      listing.repos.map(repo => repo.path),
+      ['org/one', 'org/two']
+    );
+    const minted = host.calls.filter(call =>
+      call.url.endsWith('/access_tokens')
+    );
+    assert.deepEqual(minted[0]?.body, { permissions: { metadata: 'read' } });
+    const revoked = host.calls.filter(call => call.method === 'DELETE');
+    assert.equal(revoked.length, 2);
+  });
+
+  it('asks for a URL from accounts without a listing', async () => {
+    const host = createFakeHost({});
+    await t.services.git.createAccount({
+      label: 'forge',
+      host: 'git.example',
+      hostType: 'generic',
+      method: 'token',
+      secret: 'pw',
+    });
+    await assert.rejects(
+      accountRepos(depsWith(host), 'forge'),
+      /type the repository's URL/
+    );
+    await assert.rejects(
+      repoBranches(depsWith(host), 'forge', 'https://elsewhere.example/r.git'),
+      /not on git\.example/
+    );
+    const project = await importGitProject(depsWith(host), {
+      account: 'forge',
+      repo: 'https://git.example/team/r.git',
+      name: 'r',
+    });
+    assert.equal(project.source, 'https://git.example/team/r.git');
+  });
+
+  it('reads branches with git ls-remote and the account credential', async () => {
+    const fakeGit = join(t.paths.home, 'fake-git');
+    await writeFile(
+      fakeGit,
+      `#!${process.execPath}\n` +
+        "const args = process.argv.slice(2).join(' ');\n" +
+        "if (!args.startsWith('ls-remote --symref -- https://git.example/team/r.git')) process.exit(2);\n" +
+        "process.stdout.write('ref: refs/heads/dev\\tHEAD\\n' + 'a'.repeat(40) + '\\trefs/heads/dev\\n');\n",
+      { mode: 0o755 }
+    );
+    await t.services.git.createAccount({
+      label: 'forge',
+      host: 'git.example',
+      hostType: 'generic',
+      method: 'token',
+      secret: 'pw',
+    });
+    const branches = await repoBranches(
+      {
+        services: t.services,
+        host: { fetch: createFakeHost({}).fetch, now: () => 0, git: fakeGit },
+        home: t.paths.home,
+      },
+      'forge',
+      'https://git.example/team/r.git'
+    );
+    assert.deepEqual(branches, { branches: ['dev'], defaultBranch: 'dev' });
+  });
+});

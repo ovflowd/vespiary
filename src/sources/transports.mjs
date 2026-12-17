@@ -1,0 +1,449 @@
+import { randomBytes } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { invalid } from '#core/errors.mjs';
+
+import { INSPECT_BATCH, PROBE_TIMEOUT_MS } from './constants.mjs';
+import { parseLongLines, parseLongListing } from './listing.mjs';
+import { joinRemote, quoteCommandArg, quoteShellArg } from './names.mjs';
+import { runTool } from './run.mjs';
+import { smb } from './smb.mjs';
+import { sshEnv, sshOptions } from './ssh.mjs';
+import { extractTar } from './tar.mjs';
+import {
+  folderOf,
+  octal,
+  parentFolders,
+  pick,
+  planWrite,
+} from './write-plan.mjs';
+
+/**
+ * @import {
+ *   ExtractLimits,
+ *   ExtractReport,
+ *   RemoteEntry,
+ *   RemoteOp,
+ *   RemoteStat,
+ *   Transport,
+ *   WriteOp,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The host as ssh tools take it: an IPv6 literal in brackets.
+ *
+ * @param {string} host - The host
+ * @returns {string} The destination
+ */
+const destination = host => (host.includes(':') ? `[${host}]` : host);
+
+/**
+ * Runs an sftp batch file against the remote.
+ *
+ * @param {RemoteOp} op - The tools, the remote and the run files
+ * @param {string[]} lines - Batch commands
+ * @param {{ what: string, timeoutMs: number }} call - What it is for and
+ * its timeout
+ * @returns {Promise<string>} sftp's stdout
+ */
+const sftpBatch = async (op, lines, call) => {
+  const batch = join(op.files.dir, `batch-${randomBytes(4).toString('hex')}`);
+  await writeFile(batch, `${lines.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
+  const result = await runTool(op, op.tools.bin.sftp, {
+    // The options come before `-b`: sftp turns `-b` into `-obatchmode yes`,
+    // and ssh keeps the first value of an option, so a password login's
+    // `BatchMode=no` must be seen first or the askpass helper never runs.
+    args: [
+      ...sshOptions(op.remote, op.files),
+      '-b',
+      batch,
+      '--',
+      destination(op.remote.host),
+    ],
+    env: sshEnv(op.tools, op.files),
+    timeoutMs: call.timeoutMs,
+    what: call.what,
+  });
+
+  return result.stdout;
+};
+
+/** SFTP: listings, pulls and writes as sftp batch files. */
+const sftp = /** @type {Transport} */ ({
+  /**
+   * Lists a folder under the remote's root.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string} path - A relative folder, '' for the root
+   * @returns {Promise<RemoteEntry[]>} Its entries
+   */
+  async list(op, path) {
+    const out = await sftpBatch(
+      op,
+      [`ls -la ${quoteCommandArg(joinRemote(op.remote.root, path))}`],
+      { what: 'listing', timeoutMs: PROBE_TIMEOUT_MS }
+    );
+
+    return parseLongListing(out);
+  },
+
+  /**
+   * Copies the remote's root into `dest`.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string} dest - A folder that does not exist yet
+   * @param {ExtractLimits & { timeoutMs: number }} limits - Size, count and
+   * time limits
+   * @returns {Promise<ExtractReport | void>} What was skipped, where the
+   * transport knows
+   */
+  async pull(op, dest, limits) {
+    await sftpBatch(
+      op,
+      [`get -r ${quoteCommandArg(op.remote.root)} ${quoteCommandArg(dest)}`],
+      { what: 'pull', timeoutMs: limits.timeoutMs }
+    );
+  },
+
+  /**
+   * What each path is, from listings of the folders they are in: the
+   * listing shows a link as a link, where `ls` of the path itself would list
+   * the folder it points to.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string[]} paths - Relative paths
+   * @param {number} timeoutMs - How long it may take
+   * @returns {Promise<Map<string, RemoteStat>>} The paths that exist
+   */
+  async inspect(op, paths, timeoutMs) {
+    const folders = [...new Set(paths.map(folderOf))];
+    // `-`: a folder that is gone lists nothing rather than ending the batch.
+    const out = await sftpBatch(
+      op,
+      folders.map(
+        folder =>
+          `-ls -la ${quoteCommandArg(joinRemote(op.remote.root, folder))}`
+      ),
+      { what: 'check', timeoutMs }
+    );
+    // Each listing follows the command sftp echoes for it.
+    const listings = out.split(/^sftp> .*$/mu).slice(1);
+    /** @type {Map<string, RemoteStat>} */
+    const seen = new Map();
+
+    for (const [index, folder] of folders.entries()) {
+      for (const entry of parseLongLines(listings[index] ?? '')) {
+        const name = entry.name.split('/').pop() ?? '';
+
+        seen.set(folder ? `${folder}/${name}` : name, {
+          type: entry.type,
+          mode: entry.mode,
+        });
+      }
+    }
+
+    return pick(seen, paths);
+  },
+
+  /**
+   * Writes every file to a temporary name, then renames them all into
+   * place, then deletes. A failed batch removes the temporary files left.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {WriteOp[]} ops - The puts and deletes
+   * @param {number} timeoutMs - How long the whole write may take
+   * @returns {Promise<void>}
+   */
+  async write(op, ops, timeoutMs) {
+    const root = op.remote.root;
+    const { puts, deletes } = planWrite(ops);
+    const lines = [];
+
+    // `-` lets a batch go on when the folder exists already.
+    for (const folder of parentFolders(puts.map(entry => entry.path))) {
+      lines.push(`-mkdir ${quoteCommandArg(joinRemote(root, folder))}`);
+    }
+
+    for (const entry of puts) {
+      const tmp = quoteCommandArg(joinRemote(root, entry.tmp));
+      lines.push(`put ${quoteCommandArg(entry.local ?? '')} ${tmp}`);
+
+      if (entry.mode !== undefined) {
+        lines.push(`chmod ${octal(entry.mode)} ${tmp}`);
+      }
+    }
+
+    for (const entry of puts) {
+      lines.push(
+        // posix-rename where the server offers it: replaces the target.
+        `rename ${quoteCommandArg(joinRemote(root, entry.tmp))} ${quoteCommandArg(joinRemote(root, entry.path))}`
+      );
+    }
+
+    for (const entry of deletes) {
+      lines.push(`rm ${quoteCommandArg(joinRemote(root, entry.path))}`);
+    }
+
+    try {
+      await sftpBatch(op, lines, { what: 'write', timeoutMs });
+    } catch (error) {
+      const cleanup = puts.map(
+        entry => `-rm ${quoteCommandArg(joinRemote(root, entry.tmp))}`
+      );
+
+      try {
+        await sftpBatch(op, cleanup, {
+          what: 'cleanup',
+          timeoutMs: PROBE_TIMEOUT_MS,
+        });
+      } catch {
+        // The write's own error says more; a temporary file may stay.
+      }
+
+      throw error;
+    }
+  },
+});
+
+/**
+ * Runs a command line in the remote's shell over ssh, for the `scp` kind,
+ * whose servers may lack the SFTP subsystem.
+ *
+ * @param {RemoteOp} op - The tools, the remote and the run files
+ * @param {string} command - The remote command line, already quoted
+ * @param {{ what: string, timeoutMs: number, outFile?: string }} call
+ * - What it is for, its timeout, and a file for binary stdout
+ * @returns {Promise<string>} The command's stdout ('' with `outFile`)
+ */
+const remoteShell = async (op, command, call) => {
+  const result = await runTool(op, op.tools.bin.ssh, {
+    args: [
+      ...sshOptions(op.remote, op.files),
+      '-T',
+      '--',
+      destination(op.remote.host),
+      command,
+    ],
+    env: sshEnv(op.tools, op.files),
+    timeoutMs: call.timeoutMs,
+    what: call.what,
+    outFile: call.outFile,
+  });
+
+  return result.stdout;
+};
+
+/**
+ * Runs scp in its legacy protocol (`-O`), where the remote shell reads the
+ * path: it is quoted for that shell.
+ *
+ * @param {RemoteOp} op - The tools, the remote and the run files
+ * @param {string[]} paths - Source and target, remote ones as `host:path`
+ * @param {{ what: string, timeoutMs: number }} call - What it is for and
+ * its timeout
+ * @returns {Promise<void>}
+ */
+const scpCopy = async (op, paths, call) => {
+  await runTool(op, op.tools.bin.scp, {
+    args: ['-O', '-q', ...sshOptions(op.remote, op.files), '--', ...paths],
+    env: sshEnv(op.tools, op.files),
+    timeoutMs: call.timeoutMs,
+    what: call.what,
+  });
+};
+
+/**
+ * A remote path as scp's legacy protocol takes it.
+ *
+ * @param {RemoteOp} op - The remote
+ * @param {string} path - The remote path
+ * @returns {string} `host:'path'`
+ */
+const scpTarget = (op, path) =>
+  `${destination(op.remote.host)}:${quoteShellArg(path)}`;
+
+/**
+ * SCP, for servers without the SFTP subsystem: the remote shell lists,
+ * streams a pull as tar and renames; scp uploads each file.
+ */
+const scp = /** @type {Transport} */ ({
+  /**
+   * Lists a folder under the remote's root.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string} path - A relative folder, '' for the root
+   * @returns {Promise<RemoteEntry[]>} Its entries
+   */
+  async list(op, path) {
+    const out = await remoteShell(
+      op,
+      `LC_ALL=C ls -la -- ${quoteShellArg(joinRemote(op.remote.root, path))}`,
+      { what: 'listing', timeoutMs: PROBE_TIMEOUT_MS }
+    );
+
+    return parseLongListing(out);
+  },
+
+  /**
+   * Copies the remote's root into `dest`.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string} dest - A folder that does not exist yet
+   * @param {ExtractLimits & { timeoutMs: number }} limits - Size, count and
+   * time limits
+   * @returns {Promise<ExtractReport | void>} What was skipped, where the
+   * transport knows
+   */
+  async pull(op, dest, limits) {
+    // `scp -r` would follow the server's symbolic links out of the root; tar
+    // stores them as links, which the reader then skips.
+    const tarFile = join(op.files.dir, 'pull.tar');
+    await remoteShell(op, `tar -cf - -C ${quoteShellArg(op.remote.root)} .`, {
+      what: 'pull',
+      timeoutMs: limits.timeoutMs,
+      outFile: tarFile,
+    });
+
+    return extractTar(tarFile, dest, limits);
+  },
+
+  /**
+   * What each path is, from `ls -ld`, which shows a link or a folder itself.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {string[]} paths - Relative paths
+   * @param {number} timeoutMs - How long it may take
+   * @returns {Promise<Map<string, RemoteStat>>} The paths that exist
+   */
+  async inspect(op, paths, timeoutMs) {
+    /** @type {Map<string, RemoteStat>} */
+    const seen = new Map();
+
+    for (let i = 0; i < paths.length; i += INSPECT_BATCH) {
+      const byRemote = new Map(
+        paths
+          .slice(i, i + INSPECT_BATCH)
+          .map(path => [joinRemote(op.remote.root, path), path])
+      );
+      const quoted = [...byRemote.keys()].map(quoteShellArg).join(' ');
+      // A missing path is only a message on stderr; `|| :` keeps the exit
+      // status for ssh's own failures.
+      const out = await remoteShell(
+        op,
+        `LC_ALL=C ls -ld -- ${quoted} 2>/dev/null || :`,
+        { what: 'check', timeoutMs }
+      );
+
+      for (const entry of parseLongLines(out)) {
+        const path = byRemote.get(entry.name);
+
+        if (path !== undefined) {
+          seen.set(path, { type: entry.type, mode: entry.mode });
+        }
+      }
+    }
+
+    return seen;
+  },
+
+  /**
+   * Copies every file to a temporary name, then renames them all into place
+   * and deletes in one command line. A failure removes the temporary files
+   * left.
+   *
+   * @param {RemoteOp} op - The tools, the remote and the run files
+   * @param {WriteOp[]} ops - The puts and deletes
+   * @param {number} timeoutMs - How long the whole write may take
+   * @returns {Promise<void>}
+   */
+  async write(op, ops, timeoutMs) {
+    const root = op.remote.root;
+    const { puts, deletes } = planWrite(ops);
+    const folders = parentFolders(puts.map(entry => entry.path));
+
+    if (folders.length > 0) {
+      const quoted = folders.map(folder =>
+        quoteShellArg(joinRemote(root, folder))
+      );
+      await remoteShell(op, `mkdir -p -- ${quoted.join(' ')}`, {
+        what: 'write',
+        timeoutMs,
+      });
+    }
+
+    const tmps = puts.map(entry => quoteShellArg(joinRemote(root, entry.tmp)));
+
+    try {
+      for (const entry of puts) {
+        await scpCopy(
+          op,
+          [entry.local ?? '', scpTarget(op, joinRemote(root, entry.tmp))],
+          { what: 'write', timeoutMs }
+        );
+      }
+
+      const commands = [
+        ...puts.flatMap((entry, index) =>
+          entry.mode === undefined
+            ? []
+            : [`chmod ${octal(entry.mode)} -- ${tmps[index]}`]
+        ),
+        ...puts.map(
+          (entry, index) =>
+            `mv -f -- ${tmps[index]} ${quoteShellArg(joinRemote(root, entry.path))}`
+        ),
+        ...deletes.map(
+          entry => `rm -f -- ${quoteShellArg(joinRemote(root, entry.path))}`
+        ),
+      ];
+
+      if (commands.length > 0) {
+        await remoteShell(op, commands.join(' && '), {
+          what: 'write',
+          timeoutMs,
+        });
+      }
+    } catch (error) {
+      if (tmps.length > 0) {
+        try {
+          await remoteShell(op, `rm -f -- ${tmps.join(' ')}`, {
+            what: 'cleanup',
+            timeoutMs: PROBE_TIMEOUT_MS,
+          });
+        } catch {
+          // The write's own error says more; a temporary file may stay.
+        }
+      }
+
+      throw error;
+    }
+  },
+});
+
+const TRANSPORTS = { sftp, scp, smb };
+
+/**
+ * The transport of a remote's kind.
+ *
+ * @param {string} kind - `sftp`, `scp` or `smb`
+ * @returns {Transport} Its transport
+ */
+export const transportOf = kind => {
+  const transport = TRANSPORTS[/** @type {keyof typeof TRANSPORTS} */ (kind)];
+
+  if (!transport) {
+    throw invalid(`unknown file remote kind ${kind}`);
+  }
+
+  return transport;
+};
+
+/**
+ * Checks a remote answers and its credential works: its root is listed.
+ *
+ * @param {RemoteOp} op - The tools, the remote and the run files
+ * @returns {Promise<RemoteEntry[]>} The root's entries
+ */
+export const testRemote = op => transportOf(op.remote.kind).list(op, '');

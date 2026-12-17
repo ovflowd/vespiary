@@ -3,9 +3,12 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, notFound } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
+import { rootProblem } from '#sources/names.mjs';
 
+import { SOURCE_WRITE_KIND } from './constants.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -48,6 +51,33 @@ const gitSource = z
     'git source must be an https/ssh/git/file URL or user@host:path'
   );
 
+const NO_BRANCH =
+  'a file project has no default branch: its jobs start from the snapshot of its remote';
+
+// A file project's sync limits; unset fields take the defaults.
+const syncSchema = z.strictObject({
+  maxAgeMin: z.number().int().min(0).max(10_080).optional(),
+  maxBytes: z
+    .number()
+    .int()
+    .min(1)
+    .max(64 * 1024 ** 3)
+    .optional(),
+  maxFiles: z.number().int().min(1).max(1_000_000).optional(),
+  timeoutSec: z.number().int().min(10).max(86_400).optional(),
+  exclude: z.array(z.string().min(1).max(256)).max(100).optional(),
+});
+
+// A folder under the remote's root; `.` is the root itself.
+const remoteFolder = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine(
+    value => !value.startsWith('/') && rootProblem(value) === null,
+    'a relative folder under the remote root, without .. or .git'
+  );
+
 const fields = {
   defaultBranch: gitRef.nullable().optional(),
   setupCommand: z.string().min(1).max(4000).nullable().optional(),
@@ -73,10 +103,21 @@ const createSchema = z.discriminatedUnion('sourceKind', [
       .refine(isAbsolute, 'path must be absolute'),
     ...fields,
   }),
+  ...FILE_REMOTE_KINDS.map(kind =>
+    z.strictObject({
+      name: projectName,
+      sourceKind: z.literal(kind),
+      remote: z.string().min(1).max(64),
+      source: remoteFolder,
+      sync: syncSchema.optional(),
+      ...fields,
+    })
+  ),
 ]);
 
 const updateSchema = z.strictObject({
   source: z.string().min(1).max(4000).optional(),
+  sync: syncSchema.optional(),
   ...fields,
 });
 
@@ -96,8 +137,63 @@ const toProject = row => ({
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
   providerOverrides: fromJson(row.provider_overrides, {}),
+  remoteId: row.remote_id ?? null,
+  sync: fromJson(row.sync, {}),
   createdAt: Number(row.created_at),
 });
+
+/**
+ * Whether a project's files come from a file remote.
+ *
+ * @param {{ sourceKind: string }} project - The project
+ * @returns {boolean} True for `sftp`, `scp` and `smb`
+ */
+export const isFileProject = project =>
+  /** @type {readonly string[]} */ (FILE_REMOTE_KINDS).includes(
+    project.sourceKind
+  );
+
+/**
+ * The id of the file remote a new file project names, checked to be of the
+ * project's kind. A file project never pushes branches: it has no git remote,
+ * and its writes go back through an approval.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {z.output<typeof createSchema>} data - The validated project
+ * @returns {Promise<string | null>} The remote id, or null for other kinds
+ */
+const remoteOf = async ({ store }, data) => {
+  if (!('remote' in data)) {
+    return null;
+  }
+
+  const row = await store.get(
+    'SELECT id, kind FROM file_remotes WHERE id = ? OR name = ?',
+    [data.remote, data.remote]
+  );
+
+  if (!row) {
+    throw notFound(`file remote ${data.remote} not found`);
+  }
+
+  if (row.kind !== data.sourceKind) {
+    throw invalid(
+      `file remote ${data.remote} is ${row.kind}, not ${data.sourceKind}`
+    );
+  }
+
+  if (data.pushBranches) {
+    throw invalid(
+      'a file project does not push branches: its changes go back through an approval'
+    );
+  }
+
+  if (data.defaultBranch) {
+    throw invalid(NO_BRANCH);
+  }
+
+  return String(row.id);
+};
 
 /**
  * The columns an update writes, for the fields it sets.
@@ -118,6 +214,7 @@ const changedColumns = data => {
       data.providerOverrides === undefined
         ? undefined
         : toJson(data.providerOverrides),
+    sync: data.sync === undefined ? undefined : toJson(data.sync),
   };
 
   return /** @type {[string, SqlValue][]} */ (
@@ -171,7 +268,8 @@ const get = async (deps, idOrName) => {
 };
 
 /**
- * Registers a project: a git URL to clone, or a local path.
+ * Registers a project: a git URL to clone, a local path, or a folder on a
+ * file remote.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
@@ -181,6 +279,7 @@ const create = async (deps, input) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
+  const remoteId = await remoteOf(deps, data);
 
   await tx.run(async () => {
     const existing = await store.get('SELECT id FROM projects WHERE name = ?', [
@@ -193,7 +292,7 @@ const create = async (deps, input) => {
 
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, push_branches, labels,
-         provider_overrides, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
@@ -204,6 +303,8 @@ const create = async (deps, input) => {
         toFlag(data.pushBranches ?? false),
         toJson(data.labels ?? []),
         toJson(data.providerOverrides ?? {}),
+        remoteId,
+        toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
       ]
     );
@@ -224,6 +325,8 @@ const update = async (deps, idOrName, patch) => {
   const data = parseInput(updateSchema, patch, 'project update');
   const current = await get(deps, idOrName);
 
+  const file = isFileProject(current);
+
   if (data.source !== undefined) {
     parseInput(
       createSchema,
@@ -231,9 +334,22 @@ const update = async (deps, idOrName, patch) => {
         name: current.name,
         sourceKind: current.sourceKind,
         source: data.source,
+        ...(file ? { remote: current.remoteId } : {}),
       },
       'project'
     );
+  }
+
+  if (file && data.pushBranches) {
+    throw invalid('a file project does not push branches');
+  }
+
+  if (file && data.defaultBranch) {
+    throw invalid(NO_BRANCH);
+  }
+
+  if (!file && data.sync !== undefined) {
+    throw invalid('only file projects have sync options');
   }
 
   const changes = changedColumns(data);
@@ -249,8 +365,64 @@ const update = async (deps, idOrName, patch) => {
 };
 
 /**
+ * Closes the writes back a removed project still waits on: each is denied
+ * and its approval withdrawn, so nobody approves a write with nowhere to go.
+ * A write already being applied finishes, failing once it finds no project.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} projectId - The removed project
+ * @returns {Promise<void>}
+ */
+const closeWrites = async ({ store, tx, clock }, projectId) => {
+  const rows = await store.all(
+    `SELECT w.id, w.approval_id, a.ref FROM source_writes w
+       LEFT JOIN approvals a ON a.id = w.approval_id
+     WHERE w.project_id = ? AND w.state = 'pending'`,
+    [projectId]
+  );
+  const now = clock.now();
+
+  for (const row of rows) {
+    await store.run(
+      "UPDATE source_writes SET state = 'denied', error = ?, updated_at = ? WHERE id = ? AND state = 'pending'",
+      ['the project was removed; nothing was written', now, row.id]
+    );
+    await tx.append(
+      'source.updated',
+      { kind: 'source-write', id: row.id },
+      { writeId: row.id, projectId, state: 'denied' }
+    );
+
+    if (!row.approval_id) {
+      continue;
+    }
+
+    const withdrawn = await store.run(
+      "UPDATE approvals SET state = 'cancelled', decided_by = 'vespiary', decided_at = ? WHERE id = ? AND state = 'pending'",
+      [now, row.approval_id]
+    );
+
+    if (withdrawn.changes > 0) {
+      await tx.append(
+        'approval.decided',
+        { kind: 'approval', id: row.approval_id },
+        {
+          approvalId: row.approval_id,
+          ref: row.ref,
+          kind: SOURCE_WRITE_KIND,
+          approved: false,
+          state: 'cancelled',
+          by: 'vespiary',
+        }
+      );
+    }
+  }
+};
+
+/**
  * Deletes a project. Refuses while it has queued or running jobs; finished
- * jobs keep their project id for history.
+ * jobs keep their project id for history, and its pending writes back are
+ * closed.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The project id or name
@@ -271,6 +443,12 @@ const remove = (deps, idOrName) =>
     }
 
     await deps.store.run('DELETE FROM projects WHERE id = ?', [project.id]);
+    // A mapping names the project by id; left behind, it would keep its git
+    // account in use.
+    await deps.store.run('DELETE FROM git_mappings WHERE project_id = ?', [
+      project.id,
+    ]);
+    await closeWrites(deps, project.id);
   });
 
 /**

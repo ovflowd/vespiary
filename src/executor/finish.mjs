@@ -20,6 +20,7 @@ import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { bestEffort } from './runtime.mjs';
 import { settle } from './settle.mjs';
+import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
@@ -267,6 +268,7 @@ const saveBranch = async (runtime, item, metadata) => {
  */
 const succeed = async (runtime, item, { status, metadata }) => {
   await saveBranch(runtime, item, metadata);
+  await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
   const result = status.resultText;
   const done = await settle(runtime, item, () =>

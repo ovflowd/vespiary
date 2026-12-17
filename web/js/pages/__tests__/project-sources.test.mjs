@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { describeChanges } from '#sources/summary.mjs';
+
+import { parseMarkdown } from '../../lib/markdown/parse.mjs';
+import {
+  childPath,
+  fileProjectBody,
+  gitImportBody,
+  isFileProject,
+  kindLabel,
+  parentPath,
+  pickedKey,
+  preferredKey,
+  projectNameFrom,
+  remoteBody,
+} from '../projects/sources.mjs';
+
+describe('project sources helpers', () => {
+  it('names a project as projects import does', () => {
+    assert.equal(projectNameFrom('public/My Site'), 'my-site');
+    assert.equal(projectNameFrom('org/repo.git'), 'repo');
+    assert.equal(projectNameFrom('_tmp'), 'tmp');
+    assert.equal(projectNameFrom(''), '');
+  });
+
+  it('walks folders', () => {
+    assert.equal(childPath('', 'a'), 'a');
+    assert.equal(childPath('a', 'b'), 'a/b');
+    assert.equal(parentPath('a/b'), 'a');
+    assert.equal(parentPath('a'), '');
+  });
+
+  it('labels kinds and tells file projects apart', () => {
+    assert.equal(kindLabel('smb'), 'Samba');
+    assert.equal(kindLabel('path'), 'local folder');
+    assert.ok(isFileProject({ sourceKind: 'sftp' }));
+    assert.ok(!isFileProject({ sourceKind: 'git' }));
+  });
+
+  it('builds the project body, leaving empty settings out', () => {
+    const base = {
+      path: '',
+      name: ' site ',
+      setupCommand: '',
+      exclude: '',
+      maxAgeMin: '',
+      labels: [],
+    };
+    assert.deepEqual(fileProjectBody({ id: 'fr1', kind: 'smb' }, base), {
+      name: 'site',
+      sourceKind: 'smb',
+      remote: 'fr1',
+      source: '.',
+    });
+    assert.deepEqual(
+      fileProjectBody(
+        { id: 'fr1', kind: 'sftp' },
+        {
+          ...base,
+          path: 'www',
+          exclude: 'cache, *.log',
+          maxAgeMin: '0',
+          labels: ['lan'],
+        }
+      ),
+      {
+        name: 'site',
+        sourceKind: 'sftp',
+        remote: 'fr1',
+        source: 'www',
+        sync: { maxAgeMin: 0, exclude: ['cache', '*.log'] },
+        labels: ['lan'],
+      }
+    );
+  });
+
+  it('sends the credential the kind takes', () => {
+    const draft = {
+      name: 'web',
+      kind: 'sftp',
+      host: ' files ',
+      port: '2222',
+      user: 'u',
+      root: '',
+      share: 'docs',
+      domain: '',
+      protection: 'encrypt',
+      privateKey: 'KEY',
+      password: 'pw',
+    };
+    assert.deepEqual(remoteBody(draft), {
+      name: 'web',
+      kind: 'sftp',
+      host: 'files',
+      user: 'u',
+      port: 2222,
+      privateKey: 'KEY',
+    });
+    assert.deepEqual(remoteBody({ ...draft, kind: 'smb', port: '' }), {
+      name: 'web',
+      kind: 'smb',
+      host: 'files',
+      user: 'u',
+      share: 'docs',
+      protection: 'encrypt',
+      password: 'pw',
+    });
+  });
+
+  it('builds the git import body', () => {
+    const draft = {
+      name: ' site ',
+      branch: '',
+      setupCommand: '',
+      profile: 'gp1',
+      labels: [],
+      push: true,
+      tools: false,
+    };
+    assert.deepEqual(
+      gitImportBody({ id: 'ga1' }, { path: 'octo/site' }, draft),
+      {
+        account: 'ga1',
+        repo: 'octo/site',
+        name: 'site',
+        profile: 'gp1',
+        pushBranches: true,
+        tools: false,
+      }
+    );
+    assert.equal(
+      gitImportBody(
+        { id: 'ga1' },
+        { path: 'x', url: 'git@h:o/x.git' },
+        { ...draft, branch: 'dev' }
+      ).repo,
+      'git@h:o/x.git'
+    );
+  });
+
+  it('offers ed25519 first and pins only a key the server offers', () => {
+    const keys = [
+      { type: 'ecdsa-sha2-nistp256', fingerprint: 'SHA256:ec' },
+      { type: 'ssh-ed25519', fingerprint: 'SHA256:ed' },
+    ];
+    assert.equal(preferredKey(keys), 'SHA256:ed');
+    assert.equal(preferredKey(keys.slice(0, 1)), 'SHA256:ec');
+    assert.equal(preferredKey([]), '');
+    assert.equal(
+      pickedKey(keys, { chosen: 'SHA256:ec', pasted: '' }),
+      'SHA256:ec'
+    );
+    assert.equal(
+      pickedKey(keys, { chosen: 'SHA256:ec', pasted: ' SHA256:ed ' }),
+      'SHA256:ed'
+    );
+    assert.equal(
+      pickedKey(keys, { chosen: 'SHA256:ec', pasted: 'SHA256:no' }),
+      null
+    );
+  });
+});
+
+describe('write-back approvals in the dashboard', () => {
+  it('renders adds, changes and deletes apart, and names never as links', () => {
+    const { text } = describeChanges(
+      {
+        changes: [
+          { path: 'new/[x](https://evil.example).md', action: 'add' },
+          { path: '*bold* ~~gone~~', action: 'modify' },
+          { path: 'old.txt', action: 'delete' },
+          { path: 'a`b', action: 'delete' },
+        ],
+        skipped: [{ path: 'current', reason: 'symbolic link' }],
+      },
+      2000
+    );
+    const blocks = parseMarkdown(text);
+
+    assert.equal(blocks.length, 1, 'one paragraph, no list');
+    const [paragraph] = blocks;
+    assert.equal(paragraph?.type, 'paragraph');
+    const inline = paragraph?.type === 'paragraph' ? paragraph.children : [];
+    const words = inline.filter(node => typeof node === 'string').join('');
+    const code = inline.flatMap(node =>
+      typeof node === 'object' && node.type === 'code' ? [node.text] : []
+    );
+
+    assert.ok(
+      !inline.some(
+        node =>
+          typeof node === 'object' &&
+          node.type !== 'code' &&
+          node.type !== 'break'
+      ),
+      'no link, emphasis or strikethrough'
+    );
+    assert.deepEqual(code, [
+      'old.txt',
+      'a`b',
+      'new/[x](https://evil.example).md',
+      '*bold* ~~gone~~',
+      'current',
+    ]);
+    assert.match(words, /delete: .*delete: .*add: .*change: .*not written: /su);
+    assert.equal(
+      inline.filter(node => typeof node === 'object' && node.type === 'break')
+        .length,
+      5,
+      'each change on its own line'
+    );
+  });
+});
