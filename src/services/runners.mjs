@@ -5,6 +5,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { DESIRED_STATES, MAX_SLOTS } from '#runners/constants.mjs';
+import { refuseRegistrationMove } from '#runners/github/options.mjs';
 import { kindOptions, RUNNER_KIND_IDS, runnerKind } from '#runners/kinds.mjs';
 
 import {
@@ -281,6 +282,8 @@ const updatePool = async (deps, idOrName, patch) => {
       ? pool.options
       : kindOptions(pool.kind, { ...pool.options, ...data.options });
   const instances = data.instances ?? pool.instances;
+
+  refuseRegistrationMove(pool, options);
 
   await deps.tx.run(async () => {
     await deps.store.run(

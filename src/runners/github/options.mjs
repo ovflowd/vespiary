@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
+/** @import { RunnerPool } from '../types.d.ts' */
 /** @import { GithubCredential, GithubScope } from './types.d.ts' */
 
 const ORG = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})';
@@ -46,6 +47,13 @@ export const githubOptions = z.strictObject({
   // Classic tokens reach every repository the user can: refused unless
   // asked for.
   allowClassicToken: z.boolean().default(false),
+  // A git account (GitHub App or token) by id, used instead of the pool's
+  // own credential: one place for GitHub credentials.
+  account: z
+    .string()
+    .regex(/^[\w-]{1,100}$/, 'a git account id')
+    .nullable()
+    .default(null),
 });
 
 /**
@@ -75,7 +83,12 @@ export const parseScope = scope => {
 
 const appCredential = z.strictObject({
   type: z.literal('app'),
-  appId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
+  // The numeric id, or the client id (`Iv…`) a git account may hold: both
+  // sign the App's JWT.
+  appId: z.union([
+    z.number().int().positive(),
+    z.string().regex(/^(?:\d+|Iv[\w.]{1,64})$/),
+  ]),
   privateKey: z
     .string()
     .min(64)
@@ -190,3 +203,41 @@ export const optionWarnings = options => [
       ]
     : []),
 ];
+
+/** Options a GitHub pool's registrations are made under. */
+const REGISTRATION_OPTIONS = ['scope', 'group'];
+
+/**
+ * Refuses to move a GitHub pool to another scope or runner group while
+ * anything is registered under the old one: those runners would keep
+ * serving the old scope, unseen by the new scope's runner list and its
+ * visibility check, and could no longer be deregistered.
+ *
+ * @param {RunnerPool} pool - The pool as it is
+ * @param {Record<string, unknown>} options - Its options after the change
+ * @returns {void}
+ */
+export const refuseRegistrationMove = (pool, options) => {
+  const moved = REGISTRATION_OPTIONS.filter(
+    key => options[key] !== pool.options[key]
+  );
+
+  if (pool.kind !== 'github' || moved.length === 0) {
+    return;
+  }
+
+  const status = pool.status;
+  const settled = ['stopped', 'not-installed', 'unknown', undefined];
+  const left = status.registrations ?? 0;
+
+  if (
+    pool.desired !== 'stopped' ||
+    !settled.includes(status.state) ||
+    (status.busy ?? 0) > 0 ||
+    left > 0
+  ) {
+    throw conflict(
+      `stop runner pool ${pool.name} and wait until it has deleted its registrations on GitHub before changing its ${moved.join(' or ')} (it is ${status.state ?? 'unknown'}, ${left} registration(s) left)`
+    );
+  }
+};

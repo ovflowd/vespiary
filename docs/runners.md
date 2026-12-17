@@ -269,12 +269,16 @@ these units yet.
   rootless`, its own rootless dockerd (`vespiary-ci-dockerd.service`, started only for the
   `vespiary-ci-docker` group). Never the `docker` group.
 - **The JIT config never reaches argv.** The daemon writes it to
-  `$VESPIARY_HOME/runners/github/slot-<n>.env` (0600, the daemon's), systemd hands it to the unit
-  as a credential (`LoadCredential=`), and `ExecStartPost=` deletes the file. `slot-run` passes it
-  to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the variable and clears it, so
-  job steps do not inherit it. They can still read their own runner's registration, which is
-  single-use and already bound to their job. The daemon's file is never an `EnvironmentFile=`, so
-  nothing it writes reaches root's cleanup.
+  `$VESPIARY_HOME/runners/github/slot-<n>.env` (0600, the daemon's). Root's `slot-credential`
+  (`ExecStartPre=+`) renames it into a root-only spool, where the daemon can no longer swap it,
+  accepts it only as a regular file with one link, owned by the daemon, mode 0600 and at most 64 KiB
+  (a link is moved as a link and refused, never followed), and copies it to
+  `/run/vespiary-ci/<n>.start`, 0400 and the slot user's, in a directory only root writes. `slot-run`
+  passes it to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the variable and
+  clears it, so job steps do not inherit it. They can still read their own runner's registration,
+  which is single-use and already bound to their job; the cleanup deletes it. The daemon's file is
+  never an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root,
+  following links, so nothing the daemon writes reaches root's commands.
 - **Cleanup after every job** (`ExecStopPost=+`, as root): the slot's containers, volumes, networks
   and images (its own dockerd only), every process of the slot user, its crontab, its files in
   `/tmp`, `/var/tmp`, `/dev/shm` and `/dev/mqueue`, its job hook files, the runner copy, work folder
@@ -332,6 +336,14 @@ these units yet.
    `--github-token env:GITHUB_RUNNER_TOKEN` (or `-`, or `@file`). `--installation-id` skips looking
    the App's installation up.
 
+   **With a git account.** If the App or token is already a [git account](cli.md#git), name it
+   instead of storing it twice: `--account <label>` (`runners set <pool> --account none` goes back
+   to the pool's own credential). The account must be a github.com GitHub App or token account; it
+   needs the runner permission above next to whatever its jobs use, and `vespiary runners doctor`
+   and the first registration name the permission when it is missing. The pool stores the
+   account's id, uses a new secret as soon as the account has one, and the account cannot be
+   removed while a pool uses it.
+
 The daemon downloads `actions-runner-linux-<arch>-<version>.tar.gz`, the newest GitHub offers the
 scope, refuses it unless its SHA-256 matches the one GitHub's `downloads` endpoint lists, and keeps
 it in `<root>/ci/cache`, which slot users can read and not change. Each start copies it into the
@@ -355,6 +367,11 @@ Each is a flag of `runners add` and `runners set`, or `--option key=value`:
 | `--allow-public`    | `allowPublic`       | off       | Lets public repositories use the runners. **Loosens isolation**                                       |
 | `--allow-internal`  | `allowInternal`     | off       | Lets internal repositories use the runners. **Loosens isolation**                                     |
 |                     | `allowClassicToken` | off       | Accepts a classic token                                                                               |
+| `--account`         | `account`           | none      | A git account (GitHub App or token) to register with, instead of the pool's own credential            |
+
+`--scope` and `--group` change only on a stopped pool with no registration left on GitHub:
+runners registered under the old scope would keep serving it, out of sight of the new scope's
+runner list and visibility check.
 
 **Persistent runners** (`--persistent`) register once with `config.sh` and keep their
 registration, files and caches between jobs: there is **no cleanup between jobs**, so one job can
@@ -426,7 +443,8 @@ it exits by itself. GitHub answering the delete with 422 counts as busy. Lowerin
 the slots above it the same way.
 
 **Back-off.** A rate limit waits for `retry-after`, then `x-ratelimit-reset`, else at least a
-minute; other GitHub errors back the pool off from 30 seconds up to 15 minutes. A runner that exits
+minute; other GitHub errors back the pool off from 30 seconds, doubling while they last, up to 15
+minutes; only a call that succeeds starts over. A runner that exits
 with an error, or within a minute of starting, backs its slot off the same way, so a broken network
 cannot turn into a registration loop. A 403 or 404 names the exact permission that is missing.
 
@@ -468,20 +486,22 @@ check.
 
 - **Satellites.** A pool needs the store and the master key on its node, so GitHub pools run on
   the primary and on members, like Claude pools. Satellites behind the tunnel are the next step:
-  the primary would mint the JIT config and hand it to the node over its tunnel.
+  the primary would mint the JIT config and hand it to the node over its tunnel. Until then a
+  machine that should only run CI joins as a member, or runs its own Vespiary.
+- **A disk quota per slot.** `--disk-floor` stops new runners when the runners' filesystem is
+  nearly full, but one job can still fill it for the others, and for the daemon if it shares the
+  filesystem. Put `<root>` (default `/var/lib/vespiary-runners`) on a filesystem of its own, or
+  use XFS project quotas on `<root>/ci/slots` and `<root>/ci/home` yourself.
+- **Docker mode per pool.** `--docker` is chosen at install time for every slot of the node.
+- **Adding and configuring pools on the dashboard.** The Runners page shows GitHub pools, their
+  runners and jobs, and drains, stops and clears faults; adding a pool and changing its scope,
+  labels, limits or credential is CLI only (`vespiary runners add|set`), as for Claude pools.
 - **Autoscaling** with the runner scale set API, a preview API with only a Go client.
-- **Git accounts.** The credential is still the pool's own secret. [Git accounts](cli.md#git)
-  landed at the same time; a pool should be able to name a GitHub App account instead, once that
-  account can carry the runner permission (Self-hosted runners or Administration: write) next to
-  the Contents permission jobs use.
 - **Untested:** everything against real GitHub (JIT registration, the labels GitHub adds, whether
   DELETE refuses a busy runner, the deprecations endpoint), the units and the cleanup on a real
   host, `set-property` through polkit, rootless Docker with `container:` jobs and `services:`, and
-  persistent runners' `config.sh` reading its inputs from the environment. Checked by hand only:
-  with a transient user unit on systemd 262, a `LoadCredential=` source that `ExecStartPost=`
-  deletes still reaches every command and `ExecStopPost=` still runs. To repeat it:
-  `systemd-run --user -p Type=exec -p LoadCredential=start:$f -p "ExecStartPost=/bin/rm -f $f" -p
-  "ExecStopPost=/bin/touch $dir/post" /bin/sh -c 'cat $CREDENTIALS_DIRECTORY/start; sleep 1'`.
+  persistent runners' `config.sh` reading its inputs from the environment, and `slot-credential`
+  as root under systemd (its checks ran in tests as an ordinary user).
 
 ## Codex remote control (experimental)
 

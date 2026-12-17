@@ -20,8 +20,10 @@ The code is `src/runners/github/`; the user docs are
   whose unit runs (Claude sessions, GitHub runners idle or busy) count against the node's capacity:
   the executor leases fewer jobs, and the reconciler keeps fewer runners warm. A node without
   `agents` is bounded by the pool's count only.
-- **JIT handover:** `LoadCredential=` from a 0600 file the daemon writes and `ExecStartPost=+`
-  deletes; `slot-run` exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener.
+- **JIT handover:** a 0600 file the daemon writes, which root's `slot-credential`
+  (`ExecStartPre=+`) renames into a root-only spool, checks (regular, one link, the daemon's,
+  0600, small) and copies to `/run/vespiary-ci/<n>.start` for the slot user. Not `LoadCredential=`:
+  systemd reads its source as root, following links, from a directory the daemon writes. `slot-run` exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener.
   Persistent runners get `config.sh` inputs from the same credential in `slot-prepare`, and the
   listener never gets the token. Not an `EnvironmentFile=`: systemd reloads one for every command,
   so `ExecStopPost=` failed to spawn once the file was deleted, and a daemon-written one would reach

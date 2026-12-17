@@ -131,6 +131,10 @@ export const githubFlags = command =>
       '--allow-internal',
       'GitHub: let internal repositories use the runners'
     )
+    .option(
+      '--account <label>',
+      'GitHub: a git account (GitHub App or token) to register with, instead of a credential of its own; none to stop using one'
+    )
     .option('--app-id <id>', 'GitHub App id (with --app-key)')
     .option('--app-key <value>', 'GitHub App private key: @file, - or env:NAME')
     .option(
@@ -164,6 +168,7 @@ export const githubOptionValues = opts => {
     persistent: opts.persistent,
     allowPublic: opts.allowPublic,
     allowInternal: opts.allowInternal,
+    account: opts.account === 'none' ? null : opts.account,
   };
 
   return Object.fromEntries(
@@ -246,9 +251,13 @@ const githubPairs = pool => {
   const deprecates = until
     ? ` (GitHub stops giving it jobs ${new Date(until).toISOString().slice(0, 10)})`
     : '';
-  const credential = pool.hasSecret
+  let credential = pool.hasSecret
     ? `set (version ${pool.secretVersion})`
     : 'none';
+
+  if (pool.options.account) {
+    credential = `git account ${pool.options.account}${pool.hasSecret ? ', own credential unused' : ''}`;
+  }
 
   return [
     ['name', pool.name],

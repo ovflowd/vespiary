@@ -161,6 +161,59 @@ describe('vespiary runners for GitHub Actions', () => {
     assert.match(scope.stderr, /invalid github runner options/);
   });
 
+  it('registers with a git account by label, refusing one that cannot register runners', async () => {
+    const pools = await d.services.runners.listPools();
+    const pool = pools.find(item => item.kind === 'github');
+    const account = await d.services.git.createAccount({
+      label: 'acme-ci',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: TOKEN,
+    });
+    await d.services.git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'glpat-xxxxxxxxxxxxxxxxxxxx',
+    });
+
+    const set = await run([
+      'runners',
+      'set',
+      pool?.name ?? '',
+      '--account',
+      'acme-ci',
+    ]);
+    assert.equal(set.code, 0, set.stderr);
+    const updated = await d.services.runners.getPool(pool?.id ?? '');
+    assert.equal(updated.options.account, account.id);
+    const shown = await run(['runners', 'show', pool?.name ?? '']);
+    assert.match(shown.stdout, new RegExp(`git account ${account.id}`));
+
+    const gitlab = await run([
+      'runners',
+      'set',
+      pool?.name ?? '',
+      '--account',
+      'lab',
+    ]);
+    assert.notEqual(gitlab.code, 0);
+    assert.match(gitlab.stderr, /runners need a github\.com account/);
+
+    const cleared = await run([
+      'runners',
+      'set',
+      pool?.name ?? '',
+      '--account',
+      'none',
+    ]);
+    assert.equal(cleared.code, 0, cleared.stderr);
+    const back = await d.services.runners.getPool(pool?.id ?? '');
+    assert.equal(back.options.account, null);
+  });
+
   it('prints the GitHub install plan, alone or on top of Claude slots', async () => {
     const plan = await run([
       'install',

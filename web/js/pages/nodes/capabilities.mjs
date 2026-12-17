@@ -10,7 +10,7 @@ import { toast, toastError } from '../../lib/toast.mjs';
 /** Every capability, in the order the API keeps them, with what it means. */
 const CAPABILITIES = /** @type {const} */ ([
   ['agents', 'Agents', 'Leases and runs agent jobs'],
-  ['runners', 'Runners', 'Hosts Claude and GitHub Actions runners'],
+  ['runners', 'Runners', 'Hosts Claude, Codex and GitHub Actions runners'],
   ['files', 'Files', 'Shares folders its own config names'],
 ]);
 

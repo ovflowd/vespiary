@@ -4,18 +4,21 @@ import { join } from 'node:path';
 import { runnerLayout } from '../manifest.mjs';
 import { createGithubClient } from './client.mjs';
 import { CI_UNIT, VERSION_WARN_MS } from './constants.mjs';
-import {
-  checkCredential,
-  githubOptions,
-  parseCredential,
-  parseScope,
-} from './options.mjs';
+import { poolCredential } from './credential.mjs';
+import { githubOptions, parseScope } from './options.mjs';
 import { checkScope, listRunners } from './registrar.mjs';
 import { cachedVersion } from './release.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { DoctorCheck, RunnerManifest, RunnerPool } from '../types.d.ts' */
-/** @import { GithubDeps, GithubHostDeps, GithubOptions } from './types.d.ts' */
+/**
+ * @import {
+ *   GithubCredential,
+ *   GithubDeps,
+ *   GithubHostDeps,
+ *   GithubOptions,
+ * } from './types.d.ts'
+ */
 
 /** How long an outbound check waits. */
 const REACH_TIMEOUT_MS = 5000;
@@ -232,18 +235,15 @@ const versionCheck = async (name, { root, pool }) => {
  * answers them. A failure names the missing permission.
  *
  * @param {string} name - The pool's check prefix
- * @param {{ secret: string, options: GithubOptions, github: GithubDeps }}
- * target - The credential, the options and GitHub
+ * @param {{ credential: GithubCredential, source: string,
+ * options: GithubOptions, github: GithubDeps }} target - The credential,
+ * where it comes from, the options and GitHub
  * @returns {Promise<DoctorCheck[]>} The checks
  */
-const accessChecks = async (name, { secret, options, github }) => {
+const accessChecks = async (name, { credential, source, options, github }) => {
   const scope = parseScope(options.scope);
 
   try {
-    const credential = parseCredential(secret);
-
-    checkCredential(credential, options);
-
     const client = createGithubClient(github, credential, scope);
     const result = await checkScope(client, scope, options);
 
@@ -258,7 +258,7 @@ const accessChecks = async (name, { secret, options, github }) => {
       check(
         `${name} permissions`,
         true,
-        `${credential.type === 'app' ? 'GitHub App' : 'token'} reads ${options.scope} and its runners (write is checked at the first registration)`
+        `${credential.type === 'app' ? 'GitHub App' : 'token'} (${source === 'pool' ? "the pool's own" : source}) reads ${options.scope} and its runners (write is checked at the first registration)`
       ),
       check(`${name} visibility`, result.allowed, result.reason ?? visible),
       ...result.warnings.map(warning =>
@@ -296,22 +296,36 @@ export const githubPoolChecks = async (services, target) => {
     host,
   });
   const version = await versionCheck(name, { root, pool });
-  const secret = await services.runners.revealSecret(pool.id);
   const checks = [...reached, disk, version];
+  /** @type {Awaited<ReturnType<typeof poolCredential>>} */
+  let found;
 
-  if (!secret) {
+  try {
+    found = await poolCredential(services, pool, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return [...checks, check(`${name} credential`, false, message)];
+  }
+
+  if (!found.credential) {
     checks.push(
       check(
         `${name} credential`,
         false,
-        `none set: vespiary runners set ${pool.name} --app-id <id> --app-key @key.pem, or --github-token -`
+        `none set: vespiary runners set ${pool.name} --account <git account>, --app-id <id> --app-key @key.pem, or --github-token -`
       )
     );
 
     return checks;
   }
 
-  const granted = await accessChecks(name, { secret, options, github });
+  const granted = await accessChecks(name, {
+    credential: found.credential,
+    source: found.source,
+    options,
+    github,
+  });
 
   return [...checks, ...granted];
 };

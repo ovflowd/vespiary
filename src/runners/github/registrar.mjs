@@ -16,7 +16,9 @@ import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
 const REPO_DEFAULT_GROUP = 1;
 
 /** Pages of runners read at most, 100 each. */
-const MAX_PAGES = 10;
+/** At most 10,000 runners are read; a scope with more is reported truncated. */
+const MAX_PAGES = 100;
+const PER_PAGE = 100;
 
 const runnerSchema = z.looseObject({
   id: z.number().int(),
@@ -229,24 +231,31 @@ export const registrationToken = async (client, scope) => {
 
 /**
  * The scope's runners whose names start with a prefix: only the ones this
- * node registered. The first page carries an ETag; null means unchanged.
+ * node registered. GitHub filters by exact name only, so every page is read
+ * until `total_count`. A one-page list keeps its ETag, and null means
+ * unchanged; a longer one does not, as page 1's ETag misses changes on
+ * later pages.
  *
  * @param {GithubClient} client - The pool's client
  * @param {GithubScope} scope - The scope
  * @param {{ prefix: string, etag?: string | null }} query - The name prefix
  * and the last ETag
- * @returns {Promise<{ runners: GithubRunner[], etag: string | null } | null>}
- * The runners, or null when unchanged
+ * @returns {Promise<{ runners: GithubRunner[], etag: string | null,
+ * truncated: boolean } | null>} The runners, and whether more were left
+ * unread, or null when unchanged
  */
 export const listRunners = async (client, scope, query) => {
   /** @type {GithubRunner[]} */
   const runners = [];
   let etag = null;
+  let seen = 0;
+  let total = 0;
+  let pages = 0;
 
   for (let page = 1; page <= MAX_PAGES; page++) {
     const response = await client.request(
       'GET',
-      `${scope.base}/actions/runners?per_page=100&page=${page}`,
+      `${scope.base}/actions/runners?per_page=${PER_PAGE}&page=${page}`,
       {
         etag: page === 1 ? query.etag : null,
         need: runnerPermission(scope, 'read'),
@@ -270,13 +279,20 @@ export const listRunners = async (client, scope, query) => {
     runners.push(
       ...list.data.filter(item => item.name.startsWith(query.prefix))
     );
+    pages = page;
+    seen += list.data.length;
+    total = Number(response.body?.total_count ?? seen);
 
-    if (list.data.length < 100) {
+    if (list.data.length < PER_PAGE || seen >= total) {
       break;
     }
   }
 
-  return { runners, etag };
+  return {
+    runners,
+    etag: pages === 1 ? etag : null,
+    truncated: seen < total,
+  };
 };
 
 /**

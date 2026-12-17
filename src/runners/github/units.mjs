@@ -8,8 +8,12 @@ import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
 
 const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
 
-/** The name of a slot start's credential: its JIT config or registration. */
-export const CI_CREDENTIAL = 'ci-start';
+/**
+ * Where root puts a slot start's JIT config or registration for the slot
+ * user: a directory only root writes, one file per slot that only its user
+ * reads.
+ */
+export const CI_START_DIR = '/run/vespiary-ci';
 
 /**
  * Link-local addresses, the cloud metadata services (169.254.169.254) and
@@ -48,9 +52,9 @@ export const renderCiUnit = manifest => {
 
   return [
     '# One GitHub Actions runner slot (%i) as its own user: one job, then root cleans the slot. The daemon starts it',
-    '# with a single-use JIT config in a credential only it and systemd can read, deleted once the unit runs. Rendered',
-    '# by `vespiary install runners --kind github`. No dependency on vespiary.service: restarting the daemon never',
-    '# touches a running job.',
+    "# with a single-use JIT config in a 0600 file; root moves that file out of the daemon's reach, checks it and hands",
+    '# a copy to the slot user only. Rendered by `vespiary install runners --kind github`. No dependency on',
+    '# vespiary.service: restarting the daemon never touches a running job.',
     '',
     '[Unit]',
     'Description=Vespiary GitHub Actions runner slot %i',
@@ -65,11 +69,12 @@ export const renderCiUnit = manifest => {
     `Slice=${RUNNERS_SLICE}`,
     `User=${CI_USER_PREFIX}%i`,
     `Group=${CI_USER_PREFIX}%i`,
-    // A credential, not an EnvironmentFile: systemd reads an environment file
-    // again for every command, root's cleanup included, so a missing file
-    // would stop the cleanup from running, and a daemon-written one would
-    // give root's commands the daemon's LD_PRELOAD.
-    `LoadCredential=${CI_CREDENTIAL}:${manifest.vespiaryHome}/runners/github/slot-%i.env`,
+    // Not an EnvironmentFile: systemd reads one again for every command,
+    // root's cleanup included, so a missing file would stop the cleanup from
+    // running, and a daemon-written one would give root's commands the
+    // daemon's LD_PRELOAD. Not LoadCredential either: systemd reads its
+    // source as root, following links, from a directory the daemon writes.
+    `Environment=VESPIARY_CI_START=${CI_START_DIR}/%i.start`,
     `Environment=HOME=${layout.ciDir}/home/%i`,
     `Environment=RUNNER_TOOL_CACHE=${layout.ciDir}/slots/%i/tools`,
     `Environment=AGENT_TOOLSDIRECTORY=${layout.ciDir}/slots/%i/tools`,
@@ -79,15 +84,18 @@ export const renderCiUnit = manifest => {
     `Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${layout.ciBin}/job-completed`,
     `Environment=VESPIARY_CI_EVENTS=${layout.ciDir}/events/%i`,
     'UMask=0077',
+    `ExecStartPre=+${layout.ciBin}/slot-credential %i`,
     `ExecStartPre=${layout.ciBin}/slot-prepare %i`,
     `ExecStart=${layout.ciBin}/slot-run %i`,
-    `ExecStartPost=+/bin/rm -f ${manifest.vespiaryHome}/runners/github/slot-%i.env`,
     `ExecStopPost=+${layout.ciBin}/slot-cleanup %i`,
     `StandardOutput=append:${layout.logsDir}/ci-%i.log`,
     'StandardError=inherit',
     'Restart=no',
     'KillMode=control-group',
-    'TimeoutStopSec=2min',
+    // Above the cleanup's own bounds (Docker prune 5 min, then the process
+    // wait and the deletes): a cleanup systemd kills partway leaves the slot
+    // out of service.
+    'TimeoutStopSec=10min',
     `MemoryMax=${github.memoryMax}`,
     `CPUQuota=${github.cpuQuota}`,
     'TasksMax=4096',
@@ -182,6 +190,56 @@ polkit.addRule(function (action, subject) {
 `;
 };
 
+/** The largest start file root accepts: a JIT config is a few kilobytes. */
+export const CI_START_MAX_BYTES = 65_536;
+
+/**
+ * Runs as root first (ExecStartPre=+): moves the daemon's start file out of
+ * the daemon's directory into a root-only spool, so the daemon can no longer
+ * swap it, and accepts it only as a regular file with one link, owned by
+ * the daemon, mode 0600 and small. A link the daemon planted is moved as
+ * a link and refused, never followed. The slot user then gets a 0400 copy
+ * in a directory only root writes.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @returns {string} The script
+ */
+export const renderSlotCredential = manifest => {
+  const layout = runnerLayout(manifest);
+
+  return `#!/bin/bash
+# slot-credential <slot>: ExecStartPre=+ of ${CI_UNIT}@.service, as root. Written by \`vespiary install runners\`.
+set -euo pipefail
+n=\${1:?slot}
+[[ $n =~ ^[0-9]+$ ]] || exit 2
+user=${CI_USER_PREFIX}$n
+inbox=${manifest.vespiaryHome}/runners/github
+spool=${layout.ciDir}/spool
+out=${CI_START_DIR}
+held=$spool/$n
+install -d -m 0700 -o root -g root -- "$spool"
+install -d -m 0711 -o root -g root -- "$out"
+rm -rf -- "$held" "$out/$n.start"
+refuse() {
+  rm -rf -- "$held"
+  echo "slot $n start file refused: $1" >&2
+  exit 1
+}
+[ -d "$inbox" ] && [ ! -L "$inbox" ] || refuse "no daemon directory"
+daemon=$(stat -c %u -- "$inbox")
+# A rename moves the entry itself, never what a link points at, and once here the daemon cannot touch it.
+mv -T -- "$inbox/slot-$n.env" "$held" || refuse "missing"
+[ -f "$held" ] && [ ! -L "$held" ] || refuse "not a regular file"
+read -r owner mode links size < <(stat -c '%u %a %h %s' -- "$held")
+[ "$owner" = "$daemon" ] || refuse "not the daemon's"
+[ "$mode" = 600 ] || refuse "mode $mode"
+[ "$links" = 1 ] || refuse "linked elsewhere"
+[ "$size" -le ${CI_START_MAX_BYTES} ] || refuse "too large"
+install -m 0400 -o "$user" -g "$user" -T -- "$held" "$out/$n.start"
+rm -f -- "$held"
+`;
+};
+
 /**
  * Runs as the slot user before the runner: a fresh copy of the verified
  * runner from the daemon's cache, an empty tool cache, and for a
@@ -210,10 +268,13 @@ find "$slot" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +
 find "$ci/events/$n" -mindepth 1 -delete 2>/dev/null || true
 mkdir -m 0700 -- "$slot/runner" "$slot/tools"
 cp -a --reflink=auto -- "$ci/cache/$version/." "$slot/runner/"
-start=\${CREDENTIALS_DIRECTORY:?}/${CI_CREDENTIAL}
+start=\${VESPIARY_CI_START:?}
 inputs=()
 persistent=0
-while IFS='=' read -r key value; do
+# Whole lines split on the first '=': read with IFS='=' drops a value's single trailing '=', base64 padding.
+while IFS= read -r line || [ -n "$line" ]; do
+  key=\${line%%=*}
+  value=\${line#*=}
   case $key in
     VESPIARY_CI_PERSISTENT) [ "$value" = 1 ] && persistent=1 ;;
     ACTIONS_RUNNER_INPUT_URL | ACTIONS_RUNNER_INPUT_TOKEN | ACTIONS_RUNNER_INPUT_NAME | \
@@ -224,9 +285,15 @@ while IFS='=' read -r key value; do
 done <"$start"
 if [ "$persistent" = 1 ]; then
   # URL, token, name, labels, group and work folder go to config.sh as ACTIONS_RUNNER_INPUT_* variables, never as
-  # arguments, and only to it: the listener starts without the token.
+  # arguments, and only to it: the listener starts without the token. export is a builtin, so unlike env(1) the
+  # values never reach any process's argv.
   cd -- "$slot/runner"
-  env "\${inputs[@]}" ./config.sh --unattended --replace --disableupdate
+  (
+    for kv in "\${inputs[@]}"; do
+      export "$kv"
+    done
+    exec ./config.sh --unattended --replace --disableupdate
+  )
 fi
 `;
 };
@@ -248,10 +315,13 @@ export const renderSlotRun = manifest => {
 set -euo pipefail
 n=\${1:?slot}
 [[ $n =~ ^[0-9]+$ ]] || exit 2
-start=\${CREDENTIALS_DIRECTORY:?}/${CI_CREDENTIAL}
-unset CREDENTIALS_DIRECTORY
-while IFS='=' read -r key value; do
-  [ "$key" = ACTIONS_RUNNER_INPUT_JITCONFIG ] && export ACTIONS_RUNNER_INPUT_JITCONFIG="$value"
+start=\${VESPIARY_CI_START:?}
+unset VESPIARY_CI_START
+while IFS= read -r line || [ -n "$line" ]; do
+  # Split on the first '=' only: the config is base64 and may end in '='.
+  if [ "\${line%%=*}" = ACTIONS_RUNNER_INPUT_JITCONFIG ]; then
+    export ACTIONS_RUNNER_INPUT_JITCONFIG="\${line#*=}"
+  fi
 done <"$start"
 exec ${layout.ciDir}/slots/"$n"/runner/bin/Runner.Listener run
 `;
@@ -299,6 +369,8 @@ ci=${layout.ciDir}
 home=$ci/home/$n
 state=$ci/state/$n
 failed=()
+# The start file: single-use, but nobody needs it after the start.
+rm -rf -- "${CI_START_DIR}/$n.start" "$ci/spool/$n" || failed+=(start)
 mark() {
   printf '%s %s %s\\n' "$1" "$(date +%s)" "\${2:-}" >"$state.tmp" && mv -f -- "$state.tmp" "$state"
 }

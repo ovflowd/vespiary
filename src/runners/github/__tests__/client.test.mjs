@@ -155,6 +155,32 @@ describe('GitHub client', () => {
     );
   });
 
+  it('reads every page of a long runner list, without an ETag', async () => {
+    const scope = parseScope('org:acme');
+    const client = createGithubClient(
+      { fetch, apiUrl: fake.url, now: () => NOW },
+      { type: 'token', token: 'github_pat_11TOKENTOKENTOKEN000000000000000' },
+      scope
+    );
+    for (let id = 1; id <= 250; id += 1) {
+      fake.runners.set(id, {
+        id,
+        name: id > 240 ? `vsp-a-${id}` : `other-${id}`,
+        status: 'online',
+        busy: false,
+        labels: [],
+        scope: '/orgs/acme',
+      });
+    }
+
+    const listed = await listRunners(client, scope, { prefix: 'vsp-' });
+    assert.equal(listed?.runners.length, 10);
+    assert.equal(listed?.truncated, false);
+    // Page 1's ETag would miss a change on page 3.
+    assert.equal(listed?.etag, null);
+    assert.equal(fake.count(/GET \/orgs\/acme\/actions\/runners/), 3);
+  });
+
   it('reads the runner list once more only when it changed, and maps deletes', async () => {
     const scope = parseScope('repo:acme/api');
     const client = createGithubClient(

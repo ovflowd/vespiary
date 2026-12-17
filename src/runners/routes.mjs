@@ -16,6 +16,7 @@ import {
 import { DEFAULT_LOG_LINES, RUNNER_ACTIONS } from './constants.mjs';
 import { runnerDoctor } from './doctor.mjs';
 import { KV_JOBS_PREFIX } from './github/constants.mjs';
+import { withAccount } from './github/credential.mjs';
 import { optionWarnings } from './github/options.mjs';
 import { kindOptions, RUNNER_KINDS } from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
@@ -164,7 +165,8 @@ const addPool = async (ctx, request, reply) => {
   refuseCodexSecret(body.kind, body.secret);
   await requireCodexEnabled(ctx, body.kind, 'cannot add a Codex pool');
 
-  const pool = await ctx.services.runners.addPool(body);
+  const input = await withAccount(ctx.services, body.kind, body);
+  const pool = await ctx.services.runners.addPool(input);
 
   await audit(ctx.services, request, {
     action: 'runner.pool.add',
@@ -212,7 +214,8 @@ const updatePool = async (ctx, request) => {
     );
   }
 
-  const updated = await ctx.services.runners.updatePool(found.id, body);
+  const patch = await withAccount(ctx.services, found.kind, body);
+  const updated = await ctx.services.runners.updatePool(found.id, patch);
 
   await audit(ctx.services, request, {
     action: 'runner.pool.set',
@@ -290,9 +293,11 @@ export const endsLiveWork = (pool, action) => {
  */
 const endingRefusal = (pool, { action, slot, live }) => {
   const ends =
-    pool.kind === 'codex'
-      ? `ends the Codex turns of ${live} running instance(s): the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once`
-      : `ends ${live} live session(s); uncommitted work in them is lost`;
+    {
+      codex: `ends the Codex turns of ${live} running instance(s): the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once`,
+      github: `cancels ${live} running workflow job(s); GitHub marks them cancelled`,
+    }[pool.kind] ??
+    `ends ${live} live session(s); uncommitted work in them is lost`;
   const target = slot ? `slot ${slot} of ${pool.name}` : pool.name;
 
   return conflict(`${ACTION_VERB[action]} ${target} ${ends}`, {
