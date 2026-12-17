@@ -41,6 +41,20 @@ const enforceFence = (runtime, item, now) => {
 };
 
 /**
+ * Finishes a job that ended, unless the executor is stopping: `stop()` may
+ * already have waited for its work, and the next start finishes the job
+ * instead.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ */
+const finishEnded = (runtime, item) => {
+  if (runtime.flags.running) {
+    void track(runtime, finish(runtime, item));
+  }
+};
+
+/**
  * Checks a launched job: picks up the agent's pid, starts its timeout once the
  * agent runs, finishes it once it exited, and stops it once the timeout passed.
  *
@@ -57,7 +71,7 @@ const checkLaunched = async (runtime, item, now) => {
 
   if (!item.pid) {
     if (now - (item.state.launchedAt ?? now) > NO_PID_GRACE_MS) {
-      void track(runtime, finish(runtime, item));
+      finishEnded(runtime, item);
     }
 
     return;
@@ -74,14 +88,14 @@ const checkLaunched = async (runtime, item, now) => {
 
   const status = await readStatus(runtime.paths, item);
   if (status) {
-    void track(runtime, finish(runtime, item));
+    finishEnded(runtime, item);
 
     return;
   }
 
   const alive = await isProcessAlive(item.pid.pid, item.pid.startTime);
   if (!alive) {
-    void track(runtime, finish(runtime, item));
+    finishEnded(runtime, item);
 
     return;
   }

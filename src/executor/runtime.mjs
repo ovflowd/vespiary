@@ -162,6 +162,29 @@ export const createRuntime = (ctx, options, { release }) => {
 };
 
 /**
+ * Makes `stop()` wait for work whose caller handles its failure.
+ *
+ * @template T
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Promise<T>} promise - The work
+ * @returns {Promise<T>} The same promise
+ */
+export const hold = (runtime, promise) => {
+  runtime.inflight.add(promise);
+  void (async () => {
+    try {
+      await promise;
+    } catch {
+      // Its own caller handles the failure.
+    } finally {
+      runtime.inflight.delete(promise);
+    }
+  })();
+
+  return promise;
+};
+
+/**
  * Runs work in the background: `stop()` waits for it, and a failure is logged.
  *
  * @template T
@@ -170,14 +193,12 @@ export const createRuntime = (ctx, options, { release }) => {
  * @returns {Promise<T>} The same promise
  */
 export const track = (runtime, promise) => {
-  runtime.inflight.add(promise);
+  hold(runtime, promise);
   void (async () => {
     try {
       await promise;
     } catch (error) {
       runtime.log.error({ err: error }, 'executor task failed');
-    } finally {
-      runtime.inflight.delete(promise);
     }
   })();
 
