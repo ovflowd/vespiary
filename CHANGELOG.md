@@ -27,3 +27,12 @@ Release notes are generated from the merged pull requests (see
   `executor.provider_exhausted`, `executor.provider_available`. Short rate limits (429, overloaded)
   keep the 15-minute cooldown.
 - The store gains `accounts.cooldown_until` (migration `002_account_cooldown`).
+- Fixed: `vespiary providers`, `GET /providers[/:id]`, the dashboard and `vespiary doctor` said
+  "Logged in: no" for a provider signed in only through a CLI login account, because they checked
+  only the CLI's default home. A provider now counts as logged in when its default home or any
+  enabled account is usable on this node, and says which account. The answer names the node
+  (`node` in the API), since logins are per node, and a missing login on a node that runs no jobs
+  (capacity 0) and does not run that provider as orchestrator is not flagged
+  (`login.needed: false`). Testing an account looks again at once instead of after the 10-minute
+  detection cache. `GET /providers?refresh=1` now runs the CLI in each login account's home, so a
+  non-admin refresh reuses a result less than 30 seconds old.

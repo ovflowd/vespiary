@@ -1,6 +1,28 @@
+import { loginNeeded, resolveLogin } from '#providers/login.mjs';
+
 import { AGENTS } from '../installers.mjs';
 
+/** @import { LoginStatus } from '#providers/types.d.ts' */
 /** @import { Check, DetectResult } from '../types.d.ts' */
+
+/**
+ * @typedef {object} AgentContext
+ * @property {Record<string, any>} providers - The `providers` settings
+ * section
+ * @property {string[]} usedAs - The roles it fills
+ * @property {NodeJS.ProcessEnv} env - The environment detection runs in
+ * @property {string | null} home - VESPIARY_HOME, where login accounts keep
+ * their homes, or null when unknown
+ * @property {any[]} accounts - The daemon's accounts
+ * @property {boolean} needed - This node needs the provider signed in
+ */
+
+/**
+ * @typedef {object} LoginContext
+ * @property {LoginStatus} [login] - Where the login comes from
+ * @property {boolean} [needed] - This node needs the provider signed in;
+ * true unless known otherwise
+ */
 
 /**
  * Which roles each provider fills: the orchestrator (when enabled), the swarm
@@ -46,15 +68,45 @@ const authText = authenticated => {
 };
 
 /**
+ * How an installed CLI's login reads, and whether a missing one is a warning.
+ *
+ * @param {boolean | undefined} authenticated - The login state, if known
+ * @param {LoginContext} context - Where the login comes from, and whether
+ * this node needs it
+ * @returns {{ text: string, warn: boolean }} The detail suffix and the verdict
+ */
+const loginText = (authenticated, context) => {
+  const text = authText(authenticated);
+
+  if (authenticated === true && context.login?.account) {
+    return {
+      text: `${text} through account ${context.login.account.label}`,
+      warn: false,
+    };
+  }
+
+  if (authenticated !== false) {
+    return { text, warn: false };
+  }
+
+  return context.needed === false
+    ? { text: `${text}, not needed on this node`, warn: false }
+    : { text, warn: true };
+};
+
+/**
  * The check of one agent CLI from what its adapter detected.
  *
  * @param {string} id - The provider id
- * @param {DetectResult} result - What detection found
+ * @param {DetectResult} result - What detection found; `authenticated`
+ * counts the enabled accounts
  * @param {string[]} [usedAs] - Roles the settings give this provider; a
  * missing one then fails
+ * @param {LoginContext} [context] - Where the login comes from, and whether
+ * this node runs jobs
  * @returns {Check} The check
  */
-export const agentCheck = (id, result, usedAs = []) => {
+export const agentCheck = (id, result, usedAs = [], context = {}) => {
   const role = usedAs.length ? `, the ${usedAs.join(' and ')} provider` : '';
   const check = { id: `agent:${id}`, label: id };
 
@@ -74,26 +126,27 @@ export const agentCheck = (id, result, usedAs = []) => {
   }
 
   const detail = result.detail ? ` (${result.detail})` : '';
+  const login = loginText(result.authenticated, context);
 
   return {
     ...check,
-    status: result.authenticated === false ? 'warn' : 'ok',
-    detail: `${result.version ?? 'installed'}${authText(result.authenticated)}${role}${detail}`,
-    data: { ...result },
+    status: login.warn ? 'warn' : 'ok',
+    detail: `${result.version ?? 'installed'}${login.text}${role}${detail}`,
+    data: { ...result, ...(context.login ? { login: context.login } : {}) },
   };
 };
 
 /**
- * Detects one provider's CLI, turning a disabled provider or a failed
+ * Detects one provider's CLI and whether it is logged in, with its default
+ * home or any enabled account, turning a disabled provider or a failed
  * detection into its check.
  *
  * @param {any} adapter - The provider adapter
- * @param
- * {{ providers: Record<string, any>, usedAs: string[], env: NodeJS.ProcessEnv }}
- * context - The providers settings, the roles it fills and the environment
+ * @param {AgentContext} context - Settings, roles, environment and accounts
  * @returns {Promise<Check>} The check
  */
-const detectAgent = async (adapter, { providers, usedAs, env }) => {
+const detectAgent = async (adapter, context) => {
+  const { providers, usedAs, env } = context;
   const settings = providers[adapter.id] ?? {};
   const check = { id: `agent:${adapter.id}`, label: adapter.id };
 
@@ -107,14 +160,36 @@ const detectAgent = async (adapter, { providers, usedAs, env }) => {
     };
   }
 
-  try {
-    const result = await adapter.detect({
+  /**
+   * Runs the adapter's detection with extra variables on top.
+   *
+   * @param {Record<string, string>} extra - Variables to add, such as an
+   * account's home
+   * @returns {Promise<DetectResult>} What was found
+   */
+  const detectWith = extra =>
+    adapter.detect({
       settings,
       allProviders: providers,
-      env: { ...env, ...settings.env },
+      env: { ...env, ...settings.env, ...extra },
     });
 
-    return agentCheck(adapter.id, result, usedAs);
+  try {
+    const result = await detectWith({});
+    const login = await resolveLogin({
+      adapter,
+      detected: result,
+      accounts: context.home ? context.accounts : [],
+      home: context.home ?? '',
+      detectWith,
+    });
+
+    return agentCheck(
+      adapter.id,
+      { ...result, authenticated: login.authenticated },
+      usedAs,
+      { login, needed: context.needed }
+    );
   } catch (error) {
     return {
       ...check,
@@ -129,9 +204,13 @@ const detectAgent = async (adapter, { providers, usedAs, env }) => {
  *
  * @param {any} settings - Every settings section, or null without a daemon
  * @param {NodeJS.ProcessEnv} env - The environment detection runs in
+ * @param
+ * {{ home?: string | null, accounts?: any[], mode?: string, capacity?: number | null }}
+ * [node] - VESPIARY_HOME, the daemon's accounts, `cluster.mode` and this
+ * node's capacity, when known
  * @returns {Promise<Check[]>} The agent checks
  */
-export const agentChecks = async (settings, env) => {
+export const agentChecks = async (settings, env, node = {}) => {
   const { listProviders } = await import('#providers/registry.mjs');
   const providers = settings?.providers ?? {};
   const roles = settings ? providerRoles(settings) : new Map();
@@ -143,6 +222,13 @@ export const agentChecks = async (settings, env) => {
       providers,
       usedAs: roles.get(adapter.id) ?? [],
       env,
+      home: node.home ?? null,
+      accounts: node.accounts ?? [],
+      needed: loginNeeded({
+        mode: node.mode ?? 'standalone',
+        capacity: node.capacity ?? null,
+        orchestrates: (roles.get(adapter.id) ?? []).includes('orchestrator'),
+      }),
     });
 
     checks.push(check);

@@ -84,6 +84,12 @@ describe('node and provider views', () => {
     assert.equal(claude.detected.installed, false);
     const perplexity = await json(['providers', 'show', 'perplexity']);
     assert.match(perplexity.roles.orchestrator, /research|tool|orchestrat/i);
+    assert.equal(body.node.id, d.daemon.ctx.nodeId);
+    const table = await cli(['providers'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.equal(table.code, 0, table.stderr);
+    assert.match(table.stdout, /Agent CLIs on node .+, capacity \d+\)/);
   });
 
   it('shows the executor and the metrics overview', async () => {

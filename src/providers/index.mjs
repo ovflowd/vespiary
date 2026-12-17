@@ -7,6 +7,7 @@ import { createAccountTester } from './testers.mjs';
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
+/** @import { AccountTester } from './types.d.ts' */
 
 /**
  * The providers module: validates role settings against what each provider
@@ -36,7 +37,7 @@ export const createProvidersModule = () => {
       );
 
       for (const adapter of listProviders()) {
-        const tester = createAccountTester(adapter, {
+        const test = createAccountTester(adapter, {
           home: ctx.paths.home,
           /**
            * Reads the settings at test time, so a tester sees later edits.
@@ -45,6 +46,17 @@ export const createProvidersModule = () => {
            */
           providers: () => services.settings.get('providers'),
         });
+        /** @type {AccountTester} */
+        const tester = async (account, credential) => {
+          const result = await test(account, credential);
+
+          // A login done since the last look shows up on the next one,
+          // instead of after the detection cache runs out.
+          detector.invalidate(adapter.id);
+
+          return result;
+        };
+
         cleanups.push(services.accounts.registerTester(adapter.id, tester));
       }
     },
