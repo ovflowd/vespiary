@@ -2,6 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { styleText } from 'node:util';
 
 import type { SeedReport, SeedServices } from '#config/types.d.ts';
+import type { LocalRuntimeStatus } from '#providers/types.d.ts';
 import type { Services } from '#services/types.d.ts';
 
 import type { SERVICE_KINDS } from './constants.mjs';
@@ -330,6 +331,8 @@ export interface DetectResult {
   detail?: string;
   /** Why the CLI could not be started, e.g. `ENOENT` or `EACCES` */
   errorCode?: string;
+  /** A local model runtime: whether its server answers */
+  local?: LocalRuntimeStatus;
 }
 
 /** What `doctor` learns from a running daemon besides its status. */

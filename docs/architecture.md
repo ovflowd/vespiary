@@ -22,7 +22,7 @@ only on the cluster leader, so there is one orchestrator and one connection per 
 
 | Module       | What it does                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| providers    | Runs Claude Code, Codex, OpenCode, Grok and Perplexity, parses their output and counts tokens |
+| providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage |
 | security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer    |
 | auth         | Passkeys, the setup code, invites and web sessions                                            |
 | mcp          | The MCP server at `/mcp`                                                                      |

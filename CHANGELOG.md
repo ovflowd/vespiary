@@ -36,6 +36,13 @@ Release notes are generated from the merged pull requests (see
   senders as bare digits. Numbers are now stored as digits, and ones stored before match too.
 - The store gains `people.aliases`, `people.description` and `people.permissions` (migration
   `003_trusted_people`); existing people keep what their roles give.
+- Local models: the new `ollama` (Linux, macOS, Windows) and `mlx` (Apple silicon macOS) providers
+  run a model on the node's own GPU through OpenCode, with no account and zero cost in usage.
+  `vespiary install runtime ollama|mlx --model <name>` installs the runtime and pulls a model;
+  `vespiary providers models <id>`, `GET /providers/:id/models` and the dashboard's Agent CLIs card
+  list the models. Each node runs one job per local provider at once
+  (`providers.<id>.maxConcurrentJobs`). New settings: `providers.ollama.*`, `providers.mlx.*`
+  (`command`, `url`, `model`, `maxConcurrentJobs`).
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

@@ -73,6 +73,11 @@ export interface LeaseRequest {
   capacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /**
+   * Most jobs of a provider the node runs at once, such as one per GPU for a
+   * local model; a provider at its limit is skipped, not the whole node.
+   */
+  providerLimits?: Record<string, number>;
   /** Repeating a request whose response was lost returns the job it leased. */
   requestId?: string;
 }

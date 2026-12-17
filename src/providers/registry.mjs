@@ -3,6 +3,7 @@ import { notFound } from '#core/errors.mjs';
 import { createClaudeAdapter } from './claude/index.mjs';
 import { createCodexAdapter } from './codex/index.mjs';
 import { createGrokAdapter } from './grok/index.mjs';
+import { createMlxAdapter, createOllamaAdapter } from './local/index.mjs';
 import { createOpencodeAdapter } from './opencode/index.mjs';
 import { createPerplexityAdapter } from './perplexity/index.mjs';
 
@@ -15,6 +16,8 @@ const ADAPTERS = Object.freeze([
   createOpencodeAdapter(),
   createGrokAdapter(),
   createPerplexityAdapter(),
+  createOllamaAdapter(),
+  createMlxAdapter(),
 ]);
 
 /**

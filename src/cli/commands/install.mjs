@@ -15,9 +15,18 @@ import {
   userNpmPrefix,
 } from '../installers.mjs';
 import { CliExit } from '../prompts.mjs';
+import {
+  planRuntimeInstall,
+  runRuntimeInstall,
+  runtimeNextSteps,
+  runtimeStepCommand,
+  RUNTIME_NAMES,
+} from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
+import { which } from '../system.mjs';
 
 /** @import { Command } from 'commander' */
+/** @import { RuntimeStep } from '../runtime-types.d.ts' */
 /**
  * @import {
  *   CommandContext,
@@ -159,6 +168,103 @@ const registerInstallAgents = (io, install) => {
 };
 
 /**
+ * A progress callback announcing each runtime step.
+ *
+ * @param {Output} out - The output
+ * @returns {(step: RuntimeStep) => void} The callback
+ */
+const announceRuntimeStep = out => step =>
+  out.info(`${step.kind}: ${runtimeStepCommand(step)}`);
+
+/**
+ * Installs a local model runtime and pulls a model, or prints the plan.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {'ollama' | 'mlx'} runtime - The runtime
+ * @returns {Promise<void>}
+ */
+const installRuntime = async (ctx, runtime) => {
+  const model = ctx.opts.model ?? null;
+  const steps = await planRuntimeInstall(
+    { runtime, model, skipInstall: !ctx.opts.install },
+    {
+      platform: process.platform,
+      arch: process.arch,
+      env: ctx.io.env,
+      which,
+    }
+  );
+  const next = runtimeNextSteps(runtime, model);
+
+  if (ctx.opts.print) {
+    ctx.out.result({ steps, next }, data => {
+      for (const step of data.steps) {
+        ctx.out.line(runtimeStepCommand(step));
+      }
+    });
+
+    return;
+  }
+
+  const results = await runRuntimeInstall(steps, {
+    env: ctx.io.env,
+    onStep: announceRuntimeStep(ctx.out),
+  });
+  const failed = results.find(result => !result.ok);
+
+  ctx.out.result({ runtime, results, next }, data => {
+    for (const result of data.results) {
+      if (result.ok) {
+        ctx.out.success(runtimeStepCommand(result.step));
+      } else {
+        ctx.out.error(`${runtimeStepCommand(result.step)}: ${result.error}`);
+      }
+    }
+
+    if (!failed) {
+      for (const line of data.next) {
+        ctx.out.line(`  next: ${line}`);
+      }
+    }
+  });
+
+  if (failed) {
+    throw new CliExit(1);
+  }
+};
+
+/**
+ * Registers `vespiary install runtime`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} install - The `install` command
+ * @returns {void}
+ */
+const registerInstallRuntime = (io, install) => {
+  const command = install
+    .command('runtime')
+    .argument(
+      '<runtime>',
+      RUNTIME_NAMES.join('|'),
+      choice([...RUNTIME_NAMES], 'runtime')
+    )
+    .option('--model <name>', 'pull this model after installing')
+    .option('--no-install', 'only pull the model; the runtime is installed')
+    .option('--print', 'only print what would run')
+    .option('--json', 'print JSON')
+    .description(
+      'install a local model runtime (Ollama, or MLX on Apple silicon) and pull a model'
+    );
+
+  examples(command, [
+    'vespiary install runtime ollama --model qwen3-coder:30b',
+    'vespiary install runtime mlx --model mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit',
+    'vespiary install runtime ollama --no-install --model gpt-oss:20b',
+  ]);
+  bind(io, command, installRuntime);
+};
+
+/**
  * Prints where the unit went and what is left to do.
  *
  * @param {CommandContext} ctx - The command context
@@ -281,9 +387,12 @@ const registerInstallService = (io, install) => {
 export const registerInstallCommands = (io, program) => {
   const install = program
     .command('install')
-    .description('install agent CLIs, a systemd service or shell completion');
+    .description(
+      'install agent CLIs, a local model runtime, a systemd service or shell completion'
+    );
 
   registerInstallAgents(io, install);
+  registerInstallRuntime(io, install);
   registerInstallService(io, install);
 
   const completion = install

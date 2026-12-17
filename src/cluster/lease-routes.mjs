@@ -114,6 +114,7 @@ const leaseJob = async (ctx, request) => {
     capacity: body.capacity ?? node.capacity,
     labels: node.labels,
     projects: body.projects,
+    providerLimits: body.providerLimits,
     requestId: body.requestId,
   });
 

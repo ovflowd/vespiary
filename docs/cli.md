@@ -80,7 +80,7 @@ The rest are groups of subcommands:
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
   `login`, `update`, `enable`, `disable`, `rm`, `test`
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
-  account, roles): `ls`, `show`
+  account, roles): `ls`, `show`, and `models` for a local runtime's models
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
@@ -188,5 +188,9 @@ socket unit. Run it again after changing `listen.host` or `listen.port`, so the 
 `vespiary install agents claude,codex@0.177.3` installs agent CLIs from their official npm
 packages, under npm's global prefix when it is writable and `~/.local` otherwise. `--method native`
 uses the vendors' install scripts instead. It never runs `sudo`.
+
+`vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
+model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and
+`--print` shows the commands. Ollama's Linux install script asks for `sudo` itself.
 
 `vespiary install completion bash|zsh|fish` prints a completion script.

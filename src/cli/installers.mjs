@@ -247,7 +247,7 @@ const failedDownload = error => ({ code: -1, stdout: '', stderr: '', error });
  * @param {NodeJS.ProcessEnv} env - Its environment
  * @returns {Promise<CommandResult>} The outcome of the script
  */
-const runInstallerScript = async (url, args, env) => {
+export const runInstallerScript = async (url, args, env) => {
   const response = await fetch(url, { redirect: 'follow' });
 
   if (!response.ok) {

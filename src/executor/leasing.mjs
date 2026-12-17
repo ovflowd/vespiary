@@ -1,3 +1,5 @@
+import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
+
 import { launch } from './launch.mjs';
 import { tryReady } from './readiness.mjs';
 import { track } from './runtime.mjs';
@@ -15,6 +17,27 @@ export const capacity = async runtime => {
   const swarm = await runtime.ctx.services.settings.get('swarm');
 
   return runtime.ctx.config.cluster.capacity ?? swarm.maxConcurrentJobs;
+};
+
+/**
+ * How many jobs of each local model provider this node runs at once: a model
+ * on one GPU serves one job well, and two would share its memory.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<Record<string, number>>} Provider id → limit, for the
+ * enabled local providers
+ */
+export const providerLimits = async runtime => {
+  const providers = await runtime.ctx.services.settings.get('providers');
+  /** @type {Record<string, number>} */
+  const limits = {};
+  for (const id of LOCAL_PROVIDER_IDS) {
+    if (providers[id].enabled) {
+      limits[id] = providers[id].maxConcurrentJobs;
+    }
+  }
+
+  return limits;
 };
 
 /**
@@ -55,11 +78,13 @@ export const fill = async runtime => {
 
   try {
     const limit = await capacity(runtime);
+    const limits = await providerLimits(runtime);
     while (flags.running && tracked.size + deferred.size < limit) {
       const job = await runtime.queue.lease({
         nodeId: runtime.ctx.nodeId,
         capacity: limit,
         labels: runtime.ctx.config.cluster.labels,
+        providerLimits: limits,
       });
       if (!job) {
         break;

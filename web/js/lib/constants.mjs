@@ -96,7 +96,27 @@ export const PROVIDERS = [
         'A Perplexity API key (PERPLEXITY_API_KEY) from perplexity.ai → Settings → API.',
     },
   },
+  {
+    id: 'ollama',
+    label: 'Ollama (local)',
+    site: 'https://docs.ollama.com/',
+    auth: {},
+  },
+  {
+    id: 'mlx',
+    label: 'MLX (local)',
+    site: 'https://github.com/ml-explore/mlx-lm',
+    auth: {},
+  },
 ];
+
+/**
+ * Providers that take accounts: a local model runs on the node itself and
+ * needs none.
+ */
+export const ACCOUNT_PROVIDERS = PROVIDERS.filter(
+  provider => Object.keys(provider.auth).length > 0
+);
 
 /**
  * Agent CLIs `vespiary install agents` can install (AGENT_NAMES in

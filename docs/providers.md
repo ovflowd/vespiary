@@ -4,13 +4,15 @@ A provider is an agent CLI that Vespiary runs. Any of them can be the swarm, and
 orchestrator. Vespiary never calls model APIs itself: it runs the vendor's own CLI, so you get the
 CLI's tools, sandbox and session handling, and the vendor's terms apply.
 
-| Provider     | CLI                                                               | Orchestrator          | Swarm | Gate | Sandbox          | Accounts                               |
-| ------------ | ----------------------------------------------------------------- | --------------------- | ----- | ---- | ---------------- | -------------------------------------- |
-| `claude`     | Claude Code (`@anthropic-ai/claude-code`)                         | yes                   | yes   | yes  | permission modes | API key, OAuth token, login            |
-| `codex`      | Codex (`@openai/codex`)                                           | yes                   | yes   | no   | yes              | API key, login                         |
-| `opencode`   | OpenCode (`@opencode/cli`, or v1 `opencode-ai`)                   | yes                   | yes   | no   | no               | API key of the model's provider, login |
-| `grok`       | Grok Build (`@xai-official/grok`), or OpenCode with `xai/` models | yes                   | yes   | no   | permission modes | API key, login                         |
-| `perplexity` | OpenCode with Perplexity models                                   | Agent API models only | yes   | no   | no               | API key                                |
+| Provider     | CLI                                                               | Orchestrator               | Swarm | Gate | Sandbox          | Accounts                               |
+| ------------ | ----------------------------------------------------------------- | -------------------------- | ----- | ---- | ---------------- | -------------------------------------- |
+| `claude`     | Claude Code (`@anthropic-ai/claude-code`)                         | yes                        | yes   | yes  | permission modes | API key, OAuth token, login            |
+| `codex`      | Codex (`@openai/codex`)                                           | yes                        | yes   | no   | yes              | API key, login                         |
+| `opencode`   | OpenCode (`@opencode/cli`, or v1 `opencode-ai`)                   | yes                        | yes   | no   | no               | API key of the model's provider, login |
+| `grok`       | Grok Build (`@xai-official/grok`), or OpenCode with `xai/` models | yes                        | yes   | no   | permission modes | API key, login                         |
+| `perplexity` | OpenCode with Perplexity models                                   | Agent API models only      | yes   | no   | no               | API key                                |
+| `ollama`     | OpenCode with a model in Ollama on the node                       | yes (weak models struggle) | yes   | no   | no               | none                                   |
+| `mlx`        | OpenCode with a model in `mlx_lm.server` (Apple silicon)          | yes (weak models struggle) | yes   | no   | no               | none                                   |
 
 **Gate** is the [confirmation gate](security.md#the-confirmation-gate), a Claude Code hook. Other
 providers don't have it: only their sandbox and their own approval prompts stand between an agent
@@ -218,6 +220,72 @@ vespiary config set providers.perplexity.model anthropic/claude-sonnet-5   # Age
 
 Vespiary refuses a Sonar model for the orchestrator role or a read-write job, instead of letting it
 fail later.
+
+## Local models (Ollama and MLX)
+
+`ollama` and `mlx` run a model on the node's own GPU: no account, no API key, and no cost (usage
+counts the tokens and records $0).
+
+| Runtime                                                | Platforms                   | Server                                   | Models                                                                        |
+| ------------------------------------------------------ | --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| [Ollama](https://docs.ollama.com/)                     | Linux, macOS, Windows       | `ollama serve`, `http://127.0.0.1:11434` | `ollama pull`, named like `qwen3-coder:30b`                                   |
+| [MLX](https://github.com/ml-explore/mlx-lm) (`mlx-lm`) | macOS on Apple silicon only | `mlx_lm.server`, `http://127.0.0.1:8080` | Hugging Face repos, such as `mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit` |
+
+```sh
+vespiary install agents opencode
+vespiary install runtime ollama --model qwen3-coder:30b   # or: mlx --model mlx-community/...
+vespiary swarm use ollama:qwen3-coder:30b
+vespiary providers models ollama
+```
+
+**How it runs.** Both go through OpenCode, which drives any OpenAI-compatible server with tool
+calls and Vespiary's MCP server, the same way for both runtimes. Vespiary writes the provider into
+OpenCode's inline config for each run: OpenCode 2 has a built-in Ollama provider (it finds the
+pulled models and which can call tools by itself) and gets MLX as an OpenAI-compatible provider at
+`<url>/v1`; OpenCode 1 gets both as OpenAI-compatible providers. The other ways were weighed:
+
+- Codex's `--oss` mode talks to Ollama, but Codex only speaks the Responses API, which
+  `mlx_lm.server` lacks, so it would cover one runtime.
+- Claude Code can run against Ollama's Anthropic-compatible endpoint, but it is built and tuned for
+  Claude models, and it would not cover MLX either.
+
+**Detection.** `vespiary providers`, `GET /providers[/:id]`, the dashboard's Agent CLIs card and
+`vespiary doctor` show whether the runtime is installed (its CLI is on `PATH`, or its server
+answers), whether the server answers at `providers.<id>.url`, its version and the models it has.
+`vespiary providers models <id>` and `GET /providers/:id/models` list the models and mark the
+configured one. Nothing logs in, so the "logged in" column shows the server's state instead. MLX
+shows as unsupported on anything but `darwin-arm64`, and a job or role there is refused.
+
+**Installing.** `vespiary install runtime <ollama|mlx> [--model <name>]` installs the runtime and
+pulls the model, `--print` shows the commands and `--no-install` only pulls:
+
+- Ollama on Linux runs Ollama's install script (`https://ollama.com/install.sh`), which installs a
+  systemd service and asks for `sudo`. Where the daemon's user cannot sudo, run the printed command
+  as an admin. On macOS it uses Homebrew (`brew install ollama`, `brew services start ollama`), on
+  Windows winget (`Ollama.Ollama`). The model comes from `ollama pull`.
+- MLX installs `mlx-lm` with `uv tool install` (or `pipx`), since macOS's Python refuses a plain
+  `pip install`. mlx-lm has no pull command, so a one-token `mlx_lm.generate` downloads the model
+  into the Hugging Face cache. Start the server yourself, for example from a launchd agent:
+  `mlx_lm.server --model <repo> --host 127.0.0.1 --port 8080`.
+
+**Capacity.** One GPU serves one generation well, and a second model would share its memory, so
+each node runs one job per local provider at once (`providers.<id>.maxConcurrentJobs`), whatever
+its overall capacity. Other providers' jobs still fill the remaining slots. In a cluster, give the
+nodes with the runtime a label (`init --join ... --labels gpu`) and queue local jobs with that label, so
+a node without the runtime never takes them.
+
+**Context.** Coding agents send long prompts. Ollama's default context window is far smaller than
+they need, and it silently cuts the prompt: run the server with `OLLAMA_CONTEXT_LENGTH=32768` or
+more (in its systemd unit, or the app's environment on macOS and Windows). `mlx_lm.server` uses the
+model's own context.
+
+**Roles.** Any role works as long as the model calls tools reliably. A coding model in the 30B
+range does swarm jobs and reviews; the orchestrator role works but small models lose track of a
+long plan, so a hosted model is the safer orchestrator. Neither has the gate or a sandbox: like
+OpenCode, only its own permission prompts stand between the agent and a destructive command.
+
+`providers.<id>.url` may point at a runtime on another host, but each node then shares that one
+GPU, and the per-node limit no longer protects it.
 
 ## Versions
 

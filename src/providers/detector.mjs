@@ -19,8 +19,9 @@ import { getProvider } from './registry.mjs';
  */
 
 /**
- * What a cached detection depends on: the provider's command, backend and env,
- * and OpenCode's command, which Grok and Perplexity run on.
+ * What a cached detection depends on: the provider's command, backend, env and
+ * local server, and OpenCode's command, which Grok, Perplexity and local
+ * models run on.
  *
  * @param {ProviderSettings} settings - The provider's settings
  * @param {Record<string, ProviderSettings>} providers - The `providers`
@@ -33,6 +34,8 @@ const cacheKey = (settings, providers) =>
     settings.via,
     providers.opencode?.command,
     settings.env,
+    settings.url,
+    settings.model,
   ]);
 
 /**

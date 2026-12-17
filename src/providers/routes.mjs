@@ -11,12 +11,14 @@ import { loginNeeded } from './login.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { adapterRoleProblem } from './roles.mjs';
 
-/** @import { FastifyInstance } from 'fastify' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
+ *   DetectResult,
  *   Detector,
  *   ProviderAdapter,
  *   ProviderStatus,
@@ -129,6 +131,68 @@ const describeProvider = (adapter, all, { detected, login }, node) => {
 };
 
 /**
+ * The models a local runtime on this node has, marking the configured one.
+ *
+ * @param {ProviderAdapter} adapter - The provider
+ * @param {Settings} all - Every settings section
+ * @param {DetectResult} detected - What detection found
+ * @returns {Record<string, unknown>} The runtime's models and state
+ * @throws {VespiaryError} E_INVALID for a provider that is not local
+ */
+const localModels = (adapter, all, detected) => {
+  const local = detected.local;
+  if (!local) {
+    throw invalid(
+      `${adapter.label} is not a local model runtime: only ollama and mlx list models`
+    );
+  }
+
+  const settings = /** @type {{ model?: string | null }} */ (
+    all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)]
+  );
+  const configured = settings.model ?? null;
+  const prefix = `${adapter.id}/`;
+  const name = configured?.startsWith(prefix)
+    ? configured.slice(prefix.length)
+    : configured;
+
+  return {
+    provider: adapter.id,
+    url: local.url,
+    supported: local.supported,
+    running: local.running,
+    version: local.version ?? null,
+    model: configured,
+    modelPulled: local.modelPulled,
+    models: local.models.map(model => ({
+      ...model,
+      configured: model.name === name,
+    })),
+  };
+};
+
+/**
+ * `GET /providers/:id/models`: a refresh asks the runtime again, for an
+ * admin only, like the status routes.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Detector} detector - The caching detector
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<Record<string, unknown>>} The runtime's models
+ */
+const modelsRoute = async (ctx, detector, request) => {
+  const { id } = validate(idParams, request.params);
+  const { refresh } = validate(detectQuery, request.query);
+  const adapter = getProvider(id);
+  const all = await ctx.services.settings.getAll();
+  const detected = await detector.detect(adapter.id, all.providers, {
+    force: refresh && authOf(request).role === 'admin',
+  });
+
+  return localModels(adapter, all, detected);
+};
+
+/**
  * The per-account home a `cli_login` account runs with, and the command that
  * signs the CLI in there.
  *
@@ -237,6 +301,10 @@ export const registerProviderRoutes = (app, ctx, detector) => {
 
     return describeProvider(adapter, all, status, nodeInfo(ctx, all));
   });
+
+  app.get('/providers/:id/models', { preHandler: requireRead() }, request =>
+    modelsRoute(ctx, detector, request)
+  );
 
   app.get(
     '/accounts/:id/login',

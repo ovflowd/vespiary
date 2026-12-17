@@ -57,13 +57,19 @@ const installedCell = row => installedText(row.detected);
 
 /**
  * Whether the provider is logged in on this node, and through which account
- * when not the CLI's default home. A missing login the node does not need
+ * when not the CLI's default home. A local model has no login: whether its
+ * server answers matters instead. A missing login the node does not need
  * says why, so a primary whose jobs run on satellites does not look broken.
  *
  * @param {any} provider - The provider
  * @returns {string} The login text
  */
 const loginText = provider => {
+  const local = provider.detected?.local;
+  if (local) {
+    return local.running ? 'no login (server up)' : 'no login (server down)';
+  }
+
   const text = authText(provider.detected?.authenticated);
   const login = provider.login;
 
@@ -116,6 +122,51 @@ const printVerdicts = (out, provider) => {
 };
 
 /**
+ * A model size in GB, when the runtime reports one.
+ *
+ * @param {number | undefined} bytes - The size in bytes
+ * @returns {string} Such as `18.6 GB`, or an empty string
+ */
+const sizeText = bytes =>
+  bytes === undefined ? '' : `${(bytes / 1e9).toFixed(1)} GB`;
+
+/**
+ * The size column of a model row.
+ *
+ * @param {any} row - A model
+ * @returns {string} Its size, or an empty string
+ */
+const sizeCell = row => sizeText(row.size);
+
+/**
+ * The configured column of a model row.
+ *
+ * @param {any} row - A model
+ * @returns {string} `yes` for the configured model
+ */
+const configuredCell = row => (row.configured ? 'yes' : '');
+
+/** @type {Column[]} */
+const MODEL_COLUMNS = [
+  { key: 'name', label: 'model' },
+  { key: 'detail' },
+  { key: 'size', get: sizeCell },
+  { key: 'configured', get: configuredCell },
+];
+
+/**
+ * The runtime lines of a local model provider.
+ *
+ * @param {any} local - `detected.local` of the provider
+ * @returns {[string, string][]} Label and value pairs
+ */
+const localPairs = local => [
+  ['runtime', `${local.runtime}${local.version ? ` ${local.version}` : ''}`],
+  ['server', `${local.url} (${local.running ? 'running' : 'not running'})`],
+  ['models', local.models.map((/** @type {any} */ m) => m.name).join(', ')],
+];
+
+/**
  * Prints one provider in detail.
  *
  * @param {Output} out - The output
@@ -137,6 +188,7 @@ const printProvider = (out, provider) => {
     ['capabilities', capabilities],
     ['credentials', provider.credentialEnv.join(', ') || '-'],
     ['node', provider.node ? nodeText(provider.node) : ''],
+    ...(provider.detected?.local ? localPairs(provider.detected.local) : []),
   ]);
   printVerdicts(out, provider);
 };
@@ -189,5 +241,28 @@ export const registerProviderCommands = (io, program) => {
     });
 
     ctx.out.result(provider, data => printProvider(ctx.out, data));
+  });
+
+  const models = providers
+    .command('models')
+    .argument('<id>', 'a local model provider: ollama or mlx')
+    .option('--refresh', 'ask the runtime again instead of using the cache')
+    .description('models a local runtime on this node has');
+
+  bind(io, clientOptions(models), async (ctx, id) => {
+    const client = await ctx.client();
+    const body = await client.get(`/providers/${enc(id)}/models`, {
+      refresh: ctx.opts.refresh,
+    });
+
+    ctx.out.result(body, data => {
+      ctx.out.line(
+        ctx.out.style(
+          'dim',
+          `${data.provider} at ${data.url} ${data.running ? '(running)' : '(not running)'}`
+        )
+      );
+      ctx.out.table(data.models, MODEL_COLUMNS);
+    });
   });
 };

@@ -74,12 +74,15 @@ export const buildOpencodeInvocation = (opts, run) => {
   }
 
   args.push(...run.extraArgs);
-  const config = opencodeConfig({
-    version,
-    model: run.model,
-    mcp: opts.mcp,
-    mode: opts.mode,
-  });
+  const config = {
+    ...opencodeConfig({
+      version,
+      model: run.model,
+      mcp: opts.mcp,
+      mode: opts.mode,
+    }),
+    ...run.config,
+  };
 
   return {
     command: run.command,
