@@ -7,6 +7,7 @@ import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { PushBadge } from './push-badge.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -103,7 +104,10 @@ export const JobRow = ({ job, active, project, reload }) =>
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
     <td><${JobTitle} job=${job} /></td>
     <td>${project}</td>
-    <td><${StateBadge} state=${job.state} /></td>
+    <td>
+      <${StateBadge} state=${job.state} />
+      <${PushBadge} reason=${job.pushError} />
+    </td>
     <td>
       ${WAITING.has(job.state) ? html`<${PriorityInput} job=${job} onSaved=${reload} />` : job.priority}
     </td>

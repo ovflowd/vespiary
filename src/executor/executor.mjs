@@ -1,5 +1,6 @@
 import { every, withTimeout } from '#core/schedule.mjs';
 
+import { warnSigningIdentity } from './commit-signing.mjs';
 import { STOP_DRAIN_MS } from './constants.mjs';
 import { watchExhaustion } from './exhaustion.mjs';
 import { capacity, fill, release, tick } from './leasing.mjs';
@@ -165,6 +166,7 @@ export const createExecutor = (ctx, options = {}) => {
       }
 
       flags.running = true;
+      void warnSigningIdentity(runtime);
       unsubscribes = subscribe(runtime);
       timers = schedule(runtime);
       await tryReady(runtime);

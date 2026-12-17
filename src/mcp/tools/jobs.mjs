@@ -21,7 +21,7 @@ export const jobTools = [
     name: 'job_get',
     title: 'Job details',
     description:
-      'One job in full: state, attempts, branch, node, timings, error, result summary, prompt, token usage, and its ' +
+      'One job in full: state, attempts, branch, node, timings, error, why its branch was not pushed, result summary, prompt, token usage, and its ' +
       'child jobs (reviews, follow-ups).',
     access: 'worker',
     input: z.strictObject({ id: jobId }),
@@ -65,6 +65,10 @@ export const jobTools = [
 
       if (job.error) {
         lines.push(`error: ${clip(job.error, 1000)}`);
+      }
+
+      if (job.pushError) {
+        lines.push(`branch not pushed: ${clip(job.pushError, 1000)}`);
       }
 
       if (job.resultSummary) {
