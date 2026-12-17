@@ -114,6 +114,47 @@ describe('progress reporter', () => {
     );
   });
 
+  it('tracks and names each orchestrator on its own', async () => {
+    h = await createHarness({
+      messaging: { progress: { level: 'verbose', dailyBrief: null } },
+    });
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'main',
+      state: 'stale',
+    });
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'second',
+      state: 'failed',
+    });
+    // main again in the same state: a repeat, though another came between.
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'main',
+      state: 'stale',
+    });
+    // second's first stale is news, though main was stale last.
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'second',
+      state: 'stale',
+    });
+    await emit(h, 'orchestrator.restarted', { orchestratorId: 'second' });
+    await emit(h, 'orchestrator.handoff', {
+      kind: 'request',
+      id: 'r_01AAAAAAAAAAAAAAAAAAAAAAH9',
+      from: 'second',
+      to: 'main',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    const text = groups(h)
+      .map(item => item.text)
+      .join('\n');
+    assert.equal((text.match(/Orchestrator stale/g) ?? []).length, 1);
+    assert.match(text, /Orchestrator second failed/);
+    assert.match(text, /Orchestrator second stale/);
+    assert.match(text, /Orchestrator second restarted/);
+    assert.match(text, /request `AAAAH9` handed from second to main/);
+  });
+
   it('notes updates lost to the rate limit', async () => {
     h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
     await emit(h, 'job.succeeded', {
@@ -283,6 +324,24 @@ describe('daily brief', () => {
     assert.match(text, /0 running, 1 queued, 0 parked/);
     assert.match(text, /\*\*Alerts \(24 h\)\*\* quota x1/);
     assert.match(text, /Working on the release/);
+  });
+
+  it("reports main's state in the brief whatever another orchestrator did", async () => {
+    h = await createHarness();
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'main',
+      state: 'working',
+    });
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'second',
+      state: 'failed',
+    });
+    const text = await buildBrief(h.services, {
+      now: h.clock.now(),
+      timezone: 'UTC',
+    });
+    assert.match(text, /\*\*Orchestrator\*\* working/);
+    assert.doesNotMatch(text, /The orchestrator is failed/);
   });
 
   it('is sent once per day by the scheduler', async () => {

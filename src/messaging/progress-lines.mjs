@@ -1,5 +1,7 @@
+import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
+import { orchestratorOf } from '#services/events-log.mjs';
 
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
@@ -73,6 +75,18 @@ const jobLine = (type, data, job) => {
 };
 
 /**
+ * How a progress line names an orchestrator: plainly for `main`, by id for
+ * the others.
+ *
+ * @param {unknown} id - The event's orchestrator id, missing on old events
+ * @returns {string} The name
+ */
+const orchestratorName = id =>
+  typeof id === 'string' && id !== MAIN_ORCHESTRATOR
+    ? `Orchestrator ${id}`
+    : 'Orchestrator';
+
+/**
  * The line for a queue, orchestrator or node event (orchestrator state changes
  * aside).
  *
@@ -85,9 +99,17 @@ const clusterLine = (type, data) => {
     case 'queue.cleared':
       return [1, `\u{1F9F9} Queue cleared: ${Number(data.count ?? 0)} job(s)`];
     case 'orchestrator.restarted':
-      return [1, '\u{1F504} Orchestrator restarted'];
+      return [
+        1,
+        `\u{1F504} ${orchestratorName(data.orchestratorId)} restarted`,
+      ];
     case 'orchestrator.nudged':
-      return [2, '\u{1F449} Orchestrator nudged'];
+      return [2, `\u{1F449} ${orchestratorName(data.orchestratorId)} nudged`];
+    case 'orchestrator.handoff':
+      return [
+        2,
+        `\u{1F91D} ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} handed from ${String(data.from)} to ${String(data.to)}`,
+      ];
     case 'node.joined':
       return [
         2,
@@ -172,47 +194,52 @@ const jobLabel = async (services, event) => {
 };
 
 /**
- * Creates the progress line writer. It remembers the last orchestrator state,
- * so a repeated state is not reported twice.
+ * Creates the progress line writer. It remembers each orchestrator's last
+ * state, so a repeated state is not reported twice and one orchestrator's
+ * change does not hide or repeat another's.
  *
  * @param {Services} services - Jobs access, for titles
  * @returns {(event: VespiaryEvent) => Promise<ProgressLine | null>} Turns an
  * event into a line, or null for none
  */
 export const createLineWriter = services => {
-  /** @type {string | null} */
-  let lastOrchestratorState = null;
+  /** @type {Map<string, string>} */
+  const lastStates = new Map();
 
   /**
    * The line for an orchestrator state change, unless the state is the same as
-   * last time.
+   * that orchestrator's last time. Lines about any but `main` name it.
    *
-   * @param {EventData} data - Event data
+   * @param {VespiaryEvent} event - An `orchestrator.state` event
    * @returns {ProgressLine | null} The line, or null for a repeat
    */
-  const orchestratorState = data => {
+  const orchestratorState = event => {
+    const data = /** @type {EventData} */ (event.data);
     const state = String(data.state ?? 'unknown');
+    const id = orchestratorOf(event);
 
-    if (state === lastOrchestratorState) {
+    if (lastStates.get(id) === state) {
       return null;
     }
 
-    lastOrchestratorState = state;
+    lastStates.set(id, state);
 
     const level = Object.hasOwn(ORCHESTRATOR_STATE_LEVELS, state)
       ? ORCHESTRATOR_STATE_LEVELS[
           /** @type {keyof typeof ORCHESTRATOR_STATE_LEVELS} */ (state)
         ]
       : 2;
-
-    return [level, `\u{1F9E0} Orchestrator ${state}${suffix(data.detail)}`];
+    return [
+      level,
+      `\u{1F9E0} ${orchestratorName(id)} ${state}${suffix(data.detail)}`,
+    ];
   };
 
   return async event => {
     const data = /** @type {EventData} */ (event.data);
 
     if (event.type === 'orchestrator.state') {
-      return orchestratorState(data);
+      return orchestratorState(event);
     }
 
     if (!event.type.startsWith('job.')) {

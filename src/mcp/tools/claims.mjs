@@ -112,7 +112,17 @@ export const claimTools = [
         throw conflict(`${args.key} is not claimed by ${holder}`);
       }
 
-      await call.services.leases.forget(name);
+      // Fenced by the epoch: the claim may have run out and been taken by
+      // another orchestrator since it was read.
+      const released = await call.services.leases.release(
+        name,
+        holder,
+        lease.epoch
+      );
+      if (!released) {
+        throw conflict(`${args.key} is not claimed by ${holder} any more`);
+      }
+
       await audit(call, 'work.release', args.key);
 
       return result(`Released ${args.key}.`, { key: args.key });

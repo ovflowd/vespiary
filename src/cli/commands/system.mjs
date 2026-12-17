@@ -84,6 +84,12 @@ const printStatus = (out, status) => {
     ['node', nodeSummary(status.node)],
     ['version', status.node.version],
     ['orchestrator', orchestratorSummary(status.orchestrator ?? {})],
+    ...(status.orchestrators ?? [])
+      .filter((/** @type {any} */ entry) => entry.id !== 'main')
+      .map((/** @type {any} */ entry) => [
+        `orchestrator ${entry.id}`,
+        orchestratorSummary(entry),
+      ]),
     ['jobs', jobs || 'none'],
     ['requests', `${status.requests?.open ?? 0} open`],
     ['approvals', `${status.approvals?.pending ?? 0} pending`],

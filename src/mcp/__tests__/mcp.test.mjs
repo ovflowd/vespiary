@@ -920,6 +920,36 @@ describe('MCP server', () => {
       await ok(main, 'release_work', { key: 'demo/docs' });
       await ok(second, 'claim_work', { key: 'demo/docs', ttl_min: 5 });
       await ok(second, 'release_work', { key: 'demo/docs' });
+
+      // The claim runs out and second takes it between main's read and its
+      // release: main must not release second's claim.
+      await ok(main, 'claim_work', { key: 'demo/raced' });
+      const { leases } = d.services;
+      const read = leases.get;
+      leases.get = async name => {
+        const lease = await read(name);
+        if (lease) {
+          await leases.release(name, lease.holder, lease.epoch);
+          await leases.acquire(name, 'second', 60_000);
+        }
+
+        return lease;
+      };
+      try {
+        const raced = await call(main, 'release_work', { key: 'demo/raced' });
+        assert.equal(raced.isError, true);
+        assert.match(raced.text, /not claimed by main any more/);
+      } finally {
+        leases.get = read;
+      }
+      const held = await ok(second, 'list_claims');
+      assert.deepEqual(
+        held.data.claims.map((/** @type {any} */ c) => [c.key, c.holder]),
+        [['demo/raced', 'second']],
+        "second's claim stands"
+      );
+      await ok(second, 'release_work', { key: 'demo/raced' });
+
       const agentClaim = await call(clients.agent, 'claim_work', {
         key: 'demo/x',
       });

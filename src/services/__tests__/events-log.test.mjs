@@ -53,6 +53,35 @@ for (const driver of DRIVERS) {
       assert.equal(t.recorded.length, 3);
     });
 
+    it("reads one orchestrator's newest state, not another's", async () => {
+      // An old event without an id was `main`'s.
+      await t.services.eventsLog.append('orchestrator.state', {
+        data: { state: 'running' },
+      });
+      // More than a page of the other orchestrator's churn on top.
+      for (let index = 0; index < 250; index++) {
+        await t.services.eventsLog.append('orchestrator.state', {
+          data: {
+            orchestratorId: 'second',
+            state: index % 2 ? 'failed' : 'starting',
+          },
+        });
+      }
+
+      const main = await t.services.eventsLog.orchestratorState();
+      assert.equal(main?.data.state, 'running');
+      const second = await t.services.eventsLog.orchestratorState('second');
+      assert.equal(second?.data.state, 'failed');
+      const none = await t.services.eventsLog.orchestratorState('third');
+      assert.equal(none, null);
+
+      await t.services.eventsLog.append('orchestrator.state', {
+        data: { orchestratorId: 'main', state: 'stale' },
+      });
+      const newer = await t.services.eventsLog.orchestratorState('main');
+      assert.equal(newer?.data.state, 'stale');
+    });
+
     it('tails rows written by other nodes onto the local bus', async () => {
       const get = mock.method(t.store, 'get');
       const stop = t.services.eventsLog.startRemoteTail({ intervalMs: 10 });

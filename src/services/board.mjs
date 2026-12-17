@@ -26,6 +26,12 @@ const TRIMMED = '\n\n… (trimmed to fit the shared board)';
 const SEPARATOR = '\n\n';
 
 /**
+ * Section writes read and rewrite one row; at READ COMMITTED two
+ * orchestrators writing at once would each drop the other's section.
+ */
+const SERIALIZABLE = { serializable: true };
+
+/**
  * The heading of one orchestrator's section.
  *
  * @param {string} id - The orchestrator
@@ -191,7 +197,7 @@ const setBoard = async (deps, text, actor, options = {}) => {
       parseInput(boardTextSchema, composeSections(sections), 'board'),
       actor
     );
-  });
+  }, SERIALIZABLE);
 };
 
 /**
@@ -212,7 +218,7 @@ const dropSection = (deps, section, actor) =>
     const { [section]: _dropped, ...sections } = saved;
     await setValue(deps, { ...SECTIONS, value: sections });
     await writeBoard(deps, composeSections(sections), actor);
-  });
+  }, SERIALIZABLE);
 
 /**
  * Removes the sections of orchestrators no longer configured, however they
@@ -239,7 +245,7 @@ const pruneSections = (deps, keep, actor) =>
     await writeBoard(deps, composeSections(sections), actor);
 
     return gone;
-  });
+  }, SERIALIZABLE);
 
 /**
  * The orchestrator's published status text.

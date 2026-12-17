@@ -65,6 +65,37 @@ describe('API server', () => {
     assert.equal(status.orchestrator.state, 'unknown');
   });
 
+  it("reports main's state, and every orchestrator's next to it", async () => {
+    await d.services.settings.update('orchestrator', {
+      instances: [{ id: 'second', provider: 'codex', enabled: false }],
+    });
+    try {
+      await d.services.eventsLog.append('orchestrator.state', {
+        data: { orchestratorId: 'main', state: 'running' },
+      });
+      await d.services.eventsLog.append('orchestrator.state', {
+        data: { orchestratorId: 'second', state: 'failed', error: 'exit 1' },
+      });
+      const response = await d.adminFetch('/api/v1/status');
+      const status = await expectJson(response, 200);
+      assert.equal(status.orchestrator.state, 'running');
+      assert.equal(status.orchestrator.orchestratorId, 'main');
+      assert.deepEqual(
+        status.orchestrators.map((/** @type {any} */ entry) => [
+          entry.id,
+          entry.state,
+          entry.error,
+        ]),
+        [
+          ['main', 'running', null],
+          ['second', 'failed', 'exit 1'],
+        ]
+      );
+    } finally {
+      await d.services.settings.update('orchestrator', { instances: [] });
+    }
+  });
+
   it('requires authentication over TCP and rejects bad bearer tokens', async () => {
     const anonymous = await d.httpFetch('/api/v1/status');
     const body = await expectJson(anonymous, 401);

@@ -61,7 +61,7 @@ export const localTime = (at, timezone) => {
  * orchestrator state and the lines
  */
 export const statusLines = async (services, now) => {
-  const state = await services.eventsLog.latest('orchestrator.state');
+  const state = await services.eventsLog.orchestratorState();
   const counts = await services.jobs.counts();
   const requests = await services.requests.countOpen();
   const approvals = await services.approvals.countPending();

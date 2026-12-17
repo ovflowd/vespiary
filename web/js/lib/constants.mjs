@@ -215,6 +215,7 @@ export const EVENT_TYPES = [
   'orchestrator.state',
   'orchestrator.nudged',
   'orchestrator.restarted',
+  'orchestrator.handoff',
   'node.joined',
   'node.left',
   'node.draining',

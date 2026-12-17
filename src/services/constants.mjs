@@ -246,5 +246,9 @@ export const USER_AGENT_MAX = 500;
 export const EVENT_LIST_LIMIT = 500;
 export const MAX_EVENT_LIST_LIMIT = 5000;
 export const RECENT_LIMIT = 50;
+/** Rows per page when looking for one orchestrator's newest state. */
+export const ORCHESTRATOR_STATE_PAGE = 200;
+/** State rows looked at before an orchestrator counts as never seen. */
+export const ORCHESTRATOR_STATE_SCAN = 5000;
 
 export const LEASE_TOKEN_BYTES = 24;
