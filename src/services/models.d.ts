@@ -1,4 +1,5 @@
 import type { PLATFORMS } from '#config/constants.mjs';
+import type { ObservedWindow } from '#providers/types.d.ts';
 
 import type {
   AUTH_KINDS,
@@ -162,6 +163,16 @@ export interface Account {
   lastErrorAt: number | null;
   /** Ruled out until then: a usage limit that resets at that time. */
   cooldownUntil: number | null;
+}
+
+/**
+ * The usage windows last seen for an account, or for a provider's runs with
+ * no account (`accountId` null: the CLI's own login on the node).
+ */
+export interface UsageWindowsRecord {
+  provider: string;
+  accountId: string | null;
+  windows: ObservedWindow[];
 }
 
 /** A provider whose every enabled account is on a usage-limit cooldown. */

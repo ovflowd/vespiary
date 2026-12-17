@@ -236,3 +236,20 @@ export const RESUME_MEMORY = Object.freeze({
   fresh:
     'You have no memory of earlier turns (a new session, or another node: transcripts stay on the node that wrote them). Rebuild your context from the state below and the MCP tools.',
 });
+
+/** How often a tmux session's usage windows are read from the CLI's files. */
+export const WINDOWS_POLL_MS = 60_000;
+
+/**
+ * The only variables kept to read a tmux session's usage windows again after
+ * a daemon restart: paths, never credentials.
+ */
+export const WINDOWS_ENV_KEYS = Object.freeze([
+  'HOME',
+  'CODEX_HOME',
+  'CLAUDE_CONFIG_DIR',
+  'VESPIARY_STATUS_LINE_FILE',
+]);
+
+/** Where the TUI's status line saves the usage windows, in its files. */
+export const STATUS_LINE_FILE = 'status-line.json';

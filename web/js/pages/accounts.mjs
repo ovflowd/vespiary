@@ -13,6 +13,7 @@ import {
   Loaded,
   PageHeader,
 } from '../components/ui.mjs';
+import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -28,6 +29,7 @@ const COLUMNS = [
   'Credential',
   'State',
   { label: 'Weight', class: 'num' },
+  'Usage limits',
   'Last used',
   ACTIONS_COLUMN,
 ];
@@ -96,6 +98,7 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
  */
 export const AccountsPage = () => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
     /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any }} */ ({})
   );
@@ -107,7 +110,7 @@ export const AccountsPage = () => {
 
   return html`<${PageHeader}
       title="Accounts"
-      description="Credentials the agents run with. Several per provider are rotated by weight and skipped while rate-limited."
+      description="Credentials the agents run with. Several per provider are rotated by weight, the one with the most usage left first, and skipped while rate-limited or out of usage."
     >
       <button
         type="button"
@@ -133,6 +136,7 @@ export const AccountsPage = () => {
             account =>
               html`<${AccountRow}
                 account=${account}
+                windows=${windows.get(account.id)}
                 reload=${accounts.reload}
                 onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
                 onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}

@@ -30,6 +30,7 @@ import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { ObservedWindow } from '#providers/types.d.ts' */
 /**
  * @import {
  *   Actor,
@@ -330,6 +331,23 @@ export class Orchestrator {
   }
 
   /**
+   * The usage windows last seen for the session's account, or for the
+   * provider's own login.
+   *
+   * @param {string} provider - The provider the settings select
+   * @returns {Promise<ObservedWindow[]>} The windows
+   */
+  async #usageWindows(provider) {
+    const session = this.runtime.session;
+    const record = await this.runtime.services.usageWindows.get({
+      provider: session?.provider ?? provider,
+      accountId: session?.accountId ?? null,
+    });
+
+    return record?.windows ?? [];
+  }
+
+  /**
    * The orchestrator's status for the API.
    *
    * @returns {Promise<OrchestratorStatus>} The status
@@ -339,6 +357,7 @@ export class Orchestrator {
     const settings = await runtime.services.settings.get('orchestrator');
     const { session, lastObservation, guard } = runtime;
     const lastTurn = this.headless.lastTurn;
+    const usageWindows = await this.#usageWindows(settings.provider);
 
     return {
       state: runtime.state,
@@ -361,6 +380,7 @@ export class Orchestrator {
       lastRestartAt: guard.lastRestartAt || null,
       nudgesInRow: guard.nudgesInRow,
       usageLimited: usageLimitedOf(guard.usageLimit),
+      usageWindows,
       error: runtime.lastError,
       ...(lastTurn && {
         lastTurn: {

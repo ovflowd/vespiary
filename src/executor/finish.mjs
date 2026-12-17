@@ -81,6 +81,33 @@ const recordUsage = async (runtime, item, status) => {
 };
 
 /**
+ * Records the usage windows the run reported for its account (or for the
+ * provider's own login when it ran with none).
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, which carries the windows
+ * @returns {Promise<void>}
+ */
+const recordWindows = async (runtime, item, status) => {
+  const windows = status?.windows ?? [];
+  if (windows.length === 0) {
+    return;
+  }
+
+  await bestEffort(
+    runtime,
+    { what: 'record usage windows', jobId: item.id },
+    () =>
+      runtime.ctx.services.usageWindows.record({
+        provider: item.state.job.provider,
+        accountId: item.state.accountId,
+        windows,
+      })
+  );
+};
+
+/**
  * What happens whatever the outcome once the agent exited: its leftovers are
  * stopped, its login and usage are kept, and the shared repository is repaired.
  *
@@ -102,6 +129,7 @@ const afterExit = async (runtime, item, status) => {
     () => returnLogin(runtime, item)
   );
   await recordUsage(runtime, item, status);
+  await recordWindows(runtime, item, status);
   const findings = await runtime.workspaces.repair({
     commonDir: workspace?.commonDir ?? null,
     snapshot: guard,

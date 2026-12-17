@@ -30,9 +30,10 @@ vespiary queue add -p web --provider opencode:anthropic/claude-sonnet-5 "..."   
 ## Accounts
 
 An account is one credential for one provider, and a provider can have several. Each job takes the
-enabled account with the highest `weight`, and among equals the least recently used. An account sits
-out for 15 minutes after a job hits its rate or usage limit (the job fails as retryable), or after a
-failed `accounts test`. `vespiary usage --by account` shows tokens and costs per account.
+enabled account with the highest `weight`, among equals the one with the most
+[usage left](#usage-windows), then the least recently used. An account sits out for 15 minutes after
+a job hits its rate limit (the job fails as retryable), or after a failed `accounts test`, and until
+the reset after a usage limit. `vespiary usage --by account` shows tokens and costs per account.
 
 ```sh
 vespiary accounts add claude --label team --api-key -
@@ -64,6 +65,51 @@ vespiary accounts test <id>
 
 OpenCode keeps one login per user, shared by all its login accounts. It doesn't report whether it is
 logged in, so `accounts test` only checks that it is installed.
+
+### Usage windows
+
+A subscription login (Claude Pro or Max, ChatGPT Plus or Pro) has a rolling 5-hour window and a
+weekly limit. Vespiary records how full each is and when it resets, per account, from what the CLIs
+already report while a job or the orchestrator runs. It never asks the provider: an account that
+has not run since shows the last value with its time ("as of"), and API key accounts, which have no
+such windows, show none.
+
+| CLI         | Where the windows come from                                                                                                                                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | Jobs and headless turns: the `rate_limit_event` lines of `--output-format stream-json` (the Agent SDK's `SDKRateLimitInfo`: `rateLimitType`, `utilization`, `resetsAt`). The orchestrator's TUI: the `rate_limits` its status line command is given (see below). |
+| Codex       | The `rate_limits` of the last `token_count` event in its session logs (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`), read after each job and headless turn and once a minute for the orchestrator's TUI. `codex exec --json` does not print them.          |
+
+Runs without an account (the CLI's own login on the node) are recorded per provider, as "node
+login". Scheduling uses the windows: among accounts of the same weight, the fullest window of each is
+compared in steps of 20 points, so one with clearly more room goes first, and an account whose
+5-hour or weekly window was last seen at 100% is skipped until that window resets (or used anyway
+when no other account is free). Claude's per-model weekly windows (Opus, Sonnet) are shown but never
+take the whole account out. `vespiary usage limits`, `vespiary accounts ls`,
+`GET /api/v1/usage/limits` and the dashboard's Accounts, Usage and Overview pages show them.
+
+What the CLIs report is only partly trusted: agents can write the files it is read from, and a
+node's clock can run ahead. The daemon never records a window as seen later than its own clock, nor
+as resetting more than its length (at most 8 days) after it was seen, so a forged report can't hold
+an account out for longer than that.
+
+Limits of these sources:
+
+- A Claude Code `rate_limit_event` describes only the window that limits the account now, so each
+  job updates one window and an account may show only its 5-hour or only its weekly window. A report
+  without a percentage keeps the last known one. When overage (paid extra usage) is allowed, a
+  refused window is not counted as full, but a utilization above 100% still is.
+- The Codex session log format (`rate_limits.primary` and `secondary` with `used_percent`,
+  `window_minutes`, `resets_at` or `resets_in_seconds`) follows the codex-rs source. It has not been
+  checked against a real Codex CLI: Codex is tested here only with synthetic logs.
+
+For the orchestrator's Claude Code TUI, Vespiary's `--settings` file sets a `statusLine` command
+(`node <vespiary>/src/providers/claude/status-line-entry.mjs --out
+<orchestrator>/.vespiary/status-line.json`), a small script that skips loading the CLI. It shows the
+two windows in the pane and saves them for the daemon, and replaces any status line of your own in
+that session only. Claude Code runs no status line when `disableAllHooks` is `true` in your own
+settings and the gate is off (with the gate on, Vespiary pins it to `false`); the windows then come
+only from jobs and headless turns. The file is deleted before each new session, so a session never
+reads the last one's windows.
 
 ## Claude Code
 

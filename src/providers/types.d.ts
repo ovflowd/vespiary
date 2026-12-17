@@ -43,8 +43,28 @@ export interface UsageReport {
   entries: UsageEntry[];
 }
 
+/**
+ * One usage window of a subscription as a run reported it: `session` is the
+ * rolling ~5-hour window, `weekly` the 7-day one, `weekly_opus` and
+ * `weekly_sonnet` Claude's per-model weekly buckets.
+ */
+export interface UsageWindow {
+  kind: string;
+  /** 0-100, above 100 when usage ran past the cap; null when not reported */
+  usedPercent: number | null;
+  /** When the window resets, in ms; null when not reported */
+  resetsAt: number | null;
+  windowMinutes: number | null;
+}
+
+/** A usage window with when it was seen. */
+export interface ObservedWindow extends UsageWindow {
+  observedAt: number;
+}
+
 export type ProviderEventType =
   | 'usage'
+  | 'limits'
   | 'text'
   | 'tool'
   | 'result'
@@ -71,6 +91,8 @@ export interface ProviderEvent {
   sessionId?: string;
   model?: string;
   usage?: UsageReport;
+  /** `limits`: the usage windows the CLI reported */
+  windows?: UsageWindow[];
 }
 
 /** Parses one line of a provider's output stream. */
@@ -142,6 +164,11 @@ export interface BuildOptions {
   writableRoots?: string[];
   account?: AccountCredential | null;
   detected?: DetectResult | null;
+  /**
+   * Interactive Claude Code: a status line command (`status-line-entry.mjs`)
+   * that saves the usage windows it is given to `file`
+   */
+  statusLine?: { argv: string[]; file: string } | null;
 }
 
 export interface FileToWrite {
@@ -262,6 +289,11 @@ export interface ProviderAdapter {
    * CLI login
    */
   login: LoginSpec | null;
+  /**
+   * Usage windows the CLI wrote to its own files (Codex's session logs) under
+   * the run's environment, for CLIs that do not print them in their stream
+   */
+  readUsageWindows?: (env: Record<string, string>) => Promise<ObservedWindow[]>;
 }
 
 export type GrokBackend = 'cli' | 'opencode';

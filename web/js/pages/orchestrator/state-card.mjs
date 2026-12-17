@@ -7,6 +7,7 @@ import {
   StateBadge,
   Time,
 } from '../../components/ui.mjs';
+import { UsageWindows } from '../../components/usage-windows.mjs';
 import { DASH, duration, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
@@ -77,6 +78,9 @@ const StateFacts = ({ data }) =>
       >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}<//
     >
     <${Entry} term="Mode">${data.mode ?? DASH}<//>
+    <${Entry} term="Usage limits"
+      ><${UsageWindows} windows=${data.usageWindows}
+    /><//>
     <${Entry} term="Node">${nodeOf(data)}<//>
     ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
     <${StateHistory} data=${data} />

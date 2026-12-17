@@ -1,3 +1,4 @@
+import { claudeRateLimitWindow } from '../usage-windows.mjs';
 import {
   messageUsageFields,
   modelUsageEntries,
@@ -97,9 +98,24 @@ const parseResult = result => {
 };
 
 /**
+ * The usage window a `rate_limit_event` reports.
+ *
+ * @param {unknown} info - The event's `rate_limit_info`
+ * @returns {ProviderEvent | null} A limits event, or null when it names no
+ * window Vespiary tracks
+ */
+const parseRateLimit = info => {
+  const window =
+    info && typeof info === 'object' ? claudeRateLimitWindow(info) : null;
+
+  return window ? { type: 'limits', windows: [window] } : null;
+};
+
+/**
  * Parses `claude -p --output-format stream-json` events. The result's
  * `modelUsage` and `total_cost_usd` cover the whole session: a run that
- * resumed one also carries the spend restored from its earlier runs.
+ * resumed one also carries the spend restored from its earlier runs. A
+ * `rate_limit_event` reports one usage window of a subscription login.
  *
  * @param {string} line - One line of the stream
  * @returns {ProviderEvent | null} The event, or null for lines Vespiary ignores
@@ -116,6 +132,10 @@ export const parseClaudeLine = line => {
 
   if (event?.type === 'result') {
     return parseResult(event);
+  }
+
+  if (event?.type === 'rate_limit_event') {
+    return parseRateLimit(event.rate_limit_info);
   }
 
   if (event?.type === 'error') {

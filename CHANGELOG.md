@@ -60,3 +60,14 @@ Release notes are generated from the merged pull requests (see
   (`login.needed: false`). Testing an account looks again at once instead of after the 10-minute
   detection cache. `GET /providers?refresh=1` now runs the CLI in each login account's home, so a
   non-admin refresh reuses a result less than 30 seconds old.
+- Vespiary records the 5-hour and weekly usage windows (percentage used and reset time, with when
+  they were seen) of each account and of the CLIs' own logins, from what Claude Code
+  (`rate_limit_event` in stream-json, the orchestrator TUI's status line) and Codex (the
+  `token_count` events of its session logs) already report. They show in `vespiary accounts ls`,
+  the new `vespiary usage limits` and `GET /api/v1/usage/limits`, the orchestrator's status
+  (`usageWindows`), and the dashboard's Accounts, Usage, Overview and Orchestrator pages. Accounts
+  of the same weight with clearly more room go first, and one last seen at 100% sits out until its
+  window resets (Claude's per-model weekly windows are shown but don't count). The daemon bounds
+  what it records (never seen later than its clock, never resetting more than 8 days out), since
+  agents can write the files it is read from. The orchestrator's Claude Code TUI now runs
+  Vespiary's status line, which replaces your own there.

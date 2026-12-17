@@ -76,6 +76,9 @@ const readParts = async ({ services, ctx }) => {
   const unacked = await services.jobs.unacked({ limit: UNACKED_SHOWN });
   const usageToday = await services.usage.totals({ since: startOfUtcDay(now) });
   const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const windows = await services.usageWindows.ofOrchestrator(
+    orchestrator?.data
+  );
   const usageLimited = await services.kv.get(
     USAGE_LIMITED_KV.namespace,
     USAGE_LIMITED_KV.key
@@ -96,6 +99,7 @@ const readParts = async ({ services, ctx }) => {
     usageToday,
     orchestrator,
     usageLimited: usageLimited ?? null,
+    usageWindows: windows?.windows ?? [],
     cluster,
     board,
     progress,
@@ -148,6 +152,7 @@ export const liveSnapshot = async call => {
     orchestrator: {
       ...orchestratorSummary(orchestrator),
       usageLimited: parts.usageLimited,
+      usageWindows: parts.usageWindows,
     },
     jobs: parts.counts,
     running: parts.active.map(job => ({
@@ -198,6 +203,31 @@ const section = (heading, lines) =>
   lines.length > 0 ? ['', `## ${heading}`, ...lines] : [];
 
 /**
+ * The orchestrator's usage windows on one line, e.g. `session 23% (resets
+ * 2026-12-17 15:00 UTC, as of 2m ago)`.
+ *
+ * @param {Snapshot['orchestrator']['usageWindows']} windows - The windows
+ * @param {number} now - The current time
+ * @returns {string[]} The line, or none without windows
+ */
+const windowsLines = (windows, now) => {
+  const shown = windows.map(window => {
+    const used =
+      window.usedPercent === null ? '?' : `${Math.round(window.usedPercent)}%`;
+    const reset =
+      window.resetsAt !== null && window.resetsAt <= now
+        ? 'reset since'
+        : `resets ${describeReset(window.resetsAt)}`;
+
+    return `${window.kind} ${used} (${reset}, as of ${ago(window.observedAt, now)})`;
+  });
+
+  return shown.length > 0
+    ? [`Orchestrator account usage windows: ${shown.join(', ')}`]
+    : [];
+};
+
+/**
  * The summary lines at the top of the rendered snapshot.
  *
  * @param {Snapshot} snapshot - The snapshot
@@ -222,6 +252,7 @@ const headerLines = snapshot => {
           `Paused on its usage limit since ${isoTime(limited.since)}; resets ${describeReset(limited.resetsAt)}: ${limited.text}`,
         ]
       : []),
+    ...windowsLines(orchestrator.usageWindows, now),
     `Jobs: ${jobs}`,
     `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs: ${snapshot.unacked.length}`,
     `Tokens today: ${usageLine(snapshot.usageToday)}`,

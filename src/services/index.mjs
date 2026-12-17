@@ -18,6 +18,7 @@ import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
+import { createUsageWindowsService } from './usage-windows.mjs';
 import { createUsageService } from './usage.mjs';
 import { createWebSessionsService } from './web-sessions.mjs';
 
@@ -50,6 +51,7 @@ export const createServices = options => {
     people: createPeopleService(deps),
     approvals: createApprovalsService(deps, { settings }, options.approvals),
     usage: createUsageService(deps),
+    usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),

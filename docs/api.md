@@ -54,8 +54,11 @@ Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.
 | `GET /events/recent?limit=&types=`            | R    | The newest events, newest first. Exact types, default 20, at most 100                                                |
 | `GET /board`, `PUT /board`                    | R, O | The orchestrator's status board                                                                                      |
 | `GET /usage?by=&since=&until=`                | R    | Tokens and cost. `since` and `until` take ms, an ISO date or a duration like `24h` (default: the last 30 days)       |
+| `GET /usage/limits`                           | R    | The [usage windows](providers.md#usage-windows) last seen per account, and per provider for runs without one         |
 | `GET /metrics/overview`                       | R    | Host and job metrics for the dashboard                                                                               |
 | `GET /audit`                                  | A    | The audit log                                                                                                        |
+
+`GET /status` also gives the orchestrator's `usageWindows`, those of the account it last ran with.
 
 ### Queue and jobs
 

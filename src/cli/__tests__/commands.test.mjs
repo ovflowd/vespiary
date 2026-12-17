@@ -481,7 +481,26 @@ describe('projects, people and accounts', () => {
       (/** @type {any} */ a) => a.label === 'work'
     );
     assert.equal(work.enabled, false);
+    assert.deepEqual(work.usageWindows, []);
     assert.doesNotMatch(JSON.stringify(list), /sk-test-openai-123/);
+    await d.services.usageWindows.record({
+      provider: 'codex',
+      accountId: work.id,
+      windows: [
+        {
+          kind: 'weekly',
+          usedPercent: 64.4,
+          resetsAt: Date.now() + 3 * 60 * 60_000,
+          windowMinutes: 10_080,
+          observedAt: Date.now(),
+        },
+      ],
+    });
+    const table = await ok(['accounts', 'ls']);
+    assert.match(table.stdout, /WEEK/);
+    assert.match(table.stdout, /64% \(in 3h\)/);
+    const limits = await ok(['usage', 'limits']);
+    assert.match(limits.stdout, /codex\s+work\s+week\s+64\.4%/);
     await ok([
       'accounts',
       'update',
@@ -843,6 +862,8 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
       '2001-01-02',
     ]);
     assert.equal(none.stdout.trim(), 'no usage recorded');
+    const limits = await json(['usage', 'limits']);
+    assert.ok(Array.isArray(limits.limits));
     const audit = await json(['audit', '--limit', '5']);
     assert.ok(audit.entries.length > 0 && audit.entries.length <= 5);
     const text = await ok(['audit', '--limit', '3']);

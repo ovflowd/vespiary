@@ -163,7 +163,8 @@ export class TmuxDriver {
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
     const session = await this.#recordStart(prepared, reason);
-    await this.usage.start(prepared.adapter, accountId, cursor);
+    const env = prepared.envFor(invocation);
+    await this.usage.start(prepared.adapter, accountId, { cursor, env });
     runtime.session = session;
     runtime.log.info(
       { provider: prepared.adapter.id, reason, continued },
