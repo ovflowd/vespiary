@@ -20,8 +20,11 @@ Release notes are generated from the merged pull requests (see
   context, and optional **permissions** of their own: `ask`, `request` (jobs), `approve`, `queue`,
   each limited to some projects, to DMs or groups, and to some channels. Vespiary enforces them:
   messages from chats outside a person's scope are dropped, approval answers and `/cancel`,
-  `/prio`, `/park`, `/resume` check the project, and the new `request_id` of `queue_enqueue`
-  refuses a job for a chat request whose sender may not request work there. `list_requests` gives
+  `/prio`, `/park`, `/resume` check the project, `/status`, `/queue`, `/jobs` and `/job` need `ask`
+  and show only jobs of the person's projects, and the new `request_id` of `queue_enqueue` refuses a
+  job for a chat request whose sender may not request work there. Without `request_id`,
+  `queue_enqueue` refuses jobs in a project while chat requests from people who may not request
+  work there are open, so leaving it out is no way around them. `list_requests` gives
   each chat request's sender (name, aliases, roles, description, permissions) from the people
   records, never from the message. Approval messages mention everyone who may answer. Manage it with
   `vespiary people add --alias --description --allow`, `people set <name> aliases|description`, the
@@ -33,7 +36,6 @@ Release notes are generated from the merged pull requests (see
   senders as bare digits. Numbers are now stored as digits, and ones stored before match too.
 - The store gains `people.aliases`, `people.description` and `people.permissions` (migration
   `003_trusted_people`); existing people keep what their roles give.
-
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

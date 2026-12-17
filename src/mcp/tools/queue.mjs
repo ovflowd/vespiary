@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
+import { may } from '#services/permissions.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
@@ -48,6 +49,50 @@ const assertMayRequest = async (call, requestId, project) => {
     }
 
     throw error;
+  }
+};
+
+/**
+ * Refuses a job the orchestrator files as its own while chat requests from
+ * people who may not request jobs in the project are open. Leaving out
+ * request_id must not be a way around the sender's permissions: a message
+ * from someone who may only ask could otherwise talk the orchestrator into
+ * queueing the work as if nobody had asked.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {string} project - The project, by name or id
+ * @returns {Promise<void>}
+ */
+const assertNoUnauthorizedAsk = async (call, project) => {
+  const open = await call.services.requests.listOpen();
+  const fromPeople = open.filter(request => request.personId);
+
+  if (fromPeople.length === 0) {
+    return;
+  }
+
+  const target = await call.services.projects.get(project);
+  const people = await call.services.people.list();
+  const byId = new Map(people.map(person => [person.id, person]));
+  const blocked = fromPeople.filter(request => {
+    const person = byId.get(/** @type {string} */ (request.personId));
+
+    return (
+      !person ||
+      !may(person, 'request', {
+        project: { id: target.id, name: target.name },
+      })
+    );
+  });
+
+  if (blocked.length > 0) {
+    const ids = blocked.map(request => request.id).join(', ');
+
+    throw forbidden(
+      `open chat requests from people who may not request jobs in ${target.name} are waiting (${ids}): ` +
+        'pass the request_id of the request this job does, or answer and close those requests before queueing ' +
+        'work of your own there'
+    );
   }
 };
 
@@ -124,7 +169,8 @@ export const queueTools = [
         .optional()
         .describe(
           'the request this job does; required when a chat request asked for it: Vespiary refuses the job when ' +
-            'its sender may not request jobs in this project'
+            'its sender may not request jobs in this project, and refuses jobs without request_id while requests ' +
+            'from such senders are open'
         ),
     }),
     /**
@@ -137,6 +183,8 @@ export const queueTools = [
     async run(args, call) {
       if (args.request_id) {
         await assertMayRequest(call, args.request_id, args.project);
+      } else if (call.auth.role !== 'admin') {
+        await assertNoUnauthorizedAsk(call, args.project);
       }
 
       const job = await call.services.queue.enqueue(

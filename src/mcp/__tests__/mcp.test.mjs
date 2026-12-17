@@ -694,6 +694,19 @@ describe('MCP server', () => {
     assert.match(gone.text, /no longer a known person/);
     const people = await ok(clients.observer, 'list_people');
     assert.match(people.text, /Quinn \(aka Q\): member; may ask/);
+    const unattributed = await call(clients.orchestrator, 'queue_enqueue', job);
+    assert.equal(
+      unattributed.isError,
+      true,
+      'leaving out request_id does not get around the sender'
+    );
+    assert.match(unattributed.text, new RegExp(fromAsker.id));
+    const queuedBefore = await d.services.queue.list({ project: 'demo' });
+    await d.services.requests.close(fromAsker.id, { by: 'test' });
+    await d.services.requests.close(fromBuilder.id, { by: 'test' });
+    const own = await ok(clients.orchestrator, 'queue_enqueue', job);
+    assert.match(own.text, /Queued/);
+    assert.equal(queuedBefore.length, 1, 'the refused jobs were never queued');
     await d.services.queue.clear({}, { by: 'test' });
     await d.services.people.remove(asker.id);
   });

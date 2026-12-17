@@ -13,19 +13,51 @@ import { fromJson } from './utils.mjs';
 export const nameKey = name => name.trim().toLowerCase();
 
 /**
+ * Serializes changes to people. Names, aliases and identities are unique only
+ * through the checks below, and PostgreSQL's READ COMMITTED would let two
+ * concurrent writes both pass them; sqlite's BEGIN IMMEDIATE already
+ * serializes writers. Call it first inside the transaction.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<void>}
+ */
+export const lockPeople = async ({ store }) => {
+  if (store.driver === 'postgres') {
+    await store.get(
+      "SELECT pg_advisory_xact_lock(hashtext('vespiary.people'))"
+    );
+  }
+};
+
+/**
  * Rejects names and aliases that would point at two people: each one, in any
  * case, names exactly one person, so chat and the orchestrator never guess.
+ * Names the person already holds are not checked again, so people whose names
+ * clashed before the check existed can still be edited.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string[]} names - The person's name and aliases
  * @param {string | null} selfId - The person claiming them, if they exist
+ * @param {string[]} [held] - The name and aliases the person has now
  * @returns {Promise<void>}
  */
-export const assertAliasesFree = async ({ store }, names, selfId) => {
+export const assertAliasesFree = async (
+  { store },
+  names,
+  selfId,
+  held = []
+) => {
   const keys = names.map(nameKey);
 
   if (new Set(keys).size !== keys.length) {
     throw invalid('a name or alias is given twice');
+  }
+
+  const heldKeys = new Set(held.map(nameKey));
+  const claimed = keys.filter(key => !heldKeys.has(key));
+
+  if (claimed.length === 0) {
+    return;
   }
 
   const rows = await store.all('SELECT id, name, aliases FROM people');
@@ -36,7 +68,7 @@ export const assertAliasesFree = async ({ store }, names, selfId) => {
     }
 
     const taken = [row.name, ...fromJson(row.aliases, [])];
-    const clash = taken.find(name => keys.includes(nameKey(name)));
+    const clash = taken.find(name => claimed.includes(nameKey(name)));
 
     if (clash) {
       throw conflict(`${clash} already names ${row.name}`);
@@ -46,20 +78,26 @@ export const assertAliasesFree = async ({ store }, names, selfId) => {
 
 /**
  * Rejects permissions naming a project that does not exist, so a typo never
- * silently narrows (or seems to widen) what someone may do.
+ * silently narrows (or seems to widen) what someone may do. Projects the
+ * person was already scoped to pass even when deleted since, so an unrelated
+ * edit does not fail on them.
  *
  * @param {ServiceDeps} deps - The store
  * @param {Person['permissions']} permissions - The permissions to store
+ * @param {Person['permissions']} [stored] - The permissions stored now
  * @returns {Promise<void>}
  */
-export const assertProjectsKnown = async ({ store }, permissions) => {
-  if (!permissions?.projects?.length) {
+export const assertProjectsKnown = async ({ store }, permissions, stored) => {
+  const kept = new Set(stored?.projects ?? []);
+  const added = (permissions?.projects ?? []).filter(name => !kept.has(name));
+
+  if (added.length === 0) {
     return;
   }
 
   const rows = await store.all('SELECT id, name FROM projects');
   const known = new Set(rows.flatMap(row => [row.id, row.name]));
-  const missing = permissions.projects.filter(name => !known.has(name));
+  const missing = added.filter(name => !known.has(name));
 
   if (missing.length > 0) {
     throw invalid(`unknown project ${missing.join(', ')}`);

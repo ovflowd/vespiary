@@ -6,11 +6,16 @@ import { statusLines } from './brief.mjs';
 import {
   CommandError,
   jobLine,
+  jobVisibility,
   mayRun,
   refusalFor,
   resolveJob,
 } from './command-utils.mjs';
-import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
+import {
+  CHAT_LIST_LIMIT,
+  RECENT_JOBS_SCANNED,
+  RECENTLY_FINISHED,
+} from './constants.mjs';
 import { PEOPLE_COMMANDS } from './people-commands.mjs';
 import { QUEUE_COMMANDS } from './queue-commands.mjs';
 
@@ -59,7 +64,7 @@ const COMMANDS = {
   status: {
     usage: '/status',
     help: 'orchestrator, queue and usage at a glance',
-    roles: PERSON_ROLES,
+    permission: 'ask',
     /**
      * Answers with the brief's status lines.
      *
@@ -76,15 +81,17 @@ const COMMANDS = {
   queue: {
     usage: '/queue',
     help: 'the next queued jobs',
-    roles: PERSON_ROLES,
+    permission: 'ask',
     /**
-     * Lists the next queued jobs.
+     * Lists the next queued jobs in the person's projects.
      *
-     * @param {CommandContext} ctx - Services
+     * @param {CommandContext} ctx - Services and who asks
      * @returns {Promise<string>} The queue
      */
-    async run({ services }) {
-      const queued = await services.queue.list({ state: 'queued' });
+    async run(ctx) {
+      const visible = await jobVisibility(ctx);
+      const all = await ctx.services.queue.list({ state: 'queued' });
+      const queued = all.filter(visible);
 
       if (queued.length === 0) {
         return 'The queue is empty.';
@@ -105,22 +112,25 @@ const COMMANDS = {
   jobs: {
     usage: '/jobs',
     help: 'running and recently finished jobs',
-    roles: PERSON_ROLES,
+    permission: 'ask',
     /**
-     * Lists running and recently finished jobs.
+     * Lists running and recently finished jobs in the person's projects.
      *
-     * @param {CommandContext} ctx - Services
+     * @param {CommandContext} ctx - Services and who asks
      * @returns {Promise<string>} Both lists
      */
-    async run({ services }) {
-      const running = await services.jobs.list({
+    async run(ctx) {
+      const visible = await jobVisibility(ctx);
+      const active = await ctx.services.jobs.list({
         state: [...ACTIVE_STATES],
-        limit: CHAT_LIST_LIMIT,
+        limit: RECENT_JOBS_SCANNED,
       });
-      const finished = await services.jobs.list({
+      const done = await ctx.services.jobs.list({
         state: ['succeeded', 'failed', 'parked', 'cancelled'],
-        limit: RECENTLY_FINISHED,
+        limit: RECENT_JOBS_SCANNED,
       });
+      const running = active.filter(visible).slice(0, CHAT_LIST_LIMIT);
+      const finished = done.filter(visible).slice(0, RECENTLY_FINISHED);
 
       return [
         `**Running** (${running.length})`,
@@ -134,16 +144,23 @@ const COMMANDS = {
   job: {
     usage: '/job <id>',
     help: "one job's details",
-    roles: PERSON_ROLES,
+    permission: 'ask',
     /**
      * Describes one job for chat: state, branch, error and result summary.
      *
-     * @param {CommandContext} ctx - Services
+     * @param {CommandContext} ctx - Services and who asks
      * @param {string[]} args - The job id
      * @returns {Promise<string>} Its details
      */
-    async run({ services }, [id]) {
-      const job = await resolveJob(services, id);
+    async run(ctx, [id]) {
+      const job = await resolveJob(ctx.services, id);
+      const visible = await jobVisibility(ctx);
+
+      // The same answer as for a missing job, so ids out of scope are not
+      // confirmed either.
+      if (!visible(job)) {
+        throw new CommandError(`No job \`${id}\`.`);
+      }
       const optional = [
         job.branch ? `Branch \`${job.branch}\`` : null,
         job.error ? `Error: ${truncate(job.error, 300)}` : null,

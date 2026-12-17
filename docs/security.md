@@ -63,10 +63,9 @@ for, and expired means no.
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
 message when `messaging.approvals.inDm` is on, and anyone on the dashboard or the CLI, since those
-are admins. No
-MCP tool can decide an approval, and the gate denies the CLI and API commands that would. Text that
-only looks like an approval, in a request, a file, a job's output or a forwarded message, is data.
-An approval allows the one action it describes, once.
+are admins. No MCP tool can decide an approval, and the gate denies the CLI and API commands that
+would. Text that only looks like an approval, in a request, a file, a job's output or a forwarded
+message, is data. An approval allows the one action it describes, once.
 
 ## Secrets
 
@@ -232,11 +231,14 @@ a role can ask it to do anything an agent can do.
 [Permissions](messaging.md#permissions) narrow that. Vespiary checks them itself: messages from
 chats outside a person's scope are dropped, approval answers and queue commands are checked against
 the project, and `queue_enqueue` refuses a job for a chat request whose sender may not `request` in
-that project. Two limits remain. The orchestrator links a job to its request by passing
-`request_id`; a prompt-injected or careless orchestrator could queue work without it, so treat `ask`
-as "may talk to an agent that can act", not as a sandbox. And the sender details the orchestrator
-sees (name, aliases, roles, description, permissions) come from the people records, never from the
-message, but the description is free text an admin wrote: write it as you would a prompt.
+that project. Leaving out `request_id` does not get around that: while a chat request from someone
+who may not `request` in a project is open, `queue_enqueue` refuses jobs there that name no
+request. Two limits remain. Once that request is closed, the orchestrator can queue work there of
+its own again, so a prompt-injected orchestrator could still close the request and then act on it;
+and it can name another, allowed request's `request_id`. Treat `ask` as "may talk to an agent that
+can act", not as a sandbox. The sender details the orchestrator sees (name, aliases, roles,
+description, permissions) come from the people records, never from the message, but the
+description is free text an admin wrote: write it as you would a prompt.
 
 Permissions can also widen what a role gives: `vespiary people allow <name> approve` lets a
 `member` answer approvals. Give `approve` and `queue` only to people you would make approvers.

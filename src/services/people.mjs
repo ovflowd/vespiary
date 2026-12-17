@@ -15,6 +15,7 @@ import {
 import {
   assertAliasesFree,
   assertProjectsKnown,
+  lockPeople,
   nameKey,
   projectRef,
 } from './people-checks.mjs';
@@ -245,9 +246,12 @@ const assertIdentitiesFree = async ({ store }, identities, selfId) => {
 
   for (const [platform, ids] of Object.entries(identities)) {
     for (const id of ids ?? []) {
+      const wanted = normalizeId(platform, id);
+      // Ids stored before numbers were normalized are compared normalized too,
+      // or one number could end up linked to two people.
       const owner = others.find(person =>
-        (person.identities[/** @type {Platform} */ (platform)] ?? []).includes(
-          id
+        (person.identities[/** @type {Platform} */ (platform)] ?? []).some(
+          stored => normalizeId(platform, stored) === wanted
         )
       );
 
@@ -288,6 +292,7 @@ const create = async (deps, input) => {
   const id = newId(ID_PREFIX.person);
 
   await deps.tx.run(async () => {
+    await lockPeople(deps);
     await assertNameFree(deps, data.name);
 
     const identities = dedupe(data.identities);
@@ -329,6 +334,7 @@ const create = async (deps, input) => {
 const update = async (deps, idOrName, patch) => {
   const data = parseInput(updateSchema, patch, 'person update');
   const id = await deps.tx.run(async () => {
+    await lockPeople(deps);
     const person = await get(deps, idOrName, { lock: true });
 
     if (data.name !== undefined && data.name !== person.name) {
@@ -344,10 +350,13 @@ const update = async (deps, idOrName, patch) => {
     const permissions =
       data.permissions === undefined ? person.permissions : data.permissions;
 
-    await assertAliasesFree(deps, [name, ...aliases], person.id);
+    await assertAliasesFree(deps, [name, ...aliases], person.id, [
+      person.name,
+      ...person.aliases,
+    ]);
 
     if (data.permissions !== undefined) {
-      await assertProjectsKnown(deps, permissions);
+      await assertProjectsKnown(deps, permissions, person.permissions);
     }
 
     await deps.store.run(
@@ -404,6 +413,7 @@ const link = async (deps, idOrName, platform, platformUserId) => {
   );
 
   return deps.tx.run(async () => {
+    await lockPeople(deps);
     const person = await get(deps, idOrName, { lock: true });
 
     await assertIdentitiesFree(deps, { [platform]: [id] }, person.id);
@@ -428,11 +438,14 @@ const link = async (deps, idOrName, platform, platformUserId) => {
 const unlink = (deps, idOrName, platform, platformUserId) =>
   deps.tx.run(async () => {
     const person = await get(deps, idOrName, { lock: true });
+    const unwanted = normalizeId(platform, platformUserId);
 
+    // A number stored before numbers were normalized is compared normalized
+    // too, or unlinking it would report success and keep it trusted.
     await writeIdentities(deps, person.id, {
       ...person.identities,
       [platform]: (person.identities[platform] ?? []).filter(
-        id => id !== normalizeId(platform, platformUserId)
+        id => normalizeId(platform, id) !== unwanted
       ),
     });
 

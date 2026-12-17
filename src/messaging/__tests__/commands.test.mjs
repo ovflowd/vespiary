@@ -93,6 +93,35 @@ describe('chat commands', () => {
     await expectReply('member', 'queue', /1\. `\w{6}` first job/);
   });
 
+  it("limits what read commands show to the person's permissions", async () => {
+    await createProject(t.services, 'secret');
+    const visible = await enqueue('demo work');
+    const hidden = await t.services.queue.enqueue(
+      { project: 'secret', title: 'secret work', prompt: 'do it' },
+      { by: 'test' }
+    );
+    people.scoped = await t.services.people.create({
+      name: 'Sid',
+      permissions: { actions: ['ask'], projects: ['demo'] },
+    });
+    people.silent = await t.services.people.create({
+      name: 'Nia',
+      permissions: { actions: [] },
+    });
+    const queue = await run('scoped', 'queue');
+    assert.match(queue ?? '', /demo work/);
+    assert.doesNotMatch(queue ?? '', /secret work/);
+    const jobs = await run('scoped', 'jobs');
+    assert.doesNotMatch(jobs ?? '', /secret work/);
+    await expectReply('scoped', `job ${visible.id}`, /demo work/);
+    const peek = await run('scoped', `job ${hidden.id}`);
+    assert.doesNotMatch(peek ?? '', /secret work/);
+    assert.match(peek ?? '', /No job/);
+    for (const command of ['status', 'queue', 'jobs', `job ${visible.id}`]) {
+      await expectReply('silent', command, /needs the ask permission/);
+    }
+  });
+
   it('finds a job by the short id shown in chat', async () => {
     const job = await enqueue('look me up');
     await expectReply('member', `job ${job.id.slice(-6)}`, /look me up/);
