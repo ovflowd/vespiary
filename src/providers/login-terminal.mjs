@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
-import { createTmux } from '#orchestrator/tmux.mjs';
+import { createTmux, createTmuxRunner } from '#orchestrator/tmux.mjs';
 
 import {
   LOGIN_OUTPUT_MAX_CHARS,
@@ -199,6 +199,25 @@ export const startTmuxTerminal = async (options, deps) => {
      */
     stop: () => tmux.killSession(),
   };
+};
+
+/**
+ * Ends sign-ins a previous daemon left behind: the unit stops only the daemon
+ * itself (KillMode=process), so after a crash their tmux server, a CLI
+ * waiting at its prompt with no end time, would run on. Nothing else uses
+ * this socket.
+ *
+ * @param {{ run?: (args: string[]) => Promise<string> }} [deps] - Test seam
+ * @returns {Promise<void>}
+ */
+export const clearStaleLogins = async (deps = {}) => {
+  const run = deps.run ?? createTmuxRunner({ socket: LOGIN_TMUX_SOCKET });
+
+  try {
+    await run(['kill-server']);
+  } catch {
+    // No server was running, or tmux is not installed.
+  }
 };
 
 /**

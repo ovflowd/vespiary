@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { LoginProgress, LoginSteps } from '../accounts/sign-in.mjs';
+import {
+  isGone,
+  LoginProgress,
+  LoginSteps,
+  isRunningConflict,
+} from '../accounts/sign-in.mjs';
 
 /**
  * Every text child and the `href`s of a rendered tree, in order.
@@ -79,5 +84,36 @@ describe('sign-in dialog', () => {
     assert.deepEqual(components(done), ['Badge']);
     assert.ok(texts(done).includes('logged in'));
     assert.ok(texts(done).includes('Signed in.'));
+  });
+
+  it('shows a device link before its code is read', () => {
+    const waiting = LoginProgress({
+      session: { state: 'waiting_for_user', url: URL, userCode: null },
+      update,
+    });
+    assert.ok(components(waiting).includes('LoginSteps'));
+    assert.ok(!components(waiting).includes('PasteCode'));
+  });
+
+  it('stops polling only on a sign-in the node no longer knows', () => {
+    assert.equal(isGone({ status: 404 }), true);
+    assert.equal(isGone({ status: 401 }), true);
+    assert.equal(isGone({ status: 500 }), false);
+    assert.equal(isGone({ status: 0 }), false);
+    assert.equal(isGone(null), false);
+  });
+
+  it("offers to stop only the account's own running sign-in", () => {
+    const own = {
+      status: 409,
+      message: 'a sign-in for acc_1 is already running: cancel it',
+    };
+    assert.equal(isRunningConflict(own), true);
+    const limit = {
+      status: 409,
+      message: 'too many sign-ins are running on this node',
+    };
+    assert.equal(isRunningConflict(limit), false);
+    assert.equal(isRunningConflict(null), false);
   });
 });

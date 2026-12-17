@@ -73,7 +73,9 @@ Release notes are generated from the merged pull requests (see
   `GET|DELETE /login-sessions/:id`, `POST /login-sessions/:id/code` (admin only, and only for the
   caller who started the sign-in). New audit actions: `account.login.start`,
   `account.login.finish`, `account.login.fail`. `accounts login` no longer only prints the command:
-  use `--print` for that. See docs/security.md#provider-sign-ins.
+  use `--print` for that. `accounts login --cancel`, `DELETE /accounts/:id/login` and the dialog's
+  "Stop the running sign-in" cancel a sign-in whose follower is gone; a retry from the same token or
+  browser session replaces your own. See docs/security.md#provider-sign-ins.
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

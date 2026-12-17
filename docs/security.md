@@ -113,7 +113,16 @@ sign-in answers only the token or web session that started it: another admin get
   read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
   argument. Device flows (Codex, Grok) run on pipes.
 - A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
-  daemon ends them all.
+  daemon ends them all. The slot is taken before the CLI starts, so two requests at once can't run
+  two logins of one account. Any admin can cancel an account's running sign-in
+  (`DELETE /accounts/:id/login`, `accounts login --cancel`); the answer carries no link or code.
+- The CLI gets `BROWSER=true` and no `DISPLAY`, so it opens nothing on a node with a desktop and
+  always prints the link.
+- A daemon that crashes leaves its sign-ins behind, since the unit stops only the daemon
+  (`KillMode=process`). The next start kills the `vespiary-login` tmux server, which ends Claude
+  Code sign-ins. A device flow on pipes (Codex, Grok) keeps polling until its device code expires
+  (15 minutes for Codex): it can only finish a login someone completes with the code shown before
+  the crash, in the account's own home.
 
 ## The confirmation gate
 

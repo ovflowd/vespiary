@@ -176,4 +176,37 @@ describe('vespiary accounts login', () => {
     assert.ok(rows.length >= 2);
     assert.doesNotMatch(JSON.stringify(rows), /openai|ABCD/);
   });
+
+  it("cancels a sign-in it stops following, and --cancel stops anyone's", async () => {
+    const id = await addAccount('claude', {});
+    const rejected = await run(['accounts', 'login', id], {
+      stdin: 'not a code; rm -rf /\n',
+    });
+    assert.notEqual(rejected.code, 0);
+    const rows = await d.services.audit.list({});
+    const last = rows
+      .filter((/** @type {any} */ row) => row.target === id)
+      .find((/** @type {any} */ row) => row.action === 'account.login.fail');
+    assert.equal(last?.data?.state, 'cancelled');
+
+    const hung = await addAccount('codex', { mode: 'hang' });
+    const admin = await d.services.tokens.create({ label: 'c', role: 'admin' });
+    const started = await d.httpFetch(`/api/v1/accounts/${hung}/login`, {
+      method: 'POST',
+      token: admin.token,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(started.status, 201);
+    const blocked = await run(['accounts', 'login', hung]);
+    assert.notEqual(blocked.code, 0);
+    assert.match(blocked.stderr, /--cancel/);
+
+    const cancelled = await run(['accounts', 'login', hung, '--cancel']);
+    assert.equal(cancelled.code, 0, cancelled.stderr);
+    assert.match(cancelled.stdout, /cancelled the sign-in/);
+    const again = await run(['accounts', 'login', hung, '--cancel']);
+    assert.notEqual(again.code, 0);
+    assert.match(again.stderr, /no sign-in/);
+  });
 });

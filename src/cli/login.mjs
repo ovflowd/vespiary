@@ -4,6 +4,7 @@ import { enc } from './arguments.mjs';
 import { LOGIN_POLL_MS } from './constants.mjs';
 import { readSecret } from './input.mjs';
 import { onInterrupt } from './interrupt.mjs';
+import { isInteractive } from './io.mjs';
 import { CliExit } from './prompts.mjs';
 
 /** @import { Client, CommandContext } from './types.d.ts' */
@@ -44,9 +45,12 @@ const showSteps = (ctx, session) => {
   if (session.userCode) {
     tell(ctx, 'and enter this code:');
     tell(ctx, `  ${ctx.out.style('bold', session.userCode)}`);
-    tell(ctx, ctx.out.style('dim', 'Waiting for you to finish there…'));
-  } else {
+  }
+
+  if (session.state === 'waiting_for_code') {
     tell(ctx, 'Sign in, then paste the code the page shows.');
+  } else {
+    tell(ctx, ctx.out.style('dim', 'Waiting for you to finish there…'));
   }
 };
 
@@ -65,6 +69,42 @@ const readCode = ctx =>
     value: '-',
     label: 'Code from the sign-in page',
   });
+
+/**
+ * Reads a pasted code and sends it. A code the daemon rejects as malformed is
+ * asked for again on a terminal; from a pipe there is no second line to read,
+ * so the error ends the sign-in.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {Client} client - The daemon
+ * @param {{ path: string, session: any }} target - The session's path and
+ * its state
+ * @returns {Promise<any>} The sign-in after the code, or unchanged when the
+ * code was rejected
+ */
+const sendCode = async (ctx, client, { path, session }) => {
+  const code = await readCode(ctx);
+
+  try {
+    const next = await client.post(`${path}/code`, { code });
+    tell(ctx, ctx.out.style('dim', 'Checking the code…'));
+
+    return next;
+  } catch (error) {
+    const retry =
+      /** @type {any} */ (error)?.code === 'E_INVALID' &&
+      ctx.io.stdin.isTTY &&
+      isInteractive(ctx.io);
+
+    if (!retry) {
+      throw error;
+    }
+
+    ctx.out.warn(/** @type {Error} */ (error).message);
+
+    return session;
+  }
+};
 
 /**
  * Follows a sign-in until it ends: shows the link and code, takes a pasted
@@ -90,9 +130,7 @@ const follow = async (ctx, client, started, signal) => {
     }
 
     if (session.state === 'waiting_for_code') {
-      const code = await readCode(ctx);
-      session = await client.post(`${path}/code`, { code });
-      tell(ctx, ctx.out.style('dim', 'Checking the code…'));
+      session = await sendCode(ctx, client, { path, session });
       continue;
     }
 
@@ -104,9 +142,42 @@ const follow = async (ctx, client, started, signal) => {
 };
 
 /**
+ * Cancels a sign-in this command stops following, so it does not hold the
+ * account until it times out. One that ended meanwhile is fine.
+ *
+ * @param {Client} client - The daemon
+ * @param {string} id - The session id
+ * @returns {Promise<void>}
+ */
+const abandon = async (client, id) => {
+  try {
+    await client.delete(`/login-sessions/${enc(id)}`);
+  } catch {
+    // It ended, expired or the daemon went away: nothing is left to stop.
+  }
+};
+
+/**
+ * Cancels whatever sign-in of an account is running, whoever started it.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {Client} client - The daemon
+ * @param {string} id - The account
+ * @returns {Promise<void>}
+ */
+export const cancelLogin = async (ctx, client, id) => {
+  const session = await client.delete(`/accounts/${enc(id)}/login`);
+
+  ctx.out.result(session, () => {
+    ctx.out.success(`cancelled the sign-in of ${id}`);
+  });
+};
+
+/**
  * Signs an account in through the daemon, which runs the provider's own login
  * on its node. Opens nothing: the person opens the link wherever they like.
- * Ctrl-C cancels the sign-in.
+ * Any way out before the end (Ctrl-C, a cancelled prompt, an error) cancels
+ * the sign-in.
  *
  * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
@@ -131,11 +202,12 @@ export const runGuidedLogin = async (ctx, client, { id, method }) => {
   try {
     session = await follow(ctx, client, started, interrupt.signal);
   } catch (error) {
+    await abandon(client, started.id);
+
     if (!interrupt.signal.aborted) {
       throw error;
     }
 
-    await client.delete(`/login-sessions/${enc(started.id)}`);
     tell(ctx, 'Sign-in cancelled.');
     throw new CliExit(INTERRUPTED);
   }

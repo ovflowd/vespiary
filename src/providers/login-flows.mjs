@@ -93,6 +93,10 @@ export const CODEX_LOGIN_FLOWS = Object.freeze([
   },
 ]);
 
+/** A Grok device code: see GROK_LOGIN_FLOWS. */
+const GROK_USER_CODE =
+  /(?<![\w-])(?:(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})?|[A-Z]{4,12}(?:-[A-Z]{4,12})?)(?![\w-])/;
+
 /** @type {readonly LoginFlow[]} */
 export const GROK_LOGIN_FLOWS = Object.freeze([
   {
@@ -103,8 +107,12 @@ export const GROK_LOGIN_FLOWS = Object.freeze([
     authKind: 'cli_login',
     tty: false,
     urlHosts: ['x.ai', 'grok.com'],
-    userCodeAfter: /code/i,
-    userCode: /\b[A-Z0-9]{4}-?[A-Z0-9]{4}\b/,
+    // Grok publishes no sample output. The label is the word "code" on its
+    // own, never inside a link or a flag such as --device-code; the code is
+    // 4-12 letters or digits with an optional dash, with a digit or in
+    // capitals so an ordinary word after the label never counts.
+    userCodeAfter: /(?<![\w/.=?&-])code\b(?![-/=.&])/i,
+    userCode: GROK_USER_CODE,
     success: /Successfully (?:logged|signed) in|Login successful/i,
     failures: [],
   },
