@@ -18,8 +18,11 @@ import { orchestratorOf, readManifest, runnerLayout } from './manifest.mjs';
  * } from './types.d.ts'
  */
 
-/** systemd needs `%d` and `LoadCredential=` (248) and `SocketBind*` (249). */
-const MIN_SYSTEMD = 250;
+/**
+ * The units need `LoadCredential=` (247), `SocketBind*` (249) and the `%d`
+ * specifier (251): before 251, `%d` fails the unit's load.
+ */
+const MIN_SYSTEMD = 251;
 
 /**
  * polkit reads JavaScript rules from 0.106 on. Before that (Ubuntu 22.04 and

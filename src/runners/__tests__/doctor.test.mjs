@@ -33,12 +33,22 @@ describe('runner host checks', () => {
     });
   });
 
-  it('refuses Ubuntu 22.04, whose polkit ignores the rule', async () => {
-    const checks = await hostWith(250, false);
+  it('refuses Ubuntu 22.04: systemd 249, polkit 0.105', async () => {
+    const checks = await hostWith(249, false);
     assert.deepEqual(checks, {
-      systemd: true,
+      systemd: false,
       polkit: false,
     });
+  });
+
+  it('refuses systemd 250, which fails the units on %d', async () => {
+    const checks = await hostWith(250, true);
+    assert.deepEqual(checks, { systemd: false, polkit: true });
+  });
+
+  it('passes systemd 251, the first with %d', async () => {
+    const checks = await hostWith(251, true);
+    assert.deepEqual(checks, { systemd: true, polkit: true });
   });
 
   it('refuses a host where neither version can be read', async () => {

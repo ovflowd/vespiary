@@ -54,10 +54,10 @@ the other kinds.
 
 ## Requirements
 
-- Linux with systemd 250 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer.
-  `LoadCredential=`, `%d` and `SocketBindDeny=` need that systemd, and the rule that lets the
-  daemon drive exactly these units needs a polkit that reads JavaScript rules. Ubuntu 22.04
-  (systemd 249, polkit 0.105) and 20.04 (systemd 245) cannot run them: on 20.04 the units fail to
+- Linux with systemd 251 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer.
+  `LoadCredential=` (247), `SocketBindDeny=` (249) and `%d` (251) need that systemd, and the rule
+  that lets the daemon drive exactly these units needs a polkit that reads JavaScript rules. Ubuntu
+  22.04 (systemd 249, polkit 0.105) and 20.04 (systemd 245) cannot run them: the units fail to
   load `%d`, and polkit ignores the rule. `vespiary install runners` checks both and refuses.
 - The `claude` binary, version 2.1.341 or later (`--health-host`), installed by root.
 - For containers in sessions: `uidmap` and `docker-ce-rootless-extras` (rootless Docker for each
@@ -683,8 +683,8 @@ See also [security.md](security.md).
 
 ## Not yet verified
 
-Nothing here has run against claude.ai yet. The only live test so far, on an Ubuntu 20.04 host,
-confirmed that it cannot run the units and that the vendor flags exist in 2.1.351. These are
-untested on a supported host: the units under systemd 250+, the polkit rule's `unit` and `verb` details, the hook's work-order hand-off and slot
+Nothing here has run against claude.ai yet. The two live tests so far, on an Ubuntu 20.04 host,
+confirmed that it cannot run the units and that the vendor flags exist in 2.1.351 and 2.1.352. These are
+untested on a supported host: the units under systemd 251+, the polkit rule's `unit` and `verb` details, the hook's work-order hand-off and slot
 selection, session survival across an orchestrator restart, rootless Docker through the global user
 unit, the reset script, and the advisory `settings.json` deny on `/run/credentials`.
