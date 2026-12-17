@@ -168,6 +168,7 @@ describe('module registry', () => {
         'auth',
         'mcp',
         'cluster',
+        'git',
         'metrics',
         'executor',
         'janitor',

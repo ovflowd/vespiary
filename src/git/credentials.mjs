@@ -1,0 +1,196 @@
+import { z } from 'zod';
+
+import { invalid } from '#core/errors.mjs';
+import { parseInput } from '#services/utils.mjs';
+
+import {
+  APP_TRANSPORT_PERMISSIONS,
+  HTTPS_USERNAMES,
+  REFRESH_BEFORE_MS,
+} from './constants.mjs';
+import { apiBase, webBase } from './hosts.mjs';
+import { expectOk, hostRequest } from './http.mjs';
+import { mintInstallationToken } from './minting.mjs';
+
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
+
+/** What an `oauth` account keeps in its secret. */
+export const oauthSecretSchema = z.strictObject({
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).nullable().default(null),
+  clientSecret: z.string().min(1).nullable().default(null),
+});
+
+/** @typedef {z.output<typeof oauthSecretSchema>} OauthSecret */
+
+/**
+ * @typedef {object} CredentialDeps
+ * @property {Pick<Services, 'git' | 'secrets'>} services - Accounts and
+ * secrets
+ * @property {HostDeps} host - fetch, the clock and binaries
+ */
+
+/**
+ * An account's stored secret, in-process only.
+ *
+ * @param {Pick<Services, 'secrets'>} services - The secrets service
+ * @param {GitAccountRecord} account - The account
+ * @returns {Promise<string>} The plaintext
+ */
+export const accountSecret = async (services, account) => {
+  const value = await services.secrets.resolve(account.secretRef);
+  if (!value) {
+    throw invalid(`git account ${account.label} has no secret`);
+  }
+
+  return value;
+};
+
+/**
+ * Parses an `oauth` account's secret.
+ *
+ * @param {string} value - The stored JSON
+ * @returns {OauthSecret} The tokens
+ */
+export const parseOauthSecret = value => {
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    parsed = { accessToken: value };
+  }
+
+  return parseInput(oauthSecretSchema, parsed, 'oauth secret');
+};
+
+/**
+ * Refreshes an OAuth token that is about to expire, when the host gave a
+ * refresh token (GitHub Apps also need the client secret). Stores the new
+ * tokens.
+ *
+ * @param {CredentialDeps} deps - Services and host access
+ * @param {GitAccountRecord} account - An `oauth` account
+ * @param {OauthSecret} secret - Its tokens
+ * @returns {Promise<string>} A usable access token
+ */
+const refreshed = async (deps, account, secret) => {
+  const due =
+    account.expiresAt !== null &&
+    account.expiresAt - deps.host.now() < REFRESH_BEFORE_MS;
+  const github = account.hostType === 'github';
+  if (
+    !due ||
+    !secret.refreshToken ||
+    !account.clientId ||
+    (github && !secret.clientSecret)
+  ) {
+    return secret.accessToken;
+  }
+
+  const url = github
+    ? `${webBase(account)}/login/oauth/access_token`
+    : `${webBase(account)}/oauth/token`;
+  const response = await hostRequest(deps.host.fetch, url, {
+    method: 'POST',
+    form: {
+      grant_type: 'refresh_token',
+      refresh_token: secret.refreshToken,
+      client_id: account.clientId,
+      ...(secret.clientSecret ? { client_secret: secret.clientSecret } : {}),
+    },
+  });
+  expectOk(response, 'refresh the OAuth token');
+  const body = response.body ?? {};
+  if (typeof body.access_token !== 'string') {
+    throw invalid(
+      `refreshing the OAuth token failed: ${body.error ?? 'no token'}`
+    );
+  }
+
+  const next = {
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token ?? secret.refreshToken,
+    clientSecret: secret.clientSecret,
+  };
+  await deps.services.git.updateAccount(account.id, {
+    secret: JSON.stringify(next),
+    expiresAt: body.expires_in
+      ? deps.host.now() + Number(body.expires_in) * 1000
+      : null,
+  });
+
+  return next.accessToken;
+};
+
+/**
+ * An HTTPS token for an account: the stored one, a refreshed OAuth token, or
+ * a GitHub App installation token minted for the one repository.
+ *
+ * @param {CredentialDeps} deps - Services and host access
+ * @param {GitAccountRecord} account - The account
+ * @param {{ repo?: string | null, permissions?: Readonly<Record<string, string>> }}
+ * [scope] - The repository an App token is for, and its permissions (clone
+ * and push by default)
+ * @returns {Promise<{ token: string, expiresAt: number | null, minted: boolean }>}
+ * The token, its expiry and whether it was minted now
+ */
+export const httpsToken = async (deps, account, scope = {}) => {
+  const secret = await accountSecret(deps.services, account);
+  if (account.method === 'token') {
+    return { token: secret, expiresAt: account.expiresAt, minted: false };
+  }
+
+  if (account.method === 'oauth') {
+    const parsed = parseOauthSecret(secret);
+    const token = await refreshed(deps, account, parsed);
+    const current = await deps.services.git.getAccount(account.id);
+
+    return { token, expiresAt: current.expiresAt, minted: false };
+  }
+
+  if (account.method === 'github-app') {
+    if (!scope.repo) {
+      throw invalid('a GitHub App token is minted for one repository');
+    }
+
+    const minted = await mintInstallationToken(
+      deps.host,
+      {
+        apiUrl: /** @type {string} */ (apiBase(account)),
+        appId: /** @type {string} */ (account.appId),
+        privateKey: secret,
+      },
+      {
+        path: scope.repo,
+        permissions: { ...(scope.permissions ?? APP_TRANSPORT_PERMISSIONS) },
+      }
+    );
+
+    return { ...minted, minted: true };
+  }
+
+  throw invalid(`git account ${account.label} uses SSH, not a token`);
+};
+
+/**
+ * The HTTPS username git sends with an account's token.
+ *
+ * @param {GitAccountRecord} account - The account
+ * @returns {string} The username
+ */
+export const httpsUsername = account => {
+  if (account.method === 'github-app') {
+    return HTTPS_USERNAMES['github-app'];
+  }
+
+  if (account.username) {
+    return account.username;
+  }
+
+  if (account.lastCheck?.login && account.hostType !== 'gitlab') {
+    return account.lastCheck.login;
+  }
+
+  return HTTPS_USERNAMES[account.hostType];
+};

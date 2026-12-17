@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { LEASE_HEARTBEAT_TIMEOUT_MS } from './constants.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
+/** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
 /** @import { Job, NodeInfo } from '#services/types.d.ts' */
 /**
  * @import {
@@ -142,6 +143,9 @@ export const createRemoteQueueClient = options => {
   // its retry carries the same id.
   /** @type {string | null} */
   let pendingLease = null;
+  // What the primary said it serves, from its last join or heartbeat.
+  /** @type {string[] | null} */
+  let features = null;
 
   return {
     remote: true,
@@ -163,7 +167,12 @@ export const createRemoteQueueClient = options => {
      * @returns {Promise<{ node: NodeInfo, primary: PrimaryInfo }>} The node
      * row and the primary's info
      */
-    join: info => primary.request('POST', '/cluster/join', info),
+    async join(info) {
+      const result = await primary.request('POST', '/cluster/join', info);
+      features = result?.primary?.features ?? [];
+
+      return result;
+    },
 
     /**
      * Node liveness for the primary's registry, with the latest host stats.
@@ -171,8 +180,21 @@ export const createRemoteQueueClient = options => {
      * @param {{ stats?: Record<string, unknown> }} [update] - The host stats
      * @returns {Promise<{ draining: boolean }>} Whether the node is draining
      */
-    nodeHeartbeat: (update = {}) =>
-      primary.request('POST', '/cluster/node', update),
+    async nodeHeartbeat(update = {}) {
+      const result = await primary.request('POST', '/cluster/node', update);
+      features = result?.features ?? [];
+
+      return result;
+    },
+
+    /**
+     * Whether the primary serves a feature, from its last join or heartbeat.
+     *
+     * @param {string} feature - A `PRIMARY_FEATURES` name
+     * @returns {boolean | null} Null before the primary has answered
+     */
+    supports: feature =>
+      features === null ? null : features.includes(feature),
 
     /**
      * Sends this node's updates report and takes back its pending update
@@ -226,6 +248,36 @@ export const createRemoteQueueClient = options => {
 
       return result.jobs;
     },
+
+    /**
+     * The primary's git grant for a job this node holds: identity, signing
+     * descriptor and credentials from its accounts and profiles.
+     *
+     * @param {string} id - The job
+     * @param {string} leaseToken - The lease's fencing token
+     * @param {GrantPurpose} purpose - Cloning for the job, or pushing
+     * @returns {Promise<GitGrant>} The grant
+     */
+    gitGrant: (id, leaseToken, purpose) =>
+      primary.request(
+        'POST',
+        '/cluster/git/grant',
+        leaseBody(id, leaseToken, { purpose })
+      ),
+
+    /**
+     * Asks the primary to revoke the tokens it minted for a job.
+     *
+     * @param {string} id - The job
+     * @param {string} leaseToken - The lease's fencing token
+     * @returns {Promise<{ revoked: number }>} How many were revoked
+     */
+    gitRelease: (id, leaseToken) =>
+      primary.request(
+        'POST',
+        '/cluster/git/release',
+        leaseBody(id, leaseToken)
+      ),
 
     usage: remoteRecorder(primary, '/cluster/usage'),
     samples: remoteRecorder(primary, '/cluster/samples'),

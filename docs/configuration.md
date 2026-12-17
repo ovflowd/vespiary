@@ -287,7 +287,7 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | Key                          | Default                          | Meaning                                                                                                                                       |
 | ---------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `executor.launcher`          | `auto`                           | `systemd` (a transient user unit per job, with cgroup accounting), `detached` (a process group) or `auto` (systemd if a user manager answers) |
-| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes                                                                         |
+| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes, when no [git profile](cli.md#git) applies                              |
 | `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`, which no forge verifies: set a verified one when signing is on                                   |
 | `executor.signing.enabled`   | `false`                          | Sign those commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                           |
 | `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |

@@ -1,0 +1,162 @@
+import { useState } from 'preact/hooks';
+
+import { ActionButton, CopyButton } from '../../components/buttons.mjs';
+import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
+import {
+  ACTIONS_COLUMN,
+  Badge,
+  Card,
+  CliHint,
+  DataTable,
+  Empty,
+  Loaded,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
+import { ProfileForm } from './profile-form.mjs';
+import { CheckBadge } from './shared.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** The toast tone of a check status. */
+const TOAST_TONES = /** @type {Record<string, 'ok' | 'info' | 'danger'>} */ ({
+  ok: 'ok',
+  warn: 'info',
+  fail: 'danger',
+});
+
+const SIGNING = /** @type {Record<string, string>} */ ({
+  none: 'unsigned',
+  signer: 'signer socket',
+  ssh: 'SSH key',
+  gpg: 'GPG key',
+});
+
+/**
+ * Checks a profile's key is registered on its host.
+ *
+ * @param {any} profile - The profile
+ * @returns {Promise<void>}
+ */
+const checkProfile = async profile => {
+  try {
+    const check = await api.post(
+      `/git/profiles/${encodeURIComponent(profile.id)}/check`
+    );
+    toast(
+      `${profile.name}: ${check.status}: ${check.detail}`,
+      TOAST_TONES[check.status] ?? 'info'
+    );
+  } catch (error) {
+    toastError(error);
+  }
+};
+
+/**
+ * Removes a profile after a confirmation.
+ *
+ * @param {any} profile - The profile
+ * @returns {Promise<void>}
+ */
+const removeProfile = async profile => {
+  const ok = await confirmAction({
+    title: `Remove the git profile “${profile.name}”?`,
+    body: 'Its signing key is deleted. Projects mapped to it must be moved first.',
+    confirmLabel: 'Remove',
+    danger: true,
+  });
+  if (ok) {
+    await api.del(`/git/profiles/${encodeURIComponent(profile.id)}`);
+    toast('Profile removed.', 'ok');
+  }
+};
+
+/**
+ * Where a profile applies by default.
+ *
+ * @param {{ profile: any }} props - The profile
+ * @returns {Markup} The badges
+ */
+const Defaults = ({ profile }) =>
+  html`${profile.isDefault ? html`<${Badge} plain=${true}>default<//>` : null}
+  ${profile.hosts.map((/** @type {string} */ host) => html` <${Badge} plain=${true}>${host}<//>`)}`;
+
+/**
+ * One profile row.
+ *
+ * @param {{ profile: any }} props - The profile
+ * @returns {Markup} The row
+ */
+const ProfileRow = ({ profile }) =>
+  html`<tr>
+    <th scope="row">${profile.name} <${Defaults} profile=${profile} /></th>
+    <td>
+      ${profile.userName}
+      <div class="muted small">${profile.userEmail}</div>
+    </td>
+    <td>${SIGNING[profile.signing] ?? profile.signing}</td>
+    <td><${CheckBadge} check=${profile.lastCheck} /></td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}
+        ${profile.signing === 'none' ? null : html`<${ActionButton} class="small" onClick=${() => checkProfile(profile)}>Check<//>`}
+        <${ActionButton}
+          class="small danger"
+          onClick=${() => removeProfile(profile)}
+          >Remove<//
+        >
+      </div>
+    </td>
+  </tr>`;
+
+/**
+ * Commit profiles: who commits, and how commits are signed.
+ *
+ * @param {{ data: any, loading: boolean, reload: () => Promise<void> }} props
+ * - GET /git, whether it loads, and a reload
+ * @returns {Markup} The panel
+ */
+export const ProfilesPanel = ({ data, loading, reload }) => {
+  const [open, setOpen] = useState(false);
+  /** @type {any[]} */
+  const profiles = data?.profiles ?? [];
+  /** Closes the dialog and reloads. */
+  const close = () => {
+    setOpen(false);
+    void reload();
+  };
+
+  return html`<div class="stack">
+    <div class="row end">
+      <button type="button" class="primary" onClick=${() => setOpen(true)}>
+        <${Icon} name="plus" />Add profile
+      </button>
+    </div>
+    <${Loaded}
+      loading=${loading}
+      empty=${profiles.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No profiles">Commits use executor.gitUser of each node. A default profile applies on every node, satellites included.<//><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="Git profiles"
+        columns=${['Profile', 'Commits as', 'Signing', 'Last check', ACTIONS_COLUMN]}
+      >
+        ${profiles.map(profile => html`<${ProfileRow} profile=${profile} />`)}
+      <//>
+    <//>
+    <${CliHint}
+      cli="vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default"
+    />
+    <${Modal}
+      open=${open}
+      title="Add a git profile"
+      onClose=${close}
+      wide=${true}
+    >
+      ${open ? html`<${ProfileForm} accounts=${data?.accounts ?? []} onDone=${close} />` : null}
+    <//>
+  </div>`;
+};

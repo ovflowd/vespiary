@@ -8,6 +8,7 @@ import {
   GIT_AUTH_ENV,
   KILL_SLACK_MS,
 } from './constants.mjs';
+import { createGitGrants } from './git-access.mjs';
 import { gitEnv } from './git.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
 
@@ -128,6 +129,7 @@ export const createRuntime = (ctx, options, { release }) => {
     paths: ctx.paths,
     log,
     queue: getQueue(ctx),
+    git: createGitGrants(ctx, options.git),
     usage: getUsage(ctx),
     baseEnv,
     gitEnvironment,

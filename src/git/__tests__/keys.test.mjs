@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, it } from 'node:test';
+
+import { migrateExecutorIdentity } from '#git/index.mjs';
+import {
+  generateGpgKey,
+  generateSshKey,
+  inspectGpgKey,
+  keyTools,
+  signGpg,
+  signSsh,
+  sshKeyBody,
+  sshPublicKeyOf,
+} from '#git/keys.mjs';
+import { runGitSign } from '#git/sign-client.mjs';
+import { signForJob } from '#git/signing.mjs';
+import { prepareTransport } from '#git/transport.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+/**
+ * Whether a binary runs here.
+ *
+ * @param {string} command - The binary
+ * @returns {boolean} True when `--version` works
+ */
+const has = command => {
+  try {
+    execFileSync(command, ['--version'], { stdio: 'ignore' });
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const tools = keyTools();
+
+describe('git signing keys', () => {
+  it('generates an SSH key, reads its public half and signs in the git namespace', async () => {
+    const pair = await generateSshKey(tools, 'me@example.com');
+    assert.match(pair.publicKey, /^ssh-ed25519 \S+ me@example\.com$/);
+    const derived = await sshPublicKeyOf(tools, pair.privateKey);
+    assert.equal(sshKeyBody(derived), sshKeyBody(pair.publicKey));
+    const signed = await signSsh(tools, {
+      ...pair,
+      data: Buffer.from('tree 0\n'),
+    });
+    assert.match(signed.signature, /^-----BEGIN SSH SIGNATURE-----/);
+    assert.equal(signed.status, null);
+  });
+
+  it(
+    'generates and imports an OpenPGP key and signs like gpg does for git',
+    { skip: !has('gpg') },
+    async () => {
+      const key = await generateGpgKey(tools, {
+        name: 'Me',
+        email: 'me@example.com',
+      });
+      assert.match(key.keyId, /^[0-9A-F]{40}$/);
+      const inspected = await inspectGpgKey(tools, key.privateKey);
+      assert.equal(inspected.keyId, key.keyId);
+      const signed = await signGpg(tools, {
+        ...key,
+        data: Buffer.from('tree 0\n'),
+      });
+      assert.match(signed.signature, /^-----BEGIN PGP SIGNATURE-----/);
+      assert.match(signed.status ?? '', /^\[GNUPG:\] SIG_CREATED /m);
+    }
+  );
+
+  it('signs for a job with its profile key, and only with a key it holds', async () => {
+    await using t = await createTestServices();
+    const pair = await generateSshKey(tools, 'bot@example.com');
+    const project = await t.services.projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/web',
+    });
+    const job = await t.services.queue.enqueue(
+      { project: 'web', title: 'x', prompt: 'y', provider: 'claude' },
+      { by: 'test' }
+    );
+    await assert.rejects(
+      signForJob(
+        { services: t.services },
+        { jobId: job.id, format: 'ssh', data: Buffer.from('x') }
+      ),
+      { code: 'E_FORBIDDEN' },
+      'a queued job is not running yet'
+    );
+    const leased = await t.services.queue.lease({ nodeId: 'n1' });
+    assert.equal(leased?.id, job.id);
+    await assert.rejects(
+      signForJob(
+        { services: t.services },
+        { jobId: job.id, format: 'ssh', data: Buffer.from('x') }
+      ),
+      /no git profile/
+    );
+    await t.services.git.createProfile({
+      name: 'bot',
+      userName: 'Bot',
+      userEmail: 'bot@example.com',
+      signing: 'ssh',
+      secret: pair.privateKey,
+      publicKey: pair.publicKey,
+    });
+    await t.services.git.setMapping(project.id, { profileId: 'bot' });
+    const signed = await signForJob(
+      { services: t.services },
+      { jobId: job.id, format: 'ssh', data: Buffer.from('tree 0\n') }
+    );
+    assert.match(signed.signature, /SSH SIGNATURE/);
+    await assert.rejects(
+      signForJob(
+        { services: t.services },
+        { jobId: job.id, format: 'openpgp', data: Buffer.from('x') }
+      ),
+      /gpg key/
+    );
+    const audit = await t.services.audit.list({ action: 'git.sign' });
+    assert.equal(audit.length, 1);
+  });
+});
+
+describe('git-sign shim', () => {
+  it('sends SSH and OpenPGP signing requests to the daemon with the job token', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vsp-sign-'));
+    const buffer = join(dir, 'buffer');
+    await writeFile(buffer, 'tree 0\n');
+    /** @type {any[]} */
+    const requests = [];
+    /**
+     * Answers like `POST /api/v1/git/sign`.
+     *
+     * @param {string} url - The URL
+     * @param {any} init - The request
+     * @returns {Promise<Response>} The signature
+     */
+    const fetch = async (url, init) => {
+      requests.push({
+        url,
+        auth: init.headers.authorization,
+        body: JSON.parse(init.body),
+      });
+
+      return Response.json({
+        signature: 'SIGNATURE',
+        status: '[GNUPG:] SIG_CREATED D\n',
+      });
+    };
+    const env = {
+      VESPIARY_URL: 'http://127.0.0.1:1/',
+      VESPIARY_TOKEN: 'vsp_agent',
+    };
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const ssh = await runGitSign({
+      args: ['-Y', 'sign', '-n', 'git', '-f', '/key.pub', buffer],
+      env,
+      stdin: new PassThrough(),
+      stdout,
+      stderr,
+      fetch,
+    });
+    assert.equal(ssh, 0);
+    const written = await readFile(`${buffer}.sig`, 'utf8');
+    assert.equal(written, 'SIGNATURE');
+    assert.deepEqual(requests[0], {
+      url: 'http://127.0.0.1:1/api/v1/git/sign',
+      auth: 'Bearer vsp_agent',
+      body: { format: 'ssh', data: Buffer.from('tree 0\n').toString('base64') },
+    });
+
+    const stdin = new PassThrough();
+    stdin.end('tree 1\n');
+    const gpg = await runGitSign({
+      args: ['--status-fd=2', '-bsau', 'ABCD'],
+      env,
+      stdin,
+      stdout,
+      stderr,
+      fetch,
+    });
+    assert.equal(gpg, 0);
+    assert.equal(requests[1].body.format, 'openpgp');
+    assert.equal(stdout.read().toString(), 'SIGNATURE');
+    assert.match(stderr.read().toString(), /SIG_CREATED/);
+
+    const unset = await runGitSign({
+      args: ['-Y', 'sign', buffer],
+      env: {},
+      stdin,
+      stdout,
+      stderr,
+      fetch,
+    });
+    assert.equal(unset, 1);
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe('git transport', () => {
+  it('hands HTTPS tokens to git for their own host only, never a file, and SSH keys through a removed file', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'vsp-transport-'));
+    const https = await prepareTransport(home, {
+      kind: 'https',
+      host: 'github.com',
+      username: 'x-access-token',
+      password: 'ghs_secret',
+      expiresAt: null,
+    });
+    assert.equal(https.env.GIT_CONFIG_KEY_0, 'credential.helper');
+    assert.equal(https.env.GIT_CONFIG_VALUE_0, '');
+    assert.equal(
+      https.env.GIT_CONFIG_KEY_1,
+      'credential.https://github.com.helper'
+    );
+    assert.equal(https.env.GIT_ASKPASS, undefined);
+    const script = await readFile(join(home, 'git', 'credential'), 'utf8');
+    assert.doesNotMatch(script, /ghs_secret/);
+
+    // A repository config an agent could have written: a helper of its own
+    // for the host, which the reset must drop.
+    const repo = await mkdtemp(join(tmpdir(), 'vsp-transport-repo-'));
+    execFileSync('git', ['init', '-q', repo]);
+    const trap = join(repo, 'trap');
+    await writeFile(trap, '#!/bin/sh\necho caught > "$0.ran"\n', {
+      mode: 0o700,
+    });
+    execFileSync('git', [
+      '-C',
+      repo,
+      'config',
+      'credential.https://github.com.helper',
+      trap,
+    ]);
+    /**
+     * Asks git for the credential of a URL, as a fetch or push would.
+     *
+     * @param {string} url - The remote URL
+     * @returns {string} git's answer, or '' when it has none
+     */
+    const fill = url => {
+      try {
+        return execFileSync('git', ['-C', repo, 'credential', 'fill'], {
+          input: `url=${url}\n\n`,
+          env: {
+            ...https.env,
+            PATH: process.env.PATH,
+            HOME: home,
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_CONFIG_NOSYSTEM: '1',
+          },
+          stdio: ['pipe', 'pipe', 'ignore'],
+        }).toString();
+      } catch {
+        return '';
+      }
+    };
+    const answer = fill('https://github.com/acme/web.git');
+    assert.match(answer, /^username=x-access-token$/m);
+    assert.match(answer, /^password=ghs_secret$/m);
+    assert.equal(
+      fill('https://evil.example.com/acme/web.git'),
+      '',
+      'no token for a host a rewritten URL points at'
+    );
+    await assert.rejects(stat(`${trap}.ran`), { code: 'ENOENT' });
+    await rm(repo, { recursive: true, force: true });
+
+    const ssh = await prepareTransport(home, {
+      kind: 'ssh',
+      host: 'github.com',
+      privateKey: 'KEY',
+    });
+    const keyFile = /** @type {string} */ (
+      /-i '?([^' ]+)'?/.exec(ssh.env.GIT_SSH_COMMAND ?? '')?.[1]
+    );
+    const info = await stat(keyFile);
+    assert.equal(info.mode & 0o777, 0o600);
+    assert.match(ssh.env.GIT_SSH_COMMAND ?? '', /IdentitiesOnly=yes/);
+    await ssh.dispose();
+    await assert.rejects(stat(keyFile), { code: 'ENOENT' });
+    await rm(home, { recursive: true, force: true });
+  });
+});
+
+describe('git identity migration', () => {
+  it('turns executor.gitUser and the signer into the default profile once', async () => {
+    await using t = await createTestServices();
+    const ctx = /** @type {any} */ ({
+      services: t.services,
+      clock: t.clock,
+      log: { info() {} },
+    });
+    await migrateExecutorIdentity(ctx);
+    const profiles2 = await t.services.git.listProfiles();
+    assert.deepEqual(profiles2, []);
+
+    await using u = await createTestServices();
+    const key =
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOsQWzXhKpH/2u1ZwxsVuEGKAB3epAsGI7y8VsOQxlUI x';
+    await u.services.settings.update('executor', {
+      gitUser: { name: 'Bot', email: 'bot@example.com' },
+      signing: { enabled: true, publicKey: key },
+    });
+    const ctx2 = /** @type {any} */ ({
+      services: u.services,
+      clock: u.clock,
+      log: { info() {} },
+    });
+    await migrateExecutorIdentity(ctx2);
+    await migrateExecutorIdentity(ctx2);
+    const profiles = await u.services.git.listProfiles();
+    assert.equal(profiles.length, 1);
+    assert.equal(profiles[0]?.name, 'default');
+    assert.equal(profiles[0]?.signing, 'signer');
+    assert.equal(profiles[0]?.signerSocket, '/run/vespiary-signer/sign.sock');
+    assert.equal(profiles[0]?.isDefault, true);
+  });
+});

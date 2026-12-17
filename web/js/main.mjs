@@ -18,6 +18,7 @@ import {
   LoginPage,
   UnreachablePage,
 } from './pages/auth.mjs';
+import { GitPage } from './pages/git.mjs';
 import { JobPage } from './pages/job.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
@@ -58,6 +59,7 @@ const ROUTES = [
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/accounts', 'Accounts', () => html`<${AccountsPage} />`],
+  ['/git', 'Git', () => html`<${GitPage} />`],
   ['/messaging', 'Messaging & people', () => html`<${MessagingPage} />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],
   [

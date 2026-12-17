@@ -27,6 +27,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | auth         | Passkeys, the setup code, invites and web sessions                                            |
 | mcp          | The MCP server at `/mcp`                                                                      |
 | cluster      | Leader election, node health and the routes satellites use                                    |
+| git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get         |
 | metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                         |
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                   |
 | janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked     |
@@ -92,7 +93,9 @@ For each job, the executor:
    [usage windows](providers.md#usage-windows), then least recent use, skipping accounts that hit a
    rate limit within the cooldown, accounts waiting for a [usage limit](#usage-limits) to reset and
    accounts whose window was last seen full.
-2. Fetches the project into a blobless clone in `repos/<project>`, shared by its jobs, and creates
+2. Asks for the job's [git grant](design/git-profiles.md#grants) (its project's account and
+   profile, from the primary on a satellite) and, with its credential, fetches the project into a
+   blobless clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
    ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
    from the folder itself. A plain folder allows read-only jobs only.

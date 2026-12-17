@@ -29,6 +29,8 @@ export const TUNNEL_REQUESTS = Object.freeze({
     '/cluster/usage',
     '/cluster/samples',
     '/cluster/updates',
+    '/cluster/git/grant',
+    '/cluster/git/release',
   ],
 });
 

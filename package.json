@@ -37,6 +37,7 @@
     "#config/*": "./src/config/*",
     "#core/*": "./src/core/*",
     "#executor/*": "./src/executor/*",
+    "#git/*": "./src/git/*",
     "#janitor/*": "./src/janitor/*",
     "#mcp/*": "./src/mcp/*",
     "#messaging/*": "./src/messaging/*",

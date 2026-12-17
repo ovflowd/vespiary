@@ -1,0 +1,188 @@
+import { z } from 'zod';
+
+import {
+  jobFor,
+  requireAdmin,
+  requireRead,
+  requireRole,
+} from '#api/auth/guard.mjs';
+import { authOf, mountRoutes, validate } from '#api/helpers.mjs';
+import { assertLeasedBy, nodeOf, requireNode } from '#cluster/binding.mjs';
+import { invalid } from '#core/errors.mjs';
+import { publicView } from '#services/git.mjs';
+
+import { MAX_SIGN_BYTES } from './constants.mjs';
+import { doctorChecks } from './doctor.mjs';
+import { buildGrant, releaseGrants } from './grant.mjs';
+import { manageRoutes, projectRows } from './routes-manage.mjs';
+import { signForJob } from './signing.mjs';
+
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { DeviceFlows } from './device.mjs' */
+/** @import { HostDeps } from './types.d.ts' */
+
+/**
+ * @typedef {ModuleContext & { host: HostDeps, devices: DeviceFlows }} GitRouteContext
+ */
+
+const signBody = z.strictObject({
+  jobId: z.string().min(1).max(100).optional(),
+  format: z.enum(['ssh', 'openpgp']),
+  data: z.base64().max(Math.ceil((MAX_SIGN_BYTES * 4) / 3) + 4),
+});
+
+const grantBody = z.strictObject({
+  jobId: z.string().min(1).max(100),
+  leaseToken: z.string().min(1).max(200),
+  purpose: z.enum(['job', 'push']).default('job'),
+});
+
+const releaseBody = z.strictObject({
+  jobId: z.string().min(1).max(100),
+  leaseToken: z.string().min(1).max(200),
+});
+
+/**
+ * Accounts, profiles and what each project uses: everything the Git page and
+ * `vespiary git` show.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @returns {Promise<Record<string, unknown>>} The overview
+ */
+const overview = async ctx => {
+  const accounts = await ctx.services.git.listAccounts();
+  const profiles = await ctx.services.git.listProfiles();
+  const projects = await projectRows(ctx);
+
+  return {
+    accounts: accounts.map(publicView),
+    profiles: profiles.map(publicView),
+    projects,
+  };
+};
+
+/**
+ * The git checks `vespiary doctor` shows.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @returns {Promise<unknown>} The checks
+ */
+const doctor = async ctx => {
+  const checks = await doctorChecks(ctx.services, ctx.clock.now());
+
+  return { checks };
+};
+
+/**
+ * Signs a commit or tag for the job of the calling agent token, with its
+ * project's profile key.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The signature
+ */
+const sign = async (ctx, request) => {
+  const body = validate(signBody, request.body, 'body');
+  const jobId = jobFor(authOf(request), body.jobId);
+  if (!jobId) {
+    throw invalid('name the job to sign for');
+  }
+
+  const data = Buffer.from(body.data, 'base64');
+  if (data.length > MAX_SIGN_BYTES) {
+    throw invalid('the payload is too large to sign');
+  }
+
+  const result = await signForJob(
+    { services: ctx.services, host: ctx.host },
+    { jobId, format: body.format, data }
+  );
+
+  return result;
+};
+
+/**
+ * A satellite's grant for a job it holds: the primary's accounts and profiles.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The grant
+ */
+const nodeGrant = async (ctx, request) => {
+  const body = validate(grantBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  await assertLeasedBy(ctx.services, { jobId: body.jobId, nodeId });
+  const job = await ctx.services.jobs.get(body.jobId);
+  const grant = await buildGrant(
+    { services: ctx.services, host: ctx.host, log: ctx.log },
+    {
+      jobId: body.jobId,
+      projectId: job.projectId,
+      purpose: body.purpose,
+      mode: job.mode,
+    }
+  );
+
+  return grant;
+};
+
+/**
+ * Revokes the tokens minted for a satellite's job.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} How many were revoked
+ */
+const nodeRelease = async (ctx, request) => {
+  const body = validate(releaseBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  await assertLeasedBy(ctx.services, { jobId: body.jobId, nodeId });
+  const revoked = await releaseGrants(
+    { services: ctx.services, host: ctx.host, log: ctx.log },
+    body.jobId
+  );
+
+  return { revoked };
+};
+
+/**
+ * Registers the git routes: accounts, profiles, mappings, checks, device
+ * sign-ins, job signing and the satellites' grants.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {GitRouteContext} ctx - The module context, host access and the
+ * device flows
+ * @returns {Promise<void>}
+ */
+export const registerGitRoutes = async (app, ctx) => {
+  const admin = requireAdmin();
+  const read = requireRead();
+  const node = requireNode(ctx.config);
+  /** @type {RouteSpec<GitRouteContext>[]} */
+  const routes = [
+    { method: 'GET', url: '/git', preHandler: read, handler: overview },
+    { method: 'GET', url: '/git/doctor', preHandler: read, handler: doctor },
+    {
+      method: 'POST',
+      url: '/git/sign',
+      preHandler: requireRole('agent'),
+      handler: sign,
+    },
+    {
+      method: 'POST',
+      url: '/cluster/git/grant',
+      preHandler: node,
+      handler: nodeGrant,
+    },
+    {
+      method: 'POST',
+      url: '/cluster/git/release',
+      preHandler: node,
+      handler: nodeRelease,
+    },
+    ...manageRoutes({ admin, read }),
+  ];
+  mountRoutes(app, ctx, routes);
+};

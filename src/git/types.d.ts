@@ -1,0 +1,186 @@
+export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
+export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh';
+export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
+export type GrantPurpose = 'job' | 'push';
+export type CheckStatus = 'ok' | 'warn' | 'fail';
+
+/** The outcome of the last test of an account or check of a profile. */
+export interface GitCheck {
+  status: CheckStatus;
+  at: number;
+  /** One line for people. */
+  detail: string;
+  /** Who the host says the credential is. */
+  login?: string | null;
+  scopes?: string[] | null;
+  /** Permissions the host or method needs that the credential lacks. */
+  missing?: string[];
+  /** Per mapped repository: whether it can be written. */
+  repos?: { repo: string; ok: boolean; detail: string }[];
+}
+
+/** A git account as the API shows it: never its secret. */
+export interface GitAccount {
+  id: string;
+  label: string;
+  host: string;
+  hostType: HostType;
+  apiUrl: string | null;
+  method: AccountMethod;
+  username: string | null;
+  appId: string | null;
+  clientId: string | null;
+  /** SSH accounts: the public key to register (deploy key or user key). */
+  publicKey: string | null;
+  hasSecret: boolean;
+  isDefault: boolean;
+  expiresAt: number | null;
+  lastCheck: GitCheck | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A git account with its secret ref, for in-process use. */
+export interface GitAccountRecord extends GitAccount {
+  secretRef: string | null;
+}
+
+export interface GitProfile {
+  id: string;
+  name: string;
+  userName: string;
+  userEmail: string;
+  signing: SigningKind;
+  /** The SSH public key or the armored OpenPGP public key. */
+  publicKey: string | null;
+  /** The OpenPGP fingerprint. */
+  keyId: string | null;
+  signerSocket: string | null;
+  hasKey: boolean;
+  accountId: string | null;
+  hosts: string[];
+  isDefault: boolean;
+  lastCheck: GitCheck | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GitProfileRecord extends GitProfile {
+  secretRef: string | null;
+}
+
+export interface GitMapping {
+  projectId: string;
+  accountId: string | null;
+  profileId: string | null;
+  tools: boolean;
+  updatedAt: number;
+}
+
+/** A repository a project points at. */
+export interface RepoRef {
+  host: string;
+  /** `owner/repo` (GitLab: `group/subgroup/repo`), without `.git`. */
+  path: string;
+  transport: 'https' | 'ssh' | 'other';
+}
+
+/** Which account and profile a project uses, and why. */
+export interface Resolution {
+  repo: RepoRef | null;
+  account: GitAccountRecord | null;
+  accountFrom: 'mapping' | 'host-default' | null;
+  profile: GitProfileRecord | null;
+  profileFrom: 'mapping' | 'host-default' | 'default' | null;
+  tools: boolean;
+}
+
+export type Transport =
+  | {
+      kind: 'https';
+      host: string;
+      username: string;
+      password: string;
+      expiresAt: number | null;
+    }
+  | { kind: 'ssh'; host: string; privateKey: string };
+
+export interface GrantSigning {
+  kind: Exclude<SigningKind, 'none'>;
+  publicKey: string | null;
+  keyId: string | null;
+  socket: string | null;
+}
+
+/** What one job gets to clone, commit and push with. */
+export interface GitGrant {
+  identity: { name: string; email: string } | null;
+  signing: GrantSigning | null;
+  transport: Transport | null;
+  /** Environment for gh or glab in the job, short-lived tokens only. */
+  tools: Record<string, string> | null;
+  notes: string[];
+}
+
+/** A token minted for one job, revoked when it ends. */
+export type MintedToken =
+  | { kind: 'github'; apiUrl: string; token: string }
+  | {
+      kind: 'gitlab';
+      apiUrl: string;
+      accountId: string;
+      project: string;
+      tokenId: number;
+    };
+
+export interface MintResult {
+  token: string;
+  expiresAt: number | null;
+  record: MintedToken;
+}
+
+/** What `fetch` looks like to the host clients, so tests can fake hosts. */
+export type FetchLike = (
+  url: string,
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  }
+) => Promise<Response>;
+
+/** What the host clients and checks need. */
+export interface HostDeps {
+  fetch: FetchLike;
+  now: () => number;
+  /** Binaries, replaceable in tests. */
+  git?: string;
+  gpg?: string;
+  sshKeygen?: string;
+  /** Where temporary key files go (0700). */
+  tmpDir?: string;
+}
+
+/** A started OAuth device flow, as its owner reads it. */
+export interface DeviceSessionView {
+  id: string;
+  host: string;
+  state: 'waiting' | 'done' | 'failed' | 'expired' | 'cancelled';
+  userCode: string | null;
+  verificationUri: string | null;
+  expiresAt: number;
+  accountId: string | null;
+  detail: string | null;
+}
+
+export interface SignRequest {
+  format: 'ssh' | 'openpgp';
+  data: Buffer;
+}
+
+export interface SignResult {
+  signature: string;
+  /** OpenPGP: the status lines git reads from gpg's status fd. */
+  status: string | null;
+}

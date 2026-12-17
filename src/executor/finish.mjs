@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { readTail } from '#core/fs.mjs';
+import { prepareTransport } from '#git/transport.mjs';
 import {
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
@@ -8,13 +9,13 @@ import {
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
-import { signingConfig } from './commit-signing.mjs';
 import {
   RATE_LIMIT_NOTE_CHARS,
   STDERR_TAIL,
   SUMMARY_CHARS,
 } from './constants.mjs';
 import { describeFailure } from './failure.mjs';
+import { commitAccess, grantSigningConfig } from './git-access.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -22,7 +23,17 @@ import { settle } from './settle.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
-/** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
+/** @import { Settings } from '#config/types.d.ts' */
+/**
+ * @import {
+ *   ExecutorRuntime,
+ *   FinalizeResult,
+ *   JobStatus,
+ *   TrackedJob,
+ *   Workspace,
+ * } from './types.d.ts'
+ */
+/** @typedef {Settings['executor']} ExecutorSettings */
 
 /**
  * Raises a warning alert about a job on the events log.
@@ -142,6 +153,61 @@ const afterExit = async (runtime, item, status) => {
 };
 
 /**
+ * Commits as the job's git profile (else `executor.gitUser`) and pushes with
+ * its account, from a grant asked for now: a short-lived token minted at
+ * the start may have expired while the agent ran.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {ExecutorSettings} settings - The `executor` settings
+ * @returns {Promise<FinalizeResult>} What was committed and pushed
+ */
+const commitAndPush = async (runtime, item, settings) => {
+  const { workspace, job, push } = item.state;
+  const grant = await runtime.git.grant(item, 'push');
+  const signing = await grantSigningConfig(runtime, grant, settings.signing);
+  const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
+  const access = await commitAccess(runtime, item, held);
+  const transport = await prepareTransport(runtime.paths.home, grant.transport);
+  try {
+    const result = await runtime.workspaces.finalize({
+      workspace: /** @type {Workspace} */ (workspace),
+      job,
+      push,
+      gitUser: grant.identity ?? settings.gitUser,
+      signing,
+      commitEnv: access.env,
+      pushEnv: { ...runtime.gitEnvironment, ...transport.env },
+    });
+
+    return result;
+  } finally {
+    await transport.dispose();
+    await bestEffort(
+      runtime,
+      { what: 'revoke the commit token', jobId: item.id },
+      access.revoke
+    );
+  }
+};
+
+/**
+ * Revokes the git tokens minted for the job before its lease goes: a
+ * satellite's call is fenced by it. They expire on their own otherwise.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+const releaseGit = async (runtime, item) => {
+  await bestEffort(
+    runtime,
+    { what: 'revoke the git tokens minted for the job', jobId: item.id },
+    () => runtime.git.release(item)
+  );
+};
+
+/**
  * Commits and pushes what a successful read-write job left, recording the
  * outcome in `metadata`.
  *
@@ -152,21 +218,24 @@ const afterExit = async (runtime, item, status) => {
  * @returns {Promise<void>}
  */
 const saveBranch = async (runtime, item, metadata) => {
-  const { workspace, job, push } = item.state;
+  const { workspace, job } = item.state;
   if (!workspace || job.mode !== 'rw') {
     return;
   }
 
   const settings = await runtime.ctx.services.settings.get('executor');
-  const signing = await signingConfig(runtime, settings.signing);
-  const git = await runtime.workspaces.finalize({
-    workspace,
-    job,
-    push,
-    gitUser: settings.gitUser,
-    signing,
-    pushEnv: runtime.gitEnvironment,
-  });
+  let git;
+  try {
+    git = await commitAndPush(runtime, item, settings);
+  } catch (error) {
+    git = {
+      commit: null,
+      commits: 0,
+      committed: false,
+      pushed: false,
+      error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
+    };
+  }
   Object.assign(metadata, {
     commit: git.commit,
     commits: git.commits,
@@ -198,6 +267,7 @@ const saveBranch = async (runtime, item, metadata) => {
  */
 const succeed = async (runtime, item, { status, metadata }) => {
   await saveBranch(runtime, item, metadata);
+  await releaseGit(runtime, item);
   const result = status.resultText;
   const done = await settle(runtime, item, () =>
     runtime.queue.complete(item.id, item.token, {
@@ -372,6 +442,7 @@ export const finish = async (runtime, item) => {
     await afterExit(runtime, item, status);
 
     if (item.stopping === 'cancelled' || item.stopping === 'lost') {
+      await releaseGit(runtime, item);
       runtime.log.info(
         { jobId: item.id, reason: item.stopping },
         'job stopped'
@@ -392,6 +463,7 @@ export const finish = async (runtime, item) => {
     if (succeeded(item, status)) {
       recorded = await succeed(runtime, item, { status, metadata });
     } else {
+      await releaseGit(runtime, item);
       recorded = await fail(runtime, item, status);
     }
   } catch (error) {

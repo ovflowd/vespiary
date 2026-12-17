@@ -79,8 +79,9 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   and close the tunnel on anything else, a binary frame or broken JSON. The node checks the job id
   and reads only from its own `jobs/` folder; the primary checks every answer's shape before using
   it. The only other calls are the file operations of [node file sharing](#node-file-sharing),
-  limited to the folders the node's own config shares. There is no TCP forwarding or shell
-  through the tunnel.
+  limited to the folders the node's own config shares. A satellite also asks for and releases its
+  jobs' [git grants](#git-accounts-and-signing) (`/cluster/git/grant`, `/cluster/git/release`),
+  fenced by the job's lease. There is no TCP forwarding or shell through the tunnel.
 - **Size limits.** A frame from a node is at most 4 MiB, a log answer 512 KiB of text, a frame from
   the primary 16 MiB (an answer that would be larger goes over HTTPS instead), and at most 64 calls
   wait on each side.
@@ -461,6 +462,69 @@ What stays: each instance is a Unix user of its own with the same unit hardening
 namespaces stay allowed for Codex's bubblewrap), its MCP token has the `runner` role, every job that
 follows a runner request is held for a human, and pairing codes are shown once to an admin and never
 stored, logged or audited.
+
+## Git accounts and signing
+
+[Git accounts](cli.md#git) hold the credentials Vespiary clones and pushes with, and profiles hold
+commit identities and signing keys. Both are [secrets](#secrets): encrypted in the store, never in
+an API response, a log, argv or an event, and every change is in the audit log.
+
+Who sees what:
+
+- **The daemon** reads a credential when it clones, fetches or pushes. A token reaches git through
+  a credential helper scoped to the account's host (`credential.https://<host>.helper`) that reads
+  the git process's environment. Every other helper, the user's and the repository's, is cleared
+  for that command, so the token is neither read from nor stored in them, and a remote rewritten to
+  another host gets no token. A job cannot add URL rewrites, `http.*` settings, includes or
+  credential helpers to the shared repository's config: like identity and remotes, they are
+  restored when the job ends. An SSH key is written to a 0600 file in
+  `$VESPIARY_HOME/git/` for the one command and removed after it; the gate denies reading those
+  files. The first connection to a host
+  records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
+  and a changed key fails later commands.
+- **Agents** never get a long-lived token or a private key. A GitHub App account mints the
+  daemon's token for the job's one repository, with Contents and Metadata only, valid for an hour
+  and revoked when the job ends; the agent never sees it. With a project's `tools` on, a
+  read-write job (never a read-only one) also gets a token for its gh or glab:
+  - GitHub App: a second installation token for the one repository with Contents read, Metadata
+    read and Pull requests write. gh can open and comment on pull requests but cannot push, so the
+    agent cannot go around Vespiary's branch, push and signing. It is valid for an hour and not
+    refreshed: in a longer job gh stops working after that hour, while the daemon's own push mints
+    a fresh token. On GitHub Enterprise Server gh gets it as `GH_ENTERPRISE_TOKEN` with `GH_HOST`.
+  - GitLab: a project access token created for the job with the `api` scope only, Developer role,
+    expiring at the end of the next UTC day (one to two days), revoked when the job ends. Minting one
+    needs a Maintainer's token, and on gitlab.com Premium or Ultimate; when the host refuses, the
+    job runs without glab and its log says why. **What it still reaches:** GitLab has no scope that
+    opens merge requests without `api`, and `api` at Developer can also write to unprotected
+    branches through the API. Protect the default branch, and turn `tools` on only for projects
+    whose jobs should open merge requests.
+
+  `tools` is refused at `git map set` unless the account the project resolves to (its own, or its
+  host's default) is a GitHub App or a GitLab token or OAuth account. If the host default changes
+  later to another method, jobs run without gh/glab and their log says why.
+
+- **Signing**: `ssh` and `gpg` profiles keep their private key in the store. A job's git runs
+  `vespiary git-sign`, which sends the commit to `POST /api/v1/git/sign` with the job's own token
+  and gets the signature back. Only a read-write job that is leased or running can sign; a
+  read-only or ended job is refused. Like the [signer](#commit-signing), this lets a running job
+  sign anything with that key while it runs (each signature is audited), never take the key away. In
+  `isolated: false` setups the agents run as the daemon's user and could read the master key, and
+  with it every secret; use the agent user, or the `signer` kind, whose key no Vespiary process can
+  read.
+- **Satellites** ask the primary for a grant per job, fenced by the job's lease. They get App and
+  GitLab job tokens as above, but a `token`, `oauth` or `ssh` account has no short-lived form, so
+  its credential is sent to the satellite's daemon for that job (never to its agent). Map such
+  accounts only to projects whose jobs may run on satellites you trust with them, or use a GitHub
+  App. `signer` profiles are the exception to "the primary's keys": the signer runs on each node,
+  so a satellite signs with its own signer's key. Install the same key in every node's signer that
+  runs the project's jobs; a node whose signer holds another key logs a warning, and its commits
+  will not show as verified even though `git profiles check` (which checks the profile's key)
+  passes. `ssh` and `gpg` profiles sign on the primary and have no such gap.
+
+Hosts verify a signature only when the key is registered on an account and the committer email is
+a verified email of that account. `vespiary git profiles check` looks the key up on the host;
+`vespiary doctor` warns when commits would carry the default `vespiary@localhost`, and about
+tokens that expire within 14 days.
 
 ## Commit signing
 

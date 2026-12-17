@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { createDeviceFlows } from '#git/device.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+const NOW = Date.parse('2026-12-17T12:00:00Z');
+
+/**
+ * A fake GitHub whose token endpoint gives the answers in order.
+ *
+ * @param {object[]} answers - Token endpoint bodies
+ * @returns {ReturnType<typeof createFakeHost>} The host
+ */
+const github = answers =>
+  createFakeHost({
+    'POST https://github.com/login/device/code': {
+      body: {
+        device_code: 'dev-123',
+        user_code: 'ABCD-1234',
+        verification_uri: 'https://github.com/login/device',
+        expires_in: 900,
+        interval: 5,
+      },
+    },
+    'POST https://github.com/login/oauth/access_token': () => ({
+      body: answers.shift() ?? { error: 'authorization_pending' },
+    }),
+  });
+
+describe('git device sign-in', () => {
+  it('shows a code, polls until the person approves, and stores an oauth account', async () => {
+    await using t = await createTestServices();
+    const host = github([
+      { error: 'authorization_pending' },
+      { error: 'slow_down' },
+      {
+        access_token: 'ghu_user',
+        refresh_token: 'ghr_refresh',
+        expires_in: 28_800,
+      },
+    ]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    const start = await devices.start('admin', {
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: 'Iv1.abc',
+      clientSecret: 'shh',
+    });
+    assert.equal(start.userCode, 'ABCD-1234');
+    assert.equal(start.state, 'waiting');
+    assert.deepEqual(host.calls[0]?.body, {
+      client_id: 'Iv1.abc',
+      scope: 'repo read:user',
+    });
+    await assert.rejects(() => devices.pollNow(start.id, 'someone else'), {
+      code: 'E_NOT_FOUND',
+    });
+
+    const polled = await devices.pollNow(start.id, 'admin');
+    assert.equal(polled.state, 'waiting');
+    const polled2 = await devices.pollNow(start.id, 'admin');
+    assert.equal(polled2.state, 'waiting');
+    const done = await devices.pollNow(start.id, 'admin');
+    assert.equal(done.state, 'done');
+    assert.equal(done.userCode, null);
+    assert.equal(
+      host.calls.at(-1)?.body.grant_type,
+      'urn:ietf:params:oauth:grant-type:device_code'
+    );
+
+    const account = await t.services.git.getAccount('me');
+    assert.equal(account.method, 'oauth');
+    assert.equal(account.expiresAt, NOW + 28_800_000);
+    const stored = await t.services.secrets.resolve(account.secretRef);
+    const secret = JSON.parse(String(stored));
+    assert.deepEqual(secret, {
+      accessToken: 'ghu_user',
+      refreshToken: 'ghr_refresh',
+      clientSecret: 'shh',
+    });
+    devices.stop();
+  });
+
+  it('ends on a denial, can be cancelled, and refuses hosts without the flow', async () => {
+    await using t = await createTestServices();
+    const host = github([
+      { error: 'access_denied', error_description: 'The user denied it' },
+    ]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    const input = /** @type {const} */ ({
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: 'x',
+    });
+    const denied = await devices.start('admin', input);
+    const ended = await devices.pollNow(denied.id, 'admin');
+    assert.equal(ended.state, 'failed');
+    assert.equal(ended.detail, 'The user denied it');
+
+    const cancelled = await devices.start('admin', input);
+    assert.equal(devices.cancel(cancelled.id, 'admin').state, 'cancelled');
+    await assert.rejects(
+      devices.start('admin', {
+        ...input,
+        hostType: /** @type {any} */ ('gitea'),
+      }),
+      { code: 'E_INVALID' }
+    );
+    const accounts = await t.services.git.listAccounts();
+    assert.deepEqual(accounts, []);
+    devices.stop();
+  });
+});

@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'preact/hooks';
+
+import { CopyButton, SubmitButton } from '../../components/buttons.mjs';
+import {
+  CheckField,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
+import { FormError } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { toastError } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+const POLL_MS = 3000;
+
+/**
+ * Polls a waiting sign-in until it ends.
+ *
+ * @param {any} session - The started session, or null
+ * @param {(session: any) => void} update - Stores the latest state
+ * @returns {void}
+ */
+const usePoll = (session, update) => {
+  useEffect(() => {
+    if (session?.state !== 'waiting') {
+      return undefined;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api.post(
+          `/git/device/${encodeURIComponent(session.id)}/poll`
+        );
+        update(next);
+      } catch (error) {
+        toastError(error);
+      }
+    }, POLL_MS);
+
+    return () => clearTimeout(timer);
+  }, [session]);
+};
+
+/**
+ * The code to enter, while the sign-in waits, and its outcome.
+ *
+ * @param {{ session: any, onDone: () => void }} props - The session and the
+ * close handler
+ * @returns {Markup} The status
+ */
+const Waiting = ({ session, onDone }) => {
+  /** Cancels the sign-in and closes. */
+  const cancel = async () => {
+    try {
+      await api.del(`/git/device/${encodeURIComponent(session.id)}`);
+    } catch (error) {
+      toastError(error);
+    }
+
+    onDone();
+  };
+  if (session.state !== 'waiting') {
+    return html`<p>
+        ${session.state === 'done' ? 'Signed in: the account is saved.' : `${session.state}: ${session.detail ?? ''}`}
+      </p>
+      <div class="actions">
+        <button type="button" class="primary" onClick=${onDone}>Done</button>
+      </div>`;
+  }
+
+  return html`<p>
+      Open
+      <a
+        href=${session.verificationUri}
+        target="_blank"
+        rel="noopener noreferrer"
+        >${session.verificationUri}</a
+      >
+      and enter this code:
+    </p>
+    <p class="mono">${session.userCode}</p>
+    <div class="row">
+      <${CopyButton} text=${session.userCode} label="Copy code" />
+    </div>
+    <p class="muted small">Waiting for the host to confirm…</p>
+    <div class="actions">
+      <button type="button" onClick=${cancel}>Cancel</button>
+    </div>`;
+};
+
+/**
+ * The fields of a device sign-in.
+ *
+ * @param {{ draft: DeviceDraft, set: (key: keyof DeviceDraft) => (value: any) => void }}
+ * props - The form and its setter factory
+ * @returns {Markup} The fields
+ */
+const DeviceFields = ({ draft, set }) =>
+  html`<p class="small">
+      Uses the client id of a GitHub App or OAuth app you registered with device
+      flow enabled (GitLab 17.3 or later: an OAuth application). GitHub App
+      tokens expire after eight hours.
+    </p>
+    <${TextField}
+      label="Label"
+      value=${draft.label}
+      onInput=${set('label')}
+      required=${true}
+    />
+    <div class="row">
+      <${TextField}
+        label="Host"
+        value=${draft.host}
+        onInput=${set('host')}
+        required=${true}
+      />
+      <${SelectField}
+        label="Kind"
+        value=${draft.hostType}
+        onChange=${set('hostType')}
+        options=${['github', 'gitlab']}
+      />
+    </div>
+    <${TextField}
+      label="Client id"
+      value=${draft.clientId}
+      onInput=${set('clientId')}
+      required=${true}
+      mono=${true}
+    />
+    <${CheckField}
+      label="Default account for this host"
+      checked=${draft.isDefault}
+      onChange=${set('isDefault')}
+    />`;
+
+/**
+ * @typedef {object} DeviceDraft
+ * @property {string} label - The account's label
+ * @property {string} host - The host
+ * @property {string} hostType - github or gitlab
+ * @property {string} clientId - The app's client id
+ * @property {boolean} isDefault - The host's default
+ */
+
+/**
+ * Signs an account in with the OAuth device flow: Vespiary shows a code, the
+ * person enters it at the host, and the token is stored without anyone
+ * pasting it.
+ *
+ * @param {{ onDone: () => void }} props - Called when finished
+ * @returns {Markup} The form, then the code
+ */
+export const DeviceSignIn = ({ onDone }) => {
+  const [draft, set] = useDraft(
+    /** @type {DeviceDraft} */ ({
+      label: '',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: '',
+      isDefault: true,
+    })
+  );
+  const [session, setSession] = useState(/** @type {any} */ (null));
+  usePoll(session, setSession);
+  const submit = useSubmit(async () => {
+    const started = await api.post('/git/device', {
+      label: draft.label.trim(),
+      host: draft.host.trim(),
+      hostType: draft.hostType,
+      clientId: draft.clientId.trim(),
+      isDefault: draft.isDefault,
+    });
+    setSession(started);
+  });
+  if (session) {
+    return html`<${Waiting} session=${session} onDone=${onDone} />`;
+  }
+
+  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+    <${DeviceFields} draft=${draft} set=${set} />
+    <${FormError} message=${submit.error} />
+    <div class="actions">
+      <button type="button" onClick=${onDone}>Cancel</button>
+      <${SubmitButton}
+        busy=${submit.busy}
+        disabled=${!draft.label.trim() || !draft.clientId.trim()}
+        >Get a code<//
+      >
+    </div>
+  </form>`;
+};

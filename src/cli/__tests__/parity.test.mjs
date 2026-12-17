@@ -7,10 +7,12 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createGitModule } from '#git/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
 
 import { cli } from './fixtures/cli.mjs';
@@ -60,6 +62,28 @@ const ROUTES_ONLY = new Set([
   'orchestrator',
   'runners',
 ]);
+
+/**
+ * A git host whose device flow signs `fast` in at once and keeps `slow`
+ * waiting, so the CLI reaches every device route without the network.
+ */
+const gitHost = createFakeHost({
+  'POST https://git.invalid/login/device/code': {
+    body: {
+      device_code: 'dev',
+      user_code: 'ABCD-1234',
+      verification_uri: 'https://git.invalid/login/device',
+      expires_in: 600,
+      interval: 60,
+    },
+  },
+  'POST https://git.invalid/login/oauth/access_token': call => ({
+    body:
+      call.body.client_id === 'fast'
+        ? { access_token: 'gho_parity' }
+        : { error: 'authorization_pending' },
+  }),
+});
 
 /** @type {TestDaemon} */
 let d;
@@ -192,15 +216,139 @@ async function signInRoutes() {
   assert.equal(ended.code, 1, ended.stderr);
 }
 
+/**
+ * Reaches the git routes the dashboard calls: accounts (a token, a generated
+ * SSH key, device sign-ins that finish and that are cancelled), profiles,
+ * mappings and checks.
+ *
+ * @returns {Promise<void>}
+ */
+async function gitRoutes() {
+  await run(['git'], { check: true });
+  await run(['git', 'doctor'], { check: true });
+  await run(
+    [
+      'git',
+      'accounts',
+      'add',
+      'pat',
+      '--host',
+      'github.com',
+      '--secret',
+      '-',
+      '--default',
+    ],
+    {
+      stdin: 'github_pat_parity\n',
+      check: true,
+    }
+  );
+  await run(
+    [
+      'git',
+      'accounts',
+      'add',
+      'key',
+      '--host',
+      'git.invalid',
+      '--type',
+      'generic',
+      '--method',
+      'ssh',
+      '--generate',
+    ],
+    {
+      check: true,
+    }
+  );
+  await run(['git', 'accounts', 'ls'], { check: true });
+  await run(['git', 'accounts', 'set', 'pat', '--username', 'octo'], {
+    check: true,
+  });
+  await run(['git', 'accounts', 'test', 'pat']);
+  await run(
+    [
+      'git',
+      'accounts',
+      'login',
+      'device',
+      '--host',
+      'git.invalid',
+      '--type',
+      'github',
+      '--client-id',
+      'fast',
+    ],
+    {
+      check: true,
+    }
+  );
+  const waiting = run([
+    'git',
+    'accounts',
+    'login',
+    'slow',
+    '--host',
+    'git.invalid',
+    '--type',
+    'github',
+    '--client-id',
+    'slow',
+  ]);
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  process.emit('SIGINT');
+  const cancelled = await waiting;
+  assert.equal(cancelled.code, 130, cancelled.stderr);
+
+  await run(
+    [
+      'git',
+      'profiles',
+      'add',
+      'bot',
+      '--user-name',
+      'Bot',
+      '--email',
+      'bot@example.com',
+      '--signing',
+      'ssh',
+      '--default',
+    ],
+    {
+      check: true,
+    }
+  );
+  await run(['git', 'profiles', 'ls'], { check: true });
+  await run(['git', 'profiles', 'key', 'bot'], { check: true });
+  await run(['git', 'profiles', 'set', 'bot', '--account', 'pat'], {
+    check: true,
+  });
+  await run(['git', 'profiles', 'check', 'bot']);
+  await run(
+    ['git', 'map', 'set', 'demo', '--account', 'pat', '--profile', 'bot'],
+    { check: true }
+  );
+  await run(['git', 'map', 'ls'], { check: true });
+  await run(['git', 'map', 'rm', 'demo'], { check: true });
+  await run(['git', 'profiles', 'rm', 'bot', '--yes'], { check: true });
+  for (const account of ['pat', 'key', 'device']) {
+    await run(['git', 'accounts', 'rm', account, '--yes'], { check: true });
+  }
+}
+
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'vsp-parity-'));
   // Sign-ins run on pipes: a test must not need tmux.
   const modules = createDefaultModules()
-    .map(module =>
-      module.name === 'providers'
-        ? createProvidersModule({ terminals: startPipeTerminal })
-        : module
-    )
+    .map(module => {
+      if (module.name === 'providers') {
+        return createProvidersModule({ terminals: startPipeTerminal });
+      }
+
+      return module.name === 'git'
+        ? createGitModule({ fetch: gitHost.fetch })
+        : module;
+    })
     .map(module =>
       ROUTES_ONLY.has(module.name)
         ? {
@@ -548,6 +696,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['usage'], { check: true });
       await run(['usage', 'limits'], { check: true });
       await run(['audit'], { check: true });
+      await gitRoutes();
       await run(['projects', 'rm', 'demo', '--yes'], { check: true });
       await run(['people', 'rm', 'alice', '--yes'], { check: true });
 

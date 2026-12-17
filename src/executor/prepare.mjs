@@ -2,14 +2,15 @@ import { mkdir, rm } from 'node:fs/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
+import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
-import { signingConfig } from './commit-signing.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { agentGit, grantSigningConfig } from './git-access.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
 import { resetAttempt } from './job-files.mjs';
 import {
@@ -23,11 +24,13 @@ import { bestEffort } from './runtime.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { GitGrant } from '#git/types.d.ts' */
 /** @import { DetectResult } from '#providers/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /**
  * @import {
  *   ExecutorRuntime,
+ *   GitConfigPair,
  *   GpuGrant,
  *   PreparedJob,
  *   ResolvedJob,
@@ -159,6 +162,36 @@ const prepareScratch = async (
 };
 
 /**
+ * The job's git grant, and its workspace cloned or fetched with the grant's
+ * credential (the key file, if any, is gone once this returns).
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Project} project - Its project
+ * @returns {Promise<{ grant: GitGrant, workspace: Workspace }>} The grant and
+ * the workspace
+ */
+const gitWorkspace = async (runtime, item, project) => {
+  const grant = await runtime.git.grant(item, 'job');
+  for (const note of grant.notes) {
+    runtime.log.warn({ jobId: item.id }, note);
+  }
+
+  const transport = await prepareTransport(runtime.paths.home, grant.transport);
+  try {
+    const workspace = await runtime.workspaces.prepare(
+      item.state.job,
+      project,
+      transport.env
+    );
+
+    return { grant, workspace };
+  } finally {
+    await transport.dispose();
+  }
+};
+
+/**
  * Resolves the job's settings, account and workspace into its state.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -181,14 +214,14 @@ const resolveJob = async (runtime, item, all) => {
 
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
-  const workspace = await runtime.workspaces.prepare(job, project);
+  const { grant, workspace } = await gitWorkspace(runtime, item, project);
   item.state.workspace = workspace;
   item.state.push =
     job.mode === 'rw' &&
     (project.pushBranches ||
       (config.cluster.mode !== 'standalone' && project.sourceKind === 'git'));
 
-  return { account, workspace, project, detected };
+  return { account, workspace, project, detected, grant };
 };
 
 /**
@@ -210,6 +243,26 @@ const writableRootsOf = (job, scratch, workspace) => {
 };
 
 /**
+ * The signing config of a read-write job's agent: commits the agent makes
+ * itself are signed the same way as the one the executor makes at the end.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - The job's grant
+ * @param {Settings} all - Every settings section
+ * @returns {Promise<GitConfigPair[] | null>} The config, or null
+ */
+const agentSigning = async (runtime, item, grant, all) => {
+  if (item.state.job.mode !== 'rw') {
+    return null;
+  }
+
+  const config = await grantSigningConfig(runtime, grant, all.executor.signing);
+
+  return config;
+};
+
+/**
  * Everything an attempt needs before its wrapper starts: job directory,
  * account, workspace, prompt, agent access, provider files, setup and
  * `launch.json`. Runs as `preparing`: any failure fails the lease.
@@ -225,7 +278,7 @@ export const prepare = async (runtime, item) => {
   await prepareJobDir(runtime, item);
   const all = await runtime.ctx.services.settings.getAll();
   const providers = all.providers;
-  const { account, workspace, project, detected } = await resolveJob(
+  const { account, workspace, project, detected, grant } = await resolveJob(
     runtime,
     item,
     all
@@ -241,12 +294,7 @@ export const prepare = async (runtime, item) => {
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint);
-  // Commits the agent makes itself are signed the same way as the one the
-  // executor makes at the end.
-  let signing = null;
-  if (job.mode === 'rw') {
-    signing = await signingConfig(runtime, all.executor.signing);
-  }
+  const signing = await agentSigning(runtime, item, grant, all);
 
   const invocation = adapter.buildExec({
     cwd: workspace.cwd,
@@ -278,6 +326,7 @@ export const prepare = async (runtime, item) => {
     project,
     endpoint,
     signing,
+    ...agentGit(grant),
     invocation,
   });
 

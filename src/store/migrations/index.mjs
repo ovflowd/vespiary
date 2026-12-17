@@ -3,6 +3,7 @@ import * as accountCooldown from './002_account_cooldown.mjs';
 import * as trustedPeople from './003_trusted_people.mjs';
 import * as runners from './004_runners.mjs';
 import * as nodeCapabilities from './005_node_capabilities.mjs';
+import * as gitProfiles from './006_git_profiles.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -13,4 +14,5 @@ export const MIGRATIONS = [
   trustedPeople,
   runners,
   nodeCapabilities,
+  gitProfiles,
 ];

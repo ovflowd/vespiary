@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+
+import { createClusterModule } from '#cluster/index.mjs';
+import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
+import { createTunnelClient } from '#cluster/tunnel-client.mjs';
+import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
+import { createGitModule } from '#git/index.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString();
+
+const host = createFakeHost({
+  'GET https://api.github.com/repos/acme/web/installation': { body: { id: 3 } },
+  'POST https://api.github.com/app/installations/3/access_tokens': call => ({
+    status: 201,
+    body: {
+      token: call.body.permissions.pull_requests ? 'ghs_tools' : 'ghs_job',
+      expires_at: '2099-01-01T00:00:00Z',
+    },
+  }),
+  'DELETE https://api.github.com/installation/token': { status: 204 },
+});
+
+/** @type {TestDaemon} */
+let d;
+
+/**
+ * Calls the API over the unix socket (admin) and parses the answer.
+ *
+ * @param {string} path - Below /api/v1
+ * @param {{ method?: string, body?: unknown }} [init] - Method and body
+ * @returns {Promise<{ status: number, body: any }>} The answer
+ */
+const call = async (path, init = {}) => {
+  const response = await d.adminFetch(`/api/v1${path}`, init);
+  const text = await response.text();
+
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+};
+
+before(async () => {
+  d = await startTestDaemon({
+    modules: [createClusterModule(), createGitModule({ fetch: host.fetch })],
+  });
+  await d.services.projects.create({
+    name: 'web',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/web.git',
+  });
+});
+
+after(async () => {
+  await d.stop();
+});
+
+describe('git routes', () => {
+  it('adds accounts and profiles without ever answering with a secret', async () => {
+    const token = await call('/git/accounts', {
+      method: 'POST',
+      body: {
+        label: 'pat',
+        host: 'github.com',
+        method: 'token',
+        secret: 'github_pat_hidden',
+      },
+    });
+    assert.equal(token.status, 201, JSON.stringify(token.body));
+    assert.equal(token.body.hostType, 'github');
+    assert.equal(token.body.hasSecret, true);
+    const deploy = await call('/git/accounts', {
+      method: 'POST',
+      body: {
+        label: 'deploy',
+        host: 'git.example.com',
+        hostType: 'generic',
+        method: 'ssh',
+        generate: true,
+      },
+    });
+    assert.equal(deploy.status, 201);
+    assert.match(deploy.body.publicKey, /^ssh-ed25519 /);
+    const unknown = await call('/git/accounts', {
+      method: 'POST',
+      body: {
+        label: 'x',
+        host: 'git.example.com',
+        method: 'token',
+        secret: 'y',
+      },
+    });
+    assert.equal(unknown.status, 400);
+
+    const profile = await call('/git/profiles', {
+      method: 'POST',
+      body: {
+        name: 'bot',
+        userName: 'Bot',
+        userEmail: 'bot@example.com',
+        signing: 'ssh',
+        generate: true,
+        isDefault: true,
+      },
+    });
+    assert.equal(profile.status, 201);
+    assert.match(profile.body.publicKey, /^ssh-ed25519 \S+ bot@example\.com$/);
+    assert.equal(profile.body.hasKey, true);
+
+    const all = await call('/git');
+    const text = JSON.stringify(all.body);
+    assert.doesNotMatch(text, /github_pat_hidden|PRIVATE KEY|secretRef/);
+    assert.deepEqual(
+      all.body.projects.map((/** @type {any} */ row) => [
+        row.project,
+        row.profileFrom,
+      ]),
+      [['web', 'default']]
+    );
+  });
+
+  it('gives gh in jobs only short-lived tokens', async () => {
+    const refused = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { account: 'pat', tools: true },
+    });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error.message, /short-lived/);
+    const none = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { tools: true },
+    });
+    assert.equal(none.status, 400, 'no account at all mints nothing');
+    const pat = await call('/git/accounts/pat', {
+      method: 'PATCH',
+      body: { isDefault: true },
+    });
+    assert.equal(pat.status, 200, JSON.stringify(pat.body));
+    const viaDefault = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { tools: true },
+    });
+    assert.equal(
+      viaDefault.status,
+      400,
+      "the host default's method is checked when the mapping names none"
+    );
+    assert.match(viaDefault.body.error.message, /short-lived/);
+    const app = await call('/git/accounts', {
+      method: 'POST',
+      body: {
+        label: 'app',
+        host: 'github.com',
+        method: 'github-app',
+        appId: '1',
+        secret: APP_KEY,
+      },
+    });
+    assert.equal(app.status, 201);
+    const mapped = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { account: 'app', profile: 'bot', tools: true },
+    });
+    assert.equal(mapped.status, 200);
+    assert.equal(mapped.body.tools, true);
+    const listed = await call('/git/mappings');
+    assert.equal(listed.body.projects[0].accountFrom, 'mapping');
+  });
+
+  it('signs for a running read-write job with its own token only, and serves doctor', async () => {
+    const job = await d.services.queue.enqueue(
+      { project: 'web', title: 'sign', prompt: 'x', provider: 'claude' },
+      { by: 'test' }
+    );
+    const leased = await d.services.queue.lease({ nodeId: 'n_signer' });
+    assert.equal(leased?.id, job.id);
+    const agent = await d.services.tokens.create({
+      label: 'job',
+      role: 'agent',
+      scope: `job:${job.id}`,
+    });
+    const data = Buffer.from('tree 0\n').toString('base64');
+    const signed = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: agent.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'ssh', data }),
+    });
+    assert.equal(signed.status, 200);
+    const body = await signed.json();
+    assert.match(body.signature, /BEGIN SSH SIGNATURE/);
+    const other = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: agent.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jobId: 'j_other', format: 'ssh', data }),
+    });
+    assert.equal(other.status, 403);
+    const observer = await d.services.tokens.create({
+      label: 'obs',
+      role: 'observer',
+    });
+    const denied = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: observer.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'ssh', data }),
+    });
+    assert.equal(denied.status, 403);
+
+    const readOnly = await d.services.queue.enqueue(
+      {
+        project: 'web',
+        title: 'ro',
+        prompt: 'x',
+        provider: 'claude',
+        mode: 'ro',
+      },
+      { by: 'test' }
+    );
+    const roLeased = await d.services.queue.lease({ nodeId: 'n_signer' });
+    assert.equal(roLeased?.id, readOnly.id);
+    const roAgent = await d.services.tokens.create({
+      label: 'ro',
+      role: 'agent',
+      scope: `job:${readOnly.id}`,
+    });
+    const roSigned = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: roAgent.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'ssh', data }),
+    });
+    assert.equal(roSigned.status, 403, 'a read-only job signs nothing');
+    await d.services.queue.complete(
+      readOnly.id,
+      String(roLeased?.leaseToken),
+      {}
+    );
+
+    await d.services.queue.complete(job.id, String(leased?.leaseToken), {});
+    const ended = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: agent.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'ssh', data }),
+    });
+    assert.equal(ended.status, 403, 'an ended job signs nothing');
+
+    const doctor = await call('/git/doctor');
+    assert.ok(
+      doctor.body.checks.some(
+        (/** @type {any} */ check) => check.label === 'git profile bot'
+      )
+    );
+  });
+
+  it("hands a satellite the primary's grant for a job it holds, and revokes it", async () => {
+    const node = await d.services.tokens.create({ label: 'sat', role: 'node' });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+    });
+    await client.join({
+      nodeId: 'n_gitsat',
+      name: 'sat',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    assert.equal(client.supports('git-grants'), true);
+    await d.services.queue.enqueue(
+      { project: 'web', title: 'sat', prompt: 'x', provider: 'claude' },
+      { by: 'test' }
+    );
+    const leased = await client.lease({ capacity: 1 });
+    assert.ok(leased);
+    const grant = /** @type {any} */ (
+      await client.gitGrant(leased.id, leased.leaseToken, 'job')
+    );
+    assert.deepEqual(grant.identity, { name: 'Bot', email: 'bot@example.com' });
+    assert.equal(grant.signing.kind, 'ssh');
+    assert.equal(grant.transport.password, 'ghs_job');
+    assert.deepEqual(grant.tools, { GH_TOKEN: 'ghs_tools' });
+    const released = await client.gitRelease(leased.id, leased.leaseToken);
+    assert.equal(released.revoked, 2);
+    await assert.rejects(
+      client.gitGrant('j_notmine', leased.leaseToken, 'job')
+    );
+  });
+
+  it("carries a satellite's grant and release over its tunnel without closing it", async () => {
+    const hub = /** @type {any} */ (getTunnelHub(d.daemon.ctx));
+    const node = await d.services.tokens.create({ label: 'tun', role: 'node' });
+    const tunnel = createTunnelClient({ primaryUrl: d.url, token: node.token });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+      tunnel,
+    });
+    await client.join({
+      nodeId: 'n_gittun',
+      name: 'tun',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    tunnel.start({
+      nodeId: 'n_gittun',
+      log: createLogger({ level: 'silent' }),
+      retryMinMs: 20,
+      handlers: /** @type {any} */ ({}),
+    });
+    try {
+      await waitUntil(() => hub.connected('n_gittun'), { what: 'the tunnel' });
+      await d.services.queue.enqueue(
+        { project: 'web', title: 'tun', prompt: 'x', provider: 'claude' },
+        { by: 'test' }
+      );
+      const leased = await client.lease({ capacity: 1 });
+      assert.ok(leased);
+      const callsBefore = host.calls.length;
+      const grant = /** @type {any} */ (
+        await client.gitGrant(leased.id, leased.leaseToken, 'job')
+      );
+      assert.equal(grant.transport.password, 'ghs_job');
+      const released = await client.gitRelease(leased.id, leased.leaseToken);
+      assert.equal(released.revoked, 2);
+      assert.ok(host.calls.length > callsBefore);
+      assert.equal(tunnel.connected(), true, 'the tunnel stays up');
+      assert.equal(hub.connected('n_gittun'), true);
+      const heartbeat = await client.heartbeat(leased.id, leased.leaseToken);
+      assert.ok(heartbeat.leaseExpiresAt > 0);
+    } finally {
+      await tunnel.stop();
+    }
+  });
+});

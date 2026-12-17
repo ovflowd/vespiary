@@ -187,12 +187,13 @@ What stays where:
 - **MCP:** each job gets an `agent` token from the primary, which revokes it when the job ends. The
   worker reaches the primary's MCP at `instance.publicUrl`, or at the join URL when that is unset,
   so that address must be reachable from the satellite.
-- **Settings:** the satellite keeps its own `executor` settings, so commit signing and the commit
-  author (`executor.gitUser`) are set on each satellite. With signing on, set
-  `executor.gitUser.email` there too: commits signed as the default `vespiary@localhost` are
-  unverified, and a remote that requires verified signatures rejects the push (GitHub's GH013). The
-  job still succeeds, with `pushError` saying why, and `vespiary doctor` and the daemon's log warn
-  about the default email.
+- **Git:** the satellite asks the primary for each job's [git account and profile](cli.md#git),
+  so its jobs clone, push and commit as the primary's projects say, and `ssh` and `gpg` profiles
+  sign on the primary. Without a profile for the project, the satellite's own `executor` settings
+  apply: then set `executor.gitUser.email` there too, since commits signed as the default
+  `vespiary@localhost` are unverified and a remote that requires verified signatures rejects the
+  push (GitHub's GH013). The job still succeeds, with `pushError` saying why, and `vespiary doctor`
+  and the daemon's log warn about the default email.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
   `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
   the satellite's tunnel is up, the primary's `vespiary jobs output` and `log`, follow included, and

@@ -149,6 +149,7 @@ const NEW_CASES = [
   ['Bash', { command: 'cat ~/.ssh/id_ed25519.pub' }, null],
   ['Bash', { command: 'cat ~/.git-credentials' }, 'deny'],
   ['Bash', { command: 'base64 /var/lib/vespiary/master.key' }, 'deny'],
+  ['Bash', { command: 'cat /var/lib/vespiary/git/key-a1b2/key' }, 'deny'],
   ['Bash', { command: 'sqlite3 /var/lib/vespiary/vespiary.db .dump' }, 'deny'],
   ['Bash', { command: 'ls -la /var/lib/vespiary/master.key' }, null],
   ['Bash', { command: 'git credential-store get' }, 'deny'],

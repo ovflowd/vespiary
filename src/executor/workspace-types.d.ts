@@ -64,6 +64,8 @@ export interface FinalizeInput {
   /** git config pairs that sign commits, or null. */
   signing: GitConfigPair[] | null;
   pushEnv: Record<string, string>;
+  /** Added to the commit's environment (the signing shim's API access). */
+  commitEnv?: Record<string, string>;
 }
 
 export interface FinalizeResult {
@@ -88,7 +90,12 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
-  prepare(job: Job, project: Project): Promise<Workspace>;
+  /** `auth` is added to the environment of clone and fetch. */
+  prepare(
+    job: Job,
+    project: Project,
+    auth?: Record<string, string>
+  ): Promise<Workspace>;
   snapshot(commonDir: string | null): Promise<GuardSnapshot | null>;
   repair(input: RepairInput): Promise<string[]>;
   finalize(input: FinalizeInput): Promise<FinalizeResult>;
