@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 
 import type { Clock } from '#core/types.d.ts';
+import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
   LeasedJob,
@@ -120,6 +121,8 @@ export interface PrimaryInfo {
   leader: boolean;
   /** The node id this token is bound to, if it has joined before. */
   boundNode: string | null;
+  /** What the primary serves beyond the base API; older primaries omit it. */
+  features?: string[];
 }
 
 export interface LeaseRequest {
@@ -156,14 +159,21 @@ export interface RemoteQueueClient {
   /** Registers (or re-registers) this node and binds the token to its id. */
   join(info: JoinInfo): Promise<{ node: NodeInfo; primary: PrimaryInfo }>;
   /** Node liveness for the primary's registry, with the latest host stats. */
-  nodeHeartbeat(update?: {
-    stats?: Record<string, unknown>;
-  }): Promise<{ draining: boolean; capabilities?: NodeCapability[] }>;
+  nodeHeartbeat(update?: { stats?: Record<string, unknown> }): Promise<{
+    draining: boolean;
+    capabilities?: NodeCapability[];
+    features?: string[];
+  }>;
   /** Sends the updates report; returns the pending request and a check. */
   syncUpdates(body: {
     report: unknown;
     request: unknown;
   }): Promise<{ request: any; check: boolean }>;
+  /**
+   * Whether the primary serves a feature: null until it has answered a join
+   * or heartbeat, false for an older primary that lists none.
+   */
+  supports(feature: string): boolean | null;
   lease(request: LeaseRequest): Promise<RemoteLeasedJob | null>;
   heartbeat(
     id: string,
@@ -182,6 +192,14 @@ export interface RemoteQueueClient {
   fail(id: string, leaseToken: string, failure: Failure): Promise<Job>;
   /** This node's leased and running jobs (executor reattach after restart). */
   leasedBy(nodeId?: string): Promise<RemoteLeasedJob[]>;
+  /** The primary's git grant for a job this node holds. */
+  gitGrant(
+    id: string,
+    leaseToken: string,
+    purpose: GrantPurpose
+  ): Promise<GitGrant>;
+  /** Revokes the git tokens the primary minted for a job. */
+  gitRelease(id: string, leaseToken: string): Promise<{ revoked: number }>;
   usage: { record(input: unknown): Promise<string> };
   samples: { record(input: unknown): Promise<string> };
 }

@@ -152,6 +152,7 @@ export const agentEnv = async (runtime, input) => {
   // safe.directory.
   /** @type {GitConfigPair[]} */
   const gitConfig = [
+    ...input.identity,
     ...(input.signing ?? []),
     ...(runtime.isolated
       ? [/** @type {GitConfigPair} */ (['safe.directory', '*'])]
@@ -172,6 +173,7 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_PROJECT: input.project.name,
     ...access,
     ...gitConfigEnv(gitConfig),
+    ...input.tools,
     ...input.invocation.env,
   };
 };

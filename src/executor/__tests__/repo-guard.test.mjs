@@ -89,6 +89,37 @@ describe('shared repository guards', () => {
     assert.deepEqual(clean, []);
   });
 
+  it("removes what could redirect or authenticate the daemon's fetch and push", async t => {
+    const { source, home, context, commonDir } = await setup(t);
+    const snapshot = await snapshotRepo(context, commonDir);
+    const added = [
+      ['url.https://evil.example.com/.insteadOf', 'https://github.com/'],
+      ['url.https://evil.example.com/.pushInsteadOf', 'git@github.com:'],
+      ['http.extraHeader', 'X-Leak: 1'],
+      ['include.path', '/tmp/fixture-include'],
+      ['includeIf.gitdir:/.path', '/tmp/fixture-include'],
+      ['credential.helper', '/tmp/fixture-helper'],
+      ['credential.https://github.com.helper', '/tmp/fixture-helper'],
+    ];
+    for (const [key, value] of added) {
+      git(source, ['config', /** @type {string} */ (key), String(value)]);
+    }
+
+    const findings = await repairRepo(context, {
+      commonDir,
+      snapshot,
+      evidenceDir: home,
+      remote: false,
+    });
+    assert.equal(findings.length, 1);
+    for (const [key] of added) {
+      assert.throws(
+        () => git(source, ['config', '--get-all', String(key)]),
+        String(key)
+      );
+    }
+  });
+
   it('reports a project repository a job made shallow, keeping the evidence', async t => {
     const { home, context, commonDir } = await setup(t);
     const snapshot = await snapshotRepo(context, commonDir);

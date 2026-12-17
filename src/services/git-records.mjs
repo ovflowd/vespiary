@@ -1,0 +1,274 @@
+import { z } from 'zod';
+
+import { ACCOUNT_METHODS, HOST_TYPES, SIGNING_KINDS } from '#git/constants.mjs';
+
+import { fromFlag, fromJson, num } from './utils.mjs';
+
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   GitAccountRecord,
+ *   GitCheck,
+ *   GitMapping,
+ *   GitProfileRecord,
+ * } from '#git/types.d.ts'
+ */
+/** @import { SecretsService, ServiceDeps } from './types.d.ts' */
+
+/** A host name with an optional port, lower case. */
+export const hostName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/, 'a host name such as github.com');
+
+export const label = z.string().trim().min(1).max(64);
+export const apiUrl = z.url({ protocol: /^https?$/ }).max(500);
+export const sshPublicKey = z
+  .string()
+  .trim()
+  .regex(
+    /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( .*)?$/,
+    'an SSH public key line'
+  );
+
+export const accountFields = {
+  label,
+  host: hostName,
+  hostType: z.enum(HOST_TYPES),
+  apiUrl: apiUrl.nullable().default(null),
+  method: z.enum(ACCOUNT_METHODS),
+  username: z.string().trim().min(1).max(100).nullable().default(null),
+  appId: z.string().trim().min(1).max(100).nullable().default(null),
+  clientId: z.string().trim().min(1).max(200).nullable().default(null),
+  publicKey: sshPublicKey.nullable().default(null),
+  secret: z.string().min(1).max(32_768).nullable().default(null),
+  expiresAt: z.number().int().positive().nullable().default(null),
+  isDefault: z.boolean().default(false),
+};
+
+export const accountCreate = z
+  .strictObject(accountFields)
+  .refine(value => value.method !== 'github-app' || value.appId, {
+    message: 'a GitHub App account needs its app id',
+    path: ['appId'],
+  })
+  .refine(
+    value => value.method !== 'github-app' || value.hostType === 'github',
+    {
+      message: 'GitHub App accounts are for GitHub hosts',
+      path: ['method'],
+    }
+  )
+  .refine(value => value.secret !== null, {
+    message: 'the account needs its secret (token, private key)',
+    path: ['secret'],
+  });
+
+export const accountUpdate = z.strictObject({
+  label: label.optional(),
+  apiUrl: apiUrl.nullable().optional(),
+  username: z.string().trim().min(1).max(100).nullable().optional(),
+  clientId: z.string().trim().min(1).max(200).nullable().optional(),
+  secret: z.string().min(1).max(32_768).optional(),
+  expiresAt: z.number().int().positive().nullable().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const email = z.email().max(254);
+
+export const profileFields = {
+  name: label,
+  userName: z.string().trim().min(1).max(200),
+  userEmail: email,
+  signing: z.enum(SIGNING_KINDS).default('none'),
+  publicKey: z.string().trim().min(1).max(16_384).nullable().default(null),
+  keyId: z
+    .string()
+    .trim()
+    .regex(/^[0-9A-F]{16,40}$/i, 'an OpenPGP key id or fingerprint')
+    .nullable()
+    .default(null),
+  secret: z.string().min(1).max(32_768).nullable().default(null),
+  signerSocket: z
+    .string()
+    .startsWith('/', 'an absolute path')
+    .nullable()
+    .default(null),
+  accountId: z.string().min(1).max(100).nullable().default(null),
+  hosts: z.array(hostName).max(32).default([]),
+  isDefault: z.boolean().default(false),
+};
+
+export const profileCreate = z
+  .strictObject(profileFields)
+  .refine(
+    value =>
+      value.signing === 'none' ||
+      value.signing === 'signer' ||
+      (value.secret && value.publicKey),
+    {
+      message: 'ssh and gpg signing need a key (generate or import one)',
+      path: ['secret'],
+    }
+  )
+  .refine(value => value.signing !== 'signer' || value.publicKey, {
+    message:
+      'signer profiles need the public key `vespiary signer setup` printed',
+    path: ['publicKey'],
+  })
+  .refine(value => value.signing !== 'gpg' || value.keyId, {
+    message: 'gpg profiles need the key fingerprint',
+    path: ['keyId'],
+  });
+
+export const profileUpdate = z.strictObject({
+  name: label.optional(),
+  userName: profileFields.userName.optional(),
+  userEmail: email.optional(),
+  signerSocket: z
+    .string()
+    .startsWith('/', 'an absolute path')
+    .nullable()
+    .optional(),
+  accountId: z.string().min(1).max(100).nullable().optional(),
+  hosts: z.array(hostName).max(32).optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const mappingSet = z.strictObject({
+  accountId: z.string().min(1).max(100).nullable().default(null),
+  profileId: z.string().min(1).max(100).nullable().default(null),
+  tools: z.boolean().default(false),
+});
+
+/**
+ * Maps a `git_accounts` row, with its secret ref for in-process use.
+ *
+ * @param {Row} row - The row
+ * @returns {GitAccountRecord} The account
+ */
+export const toAccount = row => ({
+  id: row.id,
+  label: row.label,
+  host: row.host,
+  hostType: row.host_type,
+  apiUrl: row.api_url ?? null,
+  method: row.method,
+  username: row.username ?? null,
+  appId: row.app_id ?? null,
+  clientId: row.client_id ?? null,
+  publicKey: row.public_key ?? null,
+  hasSecret: Boolean(row.secret_ref),
+  secretRef: row.secret_ref ?? null,
+  isDefault: fromFlag(row.is_default),
+  expiresAt: num(row.expires_at),
+  lastCheck: fromJson(row.last_check, null),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
+/**
+ * Maps a `git_profiles` row, with its secret ref for in-process use.
+ *
+ * @param {Row} row - The row
+ * @returns {GitProfileRecord} The profile
+ */
+export const toProfile = row => ({
+  id: row.id,
+  name: row.name,
+  userName: row.user_name,
+  userEmail: row.user_email,
+  signing: row.signing,
+  publicKey: row.public_key ?? null,
+  keyId: row.key_id ?? null,
+  signerSocket: row.signer_socket ?? null,
+  hasKey: Boolean(row.secret_ref),
+  secretRef: row.secret_ref ?? null,
+  accountId: row.account_id ?? null,
+  hosts: fromJson(row.hosts, []),
+  isDefault: fromFlag(row.is_default),
+  lastCheck: fromJson(row.last_check, null),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
+/**
+ * Maps a `git_mappings` row.
+ *
+ * @param {Row} row - The row
+ * @returns {GitMapping} The mapping
+ */
+export const toMapping = row => ({
+  projectId: row.project_id,
+  accountId: row.account_id ?? null,
+  profileId: row.profile_id ?? null,
+  tools: fromFlag(row.tools),
+  updatedAt: Number(row.updated_at),
+});
+
+/**
+ * What an API caller may see of an account or profile: never the secret ref.
+ *
+ * @template {{ secretRef: string | null }} T
+ * @param {T} record - The record
+ * @returns {Omit<T, 'secretRef'>} The record without its secret ref
+ */
+export const publicView = record => {
+  const { secretRef: _secretRef, ...rest } = record;
+
+  return rest;
+};
+
+/**
+ * Appends `git.updated` inside the caller's transaction.
+ *
+ * @param {ServiceDeps} deps - The transactor
+ * @param {string} kind - `account`, `profile` or `mapping`
+ * @param {string} id - What changed
+ * @returns {Promise<void>}
+ */
+export const changed = async ({ tx }, kind, id) => {
+  await tx.append('git.updated', { kind: `git-${kind}`, id }, { kind, id });
+};
+
+/**
+ * Reads one row by id or unique name.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {'git_accounts' | 'git_profiles'} table - The table
+ * @param {string} idOrName - Its id, or label (accounts) or name (profiles)
+ * @returns {Promise<Row | undefined>} The row
+ */
+export const findRow = ({ store }, table, idOrName) => {
+  const column = table === 'git_accounts' ? 'label' : 'name';
+
+  return store.get(`SELECT * FROM ${table} WHERE id = ? OR ${column} = ?`, [
+    idOrName,
+    idOrName,
+  ]);
+};
+
+/**
+ * Clears the default flag of the others when one becomes the default: one
+ * default per host for accounts, one global default for profiles.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {'git_accounts' | 'git_profiles'} table - The table
+ * @param {{ id: string, host?: string }} keep - The new default
+ * @returns {Promise<void>}
+ */
+export const clearDefaults = async ({ store }, table, keep) => {
+  if (table === 'git_accounts') {
+    await store.run(
+      'UPDATE git_accounts SET is_default = 0 WHERE host = ? AND id != ?',
+      [keep.host ?? '', keep.id]
+    );
+
+    return;
+  }
+
+  await store.run('UPDATE git_profiles SET is_default = 0 WHERE id != ?', [
+    keep.id,
+  ]);
+};

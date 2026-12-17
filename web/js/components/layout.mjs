@@ -86,6 +86,12 @@ export const NAV = [
     group: 'Configure',
   },
   {
+    path: '/git',
+    label: 'Git',
+    icon: 'git',
+    group: 'Configure',
+  },
+  {
     path: '/messaging',
     label: 'Messaging & people',
     icon: 'messaging',

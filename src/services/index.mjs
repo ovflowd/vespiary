@@ -5,6 +5,7 @@ import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
 import { createBoardService } from './board.mjs';
 import { createEventsLogService } from './events-log.mjs';
+import { createGitService } from './git.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
@@ -51,6 +52,7 @@ export const createServices = options => {
     secrets: secretsService,
     accounts: createAccountsService(deps, { secrets: secretsService }),
     projects,
+    git: createGitService(deps, { secrets: secretsService }),
     queue,
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService(deps),

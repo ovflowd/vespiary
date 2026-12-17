@@ -1,0 +1,420 @@
+import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { randomToken } from '#core/ids.mjs';
+
+import {
+  DEVICE_DEFAULT_INTERVAL_SEC,
+  DEVICE_MAX_ACTIVE,
+  DEVICE_RETAIN_MS,
+} from './constants.mjs';
+import { webBase } from './hosts.mjs';
+import { expectOk, hostRequest } from './http.mjs';
+
+/** @import { Logger } from 'pino' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { DeviceSessionView, HostDeps } from './types.d.ts' */
+
+/**
+ * @typedef {object} DeviceStart
+ * @property {string} label - The account to create (or sign in again)
+ * @property {string} host - The host
+ * @property {'github' | 'gitlab'} hostType - Its type
+ * @property {string | null} [apiUrl] - Its API, when not the default
+ * @property {string} clientId - The OAuth or GitHub App client id
+ * @property {string | null} [clientSecret] - Kept to refresh expiring tokens
+ * @property {string | null} [scope] - The scopes to ask for
+ * @property {boolean} [isDefault] - Make it the host's default
+ */
+
+/**
+ * @typedef {object} DeviceSession
+ * @property {string} id - Unguessable
+ * @property {string} owner - Who started it; only they may read it
+ * @property {DeviceStart} input - What to create
+ * @property {DeviceSessionView['state']} state - Where it is
+ * @property {string} deviceCode - Polled with
+ * @property {string} userCode - Shown to the person
+ * @property {string} verificationUri - Where they enter it
+ * @property {number} intervalMs - How often to poll
+ * @property {number} expiresAt - When the code expires
+ * @property {string | null} accountId - The account, once signed in
+ * @property {string | null} detail - Why it failed
+ * @property {NodeJS.Timeout | null} timer - The next poll
+ */
+
+/**
+ * @typedef {object} Manager
+ * @property {Map<string, DeviceSession>} sessions - Sessions by id
+ * @property {Pick<Services, 'git' | 'audit'>} services - Where accounts go
+ * @property {HostDeps} host - fetch and the clock
+ * @property {Pick<Logger, 'warn'>} log - Where poll failures go
+ */
+
+/** The default scopes asked for: enough to clone, push and see the user. */
+const DEFAULT_SCOPES = {
+  github: 'repo read:user',
+  gitlab: 'read_user write_repository',
+};
+
+/**
+ * The device and token endpoints of a host (RFC 8628).
+ *
+ * @param {DeviceStart} input - The host
+ * @returns {{ code: string, token: string }} The endpoints
+ */
+const endpoints = input => {
+  const base = webBase(input);
+
+  return input.hostType === 'github'
+    ? {
+        code: `${base}/login/device/code`,
+        token: `${base}/login/oauth/access_token`,
+      }
+    : { code: `${base}/oauth/authorize_device`, token: `${base}/oauth/token` };
+};
+
+/**
+ * The session as its owner reads it: never the device code or the token.
+ *
+ * @param {DeviceSession} session - The session
+ * @returns {DeviceSessionView} The view
+ */
+const viewOf = session => ({
+  id: session.id,
+  host: session.input.host,
+  state: session.state,
+  userCode: session.state === 'waiting' ? session.userCode : null,
+  verificationUri: session.state === 'waiting' ? session.verificationUri : null,
+  expiresAt: session.expiresAt,
+  accountId: session.accountId,
+  detail: session.detail,
+});
+
+/**
+ * Ends a session and forgets it after a while.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {DeviceSession} session - The session
+ * @param {{ state: DeviceSessionView['state'], detail: string | null }} end
+ * - Its final state and why
+ * @returns {void}
+ */
+const finish = (manager, session, { state, detail }) => {
+  if (session.timer) {
+    clearTimeout(session.timer);
+  }
+
+  session.state = state;
+  session.detail = detail;
+  session.timer = setTimeout(
+    () => manager.sessions.delete(session.id),
+    DEVICE_RETAIN_MS
+  );
+  session.timer.unref();
+};
+
+/**
+ * Stores the token as an account: a new one, or the one of that label signed
+ * in again.
+ *
+ * @param {Manager} manager - The services and the clock
+ * @param {DeviceSession} session - The session
+ * @param {any} body - The token response
+ * @returns {Promise<string>} The account id
+ */
+const storeToken = async (manager, session, body) => {
+  const { services, host } = manager;
+  const { input } = session;
+  const secret = JSON.stringify({
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token ?? null,
+    clientSecret: input.clientSecret ?? null,
+  });
+  const expiresAt = body.expires_in
+    ? host.now() + Number(body.expires_in) * 1000
+    : null;
+  const accounts = await services.git.listAccounts();
+  const existing = accounts.find(account => account.label === input.label);
+  if (existing) {
+    const updated = await services.git.updateAccount(existing.id, {
+      secret,
+      expiresAt,
+    });
+
+    return updated.id;
+  }
+
+  const created = await services.git.createAccount({
+    label: input.label,
+    host: input.host,
+    hostType: input.hostType,
+    apiUrl: input.apiUrl ?? null,
+    method: 'oauth',
+    clientId: input.clientId,
+    secret,
+    expiresAt,
+    isDefault: input.isDefault ?? false,
+  });
+
+  return created.id;
+};
+
+/**
+ * Handles one answer of the token endpoint.
+ *
+ * @param {Manager} manager - The sessions and services
+ * @param {DeviceSession} session - The session
+ * @param {{ status: number, body: any }} response - The answer
+ * @returns {Promise<void>}
+ */
+const handleAnswer = async (manager, session, { status, body }) => {
+  if (typeof body.access_token === 'string') {
+    session.accountId = await storeToken(manager, session, body);
+    await manager.services.audit.record({
+      actor: session.owner,
+      via: 'device-flow',
+      action: 'git.account.signin',
+      target: session.accountId,
+      data: { host: session.input.host },
+    });
+    finish(manager, session, { state: 'done', detail: null });
+  } else if (body.error === 'slow_down') {
+    session.intervalMs += 5000;
+  } else if (body.error === 'expired_token') {
+    finish(manager, session, {
+      state: 'expired',
+      detail: 'the code expired before it was entered',
+    });
+  } else if (body.error !== 'authorization_pending') {
+    finish(manager, session, {
+      state: 'failed',
+      detail: body.error_description ?? body.error ?? `HTTP ${status}`,
+    });
+  }
+};
+
+/**
+ * Polls the token endpoint once and schedules the next poll.
+ *
+ * @param {Manager} manager - The sessions and host access
+ * @param {DeviceSession} session - The session
+ * @returns {Promise<void>}
+ */
+const poll = async (manager, session) => {
+  if (session.state !== 'waiting') {
+    return;
+  }
+
+  if (manager.host.now() >= session.expiresAt) {
+    finish(manager, session, {
+      state: 'expired',
+      detail: 'the code expired before it was entered',
+    });
+
+    return;
+  }
+
+  try {
+    const response = await hostRequest(
+      manager.host.fetch,
+      endpoints(session.input).token,
+      {
+        method: 'POST',
+        form: {
+          client_id: session.input.clientId,
+          device_code: session.deviceCode,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        },
+      }
+    );
+    await handleAnswer(manager, session, {
+      status: response.status,
+      body: response.body ?? {},
+    });
+  } catch (error) {
+    manager.log.warn(
+      { err: error, host: session.input.host },
+      'device flow poll failed'
+    );
+  }
+
+  schedule(manager, session);
+};
+
+/**
+ * Schedules the next poll of a waiting session.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {DeviceSession} session - The session
+ * @returns {void}
+ */
+const schedule = (manager, session) => {
+  if (session.state !== 'waiting') {
+    return;
+  }
+
+  session.timer = setTimeout(
+    () => void poll(manager, session),
+    session.intervalMs
+  );
+  session.timer.unref();
+};
+
+/**
+ * Asks the host for a device code and starts polling for the token.
+ *
+ * @param {Manager} manager - The sessions and host access
+ * @param {string} owner - Who starts it
+ * @param {DeviceStart} input - The host, client id and account to create
+ * @returns {Promise<DeviceSessionView>} The code to show
+ */
+const start = async (manager, owner, input) => {
+  if (input.hostType !== 'github' && input.hostType !== 'gitlab') {
+    throw invalid('the device flow works with GitHub and GitLab hosts');
+  }
+
+  const waiting = [...manager.sessions.values()].filter(
+    session => session.state === 'waiting'
+  );
+  if (waiting.length >= DEVICE_MAX_ACTIVE) {
+    throw conflict(
+      'too many device sign-ins are waiting; finish or cancel one'
+    );
+  }
+
+  const response = await hostRequest(
+    manager.host.fetch,
+    endpoints(input).code,
+    {
+      method: 'POST',
+      form: {
+        client_id: input.clientId,
+        scope: input.scope ?? DEFAULT_SCOPES[input.hostType],
+      },
+    }
+  );
+  expectOk(
+    response,
+    'start the device flow (is device flow enabled on the app?)'
+  );
+  const body = response.body ?? {};
+  if (
+    typeof body.device_code !== 'string' ||
+    typeof body.user_code !== 'string'
+  ) {
+    throw invalid(`${input.host} returned no device code`);
+  }
+
+  /** @type {DeviceSession} */
+  const session = {
+    id: randomToken(16),
+    owner,
+    input,
+    state: 'waiting',
+    deviceCode: body.device_code,
+    userCode: body.user_code,
+    verificationUri: String(
+      body.verification_uri_complete ?? body.verification_uri ?? ''
+    ),
+    intervalMs: Number(body.interval ?? DEVICE_DEFAULT_INTERVAL_SEC) * 1000,
+    expiresAt: manager.host.now() + Number(body.expires_in ?? 900) * 1000,
+    accountId: null,
+    detail: null,
+    timer: null,
+  };
+  manager.sessions.set(session.id, session);
+  schedule(manager, session);
+
+  return viewOf(session);
+};
+
+/**
+ * A session its owner started.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {string} id - The session
+ * @param {string} owner - Who asks
+ * @returns {DeviceSession} The session
+ */
+const owned = (manager, id, owner) => {
+  const session = manager.sessions.get(id);
+  if (!session || session.owner !== owner) {
+    throw notFound(`device sign-in ${id} not found`);
+  }
+
+  return session;
+};
+
+/**
+ * Polls the host once now, for clients that follow a sign-in.
+ *
+ * @param {Manager} manager - The sessions and host access
+ * @param {string} id - The session
+ * @param {string} owner - Who asks
+ * @returns {Promise<DeviceSessionView>} The session after the poll
+ */
+const pollNow = async (manager, id, owner) => {
+  const session = owned(manager, id, owner);
+  if (session.timer && session.state === 'waiting') {
+    clearTimeout(session.timer);
+  }
+
+  await poll(manager, session);
+
+  return viewOf(session);
+};
+
+/**
+ * Cancels a waiting session.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {string} id - The session
+ * @param {string} owner - Who asks
+ * @returns {DeviceSessionView} The session
+ */
+const cancel = (manager, id, owner) => {
+  const session = owned(manager, id, owner);
+  if (session.state === 'waiting') {
+    finish(manager, session, { state: 'cancelled', detail: null });
+  }
+
+  return viewOf(session);
+};
+
+/**
+ * Stops every timer, when the module stops.
+ *
+ * @param {Manager} manager - The sessions
+ * @returns {void}
+ */
+const stop = manager => {
+  for (const session of manager.sessions.values()) {
+    if (session.timer) {
+      clearTimeout(session.timer);
+    }
+  }
+
+  manager.sessions.clear();
+};
+
+/**
+ * Signs git accounts in with the OAuth device flow: Vespiary asks the host
+ * for a code, the person enters it in a browser, and Vespiary polls for the
+ * token and stores it as an `oauth` account. Sessions live in this process.
+ *
+ * @param {Omit<Manager, 'sessions'>} deps - Services, host access and the
+ * logger
+ * @returns The device flow manager
+ */
+export const createDeviceFlows = deps => {
+  /** @type {Manager} */
+  const manager = { ...deps, sessions: new Map() };
+
+  return {
+    start: start.bind(null, manager),
+    pollNow: pollNow.bind(null, manager),
+    cancel: cancel.bind(null, manager),
+    stop: stop.bind(null, manager),
+  };
+};
+
+/** @typedef {ReturnType<typeof createDeviceFlows>} DeviceFlows */

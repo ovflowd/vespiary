@@ -1,0 +1,108 @@
+import { isVespiaryError } from '#core/errors.mjs';
+
+import { MIGRATED_KEY } from './constants.mjs';
+import { createDeviceFlows } from './device.mjs';
+import { hostDeps } from './host-deps.mjs';
+import { registerGitRoutes } from './routes.mjs';
+
+/** @import { Module, ModuleContext } from '#src/types.d.ts' */
+/** @import { DeviceFlows } from './device.mjs' */
+/** @import { GitModuleOptions } from './host-deps.mjs' */
+
+/**
+ * Creates the `default` profile from `executor.gitUser` and
+ * `executor.signing` once, when an email is set, on a node with the store and no profiles yet, so
+ * satellites get the identity the primary was set up with.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+export const migrateExecutorIdentity = async ctx => {
+  const [namespace, key] = MIGRATED_KEY;
+  const done = await ctx.services.kv.get(namespace, key);
+  if (done) {
+    return;
+  }
+
+  const profiles = await ctx.services.git.listProfiles();
+  const executor = await ctx.services.settings.get('executor');
+  const email = executor.gitUser.email;
+  const signing = executor.signing.enabled && executor.signing.publicKey;
+  // Without an email there is nothing a host could verify to carry over;
+  // doctor keeps warning about the fallback identity instead.
+  if (profiles.length === 0 && email) {
+    try {
+      await ctx.services.git.createProfile({
+        name: 'default',
+        userName: executor.gitUser.name,
+        userEmail: email,
+        signing: signing ? 'signer' : 'none',
+        publicKey: signing ? executor.signing.publicKey : null,
+        signerSocket: signing ? executor.signing.socket : null,
+        isDefault: true,
+      });
+      ctx.log.info('created the git profile default from executor.gitUser');
+    } catch (error) {
+      if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
+        throw error;
+      }
+    }
+  }
+
+  await ctx.services.kv.set(namespace, key, { at: ctx.clock.now() });
+};
+
+/**
+ * The `git` module: accounts, profiles and mappings for the dashboard and
+ * CLI, device sign-ins, job signing, and the grants satellites ask for.
+ *
+ * @param {GitModuleOptions} [options] - Host access, for tests
+ * @returns {Module} The module
+ */
+export const createGitModule = (options = {}) => {
+  /** @type {DeviceFlows | null} */
+  let devices = null;
+
+  return {
+    name: 'git',
+
+    /**
+     * Migrates the executor's identity into a profile on nodes that hold the
+     * store.
+     *
+     * @param {ModuleContext} ctx - The module context
+     * @returns {Promise<void>}
+     */
+    async start(ctx) {
+      if (ctx.config.cluster.mode !== 'satellite') {
+        await migrateExecutorIdentity(ctx);
+      }
+    },
+
+    /**
+     * Stops the device sign-ins' timers.
+     *
+     * @returns {Promise<void>}
+     */
+    async stop() {
+      devices?.stop();
+    },
+
+    /**
+     * Mounts the git routes.
+     *
+     * @param {import('fastify').FastifyInstance} app - The /api/v1 scope
+     * @param {ModuleContext} ctx - The module context
+     * @returns {Promise<void>}
+     */
+    async routes(app, ctx) {
+      const host = hostDeps(ctx, options);
+      devices = createDeviceFlows({
+        services: ctx.services,
+        host,
+        log: ctx.log.child({ component: 'git' }),
+      });
+      await registerGitRoutes(app, { ...ctx, host, devices });
+    },
+  };
+};

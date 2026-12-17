@@ -2,6 +2,8 @@ import type { Logger } from 'pino';
 
 import type { getQueue, getUsage } from '#cluster/queue.mjs';
 import type { Paths } from '#core/types.d.ts';
+import type { GitModuleOptions } from '#git/host-deps.mjs';
+import type { GitGrant } from '#git/types.d.ts';
 import type { createDetector } from '#providers/index.mjs';
 import type {
   AccountCredential,
@@ -11,6 +13,7 @@ import type {
 import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { GitGrants } from './git-access.mjs';
 import type {
   GitConfigPair,
   GuardSnapshot,
@@ -112,6 +115,8 @@ export interface ExecutorOptions {
   accountCooldownMs?: number;
   /** Run jobs through this agent launcher, as this uid (default: `executor.agentUser`/`agentSocket`). */
   isolation?: { socket: string; uid: number };
+  /** How git grants reach hosts (tests pass a fake fetch). */
+  git?: GitModuleOptions;
 }
 
 export interface ExecutorTimings {
@@ -147,6 +152,8 @@ export interface ExecutorRuntime {
   paths: Paths;
   log: Logger;
   queue: ReturnType<typeof getQueue>;
+  /** Where git grants come from: the store, or the primary on a satellite. */
+  git: GitGrants;
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
   gitEnvironment: Record<string, string>;
@@ -207,6 +214,10 @@ export interface AgentEnvInput {
   project: Project;
   endpoint: AgentEndpoint | null;
   signing: GitConfigPair[] | null;
+  /** `user.name` and `user.email` from the job's git profile. */
+  identity: GitConfigPair[];
+  /** gh/glab's short-lived token, when the project allows them. */
+  tools: Record<string, string> | null;
   invocation: Invocation;
 }
 
@@ -216,6 +227,7 @@ export interface ResolvedJob {
   detected: DetectResult;
   account: AccountCredential | null;
   workspace: Workspace;
+  grant: GitGrant;
 }
 
 export interface ExecutorJobStatus {

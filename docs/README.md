@@ -53,6 +53,8 @@ Proposals written before the code, and the decisions behind what was built.
   steps its status lists)
 - [Remote runners](design/remote-runners.md): why runners run in the vendor's orchestrator mode,
   one user per session, and why their work needs approval ([built](runners.md))
+- [Git accounts and profiles](design/git-profiles.md): per-project accounts, commit identities and
+  signing keys, short-lived tokens for jobs and satellites ([built](cli.md#git))
 - [GitHub Actions runners](design/github-actions-runners.md): one-job self-hosted CI runners as a
   second runner kind, not built yet
 

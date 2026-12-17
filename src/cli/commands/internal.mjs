@@ -116,6 +116,40 @@ const registerSign = (io, program) => {
 };
 
 /**
+ * Registers the signing shim of profiles whose key Vespiary holds: git runs it
+ * as `gpg.ssh.program` or `gpg.program`, with every argument passed through.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerGitSign = (io, program) => {
+  const command = program
+    .command('git-sign', { hidden: true })
+    .description(
+      "git's signing program for jobs: asks the daemon to sign with the job's token"
+    )
+    .helpOption(false)
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .passThroughOptions()
+    .argument('[args...]');
+
+  command.action(async args => {
+    const { runGitSign } = await import('#git/sign-client.mjs');
+    const code = await runGitSign({
+      args: args ?? [],
+      env: io.env,
+      stdin: io.stdin,
+      stdout: io.stdout,
+      stderr: io.stderr,
+    });
+
+    exitWith(code);
+  });
+};
+
+/**
  * Registers entry points for hooks and launchers, hidden from help. Their
  * modules load lazily so ordinary commands start fast.
  *
@@ -138,4 +172,5 @@ export const registerInternalCommands = (io, program) => {
 
   bind(io, execWrapperCommand, execWrapper);
   registerSign(io, program);
+  registerGitSign(io, program);
 };

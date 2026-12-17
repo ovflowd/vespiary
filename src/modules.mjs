@@ -2,6 +2,7 @@ import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createKeyedLocks, withTimeout } from '#core/schedule.mjs';
 import { createExecutorModule } from '#executor/index.mjs';
+import { createGitModule } from '#git/index.mjs';
 import { createJanitorModule } from '#janitor/index.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { createMessagingModule } from '#messaging/index.mjs';
@@ -31,6 +32,7 @@ export const createDefaultModules = () => [
   createAuthModule(),
   createMcpModule(),
   createClusterModule(),
+  createGitModule(),
   createMetricsModule(),
   createExecutorModule(),
   createJanitorModule(),

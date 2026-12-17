@@ -1,0 +1,143 @@
+import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
+
+import { EXPIRY_WARNING_MS } from './constants.mjs';
+
+/** @import { Services } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   CheckStatus,
+ *   GitAccountRecord,
+ *   GitProfileRecord,
+ * } from './types.d.ts'
+ */
+
+/**
+ * @typedef {object} DoctorCheck
+ * @property {string} id - A stable id
+ * @property {string} label - What is checked
+ * @property {CheckStatus | 'skip'} status - The verdict
+ * @property {string} detail - Why
+ */
+
+/**
+ * A day as `YYYY-MM-DD`.
+ *
+ * @param {number} at - The time in ms
+ * @returns {string} The date
+ */
+const day = at => new Date(at).toISOString().slice(0, 10);
+
+/**
+ * A profile's check: its last key check, or whether it still needs one.
+ *
+ * @param {GitProfileRecord} profile - The profile
+ * @returns {DoctorCheck} The check
+ */
+const profileCheck = profile => {
+  const id = `git-profile-${profile.name}`;
+  const label = `git profile ${profile.name}`;
+  if (profile.lastCheck) {
+    return {
+      id,
+      label,
+      status: profile.lastCheck.status,
+      detail: profile.lastCheck.detail,
+    };
+  }
+
+  return profile.signing === 'none'
+    ? { id, label, status: 'ok', detail: `as ${profile.userEmail}, unsigned` }
+    : {
+        id,
+        label,
+        status: 'warn',
+        detail: `not checked yet (vespiary git profiles check ${profile.name})`,
+      };
+};
+
+/**
+ * An account's check: expiry, then its last test.
+ *
+ * @param {GitAccountRecord} account - The account
+ * @param {number} now - The time
+ * @returns {DoctorCheck} The check
+ */
+const accountCheck = (account, now) => {
+  const id = `git-account-${account.label}`;
+  const label = `git account ${account.label}`;
+  const { expiresAt, lastCheck } = account;
+  if (expiresAt !== null && expiresAt <= now) {
+    return { id, label, status: 'fail', detail: 'the token has expired' };
+  }
+
+  if (expiresAt !== null && expiresAt - now < EXPIRY_WARNING_MS) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: `the token expires ${day(expiresAt)}`,
+    };
+  }
+
+  if (!lastCheck) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: `not tested yet (vespiary git accounts test ${account.label})`,
+    };
+  }
+
+  return { id, label, status: lastCheck.status, detail: lastCheck.detail };
+};
+
+/**
+ * The identity commits fall back to without a default profile: the node's
+ * `executor.gitUser`, which no host verifies while it is the default email.
+ *
+ * @param {{ gitUser: { email: string | null } }} executor - The `executor`
+ * settings
+ * @returns {DoctorCheck} The check
+ */
+const fallbackCheck = executor => {
+  const check = { id: 'git-identity', label: 'git identity' };
+
+  return executor.gitUser.email
+    ? {
+        ...check,
+        status: 'ok',
+        detail: `no default profile: commits as executor.gitUser ${executor.gitUser.email}`,
+      }
+    : {
+        ...check,
+        status: 'warn',
+        detail: `no default profile and no executor.gitUser.email: commits as ${DEFAULT_GIT_EMAIL}, which no host verifies (vespiary git profiles add --default)`,
+      };
+};
+
+/**
+ * What `vespiary doctor` reports about git, from the stored checks: no
+ * request reaches a host.
+ *
+ * @param {Pick<Services, 'git' | 'settings'>} services - Profiles, accounts
+ * and the executor settings
+ * @param {number} now - The time
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+export const doctorChecks = async (services, now) => {
+  const accounts = await services.git.listAccounts();
+  const profiles = await services.git.listProfiles();
+  /** @type {DoctorCheck[]} */
+  const checks = [];
+  if (!profiles.some(profile => profile.isDefault)) {
+    const executor = await services.settings.get('executor');
+    checks.push(fallbackCheck(executor));
+  }
+
+  checks.push(
+    ...profiles.map(profileCheck),
+    ...accounts.map(account => accountCheck(account, now))
+  );
+
+  return checks;
+};

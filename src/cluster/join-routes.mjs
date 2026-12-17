@@ -6,6 +6,7 @@ import { VERSION } from '#core/version.mjs';
 import { TOKEN_BINDINGS } from '#services/constants.mjs';
 
 import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
+import { PRIMARY_FEATURES } from './constants.mjs';
 import { clusterView } from './health.mjs';
 import { joinBody, nodeBody } from './schemas.mjs';
 import { getTunnelHub } from './tunnel-hub.mjs';
@@ -31,6 +32,7 @@ const primaryInfo = async ctx => {
     nodeId: ctx.nodeId,
     mode: ctx.config.cluster.mode,
     leader: ctx.isLeader(),
+    features: [...PRIMARY_FEATURES],
   };
 };
 
@@ -170,8 +172,8 @@ const joinCluster = async (ctx, request) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ draining: boolean, capabilities: string[] }>} Whether
- * the node should drain, and what it does
+ * @returns {Promise<{ draining: boolean, capabilities: string[], features: string[] }>}
+ * Whether the node should drain, what it does, and what this primary serves
  */
 const nodeHeartbeat = async (ctx, request) => {
   const body = validate(nodeBody, request.body, 'body');
@@ -184,7 +186,11 @@ const nodeHeartbeat = async (ctx, request) => {
 
   const node = await ctx.services.nodes.get(nodeId);
 
-  return { draining: node.draining, capabilities: node.capabilities };
+  return {
+    draining: node.draining,
+    capabilities: node.capabilities,
+    features: [...PRIMARY_FEATURES],
+  };
 };
 
 /**

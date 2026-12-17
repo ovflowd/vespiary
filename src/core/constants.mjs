@@ -69,6 +69,7 @@ export const EVENT_TYPES = Object.freeze([
   'leader.changed',
   'runner.updated',
   'runner.message',
+  'git.updated',
   'settings.changed',
   'messaging.status',
   'messaging.inbound',
@@ -93,6 +94,8 @@ export const ID_PREFIX = Object.freeze({
   credential: 'c',
   runnerPool: 'rn',
   runnerMessage: 'rm',
+  gitAccount: 'ga',
+  gitProfile: 'gp',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

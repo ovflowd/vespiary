@@ -53,10 +53,12 @@ const plainFolder = folder => ({
  * @param {WorkspaceContext} context - The workspace context
  * @param {Job} job - The job
  * @param {Project} project - A `git` project
+ * @param {Record<string, string>} auth - Added to clone and fetch's
+ * environment: the job's git credential
  * @returns {Promise<Workspace>} The workspace
  */
-const gitWorkspace = async (context, job, project) => {
-  const repoDir = await syncClone(context, project);
+const gitWorkspace = async (context, job, project, auth) => {
+  const repoDir = await syncClone(context, project, auth);
   const worktree = context.paths.worktree(project.name, job.id);
   const commonDir = join(repoDir, '.git');
   const added = await addWorktree(context, {
@@ -161,12 +163,14 @@ export const createWorkspaceManager = deps => {
      *
      * @param {Job} job - The job
      * @param {Project} project - Its project
+     * @param {Record<string, string>} [auth] - The job's git credential, as
+     * environment for clone and fetch
      * @returns {Promise<Workspace>} Where the agent runs
      */
-    prepare(job, project) {
+    prepare(job, project, auth = {}) {
       return locks.run(project.id, () =>
         project.sourceKind === 'git'
-          ? gitWorkspace(context, job, project)
+          ? gitWorkspace(context, job, project, auth)
           : folderWorkspace(context, job, project)
       );
     },

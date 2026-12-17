@@ -39,9 +39,11 @@ const mkdirShared = async (context, dir) => {
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {Project} project - A `git` project
+ * @param {Record<string, string>} [auth] - The job's git credential, as
+ * environment for the commands that reach the remote
  * @returns {Promise<string>} The shared clone's directory
  */
-export const syncClone = async (context, project) => {
+export const syncClone = async (context, project, auth = {}) => {
   const { isolated, env } = context;
   const repoDir = context.paths.repo(project.name);
   const commonDir = join(repoDir, '.git');
@@ -65,10 +67,11 @@ export const syncClone = async (context, project) => {
       );
     }
 
-    await context.run(
-      ['fetch', '--prune', 'origin'],
-      context.at(repoDir, GIT_TIMEOUTS.fetch)
-    );
+    const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
+    await context.run(['fetch', '--prune', 'origin'], {
+      ...at,
+      env: { ...at.env, ...auth },
+    });
   } else {
     await mkdirShared(context, dirname(repoDir));
     // Blobless and without a checkout: worktrees fetch the blobs they need, the
@@ -84,7 +87,7 @@ export const syncClone = async (context, project) => {
         project.source,
         repoDir,
       ],
-      { env, timeoutMs: GIT_TIMEOUTS.clone }
+      { env: { ...env, ...auth }, timeoutMs: GIT_TIMEOUTS.clone }
     );
 
     if (isolated) {

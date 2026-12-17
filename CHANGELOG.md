@@ -106,6 +106,28 @@ Each release's notes are its section of this file (see
   waiting sign-in's device code is visible to every admin. Sessions
   can read the instance's ChatGPT login ([runners](docs/runners.md#codex-remote-control-experimental),
   [security](docs/security.md#codex-remote-control-loosens-this-and-is-off-by-default)).
+- Git accounts, commit profiles and per-repository mappings, in the dashboard's new Git page and
+  `vespiary git` ([cli.md](docs/cli.md#git), [design](docs/design/git-profiles.md)). An account
+  reaches GitHub, GitLab, Gitea or any git server over HTTPS or SSH: a GitHub App (each job gets a
+  one-hour token for its repository only), a personal access token (also taken from this machine's
+  `gh` or `glab` login with `--from-gh` and `--from-glab`), the OAuth device flow, or an SSH or
+  deploy key generated or imported. A profile is `user.name`, `user.email` and signing: none, the
+  commit signer, or an SSH or GPG key Vespiary generates or imports and keeps, so jobs ask the
+  daemon for signatures and never see it. Each project picks an account and a profile, or takes the
+  defaults of its host and the global default profile. `git accounts test` reports who a credential
+  is, its scopes, expiry and push access per repository with the permissions it lacks, and `git
+  profiles check` whether the host lists the key, so commits show as verified.
+- Satellites now commit, sign and push as the primary's profiles and accounts say, through a grant
+  per job: this fixes commits authored as `vespiary@localhost` on satellites, which GitHub refused
+  as unverified (GH013). A primary without a default profile keeps the old per-node
+  `executor.gitUser` and `executor.signing`, and the first start creates the profile `default`
+  from them when an email is set.
+- Optional `gh` and `glab` in read-write jobs (`vespiary git map set <project> --tools`), with a
+  token minted for the job and revoked when it ends: a GitHub App installation token that opens
+  pull requests but cannot push, or a GitLab project access token.
+  [security.md](docs/security.md#git-accounts-and-signing) says what that gives a job.
+- `vespiary doctor` reports git identities, profiles whose key is not registered, and tokens that
+  failed their test or expire within 14 days.
 
 ## 0.2.0 (2026-12-17)
 

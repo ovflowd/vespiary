@@ -163,6 +163,22 @@ satellite, runs the provider as orchestrator), and `node` names the node, since 
 | `POST /messaging/notify`                                                                          | O    | Send a message                                                                                                                     |
 | `GET /messaging/brief`, `POST /messaging/brief`                                                   | R, A | Preview the daily brief, or send it now                                                                                            |
 
+### Git
+
+| Route                                                                     | Who   | What                                                                                                            |
+| ------------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /git`                                                                | R     | Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default`, `default`) |
+| `GET /git/accounts`, `GET /git/profiles`, `GET /git/mappings`             | R     | The same, one list at a time. Never a secret: public keys, fingerprints, expiry and the last check              |
+| `POST /git/accounts`, `PATCH\|DELETE /git/accounts/:id`                   | A     | Add (`secret`, or `generate: true` for an SSH key), change or remove an account                                 |
+| `POST /git/accounts/:id/test`                                             | A     | Ask the host who the credential is, its scopes and expiry, and push access per repository                       |
+| `POST /git/device`, `POST /git/device/:id/poll`, `DELETE /git/device/:id` | A     | The OAuth device flow: start (answers the code and link), poll once, cancel. Only its starter reads it          |
+| `POST /git/profiles`, `PATCH\|DELETE /git/profiles/:id`                   | A     | Add (`generate: true` or `privateKey`), change or remove a profile                                              |
+| `POST /git/profiles/:id/check`                                            | A     | Whether the host lists the profile's key on its account                                                         |
+| `PUT\|DELETE /git/mappings/:project`                                      | A     | A project's `account`, `profile` and `tools` (gh/glab in jobs), or back to the defaults                         |
+| `GET /git/doctor`                                                         | R     | The git checks `vespiary doctor` shows, from stored results                                                     |
+| `POST /git/sign`                                                          | agent | Signs a commit or tag (`format`: `ssh` or `openpgp`, base64 `data`) with the key of the job's profile           |
+| `POST /cluster/git/grant`, `/cluster/git/release`                         | node  | A satellite's git grant for a job it holds, and the revocation of tokens minted for it                          |
+
 ### Nodes, security and sign-in
 
 | Route                                                                                                                                                                                                                                                     | Who      | What                                                                                                    |

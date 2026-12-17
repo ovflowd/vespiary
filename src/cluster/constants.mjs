@@ -86,3 +86,13 @@ export const TUNNEL_MAX_IN_FLIGHT = 64;
 
 /** The default timeout of a call from the primary to a node. */
 export const TUNNEL_CALL_TIMEOUT_MS = 15_000;
+
+/** The primary serves `/cluster/git/grant` and `/cluster/git/release`. */
+export const GIT_GRANTS_FEATURE = 'git-grants';
+
+/**
+ * What this primary serves beyond the base satellite API, so a newer
+ * satellite skips what an older primary lacks instead of calling a route it
+ * does not have (over the tunnel, an unknown route closes the tunnel).
+ */
+export const PRIMARY_FEATURES = Object.freeze([GIT_GRANTS_FEATURE]);

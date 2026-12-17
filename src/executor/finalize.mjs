@@ -48,7 +48,11 @@ const commitLeftovers = async (context, input, options) => {
       '-m',
       `${input.job.title}\n\nVespiary-Job: ${input.job.id}`,
     ],
-    { ...options, timeoutMs: GIT_TIMEOUTS.commit }
+    {
+      ...options,
+      env: { ...options.env, ...input.commitEnv },
+      timeoutMs: GIT_TIMEOUTS.commit,
+    }
   );
 
   return true;

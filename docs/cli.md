@@ -62,7 +62,8 @@ agent CLI is missing, or when the executor leases no jobs, and prints the reason
 bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher when there is an
 agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace. It
 warns when commits are signed but authored as the default `vespiary@localhost`, whose signatures no
-forge verifies.
+forge verifies, and adds the [git checks](#git): accounts whose test failed or whose token expires
+within 14 days, and profiles whose key the host does not list.
 
 The rest are groups of subcommands:
 
@@ -94,6 +95,9 @@ The rest are groups of subcommands:
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, and `models` for a local runtime's models
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`
+- `git`, [git accounts, commit profiles and which project uses which](#git): `show` (the
+  default), `doctor`, and the groups `accounts` (`ls`, `add`, `set`, `rm`, `test`, `login`),
+  `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `link`, `unlink`, `link-code`, `rm`
@@ -122,8 +126,8 @@ The rest are groups of subcommands:
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
   `runners` as root ([runners.md](runners.md#set-up); `--kind codex` for Codex remote control)
 
-`gate`, `exec-wrapper`, `sign` and `signer serve` are internal: the gate hook, the job launcher and
-the commit signer.
+`gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
+launcher, the commit signer and the signing program of [git profiles](#git).
 
 ## The dashboard, in commands
 
@@ -140,6 +144,7 @@ Most dashboard pages match the group of the same name. The others:
 - Messaging & people: `messaging` and `people`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth`, `tokens`, `security log` and `audit`.
+- Git: `git`, `git accounts|profiles|map ...` and `git doctor`.
 
 Only the passkey ceremonies (registering a passkey, signing in and out) need a browser, since the
 CLI authenticates through the socket or a token.
@@ -173,6 +178,43 @@ vespiary orchestrators rm night              # ends its session and revokes its 
 ```
 
 `main` cannot be removed, only disabled.
+
+## Git
+
+Git accounts say how Vespiary reaches a host, profiles say who commits and how commits are signed,
+and each project picks one of each (or takes its host's defaults). They live on the primary, so
+satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
+method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
+
+```sh
+# A GitHub App (recommended): each job gets a one-hour token for its repository only
+vespiary git accounts add app --host github.com --method github-app --app-id 123456 --secret @app.pem --default
+
+# A fine-grained token, or the token this machine's gh or glab is logged in with
+vespiary git accounts add work --host github.com --secret -          # prompts
+vespiary git accounts add work --host github.com --from-gh
+vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-glab
+
+# A deploy key generated here: register the printed public key on the repository
+vespiary git accounts add deploy --host git.example.com --type generic --method ssh --generate
+
+# The OAuth device flow, with the client id of an App you registered
+vespiary git accounts login me --host github.com --client-id Iv1.0123456789abcdef
+
+vespiary git accounts test work     # who it is, scopes, expiry, push access per repository
+
+# A profile with an SSH signing key Vespiary generates and keeps; register the printed key
+vespiary git profiles add bot --user-name "Release Bot" --email bot@example.com --signing ssh --default
+vespiary git profiles check bot     # is the key listed on the account?
+
+vespiary git map set web --account app --profile bot --tools   # gh in this project's jobs
+vespiary git map ls
+```
+
+`git accounts test` and `git profiles check` exit 1 when the check fails and list the permissions
+missing for that host and method. `git doctor` shows the stored results without asking the hosts.
+`--tools` needs the project's account (its own or its host's default) to be a GitHub App or a
+GitLab token or OAuth account, and signs gh or glab in only for read-write jobs.
 
 ## `vespiary init`
 

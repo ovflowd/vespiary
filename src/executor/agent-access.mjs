@@ -24,7 +24,7 @@ import { saveState } from './state.mjs';
  * @returns {Promise<string | null>} The URL, or null when it is not known (port
  * 0, no publicUrl)
  */
-const localApiUrl = async runtime => {
+export const localApiUrl = async runtime => {
   if (runtime.apiUrl !== undefined) {
     return runtime.apiUrl;
   }

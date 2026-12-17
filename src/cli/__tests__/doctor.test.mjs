@@ -530,3 +530,43 @@ describe('parseSse', () => {
     ]);
   });
 });
+
+describe('doctor git checks', () => {
+  it("shows the daemon's git checks, and skips them without a daemon or on a satellite", async () => {
+    const { gitChecks } = await import('../doctor/git.mjs');
+    const checks = [
+      {
+        id: 'git-identity',
+        label: 'git identity',
+        status: 'warn',
+        detail: 'x',
+      },
+    ];
+    const client = /** @type {any} */ ({ get: async () => ({ checks }) });
+    const shown = await gitChecks(async () => client, {
+      up: true,
+      satellite: false,
+    });
+    assert.deepEqual(shown, checks);
+    const down = await gitChecks(async () => client, {
+      up: false,
+      satellite: false,
+    });
+    assert.equal(down[0]?.status, 'skip');
+    const satellite = await gitChecks(async () => client, {
+      up: true,
+      satellite: true,
+    });
+    assert.match(satellite[0]?.detail ?? '', /primary/);
+    const failing = /** @type {any} */ ({
+      get: async () => {
+        throw new Error('route not found');
+      },
+    });
+    const old = await gitChecks(async () => failing, {
+      up: true,
+      satellite: false,
+    });
+    assert.equal(old[0]?.status, 'skip');
+  });
+});

@@ -7,6 +7,7 @@ import {
   permissionsCheck,
   toolChecks,
 } from './environment.mjs';
+import { gitChecks } from './git.mjs';
 import { gpuCheck } from './gpu.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
@@ -69,6 +70,12 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
       ...runtimeChecks(daemon.status, daemon.settings, daemon.runtime)
     );
   }
+
+  const git = await gitChecks(client, {
+    up: daemon.up,
+    satellite: config?.cluster.mode === 'satellite',
+  });
+  checks.push(...git);
 
   if (daemon.settings && config) {
     checks.push(webauthnCheck(daemon.settings, config.listen));

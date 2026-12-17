@@ -193,8 +193,13 @@ export const HARDENED_GIT = [
   'core.fsmonitor=false',
 ];
 
-/** Keys a job must never change in the shared repository config. */
-export const PROTECTED_CONFIG = /^(user|core|remote|commit)\./;
+/**
+ * Keys a job must never change in the shared repository config: identity,
+ * remotes, and whatever could redirect or authenticate the daemon's own fetch
+ * and push (URL rewrites, http settings, includes, credential helpers).
+ */
+export const PROTECTED_CONFIG =
+  /^(user|core|remote|commit|url|http|include|includeif|credential)\./;
 
 export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
 export const GIT_ERROR_MAX = 2000;
