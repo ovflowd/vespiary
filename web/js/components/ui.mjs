@@ -31,6 +31,8 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
   idle: 'ok',
   starting: 'info',
   stale: 'warn',
+  needs_login: 'warn',
+  needs_setup: 'warn',
   stopped: 'neutral',
   connected: 'ok',
   connecting: 'info',

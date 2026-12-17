@@ -344,6 +344,19 @@ describe('daily brief', () => {
     assert.doesNotMatch(text, /The orchestrator is failed/);
   });
 
+  it('warns when the orchestrator waits on a sign-in', async () => {
+    h = await createHarness();
+    await emit(h, 'orchestrator.state', {
+      orchestratorId: 'main',
+      state: 'needs_login',
+    });
+    const text = await buildBrief(h.services, {
+      now: h.clock.now(),
+      timezone: 'UTC',
+    });
+    assert.match(text, /⚠️ \*\*The orchestrator is waiting on a sign-in\*\*/);
+  });
+
   it('is sent once per day by the scheduler', async () => {
     h = await createHarness({
       messaging: { progress: { level: 'normal', dailyBrief: '00:00' } },

@@ -21,12 +21,7 @@ import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
-import {
-  adminLine,
-  HEARTBEAT_TEXT,
-  hasPendingWork,
-  nudgeText,
-} from './messages.mjs';
+import { nudgeLine } from './messages.mjs';
 import { viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionSetup } from './setup.mjs';
@@ -39,25 +34,8 @@ import { TmuxDriver } from './tmux-driver.mjs';
  *   Actor,
  *   OrchestratorDeps,
  *   OrchestratorStatus,
- *   PendingWork,
  * } from './types.d.ts'
  */
-
-/**
- * The line a nudge types: the admin's text, else the standard nudge for the
- * waiting work, else a heartbeat.
- *
- * @param {{ by: string, text?: string }} options - Who nudges, and their text
- * @param {PendingWork} pending - The waiting work
- * @returns {string} The line
- */
-const nudgeLine = ({ by, text }, pending) => {
-  if (text) {
-    return adminLine(by, text);
-  }
-
-  return hasPendingWork(pending) ? nudgeText(pending) : HEARTBEAT_TEXT;
-};
 
 /**
  * The orchestrator controller: runs the selected provider in tmux (or as
@@ -370,6 +348,7 @@ export class Orchestrator {
       session: session ? { ...session } : null,
       busy: lastObservation.busy,
       dialog: lastObservation.dialog,
+      screen: lastObservation.screen,
       idleSec: Math.round(lastObservation.idleMs / 1000),
       pending: lastObservation.pending,
       lastNudgeAt: guard.lastNudgeAt || null,
@@ -495,7 +474,7 @@ export class Orchestrator {
     });
     if (!typed) {
       throw conflict(
-        "a dialog is open in the orchestrator's session; answer it first (vespiary orchestrator attach)"
+        "a dialog is open in the orchestrator's session, or a sign-in or setup screen; answer it first (vespiary orchestrator attach)"
       );
     }
   }

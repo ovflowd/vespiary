@@ -68,4 +68,6 @@ export const OPENCODE_PANE_HINTS = Object.freeze({
   limited: [],
   prompt: [],
   reply: [],
+  login: [],
+  setup: [],
 });

@@ -41,6 +41,8 @@ const HINTS = {
   limited: [],
   prompt: [],
   reply: [],
+  login: [],
+  setup: [],
 };
 
 describe('pane classification', () => {
@@ -53,6 +55,7 @@ describe('pane classification', () => {
       busy: false,
       ready: false,
       dialog: false,
+      screen: null,
       limited: null,
     });
     const live = `${old}\nDo you want to proceed?\n❯ 1. Yes\n`;

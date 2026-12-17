@@ -292,6 +292,23 @@ export interface PaneHints {
   prompt: RegExp[];
   /** The first line of the CLI's reply to a prompt. */
   reply: RegExp[];
+  /** A sign-in screen: the CLI has no usable login. */
+  login: RegExp[];
+  /** A first-run screen: theme, security notes, folder trust, API key. */
+  setup: RegExp[];
+}
+
+/** A first-run or sign-in screen the orchestrator cannot get past alone. */
+export type SetupScreen = 'login' | 'setup';
+
+/** What an adapter needs to prepare the orchestrator's interactive session. */
+export interface InteractiveSeed {
+  /** The session's working directory: the orchestrator's own. */
+  cwd: string;
+  /** The session's environment, which says where the CLI keeps its config. */
+  env: Record<string, string>;
+  /** VESPIARY_HOME: config directories under it are Vespiary's own. */
+  vespiaryHome: string;
 }
 
 /** A usage limit a provider reported, and when it resets if it said. */
@@ -331,6 +348,11 @@ export interface ProviderAdapter {
   buildHeadlessTurn?: InvocationBuilder;
   parseOutputLine: LineParser;
   paneHints: PaneHints;
+  /**
+   * Records first-run answers for the orchestrator's own directory before its
+   * interactive session starts, so the CLI does not stop on setup screens
+   */
+  seedInteractive?: (seed: InteractiveSeed) => Promise<void>;
   credentialEnv: string[];
   credentialEnvFor: CredentialEnvFor;
   /** File name the orchestrator prompt goes into (CLAUDE.md, AGENTS.md) */

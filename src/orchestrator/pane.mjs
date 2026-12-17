@@ -5,7 +5,13 @@ import { parseResetsAt } from '#providers/limits.mjs';
 
 import { LIVE_LINES, MAX_LINE, NOTICE_LINES } from './constants.mjs';
 
-/** @import { PaneHints, UsageLimit } from '#providers/types.d.ts' */
+/**
+ * @import {
+ *   PaneHints,
+ *   SetupScreen,
+ *   UsageLimit,
+ * } from '#providers/types.d.ts'
+ */
 /** @import { PaneView } from './types.d.ts' */
 
 /**
@@ -107,8 +113,38 @@ const limitNotice = (text, hints, now) => {
 };
 
 /**
+ * The sign-in or first-run screen the live tail shows, if any. Sign-in wins:
+ * nothing after it works until someone signs in. None shows while the CLI's
+ * own input prompt is live: a screen replaces it, so text that reads like one
+ * above a live prompt is a reply quoting it, and treating it as a screen would
+ * stop every keypress until a human intervened. A permission dialog hides the
+ * prompt too, and no sign-in screen reads as one, so sign-in text beside a
+ * dialog is a reply quoting it: the dialog wins, keeping its alert and never
+ * restarting under a pending approval. First-run screens can read as dialogs
+ * (the trust question's numbered Yes), so they still count.
+ *
+ * @param {PaneHints} hints - The provider's patterns
+ * @param {string} tail - The live tail
+ * @param {{ ready: boolean, dialog: boolean }} view - Whether the CLI's input
+ * prompt and a dialog show
+ * @returns {SetupScreen | null} The screen, or null
+ */
+const setupScreen = (hints, tail, { ready, dialog }) => {
+  if (ready) {
+    return null;
+  }
+
+  if (!dialog && matchesAny(hints.login, tail)) {
+    return 'login';
+  }
+
+  return matchesAny(hints.setup, tail) ? 'setup' : null;
+};
+
+/**
  * What the agent's terminal shows: busy (a spinner), ready (its prompt), a
- * dialog waiting for an answer, or a usage-limit notice as its newest reply.
+ * dialog waiting for an answer, a sign-in or first-run screen, or a
+ * usage-limit notice as its newest reply.
  *
  * @param {string} text - A `capture-pane` snapshot
  * @param {PaneHints} hints - The provider's patterns
@@ -117,14 +153,26 @@ const limitNotice = (text, hints, now) => {
  */
 export const classifyPane = (text, hints, now = Date.now()) => {
   const tail = liveTail(text);
+  const ready = matchesAny(hints.ready, tail);
+  const dialog = matchesAny(hints.dialog, tail);
 
   return {
     busy: matchesAny(hints.busy, tail),
-    ready: matchesAny(hints.ready, tail),
-    dialog: matchesAny(hints.dialog, tail),
+    ready,
+    dialog,
+    screen: setupScreen(hints, tail, { ready, dialog }),
     limited: limitNotice(text, hints, now),
   };
 };
+
+/**
+ * Whether typing must wait: a keypress would answer a dialog or a sign-in or
+ * first-run screen.
+ *
+ * @param {PaneView} view - What the pane shows
+ * @returns {boolean} True when nothing may be typed
+ */
+export const blocksTyping = view => view.dialog || view.screen !== null;
 
 /**
  * Fingerprint of what the pane shows, without any whitespace: a resized pane

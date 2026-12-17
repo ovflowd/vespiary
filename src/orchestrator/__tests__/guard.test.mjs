@@ -15,7 +15,7 @@ import {
 } from '../guard.mjs';
 import { HEARTBEAT_TEXT } from '../messages.mjs';
 
-/** @import { UsageLimit } from '#providers/types.d.ts' */
+/** @import { SetupScreen, UsageLimit } from '#providers/types.d.ts' */
 /** @import { GuardAction, GuardState, PendingWork } from '../types.d.ts' */
 
 const MIN = 60_000;
@@ -62,7 +62,7 @@ function harness(overrides = {}) {
     },
     /**
      * @param
-     * {{ busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean }}
+     * {{ busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean, screen?: SetupScreen | null, accountReady?: boolean }}
      * [observation]
      */
     observe({
@@ -73,11 +73,22 @@ function harness(overrides = {}) {
       pending = NOTHING,
       limited = null,
       activity = false,
+      screen = null,
+      accountReady = false,
     } = {}) {
       const result = evaluateGuard({
         now,
         state,
-        observation: { alive, busy, dialog, signature, limited, activity },
+        observation: {
+          alive,
+          busy,
+          dialog,
+          signature,
+          limited,
+          activity,
+          screen,
+          accountReady,
+        },
         pending,
         settings,
         dialogAlertMs: 10 * MIN,
@@ -552,6 +563,83 @@ describe('orchestrator guard policy', () => {
         ofType(guard.observe({ limited: noReset }).actions, 'nudge').length,
         1
       );
+    });
+  });
+
+  describe('sign-in and first-run screens', () => {
+    it('reports needs_login with one alert and never wakes or restarts', () => {
+      const guard = harness();
+      const first = guard.observe({ screen: 'login', pending: REQUEST });
+      assert.equal(first.status, 'needs_login');
+      const [alert] = alertsOf(first.actions, 'orchestrator.needs_login');
+      assert.equal(alert?.type === 'alert' && alert.broadcast, true);
+      assert.match(
+        alert?.type === 'alert' ? alert.text : '',
+        /vespiary accounts add/
+      );
+
+      for (let tick = 0; tick < 12; tick += 1) {
+        guard.advance(10 * MIN);
+        const result = guard.observe({ screen: 'login', pending: REQUEST });
+        assert.equal(result.status, 'needs_login');
+        assert.deepEqual(result.actions, []);
+      }
+    });
+
+    it('alerts again when setup follows sign-in, and wakes only after it', () => {
+      const guard = harness();
+      guard.observe({ screen: 'login' });
+      guard.advance(MIN);
+      const setup = guard.observe({ screen: 'setup', signature: 'theme' });
+      assert.equal(setup.status, 'needs_setup');
+      assert.equal(
+        alertsOf(setup.actions, 'orchestrator.needs_setup').length,
+        1
+      );
+
+      guard.advance(60 * MIN);
+      const ready = guard.observe({ signature: 'ready', pending: REQUEST });
+      assert.equal(ready.status, 'idle');
+      assert.equal(ready.idleMs, 0);
+      assert.equal(guard.state.screen, null);
+      assert.deepEqual(ready.actions, []);
+      guard.advance(6 * MIN);
+      assert.equal(
+        ofType(
+          guard.observe({ signature: 'ready', pending: REQUEST }).actions,
+          'nudge'
+        ).length,
+        1
+      );
+    });
+
+    it('restarts for a ready login at most once every 5 minutes', () => {
+      const guard = harness();
+      const restartsAfter = (/** @type {number} */ ms) => {
+        guard.advance(ms);
+        const result = guard.observe({ screen: 'login', accountReady: true });
+        return ofType(result.actions, 'restart').length;
+      };
+      assert.equal(restartsAfter(0), 1);
+      assert.equal(restartsAfter(10_000), 0);
+      assert.equal(restartsAfter(4 * MIN), 0);
+      assert.equal(restartsAfter(MIN), 1);
+    });
+
+    it('does not alert again for the same screen within the cooldown', () => {
+      const guard = harness();
+      guard.observe({ screen: 'setup' });
+      guard.observe({ signature: 'ready' });
+      guard.advance(MIN);
+      const again = guard.observe({ screen: 'setup', signature: 'trust' });
+      assert.equal(again.status, 'needs_setup');
+      assert.deepEqual(again.actions, []);
+    });
+
+    it('forgets the screen when the session dies', () => {
+      const guard = harness();
+      guard.observe({ screen: 'login' });
+      assert.equal(guard.observe({ alive: false }).state.screen, null);
     });
   });
 });

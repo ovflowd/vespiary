@@ -77,6 +77,14 @@ export const INTAKE_PAGE = 200;
  */
 export const BRIEF_LATE_LIMIT_MS = 2 * HOUR_MS;
 
+/** The orchestrator states the brief warns about, as it words them. */
+export const BRIEF_ORCHESTRATOR_WARNINGS = Object.freeze({
+  stale: 'stale',
+  failed: 'failed',
+  needs_login: 'waiting on a sign-in',
+  needs_setup: 'waiting on first-run setup',
+});
+
 export const PROGRESS_LEVELS = Object.freeze({
   quiet: 0,
   normal: 1,

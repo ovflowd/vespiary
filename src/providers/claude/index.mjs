@@ -12,6 +12,7 @@ import {
   buildClaudeInteractive,
   claudeCredentialEnv,
 } from './invocation.mjs';
+import { seedClaudeInteractive } from './onboarding.mjs';
 import { parseClaudeLine } from './parser.mjs';
 import { readStatusLineWindows } from './status-line.mjs';
 
@@ -72,4 +73,5 @@ export const createClaudeAdapter = () => ({
   parseOutputLine: parseClaudeLine,
   readUsageWindows: readStatusLineWindows,
   paneHints: copyPaneHints(CLAUDE_PANE_HINTS),
+  seedInteractive: seedClaudeInteractive,
 });
