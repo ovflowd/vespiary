@@ -321,6 +321,70 @@ describe('executor lifecycle', () => {
     assert.match(after.lastError ?? '', /rate limited/);
   });
 
+  it('requeues a usage-limited job without using a retry, cools the account to the reset and holds the queue', async t => {
+    const h = await createExecutorHarness({
+      agentEnv: {
+        FAKE_AGENT_EXIT: '1',
+        FAKE_AGENT_STDERR:
+          "You've hit your weekly limit · resets Jan 3, 12am (UTC)",
+      },
+    });
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'main',
+      authKind: 'api_key',
+      secret: 'sk-ant-test',
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Limited',
+        prompt: 'x',
+        provider: 'claude',
+        maxAttempts: 1,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    await waitUntil(
+      () =>
+        h
+          .eventsOf('alert')
+          .some(event => event.data.kind === 'executor.provider_exhausted'),
+      { what: 'the provider exhausted alert' }
+    );
+    const queued = await h.services.queue.list({ state: 'queued' });
+    assert.deepEqual(
+      queued.map(item => [item.id, item.attempts]),
+      [[job.id, 0]]
+    );
+    const [requeued] = h.eventsOf('job.requeued');
+    assert.equal(requeued?.data.reason, 'usage_limit');
+    const after = await h.services.accounts.get(account.id);
+    assert.equal(after.cooldownUntil, Date.UTC(2026, 0, 3));
+    assert.match(after.lastError ?? '', /usage limit: .*weekly limit/);
+    const [exhausted, ...more] = h
+      .eventsOf('alert')
+      .filter(event => event.data.kind === 'executor.provider_exhausted');
+    assert.equal(more.length, 0);
+    assert.match(
+      String(exhausted?.data.text),
+      /Every claude account .* resets 2026-01-03 00:00 UTC/
+    );
+  });
+
   it("cancels a running job: the agent's process group is killed and nothing is recorded", async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();

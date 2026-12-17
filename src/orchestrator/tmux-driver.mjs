@@ -6,6 +6,7 @@ import {
   FAILED_STARTS_ALERT,
   KV,
   MAX_TYPED_LINE,
+  NO_PANE_HINTS,
   PANE_LINES,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
@@ -33,8 +34,6 @@ import { TranscriptUsage } from './transcript-usage.mjs';
  *   Tmux,
  * } from './types.d.ts'
  */
-
-const NO_HINTS = { busy: [], ready: [], dialog: [] };
 
 /**
  * Runs the orchestrator's interactive CLI in tmux: launches it, types into it,
@@ -111,6 +110,9 @@ export class TmuxDriver {
       ...initialGuardState(runtime.clock.now()),
       lastRestartAt: runtime.guard.lastRestartAt,
       alerts: runtime.guard.alerts,
+      // A new session on a limited account is limited too; busy or spending
+      // tokens ends the pause, with one restored alert.
+      usageLimit: runtime.guard.usageLimit,
     };
     runtime.lastError = null;
     this.#exitText = '';
@@ -209,9 +211,9 @@ export class TmuxDriver {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
-      : NO_HINTS;
+      : NO_PANE_HINTS;
 
-    return classifyPane(text, hints);
+    return classifyPane(text, hints, this.runtime.clock.now());
   }
 
   /**
@@ -283,7 +285,7 @@ export class TmuxDriver {
    */
   async #perform(action) {
     if (action.type === 'alert') {
-      await this.runtime.alert(action.kind, action.level, action.text);
+      await this.runtime.raise(action);
 
       return;
     }
@@ -415,33 +417,39 @@ export class TmuxDriver {
    * Runs the guard over the live pane.
    *
    * @param {Session} session - The running session
+   * @param {boolean} activity - It spent tokens since the last tick
    * @returns {Promise<{ result: GuardResult, view: PaneView }>} The guard's
    * verdict and what the pane shows
    */
-  async #watch(session) {
+  async #watch(session, activity) {
     const { runtime } = this;
     const settings = await runtime.services.settings.get('orchestrator');
     const messaging = await runtime.services.settings.get('messaging');
     const text = await this.tmux.capture({ lines: PANE_LINES });
+    const now = runtime.clock.now();
     const view = classifyPane(
       text,
-      runtime.getProvider(session.provider).paneHints
+      runtime.getProvider(session.provider).paneHints,
+      now
     );
     const pending = await runtime.gatherPending();
     const result = evaluateGuard({
-      now: runtime.clock.now(),
+      now,
       state: runtime.guard,
       observation: {
         alive: true,
         busy: view.busy,
         dialog: view.dialog,
         signature: paneSignature(text),
+        limited: view.limited,
+        activity,
       },
       pending,
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     runtime.guard = result.state;
+    await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, result.pending, {
       busy: view.busy,
       dialog: view.dialog,
@@ -498,8 +506,8 @@ export class TmuxDriver {
       this.#quickExits = 0;
     }
 
-    await this.usage.collect();
-    const { result, view } = await this.#watch(session);
+    const activity = await this.usage.collect();
+    const { result, view } = await this.#watch(session, activity);
     for (const action of result.actions) {
       await this.#perform(action);
     }

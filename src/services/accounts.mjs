@@ -5,6 +5,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
+import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   ACCOUNT_ERROR_MAX,
@@ -100,6 +101,7 @@ const toAccount = async ({ secretsService }, row) => {
     lastUsedAt: num(row.last_used_at),
     lastError: row.last_error ?? null,
     lastErrorAt: num(row.last_error_at),
+    cooldownUntil: num(row.cooldown_until),
   };
 };
 
@@ -278,7 +280,11 @@ const credentialChange = async ({ secretsService }, row, value) => {
     params.push(secretId);
   }
 
-  sets.push('last_error = NULL', 'last_error_at = NULL');
+  sets.push(
+    'last_error = NULL',
+    'last_error_at = NULL',
+    'cooldown_until = NULL'
+  );
 
   return { sets, params };
 };
@@ -410,7 +416,8 @@ const setError = async ({ store, clock }, id, error) => {
 
 /**
  * Enabled accounts for a provider, best candidate first: no recent error
- * inside `cooldownMs`, then higher weight, then least recently used.
+ * inside `cooldownMs` and no usage limit before its reset, then higher weight,
+ * then least recently used.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
@@ -426,7 +433,9 @@ const candidates = async (deps, provider, options = {}) => {
   return accounts
     .filter(
       account =>
-        account.lastErrorAt === null || now - account.lastErrorAt >= cooldownMs
+        (account.lastErrorAt === null ||
+          now - account.lastErrorAt >= cooldownMs) &&
+        !limitedNow(account, now)
     )
     .toSorted(
       (a, b) => b.weight - a.weight || (a.lastUsedAt ?? 0) - (b.lastUsedAt ?? 0)
@@ -460,7 +469,9 @@ const pinnedAccount = async (deps, id, provider) => {
 /**
  * The best account to use: `prefer` while it is a candidate, else the best
  * candidate, else, when every account is cooling down after an error, the
- * one whose error is oldest rather than none.
+ * one past or nearest its usage-limit reset, then with the oldest error,
+ * rather than none. The executor holds a provider's jobs while every account
+ * waits for a reset, so only the orchestrator gets here then.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
@@ -479,9 +490,21 @@ const bestAccount = async (deps, provider, options) => {
   }
 
   const enabled = await list(deps, { provider, enabled: true });
+  const now = deps.clock.now();
+  /**
+   * When an account's usage limit resets, or 0 when it has none now.
+   *
+   * @param {Account} account - The account
+   * @returns {number} The reset
+   */
+  const resetOf = account =>
+    limitedNow(account, now)
+      ? /** @type {number} */ (account.cooldownUntil)
+      : 0;
 
   return enabled.toSorted(
-    (a, b) => (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
+    (a, b) =>
+      resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
   )[0];
 };
 
@@ -579,6 +602,8 @@ export const createAccountsService = (deps, { secrets }) =>
       credential,
       markUsed,
       setError,
+      setCooldown,
+      exhausted,
       candidates,
       pick,
       registerTester,

@@ -1,7 +1,8 @@
 import { clusterView } from '#cluster/health.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
 import { ago } from '#core/time.mjs';
-import { ACTIVE_STATES } from '#services/constants.mjs';
+import { describeReset } from '#providers/limits.mjs';
+import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
 import { clip, isoTime, jobLine, jobSummary } from './shared.mjs';
@@ -75,6 +76,10 @@ const readParts = async ({ services, ctx }) => {
   const unacked = await services.jobs.unacked({ limit: UNACKED_SHOWN });
   const usageToday = await services.usage.totals({ since: startOfUtcDay(now) });
   const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const usageLimited = await services.kv.get(
+    USAGE_LIMITED_KV.namespace,
+    USAGE_LIMITED_KV.key
+  );
   const cluster = await clusterView(ctx);
   const board = await services.board.get();
   const progress = await latestProgress(services, active);
@@ -90,6 +95,7 @@ const readParts = async ({ services, ctx }) => {
     unacked,
     usageToday,
     orchestrator,
+    usageLimited: usageLimited ?? null,
     cluster,
     board,
     progress,
@@ -139,7 +145,10 @@ export const liveSnapshot = async call => {
       leader: ctx.isLeader(),
     },
     leader: cluster.leader,
-    orchestrator: orchestratorSummary(orchestrator),
+    orchestrator: {
+      ...orchestratorSummary(orchestrator),
+      usageLimited: parts.usageLimited,
+    },
     jobs: parts.counts,
     running: parts.active.map(job => ({
       ...jobSummary(job),
@@ -202,9 +211,16 @@ const headerLines = snapshot => {
       .map(([state, n]) => `${n} ${state}`)
       .join(', ') || 'none';
 
+  const limited = orchestrator.usageLimited;
+
   return [
     `# Vespiary live status (${isoTime(now)})`,
     `Orchestrator: ${orchestrator.state}${since} | leader: ${snapshot.leader ? snapshot.leader.nodeId : 'none'} | this node: ${snapshot.node.id}`,
+    ...(limited
+      ? [
+          `Paused on its usage limit since ${isoTime(limited.since)}; resets ${describeReset(limited.resetsAt)}: ${limited.text}`,
+        ]
+      : []),
     `Jobs: ${jobs}`,
     `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs: ${snapshot.unacked.length}`,
     `Tokens today: ${usageLine(snapshot.usageToday)}`,

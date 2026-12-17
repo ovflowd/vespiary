@@ -218,6 +218,8 @@ export const STATUS_EVENTS = [
   'orchestrator.*',
   'node.*',
   'leader.changed',
+  // The usage-limit pause starts and ends with an alert.
+  'alert',
 ];
 
 /** Prefix of every path the dashboard calls. */

@@ -255,6 +255,61 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(status.dialog, true);
   });
 
+  it('pauses on a usage-limit notice: one alert, no nudges, one retry after the reset, then restored', async () => {
+    await h.orchestrator.tick();
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane = [
+      '> [WhatsApp] Claudio: any news?',
+      "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)",
+      "     /usage-credits to finish what you're working on.",
+      '',
+      '> ',
+    ].join('\n');
+    for (let step = 0; step < 18; step += 1) {
+      h.clock.advance(10 * MIN);
+      await h.orchestrator.tick();
+    }
+
+    /** @param {string} kind */
+    const alerts = kind =>
+      h.recorded.filter(
+        event => event.type === 'alert' && event.data.kind === kind
+      );
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.sessions.length, 1, 'no restart');
+    assert.equal(alerts('orchestrator.stale').length, 0);
+    const [paused, ...more] = alerts('orchestrator.usage_limited');
+    assert.equal(more.length, 0);
+    assert.equal(paused?.data.broadcast, true);
+    assert.match(String(paused?.data.text), /resets 2026-01-03 00:00 UTC/);
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'idle');
+    assert.equal(status.usageLimited?.resetsAt, Date.UTC(2026, 0, 3));
+    const shared = await h.services.kv.get('orchestrator', 'usageLimited');
+    assert.deepEqual(shared, status.usageLimited);
+
+    h.clock.set(Date.UTC(2026, 0, 3));
+    await h.orchestrator.tick();
+    h.clock.advance(10 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(typedLines(h).length, 1);
+    assert.match(String(typedLines(h)[0]), /usage limit should have reset/);
+
+    h.tmux.state.pane = 'working\n* Thinking (esc to interrupt)\n';
+    for (let step = 0; step < 2; step += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+
+    const [restored] = alerts('orchestrator.usage_restored');
+    assert.match(String(restored?.data.text), /after a 48 h 2 min pause/);
+    const back = await h.orchestrator.status();
+    assert.equal(back.usageLimited, null);
+    const cleared = await h.services.kv.get('orchestrator', 'usageLimited');
+    assert.equal(cleared, undefined);
+  });
+
   it('re-checks for a dialog right before typing and right before pressing Enter', async () => {
     await h.orchestrator.tick();
     await postRequest(h);
@@ -625,6 +680,50 @@ describe('orchestrator controller (headless mode)', () => {
     const status = await h.orchestrator.status();
     assert.equal(status.error, 'auth expired');
     assert.equal(status.lastTurn?.exitCode, 3);
+  });
+
+  it('pauses on a usage-limited turn and cools its account down to the reset', async () => {
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: false,
+        headlessScript:
+          'process.stderr.write("You\'ve hit your weekly limit · resets Jan 3, 12am (UTC)\\n"); process.exit(1);',
+      }),
+    });
+    const account = await addAccount(h, 'main');
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.state === 'failed';
+      },
+      { what: 'the limited turn' }
+    );
+    const cooled = await h.services.accounts.get(account.id);
+    assert.equal(cooled.cooldownUntil, Date.UTC(2026, 0, 3));
+
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.usageLimited?.resetsAt, Date.UTC(2026, 0, 3));
+    assert.equal(
+      h.recorded.filter(
+        event =>
+          event.type === 'alert' &&
+          event.data.kind === 'orchestrator.usage_limited'
+      ).length,
+      1
+    );
+
+    // Events wait for the reset instead of running turns that fail.
+    await postRequest(h, 'anyone?');
+    await settle();
+    h.clock.advance(60 * MIN);
+    await h.orchestrator.tick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(h.provider.turns.length, 1);
   });
 
   it('refuses headless mode for a provider without it', async () => {

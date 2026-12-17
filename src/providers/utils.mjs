@@ -183,4 +183,7 @@ export const copyPaneHints = hints => ({
   busy: [...hints.busy],
   ready: [...hints.ready],
   dialog: [...hints.dialog],
+  limited: [...hints.limited],
+  prompt: [...hints.prompt],
+  reply: [...hints.reply],
 });

@@ -16,7 +16,7 @@ import {
   WAKE_DEBOUNCE_MS,
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
-import { initialGuardState } from './guard.mjs';
+import { initialGuardState, usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import {
@@ -360,6 +360,7 @@ export class Orchestrator {
       lastHeartbeatAt: guard.lastHeartbeatAt || null,
       lastRestartAt: guard.lastRestartAt || null,
       nudgesInRow: guard.nudgesInRow,
+      usageLimited: usageLimitedOf(guard.usageLimit),
       error: runtime.lastError,
       ...(lastTurn && {
         lastTurn: {

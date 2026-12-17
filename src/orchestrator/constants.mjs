@@ -1,3 +1,5 @@
+/** @import { PaneHints } from '#providers/types.d.ts' */
+
 /** The orchestrator's key-value namespace. */
 export const KV = 'orchestrator';
 
@@ -83,6 +85,23 @@ export const EXIT_LINES = 30;
  * is not live any more.
  */
 export const LIVE_LINES = 15;
+
+/**
+ * The hints before a session is known: nothing matches.
+ *
+ * @type {PaneHints}
+ */
+export const NO_PANE_HINTS = {
+  busy: [],
+  ready: [],
+  dialog: [],
+  limited: [],
+  prompt: [],
+  reply: [],
+};
+
+/** The most lines a usage-limit notice in the pane is read from. */
+export const NOTICE_LINES = 3;
 
 /**
  * The longest single line Vespiary types into the TUI. Owner messages are not
@@ -171,6 +190,12 @@ export const JOB_NUDGE_CAP = 2;
 
 /** Nudges without effect before the guard restarts the session. */
 export const NUDGES_BEFORE_RESTART = 2;
+
+/**
+ * Ticks in a row a usage-limited session must be busy before the pause ends:
+ * the retry nudge can show a spinner for a moment and fail again.
+ */
+export const USAGE_RESTORED_BUSY_TICKS = 2;
 
 /** The most alert keys the guard remembers. */
 export const MAX_ALERT_KEYS = 200;

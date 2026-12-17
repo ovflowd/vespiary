@@ -16,6 +16,8 @@ export const APPROVAL_MESSAGES_NAMESPACE = 'messaging-approval-messages';
 export const DM_CONTEXT_NAMESPACE = 'messaging-dm-last';
 export const BRIEF_NAMESPACE = 'messaging-brief';
 export const INTAKE_NAMESPACE = 'messaging-intake';
+/** Per person, the usage-limit pause they were last told about. */
+export const USAGE_LIMIT_REPLY_NAMESPACE = 'messaging-usage-limit-reply';
 export const INTAKE_CURSOR_KEY = 'notifyCursor';
 
 /** Prefix of the kv namespace each channel's adapter gets for itself. */

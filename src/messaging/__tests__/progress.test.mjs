@@ -148,6 +148,25 @@ describe('progress reporter', () => {
     );
   });
 
+  it('sends a broadcast alert at any progress level, without mentions', async () => {
+    h = await createHarness();
+    await h.services.settings.update('messaging', {
+      progress: { level: 'quiet' },
+    });
+    await emit(h, 'alert', { level: 'warn', kind: 'chatter', text: 'quiet' });
+    await emit(h, 'alert', {
+      level: 'info',
+      kind: 'orchestrator.usage_restored',
+      text: 'The orchestrator is working again',
+      broadcast: true,
+    });
+    await h.settle();
+    const alerts = groups(h);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0]?.text ?? '', /working again/);
+    assert.deepEqual(alerts[0]?.mentions, []);
+  });
+
   it('reminds about requests waiting for the orchestrator, at most every 15 minutes', async () => {
     h = await createHarness();
     await h.services.requests.post({

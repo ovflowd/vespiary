@@ -1,4 +1,6 @@
 import { collapseWhitespace } from '#core/text.mjs';
+import { describeReset } from '#providers/limits.mjs';
+import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import {
   attachmentNote,
@@ -20,6 +22,7 @@ import {
   RECEIVED,
   REQUEST_MESSAGE_NAMESPACE,
   REQUEST_TEXT_LIMIT,
+  USAGE_LIMIT_REPLY_NAMESPACE,
 } from './constants.mjs';
 import { isOwner, isTrusted, platformLabel } from './model.mjs';
 
@@ -205,6 +208,44 @@ const quoteOf = ({ message, person }) => {
 };
 
 /**
+ * Tells someone who writes while the orchestrator is paused on its usage limit
+ * why no answer comes, once per person per pause.
+ *
+ * @param {RouterDeps} deps - Services and hub
+ * @param {Sent} sent - Channel, message and sender
+ * @returns {Promise<void>}
+ */
+const explainPause = async (deps, sent) => {
+  const { services } = deps;
+  const limited = await services.kv.get(
+    USAGE_LIMITED_KV.namespace,
+    USAGE_LIMITED_KV.key
+  );
+  if (typeof limited?.since !== 'number') {
+    return;
+  }
+
+  const told = await services.kv.get(
+    USAGE_LIMIT_REPLY_NAMESPACE,
+    sent.person.id
+  );
+  if (told?.since === limited.since) {
+    return;
+  }
+
+  await services.kv.set(USAGE_LIMIT_REPLY_NAMESPACE, sent.person.id, {
+    since: limited.since,
+  });
+  const resetsAt =
+    typeof limited.resetsAt === 'number' ? limited.resetsAt : null;
+  await replyTo(
+    deps,
+    sent,
+    `The orchestrator is paused (usage limit, resets ${describeReset(resetsAt)}). Your message is saved and will be handled when it resumes.`
+  );
+};
+
+/**
  * Turns anything that is not an answer or a command into a request for the
  * orchestrator. An owner's message is the owner talking in the session (high
  * priority, delivered at once); everyone else's is information.
@@ -254,5 +295,6 @@ export const forwardToOrchestrator = async (deps, sent) => {
     : `${RECEIVED} ${person.name}: forwarded to the orchestrator.`;
 
   await acknowledge(deps, sent, RECEIVED, fallback);
+  await explainPause(deps, sent);
   await recordInbound(deps, sent, { handledAs: 'request', person });
 };

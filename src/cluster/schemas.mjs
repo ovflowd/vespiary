@@ -52,6 +52,9 @@ export const failBody = z.strictObject({
   error: z.string().min(1).max(4000),
   retryable: z.boolean().optional(),
   exitCode: z.number().int().nullable().optional(),
+  usageLimited: z
+    .strictObject({ availableAt: z.number().int().min(0) })
+    .optional(),
 });
 
 export const usageBody = z.strictObject({

@@ -61,4 +61,12 @@ export const CODEX_PANE_HINTS = Object.freeze({
     /No, and tell Codex what to do differently/,
     /No, continue without (running it|permissions)/,
   ],
+  // "■ You've hit your usage limit. Upgrade to Pro (…) or try again in 2 days
+  // 3 hours 5 minutes."
+  limited: [
+    /^\s*■\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
+    /^\s*■\s+.*\b(?:usage limit|quota exceeded|exceeded your (?:current )?quota)\b/i,
+  ],
+  prompt: [/^› \S/],
+  reply: [/^\s*[•■⚠]/],
 });

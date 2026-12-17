@@ -58,6 +58,24 @@ export const nudgeText = pending => {
   );
 };
 
+/**
+ * The one nudge after a usage limit's reset: the CLI tries again only on a new
+ * prompt.
+ *
+ * @param {PendingWork} pending - The waiting work
+ * @returns {string} The line to type
+ */
+export const usageRetryText = pending => {
+  const waiting = hasPendingWork(pending)
+    ? ` Waiting: ${pending.requests.length} open request(s), ${pending.jobs.length} finished job(s) not acknowledged, ${pending.approvals.length} decided approval(s).`
+    : '';
+
+  return typeableLine(
+    `Your usage limit should have reset. Pick up your loop where it stopped: get_live_status, list_requests and ` +
+      `queue_list, answer what waits, then set_status.${waiting} (automatic retry from Vespiary after your usage limit)`
+  );
+};
+
 export const HEARTBEAT_TEXT = typeableLine(
   'Heartbeat from Vespiary: you have been idle with nothing flagged as waiting. Do a real check now: get_live_status, ' +
     'queue_list, list_requests and your board. Act on anything unprocessed. If there is truly nothing to do, answer in ' +

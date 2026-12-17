@@ -1,17 +1,23 @@
 import { conflict } from '#core/errors.mjs';
 
-import { ACTIVE_STATES_SQL, JOB_ERROR_MAX } from '../constants.mjs';
+import {
+  ACTIVE_STATES_SQL,
+  JOB_ERROR_MAX,
+  MAX_USAGE_LIMIT_REQUEUES,
+} from '../constants.mjs';
 import { fromJson, toJson } from '../utils.mjs';
 import { jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
-/** @import { FailureOutcome, QueueDeps } from '../types.d.ts' */
+/** @import { FailureOutcome, JobFailure, QueueDeps } from '../types.d.ts' */
 
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
  * @property {boolean} retryable - Whether another attempt may succeed
  * @property {number | null} [exitCode] - The agent's exit code
+ * @property {JobFailure['usageLimited']} [usageLimited] - Its account hit a
+ * usage limit: requeued without using up an attempt
  * @property {string | null} guardToken - The lease token the update must
  * still match, or null to skip the check
  */
@@ -27,14 +33,19 @@ import { jobSubject } from './rows.mjs';
 
 /**
  * What a failure does to a job: fail it for good, park it once its attempts
- * are used up, or requeue it.
+ * are used up, or requeue it. A usage limit says nothing about the job, so it
+ * is always requeued.
  *
  * @param {Row} row - The job's row
- * @param {boolean} retryable - Whether another attempt may succeed
+ * @param {Failure} failure - What went wrong
  * @param {number} attempts - The attempts made, this one included
  * @returns {FailureOutcome} The outcome
  */
-const failureOutcome = (row, retryable, attempts) => {
+const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
+  if (usageLimited) {
+    return 'requeued';
+  }
+
   if (!retryable) {
     return 'failed';
   }
@@ -47,13 +58,14 @@ const failureOutcome = (row, retryable, attempts) => {
  *
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
- * @param {{ outcome: FailureOutcome, common: SqlValue[], attempts: number }}
+ * @param
+ * {{ outcome: FailureOutcome, common: SqlValue[], attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
- * (attempts, error, exit code) and the attempt count
+ * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
  */
 const failureChange = ({ clock, backoffMs }, row, failure) => {
-  const { outcome, common, attempts } = failure;
+  const { outcome, common, attempts, usageLimited } = failure;
   const now = clock.now();
 
   if (outcome === 'failed') {
@@ -78,14 +90,20 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     };
   }
 
-  const availableAt = now + backoffMs(attempts);
+  const availableAt = usageLimited
+    ? usageLimited.availableAt
+    : now + backoffMs(attempts);
+  const metadata = fromJson(row.metadata, {});
+  if (usageLimited) {
+    metadata.usageLimitRequeues = Number(metadata.usageLimitRequeues ?? 0) + 1;
+  }
 
   return {
     set: `state = 'queued', attempts = ?, error = ?, exit_code = ?, available_at = ?, updated_at = ?,
-      lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL`,
-    params: [...common, availableAt, now],
+      lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL, metadata = ?`,
+    params: [...common, availableAt, now, toJson(metadata)],
     event: 'job.requeued',
-    extra: { reason: 'retry', availableAt },
+    extra: { reason: usageLimited ? 'usage_limit' : 'retry', availableAt },
   };
 };
 
@@ -99,13 +117,17 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const attempts = Number(row.attempts) + 1;
+  const requeues = Number(fromJson(row.metadata, {}).usageLimitRequeues ?? 0);
+  const usageLimited =
+    requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
+  const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
   const error = failure.error.slice(0, JOB_ERROR_MAX);
-  const outcome = failureOutcome(row, failure.retryable, attempts);
+  const outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
   const change = failureChange(deps, row, {
     outcome,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
+    usageLimited,
   });
   const guarded = failure.guardToken !== null;
   const result = await deps.store.run(

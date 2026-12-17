@@ -463,6 +463,74 @@ for (const driver of DRIVERS) {
       assert.equal(resumed.availableAt, null);
     });
 
+    it('requeues a usage-limited failure without using up an attempt, up to a cap', async () => {
+      const job = await enqueue('limited', { maxAttempts: 1 });
+      for (let round = 0; round < 20; round += 1) {
+        const leased = await t.services.queue.lease({ nodeId: 'n1' });
+        assert.equal(leased?.id, job.id);
+        const requeued = await t.services.queue.fail(
+          job.id,
+          String(leased?.leaseToken),
+          {
+            error: "You've hit your weekly limit",
+            usageLimited: { availableAt: t.clock.now() },
+          }
+        );
+        assert.equal(requeued.state, 'queued');
+        assert.equal(requeued.attempts, 0);
+        assert.equal(requeued.availableAt, t.clock.now());
+      }
+
+      assert.equal(t.eventsOf('job.requeued')[0]?.data.reason, 'usage_limit');
+      // Past the cap it counts, so a job cannot requeue forever.
+      const last = await t.services.queue.lease({ nodeId: 'n1' });
+      const parked = await t.services.queue.fail(
+        job.id,
+        String(last?.leaseToken),
+        {
+          error: "You've hit your weekly limit",
+          usageLimited: { availableAt: t.clock.now() },
+        }
+      );
+      assert.equal(parked.state, 'parked');
+      assert.equal(parked.attempts, 1);
+    });
+
+    it('holds the jobs of a provider whose every account waits for a reset', async () => {
+      const accounts = t.services.accounts;
+      const a = await accounts.create({
+        provider: 'claude',
+        label: 'a',
+        authKind: 'cli_login',
+      });
+      const b = await accounts.create({
+        provider: 'claude',
+        label: 'b',
+        authKind: 'cli_login',
+      });
+      const until = t.clock.now() + 3_600_000;
+      await accounts.setCooldown(a.id, { until, error: 'usage limit' });
+      const pinned = await enqueue('pinned', {
+        provider: 'claude',
+        accountId: a.id,
+      });
+      const free = await enqueue('free', { provider: 'claude' });
+      const first = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, free.id);
+
+      await accounts.setCooldown(b.id, { until, error: 'usage limit' });
+      const codex = await enqueue('codex', { provider: 'codex' });
+      await enqueue('held', { provider: 'claude' });
+      const second = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(second?.id, codex.id);
+      const none = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(none, null);
+
+      t.clock.advance(3_600_000);
+      const third = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(third?.id, pinned.id);
+    });
+
     it('settles jobs whose agent output carries NUL characters', async () => {
       await enqueue('nul-fail');
       await enqueue('nul-done');
