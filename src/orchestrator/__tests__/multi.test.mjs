@@ -328,7 +328,9 @@ describe('several orchestrators', () => {
       what: 'second removed',
     });
     const tmux = f.sessions.get('vespiary-orchestrator-second');
-    assert.equal(tmux?.state.alive, false);
+    await waitUntil(() => tmux?.state.alive === false, {
+      what: 'the session of second killed',
+    });
     await f.h.services.settings.update('orchestrator', {
       instances: [{ id: 'third', provider: 'claude' }],
     });

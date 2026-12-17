@@ -34,7 +34,7 @@ describe('tokens service', () => {
     });
     const listed = await t.services.tokens.list();
     assert.equal(
-      JSON.stringify(listed).includes(created.token.split('_').at(-1) ?? ''),
+      JSON.stringify(listed).includes(created.token.slice(-43)),
       false
     );
   });
