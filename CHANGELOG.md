@@ -5,6 +5,10 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
+  units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
+  load.
+
 ## 0.2.0 (2026-12-17)
 
 The first published release.
@@ -21,9 +25,6 @@ The first published release.
   doubles up to 15 minutes while errors last, and its alert goes out once instead of flapping;
   changing a pool's scope or group needs a stopped pool with no registration left; the runner list
   reads past 1000 runners; and a slot's stop timeout is 10 minutes, above its cleanup's.
-- `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
-  units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
-  load.
 
 - Security fixes from code scanning: the confirmation gate now asks for a raw GitHub API call
   whatever the case of its client, host or `Authorization` header (`CURL`, `authorization: bearer`
