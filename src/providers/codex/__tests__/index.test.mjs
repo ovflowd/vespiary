@@ -56,6 +56,18 @@ describe('codex', () => {
     assert.ok(!run.args.includes('--add-dir'));
   });
 
+  it('lets agents commit only outside the sandbox, which keeps git metadata read-only', () => {
+    assert.equal(adapter.canCommit?.(settings), false);
+    assert.equal(
+      adapter.canCommit?.({ ...settings, sandbox: 'read-only' }),
+      false
+    );
+    assert.equal(
+      adapter.canCommit?.({ ...settings, sandbox: 'danger-full-access' }),
+      true
+    );
+  });
+
   it('refuses to start the TUI with an API key account, which it would not read', () => {
     const apiKey = {
       id: 'a_1',

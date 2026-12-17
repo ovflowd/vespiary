@@ -6,7 +6,7 @@ import {
   CODEX_TUI_APPROVAL,
 } from './constants.mjs';
 
-/** @import { BuildOptions, Invocation } from '../types.d.ts' */
+/** @import { BuildOptions, Invocation, ProviderSettings } from '../types.d.ts' */
 
 /**
  * The variables Codex reads an account's home and key from.
@@ -27,6 +27,19 @@ export const codexCredentialEnv = (authKind, secret, home) => {
 
   return env;
 };
+
+/**
+ * Whether a read-write job's agent can commit. Codex's sandbox keeps every
+ * `.git` under a writable root read-only, and for a worktree also the gitdir
+ * its `.git` file points to, so `git commit` fails on `index.lock` whatever
+ * `--add-dir` grants. Its permission profiles can lift that, but they are
+ * beta and replace `--sandbox`, so its agents leave the commit to Vespiary.
+ *
+ * @param {ProviderSettings} settings - Codex's settings
+ * @returns {boolean} True only outside the sandbox
+ */
+export const codexCanCommit = settings =>
+  settings.sandbox === 'danger-full-access';
 
 /**
  * Sandbox, working directory and, for `workspace-write`, network access and
