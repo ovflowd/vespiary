@@ -22,6 +22,39 @@ const rewriteGateConfig = async ctx => {
 };
 
 /**
+ * Serializes gate config rewrites. Two concurrent rewrites can finish out of
+ * order, leaving the older settings on disk, so a change that arrives during a
+ * rewrite only schedules one more pass after it.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {(ctx: ModuleContext) => Promise<void>} [write] - One rewrite pass
+ * @returns {() => Promise<void>} Requests a rewrite; resolves once the config
+ * on disk reflects the settings as of the request
+ */
+export const createGateRewriter = (ctx, write = rewriteGateConfig) => {
+  /** @type {Promise<void> | null} */
+  let running = null;
+  let pending = false;
+
+  /** Rewrites until no request arrived during the last pass. */
+  const drain = async () => {
+    while (pending) {
+      pending = false;
+      await write(ctx);
+    }
+
+    running = null;
+  };
+
+  return () => {
+    pending = true;
+    running ??= drain();
+
+    return running;
+  };
+};
+
+/**
  * The `security` module: keeps `$VESPIARY_HOME/gate.json` (read by every
  * `vespiary gate` hook process) in step with the settings, validates gate
  * settings, and serves the gate's rules, a dry-run checker and its audit log.
@@ -43,11 +76,12 @@ export const createSecurityModule = () => {
      */
     async start(ctx) {
       await writeGateConfig(ctx);
+      const rewrite = createGateRewriter(ctx);
       cleanups.push(
         ctx.services.settings.registerValidator(validateGateSettings),
         ctx.events.on('settings.changed', event => {
           if (GATE_SECTIONS.has(String(event.data.section))) {
-            void rewriteGateConfig(ctx);
+            void rewrite();
           }
         })
       );
