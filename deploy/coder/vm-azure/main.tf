@@ -31,7 +31,7 @@ variable "azure_subscription_id" {
 variable "vespiary_package" {
   type        = string
   default     = "vespiary@latest"
-  description = "npm spec installed on every boot, for example vespiary@0.1.0."
+  description = "npm spec installed on every boot, for example vespiary@0.2.0."
 }
 
 variable "runner_version" {
