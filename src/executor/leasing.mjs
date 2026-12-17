@@ -92,6 +92,7 @@ export const fill = async runtime => {
       const job = await runtime.queue.lease({
         nodeId: runtime.ctx.nodeId,
         capacity: limit,
+        gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
         labels: runtime.ctx.config.cluster.labels,
         providerLimits: limits,
       });

@@ -71,6 +71,8 @@ export interface JobQuery {
 export interface LeaseRequest {
   nodeId: string;
   capacity?: number | null;
+  /** GPU jobs at once; unset means no limit. */
+  gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
   /**

@@ -44,7 +44,7 @@ Both templates run `vespiary init` with the workspace's parameters and start the
 | WhatsApp channel, chat groups (`telegram=<id> slack=<id>`)                             | Every start: a channel is added when it is new                                 |
 | Claude Code credential (OAuth token or API key), OpenAI, xAI and Perplexity API keys   | Only the build you give them in, which adds them as `default` accounts         |
 | Telegram and Discord bot tokens, Slack bot and app tokens                              | Only the build you give them in, which adds the channels                       |
-| Azure only: region, VM size, data disk size, agent CLIs (`claude,codex` by default)    | Disk size when the workspace is created; VM size and agent CLIs on every start |
+| Azure only: region, VM size, GPU, data disk size, agent CLIs (`claude,codex` default)  | Disk size when the workspace is created; VM size, GPU, the CLIs on every start |
 
 Change seeded settings later with `vespiary orchestrator use`, `swarm use`, `swarm max-jobs` and
 `config set`.
@@ -113,6 +113,15 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
 
 `vespiary` and `vespiary-agent` have no `sudo`, because an agent that can become root defeats the
 gate and the approvals.
+
+The **GPU** parameter, with an NC-series VM size (it needs GPU quota in the region), also installs
+Docker and runs `vespiary install gpu` as root on every boot: the NVIDIA driver through
+`ubuntu-drivers`, the container toolkit and its Docker runtime. It labels the node `gpu` through a
+drop-in for `vespiary.service`, so jobs queued with `--gpu` run there
+([bare-metal.md](bare-metal.md#gpu-containers)). Building the driver makes every start several
+minutes slower. It adds `vespiary-agent` to the `docker` group, which lets every job become root on
+the VM through Docker and undoes most of what the agent user protects
+([security.md](../security.md#gpu-access)). Use it for a VM that runs only work you trust.
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.

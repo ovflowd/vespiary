@@ -337,6 +337,32 @@ for (const driver of DRIVERS) {
       assert.equal(leasedEvent?.data.nodeId, 'n1');
     });
 
+    it('labels a GPU job and its project labels, and runs one GPU job at a time on a node', async () => {
+      const gpuJob = await enqueue('train', { gpu: true, labels: ['big'] });
+      assert.deepEqual(gpuJob.labels.toSorted(), ['big', 'gpu']);
+      await enqueue('tune', { labels: ['gpu'] });
+      await enqueue('lint');
+      await t.services.projects.update(project.id, { labels: ['linux'] });
+      const fromProject = await enqueue('build');
+      assert.deepEqual(fromProject.labels, ['linux']);
+
+      const node = { nodeId: 'n_gpu', labels: ['gpu', 'big', 'linux'] };
+      const first = await t.services.queue.lease({ ...node, gpuCapacity: 1 });
+      assert.equal(first?.title, 'train');
+      const second = await t.services.queue.lease({ ...node, gpuCapacity: 1 });
+      assert.equal(second?.title, 'lint', 'the GPU job waits for the GPU');
+      const third = await t.services.queue.lease({ ...node, gpuCapacity: 2 });
+      assert.equal(third?.title, 'tune', 'a second GPU slot takes it');
+      const other = await t.services.queue.lease({
+        nodeId: 'n_other',
+        labels: ['gpu'],
+        gpuCapacity: 1,
+      });
+      assert.equal(other, null, "the project's label keeps build off it");
+      const build = await t.services.queue.lease({ ...node, gpuCapacity: 0 });
+      assert.equal(build?.title, 'build');
+    });
+
     it("keeps concurrent leases within the node's capacity and repeats a request's lease", async () => {
       for (let i = 0; i < 8; i++) {
         await enqueue(`job-${i}`);

@@ -234,6 +234,17 @@ runcmd:
     [ -e /home/vespiary/config.yaml ] || set -- ${first_start_args}
     sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary init --config /etc/vespiary/bootstrap.yaml --non-interactive "$@" ${init_args}
   - '[ -z "${agents}" ] || sudo -u vespiary -H /usr/local/bin/vespiary install agents "${agents}"'
+  # The GPU parameter: Docker, then the NVIDIA driver, toolkit and runtime through the installer bare metal uses (it
+  # runs as root here, so it runs every step). The docker group is root-equivalent: docs/security.md#gpu-access.
+  - |
+    if [ "${gpu}" = true ]; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io pciutils ubuntu-drivers-common
+      /usr/local/bin/vespiary install gpu --user vespiary-agent --docker rootful || echo "vespiary install gpu failed"
+      modprobe nvidia || true
+      usermod -aG docker vespiary-agent
+      install -d /etc/systemd/system/vespiary.service.d
+      printf '[Service]\nEnvironment=VESPIARY_NODE_LABELS=gpu\n' > /etc/systemd/system/vespiary.service.d/gpu.conf
+    fi
   - systemctl daemon-reload
   - systemctl enable --now vespiary-agent.socket
   - systemctl enable --now vespiary.socket

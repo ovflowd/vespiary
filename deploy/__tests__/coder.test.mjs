@@ -255,6 +255,29 @@ describe('Coder template for Azure VMs', async () => {
     );
   });
 
+  it('sets up the GPU only with the gpu parameter, after Vespiary is installed and before the units load', () => {
+    assert.match(
+      main,
+      /data "coder_parameter" "gpu" \{[\s\S]*?type\s+= "bool"/
+    );
+    const find = (/** @type {RegExp} */ pattern) =>
+      config.runcmd.findIndex((/** @type {string} */ line) =>
+        pattern.test(line)
+      );
+    const npm = find(/npm install --global/);
+    const gpu = find(/vespiary install gpu/);
+    const reload = find(/^systemctl daemon-reload$/);
+    assert.ok(npm < gpu && gpu < reload);
+    const block = config.runcmd[gpu];
+    assert.match(block, /^if \[ "sample-gpu" = true \]; then$/m);
+    assert.match(
+      block,
+      /vespiary install gpu --user vespiary-agent --docker rootful/
+    );
+    assert.match(block, /Environment=VESPIARY_NODE_LABELS=gpu/);
+    assert.match(main, /Standard_NC4as_T4_v3/);
+  });
+
   it('puts no credential in the custom data', () => {
     assert.doesNotMatch(
       main,

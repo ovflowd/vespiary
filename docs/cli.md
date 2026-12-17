@@ -99,7 +99,7 @@ The rest are groups of subcommands:
 - `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
   pass `--apply`
 - `mcp tools [--role <role>]` lists the MCP tools a token role can call
-- `install`: `agents`, `service`, `completion` ([below](#services-and-completion))
+- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion))
 
 `gate`, `exec-wrapper`, `sign` and `signer serve` are internal: the gate hook, the job launcher and
 the commit signer.
@@ -125,6 +125,7 @@ CLI authenticates through the socket or a token.
 
 ```sh
 vespiary queue add -p web --priority 10 @task.md
+vespiary queue add -p ml --gpu "Benchmark the model in a CUDA container"
 vespiary queue move j_01... top
 
 vespiary config set swarm.maxConcurrentJobs 6
@@ -192,5 +193,11 @@ uses the vendors' install scripts instead. It never runs `sudo`.
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and
 `--print` shows the commands. Ollama's Linux install script asks for `sudo` itself.
+
+`vespiary install gpu` gives Docker containers this machine's GPU: NVIDIA's container toolkit and
+runtime, or AMD's device groups. It runs only what it may: root steps run when it already runs as
+root, and otherwise it prints them as commands to run. `--print` only prints, `--user` picks whose
+Docker (default: the agent user), and `--docker rootless` configures that user's rootless Docker
+([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 
 `vespiary install completion bash|zsh|fish` prints a completion script.

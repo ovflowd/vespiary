@@ -225,6 +225,28 @@ themselves, as before: in a container, nothing else shares its network namespace
 you start and stop the daemon yourself. A `listen.host` that isn't an IP address, or
 `listen.port: 0`, gets no socket unit and has the same gap.
 
+## GPU access
+
+The `gpu` label is scheduling, not a permission. Any job that can reach a Docker daemon can ask it
+for `--gpus all` or the AMD devices, whether or not it asked Vespiary for the GPU, and the GPU
+capacity only keeps well-behaved jobs from sharing one.
+
+- **Docker is the boundary, not the GPU.** A job that can use the system Docker (the `docker` group,
+  or a rootful socket) can mount any host path into a container and is root on the machine, agent
+  user or not. Give the agent user its own rootless Docker instead, and point jobs at it with
+  `DOCKER_HOST` in the agent unit. `vespiary install gpu --docker rootless` sets up the GPU for it.
+- **Rootless NVIDIA needs `no-cgroups`.** `vespiary install gpu --docker rootless` sets
+  `nvidia-container-cli.no-cgroups` host-wide, so containers aren't limited to the GPUs they were
+  given. On a machine with several GPUs, every GPU container can reach all of them.
+- **AMD device groups.** The user added to the groups that own `/dev/kfd` and `/dev/dri` can use
+  the GPU directly, outside containers, and read what other processes leave in GPU memory.
+- **The GPU is shared memory.** Jobs on one GPU can see each other's leftovers in its memory and
+  compete for it. Keep `cluster.gpuCapacity` at 1 unless the jobs trust each other.
+- **Drivers are kernel code.** NVIDIA's and AMD's drivers and the container toolkit run as root;
+  keep them updated like the kernel.
+- The Coder Azure VM template's GPU option adds `vespiary-agent` to the `docker` group, which makes
+  every job root on that VM ([deployment/coder.md](deployment/coder.md)).
+
 ## Chat is untrusted input
 
 Vespiary reads messages only from people it knows, and only `/link <code>` from anyone else.

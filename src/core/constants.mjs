@@ -149,6 +149,9 @@ export const PASSTHROUGH_ENV = new Set([
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
+  // Only where Docker listens, such as the agent user's rootless socket set in
+  // its unit; access still depends on who may open it.
+  'DOCKER_HOST',
 ]);
 
 export const REDACT_PATHS = [

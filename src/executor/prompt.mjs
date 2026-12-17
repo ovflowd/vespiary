@@ -1,6 +1,8 @@
+import { dockerGpuArgs } from './gpu.mjs';
+
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
-/** @import { Workspace } from './types.d.ts' */
+/** @import { GpuVendor, Workspace } from './types.d.ts' */
 
 /**
  * @typedef {object} PromptInput
@@ -9,6 +11,8 @@
  * @property {Workspace} workspace - Its workspace
  * @property {boolean} push - Whether Vespiary pushes the branch
  * @property {boolean} [commits] - Whether the agent can commit
+ * @property {GpuVendor | null} [gpu] - The GPU found for a job that asked
+ * for one, null when the node shows none; left out when it asked for none
  */
 
 const SHARED_REPO_RULE =
@@ -58,17 +62,30 @@ const branchRule = (job, workspace, { push, commits }) => {
 };
 
 /**
+ * The rule about the GPU a job asked for: how its containers get it.
+ *
+ * @param {GpuVendor | null} vendor - The GPU found on this node, if any
+ * @returns {string} The rule
+ */
+const gpuRule = vendor =>
+  vendor
+    ? `- This job may use the node's ${vendor === 'nvidia' ? 'NVIDIA' : 'AMD'} GPU. Give a container it with ` +
+      `docker run $VESPIARY_DOCKER_GPU_ARGS (${dockerGpuArgs(vendor).join(' ')}), and remove the containers you ` +
+      'started before you finish.'
+    : '- This job asked for a GPU, but this node shows none: say so in your summary instead of working around it.';
+
+/**
  * The prompt file an agent gets: Vespiary's rules for the job, then the job's
  * own prompt.
  *
  * @param {Paths} paths - The daemon's paths
- * @param {PromptInput} input - The job, where it runs and whether its agent
- * can commit (default true)
+ * @param {PromptInput} input - The job, where it runs, whether its agent
+ * can commit (default true), and the GPU it asked for
  * @returns {string} The prompt
  */
 export const promptText = (
   paths,
-  { job, project, workspace, push, commits = true }
+  { job, project, workspace, push, commits = true, gpu }
 ) => {
   const files = paths.job(job.id);
   const lines = [
@@ -85,6 +102,10 @@ export const promptText = (
   const branch = branchRule(job, workspace, { push, commits });
   if (branch) {
     lines.push(branch);
+  }
+
+  if (gpu !== undefined) {
+    lines.push(gpuRule(gpu));
   }
 
   lines.push(...CLOSING_RULES, '', '---', '', job.prompt);

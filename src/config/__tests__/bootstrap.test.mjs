@@ -52,6 +52,7 @@ describe('bootstrap config', () => {
         VESPIARY_HOME: home,
         VESPIARY_LISTEN_PORT: '9900',
         VESPIARY_NODE_LABELS: 'a, b',
+        VESPIARY_GPU_CAPACITY: '2',
       },
     });
     assert.equal(config.configFileFound, true);
@@ -60,6 +61,7 @@ describe('bootstrap config', () => {
     assert.equal(config.logLevel, 'debug');
     assert.equal(config.cluster.nodeName, 'box-1');
     assert.deepEqual(config.cluster.labels, ['a', 'b']);
+    assert.equal(config.cluster.gpuCapacity, 2);
     assert.deepEqual(config.seed.settings, { swarm: { maxConcurrentJobs: 2 } });
   });
 

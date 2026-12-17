@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
+import {
+  GPU_LABEL,
+  MAX_JOB_ATTEMPTS,
+  PROVIDER_IDS,
+} from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -50,6 +54,10 @@ export const enqueueSchema = z.strictObject({
     .nullable()
     .optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  // Shorthand for the GPU label: the job runs on a node labelled gpu, one
+  // GPU job at a time by default, and its agent learns how to give its
+  // containers the GPU.
+  gpu: z.boolean().optional(),
   nodeAffinity: z.string().min(1).nullable().optional(),
   priority: prioritySchema.default(0),
   maxAttempts: z.number().int().min(1).max(MAX_JOB_ATTEMPTS).optional(),
@@ -76,6 +84,22 @@ const assertParentExists = async ({ store }, parentId) => {
     throw invalid(`parent job ${parentId} not found`);
   }
 };
+
+/**
+ * The labels a job needs: its own, its project's, and the GPU label when it
+ * asked for the GPU.
+ *
+ * @param {{ labels: string[], gpu?: boolean }} data - The job's input
+ * @param {string[]} projectLabels - Its project's labels
+ * @returns {string[]} The labels, each once
+ */
+const jobLabels = (data, projectLabels) => [
+  ...new Set([
+    ...data.labels,
+    ...projectLabels,
+    ...(data.gpu ? [GPU_LABEL] : []),
+  ]),
+];
 
 /**
  * Queues a job at the end of its priority. Fields left out come from the
@@ -120,7 +144,7 @@ export const enqueue = async (deps, input, actor) => {
         data.mode ?? swarm.defaultMode,
         data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
-        toJson(data.labels),
+        toJson(jobLabels(data, project.labels)),
         data.nodeAffinity ?? null,
         data.priority,
         rank,

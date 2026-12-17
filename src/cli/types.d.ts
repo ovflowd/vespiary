@@ -455,3 +455,5 @@ export interface CommandNode {
   /** Long and short flags. */
   options: string[];
 }
+
+export type * from './gpu-types.d.ts';

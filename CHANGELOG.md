@@ -45,6 +45,19 @@ Release notes are generated from the merged pull requests (see
   (disabled, or MLX off Apple silicon). New settings: `providers.ollama.*`, `providers.mlx.*`
   (`command`, `url`, `model`, `maxConcurrentJobs`). In a cluster, upgrade the primary before the
   satellites: an older primary refuses the lease requests of a newer satellite.
+- GPU access for job containers. `vespiary install gpu` finds an NVIDIA or AMD GPU, its driver, the
+  distribution and Docker, and sets up what Docker needs: NVIDIA's container toolkit from its
+  apt, dnf, zypper or pacman repository and `nvidia-ctk runtime configure` (rootful, or a user's
+  rootless Docker with `--docker rootless`), or the AMD device groups. Root steps run only as root
+  and are printed as commands otherwise; `--print` only prints. On macOS it says Apple GPUs can't
+  be given to containers. A job asks for the GPU with `queue add --gpu`, `gpu: true` in
+  `queue_enqueue` and `POST /queue`, or the `gpu` label; it runs on a node labelled `gpu`, at most
+  `cluster.gpuCapacity` (default 1, `VESPIARY_GPU_CAPACITY`) at once, and its agent gets
+  `VESPIARY_GPU` and `VESPIARY_DOCKER_GPU_ARGS`. On a node labelled `gpu`, `vespiary doctor` runs a
+  GPU container as the agent user. The Coder Azure VM template gains a GPU parameter and NC-series
+  sizes. [security.md](docs/security.md#gpu-access) lists what GPU access gives jobs.
+- Jobs now also need their project's labels, as `projects add --label` always said, and child
+  processes inherit `DOCKER_HOST`, so the agent unit can point jobs at a rootless Docker.
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

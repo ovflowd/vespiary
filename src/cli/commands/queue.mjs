@@ -42,6 +42,7 @@ const optionalFields = opts => ({
   ...(opts.priority === undefined ? {} : { priority: opts.priority }),
   ...(opts.mode ? { mode: opts.mode } : {}),
   ...(opts.label ? { labels: opts.label } : {}),
+  ...(opts.gpu ? { gpu: true } : {}),
   ...(opts.baseRef ? { baseRef: opts.baseRef } : {}),
   ...(opts.branch ? { branch: opts.branch } : {}),
   ...(opts.node ? { nodeAffinity: opts.node } : {}),
@@ -107,6 +108,10 @@ const registerAdd = (io, queue) => {
       choice(['rw', 'ro'], 'mode')
     )
     .option('--label <label>', 'node label the job needs (repeatable)', collect)
+    .option(
+      '--gpu',
+      "run on a GPU node; its containers get the GPU (the 'gpu' label)"
+    )
     .option('--base-ref <ref>', 'branch, tag or commit to start from')
     .option('--branch <name>', 'branch to create (default: vespiary/<job-id>)')
     .option('--node <id>', 'run only on this node')
