@@ -10,8 +10,9 @@ import {
   Card,
   CliHint,
   DataTable,
+  Empty,
   ErrorNotice,
-  Loading,
+  Loaded,
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -94,7 +95,7 @@ const PasskeyRow = ({ passkey, onRemove }) =>
   html`<tr>
     <th scope="row">
       ${passkey.label}
-      ${passkey.current ? html`<${Badge} tone="info" plain=${true}>this session<//>` : null}
+      ${passkey.current ? html` <${Badge} tone="info" plain=${true}>this session<//>` : null}
     </th>
     <td><${Time} at=${passkey.createdAt} /></td>
     <td><${Time} at=${passkey.lastUsedAt} /></td>
@@ -150,17 +151,19 @@ export const PasskeysPanel = () => {
   return html`<div class="stack">
     <${AddPasskey} onAdded=${passkeys.reload} />
     <${ErrorNotice} error=${passkeys.error} retry=${passkeys.reload} />
-    ${
-      passkeys.loading
-        ? html`<${Loading} />`
-        : html`<${DataTable}
-            class="card flush table-wrap"
-            caption="Passkeys"
-            columns=${['Name', 'Added', 'Last used', 'Transports', ACTIONS_COLUMN]}
-          >
-            ${list.map(passkey => html`<${PasskeyRow} passkey=${passkey} onRemove=${remove} />`)}
-          <//>`
-    }
+    <${Loaded}
+      loading=${passkeys.loading}
+      empty=${!passkeys.error && list.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No passkeys">Add one above to sign in from this device.<//><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="Passkeys"
+        columns=${['Name', 'Added', 'Last used', 'Transports', ACTIONS_COLUMN]}
+      >
+        ${list.map(passkey => html`<${PasskeyRow} passkey=${passkey} onRemove=${remove} />`)}
+      <//>
+    <//>
     <${CliHint} cli=${'vespiary auth passkeys · vespiary auth revoke <id>'} />
   </div>`;
 };

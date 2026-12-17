@@ -52,17 +52,24 @@ const AuditRow = ({ entry }) =>
 /**
  * The action and actor filters of the audit log.
  *
- * @param {{ onApply: (filters: { action: string, actor: string }) => void }}
- * props - Receives the filters on submit
+ * @param
+ * {{ filtered: boolean, onApply: (filters: { action: string, actor: string }) => void }}
+ * props - Whether a filter is applied, and what receives the filters on submit
  * @returns {Markup} The filter form
  */
-const AuditFilters = ({ onApply }) => {
+const AuditFilters = ({ filtered, onApply }) => {
   const [action, setAction] = useState('');
   const [actor, setActor] = useState('');
   /** @param {SubmitEvent} event - The form's submit */
   const apply = event => {
     event.preventDefault();
     onApply({ action: action.trim(), actor: actor.trim() });
+  };
+  /** Empties both fields and shows every entry again. */
+  const clear = () => {
+    setAction('');
+    setActor('');
+    onApply({ action: '', actor: '' });
   };
 
   return html`<form class="row" onSubmit=${apply}>
@@ -79,6 +86,7 @@ const AuditFilters = ({ onApply }) => {
       placeholder="passkey:laptop"
     />
     <button type="submit">Filter</button>
+    ${filtered ? html`<button type="button" class="ghost" onClick=${clear}>Clear</button>` : null}
   </form>`;
 };
 
@@ -106,14 +114,15 @@ export const AuditPanel = () => {
   );
   /** @type {any[]} */
   const entries = audit.data?.entries ?? [];
+  const filtered = Boolean(filters.action || filters.actor);
 
   return html`<div class="stack">
-    <${AuditFilters} onApply=${setFilters} />
+    <${AuditFilters} filtered=${filtered} onApply=${setFilters} />
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
     <${Loaded}
       loading=${audit.loading}
       empty=${entries.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No matching audit entries" /><//>`}
+      fallback=${html`<${Card}><${Empty} title=${filtered ? 'No matching audit entries' : 'No audit entries yet'} /><//>`}
     >
       <${DataTable}
         class="card flush table-wrap"

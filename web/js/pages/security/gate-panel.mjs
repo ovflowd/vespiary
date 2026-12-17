@@ -78,7 +78,7 @@ const TryCommand = () => {
             <${Badge} tone=${DECISION_TONES[decision] ?? 'neutral'}
               >${decision}<//
             >
-            ${verdict.why ? html` ${verdict.why}` : ' no rule matches'}
+            ${verdict.why || 'no rule matches'}
           </p>`
         : null
     }

@@ -3,10 +3,12 @@ import { confirmAction } from '../../components/dialog.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
+  Card,
   CliHint,
   DataTable,
+  Empty,
   ErrorNotice,
-  Loading,
+  Loaded,
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -49,7 +51,7 @@ const SessionRow = ({ session, onRevoke }) =>
   html`<tr>
     <th scope="row">
       ${session.label ?? DASH}
-      ${session.current ? html`<${Badge} tone="info" plain=${true}>this browser<//>` : null}
+      ${session.current ? html` <${Badge} tone="info" plain=${true}>this browser<//>` : null}
     </th>
     <td class="small truncate" title=${session.userAgent}>
       ${session.userAgent ?? DASH}
@@ -96,17 +98,19 @@ export const SessionsPanel = () => {
       >
     </div>
     <${ErrorNotice} error=${sessions.error} retry=${sessions.reload} />
-    ${
-      sessions.loading
-        ? html`<${Loading} />`
-        : html`<${DataTable}
-            class="card flush table-wrap"
-            caption="Sessions"
-            columns=${['Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
-          >
-            ${list.map(session => html`<${SessionRow} session=${session} onRevoke=${revoke} />`)}
-          <//>`
-    }
+    <${Loaded}
+      loading=${sessions.loading}
+      empty=${!sessions.error && list.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="Sessions"
+        columns=${['Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
+      >
+        ${list.map(session => html`<${SessionRow} session=${session} onRevoke=${revoke} />`)}
+      <//>
+    <//>
     <${CliHint} cli="vespiary auth sessions · vespiary auth logout-all" />
   </div>`;
 };
