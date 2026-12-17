@@ -2,14 +2,28 @@ import { z } from 'zod';
 
 import { PLATFORMS } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId, newShortCode } from '#core/ids.mjs';
 
 import {
   LINK_CODE_LENGTH,
   LINK_CODE_TTL_MS,
+  MAX_PERSON_ALIASES,
+  PERSON_DESCRIPTION_MAX,
   PERSON_ROLES,
 } from './constants.mjs';
+import {
+  assertAliasesFree,
+  assertProjectsKnown,
+  nameKey,
+  projectRef,
+} from './people-checks.mjs';
+import {
+  describePermissions,
+  effectivePermissions,
+  may,
+  permissionsSchema,
+} from './permissions.mjs';
 import {
   bindOperations,
   forUpdate,
@@ -26,6 +40,7 @@ import {
  *   Identities,
  *   PeopleService,
  *   Person,
+ *   PersonAction,
  *   PersonRole,
  *   Platform,
  *   ServiceDeps,
@@ -36,27 +51,46 @@ const platformId = z.string().trim().min(1).max(200);
 const identityList = z.array(platformId).max(16);
 const roleList = z.array(z.enum(PERSON_ROLES)).min(1).max(4);
 
+const personName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(
+    /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u,
+    "letters, digits, spaces, . _ ' - only"
+  );
+const aliasList = z.array(personName).max(MAX_PERSON_ALIASES);
+const description = z.string().trim().max(PERSON_DESCRIPTION_MAX);
+
 const createSchema = z.strictObject({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .regex(
-      /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u,
-      "letters, digits, spaces, . _ ' - only"
-    ),
+  name: personName,
   roles: roleList.default(['member']),
+  aliases: aliasList.default([]),
+  description: description.default(''),
+  permissions: permissionsSchema.nullable().default(null),
   identities: z.partialRecord(z.enum(PLATFORMS), identityList).default({}),
   preferDm: z.boolean().default(false),
 });
 
 const updateSchema = z.strictObject({
-  name: createSchema.shape.name.optional(),
+  name: personName.optional(),
   roles: roleList.optional(),
+  aliases: aliasList.optional(),
+  description: description.optional(),
+  permissions: permissionsSchema.nullable().optional(),
   identities: z.partialRecord(z.enum(PLATFORMS), identityList).optional(),
   preferDm: z.boolean().optional(),
 });
+
+/**
+ * One line of what a person may do.
+ *
+ * @param {Person} person - The person
+ * @returns {string} Their permissions in words
+ */
+const describePermissionsOf = person =>
+  describePermissions(effectivePermissions(person));
 
 /**
  * Maps a `people` row.
@@ -68,10 +102,26 @@ const toPerson = row => ({
   id: row.id,
   name: row.name,
   roles: fromJson(row.roles, []),
+  aliases: fromJson(row.aliases, []),
+  description: row.description ?? '',
+  permissions: fromJson(row.permissions, null),
   identities: fromJson(row.identities, {}),
   preferDm: fromFlag(row.prefer_dm),
   createdAt: Number(row.created_at),
 });
+
+/**
+ * Writes an id the way the platform reports senders: WhatsApp gives bare
+ * digits, so `+49 151 1234` is stored as `491511234` and matches.
+ *
+ * @param {string} platform - The chat platform
+ * @param {string} id - The id as typed
+ * @returns {string} The id as stored
+ */
+const normalizeId = (platform, id) =>
+  platform === 'whatsapp' && /^\+?[\d\s().-]+$/.test(id)
+    ? id.replaceAll(/\D/g, '')
+    : id;
 
 /**
  * Drops repeated ids and platforms left without any.
@@ -82,25 +132,59 @@ const toPerson = row => ({
 const dedupe = identities =>
   Object.fromEntries(
     Object.entries(identities)
-      .map(([platform, ids]) => [platform, [...new Set(ids)]])
+      .map(([platform, ids]) => [
+        platform,
+        [...new Set(ids.map(id => normalizeId(platform, id)))],
+      ])
       .filter(([, ids]) => ids.length > 0)
   );
 
 /**
- * Reads a person by id or name.
+ * Finds the id of the person a name or alias (any case) belongs to.
  *
  * @param {ServiceDeps} deps - The store
- * @param {string} idOrName - The person's id or name
+ * @param {string} name - The name or alias
+ * @returns {Promise<string | null>} The person's id, or null
+ */
+const idByAlias = async ({ store }, name) => {
+  const rows = await store.all('SELECT id, name, aliases FROM people');
+  const key = nameKey(name);
+  const row = rows.find(
+    candidate =>
+      nameKey(candidate.name) === key ||
+      fromJson(candidate.aliases, []).some(
+        (/** @type {string} */ alias) => nameKey(alias) === key
+      )
+  );
+
+  return row ? row.id : null;
+};
+
+/**
+ * Reads a person by id, name or alias. The exact id or name wins; an alias
+ * or a name in another case is looked up after.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrName - The person's id, name or alias
  * @param {{ lock?: boolean }} [options] - Lock the row, inside a transaction
  * that rewrites it from what it read
  * @returns {Promise<Person>} The person
  */
-const get = async ({ store }, idOrName, options = {}) => {
+const get = async (deps, idOrName, options = {}) => {
+  const { store } = deps;
   const lock = options.lock ? forUpdate(store) : '';
-  const row = await store.get(
+  let row = await store.get(
     `SELECT * FROM people WHERE id = ? OR name = ?${lock}`,
     [idOrName, idOrName]
   );
+
+  if (!row) {
+    const id = await idByAlias(deps, idOrName);
+
+    if (id) {
+      row = await store.get(`SELECT * FROM people WHERE id = ?${lock}`, [id]);
+    }
+  }
 
   if (!row) {
     throw notFound(`person ${idOrName} not found`);
@@ -137,6 +221,14 @@ const assertNameFree = async ({ store }, name) => {
     throw conflict(`person ${name} already exists`);
   }
 };
+
+/**
+ * Drops repeated aliases.
+ *
+ * @param {string[]} aliases - The aliases
+ * @returns {string[]} Each once, in order
+ */
+const uniqueAliases = aliases => [...new Set(aliases)];
 
 /**
  * Rejects identities already linked to someone else: an identity must map
@@ -187,8 +279,8 @@ const writeIdentities = async ({ store }, id, identities) => {
  * Adds a person with unique name and identities, inside one transaction.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {z.input<typeof createSchema>} input - Name, roles, identities and
- * chat preference
+ * @param {z.input<typeof createSchema>} input - Name, roles, aliases,
+ * description, permissions, identities and chat preference
  * @returns {Promise<Person>} The person
  */
 const create = async (deps, input) => {
@@ -199,14 +291,21 @@ const create = async (deps, input) => {
     await assertNameFree(deps, data.name);
 
     const identities = dedupe(data.identities);
+    const aliases = uniqueAliases(data.aliases);
 
+    await assertAliasesFree(deps, [data.name, ...aliases], null);
+    await assertProjectsKnown(deps, data.permissions);
     await assertIdentitiesFree(deps, identities, null);
     await deps.store.run(
-      'INSERT INTO people (id, name, roles, identities, prefer_dm, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      `INSERT INTO people (id, name, roles, aliases, description, permissions, identities, prefer_dm, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
         toJson([...new Set(data.roles)]),
+        toJson(aliases),
+        data.description,
+        data.permissions ? toJson(data.permissions) : null,
         toJson(identities),
         toFlag(data.preferDm),
         deps.clock.now(),
@@ -218,8 +317,9 @@ const create = async (deps, input) => {
 };
 
 /**
- * Changes a person. `identities` replaces the whole map; `link` and `unlink`
- * change single identities.
+ * Changes a person. `identities` and `aliases` replace the whole list; `link`
+ * and `unlink` change single identities. `permissions: null` gives the person
+ * back what their roles give.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
@@ -239,11 +339,26 @@ const update = async (deps, idOrName, patch) => {
       await assertIdentitiesFree(deps, dedupe(data.identities), person.id);
     }
 
+    const name = data.name ?? person.name;
+    const aliases = uniqueAliases(data.aliases ?? person.aliases);
+    const permissions =
+      data.permissions === undefined ? person.permissions : data.permissions;
+
+    await assertAliasesFree(deps, [name, ...aliases], person.id);
+
+    if (data.permissions !== undefined) {
+      await assertProjectsKnown(deps, permissions);
+    }
+
     await deps.store.run(
-      'UPDATE people SET name = ?, roles = ?, identities = ?, prefer_dm = ? WHERE id = ?',
+      `UPDATE people SET name = ?, roles = ?, aliases = ?, description = ?, permissions = ?, identities = ?,
+         prefer_dm = ? WHERE id = ?`,
       [
-        data.name ?? person.name,
+        name,
         toJson(data.roles ? [...new Set(data.roles)] : person.roles),
+        toJson(aliases),
+        data.description ?? person.description,
+        permissions ? toJson(permissions) : null,
         toJson(data.identities ? dedupe(data.identities) : person.identities),
         toFlag(data.preferDm ?? person.preferDm),
         person.id,
@@ -283,7 +398,10 @@ const link = async (deps, idOrName, platform, platformUserId) => {
     throw invalid(`unknown platform ${platform}`);
   }
 
-  const id = parseInput(platformId, platformUserId, 'platform id');
+  const id = normalizeId(
+    platform,
+    parseInput(platformId, platformUserId, 'platform id')
+  );
 
   return deps.tx.run(async () => {
     const person = await get(deps, idOrName, { lock: true });
@@ -314,7 +432,7 @@ const unlink = (deps, idOrName, platform, platformUserId) =>
     await writeIdentities(deps, person.id, {
       ...person.identities,
       [platform]: (person.identities[platform] ?? []).filter(
-        id => id !== platformUserId
+        id => id !== normalizeId(platform, platformUserId)
       ),
     });
 
@@ -331,8 +449,12 @@ const unlink = (deps, idOrName, platform, platformUserId) =>
  */
 const findByIdentity = async (deps, platform, platformUserId) => {
   const everyone = await list(deps);
+  const wanted = normalizeId(platform, platformUserId);
+  // Ids stored before numbers were normalized still match.
   const person = everyone.find(candidate =>
-    (candidate.identities[platform] ?? []).includes(platformUserId)
+    (candidate.identities[platform] ?? []).some(
+      id => normalizeId(platform, id) === wanted
+    )
   );
 
   return person ?? null;
@@ -351,6 +473,34 @@ const withRoles = async (deps, roles) => {
   return everyone.filter(person =>
     person.roles.some(role => roles.includes(role))
   );
+};
+
+/**
+ * Checks that a person may take an action, on the server and whatever any
+ * prompt says: the orchestrator calls it before queueing work a chat message
+ * asked for.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrName - The person's id, name or alias
+ * @param {PersonAction} action - What they want
+ * @param {{ project?: string }} [scope] - The project it is about, by id or
+ * name
+ * @returns {Promise<Person>} The person
+ * @throws {VespiaryError} E_FORBIDDEN when they may not
+ */
+const authorize = async (deps, idOrName, action, scope = {}) => {
+  const person = await get(deps, idOrName);
+  const project = await projectRef(deps, scope.project);
+
+  if (!may(person, action, { project })) {
+    const where = project ? ` in ${project.name}` : '';
+
+    throw forbidden(
+      `${person.name} may not ${action}${where} (allowed: ${describePermissionsOf(person)})`
+    );
+  }
+
+  return person;
 };
 
 /**
@@ -420,6 +570,7 @@ export const createPeopleService = deps =>
     unlink,
     findByIdentity,
     withRoles,
+    authorize,
     createLinkCode,
     redeemLinkCode,
   });

@@ -117,13 +117,10 @@ export const parseCommand = text => {
     return null;
   }
 
-  const args = (match[2] ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, MAX_COMMAND_ARGS);
+  const rest = (match[2] ?? '').trim();
+  const args = rest.split(/\s+/).filter(Boolean).slice(0, MAX_COMMAND_ARGS);
 
-  return { name: match[1].toLowerCase(), args };
+  return { name: match[1].toLowerCase(), args, rest };
 };
 
 /**

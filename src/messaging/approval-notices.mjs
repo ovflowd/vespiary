@@ -1,10 +1,11 @@
 import { truncate } from '#core/text.mjs';
-import { TRUSTED_ROLES } from '#services/constants.mjs';
+import { may } from '#services/permissions.mjs';
 
 import {
   APPROVAL_DETAIL_SHOWN,
   APPROVAL_DETAILS_LISTED,
   APPROVAL_MESSAGES_NAMESPACE,
+  MAX_MENTIONED,
   SUMMARY_CHARS,
   THUMBS_DOWN,
   THUMBS_UP,
@@ -69,7 +70,23 @@ const announcement = (approval, { timezone, reactions }) => {
 };
 
 /**
- * Announces a new approval to the owners and approvers.
+ * Who an approval mentions: everyone allowed to approve, by role or by their
+ * own permissions, and nobody whose own permissions took it away.
+ *
+ * @param {Services} services - People access
+ * @returns {Promise<string[]>} Their names
+ */
+const approvers = async services => {
+  const people = await services.people.list();
+
+  return people
+    .filter(person => may(person, 'approve'))
+    .map(person => person.name)
+    .slice(0, MAX_MENTIONED);
+};
+
+/**
+ * Announces a new approval to everyone who may decide it.
  *
  * @param {HubDeps} deps - Services, hub and clock
  * @param {VespiaryEvent} event - The `approval.requested` event
@@ -90,9 +107,11 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     reactions: hub.messagingSettings().approvals.reactions,
   });
 
+  const to = await approvers(services);
+
   await enqueueInternal(
     services,
-    { kind: 'approval', text, ref: approval.ref, to: [...TRUSTED_ROLES] },
+    { kind: 'approval', text, ref: approval.ref, to },
     clock.now()
   );
 };

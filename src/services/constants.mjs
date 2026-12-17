@@ -41,6 +41,20 @@ export const PERSON_ROLES = /** @type {const} */ ([
 /** Roles trusted to decide approvals and steer the queue from chat. */
 export const TRUSTED_ROLES = /** @type {const} */ (['owner', 'approver']);
 
+/**
+ * What a person may do from chat: `ask` talks to the orchestrator, `request`
+ * asks for jobs, `approve` decides approvals, `queue` steers the queue.
+ */
+export const PERSON_ACTIONS = /** @type {const} */ ([
+  'ask',
+  'request',
+  'approve',
+  'queue',
+]);
+export const CHAT_KINDS = /** @type {const} */ (['dm', 'group']);
+export const MAX_PERSON_ALIASES = 8;
+export const PERSON_DESCRIPTION_MAX = 1000;
+
 export const TOKEN_ROLES = /** @type {const} */ ([
   'admin',
   'orchestrator',

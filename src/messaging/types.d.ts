@@ -3,7 +3,7 @@ import type { z } from 'zod';
 
 import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
-import type { Person, Services } from '#services/types.d.ts';
+import type { Person, PersonAction, Services } from '#services/types.d.ts';
 
 import type { DEFAULT_INTERVALS } from './constants.mjs';
 import type { Hub } from './hub.mjs';
@@ -347,6 +347,8 @@ export interface Command {
   /** Lower case, without the slash. */
   name: string;
   args: string[];
+  /** Everything after the command name, whole (free text such as a description). */
+  rest?: string;
 }
 
 export interface ApprovalAnswer {
@@ -380,8 +382,11 @@ export interface CommandContext {
 export interface CommandSpec {
   usage: string;
   help: string;
-  roles: readonly string[];
-  run(ctx: CommandContext, args: string[]): Promise<string>;
+  /** Roles that may run it, when it names no permission. */
+  roles?: readonly string[];
+  /** The permission it needs; wins over `roles`. */
+  permission?: PersonAction;
+  run(ctx: CommandContext, args: string[], rest?: string): Promise<string>;
 }
 
 /** What the hub's collaborators (notifier, relay, router, progress) work with. */

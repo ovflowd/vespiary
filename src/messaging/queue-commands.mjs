@@ -1,11 +1,10 @@
 import { truncate } from '#core/text.mjs';
-import { TRUSTED_ROLES } from '#services/constants.mjs';
 
 import {
   actorOf,
   auditCommand,
   CommandError,
-  resolveJob,
+  resolveQueueJob,
 } from './command-utils.mjs';
 import { shortId } from './format.mjs';
 
@@ -66,7 +65,7 @@ export const QUEUE_COMMANDS = {
   cancel: {
     usage: '/cancel <id>',
     help: 'cancel a job',
-    roles: TRUSTED_ROLES,
+    permission: 'queue',
     /**
      * Cancels a job from chat and audits it.
      *
@@ -75,7 +74,7 @@ export const QUEUE_COMMANDS = {
      * @returns {Promise<string>} The answer
      */
     async run(ctx, [id]) {
-      const job = await resolveJob(ctx.services, id);
+      const job = await resolveQueueJob(ctx, id);
 
       await ctx.services.queue.cancel(job.id, {
         ...actorOf(ctx),
@@ -90,7 +89,7 @@ export const QUEUE_COMMANDS = {
   prio: {
     usage: '/prio <id> up|down|top|bottom|<n>',
     help: 'move a queued job or set its priority',
-    roles: TRUSTED_ROLES,
+    permission: 'queue',
     /**
      * Moves a job in the queue, or sets its priority.
      *
@@ -99,7 +98,7 @@ export const QUEUE_COMMANDS = {
      * @returns {Promise<string>} The answer
      */
     async run(ctx, [id, to]) {
-      const job = await resolveJob(ctx.services, id);
+      const job = await resolveQueueJob(ctx, id);
 
       if (to && PRIORITY.test(to)) {
         return setPriority(ctx, job.id, Number(to));
@@ -112,7 +111,7 @@ export const QUEUE_COMMANDS = {
   park: {
     usage: '/park <id>',
     help: 'hold a job until resumed',
-    roles: TRUSTED_ROLES,
+    permission: 'queue',
     /**
      * Parks a job from chat, keeping it out of the queue until resumed.
      *
@@ -121,7 +120,7 @@ export const QUEUE_COMMANDS = {
      * @returns {Promise<string>} The answer
      */
     async run(ctx, [id]) {
-      const job = await resolveJob(ctx.services, id);
+      const job = await resolveQueueJob(ctx, id);
 
       await ctx.services.queue.park(job.id, actorOf(ctx));
       await auditCommand(ctx, 'queue.park', job.id);
@@ -133,7 +132,7 @@ export const QUEUE_COMMANDS = {
   resume: {
     usage: '/resume <id>',
     help: 'put a parked or cancelled job back in the queue',
-    roles: TRUSTED_ROLES,
+    permission: 'queue',
     /**
      * Puts a parked or cancelled job back in the queue.
      *
@@ -142,7 +141,7 @@ export const QUEUE_COMMANDS = {
      * @returns {Promise<string>} The answer
      */
     async run(ctx, [id]) {
-      const job = await resolveJob(ctx.services, id);
+      const job = await resolveQueueJob(ctx, id);
 
       await ctx.services.queue.resume(job.id, actorOf(ctx));
       await auditCommand(ctx, 'queue.resume', job.id);

@@ -11,8 +11,8 @@ import {
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
   QUEUE_CLEAR_KIND,
-  TRUSTED_ROLES,
 } from './constants.mjs';
+import { may } from './permissions.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -302,9 +302,55 @@ const recordDecision = async ({ store, tx, clock }, approval, decision) => {
 };
 
 /**
+ * The project an approval is about: its job's, or null for one tied to no
+ * job.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Approval} approval - The approval
+ * @returns {Promise<{ id: string, name: string } | null>} The project
+ */
+const projectOf = async ({ store }, approval) => {
+  if (!approval.jobId) {
+    return null;
+  }
+
+  const row = await store.get(
+    'SELECT p.id, p.name FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?',
+    [approval.jobId]
+  );
+
+  return row ? { id: row.id, name: row.name } : null;
+};
+
+/**
+ * Refuses a decider whose projects leave this approval out (an approval tied
+ * to no job needs every project).
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Approval} approval - The approval
+ * @param {ApprovalDecision} decision - Who decides, with roles and
+ * permissions
+ * @returns {Promise<void>}
+ */
+const assertMayDecide = async (deps, approval, decision) => {
+  const decider = {
+    roles: decision.roles,
+    permissions: decision.permissions ?? null,
+  };
+  const project = await projectOf(deps, approval);
+
+  if (!may(decider, 'approve', { project })) {
+    throw forbidden(
+      `${decision.by} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
+    );
+  }
+};
+
+/**
  * Approves or denies an approval. Only a pending, unexpired approval can be
- * decided, and only by someone holding `owner` or `approver`; one found
- * expired is marked so and refused.
+ * decided, and only by someone allowed to approve for its project (owners,
+ * approvers, or whoever their own permissions allow); one found expired is
+ * marked so and refused.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} ref - The ref (any case) or id
@@ -312,14 +358,19 @@ const recordDecision = async ({ store, tx, clock }, approval, decision) => {
  * @returns {Promise<Approval>} The decided approval
  */
 const decide = async (deps, ref, decision) => {
-  const trusted = /** @type {readonly string[]} */ (TRUSTED_ROLES);
-
-  if (!decision.roles.some(role => trusted.includes(role))) {
+  if (
+    !may(
+      { roles: decision.roles, permissions: decision.permissions ?? null },
+      'approve'
+    )
+  ) {
     throw forbidden('only owners and approvers can decide approvals');
   }
 
   const decided = await deps.tx.run(async () => {
     const approval = await get(deps, ref);
+
+    await assertMayDecide(deps, approval, decision);
     const row = await deps.store.get('SELECT * FROM approvals WHERE id = ?', [
       approval.id,
     ]);

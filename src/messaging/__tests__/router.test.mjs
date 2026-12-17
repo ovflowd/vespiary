@@ -197,10 +197,46 @@ describe('messaging router', () => {
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
       assert.equal(
-        groupTexts(h).filter(text => text.includes('Only owners and approvers'))
+        groupTexts(h).filter(text => text.includes('may not answer approvals'))
           .length,
         2
       );
+    });
+
+    it('lets a member allowed to approve answer, within their projects', async () => {
+      await h.services.projects.create({
+        name: 'web',
+        sourceKind: 'path',
+        source: '/srv/web',
+      });
+      await h.services.people.update('Carol', {
+        permissions: { actions: ['ask', 'approve'], projects: ['web'] },
+      });
+      const { approval } = await announced(h);
+      const notice = h
+        .sent()
+        .find(
+          item => item.type === 'group' && item.text.includes(approval.ref)
+        );
+      assert.ok(notice?.type === 'group');
+      assert.deepEqual(
+        notice.mentions.map(mention => mention.name).toSorted(),
+        ['Alice', 'Bob', 'Carol']
+      );
+      await h.receive({ from: PHONES.carol, text: `yes ${approval.ref}` });
+      const stored = await h.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'pending');
+      assert.match(
+        groupTexts(h).at(-1) ?? '',
+        /Not decided: .*outside their projects/
+      );
+      await h.services.people.update('Carol', {
+        permissions: { actions: ['approve'] },
+      });
+      await h.receive({ from: PHONES.carol, text: `yes ${approval.ref}` });
+      const decided = await h.services.approvals.get(approval.id);
+      assert.equal(decided.state, 'approved');
+      assert.equal(decided.decidedBy, 'Carol');
     });
 
     it('refuses answers in a private chat unless approvals.inDm is set', async () => {
@@ -451,6 +487,43 @@ describe('messaging router', () => {
       });
       const openCount = await h.services.requests.countOpen();
       assert.equal(openCount, 0);
+    });
+
+    it('drops messages from a known person outside their chats and channels', async () => {
+      await h.services.people.update('Carol', {
+        permissions: { actions: ['ask'], chats: ['group'] },
+      });
+      await h.receive({
+        from: PHONES.carol,
+        chatKind: 'dm',
+        chatId: PHONES.carol,
+        text: 'private question',
+      });
+      await h.services.people.update('Dave', {
+        permissions: { actions: ['ask'], channels: ['tg'] },
+      });
+      await h.receive({
+        from: PHONES.dave,
+        text: '@Vespiary hello',
+        mentionsBot: true,
+      });
+      const openCount = await h.services.requests.countOpen();
+      assert.equal(openCount, 0);
+      assert.equal(h.sent().length, 0);
+    });
+
+    it('tells someone who may neither ask nor request that nothing is forwarded', async () => {
+      await h.services.people.update('Carol', {
+        permissions: { actions: ['approve'] },
+      });
+      await h.receive({
+        from: PHONES.carol,
+        text: '@Vespiary build me a thing',
+        mentionsBot: true,
+      });
+      const openCount = await h.services.requests.countOpen();
+      assert.equal(openCount, 0);
+      assert.match(groupTexts(h).at(-1) ?? '', /do not go to the orchestrator/);
     });
 
     it('records a messaging.inbound event', async () => {

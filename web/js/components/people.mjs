@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from '../lib/constants.mjs';
 import { platformLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -27,6 +28,40 @@ const identitiesOf = person =>
   ).flatMap(([platform, ids]) =>
     ids.map(id => /** @type {[string, string]} */ ([platform, id]))
   );
+
+/**
+ * What a person may do, in words, like the CLI's `may` column.
+ *
+ * @param {any} person - A person from GET /people
+ * @returns {string} Such as "ask, request; projects web; groups only"
+ */
+const permissionsText = person => {
+  const owner = person.roles.includes('owner');
+  const own = owner ? null : person.permissions;
+
+  if (!own) {
+    const actions = PERSON_ACTIONS.filter((/** @type {string} */ action) =>
+      person.roles.some((/** @type {string} */ role) =>
+        ROLE_ACTIONS[role]?.includes(action)
+      )
+    );
+
+    return `${actions.join(', ') || 'nothing'} (from roles)`;
+  }
+
+  const projects = own.projects
+    ? `projects ${own.projects.join(', ') || 'none'}`
+    : 'every project';
+  const chats =
+    own.chats.length === CHAT_KINDS.length
+      ? 'DMs and groups'
+      : `${own.chats[0] === 'dm' ? 'DMs' : 'groups'} only`;
+  const channels = own.channels
+    ? `; channels ${own.channels.join(', ') || 'none'}`
+    : '';
+
+  return `${own.actions.join(', ') || 'nothing'}; ${projects}; ${chats}${channels}`;
+};
 
 /**
  * The linked chat identities of a person, each with an unlink button.
@@ -117,6 +152,9 @@ const PersonCard = ({ person, reload, onEdit, onLinkCode }) => {
         ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
       </div>
     </div>
+    ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
+    ${person.description ? html`<p class="small">${person.description}</p>` : null}
+    <p class="small muted">May ${permissionsText(person)}.</p>
     <${Identities} person=${person} onUnlink=${unlink} />
     ${person.preferDm ? html`<p class="small muted">Prefers direct messages.</p>` : null}
     <div class="row end">

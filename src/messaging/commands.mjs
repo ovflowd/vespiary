@@ -3,8 +3,15 @@ import { truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
 
 import { statusLines } from './brief.mjs';
-import { CommandError, jobLine, mayRun, resolveJob } from './command-utils.mjs';
+import {
+  CommandError,
+  jobLine,
+  mayRun,
+  refusalFor,
+  resolveJob,
+} from './command-utils.mjs';
 import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
+import { PEOPLE_COMMANDS } from './people-commands.mjs';
 import { QUEUE_COMMANDS } from './queue-commands.mjs';
 
 /** @import { Command, CommandContext, CommandSpec } from './types.d.ts' */
@@ -37,7 +44,7 @@ const COMMANDS = {
      */
     async run(ctx) {
       const lines = Object.values(COMMANDS)
-        .filter(spec => mayRun(ctx.person, spec.roles))
+        .filter(spec => mayRun(ctx.person, spec))
         .map(spec => `- \`${spec.usage}\` ${spec.help}`);
 
       return [
@@ -154,6 +161,7 @@ const COMMANDS = {
   },
 
   ...QUEUE_COMMANDS,
+  ...PEOPLE_COMMANDS,
 };
 
 /**
@@ -193,12 +201,12 @@ export const dispatchChatCommand = async (ctx, command) => {
     return null;
   }
 
-  if (!mayRun(ctx.person, spec.roles)) {
-    return `\`/${command.name}\` needs the ${spec.roles.join(' or ')} role.`;
+  if (!mayRun(ctx.person, spec)) {
+    return refusalFor(command.name, spec);
   }
 
   try {
-    return await spec.run(ctx, command.args);
+    return await spec.run(ctx, command.args, command.rest);
   } catch (error) {
     return answerFor(error);
   }

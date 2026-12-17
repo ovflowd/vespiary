@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
+
+/** @import { PersonPermissions } from '../types.d.ts' */
 
 for (const driver of DRIVERS) {
   describe(`approvals service (${driver})`, () => {
@@ -38,6 +40,74 @@ for (const driver of DRIVERS) {
       assert.equal(event?.data.ref, approval.ref);
       const byRef = await t.services.approvals.get(approval.ref.toLowerCase());
       assert.equal(byRef.id, approval.id);
+    });
+
+    it('lets a person decide by their own permissions, only in their projects', async () => {
+      await createProject(t.services, 'web');
+      await createProject(t.services, 'api');
+      const jobIn = async (/** @type {string} */ project) => {
+        const job = await t.services.queue.enqueue(
+          { project, title: 't', prompt: 'p' },
+          { by: 'test' }
+        );
+
+        return t.services.approvals.create({
+          kind: 'git.push',
+          summary: `push ${project}`,
+          requestedBy: 'token:orch',
+          jobId: job.id,
+        });
+      };
+      /** @type {PersonPermissions} */
+      const webOnly = {
+        actions: ['approve'],
+        projects: ['web'],
+        chats: ['dm', 'group'],
+        channels: null,
+      };
+      const forWeb = await jobIn('web');
+      const decided = await t.services.approvals.decide(forWeb.ref, {
+        approve: true,
+        by: 'mia',
+        via: 'slack',
+        roles: ['member'],
+        permissions: webOnly,
+      });
+      assert.equal(decided.state, 'approved');
+      const forApi = await jobIn('api');
+      await assert.rejects(
+        t.services.approvals.decide(forApi.ref, {
+          approve: true,
+          by: 'mia',
+          via: 'slack',
+          roles: ['member'],
+          permissions: webOnly,
+        }),
+        { code: 'E_FORBIDDEN', message: /mia may not decide approvals for api/ }
+      );
+      const global = await request();
+      await assert.rejects(
+        t.services.approvals.decide(global.ref, {
+          approve: true,
+          by: 'mia',
+          via: 'slack',
+          roles: ['member'],
+          permissions: webOnly,
+        }),
+        { code: 'E_FORBIDDEN', message: /outside their projects/ }
+      );
+      await assert.rejects(
+        t.services.approvals.decide(global.ref, {
+          approve: true,
+          by: 'ann',
+          via: 'slack',
+          roles: ['approver'],
+          permissions: { ...webOnly, actions: ['ask'], projects: null },
+        }),
+        { code: 'E_FORBIDDEN', message: /only owners and approvers/ }
+      );
+      const stored = await t.services.approvals.get(forApi.id);
+      assert.equal(stored.state, 'pending');
     });
 
     it('lets only owners and approvers decide, once', async () => {

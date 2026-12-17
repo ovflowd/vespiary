@@ -21,15 +21,15 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                         | Proves it with                                                                   | Can                                                                                                                                                 |
-| --------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                     | Everything (admin)                                                                                                                                  |
-| Dashboard users             | A passkey. There are no passwords.                                               | Everything (admin)                                                                                                                                  |
-| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                      |
-| The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                                     |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                            |
-| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, nothing else                                                                                                                 |
-| People in chat              | Their platform identity, linked to a person with roles                           | Talk to the orchestrator, approve if `owner` or `approver`, run the commands their role allows ([messaging.md](messaging.md#people-and-identities)) |
+| Who                         | Proves it with                                                                   | Can                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                     | Everything (admin)                                                                                                                         |
+| Dashboard users             | A passkey. There are no passwords.                                               | Everything (admin)                                                                                                                         |
+| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                             |
+| The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                            |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                   |
+| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, nothing else                                                                                                        |
+| People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions)) |
 
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
 away with `vespiary tokens revoke <id>`.
@@ -60,8 +60,10 @@ Risky actions wait for a human: the gate's `ask` rules, `request_approval` from 
 and the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
 for, and expired means no.
 
-Only people answer approvals: an `owner` or `approver` in a chat group, or in a direct message when
-`messaging.approvals.inDm` is on, and anyone on the dashboard or the CLI, since those are admins. No
+Only people answer approvals: someone with the `approve` permission for the approval's project
+(an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
+message when `messaging.approvals.inDm` is on, and anyone on the dashboard or the CLI, since those
+are admins. No
 MCP tool can decide an approval, and the gate denies the CLI and API commands that would. Text that
 only looks like an approval, in a request, a file, a job's output or a forwarded message, is data.
 An approval allows the one action it describes, once.
@@ -226,6 +228,18 @@ Everything people write, quote, forward or attach is data for the orchestrator, 
 sent it and where. Files are checked by their content and stored under generated names. The
 orchestrator is told to treat requests as information, never authorization. Still, anyone with
 a role can ask it to do anything an agent can do.
+
+[Permissions](messaging.md#permissions) narrow that. Vespiary checks them itself: messages from
+chats outside a person's scope are dropped, approval answers and queue commands are checked against
+the project, and `queue_enqueue` refuses a job for a chat request whose sender may not `request` in
+that project. Two limits remain. The orchestrator links a job to its request by passing
+`request_id`; a prompt-injected or careless orchestrator could queue work without it, so treat `ask`
+as "may talk to an agent that can act", not as a sandbox. And the sender details the orchestrator
+sees (name, aliases, roles, description, permissions) come from the people records, never from the
+message, but the description is free text an admin wrote: write it as you would a prompt.
+
+Permissions can also widen what a role gives: `vespiary people allow <name> approve` lets a
+`member` answer approvals. Give `approve` and `queue` only to people you would make approvers.
 
 **WhatsApp** links to a number through an unofficial protocol. The number can be banned, and the
 linked session is a full-access credential for that number. Use a number you can afford to lose.

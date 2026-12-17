@@ -24,7 +24,7 @@ dark theme unless you pick one. Everything it does, the CLI does too
 | Nodes              | Nodes with health, capacity, running jobs, CPU, memory and disk, the leader, drain, remove, disk cleanup, how to add one             |
 | Projects           | Add, edit and remove projects: source, default branch, setup command, labels, pushing                                                |
 | Accounts           | Provider accounts: add, test, weight, enable, remove, and how much of their usage limits is left                                     |
-| Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, identities, link codes               |
+| Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, permissions, identities, link codes  |
 | Settings           | Every settings section as a form generated from its schema, with reset                                                               |
 | Security           | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                          |
 | Setup wizard       | The first-run wizard: passkey, agents, accounts, first project, chat channel, people                                                 |
