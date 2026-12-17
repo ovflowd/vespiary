@@ -108,7 +108,8 @@ class Fleet {
 
   /**
    * Starts a controller for every configured orchestrator, and stops the ones
-   * no longer configured, killing their sessions.
+   * no longer configured, killing their sessions and dropping their board
+   * sections.
    *
    * @returns {Promise<void>}
    */
@@ -136,6 +137,28 @@ class Fleet {
       });
       this.#controllers.set(id, controller);
       await controller.start();
+    }
+
+    await this.#pruneBoard([...wanted]);
+  }
+
+  /**
+   * Drops the board sections of orchestrators no longer configured, however
+   * the list was changed (the API, a settings patch, `vespiary config`).
+   *
+   * @param {string[]} wanted - The configured orchestrators
+   * @returns {Promise<void>}
+   */
+  async #pruneBoard(wanted) {
+    try {
+      const gone = await this.ctx.services.board.pruneSections(wanted, {
+        by: 'orchestrator',
+      });
+      if (gone.length > 0) {
+        this.ctx.log.info({ gone }, 'board sections of removed orchestrators');
+      }
+    } catch (error) {
+      this.ctx.log.warn({ err: error }, 'could not prune the board sections');
     }
   }
 

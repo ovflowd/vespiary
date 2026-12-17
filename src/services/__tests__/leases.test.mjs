@@ -49,7 +49,15 @@ for (const driver of DRIVERS) {
       await t.services.leases.acquire('claim:request:b', 'second', 50_000);
       await t.services.leases.acquire('claim:job:c', 'main', 1000);
       await t.services.leases.acquire('claim_request:d', 'main', 1000);
+      await t.services.leases.acquire('CLAIM:request:e', 'main', 1000);
+      await t.services.leases.acquire('claimXrequest:f', 'main', 1000);
       t.clock.advance(2000);
+      const wildcard = await t.services.leases.list('claim_');
+      assert.deepEqual(
+        wildcard.map(lease => lease.name),
+        ['claim_request:d'],
+        '_ in the prefix is a character, not a wildcard'
+      );
       const listed = await t.services.leases.list('claim:request:');
       assert.deepEqual(
         listed.map(lease => [lease.name, lease.holder]),

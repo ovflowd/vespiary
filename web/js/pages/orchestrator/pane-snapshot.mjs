@@ -11,7 +11,7 @@ import { atEnd, terminalColumns } from './terminal.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-const RAW_ATTACH = 'tmux -L vespiary attach -r -t vespiary-orchestrator';
+const RAW_ATTACH = 'tmux -L vespiary attach -r -t =vespiary-orchestrator';
 
 /** How often the pane reloads while live. */
 const PANE_REFRESH_MS = 5000;
@@ -124,7 +124,7 @@ export const PaneSnapshot = ({ id, attach }) => {
       Read-only snapshot. To type into the session, attach from the server:
       <code>vespiary orchestrators attach ${id}</code> (or
       <code
-        >${attach ? `tmux -L ${attach.socket} attach -r -t ${attach.session}` : RAW_ATTACH}</code
+        >${attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH}</code
       >
       to watch without typing).
     </p>

@@ -83,7 +83,9 @@ Release notes are generated from the merged pull requests (see
   the store (`orchestrator.routing`: `least-loaded` or `round-robin`), and one that pauses on a
   usage limit, crashes or stops hands its share to the others (`orchestrator.handoff` events). New
   MCP tools `claim_work`, `release_work` and `list_claims`; `set_status` writes the caller's section
-  of a shared board, and `list_requests` shows each orchestrator its own requests. The existing
+  of a shared board (an equal share of its 100,000 characters each), and `list_requests` shows each
+  orchestrator its own requests. Running sessions are told when the orchestrators beside them
+  change. Extra orchestrators get the same provider checks as `main`. The existing
   orchestrator becomes `main` with no change to its config, and `vespiary orchestrator …` keeps
   acting on it. See [docs/design/multi-orchestrator.md](docs/design/multi-orchestrator.md).
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:

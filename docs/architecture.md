@@ -136,9 +136,10 @@ timings are under [`orchestrator.guard`](configuration.md#orchestrator). Message
 typed in right away, marked `[chat from <name> via <platform>]`.
 
 To watch or answer it yourself, run `vespiary orchestrator attach` (add `--read-only` to only
-watch) or `tmux -L vespiary attach -t vespiary-orchestrator`, and detach with Ctrl-b d. Vespiary
-never answers a dialog in the pane, and raises an alert when one stays open longer than the
-approval timeout.
+watch) or `tmux -L vespiary attach -t =vespiary-orchestrator`, and detach with Ctrl-b d. The `=`
+matches the session name exactly: without it tmux takes a prefix, and `vespiary-orchestrator` is a
+prefix of every other orchestrator's session. Vespiary never answers a dialog in the pane, and
+raises an alert when one stays open longer than the approval timeout.
 
 With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
 the batched events, resuming the same session.
@@ -216,7 +217,17 @@ They share the queue, the requests and the board, and must not do the same thing
 - Before planning a piece of work, an orchestrator claims it with the MCP tool `claim_work`
   (a lease named `orchestrator.work:<key>`), and the others leave it alone.
 - `set_status` writes the caller's section of the board, and the board shows the sections under
-  `## Orchestrator <id>` headings (one section alone is the whole board).
+  `## Orchestrator <id>` headings (one section alone is the whole board). The board holds 100,000
+  characters, so with N sections each holds an equal share (a little under 100,000 / N); a longer
+  one is refused with the limit in the error, and one written while fewer orchestrators shared the
+  board is cut to its share. Removing an orchestrator, by any route, drops its section.
+
+A session reads its instructions only when it starts. When orchestrators are added, removed,
+enabled or disabled, Vespiary rewrites every orchestrator's instructions and types a one-line notice
+into each running tmux session telling it who now runs beside it, so no restart is needed. If a
+dialog is open in a session at that moment the notice is skipped, and that session picks up the new
+team when it next starts (`vespiary orchestrators restart <id>`). Headless turns read the
+instructions afresh each time.
 
 An orchestrator that pauses on a [usage limit](#usage-limits), fails to start or crashes, or is
 stopped or disabled, takes no new items, and the next look at each item it holds hands it to one

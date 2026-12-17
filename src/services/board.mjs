@@ -1,12 +1,17 @@
 import { z } from 'zod';
 
+import { invalid } from '#core/errors.mjs';
+
 import { getValue, setValue } from './kv.mjs';
 import { bindOperations, parseInput } from './utils.mjs';
 
 /** @import { Actor, Board, BoardService, ServiceDeps } from './types.d.ts' */
 
+/** The longest board, whole or joined from the orchestrators' sections. */
+const BOARD_MAX = 100_000;
+
 /** The board's markdown. */
-export const boardTextSchema = z.string().max(100_000);
+export const boardTextSchema = z.string().max(BOARD_MAX);
 
 /** Where each orchestrator's section of a shared board is kept. */
 const SECTIONS = { namespace: 'board', key: 'sections' };
@@ -14,28 +19,99 @@ const SECTIONS = { namespace: 'board', key: 'sections' };
 /** The section that comes first: the orchestrator a single one always was. */
 const FIRST_SECTION = 'main';
 
+/** Ends a section cut to its share, written before the board was shared. */
+const TRIMMED = '\n\n… (trimmed to fit the shared board)';
+
+/** Between two sections of the joined board. */
+const SEPARATOR = '\n\n';
+
 /**
- * The board made of each orchestrator's section. One section alone is the
- * whole board, as it was before there were several.
+ * The heading of one orchestrator's section.
  *
- * @param {Record<string, string>} sections - The text by orchestrator
- * @returns {string} The board
+ * @param {string} id - The orchestrator
+ * @returns {string} The heading and the blank line after it
  */
-const composeSections = sections => {
-  const ids = Object.keys(sections).toSorted((a, b) => {
+const sectionHeading = id => `## Orchestrator \`${id}\`\n\n`;
+
+/**
+ * The orchestrators in board order: `main` first, then by id.
+ *
+ * @param {string[]} ids - The orchestrators with a section
+ * @returns {string[]} The same ids, sorted
+ */
+const sectionOrder = ids =>
+  ids.toSorted((a, b) => {
     if (a === FIRST_SECTION || b === FIRST_SECTION) {
       return a === FIRST_SECTION ? -1 : 1;
     }
 
     return a.localeCompare(b);
   });
+
+/**
+ * How long each section may be: an equal share of the board once headings
+ * and separators are counted, so one long section never pushes the joined
+ * board past its limit and refuses the others' writes. A section alone is
+ * the whole board.
+ *
+ * @param {string[]} ids - The orchestrators with a section
+ * @returns {number} The longest section, in characters
+ */
+export const sectionLimit = ids => {
+  if (ids.length <= 1) {
+    return BOARD_MAX;
+  }
+
+  const overhead =
+    ids.reduce((sum, id) => sum + sectionHeading(id).length, 0) +
+    SEPARATOR.length * (ids.length - 1);
+
+  return Math.floor((BOARD_MAX - overhead) / ids.length) - TRIMMED.length;
+};
+
+/**
+ * The board made of each orchestrator's section. One section alone is the
+ * whole board, as it was before there were several. A section longer than
+ * its share (written while fewer orchestrators shared the board) is cut.
+ *
+ * @param {Record<string, string>} sections - The text by orchestrator
+ * @returns {string} The board
+ */
+const composeSections = sections => {
+  const ids = sectionOrder(Object.keys(sections));
   if (ids.length === 1) {
     return sections[/** @type {string} */ (ids[0])] ?? '';
   }
 
+  const limit = sectionLimit(ids);
+
   return ids
-    .map(id => `## Orchestrator \`${id}\`\n\n${sections[id]?.trim() ?? ''}`)
-    .join('\n\n');
+    .map(id => {
+      const text = sections[id]?.trim() ?? '';
+      const fitted =
+        text.length > limit ? `${text.slice(0, limit)}${TRIMMED}` : text;
+
+      return `${sectionHeading(id)}${fitted}`;
+    })
+    .join(SEPARATOR);
+};
+
+/**
+ * Refuses a section longer than its share of the shared board.
+ *
+ * @param {string} body - The section's text
+ * @param {string[]} ids - Every orchestrator with a section, this one included
+ * @returns {void}
+ */
+const assertSectionFits = (body, ids) => {
+  const limit = sectionLimit(ids);
+  const length = body.trim().length;
+  if (length > limit) {
+    throw invalid(
+      `board: ${ids.length} orchestrators share the board, so each section holds at most ${limit} characters (this one has ${length}); shorten it`,
+      { limit, length }
+    );
+  }
 };
 
 /**
@@ -107,6 +183,7 @@ const setBoard = async (deps, text, actor, options = {}) => {
 
     const saved = await getValue(deps, SECTIONS.namespace, SECTIONS.key);
     const sections = { ...saved, [section]: body };
+    assertSectionFits(body, Object.keys(sections));
     await setValue(deps, { ...SECTIONS, value: sections });
 
     return writeBoard(
@@ -138,10 +215,42 @@ const dropSection = (deps, section, actor) =>
   });
 
 /**
+ * Removes the sections of orchestrators no longer configured, however they
+ * were removed (the API, the settings, `vespiary config`).
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string[]} keep - The configured orchestrators
+ * @param {Actor} actor - Who removed them
+ * @returns {Promise<string[]>} The sections dropped
+ */
+const pruneSections = (deps, keep, actor) =>
+  deps.tx.run(async () => {
+    const saved = await getValue(deps, SECTIONS.namespace, SECTIONS.key);
+    const kept = new Set(keep);
+    const gone = Object.keys(saved ?? {}).filter(id => !kept.has(id));
+    if (gone.length === 0) {
+      return [];
+    }
+
+    const sections = Object.fromEntries(
+      Object.entries(saved).filter(([id]) => kept.has(id))
+    );
+    await setValue(deps, { ...SECTIONS, value: sections });
+    await writeBoard(deps, composeSections(sections), actor);
+
+    return gone;
+  });
+
+/**
  * The orchestrator's published status text.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns The board service
  */
 export const createBoardService = deps =>
-  bindOperations(deps, { get: getBoard, set: setBoard, dropSection });
+  bindOperations(deps, {
+    get: getBoard,
+    set: setBoard,
+    dropSection,
+    pruneSections,
+  });

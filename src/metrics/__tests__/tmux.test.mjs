@@ -13,6 +13,11 @@ describe('orchestrator pane', () => {
     });
     assert.equal(pid, 4242);
     assert.equal(calls[0]?.[0], 'list-panes');
+    assert.equal(
+      calls[0]?.[2],
+      '=vespiary-orchestrator',
+      "names main's session exactly, not a prefix of another's"
+    );
     const missing = await tmuxPanePid(async () => {
       throw new Error('tmux list-panes failed: no server running');
     });

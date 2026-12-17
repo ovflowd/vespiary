@@ -116,7 +116,8 @@ export class Coordinator {
   }
 
   /**
-   * How many items an orchestrator holds, as far as this node assigned them.
+   * How many waiting items an orchestrator holds, as far as this node
+   * assigned them.
    *
    * @param {string} id - The orchestrator
    * @returns {number} The count
@@ -303,8 +304,8 @@ export class Coordinator {
   }
 
   /**
-   * The part of the waiting work one orchestrator handles. Claims of items no
-   * longer waiting are dropped from the load count.
+   * The part of the waiting work one orchestrator handles. Its claims of items
+   * no longer waiting are dropped from the load count.
    *
    * @param {string} member - The orchestrator
    * @param {PendingWork} pending - All the waiting work
@@ -334,7 +335,31 @@ export class Coordinator {
       }
     }
 
+    this.#forgetDone(member, pending);
+
     return { ...pending, requests, jobs };
+  }
+
+  /**
+   * Stops counting the claims of an orchestrator's items that no longer wait
+   * (a request answered but left open), so least-loaded routing weighs what
+   * each holds now. The lease stays until it runs out: a follow-up on the
+   * request goes back to the same orchestrator while it is fresh.
+   *
+   * @param {string} member - The orchestrator
+   * @param {PendingWork} pending - All the waiting work
+   * @returns {void}
+   */
+  #forgetDone(member, pending) {
+    const waiting = new Set([
+      ...pending.requests.map(request => claimName('request', request.id)),
+      ...pending.jobs.map(job => claimName('job', job.id)),
+    ]);
+    for (const [name, holder] of this.#owners) {
+      if (holder === member && !waiting.has(name)) {
+        this.#owners.delete(name);
+      }
+    }
   }
 
   /**

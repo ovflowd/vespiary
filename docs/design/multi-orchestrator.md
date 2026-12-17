@@ -43,7 +43,8 @@ item, so when all controllers hear the same event, the first decides and the res
   take leases named `orchestrator.work:<key>`, so two never plan the same feature.
 - The board is shared: `set_status` from an orchestrator token writes that orchestrator's section,
   and the board is the sections joined under `## Orchestrator <id>` headings. One section alone is
-  the whole board, as before. A human's `vespiary board set` replaces everything.
+  the whole board, as before. A human's `vespiary board set` replaces everything. Each section gets
+  an equal share of the board's limit, so one long section never refuses the others' writes.
 - The chat auto-reply for a usage-limit pause (`orchestrator/usageLimited`) is written only when
   every enabled orchestrator is paused, with the earliest reset.
 

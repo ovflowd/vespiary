@@ -2,7 +2,9 @@ import { TMUX_SESSION } from '#orchestrator/constants.mjs';
 import { createTmuxRunner } from '#orchestrator/tmux.mjs';
 
 /**
- * The orchestrator's tmux pane process, when the session runs on this node.
+ * The main orchestrator's tmux pane process, when its session runs on this
+ * node. The target matches the session name exactly: tmux otherwise takes a
+ * prefix, and every other orchestrator's session starts with main's name.
  * Uses the orchestrator's own tmux runner: the same socket and environment
  * (TMUX_TMPDIR) find the same server.
  *
@@ -16,7 +18,7 @@ export const tmuxPanePid = async (tmux = createTmuxRunner()) => {
     stdout = await tmux([
       'list-panes',
       '-t',
-      TMUX_SESSION,
+      `=${TMUX_SESSION}`,
       '-F',
       '#{pane_pid}',
     ]);

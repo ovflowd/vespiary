@@ -123,6 +123,25 @@ const runTmux = async (args, env) => {
 };
 
 /**
+ * The tmux arguments that attach to one session. The `=` makes the target an
+ * exact name: tmux otherwise takes a prefix, and `vespiary-orchestrator` is a
+ * prefix of every other orchestrator's session, so attaching to one that is
+ * not running would land (and type) in another.
+ *
+ * @param {{ socket: string, session: string, readOnly: boolean }} target
+ * - The tmux socket, the session, and whether to attach without typing
+ * @returns {string[]} The arguments
+ */
+export const attachArgs = ({ socket, session, readOnly }) => [
+  '-L',
+  socket,
+  'attach-session',
+  ...(readOnly ? ['-r'] : []),
+  '-t',
+  `=${session}`,
+];
+
+/**
  * Attaches this terminal to an orchestrator's tmux session.
  *
  * @param {CommandContext} ctx - The command context
@@ -143,9 +162,8 @@ export const attach = async (ctx, base = MAIN_BASE) => {
   }
 
   const { socket, session } = await tmuxTarget(client, base);
-  const readOnly = ctx.opts.readOnly ? ['-r'] : [];
   const code = await runTmux(
-    ['-L', socket, 'attach-session', ...readOnly, '-t', session],
+    attachArgs({ socket, session, readOnly: Boolean(ctx.opts.readOnly) }),
     ctx.io.env
   );
 

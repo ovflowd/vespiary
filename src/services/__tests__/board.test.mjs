@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { VespiaryError } from '#core/errors.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+
+import { sectionLimit } from '../board.mjs';
 
 for (const driver of DRIVERS) {
   describe(`board service (${driver})`, () => {
@@ -57,6 +60,62 @@ for (const driver of DRIVERS) {
         { section: 'second' }
       );
       assert.equal(after.text, 'second back', "a human's write drops them");
+    });
+
+    it('gives each section a share, so a long one never refuses the others', async () => {
+      const long = 'x'.repeat(90_000);
+      await t.services.board.set(
+        long,
+        { by: 'token:orchestrator' },
+        { section: 'main' }
+      );
+      const shared = await t.services.board.set(
+        'short',
+        { by: 'token:orchestrator:second' },
+        { section: 'second' }
+      );
+      assert.ok(shared.text.length <= 100_000);
+      assert.match(shared.text, /trimmed to fit the shared board/);
+      assert.match(shared.text, /## Orchestrator `second`\n\nshort$/);
+      const limit = sectionLimit(['main', 'second']);
+      await assert.rejects(
+        t.services.board.set(
+          'y'.repeat(limit + 1),
+          { by: 'token:orchestrator:second' },
+          { section: 'second' }
+        ),
+        error =>
+          error instanceof VespiaryError &&
+          error.code === 'E_INVALID' &&
+          /2 orchestrators share the board/.test(error.message)
+      );
+      const full = await t.services.board.set(
+        'y'.repeat(limit),
+        { by: 'token:orchestrator:second' },
+        { section: 'second' }
+      );
+      assert.ok(full.text.length <= 100_000);
+    });
+
+    it('drops the sections of orchestrators no longer configured', async () => {
+      for (const id of ['main', 'second', 'third']) {
+        await t.services.board.set(
+          `${id} here`,
+          { by: 'test' },
+          { section: id }
+        );
+      }
+      const gone = await t.services.board.pruneSections(['main', 'third'], {
+        by: 'test',
+      });
+      assert.deepEqual(gone, ['second']);
+      const board = await t.services.board.get();
+      assert.doesNotMatch(board.text, /second/);
+      assert.match(board.text, /third here/);
+      const none = await t.services.board.pruneSections(['main', 'third'], {
+        by: 'test',
+      });
+      assert.deepEqual(none, []);
     });
   });
 }

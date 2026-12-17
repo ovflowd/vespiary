@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { validateProviderRoles } from '#providers/roles.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createOrchestratorModule } from '../index.mjs';
+import { addInstancePatch } from '../instances.mjs';
+import { patchOrchestrators } from '../routes.mjs';
 import {
   createFakeProvider,
   createFakeTmux,
@@ -289,5 +292,81 @@ describe('orchestrators routes', () => {
     ]) {
       assert.ok(actions.has(action), action);
     }
+  });
+
+  it('keeps an orchestrator added while another add was in flight', async () => {
+    const { settings } = daemon.services;
+    let raced = false;
+    const racing = {
+      ...settings,
+      /** @param {string} section */
+      async entry(section) {
+        const current = await settings.entry(section);
+        if (!raced) {
+          raced = true;
+          await settings.update('orchestrator', {
+            instances: [{ id: 'racer', provider: 'codex' }],
+          });
+        }
+        return current;
+      },
+    };
+    const ctx = /** @type {any} */ ({
+      services: { ...daemon.services, settings: racing },
+    });
+    await patchOrchestrators(
+      ctx,
+      section => addInstancePatch(section, { id: 'mine', provider: 'codex' }),
+      'test'
+    );
+    const section = await settings.get('orchestrator');
+    assert.deepEqual(
+      section.instances.map((/** @type {any} */ item) => item.id),
+      ['racer', 'mine']
+    );
+    await settings.update('orchestrator', { instances: [] });
+  });
+
+  it('refuses an orchestrator whose provider cannot orchestrate', async t => {
+    const unregister = daemon.services.settings.registerValidator(
+      (section, _value, all) => validateProviderRoles(section, all)
+    );
+    t.after(unregister);
+    const refused = await call('POST', '/orchestrators', {
+      id: 'search',
+      provider: 'perplexity',
+      model: 'sonar-pro',
+    });
+    assert.equal(refused.status, 400);
+    assert.match(
+      refused.json.error.message,
+      /orchestrator\.instances\[search\]/
+    );
+    const section = await daemon.services.settings.get('orchestrator');
+    assert.deepEqual(section.instances, []);
+  });
+
+  it('drops the board section of one removed through the settings', async () => {
+    await daemon.services.settings.update('orchestrator', {
+      instances: [{ id: 'gone', provider: 'codex' }],
+    });
+    await daemon.services.board.set(
+      'main here',
+      { by: 'test' },
+      { section: 'main' }
+    );
+    await daemon.services.board.set(
+      'gone here',
+      { by: 'test' },
+      { section: 'gone' }
+    );
+    await daemon.services.settings.update('orchestrator', { instances: [] });
+    await waitUntil(
+      async () => {
+        const board = await daemon.services.board.get();
+        return board.text === 'main here';
+      },
+      { what: 'the section dropped' }
+    );
   });
 });
