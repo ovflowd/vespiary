@@ -75,6 +75,23 @@ describe('promptText', () => {
     assert.doesNotMatch(text, /GIT_DIR|branch/);
   });
 
+  it('tells a GPU job how its containers get the GPU, or that there is none', () => {
+    const base = {
+      job: job({}),
+      project,
+      workspace: workspace({}),
+      push: false,
+    };
+    assert.doesNotMatch(promptText(paths, base), /GPU/);
+    const nvidia = promptText(paths, { ...base, gpu: 'nvidia' });
+    assert.match(
+      nvidia,
+      /NVIDIA GPU\. Give a container it with docker run \$VESPIARY_DOCKER_GPU_ARGS \(--gpus all\)/
+    );
+    const none = promptText(paths, { ...base, gpu: null });
+    assert.match(none, /asked for a GPU, but this node shows none/);
+  });
+
   it('does not promise a push it will not make', () => {
     const text = promptText(paths, {
       job: job({}),

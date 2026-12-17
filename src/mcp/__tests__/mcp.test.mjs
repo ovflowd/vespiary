@@ -234,7 +234,9 @@ describe('MCP server', () => {
       title: 'second',
       prompt: 'do two',
       priority: 0,
+      gpu: true,
     });
+    assert.deepEqual(second.data.job.labels, ['gpu']);
     const firstId = first.data.job.id;
     const secondId = second.data.job.id;
     assert.equal(

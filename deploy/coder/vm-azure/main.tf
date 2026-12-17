@@ -87,6 +87,29 @@ data "coder_parameter" "instance_type" {
     name  = "Standard_F16s_v2 (16 vCPU, 32 GiB, compute)"
     value = "Standard_F16s_v2"
   }
+  # GPU sizes need GPU quota in the region; pair them with the GPU parameter.
+  option {
+    name  = "Standard_NC4as_T4_v3 (4 vCPU, 28 GiB, NVIDIA T4)"
+    value = "Standard_NC4as_T4_v3"
+  }
+  option {
+    name  = "Standard_NC8as_T4_v3 (8 vCPU, 56 GiB, NVIDIA T4)"
+    value = "Standard_NC8as_T4_v3"
+  }
+  option {
+    name  = "Standard_NC24ads_A100_v4 (24 vCPU, 220 GiB, NVIDIA A100)"
+    value = "Standard_NC24ads_A100_v4"
+  }
+}
+
+data "coder_parameter" "gpu" {
+  name         = "gpu"
+  display_name = "GPU for job containers"
+  description  = "With an NC-series size: installs Docker, the NVIDIA driver and container toolkit on every boot (slower starts) and labels the node gpu. Jobs join the docker group, which makes them root on the VM (docs/security.md#gpu-access)."
+  type         = "bool"
+  default      = false
+  icon         = "/icon/azure.png"
+  mutable      = true
 }
 
 data "coder_parameter" "home_size" {
@@ -542,6 +565,7 @@ data "cloudinit_config" "user_data" {
       node_version     = var.node_version
       vespiary_package = var.vespiary_package
       agents           = data.coder_parameter.agents.value
+      gpu              = data.coder_parameter.gpu.value
       bootstrap        = base64encode(local.bootstrap)
       first_start_args = local.first_start_args
       init_args        = local.init_args

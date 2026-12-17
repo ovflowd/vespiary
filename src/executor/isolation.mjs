@@ -18,12 +18,13 @@ import {
   AGENT_REQUEST_TIMEOUT_MS,
   COMMAND_PROBE_TIMEOUT_MS,
 } from './constants.mjs';
+import { probeGpu } from './gpu.mjs';
 import { processStartTime } from './proc.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
 import { runExecWrapper } from './wrapper.mjs';
 
-/** @import { AgentReply, AgentRequest, SandboxProbe } from './types.d.ts' */
+/** @import { AgentReply, AgentRequest, GpuProbe, SandboxProbe } from './types.d.ts' */
 
 /**
  * Reads one newline-terminated line from a socket, decoding characters split
@@ -61,12 +62,14 @@ const readLine = async socket => {
  *
  * @param {string} socketPath - The agent launcher's socket
  * @param {AgentRequest} request - What to ask
+ * @param {{ timeoutMs?: number }} [options] - How long to wait for the reply,
+ * longer for a probe that runs a container
  * @returns {Promise<AgentReply>} Who the launcher runs as, and the wrapper's
  * pid
  */
-export const requestAgent = async (socketPath, request) => {
+export const requestAgent = async (socketPath, request, options = {}) => {
   const socket = createConnection(socketPath);
-  socket.setTimeout(AGENT_REQUEST_TIMEOUT_MS, () =>
+  socket.setTimeout(options.timeoutMs ?? AGENT_REQUEST_TIMEOUT_MS, () =>
     socket.destroy(new Error('no reply in time'))
   );
 
@@ -110,7 +113,8 @@ const sendReply = async (socket, reply) => {
 /**
  * Agent side: the instance systemd started for one connection (passed as `fd`).
  * Replies with this process's pid, then runs the job's wrapper, or exits after
- * a probe. A sandbox probe also runs bubblewrap first and adds how it went.
+ * a probe. A sandbox probe also runs bubblewrap first and a GPU probe a GPU
+ * container, and adds how it went.
  *
  * @param {{ home: string, fd?: number }} options - Vespiary's home and the
  * connection's file descriptor
@@ -127,11 +131,18 @@ export const serveAgentRequest = async ({ home, fd = 0 }) => {
     sandbox = await probeSandbox(process.env);
   }
 
+  /** @type {GpuProbe | undefined} */
+  let gpu;
+  if (request.op === 'gpu') {
+    gpu = await probeGpu(process.env);
+  }
+
   await sendReply(socket, {
     pid: process.pid,
     startTime,
     uid: typeof process.getuid === 'function' ? process.getuid() : null,
     ...(sandbox ? { sandbox } : {}),
+    ...(gpu ? { gpu } : {}),
   });
 
   if (request.op !== 'launch') {

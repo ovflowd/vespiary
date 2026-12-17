@@ -108,6 +108,8 @@ export interface LeaseRequest {
   /** Ignored: the primary uses the node the token is bound to. */
   nodeId?: string;
   capacity?: number | null;
+  /** GPU jobs at once; unset means no limit. */
+  gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
   /** Most jobs of a provider the node runs at once (local models) */

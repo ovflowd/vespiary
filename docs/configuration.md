@@ -30,6 +30,7 @@ cluster:
   nodeToken: null # satellite: a node token, as env:NAME or file:/path
   labels: [] # job labels this node accepts
   capacity: null # jobs at once on this node; null = swarm.maxConcurrentJobs
+  gpuCapacity: 1 # jobs with the gpu label at once on this node
 executor:
   agentUser: null # run jobs as this user (security.md#agent-user); the system unit sets vespiary-agent
   agentSocket: /run/vespiary-agent/launch.sock # the agent launcher (vespiary-agent.socket)
@@ -40,6 +41,9 @@ seed: {} # see Seed below
 
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password.
+- `cluster.gpuCapacity` counts only jobs with the `gpu` label, which also count against
+  `capacity`. Docker gives every such container all of the node's GPUs, so the default runs one at
+  a time ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 - `member` mode needs a PostgreSQL store, and `satellite` mode needs `primaryUrl` and `nodeToken`.
   Without them the daemon refuses to start. [cluster.md](cluster.md) explains the modes.
 
@@ -66,6 +70,7 @@ take `env:NAME` or `file:/path`.
 | `VESPIARY_NODE_TOKEN`      | `cluster.nodeToken`                                                              |
 | `VESPIARY_NODE_LABELS`     | `cluster.labels`, comma-separated                                                |
 | `VESPIARY_NODE_CAPACITY`   | `cluster.capacity`                                                               |
+| `VESPIARY_GPU_CAPACITY`    | `cluster.gpuCapacity`                                                            |
 | `VESPIARY_AGENT_USER`      | `executor.agentUser` (empty: jobs run as the daemon's user)                      |
 | `VESPIARY_AGENT_SOCKET`    | `executor.agentSocket`                                                           |
 | `VESPIARY_MASTER_KEY`      | The master key itself (32 bytes as base64 or hex)                                |

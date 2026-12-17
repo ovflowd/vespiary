@@ -157,6 +157,9 @@ export const queueTools = [
         'work branch name (default vespiary/<job id>)'
       ),
       labels: enqueueSchema.shape.labels.describe('node labels the job needs'),
+      gpu: enqueueSchema.shape.gpu.describe(
+        'run on a GPU node; its containers get the GPU (adds the gpu label)'
+      ),
       node_affinity: enqueueSchema.shape.nodeAffinity.describe(
         'node id that must run it'
       ),
@@ -200,6 +203,7 @@ export const queueTools = [
           baseRef: args.base_ref,
           branch: args.branch,
           labels: args.labels,
+          gpu: args.gpu,
           nodeAffinity: args.node_affinity,
           priority: args.priority,
           maxAttempts: args.max_attempts,

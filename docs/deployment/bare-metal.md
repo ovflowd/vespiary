@@ -60,6 +60,44 @@ profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the re
 `vespiary doctor` runs bubblewrap as the agent user, through the agent launcher, and says whether
 it works.
 
+## GPU containers
+
+Jobs can give the containers they start a GPU. Docker needs NVIDIA's container toolkit for that, or
+for AMD GPUs access to `/dev/kfd` and `/dev/dri`. `vespiary install gpu` finds the GPU, the driver,
+the distribution and Docker, and sets up what is missing:
+
+```sh
+vespiary install gpu --print                        # what it would run
+vespiary install gpu --user vespiary-agent          # as root: runs it all
+```
+
+- **NVIDIA**: it checks the driver (`nvidia-smi`; on Ubuntu it installs one with `ubuntu-drivers`,
+  elsewhere it says how), adds NVIDIA's repository for apt, dnf, zypper or pacman, installs
+  `nvidia-container-toolkit` and runs `nvidia-ctk runtime configure`. For rootless Docker
+  (`--docker rootless`) it writes the runtime into the user's own `~/.config/docker/daemon.json`
+  and sets `no-cgroups`, which rootless containers need.
+- **AMD**: ROCm needs no runtime. It checks the `amdgpu` driver created `/dev/kfd` and adds the user
+  to the groups that own it and `/dev/dri`.
+- **macOS**: Docker runs containers in a Linux VM that gets no GPU, so an Apple GPU can't be given to
+  a container. Run GPU work natively (Metal, MLX) instead.
+
+It never asks for a password. As root it runs every step; as anyone else it runs what that user
+may and prints the rest as commands to run as root. Reboot after a driver install, then run it
+again.
+
+Then give the node the `gpu` label (`cluster.labels: [gpu]` or `VESPIARY_NODE_LABELS=gpu`) and
+restart the daemon. `vespiary doctor` on a node with the label runs `docker run --gpus all` (or the
+ROCm devices) as the agent user, through the agent launcher, and fails if the container can't see
+the GPU.
+
+A job asks for the GPU with `vespiary queue add --gpu`, `gpu: true` in `queue_enqueue` or
+`POST /api/v1/queue`, or the `gpu` label on the job or its project. It then runs only on a node
+with the label, at most `cluster.gpuCapacity` (default 1) at once. Its agent gets
+`VESPIARY_GPU` (`nvidia`, `amd` or `none`) and `VESPIARY_DOCKER_GPU_ARGS` (`--gpus all`, or the
+ROCm `--device` flags) and is told to add them to `docker run`. Jobs reach Docker through
+`DOCKER_HOST` when the daemon or the agent unit sets it, for example to the agent user's rootless
+socket. Read [security.md](../security.md#gpu-access) before giving jobs Docker.
+
 ## The service
 
 As root, install and start the units:

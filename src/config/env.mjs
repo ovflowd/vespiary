@@ -88,6 +88,11 @@ const ENV_OVERRIDES = [
     parse: toInteger,
   },
   {
+    name: 'VESPIARY_GPU_CAPACITY',
+    path: ['cluster', 'gpuCapacity'],
+    parse: toInteger,
+  },
+  {
     name: 'VESPIARY_AGENT_USER',
     path: ['executor', 'agentUser'],
     parse: toNullable,

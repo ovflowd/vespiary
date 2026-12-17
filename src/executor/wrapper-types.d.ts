@@ -97,6 +97,9 @@ export type AgentRequest = z.input<typeof agentRequestSchema>;
 export type AgentReply = z.output<typeof agentReplySchema>;
 /** How bubblewrap ran for the sandbox probe (`vespiary doctor`). */
 export type SandboxProbe = NonNullable<AgentReply['sandbox']>;
+/** How a GPU container ran for the GPU probe (`vespiary doctor`). */
+export type GpuProbe = NonNullable<AgentReply['gpu']>;
+export type GpuVendor = 'nvidia' | 'amd';
 
 /** Text an agent's output stream carried so far. */
 export interface CollectedText {

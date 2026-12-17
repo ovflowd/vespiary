@@ -1,3 +1,4 @@
+import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 
@@ -36,6 +37,18 @@ const LABELS_FIT = {
   sqlite:
     'NOT EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value NOT IN (SELECT value FROM json_each(?)))',
   postgres: 'labels <@ ?::jsonb',
+};
+
+/**
+ * Whether a job carries the GPU label (bound once, as a JSON array holding
+ * the label).
+ *
+ * @type {Record<StoreDriver, string>}
+ */
+const HAS_GPU_LABEL = {
+  sqlite:
+    'EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value IN (SELECT value FROM json_each(?)))',
+  postgres: 'labels @> ?::jsonb',
 };
 
 /**
@@ -131,6 +144,28 @@ const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
 };
 
 /**
+ * Whether a node already runs as many GPU jobs as it has room for. They share
+ * its GPUs, which Docker does not split between containers.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<boolean>} True when no other GPU job may start
+ */
+const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
+  if (gpuCapacity === undefined || gpuCapacity === null) {
+    return false;
+  }
+
+  const active = await store.get(
+    `SELECT COUNT(*) AS n FROM jobs
+     WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL} AND ${HAS_GPU_LABEL[store.driver]}`,
+    [nodeId, toJson([GPU_LABEL])]
+  );
+
+  return Number(active?.n) >= gpuCapacity;
+};
+
+/**
  * The first queued jobs the node can take, in scheduling order. Eligibility
  * is filtered here, not after the LIMIT, so jobs this node cannot take never
  * hide ones it can. Jobs whose accounts wait for a usage limit to reset stay
@@ -138,11 +173,12 @@ const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[] }} filter - The current time, and
- * providers at their limit on this node
+ * @param {{ now: number, skip: string[], gpuWaits: boolean }} filter - The
+ * current time, providers at their limit on this node, and whether GPU jobs
+ * must wait
  * @returns {Promise<Row[]>} The candidates
  */
-const findCandidates = ({ store }, request, { now, skip }) => {
+const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
   /** @type {SqlValue[]} */
   const params = [now, request.nodeId, toJson(request.labels ?? [])];
   let projectFilter = '';
@@ -160,6 +196,12 @@ const findCandidates = ({ store }, request, { now, skip }) => {
 
   params.push(now, now);
 
+  let gpuFilter = '';
+  if (gpuWaits) {
+    gpuFilter = `AND NOT ${HAS_GPU_LABEL[store.driver]}`;
+    params.push(toJson([GPU_LABEL]));
+  }
+
   return store.all(
     `SELECT * FROM jobs
      WHERE state = 'queued' AND (available_at IS NULL OR available_at <= ?)
@@ -168,6 +210,7 @@ const findCandidates = ({ store }, request, { now, skip }) => {
        ${projectFilter}
        ${providerFilter}
        AND ${NOT_LIMITED}
+       ${gpuFilter}
      ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES}`,
     params
   );
@@ -240,7 +283,12 @@ const leaseInTx = async (deps, request) => {
 
   const now = clock.now();
   const skip = await fullProviders(deps, request);
-  const candidates = await findCandidates(deps, request, { now, skip });
+  const full = await gpuFull(deps, request);
+  const candidates = await findCandidates(deps, request, {
+    now,
+    skip,
+    gpuWaits: full,
+  });
   const row = await claimFirst(deps, candidates, {
     nodeId: request.nodeId,
     now,

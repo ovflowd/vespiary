@@ -47,6 +47,8 @@ export interface BootstrapConfig {
     nodeToken: string | null;
     labels: string[];
     capacity: number | null;
+    /** GPU jobs at once on this node. */
+    gpuCapacity: number;
   };
   executor: { agentUser: string | null; agentSocket: string };
   masterKey: { file: string } | { env: string };

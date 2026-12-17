@@ -209,3 +209,35 @@ export const GIT_TIMEOUTS = Object.freeze({
  * reach.
  */
 export const STAT_FIELDS = 22;
+
+/** The image the GPU probe runs; any glibc image works for both vendors. */
+export const GPU_PROBE_IMAGE = 'ubuntu:24.04';
+/** Pulling the probe image the first time can take a while. */
+export const GPU_PROBE_TIMEOUT_MS = 180_000;
+/** How much of docker's output the GPU probe passes on. */
+export const GPU_PROBE_OUTPUT_MAX = 2000;
+/** The device nodes that show a vendor's driver is loaded, in check order. */
+export const GPU_DEVICES = Object.freeze(
+  /** @type {const} */ ([
+    ['nvidia', '/dev/nvidiactl'],
+    ['amd', '/dev/kfd'],
+  ])
+);
+/** The `docker run` flags that give a container each vendor's GPUs. */
+export const DOCKER_GPU_ARGS = Object.freeze({
+  nvidia: Object.freeze(['--gpus', 'all']),
+  // ROCm's documented minimum; /dev/dri is owned by video or render.
+  amd: Object.freeze([
+    '--device',
+    '/dev/kfd',
+    '--device',
+    '/dev/dri',
+    '--group-add',
+    'video',
+  ]),
+});
+/** What the probe runs in the container to show it sees the GPU. */
+export const GPU_PROBE_COMMAND = Object.freeze({
+  nvidia: Object.freeze(['nvidia-smi', '-L']),
+  amd: Object.freeze(['ls', '/dev/kfd']),
+});

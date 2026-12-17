@@ -112,6 +112,7 @@ const leaseJob = async (ctx, request) => {
   const job = await services.queue.lease({
     nodeId,
     capacity: body.capacity ?? node.capacity,
+    gpuCapacity: body.gpuCapacity,
     labels: node.labels,
     projects: body.projects,
     providerLimits: body.providerLimits,

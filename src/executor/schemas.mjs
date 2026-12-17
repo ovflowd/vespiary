@@ -5,6 +5,7 @@ import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 
 import {
   DEFAULT_CANCEL_GRACE_MS,
+  GPU_PROBE_OUTPUT_MAX,
   SANDBOX_PROBE_STDERR_MAX,
   STATUS_ERROR_MAX,
 } from './constants.mjs';
@@ -88,6 +89,9 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
   // `vespiary doctor`: runs bubblewrap as the agent user, in the agent unit's
   // sandbox, where Codex runs it.
   z.strictObject({ op: z.literal('sandbox') }),
+  // `vespiary doctor`: runs a GPU container as the agent user, with the Docker
+  // that user's jobs reach.
+  z.strictObject({ op: z.literal('gpu') }),
   z.strictObject({
     op: z.literal('launch'),
     jobId: z.string().min(1).max(128),
@@ -105,6 +109,14 @@ export const agentReplySchema = z.strictObject({
       code: z.number().int().nullable(),
       errorCode: z.string().max(64).nullable(),
       stderr: z.string().max(SANDBOX_PROBE_STDERR_MAX),
+    })
+    .optional(),
+  gpu: z
+    .strictObject({
+      vendor: z.enum(['nvidia', 'amd']).nullable(),
+      code: z.number().int().nullable(),
+      errorCode: z.string().max(64).nullable(),
+      output: z.string().max(GPU_PROBE_OUTPUT_MAX),
     })
     .optional(),
 });

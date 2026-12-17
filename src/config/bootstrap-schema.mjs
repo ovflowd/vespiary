@@ -34,6 +34,9 @@ const clusterSchema = z
     nodeToken: z.string().min(1).nullable().default(null),
     labels: z.array(z.string().min(1)).default([]),
     capacity: z.number().int().min(0).nullable().default(null),
+    // GPU jobs at once: they share the node's GPUs, which Docker does not
+    // split between containers.
+    gpuCapacity: z.number().int().min(0).default(1),
   })
   .prefault({});
 

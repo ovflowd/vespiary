@@ -7,6 +7,11 @@ import { choice, examples, list } from '../arguments.mjs';
 import { completionScript } from '../completion.mjs';
 import { SHELLS } from '../constants.mjs';
 import { bind, optionPath } from '../context.mjs';
+import { applyGpuPlan, stepCommand as gpuStepCommand } from '../gpu/apply.mjs';
+import { detectGpuHost } from '../gpu/detect.mjs';
+import { planGpuInstall } from '../gpu/plan.mjs';
+import { printGpu } from '../gpu/print.mjs';
+import { gpuTarget } from '../gpu/target.mjs';
 import {
   AGENT_NAMES,
   parseAgentList,
@@ -270,6 +275,85 @@ const registerInstallRuntime = (io, install) => {
 };
 
 /**
+ * Detects the GPU and gives Docker containers access to it: runs what it may
+ * and prints the rest, or prints the whole plan with `--print`.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const installGpu = async ctx => {
+  const { opts, io } = ctx;
+  const config = await loadBootstrapConfig({
+    env: io.env,
+    home: optionPath(ctx, 'home'),
+    configFile: optionPath(ctx, 'config'),
+  });
+  const host = await detectGpuHost({ env: io.env });
+  const target = await gpuTarget(host, {
+    user: opts.user ?? config.executor.agentUser,
+    docker: opts.docker,
+    labels: config.cluster.labels,
+    env: io.env,
+  });
+  const plan = planGpuInstall(host, target);
+  const isRoot = process.getuid?.() === 0;
+  if (opts.print) {
+    const context = { user: plan.user, isRoot };
+    const commands = plan.steps.map(step => gpuStepCommand(step, context));
+    ctx.out.result({ plan, commands }, data => {
+      for (const command of data.commands) {
+        ctx.out.line(command);
+      }
+    });
+
+    return;
+  }
+
+  const results = await applyGpuPlan(plan, { isRoot, env: io.env });
+  ctx.out.result({ plan, results }, data => printGpu(ctx, data));
+  if (results.some(result => result.status === 'failed')) {
+    throw new CliExit(1);
+  }
+};
+
+/**
+ * Registers `vespiary install gpu`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} install - The `install` command
+ * @returns {void}
+ */
+const registerInstallGpu = (io, install) => {
+  const command = install
+    .command('gpu')
+    .option(
+      '--user <name>',
+      'whose Docker gets the GPU (default: executor.agentUser, else you)'
+    )
+    .option(
+      '--docker <mode>',
+      'rootful or rootless (default: detected for you, rootful for another user)',
+      choice(['rootful', 'rootless'], 'mode')
+    )
+    .option('--print', 'only print what would run')
+    .option('--home <dir>', 'data directory (default: $VESPIARY_HOME)')
+    .option(
+      '--config <file>',
+      'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
+    )
+    .option('--json', 'print JSON')
+    .description(
+      'give Docker containers the GPU (NVIDIA toolkit, AMD device access); root steps only as root, printed otherwise'
+    );
+
+  examples(command, [
+    'vespiary install gpu --print',
+    'sudo vespiary install gpu --user vespiary-agent --docker rootless',
+  ]);
+  bind(io, command, installGpu);
+};
+
+/**
  * Prints where the unit went and what is left to do.
  *
  * @param {CommandContext} ctx - The command context
@@ -393,12 +477,13 @@ export const registerInstallCommands = (io, program) => {
   const install = program
     .command('install')
     .description(
-      'install agent CLIs, a local model runtime, a systemd service or shell completion'
+      'install agent CLIs, a local model runtime, a systemd service, GPU access or shell completion'
     );
 
   registerInstallAgents(io, install);
   registerInstallRuntime(io, install);
   registerInstallService(io, install);
+  registerInstallGpu(io, install);
 
   const completion = install
     .command('completion')

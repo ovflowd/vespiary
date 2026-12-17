@@ -310,3 +310,35 @@ export const DEFAULT_RECENT_EVENTS = 20;
 export const MAX_PORT = 65_535;
 
 export const DEFAULT_LOG_TAIL = 200;
+
+/** NVIDIA's container toolkit repositories (docs.nvidia.com, December 2026). */
+export const NVIDIA_TOOLKIT = Object.freeze({
+  docs: 'https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html',
+  gpgKey: 'https://nvidia.github.io/libnvidia-container/gpgkey',
+  // apt reads an ASCII-armored key from a .asc file, so no gpg --dearmor pipe.
+  keyring: '/usr/share/keyrings/nvidia-container-toolkit-keyring.asc',
+  aptList: '/etc/apt/sources.list.d/nvidia-container-toolkit.list',
+  // apt expands $(ARCH) itself.
+  aptSource:
+    'https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /',
+  rpmRepo:
+    'https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo',
+  yumRepo: '/etc/yum.repos.d/nvidia-container-toolkit.repo',
+  package: 'nvidia-container-toolkit',
+});
+
+/** Where ROCm's install guide and Docker's are. */
+export const ROCM_DOCS =
+  'https://rocm.docs.amd.com/projects/install-on-linux/en/latest/';
+export const DOCKER_INSTALL_DOCS = 'https://docs.docker.com/engine/install/';
+
+/** How long one GPU detection command may take. */
+export const GPU_DETECT_TIMEOUT_MS = 15_000;
+
+/** The distro families `vespiary install gpu` knows packages for. */
+export const DISTRO_FAMILIES = /** @type {const} */ ([
+  'debian',
+  'rhel',
+  'suse',
+  'arch',
+]);

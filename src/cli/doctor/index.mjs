@@ -7,6 +7,7 @@ import {
   permissionsCheck,
   toolChecks,
 } from './environment.mjs';
+import { gpuCheck } from './gpu.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
 import { webauthnCheck } from './webauthn.mjs';
@@ -59,6 +60,9 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     env,
   });
   checks.push(sandbox);
+
+  const gpu = await gpuCheck({ config, env });
+  checks.push(gpu);
 
   if (daemon.status && daemon.settings) {
     checks.push(

@@ -51,3 +51,9 @@ export const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const CONFIG_FILE_NAME = 'config.yaml';
 export const SQLITE_FILE_NAME = 'vespiary.db';
 export const MASTER_KEY_FILE_NAME = 'master.key';
+
+/**
+ * The node and job label that marks GPU work: a job with it runs only on a
+ * node with it, and counts against that node's `cluster.gpuCapacity`.
+ */
+export const GPU_LABEL = 'gpu';

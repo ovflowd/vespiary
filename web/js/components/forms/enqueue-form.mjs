@@ -185,7 +185,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       label="Labels"
       values=${labels}
       onChange=${setLabels}
-      hint="Only nodes with these labels pick it up."
+      hint="Only nodes with these labels pick it up. gpu also gives its containers the GPU."
     />
     <${FormFooter}
       busy=${form.busy}

@@ -22,6 +22,7 @@ export const leaseBody = z.strictObject({
   // instead of leasing another job.
   requestId: z.string().min(8).max(100).optional(),
   capacity: z.number().int().min(0).max(1000).nullable().optional(),
+  gpuCapacity: z.number().int().min(0).max(1000).nullable().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   projects: z.array(z.string().min(1).max(100)).max(500).optional(),
   providerLimits: z

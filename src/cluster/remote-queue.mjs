@@ -186,6 +186,7 @@ export const createRemoteQueueClient = options => {
       const result = await primary.request('POST', '/cluster/lease', {
         requestId: pendingLease,
         capacity: request.capacity ?? null,
+        gpuCapacity: request.gpuCapacity ?? null,
         labels: request.labels,
         projects: request.projects,
         providerLimits: request.providerLimits,

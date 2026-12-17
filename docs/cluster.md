@@ -133,9 +133,12 @@ not itself a satellite. It accepts plain `http://` only for loopback. `--insecur
 elsewhere, for a private network you trust such as a WireGuard or Tailscale address.
 
 A job with labels runs only on a node that has all of them. A job without labels runs anywhere.
+A job also needs its project's labels. The `gpu` label is special: `--gpu` adds it, and a node runs
+at most `cluster.gpuCapacity` (default 1) jobs with it at once
+([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 
 ```sh
-vespiary queue add -p web --label gpu "Train the model"   # any node labelled gpu
+vespiary queue add -p web --gpu "Train the model"         # any node labelled gpu
 vespiary queue add -p web --node <id> "Train the model"   # this node only
 ```
 
