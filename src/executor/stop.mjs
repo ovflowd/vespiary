@@ -5,7 +5,7 @@ import { writeFileAtomic } from '#core/fs.mjs';
 import { KILL_SLACK_MS, STOP_FILE } from './constants.mjs';
 import { readPid } from './job-files.mjs';
 import { isProcessAlive, signalGroup } from './proc.mjs';
-import { bestEffort, track } from './runtime.mjs';
+import { bestEffort, hold, track } from './runtime.mjs';
 
 /** @import { ExecutorRuntime, StopReason, TrackedJob } from './types.d.ts' */
 
@@ -45,10 +45,13 @@ export const signalStop = (runtime, item) => {
   if (runtime.isolated) {
     item.signalled = true;
     const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
-    void bestEffort(
+    void hold(
       runtime,
-      { what: 'leave a stop request', jobId: item.id },
-      () => writeFileAtomic(stopFile, `${item.stopping}\n`)
+      bestEffort(
+        runtime,
+        { what: 'leave a stop request', jobId: item.id },
+        () => writeFileAtomic(stopFile, `${item.stopping}\n`)
+      )
     );
 
     return;

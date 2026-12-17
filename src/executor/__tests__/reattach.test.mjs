@@ -127,6 +127,44 @@ describe('executor restart', () => {
     assert.equal(done.resultSummary, 'Done: all good.');
   });
 
+  it('waits for a check in flight on stop and leaves a job that ended to the next start', async t => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '300' });
+    // Only `check()` runs the monitor, so it is the one check in flight.
+    const first = h.executor({ monitorMs: 60_000 });
+    const second = h.executor();
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ['running']);
+    await waitUntil(() => pathExists(h.paths.job(job.id).status), {
+      what: 'status.json',
+    });
+    let checked = false;
+    const check = (async () => {
+      await first.check();
+      checked = true;
+    })();
+    await first.stop();
+    assert.ok(checked, 'stop() waits for the check');
+    await check;
+    const left = await pathExists(stateFile(h.paths, job.id));
+    assert.ok(left, 'a stopping executor starts finishing nothing');
+    const running = await h.services.jobs.get(job.id);
+    assert.equal(running.state, 'running');
+
+    await second.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+  });
+
   it('fails (retryably) a job whose processes died with the machine', async t => {
     const h = await createExecutorHarness();
     const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '30000' }, 1);

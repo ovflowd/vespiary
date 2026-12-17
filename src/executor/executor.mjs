@@ -6,7 +6,7 @@ import { watchExhaustion } from './exhaustion.mjs';
 import { capacity, fill, release, tick } from './leasing.mjs';
 import { heartbeat, monitor } from './monitor.mjs';
 import { tryReady } from './readiness.mjs';
-import { createRuntime } from './runtime.mjs';
+import { createRuntime, hold } from './runtime.mjs';
 import { stopJob } from './stop.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -40,7 +40,7 @@ const FILL_EVENTS = [
 const subscribe = runtime => {
   const { events } = runtime.ctx;
   const unsubscribes = FILL_EVENTS.map(pattern =>
-    events.on(pattern, () => void fill(runtime))
+    events.on(pattern, () => void hold(runtime, fill(runtime)))
   );
   const onCancelled = events.on('job.cancelled', event => {
     const id = String(event.data.jobId ?? event.subjectId);
@@ -55,7 +55,9 @@ const subscribe = runtime => {
 };
 
 /**
- * Starts the executor's timers: scheduling, heartbeats and the monitor.
+ * Starts the executor's timers: scheduling, heartbeats and the monitor. `stop()`
+ * waits for a run already going: a monitor check that outlived it could still
+ * finish a job while the daemon shuts its store down.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {NodeJS.Timeout[]} The timers
@@ -71,11 +73,24 @@ const schedule = runtime => {
     runtime.log.warn({ err: error }, 'executor task failed');
 
   return [
-    every(pollMs, () => tick(runtime), onError),
-    every(heartbeatMs, () => heartbeat(runtime), onError),
-    every(monitorMs, () => monitor(runtime), onError),
-    every(heartbeatMs, () => watchExhaustion(runtime), onError),
+    every(pollMs, () => hold(runtime, tick(runtime)), onError),
+    every(heartbeatMs, () => hold(runtime, heartbeat(runtime)), onError),
+    every(monitorMs, () => hold(runtime, monitor(runtime)), onError),
+    every(heartbeatMs, () => hold(runtime, watchExhaustion(runtime)), onError),
   ];
+};
+
+/**
+ * Waits until no background work is left, including work that what it waited
+ * for started (a monitor check that finishes a job).
+ *
+ * @param {Set<Promise<unknown>>} inflight - The work in flight
+ * @returns {Promise<void>}
+ */
+const drain = async inflight => {
+  while (inflight.size > 0) {
+    await Promise.allSettled(inflight);
+  }
 };
 
 /**
@@ -173,13 +188,14 @@ export const createExecutor = (ctx, options = {}) => {
       await tryReady(runtime);
 
       if (flags.ready) {
-        void fill(runtime);
+        void hold(runtime, fill(runtime));
       }
     },
 
     /**
-     * Stops scheduling. Running agents keep running and are reattached by the
-     * next start.
+     * Stops scheduling and waits for the work in flight. Running agents keep
+     * running: the next start reattaches to them, and finishes those that ended
+     * in between.
      *
      * @returns {Promise<void>}
      */
@@ -189,7 +205,7 @@ export const createExecutor = (ctx, options = {}) => {
       timers.forEach(clearInterval);
       unsubscribes.forEach(unsubscribe => unsubscribe());
       [timers, unsubscribes] = [[], []];
-      await withTimeout(Promise.allSettled(inflight), STOP_DRAIN_MS);
+      await withTimeout(drain(inflight), STOP_DRAIN_MS);
 
       for (const item of tracked.values()) {
         clearTimeout(item.killTimer ?? undefined);
@@ -215,7 +231,7 @@ export const createExecutor = (ctx, options = {}) => {
      * @returns {Promise<void>}
      */
     poke() {
-      return tick(runtime);
+      return hold(runtime, tick(runtime));
     },
 
     /**
@@ -224,7 +240,7 @@ export const createExecutor = (ctx, options = {}) => {
      * @returns {Promise<void>}
      */
     check() {
-      return monitor(runtime);
+      return hold(runtime, monitor(runtime));
     },
 
     /**
@@ -233,7 +249,7 @@ export const createExecutor = (ctx, options = {}) => {
      * @returns {Promise<void>}
      */
     beat() {
-      return heartbeat(runtime);
+      return hold(runtime, heartbeat(runtime));
     },
   };
 };

@@ -6,7 +6,7 @@ import { runsAgents } from '#services/nodes.mjs';
 
 import { launch } from './launch.mjs';
 import { tryReady } from './readiness.mjs';
-import { track } from './runtime.mjs';
+import { hold, track } from './runtime.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
@@ -164,7 +164,7 @@ export const release = (runtime, item) => {
     void track(runtime, launch(runtime, next));
   }
 
-  void fill(runtime);
+  void hold(runtime, fill(runtime));
 };
 
 /**

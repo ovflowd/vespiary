@@ -17,6 +17,7 @@ import {
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
+import { stateFile } from '../state.mjs';
 
 const LAUNCHER_ENTRY = new URL(
   './fixtures/agent-launcher-entry.mjs',
@@ -256,12 +257,21 @@ describe('isolated executor (executor.agentUser)', () => {
     await waitUntil(async () => !isAlive(/** @type {number} */ (agentPid)), {
       what: 'the agent to stop',
     });
-    // The wrapper outlives its agent to clear scratch and write status.json:
-    // removing the home under it fails the cleanup with ENOTEMPTY.
+    // The wrapper outlives its agent to clear scratch and write status.json,
+    // and the executor then cleans the job up: removing the home under either
+    // fails the cleanup with ENOTEMPTY. The job is cancelled in the store from
+    // the start, so only the executor's state file shows that it is done.
     await waitUntil(async () => !isAlive(wrapperPid), {
       what: 'the wrapper to exit',
     });
-    await waitForState(h.services, job.id, ['cancelled']);
+    await waitUntil(
+      async () => {
+        const left = await pathExists(stateFile(h.paths, job.id));
+
+        return !left;
+      },
+      { what: 'the executor to clean up' }
+    );
   });
 
   it('leases nothing while the agent launcher runs as another user than configured', async t => {
