@@ -415,3 +415,37 @@ configuration for their own commits.
 
 `vespiary signer status` shows whether the daemon reaches the signer.
 [deployment/bare-metal.md](deployment/bare-metal.md#commit-signing) has the setup.
+
+## Supply chain
+
+What CI enforces on every change, from the workflows in `.github/workflows` (their test,
+`.github/__tests__/workflows.test.mjs`, fails when a workflow drops one of these):
+
+- **Harden-Runner.** StepSecurity's Harden-Runner is the first step of every job. On Linux it
+  blocks egress to anything but the endpoints that job needs (the npm registry, GitHub, GHCR,
+  Docker Hub, Debian's mirrors, Sigstore, HashiCorp and Helm's downloads) and takes sudo away from
+  jobs that do not use it. The macOS and Windows file sharing jobs can only audit.
+- **Pinned actions and images.** Every action is pinned by its full commit SHA with the version
+  in a comment, the Dockerfile's and the Compose files' base images by digest, and Dependabot
+  moves them (npm, actions, Docker, Compose and Terraform, grouped, after a three day cooldown).
+- **Least privilege.** Every workflow starts from read-only or no permissions and each job asks
+  for what it uses; no checkout keeps the token, no `run:` step interpolates an expression, and
+  nothing runs on `pull_request_target`.
+- **CodeQL.** JavaScript and TypeScript, and the workflows themselves, with the
+  `security-extended` queries, on every push to `main`, every pull request and weekly.
+- **zizmor.** The workflows are audited with the pedantic persona on every change to them and
+  weekly, and the results go to code scanning.
+- **OpenSSF Scorecard.** Runs weekly and on every push to `main`, publishes its results and
+  uploads them to code scanning. There is no fuzzing yet, which Scorecard counts against the
+  score.
+- **Dependency review.** A pull request that adds a dependency with a known vulnerability of
+  moderate severity or worse, or with a license outside the permissive ones the project already
+  uses, fails.
+- **Signed commits and tags.** Repository rulesets require signed commits on `main` and signed
+  release tags, and protect both from deletion and force pushes.
+- **Attested releases.** The release tarball and the image are built only after the whole of CI
+  passed on the tag, and carry a Sigstore build provenance attestation (the image also an SBOM),
+  which `gh attestation verify` checks.
+
+Secret scanning with push protection, Dependabot alerts and private vulnerability reporting are on
+for the repository ([SECURITY.md](../SECURITY.md)).
