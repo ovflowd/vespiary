@@ -137,19 +137,26 @@ const AccountFields = ({ draft, set, errors }) =>
       onChange=${set('isDefault')}
     />`;
 
+/** The host a host type's form starts with. */
+const DEFAULT_HOSTS = /** @type {Record<string, string>} */ ({
+  github: 'github.com',
+  gitlab: 'gitlab.com',
+});
+
 /**
  * Adds a git account; an SSH account then shows its public key.
  *
- * @param {{ onDone: () => void }} props - Called when finished
+ * @param {{ onDone: () => void, hostType?: string }} props - Called when
+ * finished, and the host type picked first
  * @returns {Markup} The form
  */
-export const AccountForm = ({ onDone }) => {
+export const AccountForm = ({ onDone, hostType = 'github' }) => {
   const [draft, set] = useDraft(
     /** @type {AccountDraft} */ ({
       label: '',
-      host: 'github.com',
-      hostType: 'github',
-      method: 'github-app',
+      host: DEFAULT_HOSTS[hostType] ?? '',
+      hostType,
+      method: hostType === 'github' ? 'github-app' : 'token',
       username: '',
       appId: '',
       secret: '',

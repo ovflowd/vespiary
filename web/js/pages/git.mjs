@@ -1,5 +1,5 @@
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -28,11 +28,12 @@ const PANELS = /** @type {Record<string, (props: any) => Markup>} */ ({
 
 /**
  * How agents reach git hosts and who their commits are from: accounts,
- * commit profiles, and which repository uses which.
+ * commit profiles, and which repository uses which. The Git section of the
+ * Integrations page; its own tabs keep `?tab=` as the old Git page did.
  *
- * @returns {Markup} The page
+ * @returns {Markup} The panel
  */
-export const GitPage = () => {
+export const GitPanel = () => {
   const git = useResource(signal => api.get('/git', { signal }), [], {
     events: ['git.updated'],
   });
@@ -40,10 +41,12 @@ export const GitPage = () => {
   const tab = Object.hasOwn(PANELS, requested) ? requested : 'accounts';
   const Panel = PANELS[tab] ?? AccountsPanel;
 
-  return html`<${PageHeader}
-      title="Git"
-      description="How agents reach your git hosts and who their commits are from. Tokens and keys stay in the daemon: jobs get short-lived tokens and signatures, never the secrets."
-    />
+  return html`<div class="stack">
+    <p class="muted">
+      How agents reach your git hosts and who their commits are from. Tokens and
+      keys stay in the daemon: jobs get short-lived tokens and signatures, never
+      the secrets.
+    </p>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${Tabs}
       label="Git"
@@ -53,5 +56,6 @@ export const GitPage = () => {
     />
     <${TabPanel} id=${tab}
       ><${Panel} data=${git.data} loading=${git.loading} reload=${git.reload}
-    /><//>`;
+    /><//>
+  </div>`;
 };

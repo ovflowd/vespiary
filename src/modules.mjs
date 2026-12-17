@@ -3,6 +3,7 @@ import { createClusterModule } from '#cluster/index.mjs';
 import { createKeyedLocks, withTimeout } from '#core/schedule.mjs';
 import { createExecutorModule } from '#executor/index.mjs';
 import { createGitModule } from '#git/index.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
 import { createJanitorModule } from '#janitor/index.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { createMessagingModule } from '#messaging/index.mjs';
@@ -27,22 +28,28 @@ const TRANSITIONS = 'modules';
  *
  * @returns {Module[]} The modules
  */
-export const createDefaultModules = () => [
-  createProvidersModule(),
-  createSecurityModule(),
-  createAuthModule(),
-  createMcpModule(),
-  createClusterModule(),
-  createGitModule(),
-  createMetricsModule(),
-  createExecutorModule(),
-  createJanitorModule(),
-  createRunnersModule(),
-  createUpdatesModule(),
-  createSourcesModule(),
-  createMessagingModule(),
-  createOrchestratorModule(),
-];
+export const createDefaultModules = () => {
+  const messaging = createMessagingModule();
+
+  return [
+    createProvidersModule(),
+    createSecurityModule(),
+    createAuthModule(),
+    createMcpModule(),
+    createClusterModule(),
+    createGitModule(),
+    createMetricsModule(),
+    createExecutorModule(),
+    createJanitorModule(),
+    createRunnersModule(),
+    createUpdatesModule(),
+    createSourcesModule(),
+    // Chat channels are tested through the hub, which only the leader runs.
+    createIntegrationsModule({ hub: messaging.hub }),
+    messaging,
+    createOrchestratorModule(),
+  ];
+};
 
 /**
  * Runs a module's stop.

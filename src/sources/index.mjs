@@ -12,13 +12,15 @@ import { settleWrites } from './write-back.mjs';
 /** @import { FetchLike, SourceTools, SourcesDeps } from './types.d.ts' */
 
 /**
- * The sources manager's dependencies, from the module context.
+ * The sources manager's dependencies, from the module context. The
+ * Integrations module builds them too, to test a remote.
  *
- * @param {ModuleContext} ctx - The module context
+ * @param {Pick<ModuleContext, 'services' | 'paths' | 'clock' | 'log' | 'nodeId'>}
+ * ctx - The services, paths, clock, logger and node id
  * @param {SourceTools} tools - sftp, scp and smbclient
  * @returns {SourcesDeps} The dependencies
  */
-const depsOf = (ctx, tools) => ({
+export const sourcesDeps = (ctx, tools) => ({
   services: ctx.services,
   paths: ctx.paths,
   tools,
@@ -102,7 +104,7 @@ export const createSourcesModule = (options = {}) => {
         return;
       }
 
-      const deps = depsOf(ctx, tools);
+      const deps = sourcesDeps(ctx, tools);
       // A sweep claims writes: two side by side could claim two writes of
       // one project.
       const sweep = oneAtATime(async () => {
@@ -148,7 +150,7 @@ export const createSourcesModule = (options = {}) => {
          *
          * @returns {SourcesDeps} The dependencies
          */
-        sources: () => depsOf(ctx, tools),
+        sources: () => sourcesDeps(ctx, tools),
       });
       registerGitImportRoutes(app, {
         ...ctx,

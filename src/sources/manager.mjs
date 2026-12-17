@@ -1,6 +1,7 @@
 import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
+import { HOST_KEY_ALERT } from './constants.mjs';
 import { writeRunFiles } from './credentials.mjs';
 import { checkPath, joinRemote } from './names.mjs';
 import { pullSnapshot, readSnapshotState } from './snapshot.mjs';
@@ -41,7 +42,7 @@ export const alertOnHostKey = async (deps, remote, error) => {
       subject: { kind: 'file-remote', id: remote.id },
       data: {
         level: 'error',
-        kind: 'integration.host_key_changed',
+        kind: HOST_KEY_ALERT,
         remoteId: remote.id,
         text: `The SSH host key of ${remote.name} (${remote.host}) no longer matches its pin. Nothing was read or written. Re-pin it only once you know why it changed.`,
       },

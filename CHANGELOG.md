@@ -32,6 +32,23 @@ Each release's notes are its section of this file (see
   signing ([security](docs/security.md#file-remotes)). This uses OpenSSH's `sftp`, `scp` and
   `ssh-keyscan` and Samba's `smbclient` from the node, no new dependency. Jobs of file projects
   never go to satellites, which hold no credentials.
+- An Integrations page (`#/integrations`) and `vespiary integrations` list everything Vespiary
+  connects to in one place: provider accounts and the local model runtimes in use, git accounts,
+  SFTP, SCP and Samba remotes, GitHub Actions runner pools and chat channels, each with its status
+  (`ok`, `failing`, `untested`, `disabled`) and what uses it. Each section of the page is its
+  group's own management, and Add integration opens the chosen kind's form;
+  `vespiary integrations add|login|repos|pin` hand off to the group commands. `integrations test`
+  runs the group's own test and keeps its outcome, and `integrations rm` is refused while something
+  uses the integration unless `--force` detaches what can be detached (`/api/v1/integrations`, and
+  the read-only MCP tool `list_integrations`). An integration is named by its id, its name, or its
+  kind and name where names repeat (`agent:codex/default`); a name that fits several is refused,
+  never guessed. A kept test stops counting once what it checked changes. Accounts and Git moved
+  into the page, and their old links open it; Messaging & people is now People, with chat channels
+  under Integrations → Chat. Runner pools stay visible to admins only.
+- Signing a device sign-in git account in again (`vespiary git accounts login`, the dashboard's
+  Sign in with a code) without a client secret kept no client secret at all, so a GitHub App token
+  could not be refreshed and the account failed once the token expired after eight hours. The
+  account now keeps the client secret it had unless the sign-in gives another.
 
 ## 0.2.0 (2026-12-17)
 

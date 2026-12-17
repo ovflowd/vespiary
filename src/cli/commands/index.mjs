@@ -6,6 +6,7 @@ import { registerConfigCommands } from './config.mjs';
 import { registerEventCommands } from './events.mjs';
 import { registerGitCommands } from './git.mjs';
 import { registerInitCommand } from './init.mjs';
+import { registerIntegrationCommands } from './integrations.mjs';
 import { registerJanitorCommands } from './janitor.mjs';
 import { registerJobCommands } from './jobs.mjs';
 import { registerMcpCommands } from './mcp.mjs';
@@ -45,6 +46,7 @@ const COMMAND_GROUPS = [
   registerRequestCommands,
   registerApprovalCommands,
   registerBoardCommands,
+  registerIntegrationCommands,
   registerAccountCommands,
   registerProjectCommands,
   registerGitCommands,

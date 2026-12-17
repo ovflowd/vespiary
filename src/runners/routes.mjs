@@ -20,6 +20,7 @@ import { withAccount } from './github/credential.mjs';
 import { optionWarnings } from './github/options.mjs';
 import { kindOptions, RUNNER_KINDS } from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
+import { removePoolAndTokens } from './remove.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -400,13 +401,9 @@ const removePool = async (ctx, request, reply) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const query = validate(removeQuery, request.query, 'query');
   const found = await ctx.services.runners.getPool(pool);
-  const { tokenScopes } = await ctx.services.runners.removePool(found.id, {
+  await removePoolAndTokens(ctx.services, found.id, {
     deleteSecret: query.deleteSecret,
   });
-
-  for (const scope of tokenScopes) {
-    await ctx.services.tokens.revokeScope(scope);
-  }
 
   await audit(ctx.services, request, {
     action: 'runner.pool.rm',

@@ -8,6 +8,7 @@ import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
 import { StepFooter } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -82,7 +83,10 @@ const GroupCard = ({ channel, onNext }) =>
 const ReadyNotice = ({ channel, onAnother }) =>
   html`<div class="notice ok" role="status">
     <strong>${channel?.label || channel?.id} is set up</strong>
-    <p>Test it from the Messaging page at any time.</p>
+    <p>
+      Test it under
+      <a href=${href('/integrations/chat')}>Integrations → Chat</a> at any time.
+    </p>
     <button type="button" class="small" onClick=${onAnother}>
       Add another channel
     </button>

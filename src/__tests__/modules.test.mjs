@@ -175,6 +175,7 @@ describe('module registry', () => {
         'runners',
         'updates',
         'sources',
+        'integrations',
         'messaging',
         'orchestrator',
       ]

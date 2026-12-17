@@ -64,6 +64,7 @@ const READ = [
   'jobs_unacked',
   'list_projects',
   'list_people',
+  'list_integrations',
   'approvals_pending',
   'usage_summary',
   'nodes_list',
@@ -805,6 +806,29 @@ describe('MCP server', () => {
     const nodes = await ok(clients.observer, 'nodes_list');
     assert.equal(nodes.data.nodes.length, 1);
     assert.match(nodes.text, /, leader\): online/);
+  });
+
+  it('lists integrations for readers without their secrets', async () => {
+    const account = await d.services.accounts.create({
+      provider: 'claude',
+      label: 'mcp-listed',
+      authKind: 'api_key',
+      secret: 'sk-ant-api03-mcp-hidden',
+    });
+    const listed = await ok(clients.observer, 'list_integrations', {
+      group: 'agent',
+    });
+    assert.match(
+      listed.text,
+      new RegExp(`agent:${account.id} \\(claude\\) mcp-listed: untested`)
+    );
+    assert.ok(
+      listed.data.integrations.every(
+        (/** @type {any} */ item) => item.group === 'agent'
+      )
+    );
+    assert.doesNotMatch(JSON.stringify(listed.data), /mcp-hidden/);
+    await d.services.accounts.remove(account.id);
   });
 
   it("reports the orchestrator's provider and model in the live status as GET /status does", async () => {

@@ -58,7 +58,10 @@ export const HINTS = /** @type {Record<string, string>} */ ({
 /** Fields edited on their own pages rather than in the generic form. */
 export const MANAGED_ELSEWHERE =
   /** @type {Record<string, { label: string, href: string }>} */ ({
-    'messaging.channels': { label: 'Messaging page', href: '#/messaging' },
+    'messaging.channels': {
+      label: 'Integrations → Chat',
+      href: '#/integrations/chat',
+    },
   });
 
 const LABELS = /** @type {Record<string, string>} */ ({

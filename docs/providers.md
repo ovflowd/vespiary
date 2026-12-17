@@ -90,7 +90,7 @@ compared in steps of 20 points, so one with clearly more room goes first, and an
 5-hour or weekly window was last seen at 100% is skipped until that window resets (or used anyway
 when no other account is free). Claude's per-model weekly windows (Opus, Sonnet) are shown but never
 take the whole account out. `vespiary usage limits`, `vespiary accounts ls`,
-`GET /api/v1/usage/limits` and the dashboard's Accounts, Usage and Overview pages show them.
+`GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage and Overview pages show them.
 
 What the CLIs report is only partly trusted: agents can write the files it is read from, and a
 node's clock can run ahead. The daemon never records a window as seen later than its own clock, nor

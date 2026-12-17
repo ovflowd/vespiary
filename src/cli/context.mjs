@@ -48,6 +48,34 @@ export const clientOptions = (command, options = {}) => {
 };
 
 /**
+ * The client an umbrella command hands to the command it runs, by the
+ * invocation's I/O: that command then reaches the same daemon without reading
+ * `--token` a second time, which `--token -` could not (stdin is spent).
+ *
+ * @type {WeakMap<Io, Promise<Client>>}
+ */
+const handedOff = new WeakMap();
+
+/**
+ * Runs another command of the program with this command's daemon client, as
+ * `integrations login` runs `accounts login`.
+ *
+ * @param {CommandContext} ctx - The command handing off
+ * @param {Command} program - The root command
+ * @param {string[]} argv - The command to run, without daemon options
+ * @returns {Promise<void>}
+ */
+export const handOff = async (ctx, program, argv) => {
+  handedOff.set(ctx.io, ctx.client());
+
+  try {
+    await program.parseAsync(argv, { from: 'user' });
+  } finally {
+    handedOff.delete(ctx.io);
+  }
+};
+
+/**
  * Builds what a command handler works with.
  *
  * @param {Io} io - The invocation's I/O
@@ -59,7 +87,9 @@ const createContext = (io, opts) => {
   const interactive = isInteractive(io);
   const prompt = createPrompter(io);
   /** @type {Promise<Client> | undefined} */
-  let client;
+  let client = handedOff.get(io);
+
+  handedOff.delete(io);
 
   /**
    * Resolves the daemon and creates its client.
