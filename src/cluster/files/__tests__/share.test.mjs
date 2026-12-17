@@ -568,6 +568,36 @@ describe('file share drops', () => {
     );
   });
 
+  it(
+    'never writes through a symlink in staging or the inbox',
+    {
+      skip: isWindows && 'symlinks need privileges on Windows',
+    },
+    async () => {
+      await using node = await setup();
+      const staging = join(node.vespiary, 'files', 'staging', 'drops');
+      const secret = join(node.outside, 'secret.txt');
+      const data = Buffer.from('planted');
+
+      await mkdir(staging, { recursive: true });
+      await symlink(secret, join(staging, 'upload-0005.part'));
+      await rejectsWith(
+        drop(node.share, { name: 'p.txt', data, upload: 'upload-0005' }),
+        'E_CONFLICT'
+      );
+      await symlink(secret, join(node.inbox, 'link.txt'));
+      const landed = await drop(node.share, {
+        name: 'link.txt',
+        data,
+        upload: 'upload-0006',
+      });
+      const after = await readFile(secret, 'utf8');
+
+      assert.equal(after, 'outside');
+      assert.equal(landed.name, 'link (1).txt');
+    }
+  );
+
   it('removes parts left for a day', async () => {
     await using node = await setup();
     const staging = join(node.vespiary, 'files', 'staging', 'drops');
