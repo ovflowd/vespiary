@@ -1,0 +1,60 @@
+name: Storybook
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The dashboard ships without a build step; Storybook is a dev tool only. This builds the component catalog and
+  # renders every story in headless Chromium, light and dark, at a phone and a desktop width, failing on an error or
+  # an axe violation.
+  stories:
+    name: Component stories and accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          # Playwright downloads its Chromium from its CDN, with Microsoft's mirror as the fallback.
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            api.github.com:443
+            cdn.playwright.dev:443
+            github.com:443
+            nodejs.org:443
+            objects.githubusercontent.com:443
+            playwright.download.prss.microsoft.com:443
+            raw.githubusercontent.com:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      # The headless shell is all the tests need. The runner image already has the libraries Chromium links against,
+      # so no `--with-deps` (which needs sudo).
+      - name: Install Chromium
+        run: npx --no-install playwright install --only-shell chromium
+      - name: Build Storybook
+        run: node --run storybook:build
+      - name: Test the stories
+        run: node --run test:storybook

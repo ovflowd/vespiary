@@ -75,6 +75,9 @@
     "test:coverage": "c8 node --test --experimental-test-module-mocks \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:ci": "c8 --check-coverage --lines 90 --functions 90 --branches 80 --reporter=lcov --reporter=text-summary node --test --experimental-test-module-mocks --test-reporter=@reporters/github --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:watch": "node --test --experimental-test-module-mocks --watch \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "storybook": "storybook dev --port 6006",
+    "storybook:build": "storybook build --output-dir .build/storybook",
+    "test:storybook": "vitest run --config .storybook/vitest.config.mjs",
     "prepare": "husky || exit 0"
   },
   "dependencies": {
@@ -107,17 +110,27 @@
   },
   "devDependencies": {
     "@reporters/github": "2.1.4",
+    "@storybook/addon-a11y": "11.0.7",
+    "@storybook/addon-themes": "11.0.7",
+    "@storybook/addon-vitest": "11.0.7",
+    "@storybook/preact-vite": "11.0.7",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.2",
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
     "c8": "12.0.0",
     "eslint-plugin-jsdoc": "65.8.2",
     "husky": "9.1.7",
     "lint-staged": "17.7.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
-    "typescript": "7.0.2"
+    "playwright": "1.66.0",
+    "storybook": "11.0.7",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   },
   "overrides": {
     "test-exclude": {

@@ -116,6 +116,9 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   ],
 });
 
+/** The names of every icon, for pickers and the component catalog. */
+export const ICON_NAMES = Object.freeze(Object.keys(PATHS));
+
 /**
  * A stroke icon from the set above.
  *
