@@ -199,6 +199,26 @@ can read `master.key`, the store and the admin socket. User installs (`vespiary-
 have no second user, so their jobs rely on the provider sandboxes and the container's limits. The
 Coder Azure VM template sets up the agent user like the system unit.
 
+## The API port
+
+The daemon's HTTP API listens on `127.0.0.1:7700` by default. Any local process can bind a free
+port, so while the daemon restarts or is upgraded, a job, the orchestrator's session or a CI job on
+the same machine could take that port and answer in its place: collect the bearer tokens the CLI,
+MCP clients and satellites send, or serve a fake dashboard to someone signing in.
+
+The systemd units close that gap with socket activation:
+[vespiary.socket](../deploy/systemd/vespiary.socket) binds the address once and hands it to each
+daemon it starts, so the port stays taken from boot to shutdown, and requests sent during a restart
+wait in its queue instead of failing. `vespiary install service` writes it for the `listen` setting;
+run it again after changing `listen`. The daemon takes the socket only when `LISTEN_PID` names its
+own process, and removes `LISTEN_FDS` and `LISTEN_PID` from its environment before it starts
+anything, so no job sees them, and the socket itself is closed on exec.
+
+The image, the Helm chart, the Coder Docker template and `vespiary daemon` in a shell bind the port
+themselves, as before: in a container, nothing else shares its network namespace, and in a shell
+you start and stop the daemon yourself. A `listen.host` that isn't an IP address, or
+`listen.port: 0`, gets no socket unit and has the same gap.
+
 ## Chat is untrusted input
 
 Vespiary reads messages only from people it knows, and only `/link <code>` from anyone else.

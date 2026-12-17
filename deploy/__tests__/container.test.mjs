@@ -8,7 +8,12 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
-import { renderAgentUnits, renderUnit } from '#cli/systemd.mjs';
+import {
+  renderAgentUnits,
+  renderSocketUnit,
+  renderUnit,
+  socketListenStream,
+} from '#cli/systemd.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 import { renderSignerUnit } from '#security/signer-setup.mjs';
 import { ROOT, directives, readText, readYaml } from '#test/repo.mjs';
@@ -391,6 +396,7 @@ describe('systemd units', () => {
       agentUser: 'vespiary-agent',
       nodePath: '/usr/local/bin/node',
       entry: '/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs',
+      socket: true,
     }),
     'deploy/systemd/vespiary-user.service': renderUnit({
       scope: 'user',
@@ -398,6 +404,7 @@ describe('systemd units', () => {
       userHome: '/home/alice',
       nodePath: '/usr/local/bin/node',
       entry: '/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs',
+      socket: true,
     }),
   };
 
@@ -475,9 +482,29 @@ describe('systemd units', () => {
 
   it('orders the user unit after nothing the user manager lacks', () => {
     const user = directives(cliUnits['deploy/systemd/vespiary-user.service']);
-    assert.equal(user.get('After'), undefined);
+    assert.deepEqual(user.get('After'), ['vespiary.socket']);
     assert.equal(user.get('Wants'), undefined);
   });
+
+  it('deploy/systemd/vespiary.socket is the unit `vespiary install service` writes for the default listen address', async () => {
+    const shipped = await readText('deploy/systemd/vespiary.socket');
+    const stream = socketListenStream({ host: '127.0.0.1', port: 7700 });
+    assert.ok(stream);
+    const cli = renderSocketUnit(stream);
+    assert.deepEqual(directives(shipped), directives(cli));
+  });
+
+  for (const path of [
+    'deploy/systemd/vespiary.service',
+    'deploy/systemd/vespiary-user.service',
+  ]) {
+    it(`${path} starts behind vespiary.socket`, async () => {
+      const text = await readText(path);
+      const unit = directives(text);
+      assert.deepEqual(unit.get('Requires'), ['vespiary.socket']);
+      assert.ok(unit.get('After')?.includes('vespiary.socket'));
+    });
+  }
 
   it('the signer unit matches what the signer code renders', async () => {
     const text = await readText('deploy/systemd/vespiary-signer.service');

@@ -1,6 +1,8 @@
+import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
 
 import {
@@ -12,6 +14,7 @@ import {
   AGENT_SOCKET_UNIT,
   AGENT_UNIT_DOCS,
   AGENT_USER,
+  SOCKET_UNIT,
   SYSTEM_BIN_DIRS,
   SYSTEM_HARDENING,
   SYSTEM_UNIT_DIR,
@@ -22,6 +25,7 @@ import {
 /**
  * @import {
  *   AgentUnitOptions,
+ *   ListenAddress,
  *   ServiceScope,
  *   UnitOptions,
  * } from './types.d.ts'
@@ -100,6 +104,50 @@ const serviceEnvironment = (options, { system, userHome, agentUser }) => [
 ];
 
 /**
+ * The `ListenStream=` of vespiary.socket for the `listen` setting. systemd
+ * binds only IP literals, so `localhost` becomes 127.0.0.1 (Node would bind
+ * ::1 as well), and a host name or a random port (0) gets no socket unit.
+ *
+ * @param {ListenAddress} listen - The `listen` setting
+ * @returns {string | null} The address, or null when systemd cannot bind it
+ */
+export const socketListenStream = ({ host, port }) => {
+  const address = host === 'localhost' ? '127.0.0.1' : host;
+
+  if (port === 0 || isIP(address) === 0) {
+    return null;
+  }
+
+  return `${formatHost(address)}:${port}`;
+};
+
+/**
+ * Renders vespiary.socket: systemd binds the daemon's address and hands it
+ * over at each start, so the port stays taken while the daemon restarts or
+ * is upgraded (no other local process can grab it) and connections wait in
+ * its queue instead of being refused. The same unit serves user and system
+ * installs.
+ *
+ * @param {string} listenStream - The address, from `socketListenStream`
+ * @returns {string} The unit file
+ */
+export const renderSocketUnit = listenStream =>
+  [
+    '[Unit]',
+    'Description=Vespiary API socket (kept open across daemon restarts)',
+    `Documentation=${UNIT_DOCS}`,
+    '',
+    '[Socket]',
+    `ListenStream=${listenStream}`,
+    // Like Node binding `::`: IPv4 connections too.
+    ...(listenStream.startsWith('[::]:') ? ['BindIPv6Only=both'] : []),
+    '',
+    '[Install]',
+    'WantedBy=sockets.target',
+    '',
+  ].join('\n');
+
+/**
  * Renders the daemon unit. `KillMode=process` is deliberate: jobs and the tmux
  * orchestrator are separate processes that must survive a daemon stop or
  * restart (they are reattached on start), so only the daemon's main process
@@ -123,6 +171,9 @@ export const renderUnit = options => {
     `Documentation=${UNIT_DOCS}`,
     ...(system
       ? ['After=network-online.target', 'Wants=network-online.target']
+      : []),
+    ...(options.socket
+      ? [`Requires=${SOCKET_UNIT}`, `After=${SOCKET_UNIT}`]
       : []),
     '',
     '[Service]',
@@ -240,19 +291,20 @@ export const renderAgentUnits = options => ({
 });
 
 /**
- * Where the daemon unit goes.
+ * Where a unit of the daemon goes.
  *
  * @param {ServiceScope} scope - User or system unit
  * @param {NodeJS.ProcessEnv} env - The environment, for XDG_CONFIG_HOME
+ * @param {string} [name] - The unit, vespiary.service by default
  * @returns {string} The unit file path
  */
-export const unitPath = (scope, env) => {
+export const unitPath = (scope, env, name = UNIT_NAME) => {
   if (scope === 'system') {
-    return join(SYSTEM_UNIT_DIR, UNIT_NAME);
+    return join(SYSTEM_UNIT_DIR, name);
   }
 
   const configHome =
     env.XDG_CONFIG_HOME || join(env.HOME || homedir(), '.config');
 
-  return join(configHome, 'systemd', 'user', UNIT_NAME);
+  return join(configHome, 'systemd', 'user', name);
 };

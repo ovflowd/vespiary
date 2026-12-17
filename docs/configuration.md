@@ -16,7 +16,7 @@ Vespiary has two kinds of configuration:
 home: /var/lib/vespiary # data folder; default $XDG_DATA_HOME/vespiary, or ~/.local/share/vespiary
 listen:
   host: 127.0.0.1 # 0.0.0.0 in the container image
-  port: 7700
+  port: 7700 # vespiary.socket holds host:port; run `vespiary install service` after a change
   trustProxy: false # true, or proxy addresses, behind a TLS reverse proxy
 socket: run/vespiary.sock # relative paths are under home
 logLevel: info # fatal, error, warn, info, debug, trace, silent

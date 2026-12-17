@@ -1,13 +1,17 @@
 # User service: Vespiary runs as you, with its data in ~/.local/share/vespiary.
 #   install -D -m 0644 vespiary-user.service ~/.config/systemd/user/vespiary.service
+#   install -D -m 0644 vespiary.socket ~/.config/systemd/user/vespiary.socket
 #   loginctl enable-linger "$USER"              # keeps it running after you log out
-#   systemctl --user daemon-reload && systemctl --user enable --now vespiary
-# `vespiary install service --systemd-user` writes this same unit for the Node.js and the package it finds.
+#   systemctl --user daemon-reload && systemctl --user enable --now vespiary.socket vespiary
+# `vespiary install service --systemd-user` writes these same units for the Node.js and the package it finds.
 # The user manager has no network-online.target to wait for; Restart=on-failure covers a start before the network.
 
 [Unit]
 Description=Vespiary agent orchestrator
 Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/deployment/bare-metal.md
+# vespiary.socket holds the API address, so it stays bound while the daemon restarts.
+Requires=vespiary.socket
+After=vespiary.socket
 
 [Service]
 Type=simple

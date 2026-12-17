@@ -5,6 +5,16 @@ Release notes are generated from the merged pull requests (see
 
 ## Unreleased
 
+- systemd socket activation: a new `vespiary.socket` holds the daemon's API address (`listen.host`
+  and `listen.port`, `127.0.0.1:7700` by default) across daemon restarts and upgrades, so no other
+  local process can take the port in the gap, and requests wait instead of failing
+  ([security.md](docs/security.md#the-api-port)). `vespiary install service` writes and enables it
+  next to `vespiary.service` for user and system installs (`--print socket` shows it), and so do
+  `deploy/systemd` and the Coder Azure VM template. Run `install service` again after changing
+  `listen`. The daemon takes the socket by the `sd_listen_fds` protocol and binds the address
+  itself without one, so the image, the Helm chart, the Coder Docker template and a shell are
+  unchanged. A system unit installed by hand from `deploy/systemd` now needs `vespiary.socket`
+  installed with it.
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

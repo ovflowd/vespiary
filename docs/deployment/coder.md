@@ -108,7 +108,8 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
   may create user namespaces under Ubuntu 24.04's restriction
   ([bare-metal.md](bare-metal.md#codexs-sandbox-on-ubuntu)).
 - Runs `vespiary init` as `vespiary` with the parameters except the credentials, installs the agent
-  CLIs you picked, and starts the agent launcher (`vespiary-agent.socket`) and `vespiary.service`.
+  CLIs you picked, and starts the agent launcher (`vespiary-agent.socket`), `vespiary.socket`, which
+  keeps `127.0.0.1:7700` bound while the daemon restarts, and `vespiary.service`.
 
 `vespiary` and `vespiary-agent` have no `sudo`, because an agent that can become root defeats the
 gate and the approvals.

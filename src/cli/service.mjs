@@ -10,10 +10,17 @@ import {
   AGENT_SOCKET_UNIT,
   AGENT_USER,
   LINGER_DIR,
+  SOCKET_UNIT,
   SYSTEM_UNIT_DIR,
   UNIT_NAME,
 } from './constants.mjs';
-import { renderAgentUnits, renderUnit, unitPath } from './systemd.mjs';
+import {
+  renderAgentUnits,
+  renderSocketUnit,
+  renderUnit,
+  socketListenStream,
+  unitPath,
+} from './systemd.mjs';
 
 /**
  * @import {
@@ -189,23 +196,56 @@ const installAgentLauncher = async ({ home, user, userHome, env, print }) => {
 };
 
 /**
- * Enables (and starts or restarts) the daemon unit.
+ * The steps that start the daemon behind vespiary.socket. A new or changed
+ * socket can only bind once the daemon lets go of the address, so the daemon
+ * stops first; otherwise the socket stays up and only the daemon restarts.
+ *
+ * @param {string[]} scopeArgs - `--user` or nothing
+ * @param {{ socketChanged: boolean, restart: boolean }} changes - Which
+ * units changed
+ * @returns {string[][]} The systemctl calls
+ */
+const socketStartSteps = (scopeArgs, { socketChanged, restart }) => {
+  if (socketChanged) {
+    return [
+      [...scopeArgs, 'stop', UNIT_NAME],
+      [...scopeArgs, 'restart', SOCKET_UNIT],
+      [...scopeArgs, 'start', UNIT_NAME],
+    ];
+  }
+
+  return [
+    [...scopeArgs, 'start', SOCKET_UNIT],
+    [...scopeArgs, restart ? 'restart' : 'start', UNIT_NAME],
+  ];
+};
+
+/**
+ * Enables (and starts or restarts) the daemon unit and its socket.
  *
  * @param
- * {{ scope: ServiceScope, start: boolean, restart: boolean, env: NodeJS.ProcessEnv }}
- * options - The scope, whether to start it, whether it changed and the
- * environment
+ * {{ scope: ServiceScope, start: boolean, restart: boolean, socketFile: 'created' | 'updated' | 'unchanged' | null, env: NodeJS.ProcessEnv }}
+ * options - The scope, whether to start it, whether the service changed,
+ * what happened to the socket unit (null: there is none) and the environment
  * @returns {Promise<SystemctlResult>} What systemctl did
  */
-const enableUnit = ({ scope, start, restart, env }) => {
+const enableUnit = ({ scope, start, restart, socketFile, env }) => {
   const scopeArgs = scope === 'user' ? ['--user'] : [];
+  const units = socketFile ? [SOCKET_UNIT, UNIT_NAME] : [UNIT_NAME];
   const steps = [
     [...scopeArgs, 'daemon-reload'],
-    [...scopeArgs, 'enable', UNIT_NAME],
+    [...scopeArgs, 'enable', ...units],
   ];
 
-  if (start) {
+  if (start && !socketFile) {
     steps.push([...scopeArgs, restart ? 'restart' : 'start', UNIT_NAME]);
+  } else if (start) {
+    steps.push(
+      ...socketStartSteps(scopeArgs, {
+        socketChanged: socketFile !== 'unchanged',
+        restart,
+      })
+    );
   }
 
   return runSystemctl(steps, env);
@@ -255,9 +295,10 @@ const systemAccount = async ({ scope, user, env }) => {
  *
  * @param {ServiceOptions} options - The install options
  * @param {{ user: string, userHome: string }} account - The daemon's account
+ * @param {boolean} socket - Whether vespiary.socket holds the address
  * @returns {Promise<{ unit: string, hints: string[] }>} The unit and the hints
  */
-const prepareSystemUnit = async (options, { user, userHome }) => {
+const prepareSystemUnit = async (options, { user, userHome }, socket) => {
   const { env, home } = options;
   const hints = await installAgentLauncher({
     home,
@@ -274,6 +315,7 @@ const prepareSystemUnit = async (options, { user, userHome }) => {
     user,
     userHome,
     agentUser,
+    socket,
   });
 
   if (!agentUser) {
@@ -291,24 +333,133 @@ const prepareSystemUnit = async (options, { user, userHome }) => {
  * @param {ServiceOptions} options - The install options
  * @param {{ user: string, userHome: string } | null} account - The daemon's
  * account, null for a user unit
+ * @param {boolean} socket - Whether vespiary.socket holds the address
  * @returns {Promise<{ unit: string, hints: string[] }>} The unit and the hints
  */
-const prepareUnit = async (options, account) => {
+const prepareUnit = async (options, account, socket) => {
   if (account) {
-    return prepareSystemUnit(options, account);
+    return prepareSystemUnit(options, account, socket);
   }
 
   const unit = renderUnit({
     scope: options.scope,
     home: options.home,
     configFile: options.configFile,
+    socket,
   });
 
   return { unit, hints: [] };
 };
 
 /**
- * Writes (or prints) the systemd unit and enables it. Never escalates: a
+ * The command that installs a system unit without this process being root.
+ *
+ * @param {{ path: string, socketPath: string | null }} paths - Where the
+ * units go; no socket path when there is no socket unit
+ * @returns {string} The shell command
+ */
+const sudoInstallCommand = ({ path, socketPath }) => {
+  const print = 'vespiary install service --systemd-system --print';
+
+  if (!socketPath) {
+    return `${print} | sudo tee ${path} >/dev/null && sudo systemctl daemon-reload && sudo systemctl enable --now ${UNIT_NAME}`;
+  }
+
+  return `${print} | sudo tee ${path} >/dev/null && ${print} socket | sudo tee ${socketPath} >/dev/null && sudo systemctl daemon-reload && sudo systemctl stop ${UNIT_NAME} && sudo systemctl enable --now ${SOCKET_UNIT} ${UNIT_NAME}`;
+};
+
+/**
+ * A hint about a socket unit left from a `listen` setting systemd could bind:
+ * it would keep holding the old address.
+ *
+ * @param {ServiceScope} scope - User or system unit
+ * @param {string} socketPath - Where the socket unit is
+ * @returns {Promise<string[]>} The hint, or none when there is no such unit
+ */
+const staleSocketHints = async (scope, socketPath) => {
+  const stale = await readIfExists(socketPath);
+
+  if (stale === null) {
+    return [];
+  }
+
+  const systemctl = scope === 'user' ? 'systemctl --user' : 'systemctl';
+
+  return [
+    `listen.host is not an IP address, so systemd cannot hold it; ${socketPath} still holds the old one: ${systemctl} disable --now ${SOCKET_UNIT} && rm ${socketPath}`,
+  ];
+};
+
+/**
+ * What `--print` returns: the units, nothing written.
+ *
+ * @param
+ * {{ scope: ServiceScope, path: string, unit: string, socketPath: string, socketUnit: string | null, hints: string[] }}
+ * rendered - The scope, the units and where they would go, and the hints
+ * @returns {ServiceResult} The printed units
+ */
+const printedResult = ({
+  scope,
+  path,
+  unit,
+  socketPath,
+  socketUnit,
+  hints,
+}) => {
+  const socket = socketUnit
+    ? {
+        path: socketPath,
+        unit: socketUnit,
+        file: /** @type {const} */ ('printed'),
+      }
+    : null;
+
+  return {
+    scope,
+    path,
+    unit,
+    file: 'printed',
+    socket,
+    systemctl: null,
+    hints,
+  };
+};
+
+/**
+ * Writes the socket unit (when there is one) and the daemon unit, then has
+ * systemctl enable and start them.
+ *
+ * @param {ServiceOptions} options - The install options
+ * @param
+ * {{ path: string, unit: string, socketPath: string, socketUnit: string | null }}
+ * units - The units and where they go
+ * @returns
+ * {Promise<{ file: 'created' | 'updated' | 'unchanged', socketFile: 'created' | 'updated' | 'unchanged' | null, systemctl: SystemctlResult }>}
+ * What happened to each file, and what systemctl did
+ */
+const writeUnits = async (options, { path, unit, socketPath, socketUnit }) => {
+  /** @type {'created' | 'updated' | 'unchanged' | null} */
+  let socketFile = null;
+
+  if (socketUnit) {
+    socketFile = await writeUnit(socketPath, socketUnit);
+  }
+
+  const file = await writeUnit(path, unit);
+  const systemctl = await enableUnit({
+    scope: options.scope,
+    start: options.start ?? true,
+    restart: file !== 'unchanged',
+    socketFile,
+    env: options.env,
+  });
+
+  return { file, socketFile, systemctl };
+};
+
+/**
+ * Writes (or prints) the systemd units and enables them: vespiary.service
+ * and, when systemd can bind `listen`, vespiary.socket. Never escalates: a
  * system unit needs this process to already be root, otherwise it explains
  * the exact commands to run. As root it also installs the agent launcher
  * units.
@@ -320,26 +471,38 @@ export const installService = async options => {
   const { scope, env } = options;
   const account = await systemAccount(options);
   const path = unitPath(scope, env);
+  const socketPath = unitPath(scope, env, SOCKET_UNIT);
+  const listenStream = socketListenStream(options.listen);
+  const socketUnit = listenStream ? renderSocketUnit(listenStream) : null;
 
   if (scope === 'system' && !options.print && process.getuid?.() !== 0) {
     throw invalid(
-      `writing ${path} needs root. Run this as root to also install the agent launcher, or: vespiary install service --systemd-system --print | sudo tee ${path} >/dev/null && sudo systemctl daemon-reload && sudo systemctl enable --now ${UNIT_NAME}`
+      `writing ${path} needs root. Run this as root to also install the agent launcher, or: ${sudoInstallCommand({ path, socketPath: socketUnit ? socketPath : null })}`
     );
   }
 
-  const { unit, hints } = await prepareUnit(options, account);
+  const { unit, hints } = await prepareUnit(
+    options,
+    account,
+    socketUnit !== null
+  );
 
   if (options.print) {
-    return { scope, path, unit, file: 'printed', systemctl: null, hints };
+    return printedResult({ scope, path, unit, socketPath, socketUnit, hints });
   }
 
-  const file = await writeUnit(path, unit);
-  const systemctl = await enableUnit({
-    scope,
-    start: options.start ?? true,
-    restart: file !== 'unchanged',
-    env,
+  const { file, socketFile, systemctl } = await writeUnits(options, {
+    path,
+    unit,
+    socketPath,
+    socketUnit,
   });
+
+  if (!socketUnit) {
+    const stale = await staleSocketHints(scope, socketPath);
+
+    hints.push(...stale);
+  }
 
   if (!systemctl.ok) {
     hints.push(
@@ -353,5 +516,10 @@ export const installService = async options => {
     hints.push(...linger);
   }
 
-  return { scope, path, unit, file, systemctl, hints };
+  const socket =
+    socketUnit && socketFile
+      ? { path: socketPath, unit: socketUnit, file: socketFile }
+      : null;
+
+  return { scope, path, unit, file, socket, systemctl, hints };
 };

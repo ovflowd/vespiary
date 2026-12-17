@@ -241,8 +241,16 @@ export type ServiceScope = 'user' | 'system';
 
 export type ServiceKind = (typeof SERVICE_KINDS)[number];
 
+/** The `listen` setting, which vespiary.socket follows. */
+export interface ListenAddress {
+  host: string;
+  port: number;
+}
+
 export interface ServiceOptions {
   scope: ServiceScope;
+  /** Where the daemon listens: vespiary.socket binds it. */
+  listen: ListenAddress;
   /** Returns the unit instead of writing it. */
   print?: boolean;
   start?: boolean;
@@ -265,6 +273,12 @@ export interface ServiceResult {
   path: string;
   unit: string;
   file: 'printed' | 'created' | 'updated' | 'unchanged';
+  /** vespiary.socket; null when `listen.host` is not an IP literal. */
+  socket: {
+    path: string;
+    unit: string;
+    file: 'printed' | 'created' | 'updated' | 'unchanged';
+  } | null;
   systemctl: SystemctlResult | null;
   hints: string[];
 }
@@ -287,6 +301,8 @@ export interface UnitOptions {
   path?: string;
   /** System units: runs jobs as this user (its launcher socket must be installed). */
   agentUser?: string | null;
+  /** Requires vespiary.socket, which holds the listen address. */
+  socket?: boolean;
 }
 
 export interface AgentUnitOptions {

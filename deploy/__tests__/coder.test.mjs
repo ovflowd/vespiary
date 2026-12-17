@@ -155,7 +155,7 @@ describe('Coder template for Azure VMs', async () => {
     );
     assert.match(
       script,
-      /systemctl enable --now vespiary-agent\.socket\n[\s\S]*systemctl enable --now vespiary$/m
+      /systemctl enable --now vespiary-agent\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m
     );
   });
 
@@ -178,7 +178,11 @@ describe('Coder template for Azure VMs', async () => {
     assert.match(unit.content, /^UMask=0007$/m);
   });
 
-  for (const name of ['vespiary-agent.socket', 'vespiary-agent@.service']) {
+  for (const name of [
+    'vespiary.socket',
+    'vespiary-agent.socket',
+    'vespiary-agent@.service',
+  ]) {
     it(`writes deploy/systemd/${name} with the VM's paths`, async () => {
       const text = await readText(`deploy/systemd/${name}`);
       const shipped = directives(text);
@@ -200,12 +204,14 @@ describe('Coder template for Azure VMs', async () => {
     });
   }
 
-  it('runs the daemon as vespiary and keeps jobs alive across restarts', () => {
+  it('runs the daemon as vespiary behind vespiary.socket and keeps jobs alive across restarts', () => {
     const unit = config.write_files.find(
       (/** @type {any} */ file) =>
         file.path === '/etc/systemd/system/vespiary.service'
     );
     assert.match(unit.content, /^User=vespiary$/m);
+    assert.match(unit.content, /^Requires=vespiary\.socket$/m);
+    assert.match(unit.content, /^After=vespiary\.socket$/m);
     assert.match(unit.content, /^KillMode=process$/m);
     assert.match(unit.content, /^NoNewPrivileges=yes$/m);
   });
