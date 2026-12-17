@@ -211,7 +211,8 @@ Once joined, a satellite opens one WebSocket to the primary (`wss://<primary>/ap
 `ws://` for a loopback primary) with its node token, and keeps it open. Nothing listens on the
 satellite. The tunnel carries:
 
-- **The satellite's calls:** join, heartbeats, leases, results, usage and samples, the same calls
+- **The satellite's calls:** join, heartbeats, leases, results, usage, samples and its
+  [updates](updates.md#several-nodes) report, the same calls
   and checks as over HTTPS. While the tunnel is down, they go over HTTPS, so a tunnel that never
   comes up costs nothing but a warning in the log.
 - **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,

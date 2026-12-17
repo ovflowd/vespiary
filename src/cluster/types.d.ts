@@ -159,6 +159,11 @@ export interface RemoteQueueClient {
   nodeHeartbeat(update?: {
     stats?: Record<string, unknown>;
   }): Promise<{ draining: boolean; capabilities?: NodeCapability[] }>;
+  /** Sends the updates report; returns the pending request and a check. */
+  syncUpdates(body: {
+    report: unknown;
+    request: unknown;
+  }): Promise<{ request: any; check: boolean }>;
   lease(request: LeaseRequest): Promise<RemoteLeasedJob | null>;
   heartbeat(
     id: string,

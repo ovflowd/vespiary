@@ -1,0 +1,496 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { inspectNode } from '../inspect.mjs';
+import { cachedLatest, githubRetryAt, vespiaryLatest } from '../latest.mjs';
+import { compareVersions, extractVersion, stateOf } from '../versions.mjs';
+import {
+  CLAUDE_BIN,
+  CLAUDE_REAL,
+  debianHost,
+  fakeSystem,
+  REGISTRY,
+  RELEASE_URL,
+} from './fake-system.mjs';
+
+/** @import { UpdateItem } from '../types.d.ts' */
+
+/**
+ * Scans a fake system.
+ *
+ * @param {ReturnType<typeof fakeSystem>} deps - The system
+ * @param {{ home?: string, providers?: Record<string, any> }} [options] -
+ * The data folder and the providers settings
+ * @returns {Promise<Map<string, UpdateItem>>} The items by id
+ */
+const scan = async (deps, options = {}) => {
+  const items = await inspectNode({
+    deps,
+    providers: options.providers ?? {},
+    home: options.home ?? '/home/v/.local/share/vespiary',
+    latest: {},
+    now: 1000,
+    force: false,
+  });
+
+  return new Map(items.map(item => [item.id, item]));
+};
+
+describe('versions', () => {
+  it('finds the version in a --version line', () => {
+    assert.equal(extractVersion('git version 2.47.3'), '2.47.3');
+    assert.equal(extractVersion('v24.12.0'), '24.12.0');
+    assert.equal(extractVersion('tmux 3.5a'), '3.5');
+    assert.equal(
+      extractVersion('codex-cli 0.178.0-alpha.2'),
+      '0.178.0-alpha.2'
+    );
+    assert.equal(extractVersion('no digits'), null);
+  });
+
+  it('orders versions numerically, a prerelease before its release', () => {
+    assert.ok(compareVersions('2.10.0', '2.9.9') > 0);
+    assert.ok(compareVersions('1.0.0-beta', '1.0.0') < 0);
+    assert.equal(compareVersions('v1.2', '1.2.0'), 0);
+  });
+
+  it('compares package manager versions only for equality', () => {
+    assert.equal(
+      stateOf('1:2.47.2-1', '1:2.47.3-1', { exact: true }),
+      'outdated'
+    );
+    assert.equal(
+      stateOf('1:2.47.3-1', '1:2.47.3-1', { exact: true }),
+      'current'
+    );
+    assert.equal(stateOf(null, '1.0.0'), 'missing');
+    assert.equal(stateOf('1.0.0', null), 'unknown');
+  });
+});
+
+describe('inspectNode', () => {
+  it('lets the daemon update a CLI in a prefix it owns, and shows a command for one root owns', async () => {
+    const items = await scan(fakeSystem(debianHost()));
+    const claude = items.get('agent:claude');
+    assert.deepEqual(
+      {
+        installed: claude?.installed,
+        latest: claude?.latest,
+        state: claude?.state,
+        install: claude?.install,
+        applicable: claude?.applicable,
+        path: claude?.path,
+      },
+      {
+        installed: '1.9.0',
+        latest: '2.0.0',
+        state: 'outdated',
+        install: 'npm',
+        applicable: true,
+        path: CLAUDE_REAL,
+      }
+    );
+    const codex = items.get('agent:codex');
+    assert.equal(codex?.state, 'current');
+    assert.equal(codex?.applicable, false);
+    assert.equal(
+      codex?.command,
+      'sudo npm install --global --prefix /usr/local @openai/codex@0.178.0'
+    );
+  });
+
+  it('reads system packages from apt, and Node.js from nodejs.org when apt did not install it', async () => {
+    const items = await scan(fakeSystem(debianHost()));
+    const git = items.get('system:git');
+    assert.deepEqual(
+      [git?.installed, git?.latest, git?.state, git?.source, git?.applicable],
+      ['1:2.47.2-0.1', '1:2.47.3-0.1', 'outdated', 'apt', false]
+    );
+    assert.equal(
+      git?.command,
+      'sudo apt-get update && sudo apt-get install --only-upgrade -y git'
+    );
+    const node = items.get('system:node');
+    assert.deepEqual(
+      [node?.installed, node?.latest, node?.state],
+      ['24.12.0', '24.14.0', 'outdated'],
+      'the newest release of the same major line'
+    );
+    const tmux = items.get('system:tmux');
+    assert.equal(tmux?.state, 'missing');
+    assert.equal(tmux?.command, 'sudo apt-get install -y tmux');
+    assert.equal(items.has('system:docker'), false, 'docker only when present');
+  });
+
+  it('never offers to update Vespiary itself, and says when a restart is pending', async () => {
+    const deps = fakeSystem({
+      ...debianHost(),
+      packageRoot: '/usr/lib/node_modules/vespiary',
+      diskVersion: '0.2.0',
+    });
+    const items = await scan(deps, { home: '/var/lib/vespiary' });
+    const self = items.get('vespiary');
+    assert.equal(self?.applicable, false);
+    assert.equal(self?.installed, '0.1.0');
+    assert.equal(self?.restartPending, true);
+    assert.equal(self?.state, 'current', 'what is on disk is the latest');
+    assert.equal(
+      self?.command,
+      'sudo systemctl restart vespiary',
+      'the newest is on disk: only the restart is left'
+    );
+    const behind = await scan(
+      fakeSystem({
+        ...debianHost(),
+        packageRoot: '/usr/lib/node_modules/vespiary',
+      }),
+      { home: '/var/lib/vespiary' }
+    );
+    // One step per element: the release's tarball and SHA256SUMS, the
+    // check, then npm installs the checked file, never a registry name.
+    assert.deepEqual(String(behind.get('vespiary')?.command).split(' && '), [
+      'cd "$(mktemp -d)"',
+      'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
+      'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
+      'sha256sum --check --ignore-missing SHA256SUMS',
+      'sudo npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
+      'sudo systemctl restart vespiary',
+    ]);
+    assert.equal(
+      behind.get('vespiary')?.source,
+      'GitHub releases ovflowd/vespiary'
+    );
+    const owned = await scan(
+      fakeSystem({
+        ...debianHost(),
+        packageRoot: '/home/v/.local/lib/node_modules/vespiary',
+      })
+    );
+    const steps = String(owned.get('vespiary')?.command).split(' && ');
+    assert.equal(
+      steps[4],
+      'npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz',
+      'no sudo for a prefix the daemon owns'
+    );
+    assert.equal(steps[5], 'systemctl --user restart vespiary');
+  });
+
+  it('asks GitHub, never npm, for the latest Vespiary', async () => {
+    const deps = fakeSystem(debianHost());
+    const items = await scan(deps);
+    assert.equal(items.get('vespiary')?.latest, '0.2.0');
+    assert.ok(deps.fetched.includes(RELEASE_URL));
+    assert.equal(
+      deps.fetched.filter(url => /registry\.npmjs\.org\/vespiary/.test(url))
+        .length,
+      0
+    );
+  });
+
+  it('says when nothing is released yet, and shows no install command', async () => {
+    const deps = fakeSystem({
+      ...debianHost(),
+      packageRoot: '/usr/lib/node_modules/vespiary',
+      responses: {
+        [RELEASE_URL]: { status: 404, headers: {}, body: { message: 'x' } },
+      },
+    });
+    const items = await scan(deps);
+    const self = items.get('vespiary');
+    assert.equal(self?.latest, null);
+    assert.equal(self?.state, 'unknown');
+    assert.equal(self?.command, null);
+    assert.equal(self?.note, 'no release published yet');
+  });
+
+  it('shell-quotes the paths in the commands it shows', async () => {
+    const root = "/home/v/my apps/vespi'ary";
+    const deps = fakeSystem({
+      ...debianHost(),
+      packageRoot: root,
+      existing: [`${root}/.git`],
+    });
+    const items = await scan(deps);
+    assert.equal(
+      items.get('vespiary')?.command,
+      String.raw`git -C '/home/v/my apps/vespi'\''ary' pull --ff-only && npm --prefix '/home/v/my apps/vespi'\''ary' ci --omit=dev && systemctl --user restart vespiary`
+    );
+  });
+
+  it('reports the OpenSSH client when it is there, and leaves it out when not', async () => {
+    const host = debianHost();
+    const without = await scan(fakeSystem(host));
+    assert.equal(without.has('system:openssh'), false);
+    const withSsh = await scan(
+      fakeSystem({
+        ...host,
+        bins: { ...host.bins, ssh: '/usr/bin/ssh' },
+        commands: {
+          ...host.commands,
+          '/usr/bin/ssh -V': {
+            stdout: 'OpenSSH_9.6p1 Debian-4, OpenSSL 3.0\n',
+          },
+          'apt-cache policy openssh-client': {
+            stdout:
+              'openssh-client:\n  Installed: 1:9.6p1-4\n  Candidate: 1:9.6p1-4\n',
+          },
+        },
+      })
+    );
+    const ssh = withSsh.get('system:openssh');
+    assert.equal(ssh?.state, 'current');
+    assert.equal(ssh?.installed, '1:9.6p1-4');
+  });
+
+  it('in a container, points at the image for the system, Vespiary and baked-in CLIs', async () => {
+    const deps = fakeSystem({
+      bins: { claude: '/opt/agents/bin/claude', git: '/usr/bin/git' },
+      links: {
+        '/opt/agents/bin/claude':
+          '/opt/agents/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
+      },
+      readOnly: ['/opt', '/usr'],
+      existing: ['/.dockerenv'],
+      registry: REGISTRY,
+      commands: {
+        '/opt/agents/bin/claude --version': { stdout: '2.0.0 (Claude Code)' },
+        '/usr/bin/git --version': { stdout: 'git version 2.47.3' },
+      },
+    });
+    const items = await scan(deps);
+    const claude = items.get('agent:claude');
+    assert.equal(claude?.install, 'image');
+    assert.equal(claude?.applicable, false);
+    assert.match(String(claude?.command), /CLAUDE_CODE_VERSION=2\.0\.0/);
+    assert.equal(items.get('system:git')?.install, 'image');
+    assert.equal(
+      items.get('vespiary')?.command,
+      'docker pull ghcr.io/ovflowd/vespiary:0.2.0 && docker compose up -d'
+    );
+  });
+
+  it('reports a missing CLI with the install command, and an unknown latest when offline', async () => {
+    const deps = fakeSystem({ bins: { git: '/usr/bin/git' } });
+    const items = await scan(deps);
+    const claude = items.get('agent:claude');
+    assert.equal(claude?.state, 'missing');
+    assert.equal(claude?.command, 'vespiary install agents claude');
+    assert.equal(items.get('vespiary')?.state, 'unknown');
+    assert.match(String(items.get('vespiary')?.note), /latest unknown/);
+  });
+
+  it("uses a provider's command setting to find its CLI", async () => {
+    const deps = fakeSystem({
+      ...debianHost(),
+      bins: { ...debianHost().bins, 'my-claude': CLAUDE_BIN, claude: '' },
+    });
+    const items = await scan(deps, {
+      providers: { claude: { command: 'my-claude' } },
+    });
+    assert.equal(items.get('agent:claude')?.installed, '1.9.0');
+  });
+});
+
+describe('cachedLatest', () => {
+  it('reuses a fresh answer, asks again when forced, and keeps the last version when a lookup fails', async () => {
+    /** @type {import('../types.d.ts').LatestCache} */
+    const cache = {};
+    let calls = 0;
+    const lookup = async () => {
+      calls += 1;
+      if (calls > 2) {
+        throw new Error('offline');
+      }
+      return `1.0.${calls}`;
+    };
+    const first = await cachedLatest(
+      cache,
+      { key: 'k', now: 0, force: false },
+      lookup
+    );
+    const again = await cachedLatest(
+      cache,
+      { key: 'k', now: 1, force: false },
+      lookup
+    );
+    assert.equal(first.version, '1.0.1');
+    assert.equal(again.version, '1.0.1');
+    const forced = await cachedLatest(
+      cache,
+      { key: 'k', now: 2, force: true },
+      lookup
+    );
+    assert.equal(forced.version, '1.0.2');
+    const failed = await cachedLatest(
+      cache,
+      { key: 'k', now: 3, force: true },
+      lookup
+    );
+    assert.deepEqual(failed, { version: '1.0.2', at: 3, error: 'offline' });
+  });
+
+  it('does not ask a source that asked to wait, not even when forced', async () => {
+    /** @type {import('../types.d.ts').LatestCache} */
+    const cache = {};
+    let calls = 0;
+    const lookup = async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw Object.assign(new Error('limited'), { retryAt: 100 });
+      }
+      return { version: '1.0.0' };
+    };
+    const limited = await cachedLatest(
+      cache,
+      { key: 'k', now: 0, force: false },
+      lookup
+    );
+    assert.deepEqual(limited, {
+      version: null,
+      at: 0,
+      error: 'limited',
+      retryAt: 100,
+    });
+    const waiting = await cachedLatest(
+      cache,
+      { key: 'k', now: 99, force: true },
+      lookup
+    );
+    assert.equal(waiting, limited);
+    assert.equal(calls, 1);
+    const after = await cachedLatest(
+      cache,
+      { key: 'k', now: 100, force: true },
+      lookup
+    );
+    assert.deepEqual(after, { version: '1.0.0', at: 100 });
+  });
+});
+
+/**
+ * The lookup against one fake answer.
+ *
+ * @param {import('../types.d.ts').JsonResponse} response - The answer
+ * @param {number} [now] - The time
+ */
+const lookupRelease = (response, now = 1_000_000) =>
+  vespiaryLatest(fakeSystem({ responses: { [RELEASE_URL]: response } }), now);
+
+describe('the latest Vespiary release on GitHub', () => {
+  it('reads the tag without its v, and calls 404 no release yet', async () => {
+    const found = await lookupRelease({
+      status: 200,
+      headers: { 'x-ratelimit-remaining': '59' },
+      body: { tag_name: 'v0.3.0' },
+    });
+    assert.deepEqual(found, { version: '0.3.0' });
+    const none = await lookupRelease({ status: 404, headers: {}, body: null });
+    assert.deepEqual(none, { version: null });
+  });
+
+  it('waits for the reset when the limit is spent', async () => {
+    const reset = 2_000;
+    await assert.rejects(
+      lookupRelease({
+        status: 403,
+        headers: {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(reset),
+        },
+        body: { message: 'API rate limit exceeded' },
+      }),
+      (/** @type {any} */ error) => {
+        assert.equal(error.retryAt, reset * 1000);
+        assert.match(error.message, /rate limit.*1970-01-01T00:33:20/);
+        return true;
+      }
+    );
+    const last = await lookupRelease({
+      status: 200,
+      headers: {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(reset),
+      },
+      body: { tag_name: 'v0.3.0' },
+    });
+    assert.deepEqual(
+      last,
+      { version: '0.3.0', retryAt: reset * 1000 },
+      'the answer that spent the limit says when to ask next'
+    );
+  });
+
+  it('honours retry-after on 429, and waits a minute when nothing says how long', async () => {
+    await assert.rejects(
+      lookupRelease({
+        status: 429,
+        headers: { 'retry-after': '30' },
+        body: null,
+      }),
+      { retryAt: 1_030_000 }
+    );
+    await assert.rejects(
+      lookupRelease({ status: 403, headers: {}, body: null }),
+      {
+        retryAt: 1_060_000,
+      }
+    );
+    assert.equal(
+      githubRetryAt({ status: 200, headers: {}, body: null }, 0),
+      null
+    );
+  });
+
+  it('fails on any other answer or a body that is not a release', async () => {
+    await assert.rejects(
+      lookupRelease({ status: 500, headers: {}, body: null }),
+      /answered 500/
+    );
+    await assert.rejects(
+      lookupRelease({ status: 200, headers: {}, body: { tag_name: 'nightly' } })
+    );
+  });
+});
+
+describe('system tools from pacman', () => {
+  it('reads padded pacman fields, and ignores the nodejs package for a Node.js from nvm', async () => {
+    const deps = fakeSystem({
+      bins: { git: '/usr/bin/git', pacman: '/usr/bin/pacman' },
+      registry: {
+        'https://nodejs.org/dist/index.json': [{ version: 'v26.16.0' }],
+      },
+      commands: {
+        '/usr/bin/git --version': { stdout: 'git version 2.56.1' },
+        '/usr/bin/node --version': { stdout: 'v26.13.0' },
+        'pacman -Q git': { stdout: 'git 2.56.1-1\n' },
+        'pacman -Si git': {
+          stdout:
+            'Repository      : core\nName            : git\nVersion         : 2.56.1-2\n',
+        },
+        'pacman -Q nodejs': { stdout: 'nodejs 26.15.0-1\n' },
+        'pacman -Si nodejs': { stdout: 'Version         : 26.15.0-1\n' },
+      },
+    });
+    const nvm = {
+      ...deps,
+      execPath: '/home/v/.nvm/versions/node/v26.13.0/bin/node',
+    };
+    nvm.run = async (command, args, options) =>
+      deps.run(
+        command === nvm.execPath ? '/usr/bin/node' : command,
+        args,
+        options
+      );
+    const items = await scan(nvm);
+    const git = items.get('system:git');
+    assert.deepEqual(
+      [git?.installed, git?.latest, git?.state, git?.command],
+      ['2.56.1-1', '2.56.1-2', 'outdated', 'sudo pacman -Syu']
+    );
+    const node = items.get('system:node');
+    assert.deepEqual(
+      [node?.installed, node?.latest, node?.install],
+      ['26.13.0', '26.16.0', 'other']
+    );
+  });
+});

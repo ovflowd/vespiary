@@ -28,6 +28,7 @@ export const TUNNEL_REQUESTS = Object.freeze({
     '/cluster/fail',
     '/cluster/usage',
     '/cluster/samples',
+    '/cluster/updates',
   ],
 });
 

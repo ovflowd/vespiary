@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { capabilityList } from '../arguments.mjs';
 import { attachArgs } from '../commands/orchestrator.mjs';
+import { actionCell } from '../commands/updates.mjs';
 import {
   parseAccountArg,
   parseListen,
@@ -306,5 +307,22 @@ describe('orchestrator attach', () => {
         '=vespiary-orchestrator-night',
       ]
     );
+  });
+});
+
+describe('updates action cell', () => {
+  it("names another node's id in the update it prints", () => {
+    const row = { id: 'agent:claude', state: 'outdated', applicable: true };
+    assert.equal(
+      actionCell(row, { id: 'n_self', self: true }),
+      'vespiary updates apply agent:claude'
+    );
+    assert.equal(
+      actionCell(row, { id: 'n_other', self: false }),
+      'vespiary updates apply agent:claude --node n_other'
+    );
+    const manual = { ...row, applicable: false, command: 'sudo npm i -g x' };
+    assert.equal(actionCell(manual, { id: 'n_other' }), 'sudo npm i -g x');
+    assert.equal(actionCell({ ...row, state: 'current' }, { id: 'n' }), '');
   });
 });

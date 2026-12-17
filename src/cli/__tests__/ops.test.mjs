@@ -8,6 +8,12 @@ import { createMetricsModule } from '#metrics/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import {
+  CLAUDE_BIN,
+  debianHost,
+  fakeSystem,
+} from '#updates/__tests__/fake-system.mjs';
+import { createUpdatesModule } from '#updates/index.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
 
@@ -49,6 +55,15 @@ before(async () => {
       createProvidersModule(),
       createSecurityModule(),
       createJanitorModule(),
+      createUpdatesModule({
+        // The seed points claude at /nonexistent/claude; the fake finds it.
+        deps: fakeSystem({
+          ...debianHost(),
+          bins: { ...debianHost().bins, '/nonexistent/claude': CLAUDE_BIN },
+          installedVersion: '2.0.0',
+        }),
+        scanIntervalMs: 0,
+      }),
       routesOnly(createMetricsModule()),
       routesOnly(createExecutorModule()),
     ],
@@ -225,6 +240,37 @@ describe('security, signer, janitor and MCP', () => {
     assert.equal(run.report.apply, false);
     const report = await json(['janitor', 'report']);
     assert.equal(report.report.at, run.report.at);
+  });
+
+  it('checks for updates, lists them and refuses a system package', async () => {
+    const check = await json(['updates', 'check']);
+    assert.equal(check.queued, false);
+    const listed = await json(['updates', 'ls']);
+    const items = listed.nodes[0].report.items;
+    const claude = items.find(
+      (/** @type {any} */ item) => item.id === 'agent:claude'
+    );
+    assert.equal(claude.state, 'outdated');
+    const human = await cli(['updates', 'ls'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.match(human.stdout, /vespiary updates apply agent:claude/);
+    const refused = await cli(['updates', 'apply', 'system:git', '--yes'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, /apt-get/);
+    const bare = await cli(['updates', 'apply', 'git', '--yes'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(bare.code, 0);
+    assert.match(bare.stderr, /apt-get/, 'git means system:git');
+    const unconfirmed = await cli(['updates', 'apply', 'claude'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(unconfirmed.code, 0, 'no terminal and no --yes');
+    const requested = await json(['updates', 'apply', 'claude', '--yes']);
+    assert.equal(requested.request.target, 'agent:claude');
   });
 
   it('lists the MCP tools a role can call', async () => {

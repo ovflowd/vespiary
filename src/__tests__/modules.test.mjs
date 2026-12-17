@@ -172,6 +172,7 @@ describe('module registry', () => {
         'executor',
         'janitor',
         'runners',
+        'updates',
         'messaging',
         'orchestrator',
       ]

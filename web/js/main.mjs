@@ -30,6 +30,7 @@ import { RunnersPage } from './pages/runners.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
+import { UpdatesPage } from './pages/updates.mjs';
 import { UsagePage } from './pages/usage.mjs';
 
 /** @import { AuthState, Markup } from './types.d.ts' */
@@ -54,6 +55,7 @@ const ROUTES = [
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
   ['/runners', 'Runners', () => html`<${RunnersPage} />`],
+  ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/accounts', 'Accounts', () => html`<${AccountsPage} />`],
   ['/messaging', 'Messaging & people', () => html`<${MessagingPage} />`],

@@ -72,6 +72,17 @@ Each release's notes are its section of this file (see
   `vespiary jobs ls` takes `--after` and prints where the page sits.
 - The queue's project and state filters are compact labelled fields, like the audit log's, instead
   of full-width selects.
+- An Updates page and `vespiary updates` show, per node, the installed and latest versions of Claude
+  Code and Codex, Node.js, git, tmux, bubblewrap, the OpenSSH client, Docker and Vespiary, with
+  where the latest came from. Vespiary updates an agent CLI it can write to itself (drained, after
+  the jobs that use it, audited, typed confirmation); for system packages and Vespiary it shows the
+  command to run: for Vespiary, the release tarball's download, its `SHA256SUMS` check and the
+  install. Vespiary's latest version comes from its latest GitHub release (an unauthenticated,
+  cached call that waits out GitHub's rate limit), never npm. Satellites sync their versions with
+  the primary, over the tunnel while it is up. While an update is pending,
+  `POST /nodes/:id/undrain` refuses with `409`. New routes: `GET /updates`,
+  `POST /updates/check`, `POST /updates/apply`, `DELETE /updates/requests/:node`,
+  `POST /cluster/updates`.
 
 ## 0.2.0 (2026-12-17)
 

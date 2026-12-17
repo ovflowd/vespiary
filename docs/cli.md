@@ -115,6 +115,8 @@ The rest are groups of subcommands:
 - `signer`, the optional [commit signer](security.md#commit-signing): `status`, `setup`
 - `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
   pass `--apply`
+- `updates`, versions of the agent CLIs, system tools and Vespiary per node
+  ([updates.md](updates.md)): `ls`, `check`, `apply`, `cancel`
 - `mcp tools [--role <role>]` lists the MCP tools a token role can call
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
   `runners` as root ([runners.md](runners.md#set-up))
@@ -130,6 +132,7 @@ Most dashboard pages match the group of the same name. The others:
   `swarm use|max-jobs`.
 - Overview: `status`, `nodes ls` and `events`.
 - Nodes: `nodes`, and `janitor` for disk cleanup.
+- Updates: `updates ls|check|apply|cancel`.
 - Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.

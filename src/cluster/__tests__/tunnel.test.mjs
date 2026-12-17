@@ -76,6 +76,8 @@ describe('tunnel protocol', () => {
   it('accepts only the satellite API calls and known ops', () => {
     assert.ok(request('POST', '/cluster/lease'));
     assert.ok(request('GET', '/cluster/leased'));
+    assert.ok(request('POST', '/cluster/updates'), 'the updates sync');
+    assert.equal(request('GET', '/cluster/updates'), null);
     assert.equal(request('GET', '/status'), null, 'no generic forwarding');
     assert.equal(request('POST', '/cluster/leased'), null);
     assert.equal(request('GET', '/cluster/../secrets'), null);

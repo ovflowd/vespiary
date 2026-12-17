@@ -1,0 +1,294 @@
+import { InvalidArgumentError } from 'commander';
+
+import { SYSTEM_TOOLS } from '#updates/constants.mjs';
+
+import { enc } from '../arguments.mjs';
+import { bind, clientOptions } from '../context.mjs';
+import { formatTime } from '../format.mjs';
+
+/** @import { Command } from 'commander' */
+/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
+
+const NODE = 'node id (default: the node you talk to; see vespiary nodes ls)';
+
+/** Agent CLI names that stand for their `agent:` target. */
+const AGENT_SHORTHANDS = new Set(['claude', 'codex']);
+
+/** System tool names that stand for their `system:` target. */
+const SYSTEM_SHORTHANDS = new Set(SYSTEM_TOOLS.map(tool => tool.id));
+
+/**
+ * What to run for an item: the daemon's own update, or the command to run by
+ * hand. The update names its node unless it is the one the CLI talks to, so
+ * a line copied from another node's section updates that node.
+ *
+ * @param {any} row - The item
+ * @param {{ id: string, self?: boolean }} node - The node it was found on
+ * @returns {string} The action
+ */
+export const actionCell = (row, node) => {
+  if (row.state === 'current') {
+    return '';
+  }
+
+  if (row.applicable) {
+    const where = node.self ? '' : ` --node ${node.id}`;
+
+    return `vespiary updates apply ${row.id}${where}`;
+  }
+
+  return row.command ?? row.note ?? '';
+};
+
+/**
+ * The columns of a node's items.
+ *
+ * @param {{ id: string, self?: boolean }} node - The node
+ * @returns {Column[]} The columns
+ */
+const itemColumns = node => {
+  /**
+   * The action cell of an item on this node.
+   *
+   * @param {any} row - The item
+   * @returns {string} The action
+   */
+  const action = row => actionCell(row, node);
+
+  return [
+    { key: 'id' },
+    { key: 'installed' },
+    { key: 'latest' },
+    { key: 'state' },
+    { key: 'install', label: 'how' },
+    { key: 'action', get: action, max: 90 },
+  ];
+};
+
+/**
+ * The full id of a target: `claude` means `agent:claude` and `git` means
+ * `system:git`, so a bare tool name gets the API's "run this command" answer
+ * rather than a validation error.
+ *
+ * @param {string} target - What the user typed
+ * @returns {string} The target id
+ */
+export const targetId = target => {
+  if (AGENT_SHORTHANDS.has(target)) {
+    return `agent:${target}`;
+  }
+
+  return SYSTEM_SHORTHANDS.has(target) ? `system:${target}` : target;
+};
+
+/**
+ * Prints one node's report and its pending request.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} node - A row of `GET /updates`
+ * @returns {void}
+ */
+const printNode = (ctx, node) => {
+  const { out } = ctx;
+  const checked = node.report
+    ? `checked ${formatTime(node.report.checkedAt)}`
+    : 'not checked yet';
+
+  out.line(
+    `${node.name} (${node.id}${node.self ? ', this node' : ''}), ${checked}`
+  );
+
+  if (node.request) {
+    const detail = node.request.detail ? `: ${node.request.detail}` : '';
+    const state = node.request.cancelling ? 'cancelling' : node.request.state;
+
+    out.info(
+      `pending: ${node.request.target} ${node.request.version}, ${state}${detail}`
+    );
+  }
+
+  const last = node.report?.last;
+
+  if (last) {
+    const text = `last update: ${last.target} ${last.from ?? '?'} -> ${last.to ?? '?'}`;
+
+    if (last.ok) {
+      out.success(text);
+    } else {
+      out.warn(`${text} failed: ${last.error ?? 'unknown error'}`);
+    }
+  }
+
+  out.table(node.report?.items ?? [], itemColumns(node), {
+    empty: 'run vespiary updates check',
+  });
+  out.line();
+};
+
+/**
+ * The nodes of `GET /updates`, or the one asked for.
+ *
+ * @param {Client} client - The daemon
+ * @param {string | undefined} nodeId - The node, if one was asked for
+ * @returns {Promise<any[]>} The nodes
+ */
+const loadNodes = async (client, nodeId) => {
+  const body = await client.get('/updates');
+  const nodes = nodeId
+    ? body.nodes.filter((/** @type {any} */ node) => node.id === nodeId)
+    : body.nodes;
+
+  if (nodeId && nodes.length === 0) {
+    throw new InvalidArgumentError(`no node ${nodeId}`);
+  }
+
+  return nodes;
+};
+
+/**
+ * Registers `updates ls` and `updates check`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} updates - The `updates` command
+ * @returns {void}
+ */
+const registerReading = (io, updates) => {
+  const ls = updates
+    .command('ls')
+    .alias('list')
+    .option('--node <id>', NODE)
+    .description('installed and latest versions on every node');
+
+  bind(io, clientOptions(ls), async ctx => {
+    const client = await ctx.client();
+    const nodes = await loadNodes(client, ctx.opts.node);
+
+    ctx.out.result({ nodes }, data => {
+      for (const node of data.nodes) {
+        printNode(ctx, node);
+      }
+    });
+  });
+
+  const check = updates
+    .command('check')
+    .option('--node <id>', NODE)
+    .description(
+      'look the latest versions up now (another node checks on its next round)'
+    );
+
+  bind(io, clientOptions(check), async ctx => {
+    const client = await ctx.client();
+    const body = await client.post('/updates/check', {
+      node: ctx.opts.node,
+    });
+
+    if (body.queued) {
+      ctx.out.result(body, () =>
+        ctx.out.success(`${ctx.opts.node} checks on its next round`)
+      );
+
+      return;
+    }
+
+    const nodes = await loadNodes(client, body.report.nodeId);
+
+    ctx.out.result(body, () => printNode(ctx, nodes[0]));
+  });
+};
+
+/**
+ * Registers `updates apply` and `updates cancel`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} updates - The `updates` command
+ * @returns {void}
+ */
+const registerChanges = (io, updates) => {
+  const apply = updates
+    .command('apply')
+    .argument('<target>', 'agent:claude, agent:codex (or claude, codex)')
+    .option('--node <id>', NODE)
+    .option('--version <version>', 'an exact version (default: the latest)')
+    .option(
+      '--after-drain',
+      'drain the node and wait for jobs that use the CLI instead of refusing'
+    )
+    .description('update an agent CLI on a node');
+
+  bind(io, clientOptions(apply, { yes: true }), async (ctx, target) => {
+    const id = targetId(target);
+    const where = ctx.opts.node ? ` on ${ctx.opts.node}` : '';
+
+    await ctx.confirm(
+      `Update ${id}${where}? The node stops taking jobs until it is done.`
+    );
+
+    const client = await ctx.client();
+    const body = await client.post('/updates/apply', {
+      node: ctx.opts.node,
+      target: id,
+      version: ctx.opts.version,
+      mode: ctx.opts.afterDrain ? 'after-drain' : 'now',
+      confirm: id,
+    });
+
+    ctx.out.result(body, data =>
+      ctx.out.success(
+        `${data.request.target} ${data.request.version} requested; follow it with vespiary updates ls`
+      )
+    );
+  });
+
+  const cancel = updates
+    .command('cancel')
+    .option('--node <id>', NODE)
+    .description('cancel a pending update that has not started installing');
+
+  bind(io, clientOptions(cancel), async ctx => {
+    const client = await ctx.client();
+    const nodes = await loadNodes(client, ctx.opts.node);
+    const node = ctx.opts.node
+      ? nodes[0]
+      : nodes.find((/** @type {any} */ row) => row.self);
+
+    const body = await client.delete(
+      `/updates/requests/${enc(node?.id ?? '')}`
+    );
+
+    // Another node's request is only marked: it closes once that node lets
+    // go of it, or reports the install it had already started.
+    if (body?.cancelling) {
+      ctx.out.result(
+        { node: node?.id, cancelled: false, cancelling: true },
+        () =>
+          ctx.out.success(
+            `asked ${node?.name} to cancel; it stays drained until it confirms (vespiary updates ls)`
+          )
+      );
+
+      return;
+    }
+
+    ctx.out.result({ node: node?.id, cancelled: true }, () =>
+      ctx.out.success(`cancelled the update on ${node?.name}`)
+    );
+  });
+};
+
+/**
+ * Registers `vespiary updates`: versions of the agent CLIs, system tools and
+ * Vespiary on every node, and agent CLI updates.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+export const registerUpdatesCommands = (io, program) => {
+  const updates = program
+    .command('updates')
+    .description('agent CLI, system and Vespiary versions, and updates');
+
+  registerReading(io, updates);
+  registerChanges(io, updates);
+};
