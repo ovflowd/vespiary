@@ -1,6 +1,6 @@
 import { hasErrorCode, notFound } from '#core/errors.mjs';
 
-import { CHANNEL_UPDATE_RETRIES } from '../constants.mjs';
+import { CHANNEL_KV_PREFIX, CHANNEL_UPDATE_RETRIES } from '../constants.mjs';
 
 /**
  * @import {
@@ -56,7 +56,7 @@ export const findChannel = async ({ services }, id) => {
  * Read-modify-write of `messaging.channels` with optimistic concurrency: a
  * concurrent update is retried a few times.
  *
- * @param {MessagingRouteContext} ctx - Route context
+ * @param {Pick<MessagingRouteContext, 'services'>} ctx - The services
  * @param {(channels: ChannelConfig[]) => ChannelConfig[]} change - Turns a copy
  * of the channels into the new list
  * @param {string} by - Who changes them
@@ -85,6 +85,31 @@ export const updateChannels = async ({ services }, change, by) => {
       }
     }
   }
+};
+
+/**
+ * Removes a channel from the settings, and the data its adapter kept. The
+ * Integrations page removes channels through here too.
+ *
+ * @param {Pick<MessagingRouteContext, 'services'>} ctx - The services
+ * @param {string} id - Channel id
+ * @param {string} by - Who removes it
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} E_NOT_FOUND when there is no such channel
+ */
+export const removeChannel = async (ctx, id, by) => {
+  await updateChannels(
+    ctx,
+    list => {
+      if (!list.some(channel => channel.id === id)) {
+        throw notFound(`messaging channel ${id} not found`);
+      }
+
+      return list.filter(channel => channel.id !== id);
+    },
+    by
+  );
+  await ctx.services.kv.clear(`${CHANNEL_KV_PREFIX}${id}`);
 };
 
 /**

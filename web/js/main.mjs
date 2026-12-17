@@ -7,10 +7,9 @@ import { Empty, Loading, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
-import { location, match } from './lib/router.mjs';
+import { location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { trackStatus } from './lib/status.mjs';
-import { AccountsPage } from './pages/accounts.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import {
   FirstPasskeyPage,
@@ -18,7 +17,7 @@ import {
   LoginPage,
   UnreachablePage,
 } from './pages/auth.mjs';
-import { GitPage } from './pages/git.mjs';
+import { IntegrationsPage } from './pages/integrations.mjs';
 import { JobPage } from './pages/job.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
@@ -35,6 +34,24 @@ import { UpdatesPage } from './pages/updates.mjs';
 import { UsagePage } from './pages/usage.mjs';
 
 /** @import { AuthState, Markup } from './types.d.ts' */
+
+/**
+ * Sends a page that moved to where it is now, keeping the query, so `?tab=`
+ * of the old Git page still picks the tab.
+ *
+ * @param {{ to: string }} props - The path it moved to
+ * @returns {Markup} A loading state until the hash changes
+ */
+const Redirect = ({ to }) => {
+  const search = location.value.query.toString();
+  const target = search ? `${to}?${search}` : to;
+
+  useEffect(() => {
+    navigate(target, { replace: true });
+  }, [target]);
+
+  return html`<${Loading} />`;
+};
 
 /**
  * Pattern, title and page of each route, first match wins.
@@ -58,9 +75,20 @@ const ROUTES = [
   ['/runners', 'Runners', () => html`<${RunnersPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
-  ['/accounts', 'Accounts', () => html`<${AccountsPage} />`],
-  ['/git', 'Git', () => html`<${GitPage} />`],
-  ['/messaging', 'Messaging & people', () => html`<${MessagingPage} />`],
+  ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
+  [
+    '/integrations/:section',
+    'Integrations',
+    params => html`<${IntegrationsPage} section=${params.section} />`,
+  ],
+  // Pages that moved into Integrations: old links and bookmarks still work.
+  [
+    '/accounts',
+    'Integrations',
+    () => html`<${Redirect} to="/integrations/agents" />`,
+  ],
+  ['/git', 'Integrations', () => html`<${Redirect} to="/integrations/git" />`],
+  ['/messaging', 'People', () => html`<${MessagingPage} />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],
   [
     '/settings/:section',

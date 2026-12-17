@@ -6,6 +6,9 @@ export const FILE_REMOTE_KINDS = Object.freeze(['sftp', 'scp', 'smb']);
 /** The kinds reached over SSH, which pin a host key. */
 export const SSH_KINDS = Object.freeze(['sftp', 'scp']);
 
+/** The alert raised when a remote's SSH host key no longer matches its pin. */
+export const HOST_KEY_ALERT = 'integration.host_key_changed';
+
 /** Samba transport protection: SMB3 encryption, or signing only. */
 export const SMB_PROTECTIONS = Object.freeze(['encrypt', 'sign']);
 

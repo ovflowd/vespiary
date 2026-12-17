@@ -273,6 +273,51 @@ const accessChecks = async (name, { credential, source, options, github }) => {
 };
 
 /**
+ * A GitHub pool's credential, its permissions and its scope's visibility:
+ * the checks that need GitHub, not this node's install. The Integrations page
+ * runs them as the pool's test from any node with the store.
+ *
+ * @param {Pick<Services, 'git' | 'runners' | 'secrets'>} services - Git
+ * accounts, pools and secrets
+ * @param {{ pool: RunnerPool, github: GithubDeps }} target - The pool and
+ * GitHub
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+export const githubCredentialChecks = async (services, { pool, github }) => {
+  const name = `pool ${pool.name}`;
+  const options = /** @type {GithubOptions} */ (
+    githubOptions.parse(pool.options)
+  );
+  /** @type {Awaited<ReturnType<typeof poolCredential>>} */
+  let found;
+
+  try {
+    found = await poolCredential(services, pool, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return [check(`${name} credential`, false, message)];
+  }
+
+  if (!found.credential) {
+    return [
+      check(
+        `${name} credential`,
+        false,
+        `none set: vespiary runners set ${pool.name} --account <git account>, --app-id <id> --app-key @key.pem, or --github-token -`
+      ),
+    ];
+  }
+
+  return accessChecks(name, {
+    credential: found.credential,
+    source: found.source,
+    options,
+    github,
+  });
+};
+
+/**
  * The checks of one GitHub pool: outbound access, free disk, the cached
  * runner, its credential and permissions, and its scope's visibility.
  *
@@ -296,36 +341,7 @@ export const githubPoolChecks = async (services, target) => {
     host,
   });
   const version = await versionCheck(name, { root, pool });
-  const checks = [...reached, disk, version];
-  /** @type {Awaited<ReturnType<typeof poolCredential>>} */
-  let found;
+  const granted = await githubCredentialChecks(services, { pool, github });
 
-  try {
-    found = await poolCredential(services, pool, options);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    return [...checks, check(`${name} credential`, false, message)];
-  }
-
-  if (!found.credential) {
-    checks.push(
-      check(
-        `${name} credential`,
-        false,
-        `none set: vespiary runners set ${pool.name} --account <git account>, --app-id <id> --app-key @key.pem, or --github-token -`
-      )
-    );
-
-    return checks;
-  }
-
-  const granted = await accessChecks(name, {
-    credential: found.credential,
-    source: found.source,
-    options,
-    github,
-  });
-
-  return [...checks, ...granted];
+  return [...reached, disk, version, ...granted];
 };

@@ -5,6 +5,9 @@ import { GIT_SOURCE, importGitRepo } from './project-git.mjs';
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
 
+/** The prefix of a file remote's integration id. */
+const FILE_SOURCE = 'file:';
+
 const WRITE_STATES = [
   'pending',
   'applying',
@@ -82,7 +85,12 @@ const importProject = async (ctx, source, path) => {
 
   const { opts } = ctx;
   const client = await ctx.client();
-  const remote = await client.get(`/sources/remotes/${enc(source)}`);
+  // `file:<remote>` is the remote's integration id, as `integrations ls`
+  // shows it.
+  const ref = source.startsWith(FILE_SOURCE)
+    ? source.slice(FILE_SOURCE.length)
+    : source;
+  const remote = await client.get(`/sources/remotes/${enc(ref)}`);
   const folder = path.replaceAll(/^\/+|\/+$/gu, '') || '.';
   const name = opts.name ?? nameFrom(folder === '.' ? remote.name : folder);
   const sync = {
@@ -195,7 +203,7 @@ export const registerImportCommands = (io, projects) => {
     .command('import')
     .argument(
       '<source>',
-      'a file remote (projects sources ls), or git:<account> (git accounts ls)'
+      'a file remote (projects sources ls, or file:<remote>), or git:<account> (git accounts ls)'
     )
     .argument('[path]', 'folder under its root, or owner/repo or URL', '.')
     .option('--name <name>', 'project name (default: the last path segment)')

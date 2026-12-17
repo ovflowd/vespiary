@@ -12,6 +12,7 @@ import {
   RESOURCES,
 } from './constants.mjs';
 import { claimTools } from './tools/claims.mjs';
+import { integrationTools } from './tools/integrations.mjs';
 import { jobTools } from './tools/jobs.mjs';
 import { nodeFileTools } from './tools/node-files.mjs';
 import { peopleTools } from './tools/people.mjs';
@@ -35,6 +36,7 @@ export const TOOLS = Object.freeze([
   ...queueTools,
   ...jobTools,
   ...peopleTools,
+  ...integrationTools,
   ...runnerTools,
   ...nodeFileTools,
 ]);

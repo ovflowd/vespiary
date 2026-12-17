@@ -127,14 +127,16 @@ const ServerFields = ({ draft, set, errors }) =>
 /**
  * Adds an SFTP server, SCP server or Samba share. POST /sources/remotes.
  *
- * @param {{ onDone: (remote: any) => void, onCancel: () => void }} props
- * - Called with the new remote, and the cancel handler
+ * @param
+ * {{ onDone: (remote: any) => void, onCancel: () => void, kind?: string }}
+ * props - Called with the new remote, the cancel handler, and the kind picked
+ * first
  * @returns {Markup} The form
  */
-export const RemoteForm = ({ onDone, onCancel }) => {
+export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
   const [draft, set] = useDraft({
     name: '',
-    kind: 'sftp',
+    kind,
     host: '',
     port: '',
     user: '',

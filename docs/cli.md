@@ -85,6 +85,9 @@ The rest are groups of subcommands:
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`
+- `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
+  `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
+  commands below
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
   `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
   through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
@@ -150,10 +153,11 @@ Most dashboard pages match the group of the same name. The others:
 - Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
-- Messaging & people: `messaging` and `people`.
+- Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,
+  `projects sources`, `runners` and `messaging`.
+- People: `people`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth`, `tokens`, `security log` and `audit`.
-- Git: `git`, `git accounts|profiles|map ...` and `git doctor`.
 
 Only the passkey ceremonies (registering a passkey, signing in and out) need a browser, since the
 CLI authenticates through the socket or a token.
@@ -169,6 +173,57 @@ vespiary config set swarm.maxConcurrentJobs 6
 vespiary config get messaging.approvals --json
 vespiary config edit orchestrator           # YAML in $EDITOR, applied with version checks
 ```
+
+## Integrations
+
+`vespiary integrations` lists every connection to something outside: provider accounts and the
+local model runtimes in use (`agent`), git accounts (`git`), SFTP, SCP and Samba remotes
+(`file`), GitHub Actions runner pools (`ci`) and chat channels (`chat`). It adds no second way to
+manage them: the records stay with their own groups, and an integration's id is
+`<group>:<id in its group>` (`agent:ac_…`, `git:ga_…`, `file:fr_…`, `ci:rn_…`, `chat:telegram`).
+Every command takes the group and a name instead of the id, as in `git:work`, or the kind and the
+name where names repeat across kinds, as provider account labels do: `agent:codex/default`. A name
+that fits several integrations is refused with the ids it could mean, never guessed.
+
+```sh
+vespiary integrations ls                     # every integration, its status and what uses it
+vespiary integrations ls --group git
+vespiary integrations kinds                  # every kind, and the command that adds one
+vespiary integrations add github work --secret -     # git accounts add work --host github.com ...
+vespiary integrations add claude --cli-login --login # accounts add claude --cli-login --login
+vespiary integrations add sftp web --host files.example --user deploy --key @~/.ssh/deploy
+vespiary integrations add telegram --bot-token env:TELEGRAM_BOT_TOKEN
+vespiary integrations add ollama qwen3-coder:30b     # config set providers.ollama.model ...
+vespiary integrations test git:work
+vespiary integrations login agent:codex/default     # accounts login
+vespiary integrations login git:app --scope "repo read:org"  # a git account's device sign-in
+vespiary integrations repos git:work --search site   # projects repos
+vespiary integrations repos file:web public          # projects sources browse
+vespiary integrations pin file:web           # projects sources pin
+vespiary integrations rm git:work --force
+```
+
+`add <kind>` runs the group's own command (`accounts add`, `git accounts add`, `projects sources
+add`, `runners add github`, `messaging add`, or `config set` for a local runtime's model) with the
+arguments given, adding the kind's host, type or remote kind when they are left out. `login`,
+`repos` and `pin` hand off the same way, over the same connection to the daemon, so `--token -`
+is read once. A git account's `login` keeps the client secret it has unless `--client-secret`
+gives another, and `--scope` asks for other scopes than the default. `test` runs the group's own
+test (the provider's account
+check, the git host, a listing of the remote's root, the runner pool's GitHub credential and
+permissions, or a test message to the channel's group, which only the cluster leader can send) and
+keeps the outcome, which `ls` shows as the status: `ok`, `failing`, `untested` or `disabled`. A
+kept test stops counting once what it checked changes, however that happened: a new key or token,
+a re-pinned host key, a local runtime's new model, or a channel made again under the same id. A
+file remote whose server showed another host key since its pin and its last test is `failing`.
+
+`rm` is refused while something uses the integration, and names what. `--force` first detaches
+what can be detached: projects mapped to a git account fall back to their host's default account,
+profiles lose their account, and orchestrators pinned to a provider account pick one by weight
+again. Projects importing from a file remote and runner pools registering with a git account are
+never detached: remove or move them first. Local model runtimes ship with Vespiary and are turned
+off with `config set providers.<id>.enabled false` instead. Runner pools are listed to admins only,
+as `runners ls` is.
 
 ## Importing from Git accounts
 
@@ -283,7 +338,8 @@ vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-gla
 # A deploy key generated here: register the printed public key on the repository
 vespiary git accounts add deploy --host git.example.com --type generic --method ssh --generate
 
-# The OAuth device flow, with the client id of an App you registered
+# The OAuth device flow, with the client id of an App you registered; signed in again
+# without --client-secret, the account keeps the client secret it has
 vespiary git accounts login me --host github.com --client-id Iv1.0123456789abcdef
 
 vespiary git accounts test work     # who it is, scopes, expiry, push access per repository

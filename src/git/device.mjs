@@ -6,12 +6,15 @@ import {
   DEVICE_MAX_ACTIVE,
   DEVICE_RETAIN_MS,
 } from './constants.mjs';
+import { accountSecret, parseOauthSecret } from './credentials.mjs';
 import { webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { DeviceSessionView, HostDeps } from './types.d.ts' */
+/**
+ * @import { DeviceSessionView, GitAccountRecord, HostDeps } from './types.d.ts'
+ */
 
 /**
  * @typedef {object} DeviceStart
@@ -44,7 +47,8 @@ import { expectOk, hostRequest } from './http.mjs';
 /**
  * @typedef {object} Manager
  * @property {Map<string, DeviceSession>} sessions - Sessions by id
- * @property {Pick<Services, 'git' | 'audit'>} services - Where accounts go
+ * @property {Pick<Services, 'git' | 'audit' | 'secrets'>} services - Where
+ * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
  * @property {Pick<Logger, 'warn'>} log - Where poll failures go
  */
@@ -113,8 +117,31 @@ const finish = (manager, session, { state, detail }) => {
 };
 
 /**
+ * The client secret an `oauth` account kept, for a sign-in again that gives
+ * none: the person rarely has it at hand, and GitHub refreshes need it.
+ *
+ * @param {Pick<Services, 'secrets'>} services - The secrets
+ * @param {GitAccountRecord} account - The account signed in again
+ * @returns {Promise<string | null>} The client secret, or null
+ */
+const keptClientSecret = async (services, account) => {
+  if (account.method !== 'oauth') {
+    return null;
+  }
+
+  try {
+    const value = await accountSecret(services, account);
+
+    return parseOauthSecret(value).clientSecret;
+  } catch {
+    // An unreadable old secret must not stop the new sign-in.
+    return null;
+  }
+};
+
+/**
  * Stores the token as an account: a new one, or the one of that label signed
- * in again.
+ * in again, which keeps its client secret unless the sign-in gave another.
  *
  * @param {Manager} manager - The services and the clock
  * @param {DeviceSession} session - The session
@@ -124,16 +151,21 @@ const finish = (manager, session, { state, detail }) => {
 const storeToken = async (manager, session, body) => {
   const { services, host } = manager;
   const { input } = session;
+  const accounts = await services.git.listAccounts();
+  const existing = accounts.find(account => account.label === input.label);
+  let clientSecret = input.clientSecret ?? null;
+  if (!clientSecret && existing) {
+    clientSecret = await keptClientSecret(services, existing);
+  }
+
   const secret = JSON.stringify({
     accessToken: body.access_token,
     refreshToken: body.refresh_token ?? null,
-    clientSecret: input.clientSecret ?? null,
+    clientSecret,
   });
   const expiresAt = body.expires_in
     ? host.now() + Number(body.expires_in) * 1000
     : null;
-  const accounts = await services.git.listAccounts();
-  const existing = accounts.find(account => account.label === input.label);
   if (existing) {
     const updated = await services.git.updateAccount(existing.id, {
       secret,

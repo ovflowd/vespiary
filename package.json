@@ -38,6 +38,7 @@
     "#core/*": "./src/core/*",
     "#executor/*": "./src/executor/*",
     "#git/*": "./src/git/*",
+    "#integrations/*": "./src/integrations/*",
     "#janitor/*": "./src/janitor/*",
     "#mcp/*": "./src/mcp/*",
     "#messaging/*": "./src/messaging/*",

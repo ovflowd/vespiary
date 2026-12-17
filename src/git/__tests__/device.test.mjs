@@ -88,6 +88,62 @@ describe('git device sign-in', () => {
     devices.stop();
   });
 
+  it('keeps the client secret of an account signed in again without one', async () => {
+    await using t = await createTestServices();
+    const host = github([
+      { access_token: 'ghu_second', refresh_token: 'ghr_2', expires_in: 60 },
+      { access_token: 'ghu_third', refresh_token: 'ghr_3', expires_in: 60 },
+    ]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    await t.services.git.createAccount({
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'oauth',
+      clientId: 'Iv1.abc',
+      secret: JSON.stringify({
+        accessToken: 'ghu_first',
+        refreshToken: 'ghr_1',
+        clientSecret: 'shh',
+      }),
+    });
+    /**
+     * Signs `me` in again and reads its secret.
+     *
+     * @param {string | undefined} clientSecret - The sign-in's client secret
+     * @returns {Promise<any>} The stored secret
+     */
+    const signIn = async clientSecret => {
+      const start = await devices.start('admin', {
+        label: 'me',
+        host: 'github.com',
+        hostType: 'github',
+        clientId: 'Iv1.abc',
+        clientSecret,
+      });
+      const done = await devices.pollNow(start.id, 'admin');
+      assert.equal(done.state, 'done');
+      const account = await t.services.git.getAccount('me');
+      const stored = await t.services.secrets.resolve(account.secretRef);
+
+      return JSON.parse(String(stored));
+    };
+
+    const kept = await signIn(undefined);
+    assert.deepEqual(kept, {
+      accessToken: 'ghu_second',
+      refreshToken: 'ghr_2',
+      clientSecret: 'shh',
+    });
+    const replaced = await signIn('new');
+    assert.equal(replaced.clientSecret, 'new');
+    devices.stop();
+  });
+
   it('ends on a denial, can be cancelled, and refuses hosts without the flow', async () => {
     await using t = await createTestServices();
     const host = github([

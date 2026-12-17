@@ -1,11 +1,10 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { ChannelCard } from '../components/channels/channel-card.mjs';
 import { ChannelForm } from '../components/channels/channel-form.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { PeoplePanel } from '../components/people.mjs';
-import { TabPanel, Tabs } from '../components/tabs.mjs';
 import {
   Card,
   Empty,
@@ -16,21 +15,17 @@ import {
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href, location, setQuery } from '../lib/router.mjs';
+import { href, location, navigate } from '../lib/router.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-const TABS = [
-  { id: 'channels', label: 'Channels' },
-  { id: 'people', label: 'People & identities' },
-];
-
 /**
- * The chat channels, each as a card, and a dialog to add one.
+ * The chat channels, each as a card, and a dialog to add one: the Chat
+ * section of the Integrations page.
  *
  * @returns {Markup} The panel
  */
-const ChannelsPanel = () => {
+export const ChannelsPanel = () => {
   const messaging = useResource(
     signal => api.get('/messaging/channels', { signal }),
     [],
@@ -83,25 +78,25 @@ const ChannelsPanel = () => {
 };
 
 /**
- * Chat channels and the humans Vespiary talks to, one tab each.
+ * The humans Vespiary talks to. Chat channels moved to the Integrations page;
+ * links to the old Channels tab go there.
  *
  * @returns {Markup} The page
  */
 export const MessagingPage = () => {
-  const tab =
-    location.value.query.get('tab') === 'people' ? 'people' : 'channels';
+  const channels = location.value.query.get('tab') === 'channels';
+
+  useEffect(() => {
+    if (channels) {
+      navigate('/integrations/chat', { replace: true });
+    }
+  }, [channels]);
 
   return html`<${PageHeader}
-      title="Messaging & people"
-      description="Chat channels and the humans Vespiary talks to."
-    />
-    <${Tabs}
-      label="Messaging"
-      value=${tab}
-      onChange=${(/** @type {string} */ next) => setQuery({ tab: next === 'channels' ? null : next })}
-      tabs=${TABS}
-    />
-    <${TabPanel} id=${tab}
-      >${tab === 'people' ? html`<${PeoplePanel} />` : html`<${ChannelsPanel} />`}<//
-    >`;
+      title="People"
+      description="The humans Vespiary talks to, their roles and the chat identities that reach them."
+    >
+      <a class="button" href=${href('/integrations/chat')}>Chat channels</a>
+    <//>
+    <${PeoplePanel} />`;
 };

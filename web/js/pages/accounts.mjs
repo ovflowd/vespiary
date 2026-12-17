@@ -11,7 +11,6 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  PageHeader,
 } from '../components/ui.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
@@ -98,11 +97,11 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
 
 /**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
- * on this node.
+ * on this node: the Agents section of the Integrations page.
  *
- * @returns {Markup} The page
+ * @returns {Markup} The panel
  */
-export const AccountsPage = () => {
+export const AccountsPanel = () => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
@@ -114,10 +113,13 @@ export const AccountsPage = () => {
     list.filter(account => account.provider === provider.id)
   );
 
-  return html`<${PageHeader}
-      title="Accounts"
-      description="Credentials the agents run with. Several per provider are rotated by weight, the one with the most usage left first, and skipped while rate-limited or out of usage."
-    >
+  return html`<div class="stack">
+    <div class="row between">
+      <p class="muted">
+        Credentials the agents run with. Several per provider are rotated by
+        weight, the one with the most usage left first, and skipped while
+        rate-limited or out of usage.
+      </p>
       <button
         type="button"
         class="primary"
@@ -125,38 +127,37 @@ export const AccountsPage = () => {
       >
         <${Icon} name="plus" />Add account
       </button>
-    <//>
-    <div class="stack">
-      <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
-      <${Loaded}
-        loading=${accounts.loading}
-        empty=${sorted.length === 0}
-        fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key, an OAuth token, or use a CLI login on the nodes.<//><//>`}
-      >
-        <${DataTable}
-          class="card flush table-wrap"
-          caption="Accounts"
-          columns=${COLUMNS}
-        >
-          ${sorted.map(
-            account =>
-              html`<${AccountRow}
-                account=${account}
-                windows=${windows.get(account.id)}
-                reload=${accounts.reload}
-                onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
-                onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
-              />`
-          )}
-        <//>
-      <//>
-      <${ProviderStatus} />
     </div>
+    <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
+    <${Loaded}
+      loading=${accounts.loading}
+      empty=${sorted.length === 0}
+      fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key, an OAuth token, or use a CLI login on the nodes.<//><//>`}
+    >
+      <${DataTable}
+        class="card flush table-wrap"
+        caption="Accounts"
+        columns=${COLUMNS}
+      >
+        ${sorted.map(
+          account =>
+            html`<${AccountRow}
+              account=${account}
+              windows=${windows.get(account.id)}
+              reload=${accounts.reload}
+              onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
+              onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
+            />`
+        )}
+      <//>
+    <//>
+    <${ProviderStatus} />
     <${AccountDialogs}
       adding=${Boolean(dialog.adding)}
       replacing=${dialog.replacing}
       loggingIn=${dialog.loggingIn}
       open=${setDialog}
       reload=${accounts.reload}
-    />`;
+    />
+  </div>`;
 };

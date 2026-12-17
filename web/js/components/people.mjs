@@ -229,7 +229,7 @@ const PeopleDialogs = ({ adding, editing, linkCode, close, saved }) =>
 
 /**
  * People, their roles and chat identities, and link codes. Used by the
- * Messaging page and the setup wizard.
+ * People page and the setup wizard.
  *
  * @param {{ compact?: boolean }} props - `compact` stacks the cards instead of
  * a grid

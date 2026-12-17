@@ -2,10 +2,10 @@ import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
-import { CHANNEL_KV_PREFIX } from '../constants.mjs';
 import {
   describeChannel,
   findChannel,
+  removeChannel,
   updateChannels,
 } from './channel-store.mjs';
 import { channelParams, createBody, groupBody, patchBody } from './schemas.mjs';
@@ -205,18 +205,7 @@ const patchChannel = async (ctx, request) => {
 const deleteChannel = async (ctx, request, reply) => {
   const { id } = validate(channelParams, request.params, 'params');
 
-  await updateChannels(
-    ctx,
-    list => {
-      if (!list.some(channel => channel.id === id)) {
-        throw notFound(`messaging channel ${id} not found`);
-      }
-
-      return list.filter(channel => channel.id !== id);
-    },
-    actorOf(request).by
-  );
-  await ctx.services.kv.clear(`${CHANNEL_KV_PREFIX}${id}`);
+  await removeChannel(ctx, id, actorOf(request).by);
   await audit(ctx.services, request, {
     action: 'messaging.channel.delete',
     target: id,

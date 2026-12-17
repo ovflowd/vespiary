@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createGitModule } from '#git/index.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
@@ -404,6 +405,36 @@ async function fileRemoteRoutes() {
   await run(['projects', 'sources', 'rm', 'web', '--yes'], { check: true });
 }
 
+/**
+ * Reaches the Integrations routes the dashboard calls, adding a channel
+ * through the umbrella's hand-off to `messaging add`. The channel is not
+ * connected on a node without the hub, so its test answers 503 and still
+ * reaches the route.
+ *
+ * @returns {Promise<void>}
+ */
+async function integrationRoutes() {
+  await run(['integrations', 'kinds'], { check: true });
+  await run(
+    [
+      'integrations',
+      'add',
+      'telegram',
+      '--id',
+      'umbrella',
+      '--bot-token',
+      '-',
+      '--disabled',
+    ],
+    { stdin: '123456:umbrella-token\n', check: true }
+  );
+  await run(['integrations', 'ls'], { check: true });
+  await run(['integrations', 'ls', '--group', 'chat'], { check: true });
+  await run(['integrations', 'show', 'chat:umbrella'], { check: true });
+  await run(['integrations', 'test', 'chat:umbrella']);
+  await run(['integrations', 'rm', 'chat:umbrella', '--yes'], { check: true });
+}
+
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'vsp-parity-'));
   // Sign-ins run on pipes: a test must not need tmux.
@@ -415,6 +446,14 @@ before(async () => {
 
       if (module.name === 'sources') {
         return createSourcesModule({ fetch: gitHost.fetch });
+      }
+
+      if (module.name === 'integrations') {
+        return createIntegrationsModule({
+          fetch: /** @type {typeof fetch} */ (
+            /** @type {unknown} */ (gitHost.fetch)
+          ),
+        });
       }
 
       return module.name === 'git'
@@ -770,6 +809,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['usage', 'limits'], { check: true });
       await run(['audit'], { check: true });
       await gitRoutes();
+      await integrationRoutes();
       await run(['projects', 'rm', 'demo', '--yes'], { check: true });
       await run(['people', 'rm', 'alice', '--yes'], { check: true });
 

@@ -149,19 +149,21 @@ const DeviceFields = ({ draft, set }) =>
 /**
  * Signs an account in with the OAuth device flow: Vespiary shows a code, the
  * person enters it at the host, and the token is stored without anyone
- * pasting it.
+ * pasting it. Given an account, it signs that one in again; the account keeps
+ * the client secret it has.
  *
- * @param {{ onDone: () => void }} props - Called when finished
+ * @param {{ account?: any, onDone: () => void }} props - The account to sign
+ * in again, if any, and what is called when finished
  * @returns {Markup} The form, then the code
  */
-export const DeviceSignIn = ({ onDone }) => {
+export const DeviceSignIn = ({ account, onDone }) => {
   const [draft, set] = useDraft(
     /** @type {DeviceDraft} */ ({
-      label: '',
-      host: 'github.com',
-      hostType: 'github',
-      clientId: '',
-      isDefault: true,
+      label: account?.label ?? '',
+      host: account?.host ?? 'github.com',
+      hostType: account?.hostType ?? 'github',
+      clientId: account?.clientId ?? '',
+      isDefault: account?.isDefault ?? true,
     })
   );
   const [session, setSession] = useState(/** @type {any} */ (null));
@@ -172,6 +174,7 @@ export const DeviceSignIn = ({ onDone }) => {
       host: draft.host.trim(),
       hostType: draft.hostType,
       clientId: draft.clientId.trim(),
+      ...(account?.apiUrl ? { apiUrl: account.apiUrl } : {}),
       isDefault: draft.isDefault,
     });
     setSession(started);

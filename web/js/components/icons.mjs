@@ -36,6 +36,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M15.5 7.5l3 3L22 7l-3-3',
   ],
   messaging: ['M4 4h16v12H5.2L4 17.2z', 'M8 9h8', 'M8 12h5'],
+  integrations: ['M9 2v6', 'M15 2v6', 'M6 8h12v3a6 6 0 0 1-12 0z', 'M12 17v5'],
   git: [
     'M6 3v12',
     'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',

@@ -170,6 +170,18 @@ satellite, runs the provider as orchestrator), and `node` names the node, since 
 | `POST /messaging/notify`                                                                          | O    | Send a message                                                                                                                     |
 | `GET /messaging/brief`, `POST /messaging/brief`                                                   | R, A | Preview the daily brief, or send it now                                                                                            |
 
+### Integrations
+
+| Route                              | Who | What                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /integrations?group=`         | R   | Every [integration](cli.md#integrations) (`agent`, `git`, `file`, `ci`, `chat`): `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. Runner pools (`ci`) and pool users only for admins                                                                                                 |
+| `GET /integrations/kinds`          | R   | Every kind, with its group and the command that adds one                                                                                                                                                                                                                                                                           |
+| `GET /integrations/:id`            | R   | One integration, by `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, here and on the routes below                                                                                                                      |
+| `POST /integrations/:id/test`      | A   | Run the group's own test and keep its outcome: `{ ok, detail, at, integration }`. A chat channel's test on a node that does not lead is a 503 and is not kept                                                                                                                                                                      |
+| `DELETE /integrations/:id?force=1` | A   | Remove it through its group's service: `{ id, detached }`, audited under the group's own action (`account.delete`, `git.account.delete`, …). In use, a 409 whose `details` are `{ code: 'INTEGRATION_IN_USE', users }`; `force` detaches the users that can be detached first. A local model runtime (`removable: false`) is a 400 |
+
+Adding, changing and signing an integration in stay on each group's routes below.
+
 ### Git
 
 | Route                                                                     | Who   | What                                                                                                            |

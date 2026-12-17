@@ -5,8 +5,8 @@ Each **channel** is one bot on one platform, with one **group** (a group chat, o
 channel) for progress, commands and approvals, plus direct messages with the people it knows. You
 can add several channels. Only the cluster leader connects them.
 
-This page uses the CLI. The dashboard's Messaging page does the same with guided steps, a live
-WhatsApp QR code and group pickers.
+This page uses the CLI. The dashboard's Integrations page does the same under Chat, with guided
+steps, a live WhatsApp QR code and group pickers; people are on its People page.
 
 ## People and identities
 
