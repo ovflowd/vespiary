@@ -59,6 +59,15 @@ export interface RegisteredPasskey {
   signedIn: boolean;
 }
 
+/** A provider usage window (5-hour session, weekly) as a run reported it. */
+export interface UsageWindow {
+  kind: string;
+  usedPercent: number | null;
+  resetsAt: number | null;
+  windowMinutes: number | null;
+  observedAt: number;
+}
+
 /** GET /status. */
 export interface Status {
   now: number;
@@ -74,6 +83,7 @@ export interface Status {
     state: string;
     at: number | null;
     nodeId: string | null;
+    usageWindows?: UsageWindow[];
     [key: string]: any;
   };
   jobs: Record<string, number>;

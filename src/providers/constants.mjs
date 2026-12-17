@@ -85,3 +85,48 @@ export const KEY_CHECKS = Object.freeze({
     headers: bearerHeaders,
   },
 });
+
+/**
+ * Claude Code's names for its subscription windows (`rateLimitType` in a
+ * `rate_limit_event`, the keys of the status line's `rate_limits`) and what
+ * Vespiary calls them. `overage` is paid extra usage, not a limit.
+ */
+export const CLAUDE_WINDOW_KINDS = Object.freeze(
+  /** @type {Record<string, { kind: string, minutes: number }>} */ ({
+    five_hour: { kind: 'session', minutes: 300 },
+    seven_day: { kind: 'weekly', minutes: 10_080 },
+    seven_day_opus: { kind: 'weekly_opus', minutes: 10_080 },
+    seven_day_sonnet: { kind: 'weekly_sonnet', minutes: 10_080 },
+  })
+);
+
+/**
+ * Claude Code's `overageStatus` values under which paid extra usage still
+ * serves requests once a window is used up.
+ */
+export const CLAUDE_OVERAGE_ALLOWED = new Set(['allowed', 'allowed_warning']);
+
+/** A Codex window up to this long is the session window. */
+export const SESSION_WINDOW_MAX_MINUTES = 24 * 60;
+
+/** A Codex window at least this long is the weekly one. */
+export const WEEKLY_WINDOW_MIN_MINUTES = 6 * 24 * 60;
+
+/** Codex's session logs, inside CODEX_HOME. */
+export const CODEX_SESSIONS_DIR = 'sessions';
+
+/**
+ * How much of Codex's session logs is read for the newest windows: the newest
+ * day folders, the newest logs of each, and the end of the newest log.
+ */
+export const CODEX_WINDOW_SCAN = Object.freeze({
+  days: 2,
+  files: 20,
+  bytes: 512 * 1024,
+});
+
+/**
+ * Two reports of a window whose resets are closer than this describe the same
+ * window (Claude Code rounds its resets to the second, Codex counts them down).
+ */
+export const SAME_RESET_MS = 60_000;

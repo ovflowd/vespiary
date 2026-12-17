@@ -95,7 +95,8 @@ export function createFakeTmux() {
  * A provider adapter that records its build options and runs a small node
  * script for headless turns.
  * @param {{ headlessScript?: string, interactive?: boolean, headless?: boolean, sessionUsage?: boolean,
- *   detected?: DetectResult, interactiveEnv?: Record<string, string> }} [options]
+ *   detected?: DetectResult, interactiveEnv?: Record<string, string>,
+ *   readUsageWindows?: ProviderAdapter['readUsageWindows'] }} [options]
  */
 export function createFakeProvider(options = {}) {
   /** @type {BuildOptions[]} */
@@ -120,6 +121,7 @@ export function createFakeProvider(options = {}) {
     },
     checkRole: () => null,
     sessionUsage: options.sessionUsage,
+    readUsageWindows: options.readUsageWindows,
     detect: async () =>
       options.detected ?? { installed: true, version: '1.0.0' },
     buildExec() {
@@ -135,7 +137,13 @@ export function createFakeProvider(options = {}) {
           ...(opts.resume ? ['--continue'] : []),
           String(opts.initialPrompt),
         ],
-        env: { FAKE_PROVIDER_ENV: '1', ...options.interactiveEnv },
+        env: {
+          FAKE_PROVIDER_ENV: '1',
+          ...(opts.statusLine && {
+            VESPIARY_STATUS_LINE_FILE: opts.statusLine.file,
+          }),
+          ...options.interactiveEnv,
+        },
         stdin: 'ignore',
         files: [
           {

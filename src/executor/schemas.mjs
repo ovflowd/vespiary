@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 
 import {
   DEFAULT_CANCEL_GRACE_MS,
@@ -76,6 +77,7 @@ export const jobStatusSchema = z.object({
       })
     )
     .max(1000),
+  windows: lenientWindowsSchema.optional(),
   startedAt: z.number(),
   finishedAt: z.number(),
 });

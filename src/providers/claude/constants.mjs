@@ -83,3 +83,6 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
   prompt: [/^[>❯] \S/],
   reply: [/^\s*[⏺●⎿]/],
 });
+
+/** The most a status line command reads of its input. */
+export const STATUS_LINE_INPUT_MAX = 1024 * 1024;

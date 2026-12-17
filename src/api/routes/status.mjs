@@ -67,6 +67,9 @@ const getStatus = async ctx => {
     USAGE_LIMITED_KV.key
   );
   const nodes = await services.nodes.list();
+  const windows = await services.usageWindows.ofOrchestrator(
+    orchestrator?.data
+  );
 
   return {
     now,
@@ -90,6 +93,7 @@ const getStatus = async ctx => {
             mode: null,
           }),
       usageLimited: usageLimited ?? null,
+      usageWindows: windows?.windows ?? [],
     },
     jobs: counts,
     requests: { open: openRequests },

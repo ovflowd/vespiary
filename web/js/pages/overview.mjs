@@ -12,6 +12,7 @@ import {
   StateBadge,
   Time,
 } from '../components/ui.mjs';
+import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { compact, DASH, dateTime, totalTokens, usd } from '../lib/format.mjs';
@@ -161,6 +162,7 @@ const OrchestratorCard = ({ current, leader }) => {
             ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}<//>` : null}
             ${orchestrator.model ? html`<${Entry} term="Model">${orchestrator.model}<//>` : null}
             <${Entry} term="Leader">${leaderName}<//>
+            ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
           </dl>`
         : html`<${Loading} />`
     }

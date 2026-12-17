@@ -20,10 +20,10 @@ dark theme unless you pick one. Everything it does, the CLI does too
 | Orchestrator       | State, provider, model and mode, start, stop, restart, nudge, the board, the tmux pane read-only                                     |
 | Requests           | Requests from people and agents, replies, message the orchestrator                                                                   |
 | Approvals          | Pending approvals to approve or deny, and history                                                                                    |
-| Usage              | Tokens and cost per day, provider, account, model, job, node or role                                                                 |
+| Usage              | Tokens and cost per day, provider, account, model, job, node or role, and each account's 5-hour and weekly usage limits              |
 | Nodes              | Nodes with health, capacity, running jobs, CPU, memory and disk, the leader, drain, remove, disk cleanup, how to add one             |
 | Projects           | Add, edit and remove projects: source, default branch, setup command, labels, pushing                                                |
-| Accounts           | Provider accounts: add, test, weight, enable, remove                                                                                 |
+| Accounts           | Provider accounts: add, test, weight, enable, remove, and how much of their usage limits is left                                     |
 | Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, identities, link codes               |
 | Settings           | Every settings section as a form generated from its schema, with reset                                                               |
 | Security           | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                          |

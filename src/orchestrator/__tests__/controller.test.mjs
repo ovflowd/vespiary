@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { LAUNCHER_PATH } from '../launch.mjs';
@@ -630,6 +631,36 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(latest?.data.model, 'fake-2');
   });
 
+  it('records the usage windows a turn reported and shows them in the status', async () => {
+    // Within a week of the manual clock's start, or the daemon bounds it.
+    const resetsAt = Date.UTC(2026, 0, 3);
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: false,
+        headlessScript: `process.stdin.resume(); process.stdin.on("end", () => {
+          process.stdout.write(JSON.stringify({ type: "limits", windows: [{ kind: "weekly", usedPercent: 61, resetsAt: ${resetsAt}, windowMinutes: 10080 }] }) + "\\n");
+          process.stdout.write(JSON.stringify({ type: "result", text: "done", sessionId: "s" }) + "\\n");
+        });`,
+      }),
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await idle(h);
+    const status = await h.orchestrator.status();
+    assert.deepEqual(
+      status.usageWindows.map(window => [
+        window.kind,
+        window.usedPercent,
+        window.resetsAt,
+      ]),
+      [['weekly', 61, resetsAt]]
+    );
+    const latest = await h.services.eventsLog.latest('orchestrator.state');
+    assert.equal(latest?.data.accountId, null);
+  });
+
   it('wakes on events with a turn that resumes the session', async () => {
     await h.orchestrator.tick();
     await waitUntil(
@@ -1088,5 +1119,59 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     } finally {
       await rm(configDir, { recursive: true, force: true });
     }
+  });
+
+  it("never records the last session's status line under the next session's account", async () => {
+    await open({ readUsageWindows: readStatusLineWindows }, 'tmux');
+    const first = await addAccount(h, 'a');
+    await h.orchestrator.tick();
+    const file = join(h.paths.orchestrator, '.vespiary', 'status-line.json');
+    /** @param {number} used */
+    const statusLine = used =>
+      writeFile(
+        file,
+        JSON.stringify({
+          observedAt: h.clock.now(),
+          windows: [
+            {
+              kind: 'session',
+              usedPercent: used,
+              resetsAt: null,
+              windowMinutes: 300,
+            },
+          ],
+        })
+      );
+    await statusLine(100);
+    h.clock.advance(2 * MIN);
+    await h.orchestrator.tick();
+    const full = await h.services.usageWindows.get({
+      provider: 'claude',
+      accountId: first.id,
+    });
+    assert.equal(full?.windows[0]?.usedPercent, 100);
+
+    await h.services.accounts.update(first.id, { enabled: false });
+    const second = await addAccount(h, 'b');
+    h.clock.advance(5 * MIN);
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    assert.equal(h.provider.builds.at(-1)?.account?.id, second.id);
+    h.clock.advance(2 * MIN);
+    await h.orchestrator.tick();
+    const stale = await h.services.usageWindows.get({
+      provider: 'claude',
+      accountId: second.id,
+    });
+    assert.equal(stale, null);
+
+    await statusLine(12);
+    h.clock.advance(2 * MIN);
+    await h.orchestrator.tick();
+    const fresh = await h.services.usageWindows.get({
+      provider: 'claude',
+      accountId: second.id,
+    });
+    assert.equal(fresh?.windows[0]?.usedPercent, 12);
   });
 });

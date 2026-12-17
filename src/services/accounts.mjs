@@ -15,6 +15,7 @@ import {
   SECRET_MAX_BYTES,
 } from './constants.mjs';
 import { refToId } from './secrets.mjs';
+import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -335,6 +336,10 @@ const update = async (deps, id, patch) => {
       );
     }
 
+    if (data.secret !== undefined) {
+      await forgetAccountWindows(deps, id);
+    }
+
     if (data.secret === null && row.secret_id) {
       await deps.secretsService.remove(row.secret_id);
     }
@@ -355,6 +360,7 @@ const remove = (deps, id) =>
     const row = await getRow(deps, id);
 
     await deps.store.run('DELETE FROM accounts WHERE id = ?', [id]);
+    await forgetAccountWindows(deps, id);
 
     if (!row.secret_id) {
       return;
@@ -416,7 +422,8 @@ const setError = async ({ store, clock }, id, error) => {
 
 /**
  * Enabled accounts for a provider, best candidate first: no recent error
- * inside `cooldownMs` and no usage limit before its reset, then higher weight,
+ * inside `cooldownMs`, no usage limit before its reset and no usage window
+ * reported full, then higher weight, then more headroom in its usage windows,
  * then least recently used.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
@@ -429,17 +436,14 @@ const candidates = async (deps, provider, options = {}) => {
   const cooldownMs = options.cooldownMs ?? ACCOUNT_COOLDOWN_MS;
   const now = deps.clock.now();
   const accounts = await list(deps, { provider, enabled: true });
+  const free = accounts.filter(
+    account =>
+      (account.lastErrorAt === null ||
+        now - account.lastErrorAt >= cooldownMs) &&
+      !limitedNow(account, now)
+  );
 
-  return accounts
-    .filter(
-      account =>
-        (account.lastErrorAt === null ||
-          now - account.lastErrorAt >= cooldownMs) &&
-        !limitedNow(account, now)
-    )
-    .toSorted(
-      (a, b) => b.weight - a.weight || (a.lastUsedAt ?? 0) - (b.lastUsedAt ?? 0)
-    );
+  return rankByHeadroom(deps, free, now);
 };
 
 /**

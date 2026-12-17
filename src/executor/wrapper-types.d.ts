@@ -5,7 +5,12 @@ import type { FileHandle } from 'node:fs/promises';
 import type { z } from 'zod';
 
 import type { Paths } from '#core/types.d.ts';
-import type { ProviderEvent, UsageEntry } from '#providers/types.d.ts';
+import type {
+  ObservedWindow,
+  ProviderAdapter,
+  ProviderEvent,
+  UsageEntry,
+} from '#providers/types.d.ts';
 
 import type {
   agentReplySchema,
@@ -42,6 +47,8 @@ export interface JobStatus {
   sessionId: string | null;
   resultText: string;
   usage: UsageEntry[];
+  /** The account's usage windows the run reported, if any. */
+  windows?: ObservedWindow[];
   startedAt: number;
   finishedAt: number;
 }
@@ -109,6 +116,7 @@ export interface CollectedOutput {
   lastError: string | null;
   isError: boolean;
   usage: UsageEntry[];
+  windows: ObservedWindow[];
 }
 
 export interface OutputCollector {
@@ -147,6 +155,8 @@ export interface WrapperRun {
   env: Record<string, string>;
   pidInfo: PidInfo;
   parseOutputLine: (line: string) => ProviderEvent | null;
+  /** The provider, when the launch names a known one. */
+  adapter: ProviderAdapter | null;
 }
 
 /** The agent's streams, and the collector its stdout goes to. */

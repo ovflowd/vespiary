@@ -4,6 +4,7 @@ import { choice, intArg } from '../arguments.mjs';
 import { USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { fetchLimits, LIMIT_COLUMNS, limitRows } from '../usage-windows.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io, Output } from '../types.d.ts' */
@@ -34,6 +35,32 @@ const printUsage = (out, usage) => {
 
   out.line();
   out.table([{ ...usage.totals, key: 'total' }], USAGE_COLUMNS);
+};
+
+/**
+ * Registers `vespiary usage limits`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} usage - The `usage` command
+ * @returns {void}
+ */
+const registerLimits = (io, usage) => {
+  const limits = usage
+    .command('limits')
+    .description(
+      'the 5-hour and weekly usage windows of each account, as runs last reported them'
+    );
+
+  bind(io, clientOptions(limits), async ctx => {
+    const client = await ctx.client();
+    const records = await fetchLimits(client);
+
+    ctx.out.result({ limits: records }, data =>
+      ctx.out.table(limitRows(data.limits), LIMIT_COLUMNS, {
+        empty: 'no usage windows reported yet',
+      })
+    );
+  });
 };
 
 /**
@@ -69,6 +96,8 @@ export const registerReportCommands = (io, program) => {
 
     ctx.out.result(body, data => printUsage(ctx.out, data));
   });
+
+  registerLimits(io, usage);
 
   const audit = program
     .command('audit')

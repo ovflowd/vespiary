@@ -22,6 +22,7 @@ import type { createRequestsService } from './requests.mjs';
 import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
 import type { createTokensService } from './tokens.mjs';
+import type { createUsageWindowsService } from './usage-windows.mjs';
 import type { createUsageService } from './usage.mjs';
 import type { createWebSessionsService } from './web-sessions.mjs';
 
@@ -127,6 +128,7 @@ export type SamplesService = ReturnType<typeof createSamplesService>;
 export type SecretsService = ReturnType<typeof createSecretsService>;
 export type TokensService = ReturnType<typeof createTokensService>;
 export type UsageService = ReturnType<typeof createUsageService>;
+export type UsageWindowsService = ReturnType<typeof createUsageWindowsService>;
 export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
 
 export interface Services {
@@ -141,6 +143,7 @@ export interface Services {
   people: PeopleService;
   approvals: ApprovalsService;
   usage: UsageService;
+  usageWindows: UsageWindowsService;
   samples: SamplesService;
   nodes: NodesService;
   tokens: TokensService;

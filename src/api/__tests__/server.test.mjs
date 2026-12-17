@@ -473,6 +473,29 @@ describe('API server', () => {
     assert.equal(usageBody.rows[0].key, 'm');
     const badSince = await d.adminFetch('/api/v1/usage?since=yesterday-ish');
     await expectJson(badSince, 400);
+    await d.services.usageWindows.record({
+      provider: 'codex',
+      accountId: null,
+      windows: [
+        {
+          kind: 'session',
+          usedPercent: 12,
+          resetsAt: null,
+          windowMinutes: 300,
+          observedAt: 1,
+        },
+      ],
+    });
+    const limits = await d.adminFetch('/api/v1/usage/limits');
+    const limitsBody = await expectJson(limits, 200);
+    assert.deepEqual(
+      limitsBody.limits.map((/** @type {any} */ entry) => [
+        entry.provider,
+        entry.label,
+      ]),
+      [['codex', null]]
+    );
+    assert.equal(limitsBody.limits[0].windows[0].usedPercent, 12);
     const nodes = await d.adminFetch('/api/v1/nodes');
     const nodesBody = await expectJson(nodes, 200);
     assert.equal(nodesBody.nodes.length, 1);

@@ -142,6 +142,31 @@ describe('claude', () => {
     assert.ok(both.hooks.PreToolUse);
   });
 
+  it("gives the orchestrator's TUI the status line that saves its usage windows", () => {
+    const options = orchestratorOptions('claude');
+    const plain = adapter.buildInteractive(options);
+    assert.equal(settingsOf(plain, '--settings').statusLine, undefined);
+    assert.equal(plain.env.VESPIARY_STATUS_LINE_FILE, undefined);
+    const run = adapter.buildInteractive({
+      ...options,
+      statusLine: {
+        argv: [
+          '/usr/bin/node',
+          '/v/status-line-entry.mjs',
+          '--out',
+          '/v/s l.json',
+        ],
+        file: '/v/s l.json',
+      },
+    });
+    assert.deepEqual(settingsOf(run, '--settings').statusLine, {
+      type: 'command',
+      command: "/usr/bin/node /v/status-line-entry.mjs --out '/v/s l.json'",
+      padding: 0,
+    });
+    assert.equal(run.env.VESPIARY_STATUS_LINE_FILE, '/v/s l.json');
+  });
+
   it('signs a login account in with claude auth login', () => {
     assert.deepEqual(adapter.login?.args, ['auth', 'login']);
   });

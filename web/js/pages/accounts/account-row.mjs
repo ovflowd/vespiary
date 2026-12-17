@@ -2,6 +2,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Badge, Time } from '../../components/ui.mjs';
+import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
@@ -13,6 +14,7 @@ import { toast } from '../../lib/toast.mjs';
 /**
  * @typedef {object} AccountRowProps
  * @property {any} account - An entry of GET /accounts
+ * @property {any[]} [windows] - Its usage windows from GET /usage/limits
  * @property {() => void} reload - Reloads the accounts
  * @property {(account: any) => void} onReplace - Opens the replace-credential
  * dialog
@@ -104,7 +106,7 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
  * openers
  * @returns {Markup} The table row
  */
-export const AccountRow = ({ account, reload, onReplace, onLogin }) =>
+export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
   html`<tr>
     <th scope="row">
       ${account.label}
@@ -119,6 +121,7 @@ export const AccountRow = ({ account, reload, onReplace, onLogin }) =>
       ${account.enabled ? html`<${Badge} tone="ok">enabled<//>` : html`<${Badge}>disabled<//>`}
     </td>
     <td class="num">${account.weight}</td>
+    <td><${UsageWindows} windows=${windows} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />
       ${account.lastError ? html`<div class="error" title=${account.lastError}>${account.lastError}</div>` : null}

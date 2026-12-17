@@ -5,6 +5,7 @@ import type {
   AccountCredential,
   BuildOptions,
   Invocation,
+  ObservedWindow,
   ProviderAdapter,
   UsageEntry,
   UsageLimit,
@@ -186,6 +187,8 @@ export interface TurnResult {
   /** The turn's assistant text (for the pane view). */
   text: string;
   error: string | null;
+  /** The usage windows the provider reported during the turn. */
+  windows: ObservedWindow[];
 }
 
 export type Spawner = (
@@ -284,6 +287,8 @@ export interface OrchestratorStatus {
   nudgesInRow: number;
   /** Paused on the provider's usage limit since then, until the reset. */
   usageLimited: UsageLimited | null;
+  /** The usage windows last seen for its account (or the CLI's own login). */
+  usageWindows: ObservedWindow[];
   error: string | null;
   /** How the last headless turn ended. */
   lastTurn?: Omit<LastTurn, 'text'>;

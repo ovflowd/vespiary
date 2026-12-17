@@ -713,4 +713,50 @@ describe('MCP server', () => {
       /Paused on its usage limit since 2026-01-01T00:00:00.000Z; resets 2026-01-03 00:00 UTC/
     );
   });
+
+  it("reports the orchestrator account's usage windows, and none for a state event that names no account", async () => {
+    const data = {
+      state: 'idle',
+      previous: 'working',
+      provider: 'claude',
+      model: null,
+      mode: 'headless',
+    };
+    const now = d.daemon.ctx.clock.now();
+    await d.services.usageWindows.record({
+      provider: 'claude',
+      accountId: null,
+      windows: [
+        {
+          kind: 'session',
+          usedPercent: 23,
+          resetsAt: now + 3_600_000,
+          windowMinutes: 300,
+          observedAt: now,
+        },
+      ],
+    });
+    await d.services.eventsLog.append('orchestrator.state', {
+      subject: { kind: 'orchestrator', id: 'n1' },
+      data,
+    });
+    const unnamed = await ok(clients.observer, 'get_live_status', {
+      format: 'json',
+    });
+    assert.deepEqual(unnamed.data.orchestrator.usageWindows, []);
+
+    await d.services.eventsLog.append('orchestrator.state', {
+      subject: { kind: 'orchestrator', id: 'n1' },
+      data: { ...data, accountId: null },
+    });
+    const live = await ok(clients.observer, 'get_live_status', {
+      format: 'json',
+    });
+    const text = await ok(clients.observer, 'get_live_status', {});
+    const response = await d.adminFetch('/api/v1/status');
+    const status = await response.json();
+    assert.equal(live.data.orchestrator.usageWindows[0]?.usedPercent, 23);
+    assert.equal(status.orchestrator.usageWindows[0]?.usedPercent, 23);
+    assert.match(text.text, /Orchestrator account usage windows: session 23%/);
+  });
 });

@@ -11,6 +11,11 @@ import {
 import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
+import {
+  ACCOUNT_WINDOW_COLUMNS,
+  fetchLimits,
+  withWindows,
+} from '../usage-windows.mjs';
 import { registerAccountChecks } from './accounts-manage.mjs';
 
 /** @import { Command } from 'commander' */
@@ -34,6 +39,7 @@ const ACCOUNT_COLUMNS = [
   { key: 'secret', get: secretCell },
   { key: 'enabled', format: 'yesNo' },
   { key: 'weight', align: 'right' },
+  ...ACCOUNT_WINDOW_COLUMNS,
   { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
   { key: 'lastError', label: 'last error', max: 40 },
 ];
@@ -153,7 +159,11 @@ const registerListAndAdd = (io, accounts) => {
 
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();
-    const body = await client.get('/accounts', { provider: ctx.opts.provider });
+    const listed = await client.get('/accounts', {
+      provider: ctx.opts.provider,
+    });
+    const limits = await fetchLimits(client);
+    const body = { accounts: withWindows(listed.accounts, limits) };
 
     ctx.out.result(body, data =>
       ctx.out.table(data.accounts, ACCOUNT_COLUMNS, { empty: 'no accounts' })

@@ -1,14 +1,16 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
+import { STATUS_LINE_ENTRY } from '#providers/claude/status-line.mjs';
 import { createDetector } from '#providers/detector.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 
+import { STATUS_LINE_FILE } from './constants.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -23,6 +25,28 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
  */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Prepared, SessionMode } from './types.d.ts' */
+
+/**
+ * The status line a tmux session's TUI runs (Claude Code reads it): it saves
+ * the usage windows the CLI passes it to the session's files, where the
+ * daemon reads them. Headless turns report them in their stream.
+ *
+ * @param {SessionMode} mode - How the orchestrator runs
+ * @param {string} filesDir - The session's own files
+ * @returns {{ argv: string[], file: string } | null} The command and its file
+ */
+const statusLineFor = (mode, filesDir) => {
+  if (mode !== 'tmux') {
+    return null;
+  }
+
+  const file = join(filesDir, STATUS_LINE_FILE);
+
+  return {
+    argv: [process.execPath, STATUS_LINE_ENTRY, '--out', file],
+    file,
+  };
+};
 
 /**
  * Checks that the provider is installed and can be the orchestrator in this
@@ -223,6 +247,13 @@ export class SessionSetup {
     await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
     const providerSettings =
       all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
+    const statusLine = statusLineFor(mode, this.filesDir);
+    if (statusLine) {
+      // The last session's windows may be another account's: the poll would
+      // read them before the new TUI draws its first status line.
+      await rm(statusLine.file, { force: true });
+    }
+
     /** @type {BuildOptions} */
     const build = {
       cwd: this.paths.orchestrator,
@@ -240,6 +271,7 @@ export class SessionSetup {
       filesDir: this.filesDir,
       account,
       detected,
+      statusLine,
     };
     const vespiary = {
       VESPIARY_URL: this.apiUrl,

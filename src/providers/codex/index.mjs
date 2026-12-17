@@ -1,4 +1,7 @@
+import { join } from 'node:path';
+
 import { detectWithLogin } from '../detect.mjs';
+import { readCodexWindows } from '../usage-windows.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import {
   CODEX_CAPABILITIES,
@@ -18,6 +21,7 @@ import { parseCodexLine } from './parser.mjs';
  * @import {
  *   DetectOptions,
  *   DetectResult,
+ *   ObservedWindow,
  *   ProviderAdapter,
  * } from '../types.d.ts'
  */
@@ -67,5 +71,17 @@ export const createCodexAdapter = () => ({
   buildInteractive: buildCodexInteractive,
   buildHeadlessTurn: buildCodexHeadlessTurn,
   parseOutputLine: parseCodexLine,
+  /**
+   * Codex prints no usage windows in its stream, but its session logs carry
+   * them: read the newest from CODEX_HOME (default `~/.codex`).
+   *
+   * @param {Record<string, string>} env - The run's environment
+   * @returns {Promise<ObservedWindow[]>} The windows
+   */
+  readUsageWindows: env => {
+    const home = env.CODEX_HOME ?? (env.HOME ? join(env.HOME, '.codex') : null);
+
+    return home ? readCodexWindows(home) : Promise.resolve([]);
+  },
   paneHints: copyPaneHints(CODEX_PANE_HINTS),
 });
