@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import type { FilesConfig } from '#cluster/files/types.d.ts';
 import type { Services } from '#services/types.d.ts';
 
 import type { bootstrapFileSchema } from './bootstrap-schema.mjs';
@@ -60,6 +61,8 @@ export interface BootstrapConfig {
     capabilities: (typeof NODE_CAPABILITIES)[number][] | null;
   };
   executor: { agentUser: string | null; agentSocket: string };
+  /** What this node shares when it has the `files` capability. */
+  files: FilesConfig;
   masterKey: { file: string } | { env: string };
   seed: BootstrapFile['seed'];
 }

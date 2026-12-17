@@ -87,11 +87,11 @@ starts.
 
 What a node does is a set of capabilities, each optional:
 
-| Capability | What the node does                                | Platforms             |
-| ---------- | ------------------------------------------------- | --------------------- |
-| `agents`   | Leases and runs agent jobs                        | Linux                 |
-| `runners`  | Hosts remote runner instances (coming next)       | Linux                 |
-| `files`    | Shares folders its own config names (coming next) | Linux, macOS, Windows |
+| Capability | What the node does                          | Platforms             |
+| ---------- | ------------------------------------------- | --------------------- |
+| `agents`   | Leases and runs agent jobs                  | Linux                 |
+| `runners`  | Hosts remote runner instances (coming next) | Linux                 |
+| `files`    | Shares folders its own config names         | Linux, macOS, Windows |
 
 A node starts with `cluster.capabilities` from its config, or `agents` when that is unset, and
 the store keeps the set from then on. Admins change it from any node of the cluster:
@@ -215,9 +215,10 @@ satellite. The tunnel carries:
   and checks as over HTTPS. While the tunnel is down, they go over HTTPS, so a tunnel that never
   comes up costs nothing but a warning in the log.
 - **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,
-  `GET /api/v1/nodes/:id/live`) and the job files it keeps. Runners and file sharing will use it
-  too. These are reads, so a call in flight when the tunnel drops is sent again when it comes back,
-  for up to its timeout.
+  `GET /api/v1/nodes/:id/live`), the job files it keeps, and the folders it shares
+  ([File sharing](#file-sharing)). Every call is safe to send twice (reads, file chunks written at
+  their own offset, a drop the node remembers), so a call in flight when the tunnel drops is sent
+  again when it comes back, for up to its timeout.
 
 The primary pings every tunnel every 15 seconds and drops one that misses a pong. The satellite
 reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds. `vespiary nodes ls`
@@ -236,3 +237,69 @@ explains what a tunnel can and can't do.
 Each member of a PostgreSQL cluster holds the tunnels of the satellites connected to it. A call to
 a satellite whose tunnel is on another member fails with `E_UNAVAILABLE` for now; point satellites
 at one member's address, or ask that member.
+
+## File sharing
+
+A node with the `files` capability shares the folders its own config names, through the primary.
+Nothing listens on the node: the primary reaches a satellite over its [tunnel](#the-tunnel), and
+itself directly. The node's config is the ceiling; nothing on the primary can widen it.
+
+```yaml
+# The node's own config.yaml
+files:
+  roots:
+    - { name: outbox, path: ~/Vespiary/Outbox, mode: outbox }
+    - { name: inbox, path: ~/Vespiary/Inbox, mode: inbox }
+    - { name: papers, path: ~/Documents/Papers, mode: read, maxFileBytes: 10485760 }
+```
+
+| Mode     | The primary may            | The orchestrator               |
+| -------- | -------------------------- | ------------------------------ |
+| `outbox` | list, stat, fetch          | fetches without asking         |
+| `read`   | list, stat, fetch          | asks a human before each fetch |
+| `inbox`  | list, stat, drop new files | asks a human before each drop  |
+
+Then switch it on from the primary: `vespiary nodes capabilities <node> --enable files`.
+
+- **Paths.** Every operation names a root and a path relative to it. The node refuses `..`,
+  absolute and drive paths, backslashes and control characters, and on Windows also alternate data
+  streams (`a:b`), device names (`CON`, `NUL`, `COM1`...), trailing dots and spaces, and 8.3 short
+  names. It then resolves symlinks and junctions and checks again that the target is inside the
+  root, comparing without case on Windows and macOS. Links are listed as links and never followed
+  while listing.
+- **Denied paths.** Built-in deny patterns can't be removed: `.ssh`, `.gnupg`, `.aws`, `.kube`,
+  `.docker`, `.env*`, `id_*`, `*.pem`, `*.key`, `*.p12`, `*.kdbx`, keychains, browser profiles,
+  password managers and more (`DEFAULT_DENY` in `src/cluster/files/constants.mjs`). `files.deny`
+  adds to them. A root can't be the filesystem root, the home folder or a folder containing it,
+  denied itself, or hold or sit inside Vespiary's own home and config.
+- **Drops** only create new files in `inbox` roots: never an overwrite, delete or rename. A clash
+  becomes `name (1).ext`. Executables and scripts (`.exe`, `.ps1`, `.sh`, `.app`, `.lnk`,
+  `.command`...) are refused. Drops get Mark of the Web on Windows and the quarantine flag on
+  macOS, so the system warns before opening them.
+- **Transfers** go in 1 MiB chunks over the tunnel, checked against a sha256 at both ends.
+  Fetched files land on the primary in `$VESPIARY_HOME/files/nodes/<node>/`; drops are staged in
+  `$VESPIARY_HOME/files/staging/` first, so the bytes a human approves are the bytes that go.
+- **Limits** in `files.limits`: per-file size, bytes per day read and written, and an inbox quota.
+- **Audit** on both sides: the primary's audit log (`node.files.fetch`, `node.files.put`,
+  `node.files.policy`, the approvals), and the node's own `$VESPIARY_HOME/logs/files-audit.jsonl`.
+
+Admins browse, fetch and drop from the Nodes page (Shared files) or the CLI, and narrow what the
+primary does per node:
+
+```sh
+vespiary nodes files list                         # nodes that share, and their roots
+vespiary nodes files ls laptop outbox             # a folder; --depth up to 3
+vespiary nodes files fetch laptop outbox scan.pdf # to ./scan.pdf, never overwriting; -o - for stdout
+vespiary nodes files put laptop inbox report.pdf  # a new file in the inbox
+vespiary nodes files policy laptop --outbox-fetch ask --writes deny --disabled-roots papers
+```
+
+The orchestrator uses the MCP tools `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and
+`node_put` ([mcp.md](mcp.md)); fetches from `read` roots and every drop go through a one-shot
+approval. A node that is asleep or offline answers `E_UNAVAILABLE`. A node with `files` but
+neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
+
+macOS and Windows nodes can only have `files`. The file-sharing code is plain Node.js and its tests
+run on Linux, macOS and Windows in CI; packaging the satellite daemon itself for macOS and Windows
+(a per-user service, the local admin socket) comes with `vespiary nodes add`
+([design](design/unified-nodes.md)).

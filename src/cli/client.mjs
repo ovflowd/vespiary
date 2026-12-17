@@ -51,7 +51,7 @@ const parseJsonOrNull = text => {
  * @param {string} what - The request, as `METHOD path`
  * @returns {Promise<VespiaryError>} The error to throw
  */
-const responseError = async (response, what) => {
+export const responseError = async (response, what) => {
   const text = await response.text();
   const error = parseJsonOrNull(text)?.error;
   const code = knownErrorCode(error?.code) ?? codeForStatus(response.status);
@@ -148,10 +148,14 @@ const isAbort = error => /** @type {Error} */ (error)?.name === 'AbortError';
 const sendTo = async (target, { method, path, options }) => {
   /** @type {Record<string, string>} */
   const headers = { accept: 'application/json', ...options.headers };
-  const body =
-    options.body === undefined ? undefined : JSON.stringify(options.body);
+  /** @type {string | Uint8Array<ArrayBuffer> | undefined} */
+  let body;
 
-  if (body !== undefined) {
+  if (options.raw !== undefined) {
+    body = options.raw;
+    headers['content-type'] = 'application/octet-stream';
+  } else if (options.body !== undefined) {
+    body = JSON.stringify(options.body);
     headers['content-type'] = 'application/json';
   }
 

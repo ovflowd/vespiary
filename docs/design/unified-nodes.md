@@ -1,7 +1,7 @@
 # Design: unified nodes
 
 Status: step 1 built (capabilities); step 2's tunnel and reverse proxy built, `nodes add` and
-macOS/Windows nodes still to come; step 3 proposed.
+packaging macOS/Windows nodes still to come; step 3 (file sharing) built, see its build notes.
 
 A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
 **capabilities**, each optional and each switched on or off later without joining again:
@@ -99,6 +99,26 @@ Taken from the earlier devices design, now as the `files` capability:
 - The orchestrator gets MCP tools (`node_files_ls`, `node_files_fetch`, `node_files_put`). Fetches
   from `read` roots and every put go through a one-shot SYSTEM approval, approved in the CLI, the
   dashboard or chat. Fetched files land in `files/nodes/<node>/` as untrusted data.
+
+What the first build of file sharing does, and where it differs from the plan above:
+
+- The node's ceiling is the `files` section of its bootstrap `config.yaml` (roots, extra deny
+  patterns, limits), served only while the store says the node has `files`. The code is
+  `src/cluster/files/`: `guard.mjs` (pure path rules, tested with every platform's rules on any
+  OS), `roots.mjs`, `drops.mjs` and `share.mjs` (the node side, plain `node:fs`), `primary.mjs`
+  and `transfer.mjs` (the primary side), `routes.mjs` (admin API).
+- No separate `files` stream: six more tunnel ops (`files.roots`, `files.ls`, `files.stat`,
+  `files.read`, `files.write`, `files.commit`) carry 1 MiB chunks as base64 in the JSON frames,
+  under the existing 4 MiB and 16 MiB frame limits. Each is safe to resend: reads change nothing,
+  a chunk is written at its own offset, and the node remembers a finished drop for an hour.
+  The primary is a node too, and answers its own share without a tunnel.
+- MCP tools are `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and `node_put`.
+  Approval kinds `node.files.fetch` and `node.files.put` are SYSTEM kinds, bound to node, root,
+  path or name and sha256, and spent once. Admins on the CLI, API and dashboard act at once.
+- The primary's narrowing is a per-node policy in the store's kv (`node-files`): `outboxFetch`
+  (`auto`, `ask`, `deny`), `readFetch` and `writes` (`ask`, `deny`), `disabledRoots`.
+- Not yet: local confirmation on the node (a dialog the primary can't forge), `queueWhileAsleep`
+  for drops, expiry of `files/nodes/` by the janitor, and forwarding between PostgreSQL members.
 
 ## Security model
 

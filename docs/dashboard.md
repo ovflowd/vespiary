@@ -21,7 +21,7 @@ dark theme unless you pick one. Everything it does, the CLI does too
 | Requests           | Requests from people and agents, replies, message the orchestrator                                                                                                                 |
 | Approvals          | Pending approvals to approve or deny, and history                                                                                                                                  |
 | Usage              | Tokens and cost per day, provider, account, model, job, node or role, and each account's 5-hour and weekly usage limits                                                            |
-| Nodes              | Nodes with health, capabilities, capacity, running jobs, CPU, memory and disk, the leader, drain, remove, disk cleanup, how to add one                                                           |
+| Nodes              | Nodes with health, capabilities, capacity, jobs, CPU, memory, disk, the leader, drain, remove, shared files (browse, download, drop, policy), disk cleanup, adding one |
 | Projects           | Add, edit and remove projects: source, default branch, setup command, labels, pushing                                                                                              |
 | Accounts           | Provider accounts: add, test, weight, enable, remove, how much of their usage limits is left, and Sign in, which runs the provider's login on the node and shows its link and code |
 | Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, permissions, identities, link codes                                                |

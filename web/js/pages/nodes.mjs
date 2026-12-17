@@ -18,6 +18,7 @@ import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { NodeCapabilities } from './nodes/capabilities.mjs';
+import { FilesCard } from './nodes/files-card.mjs';
 import { JanitorCard } from './nodes/janitor-card.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -250,6 +251,7 @@ export const NodesPage = () => {
         )}
       </div>
     <//>
+    <${FilesCard} />
     <${JanitorCard} nodeName=${current?.node.name} />
     <${AddNodeCard} />`;
 };

@@ -58,8 +58,9 @@ const startCall = ({ pending, send }, call) =>
 
 /**
  * The calls the primary waits on, per node. They live outside any one
- * connection: every op is a read, so a call in flight when a tunnel drops is
- * sent again on the node's next tunnel, until its own timeout.
+ * connection: every op is safe to send twice (`TUNNEL_OPS`), so a call in
+ * flight when a tunnel drops is sent again on the node's next tunnel, until
+ * its own timeout.
  *
  * @param {SendToNode} send - Sends a frame on a node's current tunnel
  * @returns {CallBook} The book

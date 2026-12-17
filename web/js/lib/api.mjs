@@ -63,8 +63,8 @@ export const fieldErrors = details => {
 };
 
 /**
- * The fetch options of one API request: JSON body when there is one, cookies of
- * this origin only.
+ * The fetch options of one API request: a JSON body, or a file's raw bytes,
+ * when there is one, cookies of this origin only.
  *
  * @param {string} method - HTTP method
  * @param {unknown} body - JSON body, or undefined for none
@@ -78,14 +78,19 @@ const requestInit = (method, body, options) => {
     accept: 'application/json, text/plain;q=0.9',
     ...options.headers,
   };
+  // A file goes as its raw bytes (uploads to a node's inbox), anything else
+  // as JSON.
+  const raw = body instanceof Blob;
   if (body !== undefined) {
-    headers['content-type'] = 'application/json';
+    headers['content-type'] = raw
+      ? 'application/octet-stream'
+      : 'application/json';
   }
 
   return {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: raw || body === undefined ? body : JSON.stringify(body),
     credentials: 'same-origin',
     signal: options.signal,
     keepalive: options.keepalive,
@@ -208,7 +213,7 @@ export const api = {
    * Replaces a resource with PUT.
    *
    * @param {string} path - Path below /api/v1
-   * @param {unknown} body - JSON body
+   * @param {unknown} body - JSON body, or a Blob sent as raw bytes
    * @param {RequestOptions} [options] - Extra headers and an abort signal
    * @returns {Promise<any>} The decoded answer
    */

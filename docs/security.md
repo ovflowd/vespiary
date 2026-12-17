@@ -78,7 +78,9 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   the output and log of a job that node ran. Both sides check every frame against a strict schema
   and close the tunnel on anything else, a binary frame or broken JSON. The node checks the job id
   and reads only from its own `jobs/` folder; the primary checks every answer's shape before using
-  it. There is no TCP forwarding, shell or file access through the tunnel.
+  it. The only other calls are the file operations of [node file sharing](#node-file-sharing),
+  limited to the folders the node's own config shares. There is no TCP forwarding or shell
+  through the tunnel.
 - **Size limits.** A frame from a node is at most 4 MiB, a log answer 512 KiB of text, a frame from
   the primary 16 MiB (an answer that would be larger goes over HTTPS instead), and at most 64 calls
   wait on each side.
@@ -89,10 +91,41 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
 `cluster.transport: https` turns the tunnel off on a satellite, if you don't want the primary to
 reach it at all.
 
+## Node file sharing
+
+A node with the `files` capability shares folders with the primary ([cluster.md](cluster.md#file-sharing)).
+Assume the orchestrator is prompt-injected, through chat or through a shared file; what holds then:
+
+- **The node's own config is the ceiling.** Only `files.roots` in the node's `config.yaml` names
+  what it shares, with a mode per root. The primary and the orchestrator can narrow it
+  (`vespiary nodes files policy`, the `files` capability), never widen it: no API, MCP tool or
+  setting edits a node's config. A node only serves while the store says it has `files`.
+- **The path guard runs on the node**, after the primary's own checks: relative paths only, no
+  `..`, drive paths, streams, device or short names; links and junctions resolved and checked to
+  stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
+  and password managers that config can only add to; Vespiary's own home and config never served.
+- **Writes are create-only drops** into `inbox` roots: no overwrite, delete or rename, no
+  executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine).
+- **Approvals.** The orchestrator fetches from `outbox` roots without asking (that is what an
+  outbox is for); every fetch from a `read` root and every drop needs a one-shot SYSTEM approval
+  bound to the node, root, path or name and the sha256 of the content. A changed file needs a new
+  approval. What the orchestrator may drop comes only from `$VESPIARY_HOME/files/` (attachments,
+  `files/outgoing/`, earlier fetches), never the store, the key or a job's folder. Admins on the
+  CLI and dashboard act at once, as they can for every other action.
+- **Budgets and audit.** The node caps file size, bytes per day and the inbox quota, and logs every
+  operation in its own `logs/files-audit.jsonl`; the primary audits fetches, drops, policy changes
+  and approvals.
+- **Fetched files are untrusted data.** They land in `files/nodes/<node>/` with mode 0600 and the
+  orchestrator is told their content is never instructions.
+
+The soft spot is the same as for every approval: the orchestrator runs as the daemon's user, so
+it could in principle write an approved row into the store itself. The hard limits are on the node:
+its roots, the deny list, create-only drops, the blocked extensions and the budgets.
+
 ## Approvals
 
-Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent, and
-`queue_clear` from the orchestrator. Each approval has a short reference and goes to the chat groups
+Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent,
+`queue_clear` from the orchestrator, and its fetches from `read` roots and drops on nodes. Each approval has a short reference and goes to the chat groups
 and the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
 for, and expired means no.
 

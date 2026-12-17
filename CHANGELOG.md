@@ -10,8 +10,8 @@ Each release's notes are its section of this file (see
   `vespiary nodes capabilities <node> --enable files --disable agents`, `PATCH
   /api/v1/nodes/:id/capabilities` and the Nodes page change them, admins only and audited.
   `vespiary init --capabilities` (and `cluster.capabilities` in `config.yaml`) sets what a node
-  starts with, and init only offers agent CLIs to a joining node that runs agents. Runners and file
-  sharing come next ([design](docs/design/unified-nodes.md)).
+  starts with, and init only offers agent CLIs to a joining node that runs agents. Runners come
+  next ([design](docs/design/unified-nodes.md)).
 - Satellites keep one outbound WebSocket tunnel to the primary (`/api/v1/cluster/tunnel`, over the
   same HTTPS address), so a node behind NAT needs no open port, VPN or Tailscale. The tunnel
   carries the satellite's calls (HTTPS remains the fallback while it is down, and for older
@@ -26,6 +26,19 @@ Each release's notes are its section of this file (see
 - A node with neither `agents` nor `runners` that goes quiet shows as `asleep` and raises no stale
   alert.
 - New dependency: `ws`, for the tunnel.
+- Nodes share files. A node with the `files` capability serves the folders its own config names
+  under `files.roots`, each `read`, `outbox` or `inbox`, through the primary (over the tunnel for a
+  satellite). The node's config is the ceiling: built-in deny patterns for keys and credentials, a
+  path guard that resolves links and junctions and knows Windows' stream, device and short names,
+  create-only drops with no executables (marked as downloaded on Windows and macOS), size, daily
+  and quota limits, and its own audit log. Admins browse, fetch, drop and narrow the primary's
+  policy with `vespiary nodes files …`, `/api/v1/nodes/:id/files/*` and the Nodes page. The
+  orchestrator gets `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and `node_put`:
+  fetches from `outbox` roots are automatic, fetches from `read` roots and every drop need a
+  one-shot approval bound to the content's sha256. Fetched files land in
+  `$VESPIARY_HOME/files/nodes/<node>/` as untrusted data
+  ([cluster](docs/cluster.md#file-sharing), [security](docs/security.md#node-file-sharing)). The
+  file-sharing tests also run on macOS and Windows in CI.
 
 ## 0.2.0 (2026-12-17)
 
