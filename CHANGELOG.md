@@ -5,6 +5,15 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- Security fixes from code scanning: the confirmation gate now asks for a raw GitHub API call
+  whatever the case of its client, host or `Authorization` header (`CURL`, `authorization: bearer`
+  and `API.GitHub.com` slipped past it); a node's inbox drops are staged, checked and copied through
+  handles that never follow a symlink, and a part changed between its check and its copy is
+  refused; the agent's result file is read without following a symlink and capped at what a result
+  keeps; `vespiary git-sign` never writes an SSH signature through an existing file and accepts only
+  an SSH signature from the daemon; and the vendor install scripts of `vespiary install agents
+  --method native` and `vespiary install runtime ollama` are refused unless every hop, redirects
+  included, is https.
 - Vespiary is distributed through GitHub releases only, never npm. A `v*` tag's release now carries
   the package tarball (`npm pack` of the tagged commit, which must match `package.json`), its
   `SHA256SUMS` and a build provenance attestation (`gh attestation verify`); a pre-release version

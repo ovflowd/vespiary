@@ -16,6 +16,7 @@ import {
   parseAgentList,
   planAgentInstall,
   runAgentInstall,
+  runInstallerScript,
 } from '../installers.mjs';
 import { processIo } from '../io.mjs';
 import { installService } from '../service.mjs';
@@ -579,6 +580,69 @@ describe('install agents', () => {
     });
     assert.equal(result?.ok, false);
     assert.equal(result?.error, 'E404 not found');
+  });
+
+  it('runs a vendor script only when every hop is https', async t => {
+    const marker = join(temp.dir, 'script-ran');
+    const script = `#!/bin/sh\ntouch '${marker}'\n`;
+    const env = { PATH: '/usr/bin:/bin' };
+    /** @type {Record<string, string>} */
+    let redirects = {};
+    const fetched = t.mock.method(
+      globalThis,
+      'fetch',
+      async (/** @type {string} */ url) =>
+        redirects[url]
+          ? new Response(null, {
+              status: 302,
+              headers: { location: redirects[url] },
+            })
+          : new Response(script)
+    );
+
+    redirects = {
+      'https://example.com/install.sh': 'http://mitm.example/install.sh',
+      'http://mitm.example/install.sh': 'https://attacker.example/install.sh',
+    };
+    const dipped = await runInstallerScript(
+      'https://example.com/install.sh',
+      [],
+      env
+    );
+    assert.match(String(dipped.error), /redirected off https/);
+    assert.deepEqual(
+      fetched.mock.calls.map(call => call.arguments[0]),
+      ['https://example.com/install.sh']
+    );
+
+    const plain = await runInstallerScript(
+      'http://example.com/install.sh',
+      [],
+      env
+    );
+    assert.match(String(plain.error), /not an https URL/);
+    assert.equal(fetched.mock.callCount(), 1);
+
+    redirects = { 'https://example.com/install.sh': '/install.sh' };
+    const looped = await runInstallerScript(
+      'https://example.com/install.sh',
+      [],
+      env
+    );
+    assert.match(String(looped.error), /redirected more than/);
+    const ran = await stat(marker).catch(() => null);
+    assert.equal(ran, null);
+
+    redirects = {
+      'https://example.com/install.sh': 'https://downloads.example/install.sh',
+    };
+    const result = await runInstallerScript(
+      'https://example.com/install.sh',
+      [],
+      env
+    );
+    assert.equal(result.code, 0, result.stderr);
+    await stat(marker);
   });
 });
 

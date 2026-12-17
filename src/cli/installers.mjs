@@ -239,8 +239,72 @@ export const planAgentInstall = (requests, { method, prefix, env }) =>
 const failedDownload = error => ({ code: -1, stdout: '', stderr: '', error });
 
 /**
+ * Whether a URL is https: a script that crossed plain http could be anyone's.
+ *
+ * @param {string | null} url - The URL
+ * @returns {boolean} True for an https URL
+ */
+const isHttps = url => URL.parse(String(url))?.protocol === 'https:';
+
+/**
+ * How many redirects an install script download may take. Vendor CDNs use one
+ * or two; a longer chain is more likely a loop than a mirror.
+ */
+const MAX_INSTALLER_REDIRECTS = 5;
+
+/**
+ * Downloads an install script, following redirects by hand. fetch's own
+ * `redirect: 'follow'` reports only the last URL, so a chain that dipped
+ * through plain http and came back to https would pass a check of the start
+ * and final URLs; here every hop is checked before it is requested.
+ *
+ * @param {string} url - The script URL
+ * @returns {Promise<{ text: string } | { error: string }>} The script, or why
+ * it was refused
+ */
+const downloadScript = async url => {
+  // A download that hangs must not hold the install (and a drained node)
+  // forever, so one deadline covers the whole redirect chain.
+  const signal = AbortSignal.timeout(INSTALL_TIMEOUT_MS);
+  let current = url;
+
+  for (let hop = 0; hop <= MAX_INSTALLER_REDIRECTS; hop++) {
+    if (!isHttps(current)) {
+      return {
+        error:
+          current === url
+            ? `${url} is not an https URL`
+            : `${url} redirected off https to ${current}`,
+      };
+    }
+
+    const response = await fetch(current, { redirect: 'manual', signal });
+    const location = response.headers.get('location');
+
+    if (response.status < 300 || response.status >= 400 || !location) {
+      if (!response.ok) {
+        return { error: `download ${url}: ${response.status}` };
+      }
+
+      const text = await response.text();
+
+      return { text };
+    }
+
+    await response.body?.cancel();
+    current = new URL(location, current).href;
+  }
+
+  return {
+    error: `${url} redirected more than ${MAX_INSTALLER_REDIRECTS} times`,
+  };
+};
+
+/**
  * Downloads a vendor install script to a private temp file and runs it with
- * bash (no `curl | bash` pipe).
+ * bash (no `curl | bash` pipe). Vendors publish no checksum for these
+ * scripts, which change with every release, so what is checked is the
+ * transport: https on every hop, redirects included.
  *
  * @param {string} url - The script URL
  * @param {string[]} args - Arguments for the script
@@ -248,18 +312,13 @@ const failedDownload = error => ({ code: -1, stdout: '', stderr: '', error });
  * @returns {Promise<CommandResult>} The outcome of the script
  */
 export const runInstallerScript = async (url, args, env) => {
-  // A download that hangs must not hold the install (and a drained node)
-  // forever.
-  const response = await fetch(url, {
-    redirect: 'follow',
-    signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS),
-  });
+  const download = await downloadScript(url);
 
-  if (!response.ok) {
-    return failedDownload(`download ${url}: ${response.status}`);
+  if ('error' in download) {
+    return failedDownload(download.error);
   }
 
-  const script = await response.text();
+  const script = download.text;
 
   if (!script.startsWith('#!')) {
     return failedDownload(`${url} did not return a shell script`);
@@ -270,7 +329,7 @@ export const runInstallerScript = async (url, args, env) => {
   );
   const file = join(dir.path, 'install.sh');
 
-  await writeFile(file, script, { mode: 0o700 });
+  await writeFile(file, script, { mode: 0o700, flag: 'wx' });
 
   const result = await runCommand('bash', [file, ...args], {
     env,
