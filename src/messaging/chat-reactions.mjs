@@ -1,10 +1,11 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { listensTo } from '#services/permissions.mjs';
 
 import { decide } from './chat-approvals.mjs';
 import { recordInbound, verdictText } from './chat-utils.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
-import { isTrusted, platformReactionSchema } from './model.mjs';
+import { mayApprove, platformReactionSchema } from './model.mjs';
 
 /**
  * @import {
@@ -99,7 +100,10 @@ export const handleReaction = async (deps, runtime, raw) => {
     reaction.sender.platformId
   );
 
-  if (!person) {
+  if (
+    !person ||
+    !listensTo(person, { chatKind: reaction.chatKind, channelId: runtime.id })
+  ) {
     runtime.stats.droppedUnknown += 1;
 
     return;
@@ -111,7 +115,7 @@ export const handleReaction = async (deps, runtime, raw) => {
     return;
   }
 
-  if (!isTrusted(person)) {
+  if (!mayApprove(person)) {
     deps.log.info(
       { channel: runtime.id, person: person.name },
       'reaction on an approval from a non-approver ignored'
@@ -123,7 +127,10 @@ export const handleReaction = async (deps, runtime, raw) => {
   try {
     await decide(deps, { runtime, person }, approval, approve);
   } catch (error) {
-    if (hasErrorCode(error, 'E_CONFLICT')) {
+    if (
+      hasErrorCode(error, 'E_CONFLICT') ||
+      hasErrorCode(error, 'E_FORBIDDEN')
+    ) {
       return;
     }
 

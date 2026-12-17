@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
@@ -14,7 +15,41 @@ import {
   result,
 } from './shared.mjs';
 
+/** @import { ToolCall } from '../types.d.ts' */
+
 const jobId = z.string().min(1).max(100);
+
+/**
+ * Refuses a job for a chat request whose sender may not request jobs in the
+ * project, so a person who may only ask questions cannot get work queued
+ * through the orchestrator, whatever the message says.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {string} requestId - The request the job does
+ * @param {string} project - The project, by name or id
+ * @returns {Promise<void>}
+ */
+const assertMayRequest = async (call, requestId, project) => {
+  const request = await call.services.requests.get(requestId);
+
+  if (!request.personId) {
+    return;
+  }
+
+  try {
+    await call.services.people.authorize(request.personId, 'request', {
+      project,
+    });
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw forbidden(
+        `the sender of ${requestId} is no longer a known person: no job is queued for them`
+      );
+    }
+
+    throw error;
+  }
+};
 
 export const queueTools = [
   defineTool({
@@ -56,7 +91,8 @@ export const queueTools = [
     description:
       'Queue a job for the swarm: a worker agent runs the prompt in its own git worktree of the project. Write the ' +
       'prompt self-contained (goal, constraints, how to verify, what to report). kind=review queues an adversarial ' +
-      "review of parent_id's branch. mode ro gives a read-only checkout. Higher priority runs first.",
+      "review of parent_id's branch. mode ro gives a read-only checkout. Higher priority runs first. For work a " +
+      'chat request asked for, pass request_id.',
     access: 'orchestrator',
     input: z.strictObject({
       project: enqueueSchema.shape.project.describe('project name or id'),
@@ -81,6 +117,15 @@ export const queueTools = [
       ),
       priority: enqueueSchema.shape.priority,
       max_attempts: enqueueSchema.shape.maxAttempts,
+      request_id: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+          'the request this job does; required when a chat request asked for it: Vespiary refuses the job when ' +
+            'its sender may not request jobs in this project'
+        ),
     }),
     /**
      * Runs `queue_enqueue`.
@@ -90,6 +135,10 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
+      if (args.request_id) {
+        await assertMayRequest(call, args.request_id, args.project);
+      }
+
       const job = await call.services.queue.enqueue(
         {
           project: args.project,
@@ -113,6 +162,7 @@ export const queueTools = [
         title: job.title,
         projectId: job.projectId,
         kind: job.kind,
+        requestId: args.request_id ?? null,
       });
 
       return result(

@@ -5,7 +5,14 @@ import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
-import { audit, clip, defineTool, result } from './shared.mjs';
+import {
+  audit,
+  clip,
+  defineTool,
+  result,
+  senderLine,
+  senderView,
+} from './shared.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
 
@@ -89,8 +96,10 @@ export const peopleTools = [
     name: 'list_people',
     title: 'People',
     description:
-      'The humans Vespiary talks to: name, roles (owner, approver, member, observer), which chat platforms reach them ' +
-      'and whether they prefer DMs. Use the names with notify_humans.',
+      'The humans Vespiary talks to: name, aliases, roles (owner, approver, member, observer), what each may do ' +
+      '(ask, request jobs, approve, steer the queue; in which projects and chats), a description an admin wrote ' +
+      '(their role, what they may ask for), which chat platforms reach them and whether they prefer DMs. Use names ' +
+      'or aliases with notify_humans.',
     access: 'read',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true },
@@ -107,16 +116,14 @@ export const peopleTools = [
       // Chat identities are phone numbers and account ids: only admins see
       // them.
       const view = people.map(person => ({
-        id: person.id,
-        name: person.name,
-        roles: person.roles,
+        ...senderView(person),
         preferDm: person.preferDm,
         platforms: Object.keys(person.identities),
         ...(full ? { identities: person.identities } : {}),
       }));
       const lines = view.map(
         person =>
-          `- ${person.name}: ${person.roles.join(', ')}; ${person.platforms.join(', ') || 'no chat identity'}` +
+          `- ${senderLine(person)}; ${person.platforms.join(', ') || 'no chat identity'}` +
           `${person.preferDm ? '; prefers DMs' : ''}`
       );
 

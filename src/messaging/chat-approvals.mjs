@@ -10,7 +10,7 @@ import {
 } from './chat-utils.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { isBareAnswer, parseApprovalAnswer } from './intent.mjs';
-import { isTrusted } from './model.mjs';
+import { mayApprove } from './model.mjs';
 
 /** @import { Approval, Person } from '#services/types.d.ts' */
 /** @import { ChannelRuntime, Command, HubDeps, Inbound } from './types.d.ts' */
@@ -90,6 +90,7 @@ export const decide = async (deps, who, approval, approve) => {
     by: who.person.name,
     via: `${who.runtime.config.platform}:${who.runtime.id}`,
     roles: who.person.roles,
+    permissions: who.person.permissions,
   });
   await auditChat(deps, who, {
     action: approve ? 'approval.approve' : 'approval.deny',
@@ -148,9 +149,7 @@ const refusal = ({ hub }, { message }, person) => {
     return 'Approvals are answered in the group, not in a private chat.';
   }
 
-  return isTrusted(person)
-    ? null
-    : 'Only owners and approvers can answer approvals.';
+  return mayApprove(person) ? null : 'You may not answer approvals.';
 };
 
 /**
@@ -168,6 +167,16 @@ const applyAnswer = async (deps, answered, target, approve) => {
   try {
     await decide(deps, { runtime, person }, target, approve);
   } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      await replyTo(
+        deps,
+        answered,
+        `Not decided: ${/** @type {Error} */ (error).message}.`
+      );
+
+      return;
+    }
+
     if (!hasErrorCode(error, 'E_CONFLICT')) {
       throw error;
     }

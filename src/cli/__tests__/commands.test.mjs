@@ -441,6 +441,58 @@ describe('projects, people and accounts', () => {
     assert.equal(typeof code.code, 'string');
     const badRole = await fails(['people', 'add', 'Eve', '--role', 'emperor']);
     assert.match(badRole, /role/);
+    await ok(['projects', 'add', 'site', '--path', '.']);
+    const bob = await json([
+      'people',
+      'add',
+      'Bob',
+      '--role',
+      'member',
+      '--alias',
+      'Bobby,B',
+      '--description',
+      'Designer',
+      '--allow',
+      'ask,request',
+      '--projects',
+      'site',
+      '--chats',
+      'group',
+    ]);
+    assert.deepEqual(bob.aliases, ['Bobby', 'B']);
+    assert.equal(bob.description, 'Designer');
+    assert.deepEqual(bob.permissions, {
+      actions: ['ask', 'request'],
+      projects: ['site'],
+      chats: ['group'],
+      channels: null,
+    });
+    await ok(['people', 'set', 'bobby', 'aliases', 'Rob']);
+    await ok(['people', 'set', 'Rob', 'description', '-']);
+    const allowed = await ok(['people', 'allow', 'Bob', 'none']);
+    assert.match(allowed.stdout, /Bob may nothing; every project/);
+    const scoped = await json([
+      'people',
+      'allow',
+      'Bob',
+      'approve',
+      '--channels',
+      'wa',
+      '--projects',
+      'all',
+    ]);
+    assert.deepEqual(scoped.permissions.channels, ['wa']);
+    assert.equal(scoped.permissions.projects, null);
+    const reset = await json(['people', 'allow', 'Bob', 'default']);
+    assert.equal(reset.permissions, null);
+    assert.deepEqual(reset.aliases, ['Rob']);
+    assert.equal(reset.description, '');
+    const listed = await ok(['people', 'ls']);
+    assert.match(listed.stdout, /ask, request; every project/);
+    const badAction = await fails(['people', 'allow', 'Bob', 'fly']);
+    assert.match(badAction, /permission/);
+    await ok(['people', 'rm', 'Bob', '--yes']);
+    await ok(['projects', 'rm', 'site', '--yes']);
     await ok(['people', 'rm', 'Alice', '--yes']);
   });
 

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 import { TRUSTED_ROLES } from '#services/constants.mjs';
+import { may } from '#services/permissions.mjs';
+
+/** @import { Person } from '#services/types.d.ts' */
 
 const PLATFORM_LABELS = Object.freeze({
   whatsapp: 'WhatsApp',
@@ -95,6 +98,16 @@ export const isTrusted = person =>
   person.roles.some(role =>
     /** @type {readonly string[]} */ (TRUSTED_ROLES).includes(role)
   );
+
+/**
+ * Tells whether a person may answer approvals: owners and approvers, or anyone
+ * whose own permissions say so. The approvals service checks the project too.
+ *
+ * @param {Pick<Person, 'roles' | 'permissions'>} person - Roles and own
+ * permissions
+ * @returns {boolean} True when they may approve somewhere
+ */
+export const mayApprove = person => may(person, 'approve');
 
 /**
  * Tells whether a person holds the owner role.

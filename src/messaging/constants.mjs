@@ -218,3 +218,6 @@ export const WHATSAPP_INBOUND_REMEMBERED = 300;
 
 /** Saved attachments are readable by the daemon's user only. */
 export const ATTACHMENT_FILE_MODE = 0o600;
+
+/** At most this many people are mentioned on one notification. */
+export const MAX_MENTIONED = 32;

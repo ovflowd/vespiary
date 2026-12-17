@@ -1,3 +1,5 @@
+import { listensTo, may } from '#services/permissions.mjs';
+
 import { tryApproval } from './chat-approvals.mjs';
 import { forwardToOrchestrator } from './chat-forward.mjs';
 import { linkAccount } from './chat-link.mjs';
@@ -69,6 +71,24 @@ const fromStranger = async (deps, inbound, command) => {
   deps.log.debug(
     { channel: runtime.id, chatKind: message.chatKind },
     'message from an unknown sender dropped'
+  );
+};
+
+/**
+ * Drops a message from a known person in a chat their permissions leave out
+ * (a DM for a group-only person, or another channel), unread like a
+ * stranger's.
+ *
+ * @param {RouterDeps} deps - Logger
+ * @param {Inbound} inbound - Channel and message
+ * @param {Person} person - The sender
+ * @returns {void}
+ */
+const outOfScope = (deps, { runtime, message }, person) => {
+  runtime.stats.droppedUnknown += 1;
+  deps.log.debug(
+    { channel: runtime.id, chatKind: message.chatKind, person: person.name },
+    "message outside the sender's chats dropped"
   );
 };
 
@@ -159,6 +179,14 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
+  if (
+    !listensTo(person, { chatKind: message.chatKind, channelId: runtime.id })
+  ) {
+    outOfScope(deps, { runtime, message }, person);
+
+    return undefined;
+  }
+
   const sent = { runtime, message, person };
   const answered = await tryApproval(deps, sent, command);
 
@@ -172,9 +200,21 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  return addressed(message)
-    ? () => forwardToOrchestrator(deps, sent)
-    : undefined;
+  if (!addressed(message)) {
+    return undefined;
+  }
+
+  if (!may(person, 'ask') && !may(person, 'request')) {
+    await replyTo(
+      deps,
+      sent,
+      'Your messages do not go to the orchestrator here. Ask an owner if they should.'
+    );
+
+    return undefined;
+  }
+
+  return () => forwardToOrchestrator(deps, sent);
 };
 
 /**

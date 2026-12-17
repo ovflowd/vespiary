@@ -13,6 +13,15 @@ export const JOB_STATES = [
 /** The states in which a node holds the job. */
 export const ACTIVE_STATES = ['leased', 'running'];
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
+export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
+export const CHAT_KINDS = ['dm', 'group'];
+/** What each role may do when a person has no permissions of their own. */
+export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
+  owner: PERSON_ACTIONS,
+  approver: PERSON_ACTIONS,
+  member: ['ask', 'request'],
+  observer: ['ask'],
+});
 export const TOKEN_ROLES = [
   'admin',
   'orchestrator',

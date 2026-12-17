@@ -11,14 +11,16 @@ WhatsApp QR code and group pickers.
 ## People and identities
 
 Vespiary reads messages only from people it knows. A **person** has a name, roles, and one identity
-per platform.
+per platform: a phone number on WhatsApp, a user id on Telegram, Discord and Slack. Write WhatsApp
+numbers however you like (`+49 151 1234567`); Vespiary keeps the digits, the way WhatsApp reports
+senders.
 
-| Role       | Can                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------ |
-| `owner`    | Everything below, plus `/clear`. Their messages reach the orchestrator at high priority, right away.   |
-| `approver` | Answer approvals, `/cancel`, `/prio`, `/park`, `/resume`                                               |
-| `member`   | Talk to the orchestrator (their messages are information for it), `/status`, `/queue`, `/jobs`, `/job` |
-| `observer` | Same as `member`: the read commands, and messages to the orchestrator as information                   |
+| Role       | Can                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner`    | Everything below, plus `/clear` and the [people commands](#managing-people-from-chat). Their messages reach the orchestrator at high priority, right away. |
+| `approver` | Answer approvals, `/cancel`, `/prio`, `/park`, `/resume` (the `approve` and `queue` permissions)                                                           |
+| `member`   | Talk to the orchestrator (their messages are information for it) and ask for work (`ask`, `request`), `/status`, `/queue`, `/jobs`, `/job`                 |
+| `observer` | Talk to the orchestrator, as information and questions only (`ask`), and the read commands                                                                 |
 
 ```sh
 vespiary people add alice --role owner
@@ -33,18 +35,86 @@ only message Vespiary reads from strangers. Everything else they send is dropped
 `--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
 the direct message cannot be delivered, the question goes to the group instead.
 
+### Aliases and descriptions
+
+**Aliases** are other names a person goes by. Chat commands (`/person bobby`), the CLI
+(`vespiary people show bobby`) and the orchestrator's `notify_humans` accept them like the name.
+Names and aliases are unique across everyone, in any case. A **description** is free text about the
+person: their role in the team, what they may ask for, how to talk to them. The orchestrator reads it
+with every request they send, as context from Vespiary's records.
+
+```sh
+vespiary people add carol --role member --identity whatsapp:+351912345678 \
+  --alias Carol,CJ --description "QA lead. Asks about releases; may request test runs."
+vespiary people set carol aliases Carol,CJ,Q     # replaces the list; - clears it
+vespiary people set carol description "..."      # - clears it
+```
+
+### Permissions
+
+What a person may do from chat comes from their roles, unless you give them **permissions of their
+own**. Four actions:
+
+| Permission | Lets them                                                        |
+| ---------- | ---------------------------------------------------------------- |
+| `ask`      | Talk to the orchestrator: questions and information              |
+| `request`  | Ask for work: the orchestrator may queue jobs for their requests |
+| `approve`  | Answer approvals                                                 |
+| `queue`    | `/cancel`, `/prio`, `/park`, `/resume`                           |
+
+Each can be limited to some projects, to direct messages or groups, and to some messaging channels:
+
+```sh
+vespiary people allow carol ask,request --projects web,api --chats group
+vespiary people allow dan ask                    # questions only, everywhere
+vespiary people allow erin approve --projects web --channels wa
+vespiary people allow carol default              # back to what the roles give
+vespiary people add frank --role member --allow ask --chats dm
+```
+
+Own permissions replace the roles' entirely, and an owner can always do everything, everywhere, so
+nobody locks themselves out. Vespiary enforces them itself, whatever the orchestrator decides:
+
+- A message from a chat or channel outside the person's scope is dropped unread, like a stranger's.
+- Without `ask` or `request`, a message to the bot gets a short reply and does not reach the
+  orchestrator.
+- An approval answer needs `approve` for the approval's project; an approval tied to no job needs
+  every project. Approval messages mention everyone who may answer.
+- `/cancel` and friends need `queue` for the job's project.
+- The orchestrator queues work for a chat request with `queue_enqueue request_id`, and Vespiary
+  refuses the job when the sender may not `request` in that project.
+
+`vespiary people ls` shows what everyone may do; `(own)` marks permissions of their own. The
+dashboard's people panel edits all of this.
+
+### Managing people from chat
+
+Owners can manage people from the chat itself. The answers never show phone numbers or ids, since
+the group may read them.
+
+| Command                                                                               | Does                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `/people`                                                                             | Everyone, with aliases, roles and permissions                                                                          |
+| `/person <name>`                                                                      | One person: roles, aliases, description, permissions, linked platforms                                                 |
+| `/trust <platform id> <name> [role]`                                                  | Link an account on this platform to a person, adding them (as `member`) if new; on WhatsApp the id is the phone number |
+| `/alias <name> <alias...>`, `/unalias <name> <alias...>`                              | Add or remove aliases                                                                                                  |
+| `/describe <name> <text>`                                                             | Set the description; `-` clears it                                                                                     |
+| `/allow <name> <actions\|none\|default> [projects=a,b] [chats=dm,group] [channels=x]` | Set their permissions, or `default` for the roles'                                                                     |
+
 ## What happens to a message
 
 Vespiary checks each message in this order:
 
 1. **Approvals:** `yes K7Q2`, `no K7Q2`, `/approve K7Q2`, `/deny K7Q2`, a reply to the approval
-   message with yes or no, or a thumbs-up or thumbs-down reaction on it. Only from an `owner` or
-   `approver`, only for a pending approval that has not expired, and only in the group unless
-   `messaging.approvals.inDm` is on. To ignore reactions, set `messaging.approvals.reactions` off
+   message with yes or no, or a thumbs-up or thumbs-down reaction on it. Only from someone with the
+   `approve` permission for the approval's project (owners and approvers by default), only for a
+   pending approval that has not expired, and only in the group unless `messaging.approvals.inDm`
+   is on. To ignore reactions, set `messaging.approvals.reactions` off
    (`vespiary messaging approvals --reactions off`).
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
-   `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project] confirm`
-   and `/link <code>`, each allowed by role as above.
+   `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project] confirm`,
+   `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
+   role or permission as above.
 3. **Requests:** anything else in a direct message, or in the group when it mentions the bot or
    replies to it, goes to the orchestrator. The reply comes back to the same chat, so a direct
    message stays private.

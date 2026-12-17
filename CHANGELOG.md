@@ -15,6 +15,25 @@ Release notes are generated from the merged pull requests (see
   itself without one, so the image, the Helm chart, the Coder Docker template and a shell are
   unchanged. A system unit installed by hand from `deploy/systemd` now needs `vespiary.socket`
   installed with it.
+- Trusted users on WhatsApp, Telegram, Discord and Slack. A person now has **aliases** (other names
+  chat commands, the CLI and `notify_humans` accept), a **description** the orchestrator reads as
+  context, and optional **permissions** of their own: `ask`, `request` (jobs), `approve`, `queue`,
+  each limited to some projects, to DMs or groups, and to some channels. Vespiary enforces them:
+  messages from chats outside a person's scope are dropped, approval answers and `/cancel`,
+  `/prio`, `/park`, `/resume` check the project, and the new `request_id` of `queue_enqueue`
+  refuses a job for a chat request whose sender may not request work there. `list_requests` gives
+  each chat request's sender (name, aliases, roles, description, permissions) from the people
+  records, never from the message. Approval messages mention everyone who may answer. Manage it with
+  `vespiary people add --alias --description --allow`, `people set <name> aliases|description`, the
+  new `vespiary people allow`, the dashboard's people panel, or the owners' new chat commands
+  `/people`, `/person`, `/trust`, `/alias`, `/unalias`, `/describe` and `/allow`.
+- Observers now only ask questions by default (`ask`); before, their messages reached the
+  orchestrator like a member's. Give them `request` with `vespiary people allow` to keep that.
+- Fixed: a WhatsApp identity typed as `+49 151 1234567` never matched, because WhatsApp reports
+  senders as bare digits. Numbers are now stored as digits, and ones stored before match too.
+- The store gains `people.aliases`, `people.description` and `people.permissions` (migration
+  `003_trusted_people`); existing people keep what their roles give.
+
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

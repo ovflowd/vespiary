@@ -56,10 +56,15 @@ describe('intent parsing', () => {
   });
 
   it('parses commands with bot suffixes and arguments', () => {
-    assert.deepEqual(parseCommand('/status'), { name: 'status', args: [] });
+    assert.deepEqual(parseCommand('/status'), {
+      name: 'status',
+      args: [],
+      rest: '',
+    });
     assert.deepEqual(parseCommand('/Cancel@VespiaryBot abc123  now'), {
       name: 'cancel',
       args: ['abc123', 'now'],
+      rest: 'abc123  now',
     });
     assert.equal(parseCommand('not /a command'), null);
     assert.equal(parseCommand('/'), null);

@@ -112,6 +112,9 @@ const projectSeed = project => ({
 const personSeed = person => ({
   name: person.name,
   roles: person.roles,
+  aliases: person.aliases,
+  description: person.description,
+  permissions: person.permissions,
   identities: person.identities,
   preferDm: person.preferDm,
 });

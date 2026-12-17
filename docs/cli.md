@@ -82,8 +82,9 @@ The rest are groups of subcommands:
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`
-- `people`, with roles and chat identities: `ls`, `show`, `add`, `set`, `link`, `unlink`,
-  `link-code`, `rm`
+- `people`, with roles, aliases, descriptions, permissions and chat identities
+  ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
+  `link`, `unlink`, `link-code`, `rm`
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`

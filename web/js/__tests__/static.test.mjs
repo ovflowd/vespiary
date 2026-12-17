@@ -10,11 +10,14 @@ import { EVENT_TYPES } from '#core/constants.mjs';
 import {
   ACTIVE_STATES,
   AUTH_KINDS,
+  CHAT_KINDS,
   JOB_STATES,
+  PERSON_ACTIONS,
   PERSON_ROLES,
   TOKEN_ROLES,
   USAGE_GROUPS,
 } from '#services/constants.mjs';
+import { effectivePermissions } from '#services/permissions.mjs';
 import { apiCalls, importSpecifiers, webFiles } from '#test/web-sources.mjs';
 
 /** @import * as WebConstants from '../lib/constants.mjs' */
@@ -321,6 +324,15 @@ describe('dashboard constants mirror the server', () => {
       [...ACTIVE_STATES].toSorted()
     );
     assert.deepEqual(web.PERSON_ROLES, [...PERSON_ROLES]);
+    assert.deepEqual(web.PERSON_ACTIONS, [...PERSON_ACTIONS]);
+    assert.deepEqual(web.CHAT_KINDS, [...CHAT_KINDS]);
+    for (const role of PERSON_ROLES) {
+      assert.deepEqual(
+        web.ROLE_ACTIONS[role],
+        effectivePermissions({ roles: [role] }).actions,
+        role
+      );
+    }
     assert.deepEqual(web.TOKEN_ROLES, [...TOKEN_ROLES]);
     assert.deepEqual(web.AUTH_KINDS, [...AUTH_KINDS]);
     assert.deepEqual(web.USAGE_GROUPS.toSorted(), [...USAGE_GROUPS].toSorted());

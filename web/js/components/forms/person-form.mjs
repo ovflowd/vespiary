@@ -1,7 +1,13 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { PERSON_ROLES, PLATFORMS } from '../../lib/constants.mjs';
+import {
+  CHAT_KINDS,
+  PERSON_ACTIONS,
+  PERSON_ROLES,
+  PLATFORMS,
+  ROLE_ACTIONS,
+} from '../../lib/constants.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -13,10 +19,123 @@ import { FormFooter } from './form-footer.mjs';
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
     'Full control from chat; their messages reach the orchestrator immediately.',
-  approver: 'May approve or deny risky actions.',
-  member: 'May ask questions and give information.',
-  observer: 'Receives progress, cannot command.',
+  approver: 'May approve or deny risky actions and steer the queue.',
+  member: 'May ask questions and ask for work.',
+  observer: 'May ask questions only.',
 });
+
+const ACTION_HINTS = /** @type {Record<string, string>} */ ({
+  ask: 'Their messages reach the orchestrator, as questions or information.',
+  request: 'The orchestrator may queue jobs they ask for.',
+  approve: 'May approve or deny risky actions.',
+  queue: 'May cancel, park, resume and reprioritize jobs from chat.',
+});
+
+const CHAT_LABELS = /** @type {Record<string, string>} */ ({
+  dm: 'Direct messages',
+  group: 'Groups',
+});
+
+/**
+ * @typedef {object} Permissions
+ * @property {string[]} actions - What they may do
+ * @property {string[] | null} projects - Projects, or null for all
+ * @property {string[]} chats - dm, group
+ * @property {string[] | null} channels - Channel ids, or null for all
+ */
+
+/**
+ * Toggles a value in a list.
+ *
+ * @param {string[]} list - The list
+ * @param {string} value - The value
+ * @param {boolean} on - Whether it should be in
+ * @returns {string[]} The new list
+ */
+const toggled = (list, value, on) =>
+  on ? [...new Set([...list, value])] : list.filter(item => item !== value);
+
+/**
+ * Starting permissions for a person who gets their own: what their roles
+ * give, everywhere.
+ *
+ * @param {string[]} roles - Their roles
+ * @returns {Permissions} The permissions
+ */
+const fromRoles = roles => ({
+  actions: PERSON_ACTIONS.filter(action =>
+    roles.some(role => ROLE_ACTIONS[role]?.includes(action))
+  ),
+  projects: null,
+  chats: [...CHAT_KINDS],
+  channels: null,
+});
+
+/**
+ * What a person may do from chat: their roles' defaults, or permissions of
+ * their own with project, chat and channel scopes.
+ *
+ * @param
+ * {{ roles: string[], permissions: Permissions | null, onChange: (permissions: Permissions | null) => void }}
+ * props - Roles, own permissions (null for the roles') and the change handler
+ * @returns {Markup} The fieldset
+ */
+const PermissionsField = ({ roles, permissions, onChange }) => {
+  const owner = roles.includes('owner');
+  /**
+   * Changes one key of the permissions.
+   *
+   * @param {Partial<Permissions>} change - The change
+   * @returns {void}
+   */
+  const patch = change =>
+    onChange({ .../** @type {Permissions} */ (permissions), ...change });
+
+  return html`<fieldset>
+    <legend>Permissions</legend>
+    <${CheckField}
+      label="Set permissions for this person"
+      checked=${Boolean(permissions)}
+      onChange=${(/** @type {boolean} */ on) => onChange(on ? fromRoles(roles) : null)}
+      hint=${owner ? 'Owners may always do everything, everywhere.' : 'Off: what their roles give, in every project and chat.'}
+    />
+    ${
+      permissions && !owner
+        ? html`${PERSON_ACTIONS.map(
+              action =>
+                html`<${CheckField}
+                  label=${action}
+                  checked=${permissions.actions.includes(action)}
+                  onChange=${(/** @type {boolean} */ on) => patch({ actions: toggled(permissions.actions, action, on) })}
+                  hint=${ACTION_HINTS[action]}
+                />`
+            )}
+            ${CHAT_KINDS.map(
+              kind =>
+                html`<${CheckField}
+                  label=${CHAT_LABELS[kind]}
+                  checked=${permissions.chats.includes(kind)}
+                  onChange=${(/** @type {boolean} */ on) => patch({ chats: toggled(permissions.chats, kind, on) })}
+                />`
+            )}
+            <${ChipsField}
+              label="Only these projects"
+              values=${permissions.projects ?? []}
+              onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
+              placeholder="project name"
+              hint="Empty: every project."
+            />
+            <${ChipsField}
+              label="Only these channels"
+              values=${permissions.channels ?? []}
+              onChange=${(/** @type {string[]} */ values) => patch({ channels: values.length ? values : null })}
+              placeholder="channel id"
+              hint="Empty: every messaging channel."
+            />`
+        : null
+    }
+  </fieldset>`;
+};
 
 /** What a user id looks like on each platform. */
 const IDENTITY_PLACEHOLDERS = /** @type {Record<string, string>} */ ({
@@ -42,10 +161,7 @@ const RolesField = ({ roles, onChange, error }) => {
    * @param {boolean} on - Whether it is now chosen
    * @returns {void}
    */
-  const toggle = (role, on) =>
-    onChange(
-      on ? [...new Set([...roles, role])] : roles.filter(item => item !== role)
-    );
+  const toggle = (role, on) => onChange(toggled(roles, role, on));
 
   return html`<fieldset>
     <legend>Roles</legend>
@@ -90,6 +206,60 @@ const IdentitiesField = ({ identities, onChange }) =>
   </fieldset>`;
 
 /**
+ * Aliases and description: how chat and the orchestrator know a person.
+ *
+ * @param
+ * {{ draft: Draft, set: (key: keyof Draft) => (value: any) => void, error?: string }}
+ * props - The draft, its field setters and the description's error
+ * @returns {Markup} The fields
+ */
+const AboutFields = ({ draft, set, error }) =>
+  html`<${ChipsField}
+      label="Aliases"
+      values=${draft.aliases}
+      onChange=${set('aliases')}
+      placeholder="Bobby"
+      hint="Other names chat commands and the orchestrator know them by."
+    />
+    <${TextField}
+      label="Description"
+      value=${draft.description}
+      onInput=${set('description')}
+      multiline=${true}
+      rows=${3}
+      spellcheck=${true}
+      error=${error}
+      hint="Who they are and what they may ask for. The orchestrator reads it as trusted context."
+    />`;
+
+/**
+ * @typedef {object} Draft
+ * @property {string} name - Name
+ * @property {string[]} roles - Roles
+ * @property {string[]} aliases - Other names
+ * @property {string} description - What the orchestrator reads about them
+ * @property {Permissions | null} permissions - Own permissions, or null
+ * @property {Record<string, string[]>} identities - Chat ids by platform
+ * @property {boolean} preferDm - Questions by DM
+ */
+
+/**
+ * The form's starting values: the person's, or a new member's.
+ *
+ * @param {any} person - The person to edit, if any
+ * @returns {Draft} The draft
+ */
+const initialDraft = person => ({
+  name: person?.name ?? '',
+  roles: person?.roles ?? ['member'],
+  aliases: person?.aliases ?? [],
+  description: person?.description ?? '',
+  permissions: person?.permissions ? structuredClone(person.permissions) : null,
+  identities: structuredClone(person?.identities ?? {}),
+  preferDm: Boolean(person?.preferDm),
+});
+
+/**
  * Creates a person or edits one. POST /people, PATCH /people/:id.
  *
  * @param
@@ -99,45 +269,61 @@ const IdentitiesField = ({ identities, onChange }) =>
  * @returns {Markup} The form
  */
 export const PersonForm = ({ person, onDone, onCancel }) => {
-  const [name, setName] = useState(person?.name ?? '');
-  const [roles, setRoles] = useState(
-    /** @type {string[]} */ (person?.roles ?? ['member'])
-  );
-  const [preferDm, setPreferDm] = useState(Boolean(person?.preferDm));
-  const [identities, setIdentities] = useState(
-    /** @type {Record<string, string[]>} */ (
-      structuredClone(person?.identities ?? {})
-    )
-  );
+  const [draft, setDraft] = useState(() => initialDraft(person));
+  /**
+   * Returns a setter for one field of the draft.
+   *
+   * @param {keyof Draft} key - The field
+   * @returns {(value: any) => void} The setter
+   */
+  const set = key => value =>
+    setDraft(current => ({ ...current, [key]: value }));
 
   const form = useSubmit(async () => {
-    const body = { name: name.trim(), roles, preferDm, identities };
+    const body = {
+      ...draft,
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+    };
     const request = person
       ? api.patch(`/people/${encodeURIComponent(person.id)}`, body)
       : api.post('/people', body);
     const saved = await request;
-    toast(person ? 'Saved.' : `${name.trim()} added.`, 'ok');
+    toast(person ? 'Saved.' : `${body.name} added.`, 'ok');
     onDone(saved);
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${TextField}
       label="Name"
-      value=${name}
-      onInput=${setName}
+      value=${draft.name}
+      onInput=${set('name')}
       required=${true}
       error=${form.errors.name}
     />
+    <${AboutFields}
+      draft=${draft}
+      set=${set}
+      error=${form.errors.description}
+    />
     <${RolesField}
-      roles=${roles}
-      onChange=${setRoles}
+      roles=${draft.roles}
+      onChange=${set('roles')}
       error=${form.errors.roles}
     />
-    <${IdentitiesField} identities=${identities} onChange=${setIdentities} />
+    <${PermissionsField}
+      roles=${draft.roles}
+      permissions=${draft.permissions}
+      onChange=${set('permissions')}
+    />
+    <${IdentitiesField}
+      identities=${draft.identities}
+      onChange=${set('identities')}
+    />
     <${CheckField}
       label="Prefer direct messages"
-      checked=${preferDm}
-      onChange=${setPreferDm}
+      checked=${draft.preferDm}
+      onChange=${set('preferDm')}
       hint="Questions for this person go to a DM, with an informational copy in the group."
     />
     <${FormFooter}

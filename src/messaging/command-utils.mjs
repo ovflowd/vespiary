@@ -1,11 +1,12 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
+import { may } from '#services/permissions.mjs';
 
 import { MIN_JOB_ID_CHARS, RECENT_JOBS_SCANNED } from './constants.mjs';
 import { shortId } from './format.mjs';
 
 /** @import { Job, Services } from '#services/types.d.ts' */
-/** @import { CommandContext } from './types.d.ts' */
+/** @import { CommandContext, CommandSpec } from './types.d.ts' */
 
 /** A refusal or usage problem shown to the person as is. */
 export class CommandError extends Error {}
@@ -85,6 +86,26 @@ export const resolveJob = async (services, arg) => {
 };
 
 /**
+ * Resolves a job a queue command changes, refusing one in a project the person
+ * may not steer.
+ *
+ * @param {CommandContext} ctx - Who runs it
+ * @param {string | undefined} arg - What the person typed
+ * @returns {Promise<Job>} The job
+ * @throws {CommandError} When it names no job or a job out of their reach
+ */
+export const resolveQueueJob = async (ctx, arg) => {
+  const job = await resolveJob(ctx.services, arg);
+  const project = await ctx.services.projects.get(job.projectId);
+
+  if (!may(ctx.person, 'queue', { project })) {
+    throw new CommandError(`You may not change jobs of ${project.name}.`);
+  }
+
+  return job;
+};
+
+/**
  * Records a chat command's change in the audit log.
  *
  * @param {CommandContext} ctx - Who ran it, where
@@ -112,11 +133,28 @@ export const auditCommand = async (ctx, action, target, data = {}) => {
 export const actorOf = ctx => ({ by: `chat:${ctx.person.name}` });
 
 /**
- * Tells whether a person holds one of the roles a command needs.
+ * Tells whether a person may run a command: by its permission when it names
+ * one, else by its roles.
  *
  * @param {CommandContext['person']} person - The person
- * @param {readonly string[]} roles - Roles that may run it
- * @returns {boolean} True when at least one matches
+ * @param {CommandSpec} spec - The command
+ * @returns {boolean} True when they may
  */
-export const mayRun = (person, roles) =>
-  roles.some(role => person.roles.includes(/** @type {any} */ (role)));
+export const mayRun = (person, spec) =>
+  spec.permission
+    ? may(person, spec.permission)
+    : (spec.roles ?? []).some(role =>
+        person.roles.includes(/** @type {any} */ (role))
+      );
+
+/**
+ * Why a person may not run a command.
+ *
+ * @param {string} name - The command, without the slash
+ * @param {CommandSpec} spec - The command
+ * @returns {string} The refusal
+ */
+export const refusalFor = (name, spec) =>
+  spec.permission
+    ? `\`/${name}\` needs the ${spec.permission} permission.`
+    : `\`/${name}\` needs the ${(spec.roles ?? []).join(' or ')} role.`;

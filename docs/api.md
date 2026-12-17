@@ -102,7 +102,7 @@ node that ran it.
 | `GET /providers[/:id]`, `GET /accounts/:id/login`                                                                  | R    | Providers: installed, version, logged in, capabilities. The command that logs a CLI-login account in |
 | `GET /accounts[/:id]`, `POST /accounts`, `PATCH\|DELETE /accounts/:id`, `POST /accounts/:id/test`                  | R, A | Provider accounts                                                                                    |
 | `GET /projects[/:id]`, `POST /projects`, `PATCH\|DELETE /projects/:id`                                             | R, A | Projects. On a standalone node, a `path` project's folder must exist                                 |
-| `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People                                                                                               |
+| `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People: roles, `aliases`, `description`, `permissions` (`null` for the roles')                       |
 | `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                            |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                            |
 

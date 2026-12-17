@@ -23,7 +23,7 @@ import { retryAt, sendToGroup } from './notifier-group.mjs';
 /** @typedef {'sent' | 'skip' | 'failed' | 'refused'} DmOutcome */
 
 /**
- * Resolves names, roles or a mix ("bob,approver"). `all`, `none` and unknown
+ * Resolves names, aliases, roles or a mix ("bob,approver"). `all`, `none` and unknown
  * names mention nobody: alerts never tag everyone.
  *
  * @param {Services} services - People access
@@ -49,7 +49,9 @@ const resolveRecipients = async (services, to) => {
     const matches = everyone.filter(person =>
       isRole
         ? person.roles.includes(/** @type {any} */ (token))
-        : person.name.toLowerCase() === token
+        : [person.name, ...person.aliases].some(
+            name => name.toLowerCase() === token
+          )
     );
 
     for (const person of matches) {

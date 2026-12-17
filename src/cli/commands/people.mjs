@@ -2,7 +2,15 @@ import { InvalidArgumentError } from 'commander';
 
 import { PLATFORMS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
-import { PERSON_ROLES } from '#services/constants.mjs';
+import {
+  CHAT_KINDS,
+  PERSON_ACTIONS,
+  PERSON_ROLES,
+} from '#services/constants.mjs';
+import {
+  describePermissions,
+  effectivePermissions,
+} from '#services/permissions.mjs';
 
 import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -61,10 +69,24 @@ const identitiesCell = row =>
     )
     .join(' ');
 
+/**
+ * What a person may do, in words.
+ *
+ * @param {any} row - The person
+ * @returns {string} Their permissions, `(own)` when set for them
+ */
+const permissionsCell = row => {
+  const granted = effectivePermissions(row);
+
+  return `${describePermissions(granted)}${granted.custom ? ' (own)' : ''}`;
+};
+
 /** @type {Column[]} */
 const PEOPLE_COLUMNS = [
   { key: 'name' },
+  { key: 'aliases' },
   { key: 'roles' },
+  { key: 'may', get: permissionsCell },
   { key: 'identities', get: identitiesCell },
   { key: 'preferDm', label: 'dm', format: 'yesNo' },
   { key: 'id' },
@@ -73,7 +95,7 @@ const PEOPLE_COLUMNS = [
 /**
  * The person patch `people set <name> <key> <value>` sends.
  *
- * @param {string} key - name, roles or preferDm
+ * @param {string} key - name, roles, aliases, description or preferDm
  * @param {string} raw - The value argument
  * @returns {Record<string, unknown>} The person patch
  */
@@ -86,12 +108,85 @@ const personPatch = (key, raw) => {
     return { roles: checkRoles(list(raw, [])) };
   }
 
+  if (key === 'aliases') {
+    return { aliases: raw === '-' ? [] : list(raw, []) };
+  }
+
+  if (key === 'description') {
+    return { description: raw === '-' ? '' : raw };
+  }
+
   if (key === 'preferDm' || key === 'prefer-dm') {
     return { preferDm: parseBoolean(raw) };
   }
 
-  throw invalid('key must be name, roles or preferDm');
+  throw invalid('key must be name, roles, aliases, description or preferDm');
 };
+
+/**
+ * Checks each word against a fixed set.
+ *
+ * @param {readonly string[]} choices - The accepted words
+ * @param {string} what - What they are, for the error
+ * @param {string[]} values - The words given
+ * @returns {string[]} The same words
+ */
+const checkAll = (choices, what, values) => {
+  for (const value of values) {
+    choice(choices, what)(value);
+  }
+
+  return values;
+};
+
+/**
+ * A scope list, or null for everywhere.
+ *
+ * @param {string[] | undefined} value - The list given
+ * @returns {string[] | null} The scope
+ */
+const scope = value => (!value || value.includes('all') ? null : value);
+
+/**
+ * The permissions `people allow` and `people add --allow` send: actions, and
+ * scopes where `all` (or no option) means everywhere.
+ *
+ * @param {string[]} actions - The actions, or `none`
+ * @param {Record<string, any>} opts - `projects`, `chats` and `channels`
+ * @returns {Record<string, unknown>} The permissions
+ */
+const permissionsFrom = (actions, opts) => ({
+  actions: actions.includes('none')
+    ? []
+    : checkAll(PERSON_ACTIONS, 'permission', actions),
+  projects: scope(opts.projects),
+  chats: checkAll(CHAT_KINDS, 'chat', opts.chats ?? [...CHAT_KINDS]),
+  channels: scope(opts.channels),
+});
+
+/**
+ * Adds the scope options of `people allow` and `people add`.
+ *
+ * @param {Command} command - The command
+ * @returns {Command} The same command
+ */
+const scopeOptions = command =>
+  command
+    .option(
+      '--projects <names>',
+      'only these projects (comma-separated; default all)',
+      list
+    )
+    .option(
+      '--chats <kinds>',
+      `only these chats: ${CHAT_KINDS.join(',')} (default both)`,
+      list
+    )
+    .option(
+      '--channels <ids>',
+      'only these messaging channels (comma-separated; default all)',
+      list
+    );
 
 /**
  * Adds a person with roles and chat identities.
@@ -112,6 +207,11 @@ const addPerson = async (ctx, name) => {
   const person = await client.post('/people', {
     name,
     roles: checkRoles(ctx.opts.role),
+    aliases: ctx.opts.alias ?? [],
+    description: ctx.opts.description ?? '',
+    permissions: ctx.opts.allow
+      ? permissionsFrom(ctx.opts.allow, ctx.opts)
+      : null,
     identities,
     preferDm: Boolean(ctx.opts.preferDm),
   });
@@ -119,6 +219,47 @@ const addPerson = async (ctx, name) => {
   ctx.out.result(person, () =>
     ctx.out.success(`added ${person.name} (${person.roles.join(', ')})`)
   );
+};
+
+/**
+ * Registers `people add`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} people - The `people` command
+ * @returns {void}
+ */
+const registerAdd = (io, people) => {
+  const add = people
+    .command('add')
+    .argument('<name>', PERSON_NAME)
+    .requiredOption(
+      '--role <roles>',
+      `${PERSON_ROLES.join('|')} (comma-separated or repeated)`,
+      list
+    )
+    .option(
+      '--identity <platform:id>',
+      'chat identity, e.g. telegram:123456 (repeatable)',
+      identityArg
+    )
+    .option('--prefer-dm', 'send questions as direct messages')
+    .option(
+      '--alias <names>',
+      'other names chat and the orchestrator know them by (comma-separated or repeated)',
+      list
+    )
+    .option(
+      '--description <text>',
+      'who they are and what they may ask for; the orchestrator reads it'
+    )
+    .option(
+      '--allow <actions>',
+      `their own permissions instead of the roles': ${PERSON_ACTIONS.join(',')} or none`,
+      list
+    )
+    .description('add a person');
+
+  bind(io, clientOptions(scopeOptions(add)), addPerson);
 };
 
 /**
@@ -152,31 +293,18 @@ const registerPeople = (io, people) => {
     ctx.out.result(person);
   });
 
-  const add = people
-    .command('add')
-    .argument('<name>', PERSON_NAME)
-    .requiredOption(
-      '--role <roles>',
-      `${PERSON_ROLES.join('|')} (comma-separated or repeated)`,
-      list
-    )
-    .option(
-      '--identity <platform:id>',
-      'chat identity, e.g. telegram:123456 (repeatable)',
-      identityArg
-    )
-    .option('--prefer-dm', 'send questions as direct messages')
-    .description('add a person');
-
-  bind(io, clientOptions(add), addPerson);
+  registerAdd(io, people);
 
   const set = people
     .command('set')
     .argument('<name>', PERSON_NAME)
-    .argument('<key>', 'name|roles|preferDm')
-    .argument('<value>', 'the new name, roles a,b or on/off')
+    .argument('<key>', 'name|roles|aliases|description|preferDm')
+    .argument(
+      '<value>',
+      'the new name, roles a,b, aliases a,b, description text (- clears) or on/off'
+    )
     .description(
-      "change a person's name, roles (a,b) or DM preference (on/off)"
+      "change a person's name, roles, aliases, description or DM preference"
     );
 
   bind(io, clientOptions(set), async (ctx, name, key, raw) => {
@@ -185,6 +313,41 @@ const registerPeople = (io, people) => {
     const person = await client.patch(`/people/${enc(name)}`, patch);
 
     ctx.out.result(person, () => ctx.out.success(`${person.name} updated`));
+  });
+};
+
+/**
+ * Registers `people allow`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} people - The `people` command
+ * @returns {void}
+ */
+const registerAllow = (io, people) => {
+  const allow = people
+    .command('allow')
+    .argument('<name>', PERSON_NAME)
+    .argument(
+      '<actions>',
+      `${PERSON_ACTIONS.join(',')}, none, or default for what the roles give`
+    )
+    .description(
+      'set what a person may do from chat, in which projects and chats'
+    );
+
+  bind(io, clientOptions(scopeOptions(allow)), async (ctx, name, raw) => {
+    const actions = list(raw, []);
+    const permissions = actions.includes('default')
+      ? null
+      : permissionsFrom(actions, ctx.opts);
+    const client = await ctx.client();
+    const person = await client.patch(`/people/${enc(name)}`, {
+      permissions,
+    });
+
+    ctx.out.result(person, () =>
+      ctx.out.success(`${person.name} may ${permissionsCell(person)}`)
+    );
   });
 };
 
@@ -198,9 +361,12 @@ const registerPeople = (io, people) => {
 export const registerPeopleCommands = (io, program) => {
   const people = program
     .command('people')
-    .description('humans, their roles and chat identities');
+    .description(
+      'humans: roles, aliases, descriptions, permissions and chat identities'
+    );
 
   registerPeople(io, people);
+  registerAllow(io, people);
   registerIdentityCommands(io, people);
 
   const rm = people

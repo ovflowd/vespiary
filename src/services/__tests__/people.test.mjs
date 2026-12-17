@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 for (const driver of DRIVERS) {
@@ -23,8 +23,133 @@ for (const driver of DRIVERS) {
       const person = await t.services.people.get(bo.id);
       assert.equal(person.identities.telegram?.length, 10);
     });
+
+    it('stores aliases, a description and permissions of their own', async () => {
+      await createProject(t.services, 'web');
+      const bo = await t.services.people.create({
+        name: 'Bo',
+        aliases: ['Bobby', 'B', 'Bobby'],
+        description: 'Designer; may ask about the web app only.',
+        permissions: { actions: ['ask', 'request'], projects: ['web'] },
+      });
+      assert.deepEqual(bo.aliases, ['Bobby', 'B']);
+      assert.equal(bo.description, 'Designer; may ask about the web app only.');
+      assert.deepEqual(bo.permissions, {
+        actions: ['ask', 'request'],
+        projects: ['web'],
+        chats: ['dm', 'group'],
+        channels: null,
+      });
+      const byAlias = await t.services.people.get('bobby');
+      assert.equal(byAlias.id, bo.id);
+      const cleared = await t.services.people.update('B', {
+        permissions: null,
+      });
+      assert.equal(cleared.permissions, null);
+      assert.equal(cleared.description, bo.description);
+    });
   });
 }
+
+describe('trusted people', () => {
+  /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+  let t;
+  beforeEach(async () => {
+    t = await createTestServices();
+    await createProject(t.services, 'web');
+    await createProject(t.services, 'api');
+  });
+  afterEach(() => t.cleanup());
+
+  it('keeps every name and alias pointing at one person', async () => {
+    await t.services.people.create({ name: 'Alice', aliases: ['Al'] });
+    await assert.rejects(
+      t.services.people.create({ name: 'Bob', aliases: ['al'] }),
+      { code: 'E_CONFLICT', message: /Al already names Alice/ }
+    );
+    await assert.rejects(t.services.people.create({ name: 'alice' }), {
+      code: 'E_CONFLICT',
+    });
+    const bob = await t.services.people.create({ name: 'Bob' });
+    await assert.rejects(t.services.people.update(bob.id, { name: 'AL' }), {
+      code: 'E_CONFLICT',
+    });
+    await assert.rejects(
+      t.services.people.update(bob.id, { aliases: ['Rob', 'rob'] }),
+      { code: 'E_INVALID' }
+    );
+    await assert.rejects(
+      t.services.people.update(bob.id, { aliases: ['Bob'] }),
+      { code: 'E_INVALID' }
+    );
+    await assert.rejects(t.services.people.get('Nobody'), {
+      code: 'E_NOT_FOUND',
+    });
+  });
+
+  it('refuses permissions naming an unknown project', async () => {
+    await assert.rejects(
+      t.services.people.create({
+        name: 'Cy',
+        permissions: { actions: ['request'], projects: ['typo'] },
+      }),
+      { code: 'E_INVALID', message: /unknown project typo/ }
+    );
+  });
+
+  it('authorizes actions by permission and project on the server', async () => {
+    const asker = await t.services.people.create({
+      name: 'Asker',
+      roles: ['member'],
+      permissions: { actions: ['ask'] },
+    });
+    const webOnly = await t.services.people.create({
+      name: 'Webby',
+      roles: ['member'],
+      permissions: { actions: ['ask', 'request'], projects: ['web'] },
+    });
+    await assert.rejects(
+      t.services.people.authorize(asker.id, 'request', { project: 'web' }),
+      { code: 'E_FORBIDDEN', message: /Asker may not request in web/ }
+    );
+    const allowed = await t.services.people.authorize(webOnly.id, 'request', {
+      project: 'web',
+    });
+    assert.equal(allowed.id, webOnly.id);
+    await assert.rejects(
+      t.services.people.authorize(webOnly.id, 'request', { project: 'api' }),
+      { code: 'E_FORBIDDEN' }
+    );
+    await assert.rejects(
+      t.services.people.authorize(webOnly.id, 'request', { project: 'nope' }),
+      { code: 'E_NOT_FOUND' }
+    );
+    const member = await t.services.people.create({ name: 'Mo' });
+    const any = await t.services.people.authorize(member.id, 'request');
+    assert.equal(any.id, member.id);
+  });
+
+  it('stores WhatsApp numbers as the digits WhatsApp reports', async () => {
+    const pat = await t.services.people.create({
+      name: 'Pat',
+      identities: { whatsapp: ['+49 151 1234-567'], telegram: ['+12'] },
+    });
+    assert.deepEqual(pat.identities, {
+      whatsapp: ['491511234567'],
+      telegram: ['+12'],
+    });
+    const linked = await t.services.people.link(pat.id, 'whatsapp', '+351 9');
+    assert.deepEqual(linked.identities.whatsapp, ['491511234567', '3519']);
+    const found = await t.services.people.findByIdentity('whatsapp', '3519');
+    assert.equal(found?.id, pat.id);
+    const unlinked = await t.services.people.unlink(
+      pat.id,
+      'whatsapp',
+      '+351 9'
+    );
+    assert.deepEqual(unlinked.identities.whatsapp, ['491511234567']);
+  });
+});
 
 describe('people service', () => {
   /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -38,9 +163,9 @@ describe('people service', () => {
     const alice = await t.services.people.create({
       name: 'Alice',
       roles: ['owner'],
-      identities: { whatsapp: ['+351', '+351'] },
+      identities: { whatsapp: ['+351', '351'] },
     });
-    assert.deepEqual(alice.identities, { whatsapp: ['+351'] });
+    assert.deepEqual(alice.identities, { whatsapp: ['351'] });
     await assert.rejects(t.services.people.create({ name: 'Alice' }), {
       code: 'E_CONFLICT',
     });

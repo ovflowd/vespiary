@@ -104,7 +104,7 @@ describe('chat commands', () => {
     await expectReply(
       'member',
       `cancel ${job.id}`,
-      /needs the owner or approver role/
+      /needs the queue permission/
     );
     const stored = await t.services.jobs.get(job.id);
     assert.equal(stored.state, 'queued');
