@@ -480,9 +480,15 @@ describe('the deploy job', () => {
 describe('repository files', () => {
   it('asks for vulnerabilities through private vulnerability reporting', async () => {
     const policy = await readText('SECURITY.md');
-    assert.match(
-      policy,
-      /https:\/\/github\.com\/ovflowd\/vespiary\/security\/advisories\/new/
+    const links = [...policy.matchAll(/\]\(([^)\s]+)\)/g)].map(
+      match => match[1]
+    );
+    assert.ok(
+      links.some(
+        link =>
+          link === 'https://github.com/ovflowd/vespiary/security/advisories/new'
+      ),
+      'SECURITY.md links the advisory form'
     );
     assert.match(policy, /private vulnerability reporting/i);
   });

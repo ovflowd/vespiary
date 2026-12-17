@@ -40,7 +40,7 @@ describe('dashboard sources (strict CSP)', () => {
     const index = files.find(entry => entry.file === 'index.html');
     assert.ok(index, 'web/index.html exists');
     const scriptTags = [
-      ...index.text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+      ...index.text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi),
     ];
     assert.ok(scriptTags.length > 0);
     for (const [, attributes, body] of scriptTags) {

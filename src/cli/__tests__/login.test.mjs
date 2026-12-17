@@ -74,12 +74,31 @@ const addAccount = async (provider, behaviour) => {
   return id;
 };
 
+/**
+ * The links in a text, each without its query, parsed rather than matched so
+ * a host elsewhere in the text cannot pass for the one expected.
+ *
+ * @param {string} text - The output
+ * @returns {string[]} Each link's origin and path
+ */
+const linksIn = text =>
+  (text.match(/https:\/\/\S+/g) ?? []).map(link => {
+    const url = new URL(link);
+
+    return `${url.origin}${url.pathname}`;
+  });
+
 describe('vespiary accounts login', () => {
   it('prints the link and device code, then waits for the sign-in', async () => {
     const id = await addAccount('codex', { autoApproveMs: 2500 });
     const result = await run(['accounts', 'login', id]);
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /https:\/\/auth\.openai\.com\/codex\/device/);
+    assert.ok(
+      linksIn(result.stdout).some(
+        link => link === 'https://auth.openai.com/codex/device'
+      ),
+      result.stdout
+    );
     assert.match(result.stdout, /ABCD-12345/);
     assert.doesNotMatch(result.stdout, /evil\.example/);
     assert.match(result.stdout, /is signed in: logged in/);
@@ -91,7 +110,12 @@ describe('vespiary accounts login', () => {
       stdin: 'good-code#state\n',
     });
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stderr, /https:\/\/claude\.com\/cai\/oauth\/authorize/);
+    assert.ok(
+      linksIn(result.stderr).some(
+        link => link === 'https://claude.com/cai/oauth/authorize'
+      ),
+      result.stderr
+    );
     const session = result.json();
     assert.equal(session.state, 'done');
     assert.equal(session.method, 'claudeai');
