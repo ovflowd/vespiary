@@ -5,6 +5,10 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+## 0.2.0 (2026-12-17)
+
+The first published release.
+
 - Security fixes from code scanning: the confirmation gate now asks for a raw GitHub API call
   whatever the case of its client, host or `Authorization` header (`CURL`, `authorization: bearer`
   and `API.GitHub.com` slipped past it); a node's inbox drops are staged, checked and copied through
@@ -153,10 +157,6 @@ Each release's notes are its section of this file (see
   [security.md](docs/security.md#git-accounts-and-signing) says what that gives a job.
 - `vespiary doctor` reports git identities, profiles whose key is not registered, and tokens that
   failed their test or expire within 14 days.
-
-## 0.2.0 (2026-12-17)
-
-The first published release.
 
 - systemd socket activation: a new `vespiary.socket` holds the daemon's API address (`listen.host`
   and `listen.port`, `127.0.0.1:7700` by default) across daemon restarts and upgrades, so no other
