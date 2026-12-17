@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
+import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
-import { readFrom } from '#core/fs.mjs';
 import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
 
@@ -24,7 +24,7 @@ import { openSse } from '../sse.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-/** @typedef {'output' | 'log'} JobFileKind */
+/** @import { JobFileKind } from '#cluster/types.d.ts' */
 
 const FINISHED = new Set(/** @type {readonly string[]} */ (FINISHED_STATES));
 
@@ -45,18 +45,9 @@ const tailQuery = z.object({
 });
 
 /**
- * The reader of a job file kind.
- *
- * @param {RouteContext} ctx - The route context
- * @param {JobFileKind} kind - Agent output or stderr log
- * @returns {RouteContext['services']['jobs']['readOutput']} The reader
- */
-const readerOf = (ctx, kind) =>
-  kind === 'output' ? ctx.services.jobs.readOutput : ctx.services.jobs.readLog;
-
-/**
  * Streams a job file as SSE `chunk` events (initial tail, then appended
  * complete lines) until the job is finished and fully read, then sends `end`.
+ * A satellite's job is read over its tunnel.
  *
  * @param {RouteContext} ctx - The route context
  * @param
@@ -67,16 +58,15 @@ const readerOf = (ctx, kind) =>
  */
 const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
   const { jobs } = ctx.services;
-  const initial = await readerOf(ctx, kind)(jobId, { tail });
-  const files = jobs.files(jobId);
-  const path = kind === 'output' ? files.output : files.stderr;
+  const source = await jobFileSource(ctx, jobId, kind);
+  const initial = await source.tail(tail);
   const stream = openSse(request, reply, { streams: ctx.streams });
 
   if (initial.text) {
     stream.send({ event: 'chunk', data: { text: initial.text } });
   }
 
-  let offset = initial.size;
+  let offset = initial.size ?? 0;
 
   /**
    * Sends appended lines, or ends the stream once the job finished and
@@ -89,9 +79,9 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
       return;
     }
 
-    const chunk = await readFrom(path, offset);
+    const chunk = await source.from(offset);
 
-    offset = chunk.offset;
+    offset = chunk.offset ?? offset;
 
     if (chunk.text) {
       stream.send({ event: 'chunk', data: { text: chunk.text } });
@@ -166,7 +156,8 @@ const readJobFile = kind =>
       return;
     }
 
-    const result = await readerOf(ctx, kind)(id, { tail });
+    const source = await jobFileSource(ctx, id, kind);
+    const result = await source.tail(tail);
 
     reply.type('text/plain; charset=utf-8');
 

@@ -2,7 +2,12 @@ import { z } from 'zod';
 
 import { STORE_DRIVERS } from '#store/constants.mjs';
 
-import { CLUSTER_MODES, LOG_LEVELS, NODE_CAPABILITIES } from './constants.mjs';
+import {
+  CLUSTER_MODES,
+  CLUSTER_TRANSPORTS,
+  LOG_LEVELS,
+  NODE_CAPABILITIES,
+} from './constants.mjs';
 import { httpUrl } from './fields.mjs';
 
 const seedRecords = z.array(z.record(z.string(), z.unknown())).default([]);
@@ -32,6 +37,7 @@ const clusterSchema = z
     nodeName: z.string().min(1).max(64).optional(),
     primaryUrl: httpUrl.nullable().default(null),
     nodeToken: z.string().min(1).nullable().default(null),
+    transport: z.enum(CLUSTER_TRANSPORTS).default('tunnel'),
     labels: z.array(z.string().min(1)).default([]),
     capacity: z.number().int().min(0).nullable().default(null),
     // GPU jobs at once: they share the node's GPUs, which Docker does not

@@ -40,6 +40,13 @@ export const CLUSTER_MODES = /** @type {const} */ ([
 ]);
 
 /**
+ * How a satellite reaches its primary: one outbound WebSocket that carries
+ * its calls both ways (falling back to HTTPS while it is down), or plain
+ * HTTPS polling only, which cannot carry calls from the primary to the node.
+ */
+export const CLUSTER_TRANSPORTS = /** @type {const} */ (['tunnel', 'https']);
+
+/**
  * What a node may do, each optional: run agent jobs, host remote runners,
  * share files (docs/design/unified-nodes.md).
  */

@@ -28,7 +28,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node` | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
 | The orchestrator            | An `orchestrator` token                                                          | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
 | A job's agent               | An `agent` token for that job, revoked when the job ends                         | Report progress, ask the orchestrator, request approvals                                                                                           |
-| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, nothing else                                                                                                                |
+| A satellite                 | A `node` token bound to one node id                                              | Lease and report jobs, and open its own node's tunnel, nothing else                                                                                |
 | A remote runner session     | A `runner` token for its slot, minted per session and revoked after it           | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
 | People in chat              | Their platform identity, linked to a person with roles                           | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
 
@@ -58,6 +58,36 @@ Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. One las
 change something must come from an origin in `dashboard.origins`, or from loopback when that list
 is empty. `vespiary auth logout-all` ends every session, and `vespiary auth revoke <id>` removes a
 passkey and its sessions.
+
+## Node tunnels
+
+A satellite keeps one outbound WebSocket to the primary ([cluster.md](cluster.md#the-tunnel)), so
+the primary can reach it without a VPN or an open port on the node. What keeps that narrow:
+
+- **Only a joined node opens its own tunnel.** The upgrade needs a live `node` token that is
+  already bound to a registered node, and the node id the satellite names must be that one. Any
+  other token, an unbound one, or a bound one naming another node gets 401 or 403. Failed attempts
+  count against the client address like wrong setup codes, 30 per 15 minutes; a node refused that
+  way keeps working over HTTPS.
+- **It is checked again all the time.** Every call the satellite makes over the tunnel goes through
+  the API as an HTTPS request would: the same routes, token check, validation, body limit and rate
+  limit. Every 15 seconds the primary checks the token and the node once more, and closes the
+  tunnel within one ping after `vespiary tokens revoke` or `vespiary nodes rm`.
+- **No forwarding.** The satellite can make only the satellite API calls (`/cluster/join`,
+  `/lease`, `/heartbeat` and so on), and the primary can ask the node only `health`, `status` and
+  the output and log of a job that node ran. Both sides check every frame against a strict schema
+  and close the tunnel on anything else, a binary frame or broken JSON. The node checks the job id
+  and reads only from its own `jobs/` folder; the primary checks every answer's shape before using
+  it. There is no TCP forwarding, shell or file access through the tunnel.
+- **Size limits.** A frame from a node is at most 4 MiB, a log answer 512 KiB of text, a frame from
+  the primary 16 MiB (an answer that would be larger goes over HTTPS instead), and at most 64 calls
+  wait on each side.
+- **The token stays on the node.** The satellite sends it in the upgrade's `Authorization` header.
+  The primary keeps it in memory only to run the node's own calls through the API, and sends it
+  nowhere. Use `https://` for the primary, as for any satellite: the tunnel is `wss://` then.
+
+`cluster.transport: https` turns the tunnel off on a satellite, if you don't want the primary to
+reach it at all.
 
 ## Approvals
 

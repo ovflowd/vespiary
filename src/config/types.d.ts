@@ -5,6 +5,7 @@ import type { Services } from '#services/types.d.ts';
 import type { bootstrapFileSchema } from './bootstrap-schema.mjs';
 import type {
   CLUSTER_MODES,
+  CLUSTER_TRANSPORTS,
   LOG_LEVELS,
   NODE_CAPABILITIES,
 } from './constants.mjs';
@@ -49,6 +50,8 @@ export interface BootstrapConfig {
     nodeName: string;
     primaryUrl: string | null;
     nodeToken: string | null;
+    /** How a satellite reaches its primary (default `tunnel`). */
+    transport: (typeof CLUSTER_TRANSPORTS)[number];
     labels: string[];
     capacity: number | null;
     /** GPU jobs at once on this node. */

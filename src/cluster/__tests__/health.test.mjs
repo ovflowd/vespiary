@@ -26,9 +26,26 @@ const contextFor = (t, state) =>
 
 describe('node health', () => {
   it('classifies nodes by their last heartbeat', () => {
-    const node = /** @type {any} */ ({ lastSeenAt: 1_000 });
+    const node = /** @type {any} */ ({
+      lastSeenAt: 1_000,
+      capabilities: ['agents'],
+    });
     assert.equal(nodeHealth(node, 1_000 + STALE_AFTER_MS), 'online');
     assert.equal(nodeHealth(node, 1_001 + STALE_AFTER_MS), 'stale');
+  });
+
+  it('lets a node that only shares files fall asleep instead of going stale', () => {
+    const laptop = /** @type {any} */ ({
+      lastSeenAt: 1_000,
+      capabilities: ['files'],
+    });
+    const runnerBox = /** @type {any} */ ({
+      lastSeenAt: 1_000,
+      capabilities: ['runners', 'files'],
+    });
+    assert.equal(nodeHealth(laptop, 1_000 + STALE_AFTER_MS), 'online');
+    assert.equal(nodeHealth(laptop, 1_001 + STALE_AFTER_MS), 'asleep');
+    assert.equal(nodeHealth(runnerBox, 1_001 + STALE_AFTER_MS), 'stale');
   });
 
   it('alerts once when a node goes stale and once when it is back, only while leader', async () => {
@@ -96,6 +113,28 @@ describe('node health', () => {
         drained.nodes.find(node => node.id === 'n_two')?.health,
         'draining'
       );
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it('raises no alert for a files-only node that went quiet', async () => {
+    const t = await createTestServices();
+    const ctx = contextFor(t, { leader: true });
+    try {
+      await t.services.nodes.register({
+        id: 'n_laptop',
+        name: 'laptop',
+        role: 'satellite',
+        version: '1.0.0',
+        platform: 'darwin',
+        capabilities: ['files'],
+      });
+      t.clock.advance(STALE_AFTER_MS + 1);
+      await createNodeMonitor(ctx).check();
+      assert.equal(t.eventsOf('alert').length, 0);
+      const view = await clusterView(ctx);
+      assert.equal(view.nodes[0]?.health, 'asleep');
     } finally {
       await t.cleanup();
     }

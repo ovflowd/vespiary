@@ -1,4 +1,8 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+
 import type { Logger } from 'pino';
+import type { WebSocket } from 'ws';
 
 import type { Clock } from '#core/types.d.ts';
 import type {
@@ -9,6 +13,8 @@ import type {
   Project,
 } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
+
+import type { TUNNEL_OPS } from './tunnel-protocol.mjs';
 
 export type ChangeListener = (isLeader: boolean) => void;
 
@@ -57,6 +63,8 @@ export interface PrimaryClientOptions {
   token: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Carries calls while it is up; HTTPS otherwise. */
+  tunnel?: TunnelClient | null;
 }
 
 export interface PrimaryClient {
@@ -142,6 +150,8 @@ export interface Failure {
 export interface RemoteQueueClient {
   remote: true;
   baseUrl: string;
+  /** The tunnel its calls prefer, null with `cluster.transport: https`. */
+  tunnel: TunnelClient | null;
   info(): Promise<PrimaryInfo>;
   /** Registers (or re-registers) this node and binds the token to its id. */
   join(info: JoinInfo): Promise<{ node: NodeInfo; primary: PrimaryInfo }>;
@@ -171,7 +181,8 @@ export interface RemoteQueueClient {
   samples: { record(input: unknown): Promise<string> };
 }
 
-export type NodeHealth = 'online' | 'stale';
+/** `asleep`: silent, but runs nothing that needs it to be up (files only). */
+export type NodeHealth = 'online' | 'stale' | 'asleep';
 
 export type NodeView = NodeInfo & {
   health: NodeHealth | 'draining';
@@ -179,6 +190,8 @@ export type NodeView = NodeInfo & {
   leader: boolean;
   /** The jobs the node holds (leased or running). */
   running: number;
+  /** Its tunnel to this node, for satellites (`/cluster/status` only). */
+  tunnel?: TunnelInfo;
 };
 
 export interface LeaderInfo {
@@ -196,11 +209,135 @@ export interface SatelliteOptions {
   intervalMs?: number;
   retryMinMs?: number;
   retryMaxMs?: number;
+  tunnel?: Pick<TunnelStart, 'retryMinMs' | 'retryMaxMs' | 'silenceMs'>;
 }
 
 export interface ClusterModuleOptions {
   monitor?: MonitorOptions;
   satellite?: SatelliteOptions;
+  tunnel?: Omit<TunnelHubOptions, 'inject'>;
+}
+
+export type TunnelOp = (typeof TUNNEL_OPS)[number];
+
+export type TunnelHandlers = {
+  [Op in TunnelOp]: (params: any) => Promise<unknown>;
+};
+
+export interface TunnelClientOptions {
+  primaryUrl: string;
+  token: string;
+}
+
+export interface TunnelStart {
+  nodeId: string;
+  handlers: TunnelHandlers;
+  log: Logger;
+  retryMinMs?: number;
+  retryMaxMs?: number;
+  /** Reconnect after this long without a ping from the primary. */
+  silenceMs?: number;
+}
+
+export interface TunnelClient {
+  /** Opens the tunnel and keeps it open (reconnecting) until `stop`. */
+  start(node: TunnelStart): void;
+  stop(): Promise<void>;
+  /** True once the primary welcomed the current connection. */
+  connected(): boolean;
+  /**
+   * Calls the satellite API over the tunnel; `TUNNEL_FALLBACK` when the call
+   * should go over HTTPS instead (tunnel down, full, or the answer too big).
+   */
+  request(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    options?: { timeoutMs?: number }
+  ): Promise<any>;
+}
+
+export interface TunnelHubOptions {
+  inject: (options: {
+    method: 'GET' | 'POST';
+    url: string;
+    headers: Record<string, string>;
+    payload?: string;
+    remoteAddress?: string;
+  }) => Promise<{ statusCode: number; body: string }>;
+  pingMs?: number;
+  helloMs?: number;
+  /** How long calls wait for a node whose tunnel dropped to reconnect. */
+  graceMs?: number;
+}
+
+export interface TunnelPeer {
+  nodeId: string;
+  /** Held only to run the node's own calls through the API as the node. */
+  bearer: string;
+  headers: Record<string, string>;
+  ip: string;
+}
+
+export interface NodeTunnel {
+  nodeId: string;
+  ws: WebSocket;
+  peer: TunnelPeer;
+  session: string;
+  version: string;
+  since: number;
+  alive: boolean;
+  requests: number;
+}
+
+export interface PendingCall {
+  op: TunnelOp;
+  params: Record<string, unknown>;
+  resolve(value: any): void;
+  reject(error: unknown): void;
+  timer: NodeJS.Timeout;
+}
+
+export interface CallBook {
+  call(
+    nodeId: string,
+    op: TunnelOp,
+    params: Record<string, unknown>,
+    timeoutMs?: number
+  ): Promise<any>;
+  /** Settles a call with the node's answer. */
+  settle(nodeId: string, frame: any): void;
+  /** Sends a node's waiting calls again, on its new tunnel. */
+  resend(nodeId: string): void;
+  rejectAll(error: unknown): void;
+}
+
+export interface TunnelInfo {
+  connected: boolean;
+  since: number | null;
+  version: string | null;
+}
+
+export interface TunnelHub {
+  path: string;
+  handleUpgrade(
+    req: IncomingMessage,
+    socket: Duplex,
+    head: Buffer
+  ): Promise<void>;
+  connected(nodeId: string): boolean;
+  info(nodeId: string): TunnelInfo;
+  /**
+   * Asks a node something over its tunnel; waits for a dropped tunnel to come
+   * back within the grace period, else fails with E_UNAVAILABLE.
+   */
+  call(
+    nodeId: string,
+    op: TunnelOp,
+    params?: Record<string, unknown>,
+    options?: { timeoutMs?: number }
+  ): Promise<any>;
+  close(): Promise<void>;
 }
 
 export interface Worker {
@@ -208,3 +345,12 @@ export interface Worker {
 }
 
 export type ClusterLogger = Logger;
+
+export type JobFileKind = 'output' | 'log';
+
+export interface JobFileSource {
+  /** The satellite the file is read from, null for this node. */
+  remote: string | null;
+  tail(lines: number): Promise<{ text: string; size?: number }>;
+  from(offset: number): Promise<{ text: string; offset?: number }>;
+}

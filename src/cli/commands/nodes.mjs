@@ -23,6 +23,21 @@ const DRAINING = /** @type {const} */ ([
  */
 const leaderCell = row => (row.leader ? '*' : '');
 
+/**
+ * The tunnel column: a satellite's tunnel to the primary, blank for nodes
+ * without one.
+ *
+ * @param {any} row - The node
+ * @returns {string} `up`, `down` or empty
+ */
+const tunnelCell = row => {
+  if (!row.tunnel) {
+    return '';
+  }
+
+  return row.tunnel.connected ? 'up' : 'down';
+};
+
 /** @type {Column[]} */
 const NODE_COLUMNS = [
   { key: 'id' },
@@ -34,6 +49,7 @@ const NODE_COLUMNS = [
   { key: 'capacity', align: 'right' },
   { key: 'draining', format: 'yesNo' },
   { key: 'capabilities' },
+  { key: 'tunnel', get: tunnelCell },
   { key: 'version' },
   { key: 'lastSeen', label: 'last seen', from: 'lastSeenAt', format: 'time' },
   { key: 'labels' },
@@ -63,7 +79,7 @@ const clusterStatus = async client => {
 };
 
 /**
- * Registers `nodes ls`, `samples` and `show`.
+ * Registers `nodes ls`, `samples`, `live` and `show`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} nodes - The `nodes` command
@@ -101,6 +117,18 @@ const registerListing = (io, nodes) => {
     ctx.out.result(body, data =>
       ctx.out.table(data.samples, SAMPLE_COLUMNS, { empty: 'no samples yet' })
     );
+  });
+
+  const live = nodes
+    .command('live')
+    .argument('<id>', NODE_ID)
+    .description('ask a node how it is, over its tunnel to the primary');
+
+  bind(io, clientOptions(live), async (ctx, id) => {
+    const client = await ctx.client();
+    const body = await client.get(`/nodes/${enc(id)}/live`);
+
+    ctx.out.result(body);
   });
 
   const show = nodes

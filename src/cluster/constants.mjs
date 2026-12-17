@@ -48,3 +48,41 @@ export const MAX_BACKOFF_STEPS = 10;
 
 /** Rows a satellite may send in one usage or samples call. */
 export const MAX_RECORDS = 500;
+
+/** Where a node opens its tunnel, on the primary's TCP listener. */
+export const TUNNEL_PATH = '/api/v1/cluster/tunnel';
+
+/**
+ * The primary pings every tunnel this often, under the 30 s idle timeout of
+ * common proxies, and drops one that missed the previous pong.
+ */
+export const TUNNEL_PING_MS = 15_000;
+
+/** A node that heard no ping for this long reconnects. */
+export const TUNNEL_SILENCE_MS = 45_000;
+
+/** How long a new tunnel may take to say hello. */
+export const TUNNEL_HELLO_MS = 10_000;
+
+/** Reconnect backoff, as the design and the HTTPS rounds use. */
+export const TUNNEL_RETRY_MIN_MS = 2_000;
+export const TUNNEL_RETRY_MAX_MS = 60_000;
+
+/**
+ * The largest frame the primary accepts from a node: a request body is capped
+ * at the API's 1 MiB anyway, and an answer to the primary carries at most
+ * `TUNNEL_LOG_BYTES` of log text, which JSON escaping can grow.
+ */
+export const TUNNEL_NODE_FRAME_MAX = 4 * 1024 * 1024;
+
+/** The largest frame a node accepts from the primary (lease answers). */
+export const TUNNEL_PRIMARY_FRAME_MAX = 16 * 1024 * 1024;
+
+/** The most log text one `logs` call returns. */
+export const TUNNEL_LOG_BYTES = 512 * 1024;
+
+/** Calls in flight on one tunnel, each way. */
+export const TUNNEL_MAX_IN_FLIGHT = 64;
+
+/** The default timeout of a call from the primary to a node. */
+export const TUNNEL_CALL_TIMEOUT_MS = 15_000;
