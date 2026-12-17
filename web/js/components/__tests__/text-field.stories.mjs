@@ -1,0 +1,76 @@
+import { useState } from 'preact/hooks';
+
+import { html } from '../../lib/html.mjs';
+import { Field, TextField } from '../fields.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { TextFieldProps } from '../fields.mjs' */
+
+/**
+ * A text field that keeps what is typed.
+ *
+ * @param {TextFieldProps} props - The field's props; `value` is the start
+ * @returns {any} The field
+ */
+const Controlled = props => {
+  const [value, setValue] = useState(props.value);
+
+  return html`<${TextField} ...${props} value=${value} onInput=${setValue} />`;
+};
+
+/** @type {Meta<typeof TextField>} */
+export default {
+  title: 'Forms/TextField',
+  component: TextField,
+  subcomponents: { Field },
+  args: { label: 'Name', value: '', onInput: () => {} },
+  render: args => html`<${Controlled} ...${args} />`,
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const Default = {};
+
+/** @type {StoryObj<typeof TextField>} */
+export const WithHint = {
+  args: {
+    label: 'Repository',
+    placeholder: 'git@github.com:owner/repo.git',
+    hint: 'SSH or HTTPS; the node clones it once.',
+  },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const Required = { args: { label: 'Project name', required: true } };
+
+/** @type {StoryObj<typeof TextField>} */
+export const WithError = {
+  args: {
+    label: 'Project name',
+    value: 'API',
+    error: 'Use lowercase letters, digits and dashes.',
+  },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const Multiline = {
+  args: { label: 'Prompt', multiline: true, rows: 4 },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const Numeric = {
+  args: { label: 'Jobs at once', type: 'number', min: 0, max: 256, value: '4' },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const Monospace = {
+  args: { label: 'Group id', mono: true, value: '-1001234567890' },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const CustomControl = {
+  render: () =>
+    html`<${Field} label="Priority" hint="Higher runs first.">
+      ${(/** @type {Record<string, any>} */ wiring) =>
+        html`<input ...${wiring} type="range" min="0" max="10" value="5" />`}
+    <//>`,
+};

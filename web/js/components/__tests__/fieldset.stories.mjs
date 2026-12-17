@@ -1,0 +1,57 @@
+import { html } from '../../lib/html.mjs';
+import { CheckField, Fieldset, FormActions, TextField } from '../fields.mjs';
+import { FormFooter } from '../forms/form-footer.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof Fieldset>} */
+export default {
+  title: 'Forms/Fieldset',
+  component: Fieldset,
+  subcomponents: { FormActions, FormFooter },
+  args: { legend: 'Swarm' },
+  render: args =>
+    html`<form
+      class="form"
+      onSubmit=${(/** @type {Event} */ event) => event.preventDefault()}
+    >
+      <${Fieldset} ...${args}>
+        <${TextField} label="Provider" value="claude" onInput=${() => {}} />
+        <${TextField} label="Model" value="" onInput=${() => {}} />
+        <${CheckField}
+          label="Pause the swarm"
+          checked=${false}
+          onChange=${() => {}}
+        />
+      <//>
+      <${FormActions}>
+        <button type="button">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      <//>
+    </form>`,
+};
+
+/** @type {StoryObj<typeof Fieldset>} */
+export const Stacked = {};
+
+/** @type {StoryObj<typeof Fieldset>} */
+export const Grid = { args: { grid: true } };
+
+/** @type {StoryObj<typeof Fieldset>} */
+export const WithFooter = {
+  render: args =>
+    html`<form
+      class="form"
+      onSubmit=${(/** @type {Event} */ event) => event.preventDefault()}
+    >
+      <${Fieldset} ...${args}>
+        <${TextField} label="Name" value="api" onInput=${() => {}} />
+      <//>
+      <${FormFooter}
+        busy=${false}
+        label="Save"
+        onCancel=${() => {}}
+        error="A project with this name exists."
+      />
+    </form>`,
+};

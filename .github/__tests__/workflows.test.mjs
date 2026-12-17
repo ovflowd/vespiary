@@ -70,6 +70,27 @@ describe('GitHub workflows', () => {
     }
   });
 
+  it('build Storybook and run its story tests on every push and pull request, with only the Chromium shell', async () => {
+    assert.ok(
+      workflows.includes('.github/workflows/storybook.yml'),
+      'storybook.yml is missing'
+    );
+    const storybook = await readYaml('.github/workflows/storybook.yml');
+    assert.deepEqual(storybook.on.push.branches, ['main']);
+    assert.ok('pull_request' in storybook.on);
+    const runs = jobsOf(storybook).flatMap(([, job]) =>
+      (job.steps ?? []).map((/** @type {any} */ step) => step.run)
+    );
+    assert.ok(runs.includes('node --run storybook:build'));
+    assert.ok(runs.includes('node --run test:storybook'));
+    // The runner image has the libraries Chromium needs; `--with-deps` would
+    // need the sudo Harden-Runner takes away.
+    const installs = runs.filter(line => /playwright install/.test(line ?? ''));
+    assert.deepEqual(installs, [
+      'npx --no-install playwright install --only-shell chromium',
+    ]);
+  });
+
   for (const path of workflows) {
     describe(path, async () => {
       const text = await readText(path);

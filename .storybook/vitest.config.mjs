@@ -1,0 +1,58 @@
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
+import { playwright } from '@vitest/browser-playwright';
+import { defineConfig } from 'vitest/config';
+
+import { VENDOR } from '../src/api/routes/web-assets.mjs';
+
+/** @import { TestProjectInlineConfiguration } from 'vitest/config' */
+
+/**
+ * A Vitest project that renders every story in headless Chromium, in one
+ * theme at one of the viewports `preview.mjs` names, and fails on an error or
+ * an axe violation.
+ *
+ * @param {'light' | 'dark'} theme - The theme the stories render in
+ * @param {'small' | 'large'} viewport - The viewport they render at
+ * @returns {TestProjectInlineConfiguration} The project
+ */
+const project = (theme, viewport) => ({
+  extends: true,
+  plugins: [
+    storybookTest({
+      configDir: import.meta.dirname,
+      initialGlobals: {
+        theme,
+        viewport: { value: viewport, isRotated: false },
+      },
+    }),
+  ],
+  test: {
+    name: `storybook-${theme}-${viewport}`,
+    browser: {
+      enabled: true,
+      headless: true,
+      provider: playwright(),
+      instances: [{ browser: 'chromium' }],
+    },
+  },
+});
+
+// Vite and Vitest read only a config file's default export.
+export default defineConfig({
+  // The browser packages the daemon serves, bundled up front: one found while
+  // the tests run makes Vite reload the page under them.
+  optimizeDeps: {
+    include: VENDOR.flatMap(entry =>
+      entry.specifier ? [entry.specifier] : []
+    ),
+  },
+  // nodejs.org's four modes: light and dark, each on a phone and a desktop.
+  test: {
+    projects: [
+      project('light', 'large'),
+      project('light', 'small'),
+      project('dark', 'large'),
+      project('dark', 'small'),
+    ],
+  },
+});

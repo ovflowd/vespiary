@@ -73,6 +73,23 @@ and any `master.key` or `*.db`, out of commits.
 - Commit messages follow Conventional Commits, as in `fix(queue): keep the rank on retry`. The body
   says why.
 
+## Dashboard components
+
+The dashboard in `web/` runs in the browser as it is, with no build step. Pages build on the
+shared components in `web/js/components/` (`ui.mjs`, `notice.mjs`, `fields.mjs`, `buttons.mjs`,
+`dialog.mjs`, `list-controls.mjs`, `log-box.mjs` and the rest) instead of writing their markup
+again, and a new pattern goes there as a component, in a module of its own. Give every control a
+visible label or a `label` prop, and every icon-only button a `label`.
+
+Each shared component has a story in `web/js/components/__tests__/<name>.stories.mjs` that shows
+its states; a test fails when one is missing. Storybook is a development tool only:
+
+```sh
+node --run storybook        # the catalog on http://localhost:6006, with a light and dark switch
+npx playwright install --only-shell chromium   # once, for the next command
+node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
+```
+
 ## Changing what Vespiary does
 
 Read [docs/architecture.md](docs/architecture.md) first, then:

@@ -196,6 +196,12 @@
       }
     },
     {
+      "files": ["**/*.stories.mjs", ".storybook/vitest.config.mjs"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    },
+    {
       "files": ["**/__tests__/**"],
       "rules": {
         "max-lines": "off",

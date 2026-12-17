@@ -49,11 +49,6 @@ Each release's notes are its section of this file (see
   Sign in with a code) without a client secret kept no client secret at all, so a GitHub App token
   could not be refreshed and the account failed once the token expired after eight hours. The
   account now keeps the client secret it had unless the sign-in gives another.
-
-## 0.2.0 (2026-12-17)
-
-The first published release.
-
 - The dashboard's notices, item cards, key-value lists, table row actions, filter rows, pagers, log
   views, copyable values, fieldsets and form buttons are shared components now, with the same roles,
   labels and layout on every page. Along the way, log views and an approval's details are named
@@ -63,6 +58,14 @@ The first published release.
   (2.3:1) and now has dark text; toasts no longer take their list items out of the list with a
   live-region role; and the last row of a table with row headers no longer draws a second line under
   its first column.
+- Each shared dashboard component has a story in a Storybook catalog (`node --run storybook`, for
+  development only: the dashboard still has no build step). CI renders every story in light and
+  dark, at a phone and a desktop width, and fails on an axe violation.
+
+## 0.2.0 (2026-12-17)
+
+The first published release.
+
 - GitHub Actions runner pools can register with a GitHub App or token
   [git account](docs/cli.md#git) instead of a credential of their own (`vespiary runners add|set
   github --account <label>`, `--account none` to go back); the account cannot be removed while a
