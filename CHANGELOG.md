@@ -25,6 +25,8 @@ Release notes are generated from the merged pull requests (see
     `vespiary doctor` runs bubblewrap as the agent user to check.
   - The Coder templates seed `swarm.maxConcurrentJobs` as a number, not a string, and the Azure VM
     template installs `libatomic1`, which Node.js 26 needs.
+- The container image now runs on Node.js 26 (`node:26-trixie-slim`, which ships `libatomic1`)
+  instead of Node.js 24.
 - Codex jobs are no longer told they may commit. Codex's `workspace-write` sandbox keeps the
   worktree's git directory read-only, so `git commit` failed on `index.lock`; their prompt now says
   to leave changes uncommitted, and Vespiary commits them when the job ends as before.
