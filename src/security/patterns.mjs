@@ -109,11 +109,17 @@ export const GH_API_SENSITIVE = new RegExp(
 export const GH_API_MUTATION =
   /(?:-X|--method)[ =]+(?:POST|PUT|PATCH|DELETE)|\s-[fF]\s|--(?:raw-)?field\b|--input\b/;
 
-/** An HTTP client, GitHub's API host and a credential in the same command. */
+/**
+ * An HTTP client, GitHub's API host and a credential in the same command.
+ * Host names and header names are case-insensitive, and so are binary names
+ * on macOS and Windows filesystems (`CURL` runs curl), so the patterns are too.
+ * They look anywhere in the command, never at a parsed URL: matching more
+ * only asks more.
+ */
 export const RAW_GITHUB_API = [
-  /\b(?:curl|wget|http|httpie|xh)\b/,
-  /(?:api\.github\.com|github\.com)/,
-  /(?:Authorization|token\s|\s-u\s|--user|\bBearer\b)/,
+  /\b(?:curl|wget|http|httpie|xh)\b/i,
+  /github\.com/i,
+  /(?:authorization|token\s|\s-u\s|--user|\bbearer\b)/i,
 ];
 
 /** @type {[RegExp, string][]} */

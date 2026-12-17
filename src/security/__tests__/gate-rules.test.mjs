@@ -217,6 +217,22 @@ const NEW_CASES = [
     },
     'ask',
   ],
+  [
+    'Bash',
+    {
+      command:
+        "curl -H 'authorization: bearer abc' https://API.GitHub.com/user",
+    },
+    'ask',
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'CURL -H "Authorization: Bearer abc" https://api.github.com/user',
+    },
+    'ask',
+  ],
   ['Bash', { command: "grep 'unterminated" }, null],
   [
     'Bash',
