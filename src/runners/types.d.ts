@@ -181,4 +181,5 @@ export interface DoctorOptions {
   polkitRule?: string;
   probe: ProbeFn;
   systemdVersion?: () => Promise<number | null>;
+  polkitRules?: () => Promise<boolean | null>;
 }
