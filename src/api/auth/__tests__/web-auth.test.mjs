@@ -35,6 +35,16 @@ describe('passkey session cookies', () => {
     await response.body?.cancel();
   });
 
+  it('never stand in for a bad or empty Authorization header', async () => {
+    for (const authorization of ['', 'Bearer', 'Bearer vsp_t_nope_aaaa']) {
+      const response = await d.httpFetch('/api/v1/tokens', {
+        headers: { cookie, authorization },
+      });
+      assert.equal(response.status, 401, JSON.stringify(authorization));
+      await response.body?.cancel();
+    }
+  });
+
   it('require a same-origin Origin header on mutations from loopback', async () => {
     const own = d.url;
     const missing = await d.httpFetch('/api/v1/board', {

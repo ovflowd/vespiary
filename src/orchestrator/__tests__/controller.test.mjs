@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {
   appendFile,
   mkdir,
+  mkdtempDisposable,
   readFile,
-  rm,
   stat,
   utimes,
   writeFile,
@@ -1300,10 +1300,10 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   });
 
   it("records a tmux session's tokens from its transcripts, once per message and not from before it started", async () => {
-    const configDir = join(
-      tmpdir(),
-      `vsp-transcripts-${process.pid}-${Date.now()}`
+    await using config = await mkdtempDisposable(
+      join(tmpdir(), 'vsp-transcripts-')
     );
+    const configDir = config.path;
     await open({ interactiveEnv: { CLAUDE_CONFIG_DIR: configDir } }, 'tmux');
     const dir = join(
       configDir,
@@ -1311,31 +1311,27 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
       h.paths.orchestrator.replaceAll(/[^a-zA-Z0-9]/g, '-')
     );
     await mkdir(dir, { recursive: true });
-    try {
-      await writeFile(join(dir, 'old.jsonl'), transcriptLine('m_old', 1000));
-      await h.orchestrator.tick();
-      await appendFile(
-        join(dir, 'old.jsonl'),
-        transcriptLine('m_1', 10) + transcriptLine('m_1', 10)
-      );
-      await writeFile(
-        join(dir, 'new.jsonl'),
-        `${transcriptLine('m_2', 20)}{"partial`
-      );
-      h.clock.advance(10_000);
-      await h.orchestrator.tick();
-      await appendFile(
-        join(dir, 'new.jsonl'),
-        ` line"}\n${transcriptLine('m_2', 20)}${transcriptLine('m_3', 30)}`
-      );
-      h.clock.advance(10_000);
-      await h.orchestrator.tick();
-      const usage = await h.services.usage.summary({ by: 'role' });
-      assert.equal(usage[0]?.key, 'orchestrator');
-      assert.equal(usage[0]?.inputTokens, 60);
-    } finally {
-      await rm(configDir, { recursive: true, force: true });
-    }
+    await writeFile(join(dir, 'old.jsonl'), transcriptLine('m_old', 1000));
+    await h.orchestrator.tick();
+    await appendFile(
+      join(dir, 'old.jsonl'),
+      transcriptLine('m_1', 10) + transcriptLine('m_1', 10)
+    );
+    await writeFile(
+      join(dir, 'new.jsonl'),
+      `${transcriptLine('m_2', 20)}{"partial`
+    );
+    h.clock.advance(10_000);
+    await h.orchestrator.tick();
+    await appendFile(
+      join(dir, 'new.jsonl'),
+      ` line"}\n${transcriptLine('m_2', 20)}${transcriptLine('m_3', 30)}`
+    );
+    h.clock.advance(10_000);
+    await h.orchestrator.tick();
+    const usage = await h.services.usage.summary({ by: 'role' });
+    assert.equal(usage[0]?.key, 'orchestrator');
+    assert.equal(usage[0]?.inputTokens, 60);
   });
 
   it("never records the last session's status line under the next session's account", async () => {

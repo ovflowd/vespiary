@@ -180,11 +180,15 @@ describe('inspectNode', () => {
     const items = await scan(deps);
     assert.equal(items.get('vespiary')?.latest, '0.2.0');
     assert.ok(deps.fetched.includes(RELEASE_URL));
-    assert.equal(
-      deps.fetched.filter(url => /registry\.npmjs\.org\/vespiary/.test(url))
-        .length,
-      0
-    );
+    const fromNpm = deps.fetched.filter(url => {
+      const parsed = URL.parse(url);
+
+      return (
+        parsed?.hostname === 'registry.npmjs.org' &&
+        parsed.pathname.startsWith('/vespiary')
+      );
+    });
+    assert.deepEqual(fromNpm, []);
   });
 
   it('says when nothing is released yet, and shows no install command', async () => {

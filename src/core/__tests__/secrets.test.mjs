@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -50,13 +50,16 @@ describe('secrets', () => {
     const file = join(dir, 'nested', 'master.key');
     const first = await loadMasterKey({ file });
     assert.equal(first.created, true);
-    const info = await stat(file);
+    // One handle for both checks, so the mode and the text are the same
+    // file's.
+    await using handle = await open(file);
+    const info = await handle.stat();
     assert.equal(info.mode & 0o777, 0o600);
+    const text = await handle.readFile('utf8');
+    assert.match(text, /^[A-Za-z0-9+/]{43}=\n$/);
     const second = await loadMasterKey({ file });
     assert.equal(second.created, false);
     assert.deepEqual(second.key, first.key);
-    const text = await readFile(file, 'utf8');
-    assert.match(text, /^[A-Za-z0-9+/]{43}=\n$/);
   });
 
   it('reads the key from an environment variable', async () => {

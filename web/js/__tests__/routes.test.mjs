@@ -95,10 +95,7 @@ describe('dashboard serving', () => {
         .find((/** @type {string} */ directive) =>
           directive.trim().startsWith('script-src')
         ) ?? '';
-    assert.match(
-      scriptSrc,
-      new RegExp(`'sha256-${hash.replaceAll(/[+/]/g, '\\$&')}'`)
-    );
+    assert.ok(scriptSrc.includes(`'sha256-${hash}'`), scriptSrc);
     assert.doesNotMatch(scriptSrc, /unsafe-inline|unsafe-eval/);
     assert.doesNotMatch(policy, /style-src[^;]*unsafe-inline/);
     assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');

@@ -64,7 +64,6 @@ describe('sign-in dialog', () => {
     const shown = texts(
       LoginSteps({ session: { url: URL, userCode: 'ABCD-12345' } })
     );
-    assert.ok(shown.includes(URL));
     assert.ok(shown.includes('ABCD-12345'));
     assert.equal(shown.filter(text => text === URL).length, 3);
   });
