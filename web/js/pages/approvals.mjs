@@ -1,5 +1,6 @@
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
+import { Markdown } from '../components/markdown.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   Card,
@@ -150,7 +151,7 @@ const ApprovalCard = ({ approval, onDecided }) => {
       </h3>
       <${StateBadge} state=${approval.state} />
     </div>
-    <p class="prose">${approval.summary}</p>
+    <${Markdown} text=${approval.summary} />
     <${ApprovalFacts} approval=${approval} />
     ${
       hasDetail

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { JobActions } from '../components/job-actions.mjs';
+import { Markdown } from '../components/markdown.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   ErrorNotice,
@@ -76,8 +77,7 @@ const ResultView = ({ jobId, finished }) => {
     </p>`;
   }
 
-  return html`<pre class="prose card" tabindex="0">
-${String(result.data)}</pre>`;
+  return html`<${Markdown} class="card" text=${String(result.data)} />`;
 };
 
 /**
