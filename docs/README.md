@@ -44,6 +44,11 @@ New to Vespiary? Start with [Getting started](getting-started.md).
 
 Proposals written before the code, and the decisions behind what was built.
 
+- [Several orchestrators](design/multi-orchestrator.md): how orchestrators share requests and
+  finished jobs through leases in the store ([built](architecture.md#several-orchestrators))
+- [Unified nodes](design/unified-nodes.md): one kind of node with optional agents, runners and file
+  sharing, joined through an outbound tunnel ([built](cluster.md#capabilities), apart from the
+  steps its status lists)
 - [Remote runners](design/remote-runners.md): why runners run in the vendor's orchestrator mode,
   one user per session, and why their work needs approval ([built](runners.md))
 - [GitHub Actions runners](design/github-actions-runners.md): one-job self-hosted CI runners as a
