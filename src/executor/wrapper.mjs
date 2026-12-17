@@ -1,10 +1,15 @@
 import { createWriteStream } from 'node:fs';
-import { open, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
 import { MINUTE_MS } from '#core/constants.mjs';
-import { readJson, writeFileAtomic, writeJsonAtomic } from '#core/fs.mjs';
+import {
+  readJson,
+  readTextFile,
+  writeFileAtomic,
+  writeJsonAtomic,
+} from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
@@ -38,21 +43,18 @@ import { createSupervisor } from './supervisor.mjs';
 
 /**
  * Contents of the agent's result file, or empty when there is none (or it is
- * not a regular file).
+ * not a regular file). The agent writes it, so it is opened without following
+ * a symlink and read through that one handle, capped at what a result keeps.
  *
  * @param {string} path - The result file
  * @returns {Promise<string>} Its text
  */
-const readResultFile = async path => {
+export const readResultFile = async path => {
   try {
-    const info = await stat(path);
-    if (!info.isFile()) {
-      return '';
-    }
+    // UTF-8 takes at most four bytes per character.
+    const text = await readTextFile(path, { maxBytes: RESULT_TEXT_MAX * 4 });
 
-    const text = await readFile(path, 'utf8');
-
-    return text;
+    return text ?? '';
   } catch {
     return '';
   }
