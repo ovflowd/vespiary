@@ -21,4 +21,9 @@ export interface RuntimeHost {
   arch: string;
   env: NodeJS.ProcessEnv;
   which: (name: string, env: NodeJS.ProcessEnv) => Promise<string | null>;
+  /** Where uv or pipx puts the commands of the tools it installs */
+  binDir: (
+    tool: 'uv' | 'pipx',
+    env: NodeJS.ProcessEnv
+  ) => Promise<string | null>;
 }

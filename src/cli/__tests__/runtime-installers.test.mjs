@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   planRuntimeInstall,
   runRuntimeInstall,
+  runtimeBinDir,
   runtimeNextSteps,
   runtimeStepCommand,
 } from '../runtime-installers.mjs';
@@ -16,13 +17,15 @@ import {
  * @param {string} platform - `process.platform`
  * @param {string} arch - `process.arch`
  * @param {string[]} [tools] - Commands `which` finds
+ * @param {string | null} [binDir] - Where uv and pipx put tool commands
  * @returns {RuntimeHost} The host
  */
-const host = (platform, arch, tools = []) => ({
+const host = (platform, arch, tools = [], binDir = '/usr/bin') => ({
   platform,
   arch,
   env: { PATH: '/usr/bin' },
   which: async name => (tools.includes(name) ? `/usr/bin/${name}` : null),
+  binDir: async () => binDir,
 });
 
 /**
@@ -103,6 +106,33 @@ describe('install runtime', () => {
       ),
       { code: 'E_INVALID', message: /Apple silicon/ }
     );
+  });
+
+  it('runs mlx-lm by full path when uv puts it off PATH', async () => {
+    const request = {
+      runtime: /** @type {const} */ ('mlx'),
+      model: 'm',
+      skipInstall: false,
+    };
+    const offPath = host('darwin', 'arm64', ['uv'], '/Users/me/.local/bin');
+    const steps = await planRuntimeInstall(request, offPath);
+    assert.equal(
+      lines(steps)[1],
+      '/Users/me/.local/bin/mlx_lm.generate --model m --prompt ok --max-tokens 1'
+    );
+    const binDir = await runtimeBinDir('mlx', offPath);
+    assert.equal(binDir, '/Users/me/.local/bin');
+    assert.deepEqual(runtimeNextSteps('mlx', 'm', binDir).slice(0, 2), [
+      'start the server: /Users/me/.local/bin/mlx_lm.server --model m --host 127.0.0.1 --port 8080',
+      'vespiary config set providers.mlx.command /Users/me/.local/bin/mlx_lm.server',
+    ]);
+
+    const installed = host('darwin', 'arm64', ['uv', 'mlx_lm.generate'], '/x');
+    const onPath = await runtimeBinDir('mlx', installed);
+    assert.equal(onPath, null);
+    const unknown = host('darwin', 'arm64', ['pipx'], null);
+    const unanswered = await runtimeBinDir('mlx', unknown);
+    assert.equal(unanswered, null);
   });
 
   it('stops at the first failed step', async () => {

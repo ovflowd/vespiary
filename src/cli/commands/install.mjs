@@ -18,9 +18,11 @@ import { CliExit } from '../prompts.mjs';
 import {
   planRuntimeInstall,
   runRuntimeInstall,
+  runtimeBinDir,
   runtimeNextSteps,
   runtimeStepCommand,
   RUNTIME_NAMES,
+  toolBinDir,
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
@@ -185,16 +187,19 @@ const announceRuntimeStep = out => step =>
  */
 const installRuntime = async (ctx, runtime) => {
   const model = ctx.opts.model ?? null;
+  const host = {
+    platform: process.platform,
+    arch: process.arch,
+    env: ctx.io.env,
+    which,
+    binDir: toolBinDir,
+  };
   const steps = await planRuntimeInstall(
     { runtime, model, skipInstall: !ctx.opts.install },
-    {
-      platform: process.platform,
-      arch: process.arch,
-      env: ctx.io.env,
-      which,
-    }
+    host
   );
-  const next = runtimeNextSteps(runtime, model);
+  const binDir = await runtimeBinDir(runtime, host);
+  const next = runtimeNextSteps(runtime, model, binDir);
 
   if (ctx.opts.print) {
     ctx.out.result({ steps, next }, data => {

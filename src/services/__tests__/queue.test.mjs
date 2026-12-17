@@ -279,6 +279,26 @@ for (const driver of DRIVERS) {
       assert.equal(other?.title, 'local two');
     });
 
+    it('never leases a provider whose per-node limit is 0', async () => {
+      await enqueue('mlx job', { provider: 'mlx', priority: 9 });
+      await enqueue('hosted', { provider: 'codex' });
+      const linux = await t.services.queue.lease({
+        nodeId: 'n1',
+        providerLimits: { mlx: 0 },
+      });
+      assert.equal(linux?.title, 'hosted');
+      const none = await t.services.queue.lease({
+        nodeId: 'n1',
+        providerLimits: { mlx: 0 },
+      });
+      assert.equal(none, null);
+      const mac = await t.services.queue.lease({
+        nodeId: 'mac',
+        providerLimits: { mlx: 1 },
+      });
+      assert.equal(mac?.title, 'mlx job');
+    });
+
     it('leases the first eligible job and honours labels, affinity, capacity and draining', async () => {
       await enqueue('gpu', { labels: ['gpu'], priority: 9 });
       await enqueue('pinned', { nodeAffinity: 'n2', priority: 8 });

@@ -25,7 +25,9 @@ to the queue. You can mix both: members for failover, and satellites joined to t
 URL for capacity.
 
 Keep every node on the same minor version of Vespiary. `init --join` warns when the primary's
-differs.
+differs. Upgrade the primary (and members) before the satellites: a newer satellite may send fields
+an older primary refuses, such as the per-provider limits of local model providers, and then
+leases nothing until the primary catches up.
 
 ## How leadership works
 

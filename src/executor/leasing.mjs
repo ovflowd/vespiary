@@ -1,4 +1,6 @@
 import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
+import { runtimeSupported } from '#providers/local/detect.mjs';
+import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 
 import { launch } from './launch.mjs';
 import { tryReady } from './readiness.mjs';
@@ -21,20 +23,27 @@ export const capacity = async runtime => {
 
 /**
  * How many jobs of each local model provider this node runs at once: a model
- * on one GPU serves one job well, and two would share its memory.
+ * on one GPU serves one job well, and two would share its memory. A provider
+ * the node cannot run (disabled, or MLX off Apple silicon) gets 0, so the
+ * queue leaves its jobs to a node that can instead of handing them here to
+ * fail.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
- * @returns {Promise<Record<string, number>>} Provider id → limit, for the
- * enabled local providers
+ * @param {{ platform: string, arch: string }} [host] - This node's platform
+ * @returns {Promise<Record<string, number>>} Provider id → limit, for every
+ * local provider
  */
-export const providerLimits = async runtime => {
+export const providerLimits = async (
+  runtime,
+  host = { platform: process.platform, arch: process.arch }
+) => {
   const providers = await runtime.ctx.services.settings.get('providers');
   /** @type {Record<string, number>} */
   const limits = {};
   for (const id of LOCAL_PROVIDER_IDS) {
-    if (providers[id].enabled) {
-      limits[id] = providers[id].maxConcurrentJobs;
-    }
+    const runnable =
+      providers[id].enabled && runtimeSupported(LOCAL_RUNTIMES[id], host);
+    limits[id] = runnable ? providers[id].maxConcurrentJobs : 0;
   }
 
   return limits;
