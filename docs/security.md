@@ -88,6 +88,33 @@ unless you set up an [agent user](#agent-user).
 Keep the master key out of the store's backups, or encrypt those backups. Together they are every
 secret Vespiary holds.
 
+### Provider sign-ins
+
+`vespiary accounts login` and the dashboard's Sign in run a provider's own login command on the node
+([providers.md](providers.md#signing-in-on-a-headless-server)). Only admins can start one, and a
+sign-in answers only the token or web session that started it: another admin gets "not found".
+
+- The link, the device code, a pasted code and a printed token go only to that caller, in the
+  answers of the sign-in's own routes (sent with `Cache-Control: no-store`). They are never logged,
+  audited, put in events or kept after the sign-in ends. The audit log records
+  `account.login.start`, `account.login.finish` and `account.login.fail` with the account id, the
+  method and the state.
+- The CLI's output is untrusted. Vespiary takes from it only a link on the provider's own hosts
+  (`claude.com`, `claude.ai` and `anthropic.com`; `auth.openai.com`; `x.ai` and `grok.com`), https
+  and without a user name, a code of the expected shape, the paste prompt, the success line and, for
+  `claude setup-token`, a token starting `sk-ant-oat01-`. Anything else in the output is ignored, so
+  a tampered CLI can't send you to another site through Vespiary. A pasted code must look like one
+  before it is typed in.
+- The login runs as the daemon's user in the account's home, like `accounts test` and the jobs'
+  account lending: an isolated job never gets the account home, so the agent user must not own it.
+  Its environment is the minimal one jobs get (`PATH`, `HOME`, locale, proxies) plus the account's
+  home variable, never the daemon's credentials. A CLI that needs a terminal (Claude Code) runs in
+  tmux on its own socket, `vespiary-login`; its environment reaches it in a 0600 file deleted on
+  read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
+  argument. Device flows (Codex, Grok) run on pipes.
+- A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
+  daemon ends them all.
+
 ## The confirmation gate
 
 Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook. It

@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { createProvidersModule } from '#providers/index.mjs';
+import { startPipeTerminal } from '#providers/login-terminal.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+
+import { cli } from './fixtures/cli.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
+
+/** @type {TestDaemon} */
+let d;
+
+before(async () => {
+  d = await startTestDaemon({
+    modules: [createProvidersModule({ terminals: startPipeTerminal })],
+    seed: {
+      projects: [],
+      people: [],
+      accounts: [],
+      settings: {
+        providers: {
+          claude: { command: FAKE_LOGIN },
+          codex: { command: FAKE_LOGIN },
+        },
+      },
+    },
+  });
+});
+
+after(async () => {
+  await d.stop();
+});
+
+/**
+ * Runs the CLI against the test daemon.
+ *
+ * @param {string[]} args - The arguments
+ * @param {{ stdin?: string }} [options] - What to put on stdin
+ */
+const run = (args, options = {}) =>
+  cli(args, { env: { VESPIARY_SOCKET: d.socket }, stdin: options.stdin });
+
+/**
+ * Adds a CLI-login account and sets what the fake CLI does in its home.
+ *
+ * @param {string} provider - The provider
+ * @param {Record<string, unknown>} behaviour - fake-login.json
+ * @returns {Promise<string>} The account id
+ */
+const addAccount = async (provider, behaviour) => {
+  const label = `l${Math.random().toString(36).slice(2, 8)}`;
+  const added = await run([
+    'accounts',
+    'add',
+    provider,
+    '--cli-login',
+    '--label',
+    label,
+    '--json',
+  ]);
+  assert.equal(added.code, 0, added.stderr);
+  const { id } = added.json();
+  const home = join(d.home, 'accounts', id);
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, 'fake-login.json'), JSON.stringify(behaviour));
+
+  return id;
+};
+
+describe('vespiary accounts login', () => {
+  it('prints the link and device code, then waits for the sign-in', async () => {
+    const id = await addAccount('codex', { autoApproveMs: 2500 });
+    const result = await run(['accounts', 'login', id]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /https:\/\/auth\.openai\.com\/codex\/device/);
+    assert.match(result.stdout, /ABCD-12345/);
+    assert.doesNotMatch(result.stdout, /evil\.example/);
+    assert.match(result.stdout, /is signed in: logged in/);
+  });
+
+  it('takes the pasted code from stdin', async () => {
+    const id = await addAccount('claude', {});
+    const result = await run(['accounts', 'login', id, '--json'], {
+      stdin: 'good-code#state\n',
+    });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stderr, /https:\/\/claude\.com\/cai\/oauth\/authorize/);
+    const session = result.json();
+    assert.equal(session.state, 'done');
+    assert.equal(session.method, 'claudeai');
+    assert.equal(session.url, null);
+  });
+
+  it('signs a new account in with add --login', async () => {
+    const result = await run(
+      [
+        'accounts',
+        'add',
+        'claude',
+        '--cli-login',
+        '--login',
+        '--method',
+        'console',
+      ],
+      { stdin: 'good-code#state\n' }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /added claude\/default/);
+    assert.match(result.stdout, /is signed in/);
+  });
+
+  it('exits 1 when the sign-in fails, and lists methods with --print', async () => {
+    const id = await addAccount('codex', { mode: 'fail' });
+    const failed = await run(['accounts', 'login', id]);
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /sign-in failed: the CLI exited with code 3/);
+
+    const printed = await run(['accounts', 'login', id, '--print']);
+    assert.equal(printed.code, 0, printed.stderr);
+    assert.match(
+      printed.stdout,
+      /methods: device \(ChatGPT, with a device code\)/
+    );
+    assert.match(printed.stdout, /CODEX_HOME=\S+ \S+ login/);
+  });
+
+  it('serves a sign-in only to admins, and only to the one who started it', async () => {
+    const id = await addAccount('codex', { mode: 'hang' });
+    const admin = await d.services.tokens.create({ label: 'a', role: 'admin' });
+    const other = await d.services.tokens.create({ label: 'b', role: 'admin' });
+    const viewer = await d.services.tokens.create({
+      label: 'v',
+      role: 'observer',
+    });
+    const denied = await d.httpFetch(`/api/v1/accounts/${id}/login`, {
+      method: 'POST',
+      token: viewer.token,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(denied.status, 403);
+
+    const started = await d.httpFetch(`/api/v1/accounts/${id}/login`, {
+      method: 'POST',
+      token: admin.token,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(started.status, 201);
+    assert.equal(started.headers.get('cache-control'), 'no-store');
+    const session = await started.json();
+    const path = `/api/v1/login-sessions/${session.id}`;
+
+    const foreign = await d.httpFetch(path, { token: other.token });
+    assert.equal(foreign.status, 404);
+    const own = await d.httpFetch(path, { token: admin.token });
+    assert.equal(own.status, 200);
+
+    const cancelled = await d.httpFetch(path, {
+      method: 'DELETE',
+      token: admin.token,
+    });
+    const body = await cancelled.json();
+    assert.equal(body.state, 'cancelled');
+    const audit = await d.services.audit.list({});
+    const rows = audit.filter((/** @type {any} */ row) =>
+      String(row.action).startsWith('account.login')
+    );
+    assert.ok(rows.length >= 2);
+    assert.doesNotMatch(JSON.stringify(rows), /openai|ABCD/);
+  });
+});

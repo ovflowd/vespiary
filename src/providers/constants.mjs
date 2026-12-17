@@ -130,3 +130,41 @@ export const CODEX_WINDOW_SCAN = Object.freeze({
  * window (Claude Code rounds its resets to the second, Codex counts them down).
  */
 export const SAME_RESET_MS = 60_000;
+
+/**
+ * How long a guided sign-in may wait for its person. Codex's device codes
+ * expire after 15 minutes, so a longer wait would only show a dead code.
+ */
+export const LOGIN_TIMEOUT_MS = 15 * 60_000;
+
+/** How often a sign-in's output is read. */
+export const LOGIN_POLL_MS = 500;
+
+/** How long a finished sign-in stays readable, so a client sees its result. */
+export const LOGIN_RETAIN_MS = 10 * 60_000;
+
+/** Sign-ins that may run at once on a node, each a CLI process. */
+export const LOGIN_MAX_ACTIVE = 4;
+
+/** Most output kept of a sign-in's CLI; the links and codes come early. */
+export const LOGIN_OUTPUT_MAX_CHARS = 64 * 1024;
+
+/** Longest verification link taken from a CLI's output. */
+export const LOGIN_URL_MAX_LENGTH = 4096;
+
+/** tmux socket of sign-ins, apart from the orchestrator's. */
+export const LOGIN_TMUX_SOCKET = 'vespiary-login';
+
+/**
+ * Columns of a sign-in's tmux window: wide enough that a TUI never wraps an
+ * OAuth link, whose wrapped pieces could not be told from other text.
+ */
+export const LOGIN_TMUX_WIDTH = 2000;
+
+export const LOGIN_TMUX_HEIGHT = 50;
+
+/** Lines of a sign-in's tmux history read each time. */
+export const LOGIN_TMUX_LINES = 500;
+
+/** How long stopping a sign-in's CLI may take before it is killed. */
+export const LOGIN_STOP_GRACE_MS = 2_000;

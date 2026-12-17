@@ -312,3 +312,9 @@ export const AGO_LIMITS = Object.freeze({
 
 /** The longest text `truncate` keeps by default. */
 export const DEFAULT_TRUNCATE = 120;
+
+/** How often the sign-in dialog asks how a sign-in is going. */
+export const LOGIN_POLL_MS = 1000;
+
+/** Providers whose OAuth token accounts can mint a token through a sign-in. */
+export const TOKEN_SIGN_IN_PROVIDERS = ['claude'];

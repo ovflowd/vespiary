@@ -1,5 +1,9 @@
 import type { Account } from '#services/types.d.ts';
 
+import type { LoginSpec } from './login-types.d.ts';
+
+export type * from './login-types.d.ts';
+
 /** What an adapter can do; `capabilitiesFor` narrows it for a configuration. */
 export interface Capabilities {
   /** Can coordinate: tool calling plus MCP, long-lived (tmux) or headless turns */
@@ -294,12 +298,6 @@ export interface PaneHints {
 export interface UsageLimit {
   text: string;
   resetsAt: number | null;
-}
-
-/** How a person signs the CLI in for a `cli_login` account. */
-export interface LoginSpec {
-  args: string[];
-  note: string | null;
 }
 
 export type CredentialEnvFor = (

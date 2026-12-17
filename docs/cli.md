@@ -78,7 +78,11 @@ The rest are groups of subcommands:
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
-  `login`, `update`, `enable`, `disable`, `rm`, `test`
+  `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
+  through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
+  (a hidden prompt, or stdin), and works against a remote daemon with `--url`
+  ([providers.md](providers.md#signing-in-on-a-headless-server)); `--print` only prints the command
+  to run by hand. `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, and `models` for a local runtime's models
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`

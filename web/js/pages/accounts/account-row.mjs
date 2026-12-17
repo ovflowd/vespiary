@@ -7,6 +7,7 @@ import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { canSignIn } from '../../lib/login.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -18,7 +19,7 @@ import { toast } from '../../lib/toast.mjs';
  * @property {() => void} reload - Reloads the accounts
  * @property {(account: any) => void} onReplace - Opens the replace-credential
  * dialog
- * @property {(account: any) => void} onLogin - Opens the login-command dialog
+ * @property {(account: any) => void} onLogin - Opens the sign-in dialog
  */
 
 /**
@@ -41,6 +42,39 @@ const removeAccount = async account => {
 
   return ok;
 };
+
+/**
+ * "Sign in" for an account the node can sign in, "Replace key" for one with
+ * a stored credential; a Claude OAuth token account has both.
+ *
+ * @param {Omit<AccountRowProps, 'reload'>} props - The account and the dialog
+ * openers
+ * @returns {Markup} The buttons
+ */
+const CredentialButtons = ({ account, onReplace, onLogin }) =>
+  html`${
+    canSignIn(account)
+      ? html`<button
+          type="button"
+          class="small"
+          onClick=${() => onLogin(account)}
+          aria-label=${`Sign ${account.label} in`}
+        >
+          Sign in
+        </button>`
+      : null
+  }
+  ${
+    account.authKind === 'cli_login'
+      ? null
+      : html`<button
+          type="button"
+          class="small"
+          onClick=${() => onReplace(account)}
+        >
+          Replace key
+        </button>`
+  }`;
 
 /**
  * Test, enable/disable, credential and remove buttons of an account.
@@ -73,8 +107,6 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
       reload();
     }
   };
-  const cliLogin = account.authKind === 'cli_login';
-
   return html`<${ActionButton}
       class="small"
       onClick=${test}
@@ -84,13 +116,11 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
     <${ActionButton} class="small" onClick=${toggle}
       >${account.enabled ? 'Disable' : 'Enable'}<//
     >
-    <button
-      type="button"
-      class="small"
-      onClick=${() => (cliLogin ? onLogin(account) : onReplace(account))}
-    >
-      ${cliLogin ? 'Login command' : 'Replace key'}
-    </button>
+    <${CredentialButtons}
+      account=${account}
+      onReplace=${onReplace}
+      onLogin=${onLogin}
+    />
     <${ActionButton}
       class="small icon danger"
       onClick=${remove}

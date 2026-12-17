@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { requireRead } from '#api/auth/guard.mjs';
+import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
@@ -9,25 +9,37 @@ import { accountHome } from './accounts.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
+import { loginFlowsFor } from './login-sessions.mjs';
 import { loginNeeded } from './login.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { adapterRoleProblem } from './roles.mjs';
 
-/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { LoginSessions } from './login-sessions.mjs' */
 /**
  * @import {
  *   DetectResult,
  *   Detector,
+ *   LoginFlow,
+ *   LoginOwner,
  *   ProviderAdapter,
  *   ProviderStatus,
  * } from './types.d.ts'
  */
 
 const detectQuery = z.strictObject({ refresh: queryFlag });
+
+const loginStartBody = z.strictObject({
+  method: z.string().min(1).max(64).optional(),
+});
+
+const loginCodeBody = z.strictObject({
+  code: z.string().trim().min(1).max(4096),
+});
 
 /**
  * @typedef {object} NodeInfo
@@ -194,16 +206,32 @@ const modelsRoute = async (ctx, detector, request) => {
 };
 
 /**
- * The per-account home a `cli_login` account runs with, and the command that
- * signs the CLI in there.
+ * A guided sign-in as clients list it.
+ *
+ * @param {LoginFlow} flow - The flow
+ * @returns {{ method: string, label: string, kind: string }} Its method,
+ * label and kind
+ */
+const flowSummary = flow => ({
+  method: flow.method,
+  label: flow.label,
+  kind: flow.kind,
+});
+
+/**
+ * The per-account home a `cli_login` account runs with, the command that
+ * signs the CLI in there by hand, and the guided sign-ins it can use. A
+ * Claude OAuth token account gets only the guided `setup-token`.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {Account} account - The account to sign in
- * @returns {Promise<Record<string, unknown>>} Home, env, shell command and note
+ * @returns {Promise<Record<string, unknown>>} Home, env, shell command, note
+ * and guided sign-ins
  */
 const loginInstructions = async (ctx, account) => {
   const adapter = getProvider(account.provider);
-  if (account.authKind !== 'cli_login') {
+  const flows = loginFlowsFor(account).map(flowSummary);
+  if (account.authKind !== 'cli_login' && flows.length === 0) {
     const credential =
       account.authKind === 'api_key' ? 'an API key' : 'a token';
     throw invalid(`account ${account.id} uses ${credential}`);
@@ -221,7 +249,9 @@ const loginInstructions = async (ctx, account) => {
   );
   const home = accountHome(ctx.paths.home, account.id);
   const env = adapter.credentialEnvFor('cli_login', null, home);
-  const argv = [settings.command ?? adapter.id, ...adapter.login.args];
+  const args =
+    account.authKind === 'cli_login' ? adapter.login.args : ['setup-token'];
+  const argv = [settings.command ?? adapter.id, ...args];
   const command = [
     ...Object.entries(env).map(
       ([name, value]) => `${name}=${shellQuote(value)}`
@@ -235,18 +265,119 @@ const loginInstructions = async (ctx, account) => {
     home,
     env,
     command: command.join(' '),
-    note: adapter.login.note,
+    note: account.authKind === 'cli_login' ? adapter.login.note : null,
+    flows,
+    unguided: flows.length === 0 ? (adapter.login.unguided ?? null) : null,
   };
 };
 
 /**
- * Mounts the provider status routes and the CLI login instructions.
+ * Who calls, as the owner of the sign-ins they start: the same token or web
+ * session, not only the same person.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {LoginOwner} The owner
+ */
+const ownerOf = request => {
+  const auth = authOf(request);
+
+  return {
+    actor: auth.actor,
+    via: auth.via,
+    key: `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`,
+  };
+};
+
+/**
+ * Keeps a sign-in's answer, which may carry its link and code, out of every
+ * cache.
+ *
+ * @param {FastifyReply} reply - The reply
+ * @returns {void}
+ */
+const noStore = reply => {
+  reply.header('cache-control', 'no-store');
+};
+
+/**
+ * Mounts the guided sign-in routes, admin only. A session answers only the
+ * token or web session that started it.
+ *
+ * @param {FastifyInstance} app - The API's Fastify instance
+ * @param {ModuleContext} ctx - The module context
+ * @param {LoginSessions} logins - The node's sign-ins
+ * @returns {void}
+ */
+const registerLoginRoutes = (app, ctx, logins) => {
+  app.post(
+    '/accounts/:id/login',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+      const { method } = validate(loginStartBody, request.body);
+      const account = await ctx.services.accounts.get(id);
+      const session = await logins.start(account, {
+        method,
+        owner: ownerOf(request),
+      });
+
+      noStore(reply);
+      reply.status(201);
+
+      return session;
+    }
+  );
+
+  app.get(
+    '/login-sessions/:id',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+
+      noStore(reply);
+
+      return logins.get(id, ownerOf(request));
+    }
+  );
+
+  app.post(
+    '/login-sessions/:id/code',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+      const { code } = validate(loginCodeBody, request.body);
+
+      noStore(reply);
+
+      return logins.submitCode(id, ownerOf(request), code);
+    }
+  );
+
+  app.delete(
+    '/login-sessions/:id',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+
+      noStore(reply);
+
+      return logins.cancel(id, ownerOf(request));
+    }
+  );
+};
+
+/**
+ * Mounts the provider status routes, the CLI login instructions and the
+ * guided sign-ins.
  *
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {ModuleContext} ctx - The module context
  * @param {Detector} detector - The caching detector
+ * @param {LoginSessions} logins - The node's sign-ins
  */
-export const registerProviderRoutes = (app, ctx, detector) => {
+export const registerProviderRoutes = (app, ctx, detector, logins) => {
+  registerLoginRoutes(app, ctx, logins);
+
   /**
    * Detects a provider and its login with this node's enabled accounts.
    *

@@ -11,6 +11,7 @@ import {
 import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
+import { runGuidedLogin } from '../login.mjs';
 import {
   ACCOUNT_WINDOW_COLUMNS,
   fetchLimits,
@@ -67,7 +68,8 @@ const loginCommand = async (client, id) => {
 };
 
 /**
- * Adds a provider account, printing how to sign a CLI login in.
+ * Adds a provider account, then signs a CLI login in with `--login`, or
+ * prints how to.
  *
  * @param {CommandContext} ctx - The command context
  * @param {string} provider - The provider
@@ -84,6 +86,19 @@ const addAccount = async (ctx, provider) => {
     ...(ctx.opts.weight ? { weight: ctx.opts.weight } : {}),
   });
   const added = `added ${account.provider}/${account.label} (${account.id})`;
+
+  if (ctx.opts.login) {
+    if (!ctx.out.json) {
+      ctx.out.success(added);
+    }
+
+    await runGuidedLogin(ctx, client, {
+      id: account.id,
+      method: ctx.opts.method,
+    });
+
+    return;
+  }
 
   if (account.authKind !== 'cli_login') {
     ctx.out.result(account, () => ctx.out.success(added));
@@ -188,6 +203,11 @@ const registerListAndAdd = (io, accounts) => {
     )
     .option('--cli-login', "use the CLI's own login state on this machine")
     .option(
+      '--login',
+      'sign it in right away through the daemon (CLI login, or a Claude OAuth token from setup-token)'
+    )
+    .option('--method <method>', 'the sign-in method for --login')
+    .option(
       '--weight <n>',
       'share of jobs relative to other accounts',
       intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
@@ -197,6 +217,7 @@ const registerListAndAdd = (io, accounts) => {
 
   examples(add, [
     'vespiary accounts add claude --cli-login',
+    'vespiary accounts add codex --cli-login --login',
     'vespiary accounts add codex --api-key env:OPENAI_API_KEY',
     'claude setup-token | vespiary accounts add claude --label team --oauth-token -',
   ]);
@@ -214,14 +235,33 @@ const registerLoginAndUpdate = (io, accounts) => {
   const login = accounts
     .command('login')
     .argument('<account>', ACCOUNT_REF)
-    .description('the command that signs a CLI-login account in on a node');
+    .option(
+      '--method <method>',
+      'the sign-in method (see --print), e.g. console or setup-token for Claude'
+    )
+    .option('--print', 'only print the login command and the methods')
+    .description(
+      "sign an account in through the daemon's node: prints a link and a code, takes the code the page shows"
+    );
 
+  examples(login, [
+    'vespiary accounts login codex/default',
+    'vespiary accounts login claude/team --method setup-token',
+    'vespiary --url https://vespiary.example accounts login acc_123',
+  ]);
   bind(io, clientOptions(login), async (ctx, ref) => {
     const client = await ctx.client();
     const id = await accountId(client, ref);
-    const body = await client.get(`/accounts/${enc(id)}/login`);
 
-    ctx.out.result(body, data => printLogin(ctx.out, data));
+    if (ctx.opts.print) {
+      const body = await client.get(`/accounts/${enc(id)}/login`);
+
+      ctx.out.result(body, data => printLogin(ctx.out, data));
+
+      return;
+    }
+
+    await runGuidedLogin(ctx, client, { id, method: ctx.opts.method });
   });
 
   const update = accounts
