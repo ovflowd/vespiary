@@ -1,0 +1,131 @@
+import { requestAgent } from '#executor/isolation.mjs';
+import { probeSandbox } from '#executor/sandbox-probe.mjs';
+
+import { providerRoles } from './agents.mjs';
+
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { SandboxProbe } from '#executor/types.d.ts' */
+/** @import { Check } from '../types.d.ts' */
+
+const SANDBOX_DOCS = 'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
+
+/**
+ * @typedef {object} SandboxCheckOptions
+ * @property {BootstrapConfig | null} config - The bootstrap config, if it
+ * loaded
+ * @property {any} settings - Every settings section, or null without the
+ * daemon
+ * @property {NodeJS.ProcessEnv} env - The environment bwrap runs in, when it
+ * runs here
+ * @property {NodeJS.Platform} [platform] - The platform, for tests
+ */
+
+/**
+ * Where bwrap ran and how, through the agent launcher when jobs run as the
+ * agent user, since that user and its unit's sandbox are what Codex gets.
+ * Only the job user is probed: a Codex orchestrator runs bwrap as the daemon
+ * user, but Ubuntu's AppArmor userns rule is host-wide, so the result holds
+ * for it too. Without a readable config this probes the user running doctor.
+ *
+ * @param {BootstrapConfig | null} config - The bootstrap config
+ * @param {NodeJS.ProcessEnv} env - The environment for a local run
+ * @returns {Promise<{ who: string, probe: SandboxProbe | null, problem:
+ * string | null }>} Who bwrap ran as, how it went, or why it could not run
+ */
+const runProbe = async (config, env) => {
+  const agentUser = config?.executor.agentUser;
+  if (!agentUser) {
+    const probe = await probeSandbox(env);
+
+    return { who: 'this user', probe, problem: null };
+  }
+
+  const who = `the agent user (${agentUser})`;
+  try {
+    const reply = await requestAgent(config.executor.agentSocket, {
+      op: 'sandbox',
+    });
+
+    return {
+      who,
+      probe: reply.sandbox ?? null,
+      problem: reply.sandbox
+        ? null
+        : 'the agent launcher did not run bwrap (an older vespiary?)',
+    };
+  } catch (error) {
+    return { who, probe: null, problem: /** @type {Error} */ (error).message };
+  }
+};
+
+/**
+ * The fix for a bwrap that failed: the AppArmor profile when the kernel
+ * refused the user namespace, else what bwrap said.
+ *
+ * @param {string} stderr - What bwrap printed
+ * @returns {string} The hint
+ */
+const failureHint = stderr =>
+  /uid map|user namespace|Permission denied|Operation not permitted/i.test(
+    stderr
+  )
+    ? '; on Ubuntu 24.04 install deploy/apparmor/bwrap as ' +
+      `/etc/apparmor.d/bwrap (${SANDBOX_DOCS})`
+    : '';
+
+/**
+ * Checks bubblewrap, Codex's sandbox, can create a user namespace as the user
+ * jobs run as. Every Codex command fails when it cannot, so a failure counts
+ * only when Codex fills a role.
+ *
+ * @param {SandboxCheckOptions} options - The config, settings and environment
+ * @returns {Promise<Check>} The check
+ */
+export const sandboxCheck = async ({
+  config,
+  settings,
+  env,
+  platform = process.platform,
+}) => {
+  const check = { id: 'sandbox', label: 'Codex sandbox' };
+  if (platform !== 'linux') {
+    return { ...check, status: 'skip', detail: 'bubblewrap is Linux only' };
+  }
+
+  const usesCodex = settings ? providerRoles(settings).has('codex') : false;
+  const { who, probe, problem } = await runProbe(config, env);
+  if (!probe) {
+    return {
+      ...check,
+      status: 'warn',
+      detail: `could not run bwrap as ${who}: ${problem}`,
+    };
+  }
+
+  if (probe.errorCode === 'ENOENT') {
+    return {
+      ...check,
+      status: usesCodex ? 'warn' : 'skip',
+      detail:
+        `bwrap not found on ${who}'s PATH; ` +
+        "install bubblewrap for Codex's sandbox",
+    };
+  }
+
+  if (probe.code === 0) {
+    return {
+      ...check,
+      status: 'ok',
+      detail: `bwrap creates a user namespace as ${who}`,
+    };
+  }
+
+  const said = probe.stderr.split('\n')[0] || `exit code ${probe.code}`;
+
+  return {
+    ...check,
+    status: usesCodex ? 'fail' : 'warn',
+    detail: `bwrap fails as ${who}: ${said}${failureHint(probe.stderr)}`,
+    data: { ...probe },
+  };
+};

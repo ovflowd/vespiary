@@ -487,7 +487,7 @@ locals {
         swarm = {
           provider          = data.coder_parameter.swarm.value
           model             = data.coder_parameter.swarm_model.value == "" ? null : data.coder_parameter.swarm_model.value
-          maxConcurrentJobs = data.coder_parameter.max_jobs.value
+          maxConcurrentJobs = tonumber(data.coder_parameter.max_jobs.value)
         }
       }
     }

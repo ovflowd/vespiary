@@ -366,6 +366,15 @@ describe('systemd units', () => {
     });
   }
 
+  it('restricts setuid and setgid bits for jobs only, since the daemon sets setgid on what it shares with them', async () => {
+    const daemonText = await readText('deploy/systemd/vespiary.service');
+    const agentText = await readText('deploy/systemd/vespiary-agent@.service');
+    const daemon = directives(daemonText);
+    const agent = directives(agentText);
+    assert.equal(daemon.get('RestrictSUIDSGID'), undefined);
+    assert.deepEqual(agent.get('RestrictSUIDSGID'), ['yes']);
+  });
+
   it('the system unit runs as the vespiary user with no new privileges', async () => {
     const text = await readText('deploy/systemd/vespiary.service');
     const unit = directives(text);

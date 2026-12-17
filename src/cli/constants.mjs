@@ -243,10 +243,23 @@ export const SANDBOX = Object.freeze([
   'ProtectKernelModules=yes',
   'ProtectControlGroups=yes',
   'ProtectClock=yes',
-  'RestrictSUIDSGID=yes',
   'RestrictRealtime=yes',
   'LockPersonality=yes',
 ]);
+
+/**
+ * Only the agent unit restricts setuid and setgid bits. The daemon sets the
+ * setgid bit on what it shares with the agent user (a job's account home,
+ * shared clones), so new entries keep its group. Under `RestrictSUIDSGID=yes`
+ * that chmod fails with EPERM, and no isolated job can start.
+ */
+export const AGENT_SANDBOX = Object.freeze(
+  SANDBOX.toSpliced(
+    SANDBOX.indexOf('RestrictRealtime=yes'),
+    0,
+    'RestrictSUIDSGID=yes'
+  )
+);
 
 /**
  * Sandboxing for the system unit, which deploy/systemd/vespiary.service

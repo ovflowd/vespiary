@@ -1,0 +1,11 @@
+# Lets bubblewrap, Codex's sandbox, create user namespaces where AppArmor restricts them to programs with a profile
+# (kernel.apparmor_restrict_unprivileged_userns=1, the default on Ubuntu 24.04). Without it every Codex command fails
+# with "bwrap: setting up uid map: Permission denied". Install it as /etc/apparmor.d/bwrap and load it with
+# `apparmor_parser -r /etc/apparmor.d/bwrap` (docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu).
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}

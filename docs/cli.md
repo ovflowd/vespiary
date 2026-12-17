@@ -54,7 +54,9 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 
 `doctor` also checks Node, git, the config, the store, the orchestrator, chat channels, accounts,
 passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or reviewer
-agent CLI is missing, or when the executor leases no jobs, and prints the reason.
+agent CLI is missing, or when the executor leases no jobs, and prints the reason. On Linux it runs
+bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher when there is an
+agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace.
 
 The rest are groups of subcommands:
 

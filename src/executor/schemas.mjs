@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
-import { DEFAULT_CANCEL_GRACE_MS, STATUS_ERROR_MAX } from './constants.mjs';
+import {
+  DEFAULT_CANCEL_GRACE_MS,
+  SANDBOX_PROBE_STDERR_MAX,
+  STATUS_ERROR_MAX,
+} from './constants.mjs';
 
 /**
  * `launch.json`: what the exec wrapper runs, written by the daemon before it
@@ -79,6 +83,9 @@ export const jobStatusSchema = z.object({
 /** What the daemon asks the agent launcher over its socket. */
 export const agentRequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('probe') }),
+  // `vespiary doctor`: runs bubblewrap as the agent user, in the agent unit's
+  // sandbox, where Codex runs it.
+  z.strictObject({ op: z.literal('sandbox') }),
   z.strictObject({
     op: z.literal('launch'),
     jobId: z.string().min(1).max(128),
@@ -91,4 +98,11 @@ export const agentReplySchema = z.strictObject({
   pid: z.number().int().positive(),
   startTime: z.number().int().nullable(),
   uid: z.number().int().nullable(),
+  sandbox: z
+    .strictObject({
+      code: z.number().int().nullable(),
+      errorCode: z.string().max(64).nullable(),
+      stderr: z.string().max(SANDBOX_PROBE_STDERR_MAX),
+    })
+    .optional(),
 });

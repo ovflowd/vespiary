@@ -16,6 +16,7 @@ As root:
 ```sh
 # Node.js 24.12 or later from your distribution or nodejs.org, then:
 apt-get install -y git tmux bubblewrap       # bubblewrap is Codex's sandbox
+apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
 git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
 cd /usr/local/src/vespiary
 npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
@@ -39,6 +40,26 @@ vespiary init                                # answer No to the service: the sys
 `init` writes `config.yaml` and `master.key` to `/var/lib/vespiary`. `VESPIARY_HOME` also lets the
 CLI find the daemon's socket.
 
+## Codex's sandbox on Ubuntu
+
+Ubuntu 24.04 and later let only programs with an AppArmor profile create user namespaces
+(`kernel.apparmor_restrict_unprivileged_userns=1`), and bubblewrap has none. Every Codex command then
+fails with `bwrap: setting up uid map: Permission denied`. As root, from the clone, install the
+profile in [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), which lets `/usr/bin/bwrap`
+create them and changes nothing else:
+
+```sh
+if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+  install -m 0644 deploy/apparmor/bwrap /etc/apparmor.d/bwrap
+  apparmor_parser -r /etc/apparmor.d/bwrap
+fi
+```
+
+Skip it where that file doesn't exist: the kernel has no such restriction, or no AppArmor. The
+profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the restriction has.
+`vespiary doctor` runs bubblewrap as the agent user, through the agent launcher, and says whether
+it works.
+
 ## The service
 
 As root, install and start the units:
@@ -57,6 +78,9 @@ configuration management, starting `vespiary` from `PATH`. Two settings in them 
   jobs run as `vespiary`, with nothing between them and `master.key`. `install service` writes them
   only when the `vespiary-agent` user exists, and otherwise prints the `useradd` command to run. The
   daemon leases no jobs until the launcher answers, and `vespiary doctor` says why.
+- The daemon's unit leaves out `RestrictSUIDSGID=yes`, which the agent unit keeps: the daemon sets
+  the setgid bit on the directories it shares with `vespiary-agent`, so new entries keep its group,
+  and that setting makes every isolated job fail with `EPERM` on `fchmod`.
 - `KillMode=process` keeps jobs and the orchestrator's tmux session running when the daemon stops
   or restarts. The daemon finds them again when it starts.
 
