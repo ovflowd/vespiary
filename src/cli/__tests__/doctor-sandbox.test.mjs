@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { sandboxCheck } from '../doctor/sandbox.mjs';
+import { fakeBin, tempDir } from './fixtures/cli.mjs';
+
+/** @import { Server } from 'node:net' */
+
+const UID_MAP = 'bwrap: setting up uid map: Permission denied';
+const codex = { swarm: { provider: 'codex' } };
+const claude = { swarm: { provider: 'claude' } };
+
+/**
+ * A bootstrap config with only what the check reads.
+ * @param {string | null} agentUser
+ * @param {string} [agentSocket]
+ */
+const config = (agentUser, agentSocket = '/nonexistent/launch.sock') =>
+  /** @type {any} */ ({ executor: { agentUser, agentSocket } });
+
+/**
+ * An agent launcher that answers every request with `reply`.
+ * @param {string} path
+ * @param {object} reply
+ * @returns {Promise<Server>}
+ */
+async function fakeLauncher(path, reply) {
+  const server = createServer(socket => {
+    socket.once('data', () => socket.end(`${JSON.stringify(reply)}\n`));
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  return server;
+}
+
+describe('doctor: Codex sandbox', () => {
+  /** @type {Awaited<ReturnType<typeof tempDir>>} */
+  let temp;
+  /** @type {Record<string, string>} */
+  const path = {};
+
+  before(async () => {
+    temp = await tempDir();
+    path.ok = await fakeBin(join(temp.dir, 'ok'), { bwrap: 'exit 0' });
+    path.denied = await fakeBin(join(temp.dir, 'denied'), {
+      bwrap: `echo '${UID_MAP}' >&2; exit 1`,
+    });
+    path.odd = await fakeBin(join(temp.dir, 'odd'), { bwrap: 'exit 3' });
+    path.none = await fakeBin(join(temp.dir, 'none'), {});
+  });
+  after(() => temp.cleanup());
+
+  it('skips other platforms', async () => {
+    const check = await sandboxCheck({
+      config: null,
+      settings: codex,
+      env: { PATH: path.ok },
+      platform: 'darwin',
+    });
+    assert.equal(check.status, 'skip');
+  });
+
+  it('runs bwrap as this user when jobs do', async () => {
+    const check = await sandboxCheck({
+      config: config(null),
+      settings: codex,
+      env: { PATH: path.ok },
+      platform: 'linux',
+    });
+    assert.equal(check.status, 'ok');
+    assert.match(check.detail, /this user/);
+  });
+
+  it('fails a refused user namespace when Codex fills a role, with the AppArmor fix', async () => {
+    const check = await sandboxCheck({
+      config: config(null),
+      settings: codex,
+      env: { PATH: path.denied },
+      platform: 'linux',
+    });
+    assert.equal(check.status, 'fail');
+    assert.ok(check.detail.includes(UID_MAP));
+    assert.match(check.detail, /deploy\/apparmor\/bwrap/);
+    const unused = await sandboxCheck({
+      config: config(null),
+      settings: claude,
+      env: { PATH: path.denied },
+      platform: 'linux',
+    });
+    assert.equal(unused.status, 'warn');
+  });
+
+  it('gives the exit code of a bwrap that fails silently, without the AppArmor hint', async () => {
+    const check = await sandboxCheck({
+      config: config(null),
+      settings: null,
+      env: { PATH: path.odd },
+      platform: 'linux',
+    });
+    assert.equal(check.status, 'warn');
+    assert.match(check.detail, /exit code 3/);
+    assert.doesNotMatch(check.detail, /apparmor/);
+  });
+
+  it('warns about a missing bwrap only when Codex fills a role', async () => {
+    const used = await sandboxCheck({
+      config: config(null),
+      settings: codex,
+      env: { PATH: path.none },
+      platform: 'linux',
+    });
+    assert.equal(used.status, 'warn');
+    assert.match(used.detail, /install bubblewrap/);
+    const unused = await sandboxCheck({
+      config: config(null),
+      settings: claude,
+      env: { PATH: path.none },
+      platform: 'linux',
+    });
+    assert.equal(unused.status, 'skip');
+  });
+
+  it('asks the agent launcher when jobs run as the agent user', async t => {
+    const socket = join(temp.dir, 'denied.sock');
+    const server = await fakeLauncher(socket, {
+      pid: 4242,
+      startTime: null,
+      uid: 1002,
+      sandbox: { code: 1, errorCode: null, stderr: UID_MAP },
+    });
+    t.after(() => server.close());
+    const check = await sandboxCheck({
+      config: config('vespiary-agent', socket),
+      settings: codex,
+      env: { PATH: path.ok },
+      platform: 'linux',
+    });
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /the agent user \(vespiary-agent\)/);
+    assert.ok(check.detail.includes(UID_MAP));
+  });
+
+  it('warns when the agent launcher cannot run the probe', async t => {
+    const socket = join(temp.dir, 'old.sock');
+    const server = await fakeLauncher(socket, {
+      pid: 4242,
+      startTime: null,
+      uid: 1002,
+    });
+    t.after(() => server.close());
+    const old = await sandboxCheck({
+      config: config('vespiary-agent', socket),
+      settings: codex,
+      env: {},
+      platform: 'linux',
+    });
+    assert.equal(old.status, 'warn');
+    assert.match(old.detail, /did not run bwrap/);
+    const away = await sandboxCheck({
+      config: config('vespiary-agent', join(temp.dir, 'missing.sock')),
+      settings: codex,
+      env: {},
+      platform: 'linux',
+    });
+    assert.equal(away.status, 'warn');
+    assert.match(away.detail, /agent launcher/);
+  });
+});

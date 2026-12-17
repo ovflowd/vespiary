@@ -8,6 +8,7 @@ import {
   toolChecks,
 } from './environment.mjs';
 import { runtimeChecks } from './runtime.mjs';
+import { sandboxCheck } from './sandbox.mjs';
 import { webauthnCheck } from './webauthn.mjs';
 
 /** @import { Check, Client } from '../types.d.ts' */
@@ -46,6 +47,13 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   const agents = await agentChecks(daemon.settings, env);
 
   checks.push(...daemon.checks, ...agents);
+
+  const sandbox = await sandboxCheck({
+    config,
+    settings: daemon.settings,
+    env,
+  });
+  checks.push(sandbox);
 
   if (daemon.status && daemon.settings) {
     checks.push(

@@ -154,6 +154,8 @@ export const SYSTEMD_RUN_FLAGS = Object.freeze({
 export const SYSTEMD_PROBE_TIMEOUT_MS = 5000;
 export const SYSTEMD_RUN_TIMEOUT_MS = 30_000;
 export const COMMAND_PROBE_TIMEOUT_MS = 5000;
+/** How much of bwrap's stderr the sandbox probe passes on. */
+export const SANDBOX_PROBE_STDERR_MAX = 2000;
 
 /** `CLK_TCK` and the page size when getconf cannot tell. */
 export const SYSTEM_DEFAULTS = Object.freeze({

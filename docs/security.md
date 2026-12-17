@@ -178,6 +178,14 @@ daemon user's dotfiles, or start processes outside their own unit. Every job run
 user, though, so a job can read another job's files, including its token. A `path` project's setup
 command also runs as the agent user.
 
+The agent unit restricts setuid and setgid bits (`RestrictSUIDSGID=yes`). The daemon's unit can't:
+the daemon sets the setgid bit on the directories it shares with the agent user, so new entries keep
+its group, and under that setting the chmod fails and no isolated job starts. So the daemon and the
+orchestrator may create setuid or setgid files owned by `vespiary`. Both units have
+`NoNewPrivileges=yes`, so neither they nor jobs gain anything by running one, but another local user
+who can reach such a file could run it as `vespiary`. On a shared machine, keep other users out of
+the `vespiary` group.
+
 Two things are up to you:
 
 - For a `path` project, its `.git` config, hooks and info must not be group- or world-writable, or

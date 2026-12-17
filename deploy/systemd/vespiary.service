@@ -44,7 +44,8 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectClock=yes
-RestrictSUIDSGID=yes
+# No RestrictSUIDSGID=yes, unlike vespiary-agent@.service: the daemon sets the setgid bit on the directories it shares
+# with the agent user, so new entries keep its group, and with it no isolated job can start (EPERM on fchmod).
 RestrictRealtime=yes
 LockPersonality=yes
 

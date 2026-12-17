@@ -7,11 +7,11 @@ import {
   AGENT_HIDDEN,
   AGENT_HIDDEN_DOTFILES,
   AGENT_READ_ONLY,
+  AGENT_SANDBOX,
   AGENT_SERVICE_UNIT,
   AGENT_SOCKET_UNIT,
   AGENT_UNIT_DOCS,
   AGENT_USER,
-  SANDBOX,
   SYSTEM_BIN_DIRS,
   SYSTEM_HARDENING,
   SYSTEM_UNIT_DIR,
@@ -217,7 +217,7 @@ const agentServiceLines = options => [
   'KillMode=control-group',
   'TimeoutStopSec=30',
   '',
-  ...SANDBOX.toSpliced(1, 0, 'PrivateTmp=yes'),
+  ...AGENT_SANDBOX.toSpliced(1, 0, 'PrivateTmp=yes'),
   ...AGENT_HIDDEN.map(names =>
     pathsLine('InaccessiblePaths', options.home, names)
   ),

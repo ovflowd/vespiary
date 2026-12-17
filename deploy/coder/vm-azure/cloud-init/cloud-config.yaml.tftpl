@@ -106,7 +106,8 @@ write_files:
       ProtectKernelModules=yes
       ProtectControlGroups=yes
       ProtectClock=yes
-      RestrictSUIDSGID=yes
+      # No RestrictSUIDSGID=yes, unlike vespiary-agent@.service: the daemon sets the setgid bit on what it shares with
+      # vespiary-agent, so new entries keep its group, and with it no isolated job can start (EPERM on fchmod).
       RestrictRealtime=yes
       LockPersonality=yes
       [Install]
@@ -165,6 +166,18 @@ write_files:
       InaccessiblePaths=-/home/vespiary/.claude -/home/vespiary/.claude.json -/home/vespiary/.codex -/home/vespiary/.grok -/home/vespiary/.config -/home/vespiary/.gitconfig -/home/vespiary/.git-credentials -/home/vespiary/.ssh -/home/vespiary/.gnupg -/home/vespiary/.npmrc -/home/vespiary/.bashrc -/home/vespiary/.profile
       InaccessiblePaths=-/run/vespiary-agent
       ReadOnlyPaths=-/home/vespiary/.local -/home/vespiary/.opencode
+  # deploy/apparmor/bwrap: Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces, and
+  # bubblewrap, Codex's sandbox, needs them.
+  - path: /etc/apparmor.d/bwrap
+    permissions: "0644"
+    content: |
+      abi <abi/4.0>,
+      include <tunables/global>
+
+      profile bwrap /usr/bin/bwrap flags=(unconfined) {
+        userns,
+        include if exists <local/bwrap>
+      }
   # The Coder terminal logs in as coder; this runs the CLI as vespiary, over the daemon's unix socket.
   - path: /etc/profile.d/vespiary.sh
     permissions: "0644"
@@ -175,9 +188,14 @@ write_files:
         export VESPIARY_HOME=/home/vespiary
       fi
 runcmd:
-  # bubblewrap is Codex's sandbox; xz-utils unpacks Node.js.
+  # bubblewrap is Codex's sandbox; xz-utils unpacks Node.js, and Node.js 26 needs libatomic1.
   - DEBIAN_FRONTEND=noninteractive apt-get update
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client tmux xz-utils
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git libatomic1 openssh-client tmux xz-utils
+  # Loads the bwrap profile where the kernel restricts user namespaces through AppArmor; elsewhere it is not needed.
+  - |
+    if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && command -v apparmor_parser >/dev/null 2>&1; then
+      apparmor_parser -r /etc/apparmor.d/bwrap
+    fi
   # A new disk hides the homes the users module made on the OS disk: create them once.
   - '[ -d /home/coder ] || { install -d -o coder -g coder -m 0750 /home/coder; cp -rT /etc/skel /home/coder; chown -R coder:coder /home/coder; }'
   - '[ -d /home/vespiary ] || install -d -o vespiary -g vespiary -m 0700 /home/vespiary'

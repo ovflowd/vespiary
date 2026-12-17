@@ -5,6 +5,16 @@ Release notes are generated from the merged pull requests (see
 
 ## Unreleased
 
+- Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
+  - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
+    and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every
+    isolated job fail with `EPERM` on `fchmod`. `vespiary-agent@.service` keeps it.
+  - A new AppArmor profile, `deploy/apparmor/bwrap`, lets bubblewrap create user namespaces where
+    Ubuntu restricts them; without it every Codex command failed with
+    `bwrap: setting up uid map: Permission denied`. The Azure VM template loads it, and
+    `vespiary doctor` runs bubblewrap as the agent user to check.
+  - The Coder templates seed `swarm.maxConcurrentJobs` as a number, not a string, and the Azure VM
+    template installs `libatomic1`, which Node.js 26 needs.
 - The orchestrator now notices when its provider's usage limit is reached. It pauses the guard (no
   nudges, heartbeats, restarts or stale alerts), tells everyone once with the reset time, retries
   once after the reset and says when it is back. Someone who writes in a chat during the pause gets

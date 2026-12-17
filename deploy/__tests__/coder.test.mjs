@@ -3,7 +3,18 @@ import { describe, it } from 'node:test';
 
 import { parse } from 'yaml';
 
+import { SYSTEM_HARDENING } from '#cli/constants.mjs';
 import { directives, readText } from '#test/repo.mjs';
+
+/**
+ * An AppArmor profile's rules: its lines without comments and blanks.
+ * @param {string} text
+ */
+const profileRules = text =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
 
 describe('Coder template for Azure VMs', async () => {
   const main = await readText('deploy/coder/vm-azure/main.tf');
@@ -69,6 +80,7 @@ describe('Coder template for Azure VMs', async () => {
       'ca-certificates',
       'curl',
       'git',
+      'libatomic1',
       'openssh-client',
       'tmux',
       'xz-utils',
@@ -196,6 +208,45 @@ describe('Coder template for Azure VMs', async () => {
     assert.match(unit.content, /^User=vespiary$/m);
     assert.match(unit.content, /^KillMode=process$/m);
     assert.match(unit.content, /^NoNewPrivileges=yes$/m);
+  });
+
+  it('hardens the daemon like deploy/systemd/vespiary.service, without RestrictSUIDSGID', async () => {
+    const shippedText = await readText('deploy/systemd/vespiary.service');
+    const shipped = directives(shippedText);
+    const unit = config.write_files.find(
+      (/** @type {any} */ file) =>
+        file.path === '/etc/systemd/system/vespiary.service'
+    );
+    const vm = directives(unit.content);
+    assert.equal(vm.get('RestrictSUIDSGID'), undefined);
+    for (const line of SYSTEM_HARDENING.filter(Boolean)) {
+      const [key = ''] = line.split('=');
+      assert.deepEqual(vm.get(key), shipped.get(key), key);
+    }
+  });
+
+  it('installs deploy/apparmor/bwrap and loads it only where AppArmor restricts user namespaces', async () => {
+    const profile = await readText('deploy/apparmor/bwrap');
+    const file = config.write_files.find(
+      (/** @type {any} */ entry) => entry.path === '/etc/apparmor.d/bwrap'
+    );
+    assert.ok(file, 'the bwrap profile is not written');
+    assert.deepEqual(profileRules(file.content), profileRules(profile));
+    assert.ok(profileRules(profile).includes('userns,'));
+    const install = config.runcmd.findIndex((/** @type {string} */ line) =>
+      /apt-get install/.test(line)
+    );
+    const load = config.runcmd.findIndex((/** @type {string} */ line) =>
+      /apparmor_parser -r \/etc\/apparmor\.d\/bwrap/.test(line)
+    );
+    assert.ok(
+      install < load,
+      'the profile is not loaded after bubblewrap is installed'
+    );
+    assert.match(
+      config.runcmd[load],
+      /\[ -e \/proc\/sys\/kernel\/apparmor_restrict_unprivileged_userns \]/
+    );
   });
 
   it('puts no credential in the custom data', () => {
@@ -416,6 +467,15 @@ describe('Coder template bootstrap', async () => {
       script,
       /vespiary init --non-interactive \$\{local\.credential_args\}/
     );
+  });
+
+  it('seeds maxConcurrentJobs as a number, since parameter values are strings', () => {
+    for (const main of [docker, azure]) {
+      assert.match(
+        main,
+        /maxConcurrentJobs = tonumber\(data\.coder_parameter\.max_jobs\.value\)/
+      );
+    }
   });
 
   it('refuses half a Slack app before the build', () => {

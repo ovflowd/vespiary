@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { requestAgent } from '../isolation.mjs';
+import { probeSandbox } from '../sandbox-probe.mjs';
+
+const LAUNCHER_ENTRY = new URL(
+  './fixtures/agent-launcher-entry.mjs',
+  import.meta.url
+).pathname;
+
+/**
+ * A directory holding a fake `bwrap` that logs its arguments and runs `body`.
+ * @param {string} dir
+ * @param {string} body
+ */
+async function fakeBwrap(dir, body) {
+  await mkdir(dir, { recursive: true });
+  const bin = join(dir, 'bwrap');
+  await writeFile(
+    bin,
+    `#!/bin/sh\necho "$@" > "${join(dir, 'args')}"\n${body}\n`
+  );
+  await chmod(bin, 0o755);
+  return dir;
+}
+
+/**
+ * The agent launcher as vespiary-agent.socket runs it, with `path` as PATH.
+ * @param {string} socket
+ * @param {string} path
+ */
+async function startLauncher(socket, path) {
+  const server = createServer(connection => {
+    const child = spawn(process.execPath, [LAUNCHER_ENTRY, tmpdir()], {
+      stdio: [connection, 'ignore', 'inherit'],
+      env: { PATH: path },
+    });
+    child.once('spawn', () => connection.destroy());
+  });
+  server.listen(socket);
+  await once(server, 'listening');
+  return server;
+}
+
+describe('sandbox probe', () => {
+  /** @type {string} */
+  let dir;
+
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'vsp-sandbox-'));
+  });
+  after(() => rm(dir, { recursive: true, force: true }));
+
+  it('asks bwrap for a user namespace and nothing it does not need', async () => {
+    const bin = await fakeBwrap(join(dir, 'ok'), 'exit 0');
+    const probe = await probeSandbox({ PATH: bin });
+    assert.deepEqual(probe, { code: 0, errorCode: null, stderr: '' });
+    const args = await readFile(join(bin, 'args'), 'utf8');
+    assert.equal(args.trim(), '--unshare-user --ro-bind / / -- true');
+  });
+
+  it('reports a missing bwrap', async () => {
+    const probe = await probeSandbox({ PATH: join(dir, 'empty') });
+    assert.equal(probe.errorCode, 'ENOENT');
+    assert.equal(probe.code, null);
+  });
+
+  it('runs bwrap in the agent launcher and replies with how it went', async t => {
+    const bin = await fakeBwrap(
+      join(dir, 'denied'),
+      "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1"
+    );
+    const socket = join(dir, 'launch.sock');
+    const server = await startLauncher(socket, bin);
+    t.after(() => server.close());
+    const reply = await requestAgent(socket, { op: 'sandbox' });
+    assert.equal(reply.uid, process.getuid?.() ?? null);
+    assert.deepEqual(reply.sandbox, {
+      code: 1,
+      errorCode: null,
+      stderr: 'bwrap: setting up uid map: Permission denied',
+    });
+    const probe = await requestAgent(socket, { op: 'probe' });
+    assert.equal(probe.sandbox, undefined, 'a plain probe runs no bwrap');
+  });
+});
