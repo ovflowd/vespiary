@@ -5,7 +5,7 @@ import { accountProviderId } from '#config/fields.mjs';
 import { defaultSettings } from '#config/settings.mjs';
 
 import { buildOptions } from '../../__tests__/fixtures/build-options.mjs';
-import { roleProblem } from '../../roles.mjs';
+import { adapterRoleProblem, roleProblem } from '../../roles.mjs';
 import { createMlxAdapter, createOllamaAdapter } from '../index.mjs';
 import { localModelName } from '../models.mjs';
 import { parseLocalLine } from '../parser.mjs';
@@ -198,8 +198,12 @@ describe('local model providers', () => {
       roleProblem('ollama', { ...query, model: 'qwen3-coder:30b', providers }),
       null
     );
+    const appleSilicon = createMlxAdapter({
+      platform: 'darwin',
+      arch: 'arm64',
+    });
     assert.equal(
-      roleProblem('mlx', {
+      adapterRoleProblem(appleSilicon, {
         role: 'orchestrator',
         mode: 'tmux',
         model: null,
@@ -207,6 +211,33 @@ describe('local model providers', () => {
       }),
       null
     );
+  });
+
+  it('refuses MLX as the orchestrator off Apple silicon, before detection', () => {
+    const providers = defaultSettings().providers;
+    const linux = createMlxAdapter({ platform: 'linux', arch: 'x64' });
+    const orchestrator = {
+      role: /** @type {const} */ ('orchestrator'),
+      mode: /** @type {const} */ ('tmux'),
+      model: 'm',
+      providers,
+    };
+    assert.match(
+      adapterRoleProblem(linux, orchestrator) ?? '',
+      /runs only on darwin-arm64, not linux-x64, where the orchestrator runs/
+    );
+    // Swarm jobs may run on a Mac satellite, so only detection refuses them.
+    assert.equal(
+      adapterRoleProblem(linux, {
+        role: 'swarm',
+        jobMode: 'rw',
+        model: 'm',
+        providers,
+      }),
+      null
+    );
+    const ollama = createOllamaAdapter({ platform: 'win32', arch: 'x64' });
+    assert.equal(adapterRoleProblem(ollama, orchestrator), null);
   });
 
   it("uses OpenCode 2's own Ollama provider, with a different origin when set", () => {

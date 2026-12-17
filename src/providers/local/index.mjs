@@ -2,7 +2,7 @@ import { OPENCODE_PANE_HINTS } from '../opencode/constants.mjs';
 import { buildOpencodePresetInvocation } from '../opencode/invocation.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import { LOCAL_CAPABILITIES } from './constants.mjs';
-import { detectLocal } from './detect.mjs';
+import { detectLocal, runtimeSupported } from './detect.mjs';
 import { localOpencodeModel, localProviderConfig } from './models.mjs';
 import { parseLocalLine } from './parser.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
@@ -46,15 +46,26 @@ const localBuilder = (runtime, kind) => opts => {
 /**
  * Why a role cannot run: no model to run, or a platform the runtime does not
  * support. A server that is down is not refused here, since it may be up by
- * the next attempt; the run then fails as retryable.
+ * the next attempt; the run then fails as retryable. Without detection only
+ * the orchestrator is checked against this node's platform, since it runs
+ * here, while swarm jobs may go to another node that can run them.
  *
  * @param {LocalRuntime} runtime - The runtime
  * @param {RoleQuery} query - The role and model asked for
+ * @param {{ platform: string, arch: string }} host - This node's platform
  * @returns {string | null} Why the role is refused, or null
  */
-const localRoleProblem = (runtime, query) => {
+const localRoleProblem = (runtime, query, host) => {
   if (query.detected?.local && !query.detected.local.supported) {
     return query.detected.detail ?? `${runtime.label} cannot run on this node`;
+  }
+
+  if (
+    !query.detected?.local &&
+    query.role === 'orchestrator' &&
+    !runtimeSupported(runtime, host)
+  ) {
+    return `${runtime.label} runs only on ${runtime.platforms?.join(', ')}, not ${host.platform}-${host.arch}, where the orchestrator runs`;
   }
 
   if (!(query.model ?? query.settings.model)) {
@@ -92,7 +103,11 @@ export const createLocalAdapter = (runtime, deps = {}) => ({
    * @param {RoleQuery} query - The role and model asked for
    * @returns {string | null} Why the role is refused, or null
    */
-  checkRole: query => localRoleProblem(runtime, query),
+  checkRole: query =>
+    localRoleProblem(runtime, query, {
+      platform: deps.platform ?? process.platform,
+      arch: deps.arch ?? process.arch,
+    }),
   credentialEnv: [],
   /**
    * A local runtime takes no credential.

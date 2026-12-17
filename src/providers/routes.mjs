@@ -7,6 +7,8 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
+import { localModelName } from './local/models.mjs';
+import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
 import { loginNeeded } from './login.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { adapterRoleProblem } from './roles.mjs';
@@ -141,7 +143,9 @@ const describeProvider = (adapter, all, { detected, login }, node) => {
  */
 const localModels = (adapter, all, detected) => {
   const local = detected.local;
-  if (!local) {
+  const runtime =
+    LOCAL_RUNTIMES[/** @type {keyof typeof LOCAL_RUNTIMES} */ (adapter.id)];
+  if (!local || !runtime) {
     throw invalid(
       `${adapter.label} is not a local model runtime: only ollama and mlx list models`
     );
@@ -151,10 +155,7 @@ const localModels = (adapter, all, detected) => {
     all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)]
   );
   const configured = settings.model ?? null;
-  const prefix = `${adapter.id}/`;
-  const name = configured?.startsWith(prefix)
-    ? configured.slice(prefix.length)
-    : configured;
+  const name = localModelName(runtime, configured);
 
   return {
     provider: adapter.id,

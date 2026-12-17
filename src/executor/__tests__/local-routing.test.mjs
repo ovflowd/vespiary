@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { defaultSettings } from '#config/settings.mjs';
+import { createMlxAdapter } from '#providers/local/index.mjs';
+
+import { PermanentJobError } from '../errors.mjs';
+import { providerLimits } from '../leasing.mjs';
+import { chooseModel } from '../prepare.mjs';
+
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
+
+/**
+ * An executor runtime that only has settings.
+ *
+ * @param {Settings['providers']} providers - The `providers` section
+ * @returns {ExecutorRuntime} The runtime
+ */
+const runtimeWith = providers =>
+  /** @type {ExecutorRuntime} */ (
+    /** @type {unknown} */ ({
+      ctx: { services: { settings: { get: async () => providers } } },
+    })
+  );
+
+/**
+ * A tracked job of a provider with a model.
+ *
+ * @param {string} provider - The job's provider
+ * @returns {TrackedJob} The job
+ */
+const jobOf = provider =>
+  /** @type {TrackedJob} */ (
+    /** @type {unknown} */ ({
+      state: { job: { provider, model: 'm', kind: 'task', mode: 'rw' } },
+    })
+  );
+
+describe('local model routing', () => {
+  it('leases no job of a local provider the node cannot run', async () => {
+    const providers = defaultSettings().providers;
+    const linux = await providerLimits(runtimeWith(providers), {
+      platform: 'linux',
+      arch: 'x64',
+    });
+    assert.deepEqual(linux, { ollama: 1, mlx: 0 });
+
+    const intelMac = await providerLimits(runtimeWith(providers), {
+      platform: 'darwin',
+      arch: 'x64',
+    });
+    assert.equal(intelMac.mlx, 0);
+
+    const appleSilicon = await providerLimits(runtimeWith(providers), {
+      platform: 'darwin',
+      arch: 'arm64',
+    });
+    assert.deepEqual(appleSilicon, { ollama: 1, mlx: 1 });
+
+    const disabled = await providerLimits(
+      runtimeWith({
+        ...providers,
+        ollama: { ...providers.ollama, enabled: false, maxConcurrentJobs: 4 },
+      }),
+      { platform: 'linux', arch: 'x64' }
+    );
+    assert.equal(disabled.ollama, 0);
+  });
+
+  it('fails a job on a platform its runtime lacks as retryable', async () => {
+    const all = defaultSettings();
+    const adapter = createMlxAdapter({ platform: 'linux', arch: 'x64' });
+    const detected = await adapter.detect({
+      settings: all.providers.mlx,
+      allProviders: all.providers,
+    });
+
+    assert.throws(
+      () => chooseModel(jobOf('mlx'), all, detected),
+      error => {
+        assert.ok(!(error instanceof PermanentJobError));
+        assert.equal(/** @type {any} */ (error).code, 'E_UNAVAILABLE');
+
+        return true;
+      }
+    );
+
+    const noModel = /** @type {TrackedJob} */ (
+      /** @type {unknown} */ ({
+        state: { job: { provider: 'ollama', model: null, kind: 'task' } },
+      })
+    );
+    assert.throws(
+      () => chooseModel(noModel, all, { installed: true }),
+      PermanentJobError
+    );
+  });
+});

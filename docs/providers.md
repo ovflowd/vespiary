@@ -254,7 +254,11 @@ pulled models and which can call tools by itself) and gets MLX as an OpenAI-comp
 answers), whether the server answers at `providers.<id>.url`, its version and the models it has.
 `vespiary providers models <id>` and `GET /providers/:id/models` list the models and mark the
 configured one. Nothing logs in, so the "logged in" column shows the server's state instead. MLX
-shows as unsupported on anything but `darwin-arm64`, and a job or role there is refused.
+shows as unsupported on anything but `darwin-arm64`. Such a node never leases an `mlx` job (it
+asks the queue for none, nor for a provider with `providers.<id>.enabled` off), so a mixed cluster
+hands them to its Apple-silicon nodes; one that got there anyway fails it as retryable for another
+node to take. The orchestrator runs on the node itself, so `orchestrator use mlx` is refused there
+up front.
 
 **Installing.** `vespiary install runtime <ollama|mlx> [--model <name>]` installs the runtime and
 pulls the model, `--print` shows the commands and `--no-install` only pulls:
@@ -266,13 +270,18 @@ pulls the model, `--print` shows the commands and `--no-install` only pulls:
 - MLX installs `mlx-lm` with `uv tool install` (or `pipx`), since macOS's Python refuses a plain
   `pip install`. mlx-lm has no pull command, so a one-token `mlx_lm.generate` downloads the model
   into the Hugging Face cache. Start the server yourself, for example from a launchd agent:
-  `mlx_lm.server --model <repo> --host 127.0.0.1 --port 8080`.
+  `mlx_lm.server --model <repo> --host 127.0.0.1 --port 8080`. uv and pipx put the commands in
+  their tool directory (`uv tool dir --bin`, usually `~/.local/bin`), which a launchd or systemd
+  service's `PATH` lacks: when it is not on `PATH`, the installer runs them by full path and prints
+  the `vespiary config set providers.mlx.command <dir>/mlx_lm.server` that points detection at it.
 
 **Capacity.** One GPU serves one generation well, and a second model would share its memory, so
 each node runs one job per local provider at once (`providers.<id>.maxConcurrentJobs`), whatever
-its overall capacity. Other providers' jobs still fill the remaining slots. In a cluster, give the
-nodes with the runtime a label (`init --join ... --labels gpu`) and queue local jobs with that label, so
-a node without the runtime never takes them.
+its overall capacity. Other providers' jobs still fill the remaining slots. A node whose platform
+cannot run the runtime, or with the provider disabled, takes none. A node where Ollama is enabled
+but not installed still takes Ollama jobs and fails them as retryable, so in a cluster either
+disable the provider on such nodes or give the nodes with the runtime a label
+(`init --join ... --labels gpu`) and queue local jobs with that label.
 
 **Context.** Coding agents send long prompts. Ollama's default context window is far smaller than
 they need, and it silently cuts the prompt: run the server with `OLLAMA_CONTEXT_LENGTH=32768` or
@@ -286,6 +295,12 @@ OpenCode, only its own permission prompts stand between the agent and a destruct
 
 `providers.<id>.url` may point at a runtime on another host, but each node then shares that one
 GPU, and the per-node limit no longer protects it.
+
+**Tested so far.** The OpenCode config Vespiary writes (OpenCode 2's built-in `ollama` provider
+with `settings.baseURL`, and MLX as an OpenAI-compatible provider) was checked against the
+`@opencode/cli` 2.6.1 binary and covered by tests with fake servers. A run against a real Ollama
+(at its default URL and a custom one) and a real `mlx_lm.server` on Apple silicon, with tool calls
+and Vespiary's MCP server, has not been done yet: report what you find.
 
 ## Versions
 

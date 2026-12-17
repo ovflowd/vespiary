@@ -41,8 +41,10 @@ Release notes are generated from the merged pull requests (see
   `vespiary install runtime ollama|mlx --model <name>` installs the runtime and pulls a model;
   `vespiary providers models <id>`, `GET /providers/:id/models` and the dashboard's Agent CLIs card
   list the models. Each node runs one job per local provider at once
-  (`providers.<id>.maxConcurrentJobs`). New settings: `providers.ollama.*`, `providers.mlx.*`
-  (`command`, `url`, `model`, `maxConcurrentJobs`).
+  (`providers.<id>.maxConcurrentJobs`), and a node never leases a local provider it cannot run
+  (disabled, or MLX off Apple silicon). New settings: `providers.ollama.*`, `providers.mlx.*`
+  (`command`, `url`, `model`, `maxConcurrentJobs`). In a cluster, upgrade the primary before the
+  satellites: an older primary refuses the lease requests of a newer satellite.
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

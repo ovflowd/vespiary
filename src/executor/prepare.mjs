@@ -1,5 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises';
 
+import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
@@ -60,9 +61,11 @@ const prepareJobDir = async (runtime, item) => {
  * @param {Settings} all - Every settings section
  * @param {DetectResult} detected - What detection found of the provider
  * @returns {string | null} The model, or null for the provider's default
+ * @throws {VespiaryError} E_UNAVAILABLE, retryable, when this node's
+ * platform cannot run the provider: another node may
  * @throws {PermanentJobError} When the provider cannot run the job
  */
-const chooseModel = (item, all, detected) => {
+export const chooseModel = (item, all, detected) => {
   const { job } = item.state;
   const settings = /** @type {{ model?: string | null }} */ (
     all.providers[/** @type {keyof Settings['providers']} */ (job.provider)]
@@ -78,6 +81,10 @@ const chooseModel = (item, all, detected) => {
     },
     detected
   );
+  if (problem && detected.local && !detected.local.supported) {
+    throw unavailable(problem);
+  }
+
   if (problem) {
     throw new PermanentJobError(problem);
   }
