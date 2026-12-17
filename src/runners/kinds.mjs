@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 
 import { codexKind } from './codex/kind.mjs';
-import { runnerLayout } from './manifest.mjs';
+import { github } from './github/kind.mjs';
+import { orchestratorOf, runnerLayout } from './manifest.mjs';
 
 /** @import { KindArgsInput, RunnerKind } from './types.d.ts' */
 
@@ -41,6 +42,7 @@ const claude = {
   minVersion: '2.1.341',
   title: 'Claude Code (claude.ai self-hosted environment)',
   options: claudeOptions,
+  mcp: true,
   /**
    * The vendor orchestrator's flags; the secret comes as a credential.
    *
@@ -67,7 +69,7 @@ const claude = {
       '--health-host',
       '127.0.0.1',
       '--health-port',
-      String(manifest.orchestrator.healthPort),
+      String(orchestratorOf(manifest).healthPort),
       '--log-level',
       options.logLevel,
     ];
@@ -109,13 +111,13 @@ const claude = {
 
 /**
  * Runner kinds by id. A kind is separate from a provider: GitHub Actions has
- * no models or accounts and will be a kind with `provider: null`. Codex's
+ * no models or accounts, so it is a kind with `provider: null`. Codex's
  * remote control is experimental and off until `runners.codex.enabled`
  * (docs/runners.md#codex-remote-control-experimental).
  *
  * @type {Readonly<Record<string, RunnerKind>>}
  */
-export const RUNNER_KINDS = Object.freeze({ claude, codex: codexKind });
+export const RUNNER_KINDS = Object.freeze({ claude, codex: codexKind, github });
 
 export const RUNNER_KIND_IDS = Object.keys(RUNNER_KINDS);
 

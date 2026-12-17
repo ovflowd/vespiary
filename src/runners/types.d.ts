@@ -2,6 +2,7 @@ import type { z } from 'zod';
 
 import type { codexManifestSchema } from './codex/manifest.mjs';
 import type { DESIRED_STATES, RUNNER_ACTIONS } from './constants.mjs';
+import type { GithubDeps, GithubHostDeps } from './github/types.d.ts';
 import type { manifestSchema } from './manifest.mjs';
 
 export type DesiredState = (typeof DESIRED_STATES)[number];
@@ -29,6 +30,8 @@ export interface PoolStatus {
   startedAt?: number | null;
   installed?: number;
   detail?: string;
+  /** GitHub: this pool's registrations still on GitHub, when known. */
+  registrations?: number | null;
 }
 
 /** What the reconciler last saw of one slot. */
@@ -103,6 +106,8 @@ export interface UnitState {
   subState: string;
   mainPid: number;
   result: string;
+  /** The main process's exit status, once it exited. */
+  exitStatus?: number | null;
 }
 
 /** How the reconciler drives systemd; tests swap in a fake. */
@@ -114,6 +119,8 @@ export interface UnitDriver {
   stop(unit: string): Promise<void>;
   restart(unit: string): Promise<void>;
   resetFailed(unit: string): Promise<void>;
+  /** `systemctl set-property --runtime`: limits for one start. */
+  setProperties?(unit: string, properties: string[]): Promise<void>;
 }
 
 /** A `/healthz` answer: the vendor's fields, all optional. */
@@ -182,8 +189,14 @@ export interface RunnerKind {
   minVersion: string;
   title: string;
   options: z.ZodType<Record<string, unknown>>;
-  orchestratorArgs(input: KindArgsInput): string[];
-  slotArgs(input: KindArgsInput & { slot: number }): string[];
+  /** Whether its sessions may get Vespiary's MCP server. */
+  mcp: boolean;
+  /** The vendor orchestrator's flags, for kinds that have one. */
+  orchestratorArgs?(input: KindArgsInput): string[];
+  /** One slot's flags, for kinds whose slots the vendor starts. */
+  slotArgs?(input: KindArgsInput & { slot: number }): string[];
+  /** Checks a secret before it is stored; throws `E_INVALID`. */
+  checkSecret?(secret: string): void;
 }
 
 export interface KindArgsInput {
@@ -199,6 +212,10 @@ export interface ReconcilerDeps {
   files: RunnerFiles;
   readManifest(path: string): Promise<RunnerManifest | null>;
   readCodexManifest(path: string): Promise<CodexManifest | null>;
+  /** How GitHub Actions pools reach GitHub. */
+  github: GithubDeps;
+  /** What GitHub Actions pools read from this host. */
+  host: GithubHostDeps;
 }
 
 /** One line of `vespiary runners doctor`. */
@@ -209,6 +226,9 @@ export interface DoctorCheck {
 }
 
 export interface DoctorOptions {
+  /** GitHub and the host, for GitHub Actions pools. */
+  github?: GithubDeps;
+  host?: GithubHostDeps;
   systemdDir?: string;
   polkitRule?: string;
   probe: ProbeFn;

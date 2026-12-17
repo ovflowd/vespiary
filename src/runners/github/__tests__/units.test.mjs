@@ -1,0 +1,597 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { startFakeGithub } from '#test/fake-github.mjs';
+
+import {
+  installManifest,
+  installOptions,
+  planRunnerInstall,
+} from '../../install.mjs';
+import { manifestSchema } from '../../manifest.mjs';
+import { createGithubClient } from '../client.mjs';
+import { createGithubHost, RUNNERS_CGROUP, sliceCgroupPath } from '../host.mjs';
+import {
+  githubInstallOptions,
+  githubManifest,
+  planGithubInstall,
+} from '../install.mjs';
+import { eventsDir, jobFromEvent, parseEvent, takeEvents } from '../jobs.mjs';
+import { parseScope } from '../options.mjs';
+import { cachedVersion, ensureRunner } from '../release.mjs';
+import {
+  renderCiEnv,
+  renderCiPolkitRule,
+  renderCiSlotDropIn,
+  renderCiUnit,
+  renderJobHook,
+  renderSlotCleanup,
+  renderSlotPrepare,
+  renderSlotRun,
+} from '../units.mjs';
+
+/**
+ * A GitHub install for tests.
+ *
+ * @param {Record<string, unknown>} [given] - Options
+ * @returns {any} The manifest
+ */
+const manifestOf = (given = {}) =>
+  githubManifest(
+    githubInstallOptions({ maxSlots: 2, arch: 'x64', ...given }, null),
+    null
+  );
+
+describe('GitHub runner units', () => {
+  it('ships a deploy/systemd copy equal to what it renders', async () => {
+    const shipped = await readFile(
+      new URL(
+        '../../../../deploy/systemd/vespiary-ci@.service',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    assert.equal(shipped, renderCiUnit(manifestOf({ maxSlots: 1 })));
+  });
+
+  it('gives the runner its JIT config as a credential, never argv or an environment file, and blocks metadata', () => {
+    const unit = renderCiUnit(manifestOf());
+    const start = /^ExecStart=(.*)$/m.exec(unit)?.[1] ?? '';
+
+    assert.match(
+      unit,
+      /^LoadCredential=ci-start:\/var\/lib\/vespiary\/runners\/github\/slot-%i\.env$/m
+    );
+    // systemd reads an EnvironmentFile again for every command: once
+    // ExecStartPost deleted it, ExecStopPost (the cleanup) would not spawn.
+    assert.doesNotMatch(unit, /^EnvironmentFile=/m);
+    assert.match(
+      unit,
+      /^ExecStartPost=\+\/bin\/rm -f \/var\/lib\/vespiary\/runners\/github\/slot-%i\.env$/m
+    );
+    assert.doesNotMatch(start, /jitconfig|JITCONFIG/i);
+    assert.equal(start, '/var/lib/vespiary-runners/ci/bin/slot-run %i');
+    assert.match(
+      unit,
+      /^IPAddressDeny=.*169\.254\.0\.0\/16.*168\.63\.129\.16$/m
+    );
+    assert.match(unit, /^Restart=no$/m);
+    assert.match(unit, /^User=vespiary-ci-%i$/m);
+    assert.match(unit, /^ExecStopPost=\+.*slot-cleanup %i$/m);
+    assert.match(unit, /^InaccessiblePaths=.*\/var\/lib\/vespiary /m);
+  });
+
+  it('gives rootless Docker per slot uid, and none without it', () => {
+    const rootless = manifestOf({ docker: 'rootless' });
+    const slot = rootless.github.slots[1];
+    assert.match(
+      renderCiSlotDropIn(rootless, slot),
+      /DOCKER_HOST=unix:\/\/\/run\/user\/62002\/docker\.sock/
+    );
+    assert.doesNotMatch(renderCiSlotDropIn(manifestOf(), slot), /DOCKER_HOST/);
+  });
+
+  it('lets the daemon drive only its own CI units', () => {
+    const rule = renderCiPolkitRule(manifestOf(), 'vespiary');
+    assert.match(rule, /vespiary-ci@\(1\|2\)\\\.service/);
+    assert.match(rule, /subject\.user !== "vespiary"/);
+    assert.doesNotMatch(rule, /"restart"/);
+    assert.match(
+      rule,
+      /\/\^user-\(62001\|62002\)\\\.slice\$\/\.test\(unit\) && verb === "set-property"/
+    );
+  });
+
+  it('writes scripts that parse as bash', () => {
+    const manifest = manifestOf();
+    for (const script of [
+      renderSlotPrepare(manifest),
+      renderSlotRun(manifest),
+      renderSlotCleanup(manifest),
+      renderSlotCleanup(manifestOf({ docker: 'rootless' })),
+      renderJobHook(manifest, 'started'),
+      renderJobHook(manifest, 'completed'),
+    ]) {
+      const result = spawnSync('bash', ['-n'], { input: script });
+      assert.equal(result.status, 0, String(result.stderr));
+    }
+  });
+
+  it('cleans as the slot user, records failures and takes the image store out only through owned directories', () => {
+    const cleanup = renderSlotCleanup(manifestOf());
+    assert.match(
+      cleanup,
+      /setpriv --reuid="\$uid" --regid="\$uid" --clear-groups/
+    );
+    assert.match(cleanup, /docker system prune --all --force --volumes/);
+    assert.match(cleanup, /owned_dir "\$home\/\.local\/share\/docker"/);
+    assert.match(cleanup, /mark failed/);
+    assert.match(cleanup, /crontab -r -u/);
+    assert.match(cleanup, /find "\$ci\/events\/\$n" -xdev -mindepth 1 -delete/);
+    assert.doesNotMatch(cleanup, /systemctl start/);
+  });
+
+  it("starts the user manager again after a rootless slot's cleanup, so the next job has a dockerd", () => {
+    const cleanup = renderSlotCleanup(manifestOf({ docker: 'rootless' }));
+    const stop = cleanup.indexOf('systemctl stop "user@$uid.service"');
+    const home = cleanup.indexOf('cp -rT -- "$ci/skel" "$home"');
+    const start = cleanup.indexOf(
+      'systemctl start "user@$uid.service" >/dev/null 2>&1 || failed+=(user-manager)'
+    );
+    assert.ok(stop > 0 && home > stop && start > home);
+  });
+
+  it('runs the listener with only the JIT config from the credential, and config.sh with a persistent registration', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'vespiary-slot-run-'));
+    try {
+      const manifest = manifestOf({ root: join(root, 'r') });
+      const ci = join(root, 'r', 'ci');
+      const runner = join(ci, 'cache', '2.339.1');
+      const credentials = join(root, 'creds');
+      await mkdir(join(runner, 'bin'), { recursive: true });
+      await mkdir(join(ci, 'slots', '1'), { recursive: true });
+      await mkdir(join(ci, 'events', '1'), { recursive: true });
+      await mkdir(credentials);
+      await writeFile(join(ci, 'cache', 'current'), '2.339.1\n');
+      const record = `#!/bin/bash\nenv | grep -E '^(ACTIONS_RUNNER_INPUT|CREDENTIALS)' | sort >"${root}/$(basename "$0").env"\necho "$@" >"${root}/$(basename "$0").args"\n`;
+      await writeFile(join(runner, 'bin', 'Runner.Listener'), record, {
+        mode: 0o755,
+      });
+      await writeFile(join(runner, 'config.sh'), record, { mode: 0o755 });
+      const run = (/** @type {string} */ script) =>
+        spawnSync('bash', ['-c', script, 'x', '1'], {
+          env: { PATH: process.env.PATH, CREDENTIALS_DIRECTORY: credentials },
+          encoding: 'utf8',
+        });
+
+      await writeFile(
+        join(credentials, 'ci-start'),
+        renderCiEnv({ jitConfig: 'eyJhIjoxfQ==' })
+      );
+      for (const script of [
+        renderSlotPrepare(manifest),
+        renderSlotRun(manifest),
+      ]) {
+        const result = run(script);
+        assert.equal(result.status, 0, result.stderr);
+      }
+      const listenerEnv = await readFile(
+        join(root, 'Runner.Listener.env'),
+        'utf8'
+      );
+      assert.equal(
+        listenerEnv,
+        'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxfQ==\n'
+      );
+      const listenerArgs = await readFile(
+        join(root, 'Runner.Listener.args'),
+        'utf8'
+      );
+      assert.equal(listenerArgs, 'run\n');
+      assert.equal(existsSync(join(root, 'config.sh.env')), false);
+
+      await writeFile(
+        join(credentials, 'ci-start'),
+        renderCiEnv({
+          persistent: {
+            url: 'https://github.com/acme',
+            token: 'AREGTOKEN',
+            name: 'vsp-x-1',
+            labels: ['a', 'b'],
+            group: 'Big group',
+            workFolder: '_work',
+          },
+        })
+      );
+      for (const script of [
+        renderSlotPrepare(manifest),
+        renderSlotRun(manifest),
+      ]) {
+        const result = run(script);
+        assert.equal(result.status, 0, result.stderr);
+      }
+      const configured = await readFile(join(root, 'config.sh.env'), 'utf8');
+      assert.match(configured, /^ACTIONS_RUNNER_INPUT_TOKEN=AREGTOKEN$/m);
+      assert.match(configured, /^ACTIONS_RUNNER_INPUT_RUNNERGROUP=Big group$/m);
+      const configArgs = await readFile(join(root, 'config.sh.args'), 'utf8');
+      assert.equal(configArgs, '--unattended --replace --disableupdate\n');
+      const persistentEnv = await readFile(
+        join(root, 'Runner.Listener.env'),
+        'utf8'
+      );
+      assert.equal(persistentEnv, '');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps hook text to safe characters and never fails the job', () => {
+    const hook = renderJobHook(manifestOf(), 'started');
+    assert.match(hook, /tr -cd 'A-Za-z0-9\._\/ :\(\)-'/);
+    assert.match(hook, /exit 0\n$/);
+  });
+
+  it('refuses environment values that would break the file', () => {
+    assert.equal(
+      renderCiEnv({ jitConfig: 'abc+/=' }),
+      'ACTIONS_RUNNER_INPUT_JITCONFIG=abc+/=\n'
+    );
+    assert.throws(
+      () => renderCiEnv({ jitConfig: 'abc\nEVIL=1' }),
+      /plain word/
+    );
+    assert.throws(() => renderCiEnv({}), /JIT config or a registration/);
+    assert.match(
+      renderCiEnv({
+        persistent: {
+          url: 'https://github.com/acme',
+          token: 'T0K',
+          name: 'n',
+          labels: ['a', 'b'],
+          group: 'Big group',
+          workFolder: '_work',
+        },
+      }),
+      /^ACTIONS_RUNNER_INPUT_RUNNERGROUP=Big group$/m
+    );
+  });
+});
+
+describe('GitHub runner host', () => {
+  it("finds the slots' cgroups where systemd puts a dashed slice", () => {
+    assert.equal(
+      sliceCgroupPath('vespiary-runners.slice'),
+      'vespiary.slice/vespiary-runners.slice'
+    );
+    assert.equal(
+      sliceCgroupPath('user-1000.slice'),
+      'user.slice/user-1000.slice'
+    );
+    assert.equal(
+      sliceCgroupPath('a-b-c.slice'),
+      'a.slice/a-b.slice/a-b-c.slice'
+    );
+    assert.equal(
+      RUNNERS_CGROUP,
+      '/sys/fs/cgroup/vespiary.slice/vespiary-runners.slice'
+    );
+  });
+});
+
+describe('GitHub runner install', () => {
+  it('creates slot users outside every privileged group, with their own subordinate ids', () => {
+    const { steps } = planGithubInstall({ maxSlots: 2, arch: 'x64' }, null);
+    const users = steps.filter(
+      step => step.kind === 'run' && step.argv[0] === 'useradd'
+    );
+
+    assert.equal(users.length, 2);
+    for (const step of users) {
+      const argv = step.kind === 'run' ? step.argv : [];
+      const groups = argv[argv.indexOf('--groups') + 1] ?? '';
+      assert.equal(groups, 'vespiary-ci');
+      assert.doesNotMatch(groups, /docker|vespiary-runners|^vespiary$/);
+    }
+    const rootless = planGithubInstall(
+      { maxSlots: 1, arch: 'x64', docker: 'rootless' },
+      null
+    ).steps;
+    const user = rootless.find(
+      step => step.kind === 'run' && step.argv[0] === 'useradd'
+    );
+    const argv = user?.kind === 'run' ? user.argv : [];
+    assert.equal(
+      argv[argv.indexOf('--groups') + 1],
+      'vespiary-ci,vespiary-ci-docker'
+    );
+    const dockerd = rootless.find(
+      step =>
+        step.kind === 'write' &&
+        step.path.endsWith('vespiary-ci-dockerd.service')
+    );
+    assert.match(
+      dockerd?.kind === 'write' ? dockerd.content : '',
+      /^ConditionGroup=vespiary-ci-docker$/m
+    );
+    const subids = steps.filter(
+      step => step.kind === 'run' && step.argv[0] === 'usermod'
+    );
+    assert.match(
+      subids[0]?.kind === 'run' ? subids[0].argv.join(' ') : '',
+      /400000000-400065535/
+    );
+    const denies = steps.filter(step => step.kind === 'line');
+    assert.equal(denies.length, 4);
+  });
+
+  it('adds GitHub slots to a Claude install and keeps them when Claude slots are installed again', () => {
+    const claude = installManifest(installOptions({ instances: 1 }));
+    const { manifest } = planGithubInstall(
+      { maxSlots: 1, arch: 'arm64' },
+      claude
+    );
+
+    assert.deepEqual(manifest.kinds, ['claude', 'github']);
+    assert.equal(manifest.orchestrator?.user, 'vespiary-runner-orch');
+    assert.equal(manifest.github?.arch, 'arm64');
+    manifestSchema.parse(manifest);
+
+    const again = planRunnerInstall({ instances: 2 }, manifest);
+    assert.deepEqual(again.manifest.kinds, ['claude', 'github']);
+    assert.equal(again.manifest.github?.slots.length, 1);
+
+    assert.throws(
+      () =>
+        planGithubInstall(
+          { maxSlots: 1, arch: 'x64', root: '/srv/other' },
+          claude
+        ),
+      /installed under/
+    );
+    assert.throws(
+      () => planGithubInstall({ maxSlots: 99, arch: 'x64' }, null),
+      /maxSlots/
+    );
+  });
+
+  it('installs only on a node that runs CI', () => {
+    const { manifest } = planGithubInstall({ maxSlots: 1, arch: 'x64' }, null);
+    assert.equal(manifest.orchestrator, undefined);
+    assert.deepEqual(manifest.slots, []);
+    manifestSchema.parse(manifest);
+  });
+});
+
+describe('GitHub job hooks', () => {
+  /** @type {string} */
+  let root;
+
+  before(async () => {
+    root = await mkdtemp(join(tmpdir(), 'vespiary-hooks-'));
+  });
+
+  after(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('keeps only bounded, valid fields and builds links itself', () => {
+    const event = parseEvent(
+      JSON.stringify({
+        phase: 'started',
+        at: 1,
+        repo: 'javascript:alert(1)//x',
+        workflow: 'CI <script>',
+        runId: '12',
+        jobId: 'build',
+        attempt: 'x',
+      })
+    );
+    assert.equal(event?.repo, null);
+    assert.equal(event?.workflow, 'CI script');
+    assert.equal(event?.attempt, null);
+    assert.equal(parseEvent('{"phase":"other","at":1}'), null);
+    assert.equal(parseEvent('not json'), null);
+
+    const scope = parseScope('org:acme');
+    const inside = parseEvent(
+      JSON.stringify({
+        phase: 'started',
+        at: 1,
+        repo: 'acme/api',
+        runId: '4',
+        attempt: '2',
+      })
+    );
+    const outside = parseEvent(
+      JSON.stringify({ phase: 'started', at: 1, repo: 'evil/api', runId: '4' })
+    );
+    assert.equal(
+      jobFromEvent(/** @type {any} */ (inside), scope, 5000).url,
+      'https://github.com/acme/api/actions/runs/4/attempts/2'
+    );
+    const foreign = jobFromEvent(/** @type {any} */ (outside), scope, 5000);
+    assert.equal(foreign.repo, null);
+    assert.equal(foreign.url, null);
+  });
+
+  it('reads and deletes hook files, skipping oversized ones and links', async () => {
+    const dir = eventsDir(root, 1);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, '1-started.json'),
+      JSON.stringify({ phase: 'started', at: 1, repo: 'acme/api' })
+    );
+    await writeFile(
+      join(dir, '2-started.json'),
+      `{"phase":"started","at":1,"workflow":"${'x'.repeat(5000)}"}`
+    );
+    await writeFile(
+      join(root, 'secret'),
+      JSON.stringify({ phase: 'completed', at: 2 })
+    );
+    await symlink(join(root, 'secret'), join(dir, '3-completed.json'));
+
+    const events = await takeEvents(root, 1);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.repo, 'acme/api');
+    assert.equal(existsSync(join(dir, '1-started.json')), false);
+    assert.equal(existsSync(join(root, 'secret')), true);
+    const got1 = await takeEvents(root, 9);
+    assert.deepEqual(got1, []);
+  });
+});
+
+describe('GitHub runner release', () => {
+  /** @type {Awaited<ReturnType<typeof startFakeGithub>>} */
+  let fake;
+  /** @type {string} */
+  let root;
+  /** @type {Buffer} */
+  let archive;
+
+  before(async () => {
+    fake = await startFakeGithub();
+    root = await mkdtemp(join(tmpdir(), 'vespiary-release-'));
+    const source = join(root, 'source');
+    await mkdir(join(source, 'bin'), { recursive: true });
+    await writeFile(join(source, 'bin', 'Runner.Listener'), '#!/bin/sh\n', {
+      mode: 0o755,
+    });
+    execFileSync('tar', [
+      '-czf',
+      join(root, 'runner.tar.gz'),
+      '-C',
+      source,
+      '.',
+    ]);
+    archive = await readFile(join(root, 'runner.tar.gz'));
+    fake.archive = archive;
+  });
+
+  after(async () => {
+    await fake.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  /**
+   * The downloads endpoint offering the archive with a checksum.
+   *
+   * @param {string} sha256 - The checksum it lists
+   * @param {string} [url] - Where it says the archive is
+   * @returns {void}
+   */
+  const offer = (sha256, url = `${fake.url}/download/runner.tar.gz`) => {
+    fake.downloads = [
+      {
+        os: 'linux',
+        architecture: 'x64',
+        download_url: url,
+        filename: 'actions-runner-linux-x64-2.339.1.tar.gz',
+        sha256_checksum: sha256,
+      },
+    ];
+  };
+
+  /**
+   * Runs ensureRunner against the fake.
+   *
+   * @param {string} cache - The runners root
+   * @returns {Promise<string>} The version
+   */
+  const ensure = cache => {
+    const scope = parseScope('org:acme');
+    const client = createGithubClient(
+      { fetch, apiUrl: fake.url, now: () => Date.now() },
+      { type: 'token', token: 'github_pat_11TOKENTOKENTOKEN000000000000000' },
+      scope
+    );
+
+    return ensureRunner(
+      { root: cache, client, scope, arch: 'x64' },
+      { fetch, downloadHosts: ['127.0.0.1'] }
+    );
+  };
+
+  it('downloads, checks the SHA-256 and extracts the runner once', async () => {
+    const cache = join(root, 'ok');
+    offer(createHash('sha256').update(archive).digest('hex'));
+
+    const got2 = await ensure(cache);
+    assert.equal(got2, '2.339.1');
+    const got3 = await cachedVersion(cache);
+    assert.equal(got3, '2.339.1');
+    assert.ok(
+      existsSync(
+        join(cache, 'ci', 'cache', '2.339.1', 'bin', 'Runner.Listener')
+      )
+    );
+    const got4 = await ensure(cache);
+    assert.equal(got4, '2.339.1');
+  });
+
+  it('refuses an archive whose SHA-256 does not match, or from another host', async () => {
+    const cache = join(root, 'bad');
+    offer('0'.repeat(64));
+    await assert.rejects(ensure(cache), /does not match GitHub's SHA-256/);
+    const got5 = await cachedVersion(cache);
+    assert.equal(got5, null);
+    assert.equal(existsSync(join(cache, 'ci', 'cache', '2.339.1')), false);
+
+    offer(
+      createHash('sha256').update(archive).digest('hex'),
+      'https://evil.example/runner.tar.gz'
+    );
+    await assert.rejects(
+      ensure(cache),
+      /refusing to download the runner from evil\.example/
+    );
+  });
+});
+
+describe('GitHub runner host', () => {
+  it('reads free disk, a slot cgroup memory and whether it runs a job', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'vespiary-cgroup-'));
+    const host = createGithubHost({ cgroupRoot: root });
+
+    try {
+      await mkdir(join(root, 'vespiary-ci@1.service'), { recursive: true });
+      await writeFile(
+        join(root, 'vespiary-ci@1.service', 'memory.current'),
+        '4096\n'
+      );
+      await writeFile(
+        join(root, 'vespiary-ci@1.service', 'cgroup.procs'),
+        `${process.pid}\n`
+      );
+
+      const memory = await host.memoryOf(1);
+      const missing = await host.memoryOf(2);
+      const worker = await host.workerAlive(1);
+      const none = await host.workerAlive(2);
+      const free = await host.diskFree(root);
+      const gone = await host.diskFree(join(root, 'nope'));
+
+      assert.equal(memory, 4096);
+      assert.equal(missing, null);
+      assert.equal(worker, false);
+      assert.equal(none, false);
+      assert.ok(typeof free === 'number' && free > 0);
+      assert.equal(gone, null);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

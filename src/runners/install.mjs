@@ -19,7 +19,7 @@ import {
   SUBID_COUNT,
   SUBID_START,
 } from './constants.mjs';
-import { runnerLayout } from './manifest.mjs';
+import { orchestratorOf, runnerLayout } from './manifest.mjs';
 import {
   DOCKERD_USER_UNIT,
   renderDockerdUserUnit,
@@ -182,14 +182,14 @@ const userSteps = manifest => {
       'useradd',
       '--system',
       '--uid',
-      String(manifest.orchestrator.uid),
+      String(orchestratorOf(manifest).uid),
       '--user-group',
       '--home-dir',
       '/nonexistent',
       '--no-create-home',
       '--shell',
       NOLOGIN,
-      manifest.orchestrator.user,
+      orchestratorOf(manifest).user,
     ]),
   ];
 
@@ -242,7 +242,7 @@ const userSteps = manifest => {
  */
 const dirSteps = (manifest, options) => {
   const layout = runnerLayout(manifest);
-  const orch = manifest.orchestrator.user;
+  const orch = orchestratorOf(manifest).user;
   const daemon = options.vespiaryUser;
 
   return [
@@ -323,11 +323,20 @@ const fileSteps = (manifest, options) => {
  * for `useradd`, `groupadd` and `usermod`.
  *
  * @param {Partial<InstallOptions>} given - What the admin gave
+ * @param {RunnerManifest | null} [existing] - The install so far, whose
+ * GitHub Actions slots stay
  * @returns {{ manifest: RunnerManifest, steps: InstallStep[] }} The plan
  */
-export const planRunnerInstall = given => {
+export const planRunnerInstall = (given, existing = null) => {
   const options = installOptions(given);
-  const manifest = installManifest(options);
+  const fresh = installManifest(options);
+  const manifest = existing?.github
+    ? {
+        ...fresh,
+        kinds: [...new Set([...fresh.kinds, ...existing.kinds])],
+        github: existing.github,
+      }
+    : fresh;
   const layout = runnerLayout(manifest);
 
   return {

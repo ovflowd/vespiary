@@ -110,7 +110,11 @@ The rest are groups of subcommands:
   ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
-  ([runners.md](runners.md#codex-remote-control-experimental))
+  ([runners.md](runners.md#codex-remote-control-experimental)). GitHub Actions pools:
+  `runners add github --node <id> --scope org:<org>|repo:<owner>/<repo> --group <group> --labels
+  <a,b> --count <n>` with `--app-id <id> --app-key @key.pem` or `--github-token -`, and
+  `--persistent`, `--allow-public`, `--allow-internal`, `--job-timeout`, `--memory`,
+  `--cpu`, `--disk-floor`, `--work-folder` ([runners.md](runners.md#github-actions-runners))
 - `tokens`, API tokens: `ls`, `create`, `revoke`
 - `auth`, dashboard access: `passkeys`, `revoke`, `invite`, `invites`, `uninvite`, `sessions`,
   `logout`, `logout-all`
@@ -124,7 +128,8 @@ The rest are groups of subcommands:
   ([updates.md](updates.md)): `ls`, `check`, `apply`, `cancel`
 - `mcp tools [--role <role>]` lists the MCP tools a token role can call
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
-  `runners` as root ([runners.md](runners.md#set-up); `--kind codex` for Codex remote control)
+  `runners` as root ([runners.md](runners.md#set-up); `--kind github --max-slots <n>` for GitHub
+  Actions slots, `--kind codex` for Codex remote control)
 
 `gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
 launcher, the commit signer and the signing program of [git profiles](#git).

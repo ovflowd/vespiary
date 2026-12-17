@@ -3,9 +3,14 @@ import { RUNNER_KIND_IDS } from '#runners/kinds.mjs';
 
 import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { readSecret } from '../input.mjs';
 import { parseBoolean } from '../values.mjs';
 import { registerCodexRunnerCommands } from './runners-codex.mjs';
+import {
+  githubFlags,
+  printGithubPool,
+  printWarnings,
+} from './runners-github.mjs';
+import { kindOptionValues, secretOption } from './runners-input.mjs';
 import { confirmEnding, patchPool } from './runners-live.mjs';
 
 /** @import { Command } from 'commander' */
@@ -15,15 +20,18 @@ const POOL = 'pool name or id, or <pool>/<slot> for one slot';
 
 /** What each action says when it is done. */
 const ACTIONS = /** @type {const} */ ([
-  ['start', 'start a pool, or let a slot take sessions again'],
+  ['start', 'start a pool, or let a slot take sessions or jobs again'],
   [
     'drain',
-    'take no new sessions; running ones finish (a Codex drain stops the server: asks first)',
+    'take no new sessions or jobs; running ones finish (a Codex drain stops the server: asks first)',
   ],
-  ['stop', 'drain and end live sessions now (asks first when any is live)'],
+  [
+    'stop',
+    'drain and end live sessions or jobs now (asks first when any is live)',
+  ],
   [
     'restart',
-    "restart a pool's orchestrator, sessions keep running (Codex: the servers, asks first)",
+    "restart a pool's orchestrator or clear a GitHub pool's faults; sessions and jobs keep running (Codex: the servers, asks first)",
   ],
 ]);
 
@@ -113,55 +121,6 @@ export const parseTarget = target => {
 };
 
 /**
- * Kind options from `--option key=value`: numbers and booleans are parsed,
- * anything else stays a string.
- *
- * @param {[string, string][] | undefined} pairs - The options
- * @returns {Record<string, unknown> | undefined} The options, or undefined
- */
-const optionValues = pairs => {
-  if (!pairs) {
-    return undefined;
-  }
-
-  return Object.fromEntries(
-    pairs.map(([key, value]) => {
-      if (/^-?\d+$/.test(value)) {
-        return [key, Number(value)];
-      }
-
-      if (value === 'true' || value === 'false') {
-        return [key, value === 'true'];
-      }
-
-      return [key, value];
-    })
-  );
-};
-
-/**
- * Reads `--secret` when given.
- *
- * @param {CommandContext} ctx - The command context
- * @returns {Promise<string | undefined>} The secret
- */
-const secretOption = async ctx => {
-  if (ctx.opts.secret === undefined) {
-    return undefined;
-  }
-
-  const secret = await readSecret({
-    io: ctx.io,
-    out: ctx.out,
-    flag: '--secret',
-    value: ctx.opts.secret,
-    label: 'environment secret',
-  });
-
-  return secret;
-};
-
-/**
  * Prints a pool and its slots.
  *
  * @param {CommandContext} ctx - The command context
@@ -169,6 +128,12 @@ const secretOption = async ctx => {
  * @returns {void}
  */
 const printPool = (ctx, pool) => {
+  if (pool.kind === 'github') {
+    printGithubPool(ctx, pool);
+
+    return;
+  }
+
   ctx.out.pairs([
     ['name', pool.name],
     ['id', pool.id],
@@ -224,7 +189,8 @@ const registerReads = (io, runners) => {
 
     ctx.out.result({ pools, kinds: body.kinds }, data =>
       ctx.out.table(data.pools, POOL_COLUMNS, {
-        empty: 'no runner pools (vespiary runners add claude --node <id>)',
+        empty:
+          'no runner pools (vespiary runners add claude|github --node <id>)',
       })
     );
   });
@@ -268,7 +234,7 @@ const registerDiagnostics = (io, runners) => {
       }
 
       ctx.out.line(
-        'The vendor check is an interactive session: run `claude self-hosted-runner doctor` as an admin.'
+        "Claude's own check is an interactive session: run `claude self-hosted-runner doctor` as an admin."
       );
     });
   });
@@ -296,6 +262,49 @@ const registerDiagnostics = (io, runners) => {
 };
 
 /**
+ * Adds a pool from `runners add`.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} kind - The runner kind
+ * @returns {Promise<void>}
+ */
+const addPool = async (ctx, kind) => {
+  const instances = ctx.opts.instances ?? ctx.opts.count;
+
+  if (instances === undefined) {
+    throw invalid('pass --instances (or --count for GitHub)');
+  }
+
+  const secret = await secretOption(ctx);
+  const client = await ctx.client();
+  const pool = await client.post('/runners', {
+    kind,
+    node: ctx.opts.node,
+    instances,
+    name: ctx.opts.name,
+    label: ctx.opts.label,
+    mcp: kind === 'github' ? false : ctx.opts.mcp,
+    secret,
+    options: kindOptionValues(ctx) ?? {},
+  });
+
+  ctx.out.result(pool, data => {
+    ctx.out.success(`added ${data.name} (${data.instances} slots, stopped)`);
+    printWarnings(ctx, data);
+
+    if (data.kind === 'codex') {
+      ctx.out.line(
+        `  next: vespiary runners login ${data.name}/1, vespiary runners start ${data.name}, vespiary runners pair ${data.name}/1`
+      );
+
+      return;
+    }
+
+    ctx.out.line(`  next: vespiary runners start ${data.name}`);
+  });
+};
+
+/**
  * Registers `runners add`.
  *
  * @param {Io} io - The process streams and environment
@@ -314,9 +323,14 @@ const registerChanges = (io, runners) => {
       '--node <id>',
       'the node that runs it (see vespiary nodes ls)'
     )
-    .requiredOption(
+    .option(
       '--instances <n>',
       'slots, at most what the install created',
+      intArg({ min: 1, max: 64 })
+    )
+    .option(
+      '--count <n>',
+      'GitHub: warm runners (same as --instances)',
       intArg({ min: 1, max: 64 })
     )
     .option('--name <name>', 'pool name (default: <kind>-<node name>)')
@@ -329,38 +343,14 @@ const registerChanges = (io, runners) => {
     .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
     .description('add a runner pool on a node (stopped until you start it)');
 
+  githubFlags(add);
   examples(add, [
     'vespiary runners add claude --node n_abc --instances 4 --secret @/root/environment-secret',
     'vespiary runners add codex --node n_abc --instances 1   # experimental: runners.codex.enabled',
+    'vespiary runners add github --node n_abc --scope org:acme --group ci --labels gpu --count 2 --app-id 123 --app-key @app.pem',
+    'vespiary runners add github --node n_abc --scope repo:acme/api --count 1 --github-token env:GITHUB_RUNNER_TOKEN',
   ]);
-  bind(io, clientOptions(add), async (ctx, kind) => {
-    const secret = await secretOption(ctx);
-    const client = await ctx.client();
-    const pool = await client.post('/runners', {
-      kind,
-      node: ctx.opts.node,
-      instances: ctx.opts.instances,
-      name: ctx.opts.name,
-      label: ctx.opts.label,
-      mcp: ctx.opts.mcp,
-      secret,
-      options: optionValues(ctx.opts.option) ?? {},
-    });
-
-    ctx.out.result(pool, data => {
-      ctx.out.success(`added ${data.name} (${data.instances} slots, stopped)`);
-
-      if (data.kind === 'codex') {
-        ctx.out.line(
-          `  next: vespiary runners login ${data.name}/1, vespiary runners start ${data.name}, vespiary runners pair ${data.name}/1`
-        );
-
-        return;
-      }
-
-      ctx.out.line(`  next: vespiary runners start ${data.name}`);
-    });
-  });
+  bind(io, clientOptions(add), addPool);
 };
 
 /**
@@ -382,22 +372,24 @@ const registerSet = (io, runners) => {
       'replace the environment secret: -, @file or env:NAME'
     )
     .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
+    .option('--count <n>', 'GitHub: warm runners', intArg({ min: 1, max: 64 }))
     .description("change a pool's size, label, MCP access, options or secret");
 
+  githubFlags(set);
   bind(io, clientOptions(set, { yes: true }), async (ctx, pool) => {
     const secret = await secretOption(ctx);
     const client = await ctx.client();
     const patch = {
-      instances: ctx.opts.instances,
+      instances: ctx.opts.instances ?? ctx.opts.count,
       label: ctx.opts.label,
       mcp: ctx.opts.mcp === undefined ? undefined : parseBoolean(ctx.opts.mcp),
-      options: optionValues(ctx.opts.option),
+      options: kindOptionValues(ctx),
     };
     const changes = Object.values(patch).some(value => value !== undefined);
 
     if (!changes && secret === undefined) {
       throw invalid(
-        'nothing to change: pass --instances, --label, --mcp, --option or --secret'
+        'nothing to change: pass --instances, --label, --mcp, --option, a GitHub flag or a secret'
       );
     }
 
@@ -416,6 +408,7 @@ const registerSet = (io, runners) => {
 
     ctx.out.result(body, data => {
       ctx.out.success(`updated ${data.name}`);
+      printWarnings(ctx, data);
 
       if (note) {
         ctx.out.warn(note);
@@ -508,7 +501,7 @@ export const registerRunnerCommands = (io, program) => {
   const runners = program
     .command('runners')
     .description(
-      'remote runners: claude.ai sessions, and Codex remote control (experimental), on your nodes'
+      'remote runners: claude.ai sessions, GitHub Actions jobs and Codex remote control (experimental) on your nodes'
     );
 
   registerReads(io, runners);

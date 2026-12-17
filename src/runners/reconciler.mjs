@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { reconcileCodexPool } from './codex/reconciler.mjs';
 import { sweepCodexInstances } from './codex/reset.mjs';
 import { STARTUP_GRACE_MS } from './constants.mjs';
+import { createGithubReconciler } from './github/reconcile.mjs';
 import { kindOptions, runnerKind } from './kinds.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from './manifest.mjs';
 import { renderOrchestratorEnv, renderSlotEnv } from './units.mjs';
@@ -201,6 +202,10 @@ const writeFiles = async (ctx, deps, { pool, manifest, usable }) => {
   const options = kindOptions(pool.kind, pool.options);
   const layout = runnerLayout(manifest);
   const secret = await ctx.services.runners.revealSecret(pool.id);
+
+  if (!kind.orchestratorArgs || !kind.slotArgs) {
+    return;
+  }
 
   if (secret) {
     await deps.files.write(layout.secretFile(pool.kind), secret, 0o600);
@@ -423,6 +428,7 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
   );
 
   const orchestrator = orchestratorUnit(pool.kind);
+  const healthPort = manifest.orchestrator?.healthPort;
   const states = await deps.driver.show([
     orchestrator,
     ...known.map(slot => slotUnit(slot.n)),
@@ -446,11 +452,7 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
   const unit = states.get(orchestrator) ?? INACTIVE;
   const now = ctx.clock.now();
   const applied = await driveOrchestrator(deps, pool, { unit, now });
-  const probe = await probeIfActive(
-    deps,
-    unit,
-    manifest.orchestrator.healthPort
-  );
+  const probe = await probeIfActive(deps, unit, healthPort);
   const status = poolStatus(pool, {
     unit,
     probe,
@@ -461,6 +463,30 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
   });
 
   await runners.recordStatus(pool.id, status, slotStatuses);
+};
+
+/**
+ * Reads a manifest; an unreadable one counts as none, with a warning when a
+ * pool of this node needs it.
+ *
+ * @template T
+ * @param {{ warn: (data: object, message: string) => void }} log - The log
+ * @param {() => Promise<T | null>} read - Reads it
+ * @param {boolean} needed - Whether any pool of this node uses it
+ * @returns {Promise<T | null>} The manifest, or null
+ */
+const readOrWarn = async (log, read, needed) => {
+  try {
+    const manifest = await read();
+
+    return manifest;
+  } catch (error) {
+    if (needed) {
+      log.warn({ err: error }, 'runner manifest unreadable');
+    }
+
+    return null;
+  }
 };
 
 /**
@@ -480,28 +506,7 @@ export const createReconciler = (ctx, deps) => {
   // started and not seen to end.
   const codexResets = { failed: new Set(), started: new Set() };
 
-  /**
-   * Reads a manifest; an unreadable one counts as none, with a warning when
-   * a pool of this node needs it.
-   *
-   * @template T
-   * @param {() => Promise<T | null>} read - Reads it
-   * @param {boolean} needed - Whether any pool of this node uses it
-   * @returns {Promise<T | null>} The manifest, or null
-   */
-  const readOrWarn = async (read, needed) => {
-    try {
-      const manifest = await read();
-
-      return manifest;
-    } catch (error) {
-      if (needed) {
-        log.warn({ err: error }, 'runner manifest unreadable');
-      }
-
-      return null;
-    }
-  };
+  const reconcileGithub = createGithubReconciler(ctx, deps, NOT_INSTALLED);
 
   /**
    * Reconciles every pool of this node once; one failing pool does not
@@ -516,6 +521,7 @@ export const createReconciler = (ctx, deps) => {
     // Read even with no Codex pool: a removed pool's instances still hold
     // its login until they are reset.
     const codexManifest = await readOrWarn(
+      log,
       () => deps.readCodexManifest(settings.codex.manifest),
       codexPool !== null
     );
@@ -538,6 +544,7 @@ export const createReconciler = (ctx, deps) => {
 
     if (pools.some(pool => pool.kind !== 'codex')) {
       manifest = await readOrWarn(
+        log,
         () => deps.readManifest(settings.manifest),
         true
       );
@@ -552,6 +559,8 @@ export const createReconciler = (ctx, deps) => {
             enabled: settings.codex.enabled,
             ready,
           });
+        } else if (pool.kind === 'github') {
+          await reconcileGithub(pool, manifest);
         } else {
           await reconcilePool(ctx, deps, pool, manifest);
         }

@@ -1,9 +1,47 @@
 # Design: GitHub Actions runners
 
-Status: design only. It builds on the [remote runners](remote-runners.md) work in `src/runners`:
-a second runner kind in its registry, reusing its per-slot users, reset, port protection and unit
-rendering. Nothing here may be built as a parallel system. Parts of this page predate the move of
-remote runners to the vendor's orchestrator mode; where they differ, remote-runners.md wins.
+Status: built as an experimental kind, tested only against a fake GitHub API and a fake runner;
+see [What was built](#what-was-built) for where the build differs. It builds on the
+[remote runners](remote-runners.md) work in `src/runners`: a second runner kind in its registry,
+reusing its per-slot users, reset, port protection and unit rendering. Nothing here may be built as
+a parallel system. Parts of this page predate the move of remote runners to the vendor's
+orchestrator mode; where they differ, remote-runners.md wins.
+
+## What was built
+
+The code is `src/runners/github/`; the user docs are
+[runners.md](../runners.md#github-actions-runners). Where it differs from the plan below:
+
+- **Kind, not adapter members.** `RunnerKind` gained `mcp` and `checkSecret`, and its Claude
+  members (`orchestratorArgs`, `slotArgs`) became optional. The reconciler sends `github` pools to
+  `reconcileGithubPool` (`reconcile.mjs`, `pass.mjs`, `slot.mjs`); the registrar is
+  `registrar.mjs` and `client.mjs`.
+- **Nodes:** GitHub pools need the `runners` capability. On a node with `agents`, runner slots
+  whose unit runs (Claude sessions, GitHub runners idle or busy) count against the node's capacity:
+  the executor leases fewer jobs, and the reconciler keeps fewer runners warm. A node without
+  `agents` is bounded by the pool's count only.
+- **JIT handover:** `LoadCredential=` from a 0600 file the daemon writes and `ExecStartPost=+`
+  deletes; `slot-run` exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener.
+  Persistent runners get `config.sh` inputs from the same credential in `slot-prepare`, and the
+  listener never gets the token. Not an `EnvironmentFile=`: systemd reloads one for every command,
+  so `ExecStopPost=` failed to spawn once the file was deleted, and a daemon-written one would reach
+  root's commands (`LD_PRELOAD`).
+- **Manifest:** `/etc/vespiary/runners.json` gained an optional `github` block (slots, Docker
+  mode, architecture, limits), and the Claude orchestrator and slots became optional, so a node can
+  run only CI. Each install keeps the other kind's part.
+- **Job timeout:** enforced by the reconciler (it stops the unit and records the job as cancelled
+  by `timeout`), not `RuntimeMaxSec=`, which a pool option cannot set on a shared template. Pool
+  `memory` and `cpu` go through `systemctl set-property --runtime` (polkit verb `set-property`).
+- **Job hooks:** files in a per-slot drop box (`<root>/ci/events/<n>`, the slot user's, the
+  daemon's group) instead of a socket. The daemon reads them without following links, bounded,
+  deletes them, and builds run links itself; there is no cross-check with the jobs API yet.
+- **Release check:** the archive's SHA-256 against GitHub's `downloads` endpoint for the scope only,
+  not also the release asset `digest`.
+- **Credentials:** the pool's own Vespiary secret (App JSON or token). Shared GitHub accounts did
+  not exist on main when this was built.
+- **Not built:** satellites (the tunnel would carry the JIT config), autoscaling, the slot table
+  for `ExecStopPost`, nftables rules, a read-only tool cache template, the vm-azure template change,
+  the 30 s leader poll pushed to nodes (each node polls its own pools).
 
 Facts were checked against `actions/runner` **v2.339.1** (released 2026-12-16; source read, nothing
 run) and docs.github.com. Tags: **[V]** verified, with its source in the

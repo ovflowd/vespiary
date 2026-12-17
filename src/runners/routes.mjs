@@ -15,7 +15,9 @@ import {
 } from './codex/routes.mjs';
 import { DEFAULT_LOG_LINES, RUNNER_ACTIONS } from './constants.mjs';
 import { runnerDoctor } from './doctor.mjs';
-import { RUNNER_KINDS } from './kinds.mjs';
+import { KV_JOBS_PREFIX } from './github/constants.mjs';
+import { optionWarnings } from './github/options.mjs';
+import { kindOptions, RUNNER_KINDS } from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -29,10 +31,11 @@ import { logFile, runnerLayout } from './manifest.mjs';
  *   RunnerPool,
  * } from './types.d.ts'
  */
+/** @import { GithubDeps, GithubHostDeps, GithubOptions } from './github/types.d.ts' */
 
 /**
- * @typedef {ModuleContext & { probe: ProbeFn, deps: ReconcilerDeps }}
- * RunnersRouteContext
+ * @typedef {ModuleContext & { probe: ProbeFn, deps: ReconcilerDeps,
+ * github?: GithubDeps, host?: GithubHostDeps }} RunnersRouteContext
  */
 
 /** @type {Record<string, DesiredState>} */
@@ -67,19 +70,27 @@ const logsQuery = z.object({
 });
 
 /**
- * A pool with its slots, for the API, and whether it is on the node that
- * answers: sign-in and pairing of a Codex instance run there only.
+ * A pool with its slots, for the API, what its options loosen, and whether
+ * it is on the node that answers: sign-in and pairing of a Codex instance
+ * run there only.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
- * @returns {Promise<RunnerPool & { slots: unknown[], local: boolean }>} The
- * pool
+ * @returns {Promise<RunnerPool & { slots: unknown[], warnings: string[],
+ * local: boolean }>} The pool
  */
 const withSlots = async (ctx, pool) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
+  const warnings =
+    pool.kind === 'github'
+      ? optionWarnings(
+          /** @type {GithubOptions} */ (kindOptions(pool.kind, pool.options))
+        )
+      : [];
 
   return {
     ...pool,
+    warnings,
     local: pool.nodeId === ctx.nodeId,
     slots: slots.map(({ tokenId: _tokenId, ...slot }) => slot),
   };
@@ -125,8 +136,18 @@ const listPools = async ctx => {
 const getPool = async (ctx, request) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const found = await ctx.services.runners.getPool(pool);
+  const full = await withSlots(ctx, found);
 
-  return withSlots(ctx, found);
+  if (found.kind !== 'github') {
+    return full;
+  }
+
+  const jobs = await ctx.services.kv.get(
+    'runners',
+    `${KV_JOBS_PREFIX}${found.id}`
+  );
+
+  return { ...full, jobs: Array.isArray(jobs) ? jobs : [] };
 };
 
 /**
@@ -441,6 +462,12 @@ const readLogs = async (ctx, request) => {
   }
 
   const settings = await ctx.services.settings.get('runners');
+  if (found.kind === 'github' && query.slot === undefined) {
+    throw invalid(
+      'a GitHub Actions pool has a log per slot: pass <pool>/<slot>'
+    );
+  }
+
   const path = await logPath(settings, {
     pool: found,
     slot: query.slot,
@@ -458,7 +485,11 @@ const readLogs = async (ctx, request) => {
  * @returns {Promise<unknown>} The checks
  */
 const doctor = ctx =>
-  runnerDoctor(ctx.services, ctx.nodeId, { probe: ctx.probe });
+  runnerDoctor(ctx.services, ctx.nodeId, {
+    probe: ctx.probe,
+    github: ctx.github,
+    host: ctx.host,
+  });
 
 /** @type {RouteSpec<RunnersRouteContext>[]} */
 const ROUTES = [

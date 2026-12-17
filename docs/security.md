@@ -463,6 +463,37 @@ namespaces stay allowed for Codex's bubblewrap), its MCP token has the `runner` 
 follows a runner request is held for a human, and pairing codes are shown once to an admin and never
 stored, logged or audited.
 
+### GitHub Actions runners
+
+[GitHub Actions runners](runners.md#github-actions-runners) run whatever workflow code reaches
+them, so Vespiary treats every job as hostile:
+
+- The GitHub App key or token stays in the daemon: stored encrypted, decrypted only to call
+  GitHub, never logged, returned or put in an alert. A runner gets a single-use JIT config as a
+  systemd credential from a 0600 file, never in argv, and its job can read only that registration.
+  Nothing the daemon writes for a start reaches root's cleanup commands: it is a credential, not an
+  environment file.
+- One user per slot, outside the daemon's, the job agents', the signer's, Docker's and the Claude
+  slots' groups. Root cleans everything the slot user left after each job; a failed cleanup takes
+  the slot out of service until an admin restarts the pool.
+- Link-local addresses (cloud metadata at 169.254.169.254) and Azure's wire server
+  (168.63.129.16) are denied; rootless Docker is per slot, never the `docker` group.
+- Public repositories are refused, internal ones too unless allowed, checked before registering
+  and every five minutes; an organization's runner group must not admit public repositories.
+- GitHub runners get no MCP token, so nothing they do starts work in Vespiary.
+
+Four pool options loosen this, each with a warning in the CLI, the API and the dashboard:
+`allowPublic` (anyone who can open a pull request runs code on the node), `allowInternal` (every
+enterprise member can), `persistent` (no cleanup between jobs, so one job can leave something for
+the next) and `allowClassicToken` (a credential that reaches every repository of its user).
+With `persistent`, the job can also read its runner's credentials and, for the life of the runner,
+the registration token of its start (valid for an hour, it registers more runners in the scope).
+
+Known limits: the slot unit and the slot user's slice (its rootless Docker) each get the memory
+and CPU limits, so a slot with Docker can use up to twice them. The polkit rule lets the daemon
+user `set-property` those units and slices, which includes their address filters: a compromised
+daemon could lift the metadata block for CI slots (it already holds the GitHub credential).
+
 ## Git accounts and signing
 
 [Git accounts](cli.md#git) hold the credentials Vespiary clones and pushes with, and profiles hold

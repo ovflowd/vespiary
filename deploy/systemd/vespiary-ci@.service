@@ -1,0 +1,45 @@
+# One GitHub Actions runner slot (%i) as its own user: one job, then root cleans the slot. The daemon starts it
+# with a single-use JIT config in a credential only it and systemd can read, deleted once the unit runs. Rendered
+# by `vespiary install runners --kind github`. No dependency on vespiary.service: restarting the daemon never
+# touches a running job.
+
+[Unit]
+Description=Vespiary GitHub Actions runner slot %i
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/runners.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+Slice=vespiary-runners.slice
+User=vespiary-ci-%i
+Group=vespiary-ci-%i
+LoadCredential=ci-start:/var/lib/vespiary/runners/github/slot-%i.env
+Environment=HOME=/var/lib/vespiary-runners/ci/home/%i
+Environment=RUNNER_TOOL_CACHE=/var/lib/vespiary-runners/ci/slots/%i/tools
+Environment=AGENT_TOOLSDIRECTORY=/var/lib/vespiary-runners/ci/slots/%i/tools
+Environment=ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE=1
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/var/lib/vespiary-runners/ci/bin/job-started
+Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/var/lib/vespiary-runners/ci/bin/job-completed
+Environment=VESPIARY_CI_EVENTS=/var/lib/vespiary-runners/ci/events/%i
+UMask=0077
+ExecStartPre=/var/lib/vespiary-runners/ci/bin/slot-prepare %i
+ExecStart=/var/lib/vespiary-runners/ci/bin/slot-run %i
+ExecStartPost=+/bin/rm -f /var/lib/vespiary/runners/github/slot-%i.env
+ExecStopPost=+/var/lib/vespiary-runners/ci/bin/slot-cleanup %i
+StandardOutput=append:/var/lib/vespiary-runners/logs/ci-%i.log
+StandardError=inherit
+Restart=no
+KillMode=control-group
+TimeoutStopSec=2min
+MemoryMax=4G
+CPUQuota=200%
+TasksMax=4096
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+InaccessiblePaths=-/var/lib/vespiary -/run/vespiary-agent -/run/vespiary-signer -/etc/vespiary/bootstrap.yaml -/var/lib/vespiary-runners/config -/var/lib/vespiary-runners/orders

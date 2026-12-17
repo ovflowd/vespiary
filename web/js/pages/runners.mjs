@@ -25,8 +25,20 @@ import {
   CodexNote,
   RemoteCodexNote,
 } from './runners/codex.mjs';
+import {
+  GithubFacts,
+  GithubRunnerTable,
+  JobHistory,
+} from './runners/github.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+/**
+ * The restart button of the kinds that do not restart an orchestrator.
+ *
+ * @type {Record<string, string>}
+ */
+const RESTART_LABEL = { codex: 'Restart', github: 'Clear faults' };
 
 /** How often pools reload besides live events. */
 const RUNNERS_REFRESH_MS = 15_000;
@@ -94,8 +106,14 @@ const confirmEnding = (pool, { action, target, live }) =>
         typed: target,
       })
     : confirmAction({
-        title: `End ${live} live session(s) on ${target}?`,
-        body: 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
+        title:
+          pool.kind === 'github'
+            ? `Cancel ${live} running job(s) on ${target}?`
+            : `End ${live} live session(s) on ${target}?`,
+        body:
+          pool.kind === 'github'
+            ? 'Stopping cancels the workflow jobs now; GitHub marks them cancelled. Drain instead to let them finish.'
+            : 'Stopping ends them now. Committed work on session branches is pushed when possible; uncommitted work is lost. Drain instead to let them finish.',
         confirmLabel: 'Stop and end sessions',
         danger: true,
         typed: target,
@@ -264,7 +282,7 @@ const PoolActions = ({ pool, run, remove }) =>
         ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
               >Drain<//
             ><${ActionButton} class="small" onClick=${() => run('restart')}
-              >${pool.kind === 'codex' ? 'Restart' : 'Restart orchestrator'}<//
+              >${RESTART_LABEL[pool.kind] ?? 'Restart orchestrator'}<//
             >`
         : html`<${ActionButton}
             class="small primary"
@@ -320,6 +338,18 @@ const PoolCard = ({ pool, reload }) => {
     }
   };
 
+  if (pool.kind === 'github') {
+    return html`<${Card}
+      title=${`${pool.name} (GitHub Actions)`}
+      actions=${html`<${StateBadge} state=${pool.status?.state} />`}
+    >
+      <${GithubFacts} pool=${pool} />
+      <${PoolActions} pool=${pool} run=${run} remove=${remove} />
+      <${GithubRunnerTable} pool=${pool} run=${run} />
+      <${GithubJobs} pool=${pool} />
+    <//>`;
+  }
+
   return html`<${Card}
     title=${`${pool.name} (${pool.kind})`}
     actions=${html`<${StateBadge} state=${pool.status?.state} />`}
@@ -347,6 +377,21 @@ const PoolCard = ({ pool, reload }) => {
         : html`<${SlotTable} pool=${pool} run=${run} />`
     }
   <//>`;
+};
+
+/**
+ * A GitHub pool's recent jobs, from the pool's own route.
+ *
+ * @param {{ pool: any }} props - The pool
+ * @returns {Markup} The history
+ */
+const GithubJobs = ({ pool }) => {
+  const detail = useResource(
+    signal => api.get(`/runners/${encodeURIComponent(pool.name)}`, { signal }),
+    [pool.name, pool.observedAt]
+  );
+
+  return html`<${JobHistory} jobs=${detail.data?.jobs ?? []} />`;
 };
 
 /**
@@ -394,7 +439,7 @@ export const RunnersPage = () => {
 
   return html`<${PageHeader}
       title="Runners"
-      description="claude.ai sessions served by your nodes, one slot and one user per session, and (experimental) Codex remote control, one ChatGPT login per instance. Jobs that follow their requests wait for your approval."
+      description="claude.ai sessions and GitHub Actions jobs served by your nodes, one slot and one user each, and (experimental) Codex remote control, one ChatGPT login per instance. Jobs that follow a session's requests wait for your approval."
     />
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
@@ -404,10 +449,14 @@ export const RunnersPage = () => {
         <${Empty} title="No runner pools">
           <p>
             Install the slots on a node as root, then add a pool with the
-            environment secret from claude.ai.
+            environment secret from claude.ai, or a GitHub App or token for
+            GitHub Actions.
           </p>
           <${CliHint}
             cli="sudo vespiary install runners --instances 4 && vespiary runners add claude --node <id> --instances 4 --secret @file"
+          />
+          <${CliHint}
+            cli="sudo vespiary install runners --kind github --max-slots 2 && vespiary runners add github --node <id> --scope org:<org> --count 2 --app-id <id> --app-key @key.pem"
           />
         <//>
       <//>`}

@@ -16,6 +16,22 @@ Each release's notes are its section of this file (see
   `vespiary_version`: `latest` (the default) or an exact version, installed from its release
   tarball after the `SHA256SUMS` check, or `main`, packed from a clone. Rename the variable if you
   set it.
+- GitHub Actions self-hosted runners, as the experimental runner kind `github` on nodes with the
+  `runners` capability, CI-only nodes included. Each slot is its own user and takes one job
+  through a just-in-time registration, then root cleans it (processes, containers, files, home)
+  and the daemon registers a fresh one; a failed cleanup takes the slot out of service and alerts.
+  `sudo vespiary install runners --kind github --max-slots <n> [--docker rootless]`, then
+  `vespiary runners add github --node <id> --scope org:<org>|repo:<owner>/<repo> --group <group>
+  --labels <labels> --count <n>` with a GitHub App (`--app-id`, `--app-key`) or a fine-grained
+  token (`--github-token`), and the usual `ls`, `show`, `set`, `start`, `drain`, `stop`,
+  `restart`, `rm`, `logs` and `doctor`. Drain never cancels a job. Public repositories, internal
+  ones and runner groups that admit public repositories are refused unless allowed, checked every
+  five minutes; persistent runners are an opt-in with a warning
+  ([security](docs/security.md#github-actions-runners)). The runner download is checked against
+  GitHub's SHA-256, versions near end of life alert, and the Runners page shows each runner's job,
+  link, duration and memory and the last jobs. Runner slots of every kind now share a node's
+  capacity with swarm jobs. Untested against real GitHub
+  ([runners.md](docs/runners.md#github-actions-runners)).
 - Nodes have capabilities, each optional: `agents` (run jobs), `runners` and `files`. A node
   without `agents` runs no jobs by design, shows capacity 0 and needs no agent CLI or login.
   `vespiary nodes capabilities <node> --enable files --disable agents`, `PATCH

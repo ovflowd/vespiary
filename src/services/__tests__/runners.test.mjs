@@ -59,6 +59,61 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('adds a GitHub pool without MCP, checks its credential and counts live slots', async () => {
+      await assert.rejects(
+        t.services.runners.addPool({
+          node: 'n1',
+          kind: 'github',
+          instances: 1,
+          secret: '{"type":"app","appId":"x"}',
+          options: { scope: 'org:acme' },
+        }),
+        /GitHub App .* or a token/
+      );
+      await assert.rejects(
+        t.services.runners.addPool({
+          node: 'n1',
+          kind: 'github',
+          instances: 1,
+          options: { scope: 'acme' },
+        }),
+        /invalid github runner options/
+      );
+      const pool = await t.services.runners.addPool({
+        node: 'n1',
+        kind: 'github',
+        instances: 2,
+        mcp: true,
+        secret: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA',
+        options: { scope: 'org:acme', labels: ['gpu'] },
+      });
+      assert.equal(pool.name, 'github-box');
+      assert.equal(pool.mcpEnabled, false);
+      assert.equal(pool.options.group, 'Default');
+      assert.equal(pool.options.jobTimeoutMin, 360);
+      await assert.rejects(
+        t.services.runners.setSecret(pool.id, '{"type":"token"}'),
+        /GitHub App .* or a token/
+      );
+      const updated = await t.services.runners.updatePool(pool.id, {
+        mcp: true,
+      });
+      assert.equal(updated.mcpEnabled, false);
+
+      const none = await t.services.runners.slotsInUse('n1');
+      assert.equal(none, 0);
+      await t.services.runners.recordSlotStatus(pool.id, 1, {
+        state: 'idle',
+        activeState: 'active',
+      });
+      await t.services.runners.recordSlotStatus(pool.id, 2, {
+        state: 'waiting',
+        activeState: 'inactive',
+      });
+      const one = await t.services.runners.slotsInUse('n1');
+      assert.equal(one, 1);
+    });
+
     it('changes size, desired state and secret, and refuses to remove a running pool', async () => {
       const pool = await t.services.runners.addPool({
         node: 'n1',

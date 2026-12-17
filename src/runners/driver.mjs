@@ -6,7 +6,7 @@ import { PROBE_TIMEOUT_MS, SYSTEMCTL_TIMEOUT_MS } from './constants.mjs';
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { Probe, UnitDriver, UnitState } from './types.d.ts' */
 
-const SHOW_PROPERTIES = 'Id,ActiveState,SubState,MainPID,Result';
+const SHOW_PROPERTIES = 'Id,ActiveState,SubState,MainPID,Result,ExecMainStatus';
 
 /**
  * Parses `systemctl show` output: blocks of `Key=value` lines, one block per
@@ -37,6 +37,10 @@ export const parseShow = text => {
         subState: fields.SubState ?? 'unknown',
         mainPid: Number(fields.MainPID ?? 0),
         result: fields.Result ?? 'success',
+        exitStatus:
+          fields.ExecMainStatus === undefined || fields.ExecMainStatus === ''
+            ? null
+            : Number(fields.ExecMainStatus),
       });
     }
   }
@@ -145,6 +149,16 @@ export const createSystemdDriver = (options = {}) => {
      */
     async resetFailed(unit) {
       await systemctl(['reset-failed', '--', unit]);
+    },
+    /**
+     * Sets limits on a unit until it stops: a GitHub pool's CPU and memory.
+     *
+     * @param {string} unit - The unit
+     * @param {string[]} properties - `Key=value` pairs
+     * @returns {Promise<void>}
+     */
+    async setProperties(unit, properties) {
+      await systemctl(['set-property', '--runtime', '--', unit, ...properties]);
     },
   };
 };

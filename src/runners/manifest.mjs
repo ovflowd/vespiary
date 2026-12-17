@@ -12,6 +12,7 @@ import {
   SLOT_UNIT,
   SLOT_USER_PREFIX,
 } from './constants.mjs';
+import { CI_UNIT, CI_USER_PREFIX } from './github/constants.mjs';
 
 /** @import { RunnerManifest } from './types.d.ts' */
 
@@ -26,11 +27,15 @@ export const manifestSchema = z.strictObject({
   // No session may bind it. Manifests written before it was recorded name
   // none, and the daemon then listened on the default.
   daemonPort: port.default(DEFAULT_DAEMON_PORT),
-  orchestrator: z.strictObject({
-    user: z.string().min(1).max(32),
-    uid: z.number().int().min(1),
-    healthPort: port,
-  }),
+  // The Claude kind's orchestrator and slots; a node that runs only
+  // GitHub Actions has none.
+  orchestrator: z
+    .strictObject({
+      user: z.string().min(1).max(32),
+      uid: z.number().int().min(1),
+      healthPort: port,
+    })
+    .optional(),
   slots: z
     .array(
       z.strictObject({
@@ -40,8 +45,27 @@ export const manifestSchema = z.strictObject({
         healthPort: port,
       })
     )
-    .min(1)
-    .max(MAX_SLOTS),
+    .max(MAX_SLOTS)
+    .default([]),
+  // GitHub Actions slots: users, Docker mode, architecture and limits.
+  github: z
+    .strictObject({
+      slots: z
+        .array(
+          z.strictObject({
+            n: z.number().int().min(1).max(MAX_SLOTS),
+            user: z.string().startsWith(CI_USER_PREFIX).max(32),
+            uid: z.number().int().min(1),
+          })
+        )
+        .min(1)
+        .max(MAX_SLOTS),
+      docker: z.enum(['none', 'rootless']),
+      arch: z.enum(['x64', 'arm64']),
+      memoryMax: z.string().regex(/^\d+[KMGT]?$/),
+      cpuQuota: z.string().regex(/^\d+%$/),
+    })
+    .optional(),
 });
 
 /**
@@ -126,7 +150,57 @@ export const runnerLayout = ({ root, vespiaryHome }) => ({
    */
   secretFile: kind => join(vespiaryHome, 'runners', kind, 'environment-secret'),
   logsDir: join(root, 'logs'),
+  ciDir: join(root, 'ci'),
+  ciBin: join(root, 'ci', 'bin'),
+  ciSkeleton: join(root, 'ci', 'skel'),
+  /**
+   * A GitHub slot's own files: the runner copy, its work folder and its tool
+   * cache, emptied after each job.
+   *
+   * @param {number} n - The slot
+   * @returns {string} The directory
+   */
+  ciSlot: n => join(root, 'ci', 'slots', String(n)),
+  /**
+   * A GitHub slot user's home, reset after each job.
+   *
+   * @param {number} n - The slot
+   * @returns {string} The directory
+   */
+  ciHome: n => join(root, 'ci', 'home', String(n)),
+  /**
+   * What the last cleanup of a GitHub slot did, written by root.
+   *
+   * @param {number} n - The slot
+   * @returns {string} The file
+   */
+  ciState: n => join(root, 'ci', 'state', String(n)),
+  /**
+   * The environment file of a GitHub slot's next start: its single-use JIT
+   * config, readable by the daemon only, deleted once the unit runs.
+   *
+   * @param {number} n - The slot
+   * @returns {string} The file
+   */
+  ciEnv: n => join(vespiaryHome, 'runners', 'github', `slot-${n}.env`),
 });
+
+/**
+ * The Claude orchestrator of an install, or an error on a node that only
+ * runs GitHub Actions.
+ *
+ * @param {RunnerManifest} manifest - The install
+ * @returns {NonNullable<RunnerManifest['orchestrator']>} The orchestrator
+ */
+export const orchestratorOf = manifest => {
+  if (!manifest.orchestrator) {
+    throw invalid(
+      'this install has no Claude runner slots: run vespiary install runners --instances <n>'
+    );
+  }
+
+  return manifest.orchestrator;
+};
 
 /**
  * The systemd unit of a kind's vendor orchestrator.
@@ -145,6 +219,14 @@ export const orchestratorUnit = kind => `${ORCHESTRATOR_UNIT}@${kind}.service`;
 export const slotUnit = n => `${SLOT_UNIT}@${n}.service`;
 
 /**
+ * The systemd unit of one GitHub Actions slot.
+ *
+ * @param {number} n - The slot
+ * @returns {string} The unit name
+ */
+export const ciUnit = n => `${CI_UNIT}@${n}.service`;
+
+/**
  * The log file of the orchestrator, or of one slot.
  *
  * @param {ReturnType<typeof runnerLayout>} layout - The paths
@@ -152,8 +234,13 @@ export const slotUnit = n => `${SLOT_UNIT}@${n}.service`;
  * @param {number | null} slot - The slot, or null for the orchestrator
  * @returns {string} The file
  */
-export const logFile = (layout, kind, slot) =>
-  join(
+export const logFile = (layout, kind, slot) => {
+  if (kind === 'github') {
+    return join(layout.logsDir, `ci-${slot ?? 1}.log`);
+  }
+
+  return join(
     layout.logsDir,
     slot === null ? `orchestrator-${kind}.log` : `slot-${slot}.log`
   );
+};

@@ -30,7 +30,7 @@ const codexOptions = z.strictObject({
  * reachable by the devices paired with it. It is no pool: nothing spreads
  * sessions across slots, and every slot needs its own sign-in and pairing.
  *
- * @type {RunnerKind}
+ * @type {RunnerKind & Required<Pick<RunnerKind, 'orchestratorArgs' | 'slotArgs'>>}
  */
 export const codexKind = {
   id: 'codex',
@@ -42,6 +42,7 @@ export const codexKind = {
   minVersion: CODEX_MIN_VERSION,
   title: 'Codex remote control (one ChatGPT login per instance, experimental)',
   options: codexOptions,
+  mcp: true,
   /**
    * Codex has no orchestrator.
    *

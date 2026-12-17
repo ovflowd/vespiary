@@ -12,6 +12,7 @@ import { createTestServices } from '#test/services.mjs';
 
 import { probeHealth } from '../driver.mjs';
 import { createRunnerFiles } from '../files.mjs';
+import { createGithubHost } from '../github/host.mjs';
 import { installManifest, installOptions } from '../install.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from '../manifest.mjs';
 import { createReconciler, poolState } from '../reconciler.mjs';
@@ -77,7 +78,7 @@ describe('runner reconciler', () => {
     );
     installed = manifest;
     const ports = {
-      [orchestratorUnit('claude')]: manifest.orchestrator.healthPort,
+      [orchestratorUnit('claude')]: manifest.orchestrator?.healthPort ?? 0,
       [slotUnit(1)]: manifest.slots[0]?.healthPort ?? 0,
       [slotUnit(2)]: manifest.slots[1]?.healthPort ?? 0,
     };
@@ -111,6 +112,8 @@ describe('runner reconciler', () => {
       files: createRunnerFiles(),
       readManifest: async () => installed,
       readCodexManifest: async () => null,
+      github: { fetch, apiUrl: 'http://127.0.0.1:9', now: () => 0 },
+      host: createGithubHost(),
     });
 
   /**
