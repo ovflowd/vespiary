@@ -5,6 +5,7 @@ import { buffer as readAll } from 'node:stream/consumers';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { exitStatus } from '#core/process.mjs';
 import { CLI_ENTRY, shellJoin } from '#core/shell.mjs';
+import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 
 import { SIGN_TIMEOUT_MS } from './constants.mjs';
 
@@ -113,7 +114,20 @@ export const runGitSign = async options => {
 
       const data = await readFile(buffer);
       const result = await requestSignature(options, { format: 'ssh', data });
-      await writeFile(`${buffer}.sig`, result.signature, { mode: 0o644 });
+      if (
+        typeof result.signature !== 'string' ||
+        !result.signature.startsWith(SIGNATURE_PREFIX)
+      ) {
+        throw new Error('the daemon did not return an SSH signature');
+      }
+
+      // git names the buffer with a fresh temp name and reads `<buffer>.sig`
+      // back, so the file never exists yet: `wx` refuses anything already
+      // there, a planted symlink included, rather than writing through it.
+      await writeFile(`${buffer}.sig`, result.signature, {
+        mode: 0o644,
+        flag: 'wx',
+      });
 
       return 0;
     }

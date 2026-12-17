@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdtemp,
+  mkdtempDisposable,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -20,7 +29,11 @@ import {
 import { runGitSign } from '#git/sign-client.mjs';
 import { signForJob } from '#git/signing.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
+
+/** What the daemon answers for an SSH signing request. */
+const SSH_SIGNATURE = `${SIGNATURE_PREFIX}\nU1NIU0lH\n-----END SSH SIGNATURE-----\n`;
 
 /**
  * Whether a binary runs here.
@@ -150,8 +163,10 @@ describe('git-sign shim', () => {
         body: JSON.parse(init.body),
       });
 
+      const { format } = JSON.parse(init.body);
+
       return Response.json({
-        signature: 'SIGNATURE',
+        signature: format === 'ssh' ? SSH_SIGNATURE : 'SIGNATURE',
         status: '[GNUPG:] SIG_CREATED D\n',
       });
     };
@@ -171,7 +186,7 @@ describe('git-sign shim', () => {
     });
     assert.equal(ssh, 0);
     const written = await readFile(`${buffer}.sig`, 'utf8');
-    assert.equal(written, 'SIGNATURE');
+    assert.equal(written, SSH_SIGNATURE);
     assert.deepEqual(requests[0], {
       url: 'http://127.0.0.1:1/api/v1/git/sign',
       auth: 'Bearer vsp_agent',
@@ -203,6 +218,51 @@ describe('git-sign shim', () => {
     });
     assert.equal(unset, 1);
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('never writes an SSH signature through an existing file or a non-signature reply', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-sign-'));
+    const buffer = join(dir.path, 'buffer');
+    const target = join(dir.path, 'target');
+    await writeFile(buffer, 'tree 0\n');
+    await writeFile(target, 'untouched');
+    await symlink(target, `${buffer}.sig`);
+    let signature = SSH_SIGNATURE;
+    /**
+     * Answers like `POST /api/v1/git/sign`.
+     *
+     * @returns {Promise<Response>} The signature
+     */
+    const fetch = async () => Response.json({ signature, status: null });
+    const stderr = new PassThrough();
+    /**
+     * Runs the shim as ssh-keygen -Y sign on the buffer.
+     *
+     * @returns {Promise<number>} Its exit code
+     */
+    const sign = () =>
+      runGitSign({
+        args: ['-Y', 'sign', '-n', 'git', '-f', '/key.pub', buffer],
+        env: { VESPIARY_URL: 'http://127.0.0.1:1', VESPIARY_TOKEN: 'vsp_x' },
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr,
+        fetch,
+      });
+
+    const planted = await sign();
+    assert.equal(planted, 1);
+    assert.match(stderr.read().toString(), /EEXIST/);
+    const kept = await readFile(target, 'utf8');
+    assert.equal(kept, 'untouched');
+
+    await rm(`${buffer}.sig`);
+    signature = '#!/bin/sh\n';
+    const bogus = await sign();
+    assert.equal(bogus, 1);
+    assert.match(stderr.read().toString(), /did not return an SSH signature/);
+    const written = await lstat(`${buffer}.sig`).catch(() => null);
+    assert.equal(written, null);
   });
 });
 
