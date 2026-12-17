@@ -24,6 +24,16 @@ for (const driver of DRIVERS) {
       assert.equal(person.identities.telegram?.length, 10);
     });
 
+    it('lets only one of two concurrent creates claim a name', async () => {
+      const results = await Promise.allSettled([
+        t.services.people.create({ name: 'Dee' }),
+        t.services.people.create({ name: 'dee' }),
+        t.services.people.create({ name: 'Eve', aliases: ['DEE'] }),
+      ]);
+      const created = results.filter(entry => entry.status === 'fulfilled');
+      assert.equal(created.length, 1);
+    });
+
     it('stores aliases, a description and permissions of their own', async () => {
       await createProject(t.services, 'web');
       const bo = await t.services.people.create({
@@ -148,6 +158,80 @@ describe('trusted people', () => {
       '+351 9'
     );
     assert.deepEqual(unlinked.identities.whatsapp, ['491511234567']);
+  });
+
+  it('compares WhatsApp numbers stored before normalization normalized', async () => {
+    const al = await t.services.people.create({ name: 'Al' });
+    const bo = await t.services.people.create({ name: 'Bo' });
+    await t.store.run('UPDATE people SET identities = ? WHERE id = ?', [
+      JSON.stringify({ whatsapp: ['+49 151 1234'] }),
+      al.id,
+    ]);
+    await assert.rejects(
+      t.services.people.link(bo.id, 'whatsapp', '491511234'),
+      { code: 'E_CONFLICT', message: /already belongs to Al/ }
+    );
+    await assert.rejects(
+      t.services.people.update(bo.id, {
+        identities: { whatsapp: ['+49 (151) 1234'] },
+      }),
+      { code: 'E_CONFLICT' }
+    );
+    const unlinked = await t.services.people.unlink(
+      al.id,
+      'whatsapp',
+      '+49 151 1234'
+    );
+    assert.deepEqual(unlinked.identities, {});
+    const found = await t.services.people.findByIdentity(
+      'whatsapp',
+      '491511234'
+    );
+    assert.equal(found, null, 'the unlinked number is no longer trusted');
+  });
+
+  it('still edits people whose names clashed in case before the check', async () => {
+    const lower = await t.services.people.create({ name: 'bob' });
+    const upper = await t.services.people.create({ name: 'Rob' });
+    await t.store.run('UPDATE people SET name = ? WHERE id = ?', [
+      'Bob',
+      upper.id,
+    ]);
+    const edited = await t.services.people.update(upper.id, {
+      description: 'Ops',
+    });
+    assert.equal(edited.description, 'Ops');
+    const renamed = await t.services.people.update(lower.id, {
+      aliases: ['Bobby'],
+    });
+    assert.deepEqual(renamed.aliases, ['Bobby']);
+    await assert.rejects(
+      t.services.people.update(lower.id, { aliases: ['Bobby', 'BOB'] }),
+      { code: 'E_INVALID' },
+      'a held name given twice is still refused'
+    );
+    await assert.rejects(t.services.people.create({ name: 'Bobby' }), {
+      code: 'E_CONFLICT',
+    });
+  });
+
+  it('keeps a deleted project in scope through unrelated edits', async () => {
+    const cy = await t.services.people.create({
+      name: 'Cy',
+      permissions: { actions: ['request'], projects: ['web', 'api'] },
+    });
+    await t.services.projects.remove('api');
+    const edited = await t.services.people.update(cy.id, {
+      description: 'Backend',
+      permissions: { actions: ['ask', 'request'], projects: ['web', 'api'] },
+    });
+    assert.deepEqual(edited.permissions?.projects, ['web', 'api']);
+    await assert.rejects(
+      t.services.people.update(cy.id, {
+        permissions: { actions: ['request'], projects: ['web', 'gone'] },
+      }),
+      { code: 'E_INVALID', message: /unknown project gone/ }
+    );
   });
 });
 

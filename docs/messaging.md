@@ -80,9 +80,12 @@ nobody locks themselves out. Vespiary enforces them itself, whatever the orchest
   orchestrator.
 - An approval answer needs `approve` for the approval's project; an approval tied to no job needs
   every project. Approval messages mention everyone who may answer.
-- `/cancel` and friends need `queue` for the job's project.
+- `/cancel` and friends need `queue` for the job's project. `/status`, `/queue`, `/jobs` and
+  `/job` need `ask`, and list only jobs of the projects the person may reach.
 - The orchestrator queues work for a chat request with `queue_enqueue request_id`, and Vespiary
-  refuses the job when the sender may not `request` in that project.
+  refuses the job when the sender may not `request` in that project. While such a sender's request
+  is open, it also refuses jobs in that project that name no request, so the orchestrator cannot
+  leave `request_id` out to get around them.
 
 `vespiary people ls` shows what everyone may do; `(own)` marks permissions of their own. The
 dashboard's people panel edits all of this.

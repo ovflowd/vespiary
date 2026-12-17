@@ -1,6 +1,6 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
-import { may } from '#services/permissions.mjs';
+import { effectivePermissions, may } from '#services/permissions.mjs';
 
 import { MIN_JOB_ID_CHARS, RECENT_JOBS_SCANNED } from './constants.mjs';
 import { shortId } from './format.mjs';
@@ -103,6 +103,34 @@ export const resolveQueueJob = async (ctx, arg) => {
   }
 
   return job;
+};
+
+/**
+ * Tells which jobs a person may read about in chat: all of them unless their
+ * permissions name projects, so read commands never leak job titles from
+ * projects out of their scope.
+ *
+ * @param {CommandContext} ctx - Who asks
+ * @returns {Promise<(job: Job) => boolean>} True for a job they may see
+ */
+export const jobVisibility = async ctx => {
+  const { projects } = effectivePermissions(ctx.person);
+
+  if (projects === null) {
+    return () => true;
+  }
+
+  const known = await ctx.services.projects.list();
+  const visible = new Set(
+    known
+      .filter(
+        project =>
+          projects.includes(project.id) || projects.includes(project.name)
+      )
+      .map(project => project.id)
+  );
+
+  return job => visible.has(job.projectId);
 };
 
 /**

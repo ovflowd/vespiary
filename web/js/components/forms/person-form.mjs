@@ -260,6 +260,46 @@ const initialDraft = person => ({
 });
 
 /**
+ * The body of an edit: permissions only when they changed, since sending
+ * untouched ones would re-check their projects on every save, and the server
+ * keeps the stored ones when the key is left out.
+ *
+ * @param {any} person - The person as loaded
+ * @param {Draft} body - The edited draft
+ * @returns {Partial<Draft>} What to send
+ */
+const changesOf = (person, body) => {
+  const { permissions, ...rest } = body;
+  const unchanged =
+    JSON.stringify(permissions) === JSON.stringify(person.permissions ?? null);
+
+  return unchanged ? rest : body;
+};
+
+/**
+ * Saves the draft: POST /people for a new person, PATCH /people/:id for an
+ * edit.
+ *
+ * @param {any} person - The person as loaded, if editing
+ * @param {Draft} draft - The form's values
+ * @returns {Promise<any>} The saved person
+ */
+const save = (person, draft) => {
+  const body = {
+    ...draft,
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+  };
+
+  return person
+    ? api.patch(
+        `/people/${encodeURIComponent(person.id)}`,
+        changesOf(person, body)
+      )
+    : api.post('/people', body);
+};
+
+/**
  * Creates a person or edits one. POST /people, PATCH /people/:id.
  *
  * @param
@@ -280,16 +320,8 @@ export const PersonForm = ({ person, onDone, onCancel }) => {
     setDraft(current => ({ ...current, [key]: value }));
 
   const form = useSubmit(async () => {
-    const body = {
-      ...draft,
-      name: draft.name.trim(),
-      description: draft.description.trim(),
-    };
-    const request = person
-      ? api.patch(`/people/${encodeURIComponent(person.id)}`, body)
-      : api.post('/people', body);
-    const saved = await request;
-    toast(person ? 'Saved.' : `${body.name} added.`, 'ok');
+    const saved = await save(person, draft);
+    toast(person ? 'Saved.' : `${saved.name} added.`, 'ok');
     onDone(saved);
   });
 
