@@ -82,3 +82,8 @@ Release notes are generated from the merged pull requests (see
   font sized to fit the pane, and refreshes that stay on the latest output unless you scrolled up.
   `GET /orchestrator/pane` (and `vespiary orchestrator pane`) drops trailing spaces and the empty
   rows below the cursor. Checkbox labels no longer look like bold field headings.
+- Dashboard, Nodes page: node cards keep the badges beside the name and pin the CPU chart and the
+  Drain/Remove buttons to the bottom, so a row of cards lines up. The CPU chart is labelled ("CPU,
+  last 60 min"), shows its peak and scales to 10, 25, 50 or 100 % so an idle node is not an empty
+  box. Capacity 0 reads "0, runs no jobs". The disk cleanup controls sit in one footer, and the
+  join command under Add a node wraps and has a copy button.

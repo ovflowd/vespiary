@@ -104,3 +104,41 @@ export const loadCluster = async signal => {
 
   return { leader: cluster.leader, nodes: withJobs(cluster.nodes, jobs) };
 };
+
+/**
+ * A node's job capacity as the Nodes page shows it. Zero is a deliberate
+ * setting (a primary that only orchestrates), so it says so instead of reading
+ * like a fault.
+ *
+ * @param {number | null | undefined} capacity - `cluster.capacity` of the node
+ * @returns {string} e.g. `2`, `0, runs no jobs` or `settings default`
+ */
+export const capacityLabel = capacity => {
+  if (capacity === null || capacity === undefined) {
+    return 'settings default';
+  }
+
+  return capacity === 0 ? '0, runs no jobs' : String(capacity);
+};
+
+/** Upper ends a CPU sparkline snaps to, in percent. */
+const CPU_CEILINGS = [10, 25, 50, 100];
+
+/**
+ * The peak of a CPU sparkline and the top of its y axis: the smallest step
+ * that holds the peak. A fixed 0..100 % scale flattens an idle node into an
+ * empty box, and a free scale turns noise into cliffs, so it snaps to a few
+ * steps the caption names. Gaps and non-finite samples count as no load.
+ *
+ * @param {(number | null)[]} values - CPU samples in percent, null for gaps
+ * @returns {{ peak: number, ceiling: number }} The peak in percent, and 10,
+ * 25, 50 or 100
+ */
+export const cpuScale = values => {
+  const peak = Math.max(0, ...values.map(value => finite(value) ?? 0));
+
+  return {
+    peak,
+    ceiling: CPU_CEILINGS.find(ceiling => peak <= ceiling) ?? 100,
+  };
+};
