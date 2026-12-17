@@ -28,10 +28,14 @@ variable "azure_subscription_id" {
   description = "Azure subscription the VMs are created in."
 }
 
-variable "vespiary_package" {
+variable "vespiary_version" {
   type        = string
-  default     = "vespiary@latest"
-  description = "npm spec installed on every boot, for example vespiary@0.1.0."
+  default     = "latest"
+  description = "Vespiary release installed on every boot from its GitHub release, checked against its SHA256SUMS: latest, an exact version such as 0.1.0, or main to build the main branch from a clone."
+  validation {
+    condition     = can(regex("^(latest|main|[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?)$", var.vespiary_version))
+    error_message = "Use latest, main or an exact Vespiary version, such as 0.1.0."
+  }
 }
 
 variable "runner_version" {
@@ -586,7 +590,7 @@ data "cloudinit_config" "user_data" {
       hostname         = lower(data.coder_workspace.me.name)
       init_script      = base64encode(coder_agent.main.init_script)
       node_version     = var.node_version
-      vespiary_package = var.vespiary_package
+      vespiary_version = var.vespiary_version
       agents           = data.coder_parameter.agents.value
       gpu              = data.coder_parameter.gpu.value
       runner_instances = data.coder_parameter.runner_instances.value

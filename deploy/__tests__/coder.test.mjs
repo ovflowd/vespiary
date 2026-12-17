@@ -255,6 +255,35 @@ describe('Coder template for Azure VMs', async () => {
     );
   });
 
+  it('installs Vespiary from its GitHub release, checked against SHA256SUMS, or packs main from a clone', () => {
+    assert.match(
+      main,
+      /variable "vespiary_version" \{[\s\S]*?default\s+= "latest"[\s\S]*?condition\s+= can\(regex\("\^\(latest\|main\|/
+    );
+    const block = config.runcmd.find((/** @type {string} */ line) =>
+      /npm install --global --prefix \/usr\/local/.test(line)
+    );
+    assert.ok(block, 'no step installs Vespiary');
+    assert.match(block, /^version='sample-vespiary_version'$/m);
+    assert.match(
+      block,
+      /releases=https:\/\/github\.com\/ovflowd\/vespiary\/releases\n/
+    );
+    assert.match(block, /"\$releases\/latest\/download\/SHA256SUMS"/);
+    assert.match(block, /"\$releases\/download\/v\$version\/SHA256SUMS"/);
+    assert.match(
+      block,
+      /"\$releases\/download\/v\$release\/\$tarball"\n\s*\(cd "\$work" && grep " {2}\$tarball\\\$" SHA256SUMS \| sha256sum -c -\)/
+    );
+    assert.match(
+      block,
+      /npm pack --ignore-scripts --pack-destination "\$work"/
+    );
+    assert.match(block, /--no-audit "\$work"\/vespiary-\*\.tgz$/m);
+    // An npm spec would install from the registry, where Vespiary is not.
+    assert.doesNotMatch(template, /vespiary@|vespiary_package/);
+  });
+
   it('sets up the GPU only with the gpu parameter, after Vespiary is installed and before the units load', () => {
     assert.match(
       main,

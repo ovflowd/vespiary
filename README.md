@@ -180,18 +180,41 @@ You need Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux, and at
 least one agent CLI with an account for it ([providers](docs/providers.md)). A
 chat bot is optional.
 
-Install from a clone:
+Vespiary is not on npm. Each [GitHub
+release](https://github.com/ovflowd/vespiary/releases) has the package tarball,
+its `SHA256SUMS` and a build provenance attestation. The install script
+downloads the latest one, checks it against `SHA256SUMS`, installs it with npm
+(no `sudo`: it falls back to `~/.local`) and runs `vespiary init`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
+```
+
+Or by hand, with the version you want:
+
+```sh
+version=0.1.0
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/vespiary-$version.tgz"
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary   # optional, with the GitHub CLI
+npm install --global "./vespiary-$version.tgz"
+```
+
+Or from a clone, to run `main`. Install the packed tarball, not the folder:
+`npm install --global .` only links to the clone.
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
-npm ci --omit=dev
-npm install --global .
+npm pack --ignore-scripts
+npm install --global ./vespiary-*.tgz
 ```
 
-Then set up the machine. `init` asks for the providers, your first project and
-the owner, offers to install the agent CLIs and a systemd user service, and
-prints the dashboard URL and a one-time setup code:
+Then set up the machine, unless the install script already did. `init` asks
+for the providers, your first project and the owner, and offers to install the
+agent CLIs and a systemd user service. It prints the dashboard URL and, if it
+started the service, a one-time setup code:
 
 ```sh
 vespiary init

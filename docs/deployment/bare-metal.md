@@ -17,16 +17,29 @@ As root:
 # Node.js 24.12 or later from your distribution or nodejs.org, then:
 apt-get install -y git tmux bubblewrap       # bubblewrap is Codex's sandbox
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
-git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
-cd /usr/local/src/vespiary
-npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
+version=0.1.0 && cd "$(mktemp -d)"
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/vespiary-$version.tgz"
+curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS && npm install --global "./vespiary-$version.tgz"
 useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
 useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
 ```
 
-Vespiary is not on npm yet, so this installs from a clone. Install the packed tarball, not the
-folder: `npm install --global .` only links to the clone. The tarball puts a copy under
-`/usr/local`, where the service and the signer can run it and an agent cannot replace it.
+Vespiary is not on npm: this installs the tarball of a
+[GitHub release](https://github.com/ovflowd/vespiary/releases) once it matches the release's
+`SHA256SUMS`. With the GitHub CLI, `gh attestation verify "vespiary-$version.tgz" --repo
+ovflowd/vespiary` also checks that the release workflow built it from the tagged commit. The
+tarball puts a copy under `/usr/local`, where the service and the signer can run it and an agent
+cannot replace it.
+
+To run `main`, pack a clone and install that tarball, not the folder: `npm install --global .`
+only links to the clone.
+
+```sh
+git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
+cd /usr/local/src/vespiary
+npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
+```
 
 Then, as `vespiary`:
 
@@ -274,11 +287,10 @@ Clones and worktrees can be fetched again.
 
 ## Upgrades
 
-As root:
+As root, install the new release's tarball as in [Install](#install), checked against its
+`SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again), and then:
 
 ```sh
-cd /usr/local/src/vespiary && git pull
-npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
 vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary  # if the units changed
 systemctl restart vespiary
 ```

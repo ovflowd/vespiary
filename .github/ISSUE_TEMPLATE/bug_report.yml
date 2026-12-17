@@ -19,7 +19,7 @@ body:
     attributes:
       label: How do you run it?
       options:
-        - npm package (systemd or by hand)
+        - Release tarball (systemd or by hand)
         - Container (Docker, Compose, Podman)
         - Helm chart
         - Coder template

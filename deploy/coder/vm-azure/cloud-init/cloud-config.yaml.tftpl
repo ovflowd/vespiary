@@ -227,7 +227,29 @@ runcmd:
     (cd "$work" && grep " $tarball\$" SHASUMS256.txt | sha256sum -c -)
     tar -xJf "$work/$tarball" -C /usr/local --strip-components=1 --no-same-owner
     rm -rf "$work"
-  - npm install --global --prefix /usr/local --no-fund --no-audit '${vespiary_package}'
+  # Vespiary is not on npm: the tarball of its GitHub release, checked against the release's SHA256SUMS, whose line
+  # names the version, so latest gets both files from one release. main is packed from a clone instead.
+  - |
+    set -eu
+    version='${vespiary_version}'
+    releases=https://github.com/ovflowd/vespiary/releases
+    work=$(mktemp -d)
+    if [ "$version" = main ]; then
+      git clone --quiet --depth 1 https://github.com/ovflowd/vespiary.git "$work/src"
+      (cd "$work/src" && npm pack --ignore-scripts --pack-destination "$work")
+    else
+      if [ "$version" = latest ]; then sums="$releases/latest/download/SHA256SUMS"; else sums="$releases/download/v$version/SHA256SUMS"; fi
+      curl -fsSL -o "$work/SHA256SUMS" "$sums"
+      tarball=$(sed -n 's/^[0-9a-f]\{64\}  \(vespiary-[0-9][0-9A-Za-z.+-]*\.tgz\)$/\1/p' "$work/SHA256SUMS" | head -n 1)
+      [ -n "$tarball" ] || { echo "$sums lists no vespiary tarball"; exit 1; }
+      release=$${tarball#vespiary-}
+      release=$${release%.tgz}
+      [ "$version" = latest ] || [ "$release" = "$version" ] || { echo "$sums lists $tarball, not vespiary-$version.tgz"; exit 1; }
+      curl -fsSL -o "$work/$tarball" "$releases/download/v$release/$tarball"
+      (cd "$work" && grep "  $tarball\$" SHA256SUMS | sha256sum -c -)
+    fi
+    npm install --global --prefix /usr/local --no-fund --no-audit "$work"/vespiary-*.tgz
+    rm -rf "$work"
   # The owner, the dashboard URL and the projects go in on the first boot only.
   - |
     set --

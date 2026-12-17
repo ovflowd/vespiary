@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmod,
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -17,6 +19,7 @@ import { ROOT } from '#test/repo.mjs';
 
 const execFileAsync = promisify(execFile);
 const SCRIPT = join(ROOT, 'scripts', 'install.sh');
+const RELEASES = 'https://github.com/ovflowd/vespiary/releases';
 
 /** @typedef {{ code: number, stdout: string, stderr: string }} RunResult */
 /**
@@ -24,6 +27,9 @@ const SCRIPT = join(ROOT, 'scripts', 'install.sh');
  * @property {string} dir - The sandbox root
  * @property {string} home - HOME of the script
  * @property {string} prefix - The global prefix the fake npm reports
+ * @property {string} tmp - TMPDIR of the script
+ * @property {(tag: string, files: Record<string, string>) => Promise<void>}
+ * publish - Serves files as a release's assets, `latest` for the latest one
  * @property
  * {(args: string[], options?: { terminal?: boolean }) => Promise<RunResult>}
  * run - Runs the script
@@ -46,10 +52,11 @@ after(async () => {
 });
 
 /**
- * Creates a sandbox with fake `node` and `npm` on PATH. The fake npm records
- * its arguments, answers `prefix --global` with the sandbox's global prefix,
- * and on install writes a fake `vespiary` into the prefix that records its own
- * arguments.
+ * Creates a sandbox with fake `node`, `npm` and `curl` on PATH. The fake npm
+ * records its arguments, answers `prefix --global` with the sandbox's global
+ * prefix, and on install writes a fake `vespiary` into the prefix that records
+ * its own arguments. The fake curl records the URL and serves release assets
+ * from the sandbox, failing as `curl -f` does on anything it does not have.
  *
  * @param {{ nodeVersion?: string, readOnlyPrefix?: boolean }} [options] - The version the fake node reports, and
  *   whether the global prefix is read-only
@@ -64,8 +71,11 @@ const sandbox = async ({
   dirs.push(dir);
   const bin = join(dir, 'bin');
   const home = join(dir, 'home');
-  await mkdir(bin);
-  await mkdir(home);
+  const tmp = join(dir, 'tmp');
+  const assets = join(dir, 'assets');
+  for (const folder of [bin, home, tmp, assets]) {
+    await mkdir(folder);
+  }
   const log = join(dir, 'calls.log');
   const prefix = join(dir, 'global');
   await mkdir(join(prefix, 'lib'), { recursive: true });
@@ -90,8 +100,42 @@ printf '#!/bin/sh\\necho "vespiary $*" >> "${log}"\\n[ ! -t 0 ] || echo "on a te
 chmod +x "$target/bin/vespiary"
 `
   );
-  await chmod(join(bin, 'node'), 0o755);
-  await chmod(join(bin, 'npm'), 0o755);
+  await writeFile(
+    join(bin, 'curl'),
+    `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+echo "curl $url" >> "${log}"
+case "$url" in
+  ${RELEASES}/latest/download/*) file="${assets}/latest/\${url##*/}" ;;
+  ${RELEASES}/download/*) file="${assets}/\${url#${RELEASES}/download/}" ;;
+  *) exit 22 ;;
+esac
+[ -f "$file" ] || exit 22
+cp "$file" "$out"
+`
+  );
+  for (const tool of ['node', 'npm', 'curl']) {
+    await chmod(join(bin, tool), 0o755);
+  }
+
+  /**
+   * Serves files as the assets of a release.
+   *
+   * @param {string} tag - The release's tag, or `latest`
+   * @param {Record<string, string>} files - Asset names and contents
+   */
+  const publish = async (tag, files) => {
+    await mkdir(join(assets, tag), { recursive: true });
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(assets, tag, name), content);
+    }
+  };
 
   /**
    * Runs the script with its input piped, as `curl ... | sh` does: under setsid
@@ -103,7 +147,7 @@ chmod +x "$target/bin/vespiary"
    * @returns {Promise<RunResult>} Its exit code and output
    */
   const run = async (args, { terminal = false } = {}) => {
-    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home };
+    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: tmp };
     /** @type {[string, string[]]} */
     const [file, argv] = terminal
       ? [
@@ -127,19 +171,65 @@ chmod +x "$target/bin/vespiary"
     }
   };
   /**
-   * Reads the commands the fake npm and vespiary recorded.
+   * Reads the commands the fake npm, curl and vespiary recorded, with the
+   * script's download folder written as `<work>`, since its name is random.
    *
    * @returns {Promise<string[]>} One line per call, empty when nothing ran
    */
   const calls = async () => {
     try {
       const text = await readFile(log, 'utf8');
-      return text.trim().split('\n');
+      return text
+        .trim()
+        .split('\n')
+        .map(line =>
+          line.replaceAll(`${tmp}/`, '').replace(/\btmp\.\w+/, '<work>')
+        );
     } catch {
       return [];
     }
   };
-  return { dir, home, prefix, run, calls };
+  return { dir, home, prefix, tmp, publish, run, calls };
+};
+
+/**
+ * Serves a release's tarball and a SHA256SUMS that lists it.
+ *
+ * @param {Sandbox} box - The sandbox
+ * @param {string} tag - The release's tag, or `latest`
+ * @param {string} version - The version of the tarball
+ */
+const release = async (box, tag, version) => {
+  const tarball = `vespiary-${version}.tgz`;
+  const content = `tarball of ${version}`;
+  const hash = createHash('sha256').update(content).digest('hex');
+  await box.publish(tag, {
+    [tarball]: content,
+    SHA256SUMS: `${hash}  ${tarball}\n`,
+  });
+};
+
+/**
+ * Creates a sandbox whose latest release, and v0.1.0, is 0.1.0.
+ *
+ * @param {{ nodeVersion?: string, readOnlyPrefix?: boolean }} [options] - As for `sandbox`
+ * @returns {Promise<Sandbox>} The sandbox
+ */
+const released = async options => {
+  const box = await sandbox(options);
+  await release(box, 'latest', '0.1.0');
+  await release(box, 'v0.1.0', '0.1.0');
+  return box;
+};
+
+/**
+ * Tells whether npm was ever called.
+ *
+ * @param {string[]} calls - The recorded commands
+ * @returns {boolean} True when it installed anything
+ */
+const installed = calls => {
+  return calls.some(line => line.startsWith('npm '));
 };
 
 describe('scripts/install.sh', () => {
@@ -147,10 +237,10 @@ describe('scripts/install.sh', () => {
   let box;
 
   beforeEach(async () => {
-    box = await sandbox();
+    box = await released();
   });
 
-  it('installs the requested version into the writable global prefix and runs init with the rest', async () => {
+  it('installs the requested release, checked against its SHA256SUMS, into the writable global prefix and runs init with the rest', async () => {
     const result = await box.run([
       '--version',
       '0.1.0',
@@ -162,23 +252,67 @@ describe('scripts/install.sh', () => {
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
     assert.deepEqual(calls, [
-      `npm install --global --prefix ${box.prefix} --no-fund --no-audit vespiary@0.1.0`,
+      `curl ${RELEASES}/download/v0.1.0/SHA256SUMS`,
+      `curl ${RELEASES}/download/v0.1.0/vespiary-0.1.0.tgz`,
+      `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
       'vespiary init --orchestrator claude --non-interactive',
     ]);
+    assert.match(result.stdout, /Checked vespiary-0\.1\.0\.tgz/);
+    const left = await readdir(box.tmp);
+    assert.deepEqual(left, [], 'the download folder is left behind');
+  });
+
+  it('installs the release the latest SHA256SUMS names, from that release', async () => {
+    await release(box, 'latest', '0.3.0');
+    await release(box, 'v0.3.0', '0.3.0');
+    const result = await box.run(['--no-init']);
+    assert.equal(result.code, 0, result.stderr);
+    const calls = await box.calls();
+    assert.deepEqual(calls, [
+      `curl ${RELEASES}/latest/download/SHA256SUMS`,
+      `curl ${RELEASES}/download/v0.3.0/vespiary-0.3.0.tgz`,
+      `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.3.0.tgz`,
+    ]);
+  });
+
+  it('installs nothing when the tarball does not match SHA256SUMS', async () => {
+    await box.publish('v0.1.0', { 'vespiary-0.1.0.tgz': 'tampered' });
+    const result = await box.run(['--version', '0.1.0']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /does not match SHA256SUMS/);
+    const calls = await box.calls();
+    assert.equal(installed(calls), false);
+    const left = await readdir(box.tmp);
+    assert.deepEqual(left, [], 'the download folder is left behind');
+  });
+
+  it('installs nothing when the release is missing or its SHA256SUMS names another version', async () => {
+    const missing = await box.run(['--version', '9.9.9']);
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /cannot download .*\/v9\.9\.9\/SHA256SUMS/);
+    await release(box, 'v0.2.0', '0.1.0');
+    const other = await box.run(['--version', '0.2.0']);
+    assert.equal(other.code, 1);
+    assert.match(
+      other.stderr,
+      /lists vespiary-0\.1\.0\.tgz, not vespiary-0\.2\.0\.tgz/
+    );
+    const calls = await box.calls();
+    assert.equal(installed(calls), false);
   });
 
   it("asks init's questions on the terminal when the script itself arrives on standard input", async () => {
     const result = await box.run([], { terminal: true });
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
-    assert.deepEqual(calls.slice(1), ['vespiary init', 'on a terminal']);
+    assert.deepEqual(calls.slice(3), ['vespiary init', 'on a terminal']);
   });
 
   it('says init asks nothing when there is no terminal at all', async () => {
     const result = await box.run([]);
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
-    assert.deepEqual(calls.slice(1), ['vespiary init']);
+    assert.deepEqual(calls.slice(3), ['vespiary init']);
     assert.match(result.stdout, /No terminal to ask on/);
   });
 
@@ -186,8 +320,8 @@ describe('scripts/install.sh', () => {
     const result = await box.run(['--no-init']);
     assert.equal(result.code, 0, result.stderr);
     const calls = await box.calls();
-    assert.deepEqual(calls, [
-      `npm install --global --prefix ${box.prefix} --no-fund --no-audit vespiary@latest`,
+    assert.deepEqual(calls.slice(2), [
+      `npm install --global --prefix ${box.prefix} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
     ]);
     assert.match(result.stdout, /init/);
   });
@@ -199,18 +333,18 @@ describe('scripts/install.sh', () => {
       skip: process.getuid?.() === 0,
     },
     async () => {
-      const locked = await sandbox({ readOnlyPrefix: true });
+      const locked = await released({ readOnlyPrefix: true });
       const result = await locked.run(['--no-init']);
       assert.equal(result.code, 0, result.stderr);
       const calls = await locked.calls();
-      assert.deepEqual(calls, [
-        `npm install --global --prefix ${join(locked.home, '.local')} --no-fund --no-audit vespiary@latest`,
+      assert.deepEqual(calls.slice(2), [
+        `npm install --global --prefix ${join(locked.home, '.local')} --no-fund --no-audit <work>/vespiary-0.1.0.tgz`,
       ]);
       assert.match(result.stdout, /is not on your PATH/);
     }
   );
 
-  it('takes an explicit prefix and package spec', async () => {
+  it('installs an explicit package spec as given, into an explicit prefix', async () => {
     const prefix = join(box.dir, 'custom');
     const result = await box.run([
       '--prefix',
@@ -226,9 +360,9 @@ describe('scripts/install.sh', () => {
     ]);
   });
 
-  it('refuses Node older than 24.12 before installing anything', async () => {
+  it('refuses Node older than 24.12 before downloading anything', async () => {
     for (const version of ['22.20.0', '24.11.1']) {
-      const old = await sandbox({ nodeVersion: version });
+      const old = await released({ nodeVersion: version });
       const result = await old.run([]);
       assert.equal(result.code, 1);
       assert.match(result.stderr, /too old/);
@@ -238,7 +372,7 @@ describe('scripts/install.sh', () => {
   });
 
   it('accepts newer majors', async () => {
-    const newer = await sandbox({ nodeVersion: '26.0.0' });
+    const newer = await released({ nodeVersion: '26.0.0' });
     const result = await newer.run(['--no-init']);
     assert.equal(result.code, 0, result.stderr);
   });
@@ -247,9 +381,11 @@ describe('scripts/install.sh', () => {
     const unknown = await box.run(['--frobnicate']);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stderr, /unknown option/);
-    const odd = await box.run(['--version', '$(reboot)']);
-    assert.equal(odd.code, 1);
-    assert.match(odd.stderr, /must be a version/);
+    for (const version of ['$(reboot)', '0.1.0;id', '0.1.0/../x', 'v0.1.0']) {
+      const odd = await box.run(['--version', version]);
+      assert.equal(odd.code, 1);
+      assert.match(odd.stderr, /must be a version/);
+    }
     const calls = await box.calls();
     assert.deepEqual(calls, []);
   });
