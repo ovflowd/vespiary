@@ -60,9 +60,11 @@ const SessionRow = ({ session, onRevoke }) =>
     <td><${Time} at=${session.lastSeenAt} /></td>
     <td><${Time} at=${session.expiresAt} /></td>
     <td class="actions-cell">
-      <${ActionButton} class="small" onClick=${() => onRevoke(session)}
-        >${session.current ? 'Sign out' : 'End'}<//
-      >
+      <div class="row-actions">
+        <${ActionButton} class="small" onClick=${() => onRevoke(session)}
+          >${session.current ? 'Sign out' : 'End'}<//
+        >
+      </div>
     </td>
   </tr>`;
 

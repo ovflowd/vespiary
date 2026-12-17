@@ -88,7 +88,7 @@ export const JobActions = ({ job, reload }) => {
   };
   const queued = job.state === 'queued';
 
-  return html`<div class="row end">
+  return html`<div class="row-actions">
     ${
       queued
         ? MOVES.map(

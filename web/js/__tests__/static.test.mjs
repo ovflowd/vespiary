@@ -166,6 +166,76 @@ describe('dashboard sources (strict CSP)', () => {
   });
 });
 
+/** Layout classes that make an element a flex or grid container. */
+const LAYOUT_CLASSES = new Set([
+  'row',
+  'row-actions',
+  'stack',
+  'grid',
+  'actions',
+]);
+
+describe('dashboard tables', () => {
+  it('no table cell carries a layout class (a flex cell stops being a table cell and breaks its row)', () => {
+    for (const { file, text } of scripts) {
+      for (const found of text.matchAll(/<t[dh]\b[^>]*?\bclass="([^"]*)"/g)) {
+        const layout = found[1]
+          .split(/\s+/)
+          .filter(name => LAYOUT_CLASSES.has(name));
+        assert.deepEqual(
+          layout,
+          [],
+          `${file}: ${found[0]}: wrap the content in a <div> instead`
+        );
+      }
+      // DataTable column headers take their class from a column object, whose
+      // literal is checked below; any other computed class would slip past.
+      for (const found of text.matchAll(
+        /<t[dh]\b[^>]*?\bclass=\$\{([^}]*)\}/g
+      )) {
+        assert.equal(
+          found[1],
+          'column.class',
+          `${file}: ${found[0]}: a computed cell class escapes this check`
+        );
+      }
+      for (const found of text.matchAll(
+        /\{\s*label:[^{}]*\bclass:\s*'([^']*)'/g
+      )) {
+        assert.ok(
+          !found[1].split(/\s+/).some(name => LAYOUT_CLASSES.has(name)),
+          `${file}: column class '${found[1]}' makes its header a flex box`
+        );
+      }
+    }
+  });
+
+  it('every actions cell lays its buttons out in a .row-actions box', () => {
+    const cells = scripts.flatMap(({ file, text }) =>
+      [
+        ...text.matchAll(
+          /<td class="actions-cell">\s*(<[^\s>]+(?:\s+class="[^"]*")?)/g
+        ),
+      ].map(found => ({ file, next: found[1] }))
+    );
+    assert.ok(cells.length >= 6, `found ${cells.length} actions cells`);
+    for (const { file, next } of cells) {
+      if (next === '<${JobActions}') {
+        continue;
+      }
+      assert.equal(next, '<div class="row-actions"', file);
+    }
+    const jobActions = scripts.find(
+      entry => entry.file === 'js/components/job-actions.mjs'
+    );
+    assert.match(
+      jobActions?.text ?? '',
+      /return html`<div class="row-actions">/,
+      'JobActions renders its own .row-actions box'
+    );
+  });
+});
+
 /** @param {string} specifier */
 const packageOf = specifier =>
   specifier
