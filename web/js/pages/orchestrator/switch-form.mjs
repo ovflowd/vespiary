@@ -80,6 +80,7 @@ const SwitchFields = ({ draft, set }) =>
     </div>
     <${CheckField}
       label="Run the orchestrator"
+      hint="Off keeps it stopped; queued jobs still run."
       checked=${draft.enabled}
       onChange=${(/** @type {boolean} */ value) => set('enabled', value)}
     />`;

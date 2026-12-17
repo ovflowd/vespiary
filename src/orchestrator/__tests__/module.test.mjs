@@ -88,7 +88,8 @@ describe('orchestrator module routes', () => {
     /** @type {any} */
     const paneBody = await pane.json();
     assert.equal(paneBody.mode, 'tmux');
-    assert.equal(paneBody.text, tmux.state.pane);
+    assert.equal(tmux.state.pane, 'Claude\n\n> \n');
+    assert.equal(paneBody.text, 'Claude\n\n>', 'trailing whitespace trimmed');
 
     const stopped = await post('/orchestrator/stop');
     /** @type {any} */

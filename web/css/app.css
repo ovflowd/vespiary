@@ -817,6 +817,14 @@ textarea[aria-invalid='true'] {
 .check input {
   margin-top: 0.2rem;
 }
+/* A checkbox is a toggle, not a field heading: its label reads as body text,
+   and its hint lines up with the label rather than with the box. */
+.field > label.check {
+  font-weight: 400;
+}
+.field > .check + .hint {
+  padding-left: 1.6rem;
+}
 fieldset {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1046,6 +1054,34 @@ dialog header h2 {
 }
 .log.tall {
   max-height: 70vh;
+}
+/* A terminal snapshot already has the terminal's line breaks; wrapping again
+   splits sentences and full-width rules. Its font shrinks to fit the widest
+   line (--cols, set from the text) down to a readable floor, then the view
+   scrolls sideways. 0.61 is a monospace glyph's advance per em, rounded up;
+   the subtracted length is the padding plus a scrollbar. */
+.terminal-fit {
+  container-type: inline-size;
+  min-width: 0;
+}
+.log.terminal {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: 1.35;
+  font-size: clamp(
+    0.62rem,
+    (100cqi - 1.8rem - 16px) / (var(--cols, 80) * 0.61),
+    0.8rem
+  );
+}
+.pane-note {
+  margin: 0.75rem 0 0;
+}
+.pane-note code {
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 .prose {
   white-space: pre-wrap;
