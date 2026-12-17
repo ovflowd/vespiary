@@ -3,7 +3,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { pathExists } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
-import { DISTRO_FAMILIES, GPU_DETECT_TIMEOUT_MS } from '../constants.mjs';
+import {
+  DISTRO_FAMILIES,
+  GPU_DETECT_TIMEOUT_MS,
+  NVIDIA_TOOLKIT,
+} from '../constants.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { DistroFamily, GpuHost } from '../types.d.ts' */
@@ -219,16 +223,21 @@ const amdDeviceGroups = async deps => {
   return names;
 };
 
+/** The no-cgroups line `nvidia-ctk config --set` writes, uncommented. */
+const NO_CGROUPS = /^\s*no-cgroups\s*=\s*true\s*$/m;
+
 /**
- * What an NVIDIA host has: its GPUs, the driver, and the toolkit.
+ * What an NVIDIA host has: its GPUs, the driver, the toolkit and whether its
+ * config already has no-cgroups.
  *
- * @param {NodeJS.ProcessEnv} env - The environment
+ * @param {DetectDeps} deps - How to look
  * @param {{ smi: { gpus: string[], version: string | null } | null, pci:
  * string[] }} found - What nvidia-smi and lspci said
  * @returns {Promise<Partial<GpuHost>>} The fields
  */
-const nvidiaHost = async (env, { smi, pci }) => {
-  const ctk = await probe('nvidia-ctk', ['--version'], env);
+const nvidiaHost = async (deps, { smi, pci }) => {
+  const ctk = await probe('nvidia-ctk', ['--version'], deps.env);
+  const config = await (deps.readText ?? readOrNull)(NVIDIA_TOOLKIT.ctkConfig);
 
   return {
     vendor: 'nvidia',
@@ -236,6 +245,7 @@ const nvidiaHost = async (env, { smi, pci }) => {
     driverLoaded: Boolean(smi),
     driverVersion: smi?.version ?? null,
     toolkit: ctk.code === 0,
+    noCgroups: NO_CGROUPS.test(config ?? ''),
   };
 };
 
@@ -275,6 +285,7 @@ export const detectGpuHost = async deps => {
     distro: { id: null, family: null },
     docker: { installed: false, rootless: null },
     toolkit: false,
+    noCgroups: false,
     deviceGroups: [],
   };
   if (platform !== 'linux') {
@@ -292,7 +303,7 @@ export const detectGpuHost = async deps => {
   const pci = parseLspci(lspci.code === 0 ? lspci.stdout : '');
   const kfd = await exists('/dev/kfd');
   if (smi || pci.nvidia.length > 0) {
-    const nvidia = await nvidiaHost(deps.env, { smi, pci: pci.nvidia });
+    const nvidia = await nvidiaHost(deps, { smi, pci: pci.nvidia });
     Object.assign(host, nvidia);
   } else if (kfd || pci.amd.length > 0) {
     const amd = await amdHost(deps, { kfd, pci: pci.amd });

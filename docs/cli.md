@@ -195,7 +195,7 @@ model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install`
 `--print` shows the commands. Ollama's Linux install script asks for `sudo` itself.
 
 `vespiary install gpu` gives Docker containers this machine's GPU: NVIDIA's container toolkit and
-runtime, or AMD's device groups. It runs only what it may: root steps run when it already runs as
+runtime, or for rootless Docker AMD's device groups. It runs only what it may: root steps run when it already runs as
 root, and otherwise it prints them as commands to run. `--print` only prints, `--user` picks whose
 Docker (default: the agent user), and `--docker rootless` configures that user's rootless Docker
 ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).

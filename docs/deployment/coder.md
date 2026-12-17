@@ -119,9 +119,11 @@ Docker and runs `vespiary install gpu` as root on every boot: the NVIDIA driver 
 `ubuntu-drivers`, the container toolkit and its Docker runtime. It labels the node `gpu` through a
 drop-in for `vespiary.service`, so jobs queued with `--gpu` run there
 ([bare-metal.md](bare-metal.md#gpu-containers)). Building the driver makes every start several
-minutes slower. It adds `vespiary-agent` to the `docker` group, which lets every job become root on
-the VM through Docker and undoes most of what the agent user protects
-([security.md](../security.md#gpu-access)). Use it for a VM that runs only work you trust.
+minutes slower. It gives jobs no Docker: the `docker` group would let every job become root on
+the VM and undo what the agent user protects ([security.md](../security.md#gpu-access)). Until you
+give `vespiary-agent` its own rootless Docker
+([bare-metal.md](bare-metal.md#docker-for-jobs)), `vespiary doctor`'s GPU check fails and GPU jobs
+can't start containers.
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.

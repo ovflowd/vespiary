@@ -324,6 +324,14 @@ export const NVIDIA_TOOLKIT = Object.freeze({
   rpmRepo:
     'https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo',
   yumRepo: '/etc/yum.repos.d/nvidia-container-toolkit.repo',
+  // zypper reads .repo files from here too; writing the file, unlike
+  // `zypper addrepo`, doesn't fail when the repository is already there.
+  zyppRepo: '/etc/zypp/repos.d/nvidia-container-toolkit.repo',
+  // Where nvidia-ctk keeps the runtime's settings, no-cgroups among them.
+  ctkConfig: '/etc/nvidia-container-runtime/config.toml',
+  // Where `nvidia-ctk runtime configure` registers the runtime for rootful
+  // Docker; rootless Docker's is under the user's home.
+  daemonJson: '/etc/docker/daemon.json',
   package: 'nvidia-container-toolkit',
 });
 

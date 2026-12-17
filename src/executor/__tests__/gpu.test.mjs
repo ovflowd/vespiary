@@ -14,7 +14,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { gpuEnv, gpuVendor, probeGpu, wantsGpu } from '../gpu.mjs';
+import {
+  amdDeviceGids,
+  dockerGpuArgs,
+  gpuEnv,
+  gpuGrant,
+  gpuVendor,
+  probeGpu,
+  wantsGpu,
+} from '../gpu.mjs';
 import { requestAgent } from '../isolation.mjs';
 
 const LAUNCHER_ENTRY = new URL(
@@ -66,20 +74,56 @@ describe('GPU', () => {
   it('tells a GPU job what to pass docker run', () => {
     assert.ok(wantsGpu({ labels: ['big', 'gpu'] }));
     assert.ok(!wantsGpu({ labels: ['big'] }));
-    assert.deepEqual(gpuEnv('nvidia'), {
-      VESPIARY_GPU: 'nvidia',
-      VESPIARY_DOCKER_GPU_ARGS: '--gpus all',
-    });
-    assert.deepEqual(gpuEnv('amd'), {
-      VESPIARY_GPU: 'amd',
-      VESPIARY_DOCKER_GPU_ARGS:
-        '--device /dev/kfd --device /dev/dri --group-add video',
-    });
+    assert.deepEqual(
+      gpuEnv({ vendor: 'nvidia', dockerArgs: dockerGpuArgs('nvidia') }),
+      { VESPIARY_GPU: 'nvidia', VESPIARY_DOCKER_GPU_ARGS: '--gpus all' }
+    );
+    assert.deepEqual(
+      gpuEnv({ vendor: 'amd', dockerArgs: dockerGpuArgs('amd', [44, 989]) }),
+      {
+        VESPIARY_GPU: 'amd',
+        VESPIARY_DOCKER_GPU_ARGS:
+          '--device /dev/kfd --device /dev/dri --group-add 44 --group-add 989',
+      }
+    );
     assert.deepEqual(gpuEnv(undefined), {});
     assert.deepEqual(gpuEnv(null), {
       VESPIARY_GPU: 'none',
       VESPIARY_DOCKER_GPU_ARGS: '',
     });
+  });
+
+  it('adds the groups that own the AMD devices by gid, render included', async () => {
+    const owners = /** @type {Record<string, number>} */ ({
+      '/dev/kfd': 989,
+      '/dev/dri/renderD128': 989,
+      '/dev/dri/renderD129': 989,
+      '/dev/dri/card0': 44,
+    });
+    const deps = {
+      gidOf: async (/** @type {string} */ path) => owners[path] ?? null,
+      list: async () => ['card0', 'renderD128', 'renderD129', 'by-path'],
+    };
+    const gids = await amdDeviceGids(deps);
+    assert.deepEqual(gids, [989], 'render nodes, not card0 alone');
+    const grant = await gpuGrant({ ...deps, exists: only(['/dev/kfd']) });
+    assert.deepEqual(grant, {
+      vendor: 'amd',
+      dockerArgs: [
+        '--device',
+        '/dev/kfd',
+        '--device',
+        '/dev/dri',
+        '--group-add',
+        '989',
+      ],
+    });
+    const rootOwned = await amdDeviceGids({
+      gidOf: async () => 0,
+      list: async () => ['renderD128'],
+    });
+    assert.deepEqual(rootOwned, []);
+    assert.deepEqual(dockerGpuArgs('amd').slice(-2), ['--group-add', 'video']);
   });
 
   it('runs nvidia-smi in a container with --gpus all', async () => {
@@ -103,12 +147,27 @@ describe('GPU', () => {
       join(dir, 'denied'),
       'echo \'could not select device driver "" with capabilities: [[gpu]]\' >&2; exit 125'
     );
-    const probe = await probeGpu({ PATH: bin }, { exists: only(['/dev/kfd']) });
+    const probe = await probeGpu(
+      { PATH: bin },
+      {
+        exists: only(['/dev/kfd']),
+        gidOf: async () => 989,
+        list: async () => ['renderD128'],
+      }
+    );
     assert.equal(probe.vendor, 'amd');
     assert.equal(probe.code, 125);
     assert.match(probe.output, /could not select device driver/);
     const args = await readFile(join(bin, 'args'), 'utf8');
-    assert.match(args, /--device \/dev\/kfd --device \/dev\/dri/);
+    assert.match(
+      args,
+      /--device \/dev\/kfd --device \/dev\/dri --group-add 989 ubuntu:24\.04 sh -c /
+    );
+    assert.match(
+      args,
+      /test -r "\$d" -a -w "\$d"/,
+      'the AMD probe opens the devices, not only lists them'
+    );
   });
 
   it('runs nothing without a GPU', async () => {

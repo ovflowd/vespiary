@@ -83,7 +83,10 @@ describe('promptText', () => {
       push: false,
     };
     assert.doesNotMatch(promptText(paths, base), /GPU/);
-    const nvidia = promptText(paths, { ...base, gpu: 'nvidia' });
+    const nvidia = promptText(paths, {
+      ...base,
+      gpu: { vendor: 'nvidia', dockerArgs: ['--gpus', 'all'] },
+    });
     assert.match(
       nvidia,
       /NVIDIA GPU\. Give a container it with docker run \$VESPIARY_DOCKER_GPU_ARGS \(--gpus all\)/

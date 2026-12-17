@@ -76,14 +76,17 @@ vespiary install gpu --user vespiary-agent          # as root: runs it all
   `nvidia-container-toolkit` and runs `nvidia-ctk runtime configure`. For rootless Docker
   (`--docker rootless`) it writes the runtime into the user's own `~/.config/docker/daemon.json`
   and sets `no-cgroups`, which rootless containers need.
-- **AMD**: ROCm needs no runtime. It checks the `amdgpu` driver created `/dev/kfd` and adds the user
-  to the groups that own it and `/dev/dri`.
+- **AMD**: ROCm needs no runtime. It checks the `amdgpu` driver created `/dev/kfd`. For rootless
+  Docker it adds the user to the groups that own it and `/dev/dri` (`render` on current
+  distributions, `video` on older ones); rootful Docker opens the devices itself, so it leaves the
+  user out of them.
 - **macOS**: Docker runs containers in a Linux VM that gets no GPU, so an Apple GPU can't be given to
   a container. Run GPU work natively (Metal, MLX) instead.
 
 It never asks for a password. As root it runs every step; as anyone else it runs what that user
 may and prints the rest as commands to run as root. Reboot after a driver install, then run it
-again.
+again. It skips what is already done: the runtime is registered and Docker restarted only when
+`daemon.json` doesn't list `nvidia` yet, since a restart stops every running container.
 
 Then give the node the `gpu` label (`cluster.labels: [gpu]` or `VESPIARY_NODE_LABELS=gpu`) and
 restart the daemon. `vespiary doctor` on a node with the label runs `docker run --gpus all` (or the
@@ -94,9 +97,50 @@ A job asks for the GPU with `vespiary queue add --gpu`, `gpu: true` in `queue_en
 `POST /api/v1/queue`, or the `gpu` label on the job or its project. It then runs only on a node
 with the label, at most `cluster.gpuCapacity` (default 1) at once. Its agent gets
 `VESPIARY_GPU` (`nvidia`, `amd` or `none`) and `VESPIARY_DOCKER_GPU_ARGS` (`--gpus all`, or the
-ROCm `--device` flags) and is told to add them to `docker run`. Jobs reach Docker through
-`DOCKER_HOST` when the daemon or the agent unit sets it, for example to the agent user's rootless
-socket. Read [security.md](../security.md#gpu-access) before giving jobs Docker.
+ROCm `--device` flags, with `--group-add` for the gids that own the devices) and is told to add
+them to `docker run`. Read [security.md](../security.md#gpu-access) before giving jobs Docker.
+
+### Docker for jobs
+
+The agent user gets no Docker as installed, and should never join the `docker` group: that makes
+every job root on the machine. Give it its own rootless Docker instead. The user created above has
+no home and no session of its own, which rootless Docker needs, so as root:
+
+```sh
+apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras   # from Docker's apt repository
+uid=$(id -u vespiary-agent)
+install -d -o vespiary-agent -g vespiary -m 0700 /var/lib/vespiary-agent
+usermod --home /var/lib/vespiary-agent vespiary-agent      # images and containers live here
+grep -q '^vespiary-agent:' /etc/subuid || usermod --add-subuids 300000-365535 --add-subgids 300000-365535 vespiary-agent
+loginctl enable-linger vespiary-agent                      # its user manager runs without a login
+runuser -u vespiary-agent -- env HOME=/var/lib/vespiary-agent XDG_RUNTIME_DIR=/run/user/$uid \
+  dockerd-rootless-setuptool.sh install
+mkdir -p /etc/systemd/system/vespiary-agent@.service.d
+printf '[Service]\nEnvironment=DOCKER_HOST=unix:///run/user/%s/docker.sock\n' "$uid" \
+  > /etc/systemd/system/vespiary-agent@.service.d/docker.conf
+systemctl daemon-reload
+vespiary install gpu --user vespiary-agent --docker rootless
+```
+
+Docker's own packages put `dockerd-rootless-setuptool.sh` on `PATH`; a distribution's Docker
+package may keep it elsewhere or leave it out. Pick a subordinate id range no other user has
+(`/etc/subuid`). If the setup tool stops with a
+message about AppArmor (Ubuntu 24.04 and later restrict user namespaces), add the profile it prints
+and run it again. The drop-in goes on `vespiary-agent@.service`, not `vespiary.service`: jobs and
+`vespiary doctor`'s GPU check run in the agent unit, and the daemon itself needs no Docker. Without
+an agent user (`executor.agentUser` unset), jobs use whatever Docker the daemon's user reaches.
+
+Whether an agent's commands reach the socket depends on its provider's sandbox:
+
+- **Claude Code** jobs run with permission modes, not a sandbox, so their commands can reach it.
+- **Codex** in `workspace-write` (the default) leaves `/run/user` readable, and with
+  `providers.codex.networkAccess` on (the default) filters no sockets; with it off, its seccomp
+  filter may refuse the connection. `danger-full-access` reaches it.
+- **OpenCode** and **Perplexity** have no sandbox; **Grok Build** uses permission modes.
+
+This has not been verified end to end for every provider: after setting it up, queue a short
+`--gpu` job that runs `docker run --rm $VESPIARY_DOCKER_GPU_ARGS ubuntu:24.04 true` and check it
+passes.
 
 ## The service
 

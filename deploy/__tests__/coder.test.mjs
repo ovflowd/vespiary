@@ -276,6 +276,15 @@ describe('Coder template for Azure VMs', async () => {
     );
     assert.match(block, /Environment=VESPIARY_NODE_LABELS=gpu/);
     assert.match(main, /Standard_NC4as_T4_v3/);
+    // The docker group is root on the VM: no checkbox may hand it to jobs.
+    const all = config.runcmd.join('\n');
+    assert.doesNotMatch(all, /usermod[^\n]*\bdocker\b/);
+    assert.doesNotMatch(all, /-aG[^\n]*docker[^\n]*vespiary-agent/);
+    assert.doesNotMatch(all, /gpasswd[^\n]*docker/);
+    const agent = config.users.find(
+      (/** @type {{ name?: string }} */ user) => user.name === 'vespiary-agent'
+    );
+    assert.doesNotMatch(String(agent?.groups ?? ''), /docker/);
   });
 
   it('puts no credential in the custom data', () => {

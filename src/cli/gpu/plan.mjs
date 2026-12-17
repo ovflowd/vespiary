@@ -21,6 +21,8 @@ import {
  * @property {string} home - That user's home, for rootless Docker's config
  * @property {boolean} self - Whether that user is the one running this
  * @property {boolean} rootless - Whether that Docker is rootless
+ * @property {boolean} runtimeConfigured - Whether that Docker's daemon.json
+ * already registers NVIDIA's runtime
  * @property {string[]} userGroups - The groups that user is in
  * @property {string[]} labels - This node's labels
  */
@@ -142,18 +144,18 @@ const TOOLKIT_STEPS = {
     },
   ],
   /**
-   * openSUSE and SLES: the zypper repository, the package.
+   * openSUSE and SLES: the zypper repository, the package. The repository
+   * file is downloaded into place, so a second run overwrites it where
+   * `zypper addrepo` would fail on the existing alias.
    *
    * @param {string} pkg - The package
    * @returns {GpuStep[]} The steps
    */
   suse: pkg => [
-    {
-      id: 'toolkit-repo',
-      why: "add NVIDIA's zypper repository",
-      as: 'root',
-      argv: ['zypper', '--non-interactive', 'addrepo', NVIDIA_TOOLKIT.rpmRepo],
-    },
+    download('toolkit-repo', "add NVIDIA's zypper repository", {
+      url: NVIDIA_TOOLKIT.rpmRepo,
+      to: NVIDIA_TOOLKIT.zyppRepo,
+    }),
     {
       id: 'toolkit',
       why: TOOLKIT_WHY,
@@ -205,14 +207,37 @@ const toolkitSteps = family =>
 /**
  * The steps that point Docker at NVIDIA's runtime: the system daemon's
  * config, or for rootless Docker the user's own config plus the cgroup
- * setting rootless containers need.
+ * setting rootless containers need. What is already set is left alone: a
+ * Docker restart stops every running container, GPU jobs' included.
  *
+ * @param {GpuHost} host - What was found
  * @param {GpuTarget} target - Whose Docker
  * @returns {GpuStep[]} The steps
  */
-const runtimeSteps = target => {
+const runtimeSteps = (host, target) => {
+  /** @type {GpuStep[]} */
+  const steps = [];
+  if (target.rootless && !host.noCgroups) {
+    steps.push({
+      id: 'no-cgroups',
+      why: 'let rootless containers use the GPU without cgroup access',
+      as: 'root',
+      argv: [
+        'nvidia-ctk',
+        'config',
+        '--set',
+        'nvidia-container-cli.no-cgroups',
+        '--in-place',
+      ],
+    });
+  }
+
+  if (target.runtimeConfigured) {
+    return steps;
+  }
+
   if (!target.rootless) {
-    return [
+    steps.push(
       {
         id: 'runtime',
         why: "register NVIDIA's runtime with Docker",
@@ -224,25 +249,15 @@ const runtimeSteps = target => {
         why: 'restart Docker',
         as: 'root',
         argv: ['systemctl', 'restart', 'docker'],
-      },
-    ];
+      }
+    );
+
+    return steps;
   }
 
+  /** @type {GpuStep['as']} */
   const as = target.self ? 'self' : 'user';
-
-  return [
-    {
-      id: 'no-cgroups',
-      why: 'let rootless containers use the GPU without cgroup access',
-      as: 'root',
-      argv: [
-        'nvidia-ctk',
-        'config',
-        '--set',
-        'nvidia-container-cli.no-cgroups',
-        '--in-place',
-      ],
-    },
+  steps.push(
     {
       id: 'runtime',
       why: `register NVIDIA's runtime with ${target.user}'s rootless Docker`,
@@ -260,48 +275,59 @@ const runtimeSteps = target => {
       why: `restart ${target.user}'s rootless Docker`,
       as,
       argv: ['systemctl', '--user', 'restart', 'docker'],
-    },
-  ];
+    }
+  );
+
+  return steps;
 };
+
+/**
+ * @typedef {object} VendorPlan
+ * @property {GpuStep[]} prepare - Steps that need no Docker: the driver,
+ * the toolkit, the device groups
+ * @property {GpuStep[]} docker - Steps that configure Docker, after it is
+ * installed
+ * @property {string[]} notes - What to tell the user
+ */
 
 /**
  * The plan for an NVIDIA GPU.
  *
  * @param {GpuHost} host - What was found
  * @param {GpuTarget} target - Whose Docker
- * @returns {{ steps: GpuStep[], notes: string[] }} The steps and notes
+ * @returns {VendorPlan} The steps and notes
  */
 const nvidiaPlan = (host, target) => {
-  const steps = [];
+  const prepare = [];
   const notes = [];
   if (!host.driverLoaded) {
-    steps.push(driverStep(host));
+    prepare.push(driverStep(host));
     notes.push(
       'the NVIDIA driver is not loaded: reboot after installing it, then run vespiary install gpu again'
     );
   }
 
   if (!host.toolkit) {
-    steps.push(...toolkitSteps(host.distro.family));
+    prepare.push(...toolkitSteps(host.distro.family));
   }
 
-  steps.push(...runtimeSteps(target));
-
-  return { steps, notes };
+  return { prepare, docker: runtimeSteps(host, target), notes };
 };
 
 /**
  * The plan for an AMD GPU: ROCm needs no runtime, only the driver and, for
- * rootless Docker, the device groups.
+ * rootless Docker, the device groups. Rootful Docker opens the devices
+ * itself, so the user is left out of the groups and gets no GPU access
+ * outside containers.
  *
  * @param {GpuHost} host - What was found
  * @param {GpuTarget} target - Whose Docker
- * @returns {{ steps: GpuStep[], notes: string[] }} The steps and notes
+ * @returns {VendorPlan} The steps and notes
  */
 const amdPlan = (host, target) => {
   if (!host.driverLoaded) {
     return {
-      steps: [
+      prepare: [
         {
           id: 'amd-driver',
           why: 'install the amdgpu driver with ROCm support (/dev/kfd), then reboot',
@@ -309,8 +335,19 @@ const amdPlan = (host, target) => {
           text: `follow ${ROCM_DOCS}`,
         },
       ],
+      docker: [],
       notes: [
         '/dev/kfd is missing: install the driver, reboot, then run vespiary install gpu again',
+      ],
+    };
+  }
+
+  if (!target.rootless) {
+    return {
+      prepare: [],
+      docker: [],
+      notes: [
+        `rootful Docker opens /dev/kfd and /dev/dri itself, so ${target.user} stays out of their groups`,
       ],
     };
   }
@@ -319,18 +356,19 @@ const amdPlan = (host, target) => {
     group => !target.userGroups.includes(group)
   );
   if (missing.length === 0) {
-    return { steps: [], notes: [] };
+    return { prepare: [], docker: [], notes: [] };
   }
 
   return {
-    steps: [
+    prepare: [
       {
         id: 'device-groups',
-        why: `let ${target.user} open /dev/kfd and /dev/dri (log in again after)`,
+        why: `let ${target.user}'s rootless Docker open /dev/kfd and /dev/dri (log in again after)`,
         as: 'root',
         argv: ['usermod', '-aG', missing.join(','), target.user],
       },
     ],
+    docker: [],
     notes: [],
   };
 };
@@ -377,6 +415,11 @@ export const planGpuInstall = (host, target) => {
     return plan;
   }
 
+  const vendorPlan =
+    host.vendor === 'nvidia' ? nvidiaPlan(host, target) : amdPlan(host, target);
+  // Docker comes after what doesn't need it: a manual step stops the rest
+  // of the plan, and root can install the driver and toolkit meanwhile.
+  plan.steps.push(...vendorPlan.prepare);
   if (!host.docker.installed) {
     plan.steps.push({
       id: 'docker',
@@ -386,9 +429,7 @@ export const planGpuInstall = (host, target) => {
     });
   }
 
-  const vendorPlan =
-    host.vendor === 'nvidia' ? nvidiaPlan(host, target) : amdPlan(host, target);
-  plan.steps.push(...vendorPlan.steps);
+  plan.steps.push(...vendorPlan.docker);
   plan.notes.push(...vendorPlan.notes);
   if (!target.labels.includes(GPU_LABEL)) {
     plan.notes.push(
