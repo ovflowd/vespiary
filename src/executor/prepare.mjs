@@ -92,11 +92,15 @@ const chooseModel = (item, all, detected) => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ project: Project, workspace: Workspace }} target - Where the job
- * runs
+ * @param {{ project: Project, workspace: Workspace, commits: boolean }}
+ * target - Where the job runs and whether its agent can commit
  * @returns {Promise<void>}
  */
-const prepareScratch = async (runtime, item, { project, workspace }) => {
+const prepareScratch = async (
+  runtime,
+  item,
+  { project, workspace, commits }
+) => {
   const files = runtime.paths.job(item.id);
   await bestEffort(
     runtime,
@@ -114,6 +118,7 @@ const prepareScratch = async (runtime, item, { project, workspace }) => {
     project,
     workspace,
     push: item.state.push,
+    commits,
   });
   await writeFileAtomic(
     files.prompt,
@@ -176,7 +181,11 @@ export const prepare = async (runtime, item) => {
     item,
     all
   );
-  await prepareScratch(runtime, item, { project, workspace });
+  const adapter = getProvider(job.provider);
+  const settings =
+    providers[/** @type {keyof Settings['providers']} */ (job.provider)];
+  const commits = adapter.canCommit?.(settings) ?? true;
+  await prepareScratch(runtime, item, { project, workspace, commits });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint);
   // Commits the agent makes itself are signed the same way as the one the
@@ -191,10 +200,9 @@ export const prepare = async (runtime, item) => {
     writableRoots.push(workspace.commonDir);
   }
 
-  const invocation = getProvider(job.provider).buildExec({
+  const invocation = adapter.buildExec({
     cwd: workspace.cwd,
-    settings:
-      providers[/** @type {keyof Settings['providers']} */ (job.provider)],
+    settings,
     allProviders: providers,
     model: item.state.model,
     mode: job.mode,

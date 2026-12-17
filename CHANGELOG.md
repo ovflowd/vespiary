@@ -15,6 +15,9 @@ Release notes are generated from the merged pull requests (see
     `vespiary doctor` runs bubblewrap as the agent user to check.
   - The Coder templates seed `swarm.maxConcurrentJobs` as a number, not a string, and the Azure VM
     template installs `libatomic1`, which Node.js 26 needs.
+- Codex jobs are no longer told they may commit. Codex's `workspace-write` sandbox keeps the
+  worktree's git directory read-only, so `git commit` failed on `index.lock`; their prompt now says
+  to leave changes uncommitted, and Vespiary commits them when the job ends as before.
 - The orchestrator now notices when its provider's usage limit is reached. It pauses the guard (no
   nudges, heartbeats, restarts or stale alerts), tells everyone once with the reset time, retries
   once after the reset and says when it is back. Someone who writes in a chat during the pause gets
