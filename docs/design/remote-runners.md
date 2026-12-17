@@ -60,7 +60,7 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
   users with fixed uids and non-overlapping subordinate ranges, linger, cron and at denials, the
   directories with their owners and modes, and `/etc/vespiary/runners.json`, the manifest of what
   the daemon may drive. `deploy/systemd/` ships the rendered defaults; a test keeps them equal.
-- **Requirements.** systemd 250 or later (`LoadCredential=`, `%d`, `SocketBind*`) and polkit
+- **Requirements.** systemd 251 or later (`LoadCredential=`, `SocketBind*`, `%d`) and polkit
   0.106 or later (JavaScript rules): Ubuntu 24.04 or Debian 12. Ubuntu 20.04, the existing runner
   VM, and 22.04 cannot run these units; the install refuses them.
 
@@ -169,7 +169,7 @@ Vespiary's own Codex jobs. The first version left it out for these reasons. It i
 
 ## Not verified on a real host
 
-Everything live against claude.ai. In particular: the units under systemd 250+, the polkit
+Everything live against claude.ai. In particular: the units under systemd 251+, the polkit
 `unit`/`verb` details, the hook's work-order hand-off and late-registration behaviour, session
 survival across an orchestrator restart, the reset script with rootless Docker, the global dockerd
 user unit, whether the hook inherits the orchestrator's environment (the secret is given by file
