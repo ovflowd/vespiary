@@ -1271,3 +1271,9 @@ td .error {
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+
+.usage-windows {
+  display: grid;
+  gap: 0.4rem;
+  min-width: min(10rem, 40vw);
+}

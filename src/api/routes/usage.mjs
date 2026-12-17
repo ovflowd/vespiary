@@ -62,6 +62,19 @@ const getUsage = async (ctx, request) => {
   return { by: query.by, since, until: query.until ?? null, rows, totals };
 };
 
+/**
+ * The usage windows (5-hour session, weekly) last seen per account, and per
+ * provider for runs with no account.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<{ now: number, limits: unknown[] }>} The records
+ */
+const getLimits = async ctx => {
+  const limits = await ctx.services.usageWindows.list();
+
+  return { now: ctx.clock.now(), limits };
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
   {
@@ -69,6 +82,12 @@ const ROUTES = [
     url: '/usage',
     preHandler: requireRead(),
     handler: getUsage,
+  },
+  {
+    method: 'GET',
+    url: '/usage/limits',
+    preHandler: requireRead(),
+    handler: getLimits,
   },
 ];
 

@@ -368,6 +368,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['security', 'check', 'rm', '-rf', '/'], { check: true });
       await run(['security', 'log'], { check: true });
       await run(['usage'], { check: true });
+      await run(['usage', 'limits'], { check: true });
       await run(['audit'], { check: true });
       await run(['projects', 'rm', 'demo', '--yes'], { check: true });
       await run(['people', 'rm', 'alice', '--yes'], { check: true });

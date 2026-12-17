@@ -134,6 +134,40 @@ export const USAGE_LIMITED_KV = Object.freeze({
 });
 export const ACCOUNT_ERROR_MAX = 2000;
 
+/**
+ * kv namespace of the usage windows last seen per account (`account:<id>`), or
+ * per provider for runs with no account (`default:<provider>`).
+ */
+export const USAGE_WINDOWS_KV = 'usage-windows';
+/** Most windows kept per account. */
+export const USAGE_WINDOWS_MAX = 16;
+/**
+ * An account with a window at or above this percentage, until that window
+ * resets, is skipped while another account of its provider is free.
+ */
+export const USAGE_WINDOW_FULL_PERCENT = 100;
+/**
+ * Claude Code's per-model weekly windows: they bind only runs on that model,
+ * so they are shown but do not take the whole account out of scheduling.
+ */
+export const MODEL_WINDOW_KINDS = Object.freeze([
+  'weekly_opus',
+  'weekly_sonnet',
+]);
+
+/**
+ * Headroom differences smaller than this many points do not reorder accounts
+ * of the same weight, so least recent use still spreads the load.
+ */
+export const USAGE_HEADROOM_STEP = 20;
+/** How long a window that gave no reset counts, when it gave no length. */
+export const USAGE_WINDOW_DEFAULT_MINUTES = 300;
+/**
+ * The longest a reported window may last or reset after it was seen: a week
+ * and a day, so a forged or skewed reset cannot hold an account for longer.
+ */
+export const USAGE_WINDOW_MAX_MINUTES = 8 * 24 * 60;
+
 export const SETUP_CODE_TTL_MS = 30 * MINUTE_MS;
 export const INVITE_TTL_MS = 24 * HOUR_MS;
 export const SESSION_ID_BYTES = 32;

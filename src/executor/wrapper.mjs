@@ -6,7 +6,11 @@ import { finished } from 'node:stream/promises';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { readJson, writeFileAtomic, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { getProvider } from '#providers/registry.mjs';
+import { getProvider, listProviders } from '#providers/registry.mjs';
+import {
+  newestWindows,
+  readWrittenWindows,
+} from '#providers/usage-windows.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
@@ -290,6 +294,8 @@ const startRun = async options => {
 
   const mode = spec.shared ? 0o660 : 0o600;
   const { parseOutputLine } = getProvider(spec.parser);
+  const adapter =
+    listProviders().find(candidate => candidate.id === spec.provider) ?? null;
   const startTime = await processStartTime(process.pid);
   /** @type {PidInfo} */
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
@@ -298,7 +304,7 @@ const startRun = async options => {
     ...(options.env ?? process.env),
   });
 
-  return { spec, files, mode, env, pidInfo, parseOutputLine };
+  return { spec, files, mode, env, pidInfo, parseOutputLine, adapter };
 };
 
 /**
@@ -326,6 +332,10 @@ export const runExecWrapper = async options => {
   }
 
   const output = collector.result();
+  // Read as the agent's user: the daemon may not be able to open the home the
+  // CLI wrote its files to.
+  const written = await readWrittenWindows(run.adapter, run.env);
+  const windows = newestWindows(output.windows, written);
   const resultFile = await readResultFile(files.result);
   if (!resultFile.trim() && output.finalText) {
     await writeFileAtomic(files.result, `${output.finalText}\n`, { mode });
@@ -338,6 +348,7 @@ export const runExecWrapper = async options => {
       0,
       RESULT_TEXT_MAX
     ),
+    ...(windows.length > 0 && { windows }),
     startedAt,
     finishedAt: Date.now(),
   };

@@ -1,5 +1,9 @@
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { cooldownUntil } from '#providers/limits.mjs';
+import {
+  newestWindows,
+  readWrittenWindows,
+} from '#providers/usage-windows.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { APPROVAL_MEMORY_MS, KV } from './constants.mjs';
@@ -9,6 +13,7 @@ import { initialGuardState, usageLimitedOf } from './guard.mjs';
 /** @import { Clock } from '#core/types.d.ts' */
 /**
  * @import {
+ *   ObservedWindow,
  *   ProviderAdapter,
  *   UsageEntry,
  *   UsageLimit,
@@ -158,6 +163,7 @@ export class OrchestratorRuntime {
       provider: this.session?.provider ?? null,
       model: this.session?.model ?? null,
       mode: this.session?.mode ?? null,
+      accountId: this.session?.accountId ?? null,
       ...extra,
     });
   }
@@ -280,6 +286,59 @@ export class OrchestratorRuntime {
         costUsd: entry.costUsd,
       });
     }
+  }
+
+  /**
+   * Records the usage windows the orchestrator's provider reported in its
+   * stream and, given the session's environment, wrote to its own files. Best
+   * effort: a failure here must not fail the turn or the guard tick.
+   *
+   * @param {ObservedWindow[]} reported - The windows the stream reported
+   * @param
+   * {{ adapter: ProviderAdapter, accountId: string | null, env?: Record<string, string>, since?: number }}
+   * source - The provider, the account, where its CLI writes, and since when
+   * what it wrote is this session's
+   * @returns {Promise<void>}
+   */
+  async recordWindows(reported, { adapter, accountId, env, since = 0 }) {
+    // Without an environment the stream's windows are all there is.
+    const written = await readWrittenWindows(env ? adapter : null, env ?? {});
+    const windows = newestWindows(
+      reported,
+      written.filter(window => window.observedAt >= since)
+    );
+    if (windows.length === 0) {
+      return;
+    }
+
+    try {
+      await this.services.usageWindows.record({
+        provider: adapter.id,
+        accountId,
+        windows,
+      });
+    } catch (error) {
+      this.log.warn({ err: error }, 'could not record usage windows');
+    }
+  }
+
+  /**
+   * Records what a headless turn spent and the usage windows it reported.
+   *
+   * @param {UsageEntry[]} entries - The usage
+   * @param {ObservedWindow[]} windows - The usage windows
+   * @param
+   * {{ adapter: ProviderAdapter, accountId: string | null, model: string | null }}
+   * source - Where it ran; `model` applies when an entry has none
+   * @returns {Promise<void>}
+   */
+  async recordTurn(entries, windows, { adapter, accountId, model }) {
+    await this.recordUsage(entries, {
+      provider: adapter.id,
+      accountId,
+      model,
+    });
+    await this.recordWindows(windows, { adapter, accountId });
   }
 
   /**

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { shellJoin } from '#core/shell.mjs';
 import { claudeGateSettings } from '#security/gate.mjs';
 
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
@@ -11,6 +12,7 @@ import {
   PRINT_ARGS,
   PROJECT_MEMORY_FILES,
 } from './constants.mjs';
+import { STATUS_LINE_FILE_ENV } from './status-line.mjs';
 
 /** @import { BuildOptions, FileToWrite, Invocation } from '../types.d.ts' */
 
@@ -58,7 +60,8 @@ const mcpConfigFile = (opts, name) => {
  * tools, and an allow rule for the Vespiary MCP tools. In `-p` runs a call
  * that needs approval is denied, and plan, default and acceptEdits modes ask
  * for MCP calls. `disableAllHooks` is pinned because these settings override
- * the same key from every other source.
+ * the same key from every other source. The orchestrator's TUI also gets a
+ * status line that saves the usage windows Claude Code passes it.
  *
  * @param {BuildOptions} opts - The run's build options
  * @param {string} name - File name inside `filesDir`
@@ -67,7 +70,7 @@ const mcpConfigFile = (opts, name) => {
  */
 const settingsFile = (opts, name) => {
   const gateCommand = opts.gateCommand?.length ? opts.gateCommand : null;
-  if (!opts.filesDir || (!gateCommand && !opts.mcp)) {
+  if (!opts.filesDir || (!gateCommand && !opts.mcp && !opts.statusLine)) {
     return null;
   }
 
@@ -84,7 +87,21 @@ const settingsFile = (opts, name) => {
     ? { permissions: { allow: [CLAUDE_MCP_ALLOW_RULE] } }
     : {};
 
-  return jsonFile(join(opts.filesDir, name), { ...gate, ...permissions });
+  const statusLine = opts.statusLine
+    ? {
+        statusLine: {
+          type: 'command',
+          command: shellJoin(opts.statusLine.argv),
+          padding: 0,
+        },
+      }
+    : {};
+
+  return jsonFile(join(opts.filesDir, name), {
+    ...gate,
+    ...permissions,
+    ...statusLine,
+  });
 };
 
 /**
@@ -224,6 +241,10 @@ export const buildClaudeInteractive = opts => {
     leading: opts.resume ? [CLAUDE_FLAGS.continue] : [],
     stdin: 'ignore',
   });
+  if (opts.statusLine) {
+    run.env[STATUS_LINE_FILE_ENV] = opts.statusLine.file;
+  }
+
   if (opts.initialPrompt) {
     run.args.push(opts.initialPrompt);
   }

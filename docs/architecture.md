@@ -86,9 +86,10 @@ after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 For each job, the executor:
 
-1. Picks an enabled account for the job's provider, by weight and least recent use, skipping
-   accounts that hit a rate limit within the cooldown and accounts waiting for a
-   [usage limit](#usage-limits) to reset.
+1. Picks an enabled account for the job's provider, by weight, then the most room left in its
+   [usage windows](providers.md#usage-windows), then least recent use, skipping accounts that hit a
+   rate limit within the cooldown, accounts waiting for a [usage limit](#usage-limits) to reset and
+   accounts whose window was last seen full.
 2. Fetches the project into a blobless clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
    ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
@@ -179,6 +180,10 @@ account's credential ends its cooldown.
 | `orchestrator.usage_restored` | info  | The pause ended, with its length                                          |
 | `executor.provider_exhausted` | warn  | Every account of a provider that queued jobs need waits for a reset, once |
 | `executor.provider_available` | info  | An account of that provider is available again                            |
+
+Before a limit is hit, the CLIs report how full the 5-hour and weekly windows are. Jobs and the
+orchestrator record them per account ([usage windows](providers.md#usage-windows)); the orchestrator's
+status, `GET /api/v1/status` and `get_live_status` carry its account's as `usageWindows`.
 
 The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, since }`, or `null`.
 `GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and

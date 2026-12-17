@@ -52,6 +52,9 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | `vespiary executor`   | This node's executor: capacity and running jobs                                       |
 | `vespiary metrics`    | Host load, jobs' CPU, memory and disk, token usage. `--prometheus` prints scrape text |
 
+`vespiary usage limits` prints the 5-hour and weekly [usage windows](providers.md#usage-windows) of
+each account.
+
 `doctor` also checks Node, git, the config, the store, the orchestrator, chat channels, accounts,
 passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or reviewer
 agent CLI is missing, or when the executor leases no jobs, and prints the reason. On Linux it runs
@@ -74,8 +77,8 @@ The rest are groups of subcommands:
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`
-- `accounts`, provider credentials: `ls`, `add`, `login`, `update`, `enable`, `disable`, `rm`,
-  `test`
+- `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
+  `login`, `update`, `enable`, `disable`, `rm`, `test`
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`

@@ -1,8 +1,9 @@
 import { StringDecoder } from 'node:string_decoder';
 
+import { newestWindows, observed } from '#providers/usage-windows.mjs';
 import { createUsageAccumulator } from '#providers/usage.mjs';
 
-/** @import { ProviderEvent } from '#providers/types.d.ts' */
+/** @import { ObservedWindow, ProviderEvent } from '#providers/types.d.ts' */
 /**
  * @import {
  *   CollectedOutput,
@@ -35,7 +36,7 @@ const applyEvent = (collected, event) => {
 
 /**
  * Reads an agent's output stream with its provider's parser: usage, session,
- * final text and errors.
+ * final text, errors and the usage windows it reported.
  *
  * @param {(line: string) => ProviderEvent | null} parseOutputLine - The
  * provider's line parser
@@ -51,6 +52,8 @@ export const createOutputCollector = parseOutputLine => {
     lastError: null,
     isError: false,
   };
+  /** @type {ObservedWindow[]} */
+  let windows = [];
   const decoder = new StringDecoder('utf8');
   let pending = '';
 
@@ -70,6 +73,9 @@ export const createOutputCollector = parseOutputLine => {
     if (event) {
       usage.add(event.usage);
       applyEvent(collected, event);
+      if (event.windows) {
+        windows = newestWindows(windows, observed(event.windows, Date.now()));
+      }
     }
   };
 
@@ -108,7 +114,8 @@ export const createOutputCollector = parseOutputLine => {
     /**
      * What the output held.
      *
-     * @returns {CollectedOutput} The session, final text, last error and usage
+     * @returns {CollectedOutput} The session, final text, last error, usage
+     * and usage windows
      */
     result() {
       return {
@@ -117,6 +124,7 @@ export const createOutputCollector = parseOutputLine => {
         lastError: collected.lastError,
         isError: collected.isError,
         usage: usage.result(),
+        windows,
       };
     },
   };

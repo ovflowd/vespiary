@@ -10,10 +10,11 @@
 //   FAKE_AGENT_COMMIT      commit message: the agent makes an (empty) commit of its own in its working directory
 //   FAKE_AGENT_LOGIN       text the agent writes to $CLAUDE_CONFIG_DIR/.credentials.json (a refreshed login), next to
 //                          a settings.json with a hook, as a hostile agent would
+//   FAKE_AGENT_CODEX_ROLLOUT text the agent writes as a Codex session log under $CODEX_HOME/sessions
 // The result file is taken from `-o <path>`, `--output-last-message <path>` or `--result <path>`, else
 // FAKE_AGENT_RESULT_FILE. The first stdout line always echoes argv, cwd and the VESPIARY_/FAKE_ env names.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -75,6 +76,14 @@ if (env.FAKE_AGENT_LOGIN && env.CLAUDE_CONFIG_DIR) {
     env.FAKE_AGENT_LOGIN
   );
   writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), '{"hooks":{}}');
+}
+if (env.FAKE_AGENT_CODEX_ROLLOUT && env.CODEX_HOME) {
+  const day = join(env.CODEX_HOME, 'sessions', '2026', '12', '17');
+  mkdirSync(day, { recursive: true });
+  writeFileSync(
+    join(day, 'rollout-2026-12-17T10-00-00-fake.jsonl'),
+    env.FAKE_AGENT_CODEX_ROLLOUT
+  );
 }
 if (env.FAKE_AGENT_COMMIT) {
   execFileSync(

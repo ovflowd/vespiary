@@ -2,6 +2,11 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
+import {
+  newestWindows,
+  observed,
+  readWrittenWindows,
+} from '#providers/usage-windows.mjs';
 import { createUsageAccumulator, usageSince } from '#providers/usage.mjs';
 
 import {
@@ -14,6 +19,8 @@ import {
 /**
  * @import {
  *   LineParser,
+ *   ObservedWindow,
+ *   ProviderAdapter,
  *   ProviderEvent,
  *   UsageEntry,
  * } from '#providers/types.d.ts'
@@ -29,6 +36,7 @@ import {
  * @property {string | null} sessionId - The session the provider reported
  * @property {string | null} error - Why the turn failed, once known
  * @property {string} stderr - The end of the provider's stderr
+ * @property {ObservedWindow[]} windows - The usage windows reported so far
  */
 
 /**
@@ -45,6 +53,13 @@ const applyEvent = (turn, event) => {
 
   if (event.sessionId) {
     turn.sessionId = event.sessionId;
+  }
+
+  if (event.windows) {
+    turn.windows = newestWindows(
+      turn.windows,
+      observed(event.windows, Date.now())
+    );
   }
 
   if (event.type === 'text' && event.text) {
@@ -150,7 +165,11 @@ const exited = async (child, turn, command) => {
  * @param
  * {{ command: string, args: string[], env: Record<string, string>, stdin: 'prompt' | 'ignore' }}
  * options.invocation - What to run
- * @param {LineParser} options.parseLine - The adapter's stream parser
+ * @param {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'>}
+ * [options.adapter] - The provider: its stream parser, and where its CLI
+ * writes usage windows
+ * @param {LineParser} [options.parseLine] - A stream parser in place of the
+ * adapter's
  * @param {string} options.cwd - The orchestrator's working directory
  * @param {string} options.prompt - The turn's prompt
  * @param {number} options.timeoutMs - The longest the turn may run
@@ -160,7 +179,8 @@ const exited = async (child, turn, command) => {
  */
 export const runHeadlessTurn = async ({
   invocation,
-  parseLine,
+  adapter,
+  parseLine = adapter?.parseOutputLine ?? (() => null),
   cwd,
   prompt,
   timeoutMs,
@@ -179,6 +199,7 @@ export const runHeadlessTurn = async ({
     sessionId: null,
     error: null,
     stderr: '',
+    windows: [],
   };
   const release = enforceLimits(child, turn, { timeoutMs, signal });
   const exit = exited(child, turn, invocation.command);
@@ -187,6 +208,7 @@ export const runHeadlessTurn = async ({
   child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);
   const exitCode = await exit;
   release();
+  const written = await readWrittenWindows(adapter ?? null, invocation.env);
 
   if (exitCode !== 0 && !turn.error) {
     turn.error =
@@ -199,6 +221,7 @@ export const runHeadlessTurn = async ({
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),
     error: turn.error,
+    windows: newestWindows(turn.windows, written),
   };
 };
 

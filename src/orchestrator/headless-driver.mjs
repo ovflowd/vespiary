@@ -184,7 +184,7 @@ export class HeadlessDriver {
     await runtime.setState('working', { reason });
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
-      parseLine: adapter.parseOutputLine,
+      adapter,
       cwd: runtime.ctx.paths.orchestrator,
       prompt: text,
       timeoutMs: TURN_TIMEOUT_MS,
@@ -210,7 +210,8 @@ export class HeadlessDriver {
   }
 
   /**
-   * Saves the session the turn ran in and records what it spent.
+   * Saves the session the turn ran in and records what it spent and the usage
+   * windows it reported.
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {TurnResult} result - The turn's result
@@ -235,8 +236,8 @@ export class HeadlessDriver {
       });
     }
 
-    await this.runtime.recordUsage(usage.spent, {
-      provider: adapter.id,
+    await this.runtime.recordTurn(usage.spent, result.windows, {
+      adapter,
       accountId,
       model: settings.model,
     });

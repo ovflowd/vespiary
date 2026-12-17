@@ -9,9 +9,17 @@ import {
   ShareBar,
   Stat,
 } from '../components/ui.mjs';
+import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
-import { compact, num, percentOf, totalTokens, usd } from '../lib/format.mjs';
+import {
+  compact,
+  num,
+  percentOf,
+  providerLabel,
+  totalTokens,
+  usd,
+} from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { location, setQuery } from '../lib/router.mjs';
@@ -107,6 +115,47 @@ const PerDay = ({ since }) => {
 };
 
 /**
+ * The 5-hour and weekly usage windows of every account, and of the CLIs' own
+ * logins for runs without an account, as runs last reported them.
+ *
+ * @returns {Markup} The card
+ */
+const Limits = () => {
+  const limits = useResource(
+    signal => api.get('/usage/limits', { signal }),
+    []
+  );
+  /** @type {any[]} */
+  const records = limits.data?.limits ?? [];
+
+  return html`<${Card} title="Usage limits" flush=${true}>
+    <${ErrorNotice} error=${limits.error} retry=${limits.reload} />
+    <${Loaded}
+      loading=${limits.loading}
+      empty=${records.length === 0}
+      fallback=${html`<${Empty} title="No usage limits reported yet"
+        >Claude Code and Codex report them while a job or the orchestrator runs
+        on a subscription login.<//
+      >`}
+    >
+      <${DataTable}
+        caption="Usage limits by account"
+        columns=${['Account', 'Provider', 'Windows']}
+      >
+        ${records.map(
+          record =>
+            html`<tr>
+              <th scope="row">${record.label ?? 'Node login (no account)'}</th>
+              <td>${providerLabel(record.provider)}</td>
+              <td><${UsageWindows} windows=${record.windows} /></td>
+            </tr>`
+        )}
+      <//>
+    <//>
+  <//>`;
+};
+
+/**
  * One group's usage, with its share of the period's tokens.
  *
  * @param {{ row: any, by: string, total: number }} props - The row, the
@@ -186,13 +235,14 @@ export const UsagePage = () => {
 
   return html`<${PageHeader}
       title="Usage"
-      description="Tokens and cost by provider, account, model, day, job or node."
+      description="Tokens and cost by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
     >
       <${UsagePickers} by=${by} since=${since} />
     <//>
     <div class="stack">
       <${ErrorNotice} error=${grouped.error} retry=${grouped.reload} />
       <${Totals} totals=${grouped.data?.totals} />
+      <${Limits} />
       <${PerDay} since=${since} />
       <${Card} title=${`By ${label.toLowerCase()}`} flush=${true}>
         <${Loaded}

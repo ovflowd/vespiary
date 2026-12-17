@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { KV } from './constants.mjs';
 import { readTranscriptUsage } from './transcripts.mjs';
+import { WindowsPoll } from './windows-poll.mjs';
 
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -10,7 +11,7 @@ import { readTranscriptUsage } from './transcripts.mjs';
 /**
  * Counts a tmux session's tokens from the CLI's transcripts, keeping its cursor
  * in the key-value store so a daemon restart continues where the last run
- * stopped.
+ * stopped, and reads its usage windows from the CLI's files.
  */
 export class TranscriptUsage {
   /** @type {UsageSource | null} */
@@ -24,6 +25,7 @@ export class TranscriptUsage {
   constructor(runtime) {
     this.runtime = runtime;
     this.key = `transcripts:${runtime.nodeId}`;
+    this.windows = new WindowsPoll(runtime);
   }
 
   /**
@@ -50,10 +52,13 @@ export class TranscriptUsage {
    *
    * @param {ProviderAdapter} adapter - The session's provider
    * @param {string | null} accountId - The account it runs with
-   * @param {TranscriptCursor | null} cursor - Where its usage starts
+   * @param
+   * {{ cursor: TranscriptCursor | null, env?: Record<string, string> }} from
+   * - Where its usage starts, and its environment (where its CLI writes)
    * @returns {Promise<void>}
    */
-  async start(adapter, accountId, cursor) {
+  async start(adapter, accountId, { cursor, env = {} }) {
+    await this.windows.start(adapter, accountId, env);
     this.#source = cursor
       ? {
           provider: adapter.id,
@@ -74,6 +79,7 @@ export class TranscriptUsage {
    * cursor is that provider's
    */
   async adopt(providerId) {
+    await this.windows.adopt(providerId);
     const saved = await this.runtime.services.kv.get(KV, this.key);
     if (saved?.provider !== providerId) {
       return null;
@@ -91,12 +97,14 @@ export class TranscriptUsage {
   }
 
   /**
-   * Records the usage the transcripts gained since the last read.
+   * Records the usage the transcripts gained since the last read, and the
+   * usage windows when they are due.
    *
    * @returns {Promise<boolean>} True when it spent tokens since: a reply got
    * through
    */
   async collect() {
+    await this.windows.poll();
     const source = this.#source;
     if (!source) {
       return false;
@@ -136,5 +144,6 @@ export class TranscriptUsage {
    */
   clear() {
     this.#source = null;
+    this.windows.clear();
   }
 }
