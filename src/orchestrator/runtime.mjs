@@ -1,16 +1,25 @@
 import { createKeyedLocks } from '#core/schedule.mjs';
+import { cooldownUntil } from '#providers/limits.mjs';
+import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { APPROVAL_MEMORY_MS, KV } from './constants.mjs';
-import { initialGuardState } from './guard.mjs';
+import { initialGuardState, usageLimitedOf } from './guard.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Clock } from '#core/types.d.ts' */
-/** @import { ProviderAdapter, UsageEntry } from '#providers/types.d.ts' */
+/**
+ * @import {
+ *   ProviderAdapter,
+ *   UsageEntry,
+ *   UsageLimit,
+ * } from '#providers/types.d.ts'
+ */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
  *   DecidedApproval,
+ *   GuardAction,
  *   GuardState,
  *   Observation,
  *   OrchestratorState,
@@ -55,6 +64,9 @@ export class OrchestratorRuntime {
   #locks = createKeyedLocks();
 
   #guardSaved = '';
+
+  /** The usage-limit pause last written for the other modules. */
+  #limitSaved = '';
 
   /**
    * Creates the runtime of one controller.
@@ -156,10 +168,50 @@ export class OrchestratorRuntime {
    * @param {string} kind - The alert's kind
    * @param {'info' | 'warn' | 'error'} level - How bad it is
    * @param {string} text - What to tell them
+   * @param {{ broadcast?: boolean }} [options] - Send it to every channel
+   * whatever the progress level
    * @returns {Promise<void>}
    */
-  async alert(kind, level, text) {
-    await this.#append('alert', { level, kind, text });
+  async alert(kind, level, text, options = {}) {
+    await this.#append('alert', {
+      level,
+      kind,
+      text,
+      ...(options.broadcast && { broadcast: true }),
+    });
+  }
+
+  /**
+   * Raises a guard's alert.
+   *
+   * @param {Extract<GuardAction, { type: 'alert' }>} action - The alert
+   * @returns {Promise<void>}
+   */
+  async raise({ kind, level, text, broadcast }) {
+    await this.alert(kind, level, text, { broadcast });
+  }
+
+  /**
+   * Writes the usage-limit pause where the status and the chat auto-reply read
+   * it, when it started, changed or ended.
+   *
+   * @returns {Promise<void>}
+   */
+  async publishUsageLimit() {
+    const limited = usageLimitedOf(this.guard.usageLimit);
+    const json = JSON.stringify(limited);
+    if (json === this.#limitSaved) {
+      return;
+    }
+
+    const { namespace, key } = USAGE_LIMITED_KV;
+    if (limited) {
+      await this.services.kv.set(namespace, key, limited);
+    } else {
+      await this.services.kv.delete(namespace, key);
+    }
+
+    this.#limitSaved = json;
   }
 
   /**
@@ -181,6 +233,27 @@ export class OrchestratorRuntime {
    */
   async logNudge(data) {
     await this.#append('orchestrator.nudged', data);
+  }
+
+  /**
+   * Blames the account a turn failed on: cooled down until the reset on a
+   * usage limit, else its last error.
+   *
+   * @param {string} accountId - The account
+   * @param {string} error - The error
+   * @param {UsageLimit | null} limit - The usage limit it is, if any
+   * @returns {Promise<void>}
+   */
+  async blameAccount(accountId, error, limit) {
+    const { accounts } = this.services;
+    if (limit) {
+      await accounts.setCooldown(accountId, {
+        until: cooldownUntil(limit, this.clock.now()),
+        error,
+      });
+    } else {
+      await accounts.setError(accountId, error);
+    }
   }
 
   /**

@@ -93,18 +93,19 @@ export class TranscriptUsage {
   /**
    * Records the usage the transcripts gained since the last read.
    *
-   * @returns {Promise<void>}
+   * @returns {Promise<boolean>} True when it spent tokens since: a reply got
+   * through
    */
   async collect() {
     const source = this.#source;
     if (!source) {
-      return;
+      return false;
     }
 
     try {
       const read = await readTranscriptUsage(source.cursor, source.parseLine);
       if (isDeepStrictEqual(read.cursor, source.cursor)) {
-        return;
+        return false;
       }
 
       source.cursor = read.cursor;
@@ -114,11 +115,17 @@ export class TranscriptUsage {
         model: null,
       });
       await this.#save();
+
+      return read.entries.some(
+        entry => entry.inputTokens + entry.outputTokens > 0
+      );
     } catch (error) {
       this.runtime.log.warn(
         { err: error },
         "could not read the orchestrator's transcripts for its usage"
       );
+
+      return false;
     }
   }
 

@@ -1,6 +1,7 @@
 import { every, withTimeout } from '#core/schedule.mjs';
 
 import { STOP_DRAIN_MS } from './constants.mjs';
+import { watchExhaustion } from './exhaustion.mjs';
 import { capacity, fill, release, tick } from './leasing.mjs';
 import { heartbeat, monitor } from './monitor.mjs';
 import { tryReady } from './readiness.mjs';
@@ -71,6 +72,7 @@ const schedule = runtime => {
     every(pollMs, () => tick(runtime), onError),
     every(heartbeatMs, () => heartbeat(runtime), onError),
     every(monitorMs, () => monitor(runtime), onError),
+    every(heartbeatMs, () => watchExhaustion(runtime), onError),
   ];
 };
 

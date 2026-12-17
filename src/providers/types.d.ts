@@ -191,6 +191,18 @@ export interface PaneHints {
   busy: RegExp[];
   ready: RegExp[];
   dialog: RegExp[];
+  /** The first line of a usage-limit notice in a reply. */
+  limited: RegExp[];
+  /** A prompt the CLI took (in its history, not the input box). */
+  prompt: RegExp[];
+  /** The first line of the CLI's reply to a prompt. */
+  reply: RegExp[];
+}
+
+/** A usage limit a provider reported, and when it resets if it said. */
+export interface UsageLimit {
+  text: string;
+  resetsAt: number | null;
 }
 
 /** How a person signs the CLI in for a `cli_login` account. */

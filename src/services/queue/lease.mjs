@@ -39,6 +39,17 @@ const LABELS_FIT = {
 };
 
 /**
+ * Holds a job while its account waits for a usage limit to reset: every
+ * enabled account of its provider (a provider without accounts runs on the
+ * CLI's own login), or the account it is pinned to. Binds the time twice.
+ */
+const NOT_LIMITED = `jobs.provider NOT IN (
+         SELECT provider FROM accounts WHERE enabled = 1
+         GROUP BY provider HAVING MIN(COALESCE(cooldown_until, 0)) > ?)
+       AND (jobs.account_id IS NULL OR jobs.account_id NOT IN (
+         SELECT id FROM accounts WHERE cooldown_until > ?))`;
+
+/**
  * The job an earlier request with the same id leased, when the node still
  * holds it: a request repeated because its response was lost gets that job.
  *
@@ -95,7 +106,8 @@ const hasRoom = async ({ store }, { nodeId, capacity }) => {
 /**
  * The first queued jobs the node can take, in scheduling order. Eligibility
  * is filtered here, not after the LIMIT, so jobs this node cannot take never
- * hide ones it can.
+ * hide ones it can. Jobs whose accounts wait for a usage limit to reset stay
+ * queued rather than fail.
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
@@ -112,12 +124,15 @@ const findCandidates = ({ store }, request, now) => {
     params.push(...request.projects);
   }
 
+  params.push(now, now);
+
   return store.all(
     `SELECT * FROM jobs
      WHERE state = 'queued' AND (available_at IS NULL OR available_at <= ?)
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
+       AND ${NOT_LIMITED}
      ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES}`,
     params
   );
@@ -378,6 +393,7 @@ export const fail = async (deps, id, token, failure) => {
       error: failure.error,
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,
+      usageLimited: failure.usageLimited,
       guardToken: token,
     });
   });

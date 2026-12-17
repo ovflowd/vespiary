@@ -137,6 +137,66 @@ describe('accounts service', () => {
     );
   });
 
+  it('rules a usage-limited account out until its reset, and reports exhausted providers', async () => {
+    const accounts = t.services.accounts;
+    const make = (/** @type {string} */ label) =>
+      accounts.create({
+        provider: 'claude',
+        label,
+        authKind: 'api_key',
+        secret: label,
+      });
+    const a = await make('a');
+    const b = await make('b');
+    await accounts.create({
+      provider: 'codex',
+      label: 'free',
+      authKind: 'cli_login',
+    });
+    const now = t.clock.now();
+    await accounts.setCooldown(a.id, {
+      until: now + 3 * 3_600_000,
+      error: 'usage limit: weekly',
+    });
+    const one = await accounts.get(a.id);
+    assert.equal(one.cooldownUntil, now + 3 * 3_600_000);
+    assert.equal(one.lastError, 'usage limit: weekly');
+
+    // Long past the 15-minute error cooldown, still out until the reset.
+    t.clock.advance(60 * 60_000);
+    const left = await accounts.candidates('claude');
+    assert.deepEqual(
+      left.map(account => account.label),
+      ['b']
+    );
+    const none = await accounts.exhausted();
+    assert.deepEqual(none, []);
+
+    await accounts.setCooldown(b.id, {
+      until: now + 2 * 3_600_000,
+      error: 'usage limit: 5-hour',
+    });
+    const all = await accounts.exhausted();
+    assert.deepEqual(all, [{ provider: 'claude', until: now + 2 * 3_600_000 }]);
+    // Nothing is free: the orchestrator still gets the one back first.
+    const fallback = await accounts.pick('claude');
+    assert.equal(fallback?.label, 'b');
+
+    t.clock.advance(60 * 60_000);
+    const reset = await accounts.exhausted();
+    assert.deepEqual(reset, []);
+    const back = await accounts.candidates('claude');
+    assert.deepEqual(
+      back.map(account => account.label),
+      ['b']
+    );
+
+    // A new credential clears the cooldown.
+    await accounts.update(a.id, { secret: 'a2' });
+    const cleared = await accounts.get(a.id);
+    assert.equal(cleared.cooldownUntil, null);
+  });
+
   it('tests an account through the provider tester', async () => {
     const account = await t.services.accounts.create({
       provider: 'codex',

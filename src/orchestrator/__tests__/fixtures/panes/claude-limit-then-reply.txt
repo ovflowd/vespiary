@@ -1,0 +1,16 @@
+> [WhatsApp] Claudio: any news on the review?
+  ⎿  You've hit your weekly limit · resets Dec 19, 12am (UTC)
+     /usage-credits to finish what you're working on.
+
+> Your usage limit should have reset. Pick up your loop where it stopped.
+  (automatic retry from Vespiary after your usage limit)
+
+⏺ vespiary - get_live_status (MCP)(format: "markdown")
+  ⎿  # Vespiary live status (2026-12-19 00:05 UTC)
+
+⏺ The review job finished; answering Claudio now.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts

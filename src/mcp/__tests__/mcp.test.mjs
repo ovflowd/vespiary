@@ -667,5 +667,29 @@ describe('MCP server', () => {
     };
     assert.deepEqual(picked(live.data.orchestrator), expected);
     assert.deepEqual(picked(status.orchestrator), expected);
+    assert.equal(live.data.orchestrator.usageLimited, null);
+    assert.equal(status.orchestrator.usageLimited, null);
+  });
+
+  it('reports a usage-limit pause in the live status and GET /status', async () => {
+    const limited = {
+      text: "You've hit your weekly limit · resets Jan 3, 12am (UTC)",
+      resetsAt: Date.UTC(2026, 0, 3),
+      since: Date.UTC(2026, 0, 1),
+    };
+    await d.services.kv.set('orchestrator', 'usageLimited', limited);
+    const live = await ok(clients.observer, 'get_live_status', {
+      format: 'json',
+    });
+    const text = await ok(clients.observer, 'get_live_status', {});
+    const response = await d.adminFetch('/api/v1/status');
+    const status = await response.json();
+    await d.services.kv.delete('orchestrator', 'usageLimited');
+    assert.deepEqual(live.data.orchestrator.usageLimited, limited);
+    assert.deepEqual(status.orchestrator.usageLimited, limited);
+    assert.match(
+      text.text,
+      /Paused on its usage limit since 2026-01-01T00:00:00.000Z; resets 2026-01-03 00:00 UTC/
+    );
   });
 });

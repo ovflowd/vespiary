@@ -10,7 +10,15 @@
  * back-off pokes it when nothing is flagged at all. Two nudges without effect
  * escalate to a restart (`--continue` keeps the conversation). It never types
  * while a dialog is open: a keypress could answer it.
+ *
+ * On its provider's usage limit the CLI refuses every prompt until the reset,
+ * which looked like plain idleness: nudges, heartbeats, restarts and stale
+ * alerts, all useless, and no word to the humans for hours. So a limit notice
+ * pauses all of that, tells everyone once, retries once after the reset (the
+ * CLI only tries again on a new prompt) and says when it is back.
  */
+
+import { describeReset, USAGE_LIMIT_FALLBACK_MS } from '#providers/limits.mjs';
 
 import {
   ALERT_COOLDOWN_MS,
@@ -19,8 +27,14 @@ import {
   NUDGES_BEFORE_RESTART,
   STALE_ALERT_MS,
   STALE_PENDING_MS,
+  USAGE_RESTORED_BUSY_TICKS,
 } from './constants.mjs';
-import { hasPendingWork, HEARTBEAT_TEXT, nudgeText } from './messages.mjs';
+import {
+  hasPendingWork,
+  HEARTBEAT_TEXT,
+  nudgeText,
+  usageRetryText,
+} from './messages.mjs';
 
 /**
  * @import {
@@ -32,6 +46,8 @@ import { hasPendingWork, HEARTBEAT_TEXT, nudgeText } from './messages.mjs';
  *   GuardStatus,
  *   PaneObservation,
  *   PendingWork,
+ *   UsageLimited,
+ *   UsageLimitEpisode,
  * } from './types.d.ts'
  */
 
@@ -53,6 +69,7 @@ export const initialGuardState = now => ({
   jobNudges: {},
   alerts: {},
   dialog: null,
+  usageLimit: null,
 });
 
 /**
@@ -290,6 +307,148 @@ const staleAlert = (state, { now, idleMs, dialog }) => {
 };
 
 /**
+ * Minutes or hours and minutes, for an alert.
+ *
+ * @param {number} ms - A duration
+ * @returns {string} "45 min" or "3 h 20 min"
+ */
+const duration = ms => {
+  const minutes = Math.round(ms / 60_000);
+
+  return minutes < 60
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+
+/**
+ * Starts a usage-limit pause on a notice, or follows one: a newer notice
+ * updates its reset, and busy for a few ticks in a row or tokens spent end it.
+ *
+ * @param {GuardState} state - The guard state, updated in place
+ * @param {PaneObservation} observation - What the session shows
+ * @param {{ now: number, settings: GuardSettings }} input - The current time
+ * and the guard settings
+ * @returns {GuardAction | null} The pause or restored alert, if one is due
+ */
+const trackUsageLimit = (state, observation, { now, settings }) => {
+  const episode = state.usageLimit;
+  const limited = observation.limited ?? null;
+  if (!episode) {
+    if (!limited || observation.busy) {
+      return null;
+    }
+
+    state.usageLimit = {
+      ...limited,
+      since: now,
+      retriedFor: null,
+      busyTicks: 0,
+    };
+
+    return settings.usageLimitAlert
+      ? {
+          type: 'alert',
+          kind: 'orchestrator.usage_limited',
+          level: 'warn',
+          broadcast: true,
+          text: `The orchestrator is paused: its provider's usage limit was reached ("${limited.text}"). It resets ${describeReset(limited.resetsAt)}. Running jobs keep going, and messages are saved for when it resumes.`,
+        }
+      : null;
+  }
+
+  const busyTicks = observation.busy ? episode.busyTicks + 1 : 0;
+  if (observation.activity || busyTicks >= USAGE_RESTORED_BUSY_TICKS) {
+    state.usageLimit = null;
+    state.lastActivityAt = now;
+    state.nudgesInRow = 0;
+
+    return settings.usageLimitAlert
+      ? {
+          type: 'alert',
+          kind: 'orchestrator.usage_restored',
+          level: 'info',
+          broadcast: true,
+          text: `The orchestrator is working again after a ${duration(now - episode.since)} pause on its usage limit.`,
+        }
+      : null;
+  }
+
+  const newer = limited && !observation.busy ? limited : {};
+  state.usageLimit = { ...episode, ...newer, busyTicks };
+
+  return null;
+};
+
+/**
+ * When a paused orchestrator is retried: at its reset, or an hour after the
+ * notice when it gave none.
+ *
+ * @param {UsageLimitEpisode} episode - The pause
+ * @returns {number} The time
+ */
+const retryAt = episode =>
+  episode.resetsAt ?? episode.since + USAGE_LIMIT_FALLBACK_MS;
+
+/**
+ * Whether a headless orchestrator's wakes wait: paused on a usage limit whose
+ * retry is not due yet.
+ *
+ * @param {UsageLimitEpisode | null} episode - The pause, if any
+ * @param {number} now - The current time
+ * @returns {boolean} True while wakes wait
+ */
+export const holdsWakes = (episode, now) =>
+  episode !== null && now < retryAt(episode);
+
+/**
+ * One nudge once the reset has passed and the notice still shows: the CLI only
+ * tries again on a new prompt.
+ *
+ * @param {GuardState} state - The guard state, updated in place
+ * @param {object} input - The tick's inputs
+ * @param {number} input.now - The current time
+ * @param {PaneObservation} input.observation - What the session shows
+ * @param {PendingWork} input.pending - The waiting work
+ * @returns {GuardAction | null} The nudge, if one is due
+ */
+const usageRetry = (state, { now, observation, pending }) => {
+  const episode = state.usageLimit;
+  if (
+    !episode ||
+    !observation.limited ||
+    observation.busy ||
+    observation.dialog
+  ) {
+    return null;
+  }
+
+  const due = retryAt(episode);
+  if (now < due || episode.retriedFor === due) {
+    return null;
+  }
+
+  state.usageLimit = { ...episode, retriedFor: due };
+  state.lastNudgeAt = now;
+
+  return {
+    type: 'nudge',
+    text: usageRetryText(pending),
+    jobIds: pending.jobs.map(job => job.id),
+  };
+};
+
+/**
+ * The pause as the status shows it.
+ *
+ * @param {UsageLimitEpisode | null} episode - The pause, if any
+ * @returns {UsageLimited | null} Its notice, reset and start
+ */
+export const usageLimitedOf = episode =>
+  episode
+    ? { text: episode.text, resetsAt: episode.resetsAt, since: episode.since }
+    : null;
+
+/**
  * The session's status for the dashboard.
  *
  * @param {{ busy: boolean, stale: boolean }} view - Whether it is busy, and
@@ -302,6 +461,35 @@ const statusOf = ({ busy, stale }) => {
   }
 
   return stale ? 'stale' : 'idle';
+};
+
+/**
+ * A pass while paused on a usage limit: only the pause's own alerts, dialogs
+ * and the retry after the reset.
+ *
+ * @param {GuardState} state - The guard state, updated in place
+ * @param {object} input - The tick's inputs
+ * @param {number} input.now - The current time
+ * @param {PaneObservation} input.observation - What the session shows
+ * @param {PendingWork} input.pending - The waiting work
+ * @param {number} input.dialogAlertMs - The dialog alert threshold
+ * @param {(GuardAction | null)[]} earlier - Actions already decided
+ * @returns {GuardResult} The new state, the status and the actions
+ */
+const pausedResult = (state, input, earlier) => {
+  const { now, observation, pending, dialogAlertMs } = input;
+
+  return {
+    state,
+    status: observation.busy ? 'working' : 'idle',
+    idleMs: now - state.lastActivityAt,
+    pending,
+    actions: [
+      ...earlier,
+      watchDialog(state, observation, { now, dialogAlertMs }),
+      usageRetry(state, { now, observation, pending }),
+    ].filter(action => action !== null),
+  };
 };
 
 /**
@@ -336,6 +524,13 @@ export const evaluateGuard = ({
   }
 
   trackActivity(state, observation, now);
+  const limitAlert = trackUsageLimit(state, observation, { now, settings });
+  if (state.usageLimit) {
+    return pausedResult(state, { now, observation, pending, dialogAlertMs }, [
+      limitAlert,
+    ]);
+  }
+
   const idleMs = now - state.lastActivityAt;
   const waiting = hasPendingWork(pending);
   const stale = !observation.busy && waiting && idleMs >= STALE_PENDING_MS;
@@ -345,6 +540,7 @@ export const evaluateGuard = ({
 
   const quiet = !observation.busy && !observation.dialog;
   const actions = [
+    limitAlert,
     watchDialog(state, observation, { now, dialogAlertMs }),
     stale
       ? staleAlert(state, { now, idleMs, dialog: observation.dialog })

@@ -1,0 +1,13 @@
+⏺ vespiary - set_status (MCP)(text: "Reviewing PR 41, queue empty")
+  ⎿  Status published.
+
+⏺ Board updated. Waiting for the review job.
+
+> [WhatsApp] Claudio: any news on the review?
+  ⎿  You've hit your weekly limit · resets Dec 19, 12am (UTC)
+     /usage-credits to finish what you're working on.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts

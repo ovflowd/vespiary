@@ -1,5 +1,6 @@
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
+import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../helpers.mjs';
@@ -61,6 +62,10 @@ const getStatus = async ctx => {
     since: startOfUtcDay(now),
   });
   const orchestrator = await services.eventsLog.latest('orchestrator.state');
+  const usageLimited = await services.kv.get(
+    USAGE_LIMITED_KV.namespace,
+    USAGE_LIMITED_KV.key
+  );
   const nodes = await services.nodes.list();
 
   return {
@@ -69,20 +74,23 @@ const getStatus = async ctx => {
       ctx,
       nodes.find(node => node.id === nodeId)
     ),
-    orchestrator: orchestrator
-      ? {
-          ...orchestrator.data,
-          at: orchestrator.at,
-          nodeId: orchestrator.nodeId,
-        }
-      : {
-          state: 'unknown',
-          at: null,
-          nodeId: null,
-          provider: null,
-          model: null,
-          mode: null,
-        },
+    orchestrator: {
+      ...(orchestrator
+        ? {
+            ...orchestrator.data,
+            at: orchestrator.at,
+            nodeId: orchestrator.nodeId,
+          }
+        : {
+            state: 'unknown',
+            at: null,
+            nodeId: null,
+            provider: null,
+            model: null,
+            mode: null,
+          }),
+      usageLimited: usageLimited ?? null,
+    },
     jobs: counts,
     requests: { open: openRequests },
     approvals: { pending: pendingApprovals },

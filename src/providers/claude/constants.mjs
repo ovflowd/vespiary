@@ -66,8 +66,20 @@ export const CLAUDE_CREDENTIAL_ENV = Object.freeze([
   'CLAUDE_CONFIG_DIR',
 ]);
 
+/**
+ * A prompt it took shows as `> text` in its history, and its reply starts with
+ * ⏺ (● on some terminals) or, for a notice, ⎿. A usage-limit notice is a ⎿
+ * line that starts with the limit, e.g. "⎿  You've hit your weekly limit ·
+ * resets Dec 19, 12am (UTC)" or "⎿  5-hour limit reached ∙ resets 3pm".
+ */
 export const CLAUDE_PANE_HINTS = Object.freeze({
   busy: [...COMMON_BUSY],
   ready: [/\? for shortcuts/i, /^\s*[>❯]\s*$/m],
   dialog: [...COMMON_DIALOG, /Do you want to use this API key\?/],
+  limited: [
+    /^\s*⎿\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
+    /^\s*⎿\s+(?:Claude (?:AI )?usage|[\w-]+) limit reached\b/i,
+  ],
+  prompt: [/^[>❯] \S/],
+  reply: [/^\s*[⏺●⎿]/],
 });

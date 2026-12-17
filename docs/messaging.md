@@ -68,6 +68,9 @@ instructions.
   - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
 - **Questions, blockers and alerts** from the orchestrator (`notify_humans`), mentioning only the
   people or roles it names.
+- **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
+  orchestrator and when it resumes, to every channel whatever the progress level. Someone who writes
+  during the pause gets one reply saying their message is saved and when the limit resets.
 - **Approvals**, with a short reference such as `K7Q2`, mentioning owners and approvers. Only
   Vespiary sends these: the orchestrator and the API cannot post an approval message.
 - **A daily brief** at `messaging.progress.dailyBrief` (11:00 by default, in `instance.timezone`).

@@ -70,4 +70,7 @@ export const GROK_PANE_HINTS = Object.freeze({
   busy: [/send a message to interrupt/i, ...OPENCODE_PANE_HINTS.busy],
   ready: [...OPENCODE_PANE_HINTS.ready],
   dialog: [...OPENCODE_PANE_HINTS.dialog],
+  limited: [],
+  prompt: [],
+  reply: [],
 });

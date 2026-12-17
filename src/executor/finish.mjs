@@ -1,12 +1,16 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { readTail } from '#core/fs.mjs';
+import {
+  cooldownUntil,
+  SHORT_RATE_LIMIT_PATTERN,
+  usageLimitOf,
+} from '#providers/limits.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
 import { signingConfig } from './commit-signing.mjs';
 import {
   RATE_LIMIT_NOTE_CHARS,
-  RATE_LIMIT_PATTERN,
   STDERR_TAIL,
   SUMMARY_CHARS,
 } from './constants.mjs';
@@ -17,6 +21,7 @@ import { bestEffort } from './runtime.mjs';
 import { settle } from './settle.mjs';
 import { saveState } from './state.mjs';
 
+/** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
 /**
@@ -183,8 +188,51 @@ const succeed = async (runtime, item, { status, metadata }) => {
 };
 
 /**
+ * Rules the job's account out after a limit: until the reset on a usage limit,
+ * for the short cooldown on a rate limit.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ failure: string, output: string, limit: UsageLimit | null, now: number }}
+ * failed - Why it failed, the output that said so, the usage limit if it was
+ * one, and the time
+ * @returns {Promise<void>}
+ */
+const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
+  const { accountId } = item.state;
+  if (!accountId) {
+    return;
+  }
+
+  const { accounts } = runtime.ctx.services;
+  if (limit) {
+    await bestEffort(
+      runtime,
+      { what: 'mark the account usage limited', jobId: item.id },
+      () =>
+        accounts.setCooldown(accountId, {
+          until: cooldownUntil(limit, now),
+          error: `usage limit: ${limit.text.slice(0, RATE_LIMIT_NOTE_CHARS)}`,
+        })
+    );
+  } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
+    await bestEffort(
+      runtime,
+      { what: 'mark the account rate limited', jobId: item.id },
+      () =>
+        accounts.setError(
+          accountId,
+          `rate limited: ${failure.slice(0, RATE_LIMIT_NOTE_CHARS)}`
+        )
+    );
+  }
+};
+
+/**
  * Fails the job (retryable unless it timed out or its agent could not start),
- * marking its account rate limited when the failure says so.
+ * cooling its account down after a rate or usage limit. A usage limit is the
+ * account's, not the job's: the job goes back to the queue without using up an
+ * attempt, and waits there while no account of its provider is free.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -200,18 +248,11 @@ const fail = async (runtime, item, status) => {
     { maxBytes: STDERR_TAIL.maxBytes }
   );
   const failure = describeFailure(item, status, stderrTail);
-  const { accountId } = item.state;
-  if (accountId && RATE_LIMIT_PATTERN.test(`${failure}\n${stderrTail}`)) {
-    await bestEffort(
-      runtime,
-      { what: 'mark the account rate limited', jobId: item.id },
-      () =>
-        runtime.ctx.services.accounts.setError(
-          accountId,
-          `rate limited: ${failure.slice(0, RATE_LIMIT_NOTE_CHARS)}`
-        )
-    );
-  }
+  const output = `${failure}\n${stderrTail}`;
+  const now = runtime.ctx.clock.now();
+  const limit =
+    status && item.stopping === null ? usageLimitOf(output, now) : null;
+  await coolAccount(runtime, item, { failure, output, limit, now });
 
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
@@ -219,6 +260,12 @@ const fail = async (runtime, item, status) => {
       retryable:
         item.stopping !== 'timeout' && status?.reason !== 'spawn-error',
       exitCode: status?.exitCode ?? null,
+      // Without an account to cool down, the job itself waits for the reset.
+      ...(limit && {
+        usageLimited: {
+          availableAt: item.state.accountId ? now : cooldownUntil(limit, now),
+        },
+      }),
     })
   );
   runtime.log.warn({ jobId: item.id, error: failure }, 'job failed');

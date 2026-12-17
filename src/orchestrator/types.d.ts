@@ -7,6 +7,7 @@ import type {
   Invocation,
   ProviderAdapter,
   UsageEntry,
+  UsageLimit,
 } from '#providers/types.d.ts';
 import type { Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
@@ -77,6 +78,22 @@ export interface GuardState {
   /** Last time each alert key fired. */
   alerts: Record<string, number>;
   dialog: { signature: string; since: number } | null;
+  /** The usage-limit pause going on, if any. */
+  usageLimit: UsageLimitEpisode | null;
+}
+
+/** A pause of the orchestrator on its provider's usage limit. */
+export interface UsageLimitEpisode extends UsageLimit {
+  since: number;
+  /** The reset the guard already retried after, so it nudges once per reset. */
+  retriedFor: number | null;
+  /** Ticks in a row it was seen busy: one could be the retry failing again. */
+  busyTicks: number;
+}
+
+/** The usage-limit pause as the status and the other modules see it. */
+export interface UsageLimited extends UsageLimit {
+  since: number;
 }
 
 /** What the guard sees of the session at one tick. */
@@ -85,13 +102,24 @@ export interface PaneObservation {
   busy: boolean;
   dialog: boolean;
   signature: string | null;
+  /** A usage-limit notice as its newest reply (tmux) or last turn (headless). */
+  limited?: UsageLimit | null;
+  /** It used tokens since the last tick: a reply got through. */
+  activity?: boolean;
 }
 
 export type GuardAction =
   | { type: 'nudge'; text: string; jobIds: string[] }
   | { type: 'heartbeat'; text: string }
   | { type: 'restart'; reason: string }
-  | { type: 'alert'; kind: string; level: 'warn' | 'error'; text: string };
+  | {
+      type: 'alert';
+      kind: string;
+      level: 'info' | 'warn' | 'error';
+      text: string;
+      /** Sent to every channel whatever the progress level. */
+      broadcast?: boolean;
+    };
 
 export type GuardStatus = 'working' | 'idle' | 'stale' | 'stopped';
 
@@ -117,6 +145,7 @@ export interface PaneView {
   busy: boolean;
   ready: boolean;
   dialog: boolean;
+  limited: UsageLimit | null;
 }
 
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
@@ -253,6 +282,8 @@ export interface OrchestratorStatus {
   lastHeartbeatAt: number | null;
   lastRestartAt: number | null;
   nudgesInRow: number;
+  /** Paused on the provider's usage limit since then, until the reset. */
+  usageLimited: UsageLimited | null;
   error: string | null;
   /** How the last headless turn ended. */
   lastTurn?: Omit<LastTurn, 'text'>;

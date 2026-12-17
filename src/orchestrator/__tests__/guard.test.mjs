@@ -6,9 +6,16 @@ import {
   STALE_ALERT_MS,
   STALE_PENDING_MS,
 } from '../constants.mjs';
-import { evaluateGuard, initialGuardState, markTyped } from '../guard.mjs';
+import {
+  evaluateGuard,
+  holdsWakes,
+  initialGuardState,
+  markTyped,
+  usageLimitedOf,
+} from '../guard.mjs';
 import { HEARTBEAT_TEXT } from '../messages.mjs';
 
+/** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { GuardAction, GuardState, PendingWork } from '../types.d.ts' */
 
 const MIN = 60_000;
@@ -19,6 +26,7 @@ const SETTINGS = {
   restartAfterIdleSec: 2100,
   restartMinIntervalSec: 3600,
   heartbeatAfterMin: [30, 60, 120],
+  usageLimitAlert: true,
 };
 /** @type {PendingWork} */
 const NOTHING = { requests: [], jobs: [], approvals: [] };
@@ -54,7 +62,7 @@ function harness(overrides = {}) {
     },
     /**
      * @param
-     * {{ busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork }}
+     * {{ busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean }}
      * [observation]
      */
     observe({
@@ -63,11 +71,13 @@ function harness(overrides = {}) {
       signature = 'pane-a',
       alive = true,
       pending = NOTHING,
+      limited = null,
+      activity = false,
     } = {}) {
       const result = evaluateGuard({
         now,
         state,
-        observation: { alive, busy, dialog, signature },
+        observation: { alive, busy, dialog, signature, limited, activity },
         pending,
         settings,
         dialogAlertMs: 10 * MIN,
@@ -84,6 +94,13 @@ function harness(overrides = {}) {
  */
 const ofType = (actions, type) =>
   actions.filter(action => action.type === type);
+
+/**
+ * @param {GuardAction[]} actions
+ * @param {string} kind
+ */
+const alertsOf = (actions, kind) =>
+  actions.filter(action => action.type === 'alert' && action.kind === kind);
 
 describe('orchestrator guard policy', () => {
   it('treats a fresh session as active and nudges only after the idle threshold', () => {
@@ -354,5 +371,187 @@ describe('orchestrator guard policy', () => {
       dialogAlertMs: MIN,
     });
     assert.deepEqual(state, frozen);
+  });
+
+  describe('on a usage limit', () => {
+    const RESET = START + 5 * 60 * MIN;
+    /** @type {UsageLimit} */
+    const WEEKLY = {
+      text: "You've hit your weekly limit · resets 5am (UTC)",
+      resetsAt: RESET,
+    };
+
+    it('neither nudges, heartbeats, restarts nor reports stale work while limited', () => {
+      const guard = harness();
+      /** @type {GuardAction[]} */
+      const seen = [];
+      for (let step = 0; step < 4 * 30; step += 1) {
+        const result = guard.observe({ pending: REQUEST, limited: WEEKLY });
+        seen.push(...result.actions);
+        assert.notEqual(result.status, 'stale');
+        guard.advance(2 * MIN);
+      }
+
+      assert.equal(guard.now < RESET, true);
+      assert.deepEqual(ofType(seen, 'nudge'), []);
+      assert.deepEqual(ofType(seen, 'heartbeat'), []);
+      assert.deepEqual(ofType(seen, 'restart'), []);
+      assert.deepEqual(alertsOf(seen, 'orchestrator.stale'), []);
+      assert.deepEqual(usageLimitedOf(guard.state.usageLimit), {
+        ...WEEKLY,
+        since: START,
+      });
+    });
+
+    it('raises exactly one alert per episode, to everyone', () => {
+      const guard = harness();
+      /** @type {GuardAction[]} */
+      const seen = [];
+      for (let step = 0; step < 50; step += 1) {
+        seen.push(...guard.observe({ limited: WEEKLY }).actions);
+        // The notice scrolling away or a moment busy does not end it.
+        guard.advance(MIN);
+        seen.push(...guard.observe({ signature: `p-${step}` }).actions);
+        guard.advance(MIN);
+        seen.push(...guard.observe({ busy: true, signature: 'b' }).actions);
+        guard.advance(MIN);
+      }
+
+      const alerts = alertsOf(seen, 'orchestrator.usage_limited');
+      assert.equal(alerts.length, 1);
+      assert.deepEqual(alerts[0], {
+        type: 'alert',
+        kind: 'orchestrator.usage_limited',
+        level: 'warn',
+        broadcast: true,
+        text:
+          'The orchestrator is paused: its provider\'s usage limit was reached ("You\'ve hit your weekly limit · resets 5am (UTC)"). ' +
+          'It resets 2026-01-01 05:00 UTC. Running jobs keep going, and messages are saved for when it resumes.',
+      });
+      assert.deepEqual(alertsOf(seen, 'orchestrator.usage_restored'), []);
+    });
+
+    it('raises no alert with usageLimitAlert off, but still pauses', () => {
+      const guard = harness({ usageLimitAlert: false });
+      const first = guard.observe({ pending: REQUEST, limited: WEEKLY });
+      assert.deepEqual(first.actions, []);
+      guard.advance(60 * MIN);
+      const later = guard.observe({ pending: REQUEST, limited: WEEKLY });
+      assert.deepEqual(later.actions, []);
+    });
+
+    it('does not start an episode while busy', () => {
+      const guard = harness();
+      const busy = guard.observe({ busy: true, limited: WEEKLY });
+      assert.equal(busy.state.usageLimit, null);
+    });
+
+    it('says when it is back, busy twice in a row or spending tokens', () => {
+      const guard = harness();
+      guard.observe({ limited: WEEKLY });
+      guard.advance(200 * MIN);
+      const once = guard.observe({ busy: true, signature: 'b-1' });
+      assert.deepEqual(
+        alertsOf(once.actions, 'orchestrator.usage_restored'),
+        []
+      );
+      guard.advance(MIN);
+      const twice = guard.observe({ busy: true, signature: 'b-2' });
+      assert.deepEqual(alertsOf(twice.actions, 'orchestrator.usage_restored'), [
+        {
+          type: 'alert',
+          kind: 'orchestrator.usage_restored',
+          level: 'info',
+          broadcast: true,
+          text: 'The orchestrator is working again after a 3 h 21 min pause on its usage limit.',
+        },
+      ]);
+      assert.equal(twice.state.usageLimit, null);
+
+      const tokens = harness();
+      tokens.observe({ limited: WEEKLY });
+      tokens.advance(30 * MIN);
+      const back = tokens.observe({ activity: true, pending: REQUEST });
+      assert.equal(
+        alertsOf(back.actions, 'orchestrator.usage_restored').length,
+        1
+      );
+      assert.match(
+        /** @type {{ text: string }} */ (back.actions[0]).text,
+        /after a 30 min pause/
+      );
+      assert.deepEqual(ofType(back.actions, 'nudge'), []);
+      assert.deepEqual(ofType(back.actions, 'restart'), []);
+
+      tokens.advance(MIN);
+      const again = tokens.observe({ limited: WEEKLY });
+      assert.equal(
+        alertsOf(again.actions, 'orchestrator.usage_limited').length,
+        1
+      );
+    });
+
+    it('nudges once after the reset while the notice still shows', () => {
+      const guard = harness();
+      guard.observe({ limited: WEEKLY, pending: REQUEST });
+      guard.advance(RESET - START - MIN);
+      assert.deepEqual(
+        ofType(guard.observe({ limited: WEEKLY }).actions, 'nudge'),
+        []
+      );
+      assert.equal(holdsWakes(guard.state.usageLimit, guard.now), true);
+      guard.advance(MIN);
+      const due = guard.observe({ limited: WEEKLY, pending: REQUEST });
+      const nudges = ofType(due.actions, 'nudge');
+      assert.equal(nudges.length, 1);
+      assert.match(
+        /** @type {{ text: string }} */ (nudges[0]).text,
+        /usage limit should have reset.*1 open request/
+      );
+      assert.equal(holdsWakes(guard.state.usageLimit, guard.now), false);
+
+      for (let step = 0; step < 20; step += 1) {
+        guard.advance(10 * MIN);
+        const after = guard.observe({
+          limited: WEEKLY,
+          pending: REQUEST,
+          signature: `n-${step}`,
+        });
+        assert.deepEqual(ofType(after.actions, 'nudge'), []);
+        assert.deepEqual(ofType(after.actions, 'restart'), []);
+      }
+
+      // A newer notice with a later reset gets its own retry.
+      const later = { ...WEEKLY, resetsAt: guard.now + 60 * MIN };
+      guard.observe({ limited: later });
+      guard.advance(60 * MIN);
+      assert.equal(
+        ofType(guard.observe({ limited: later }).actions, 'nudge').length,
+        1
+      );
+    });
+
+    it('retries an hour after a notice without a reset, never into a dialog', () => {
+      const guard = harness();
+      const noReset = { text: 'usage limit reached', resetsAt: null };
+      guard.observe({ limited: noReset });
+      guard.advance(60 * MIN);
+      assert.deepEqual(
+        ofType(
+          guard.observe({ limited: noReset, dialog: true, signature: 'd' })
+            .actions,
+          'nudge'
+        ),
+        []
+      );
+      assert.deepEqual(
+        ofType(guard.observe({ limited: null }).actions, 'nudge'),
+        []
+      );
+      assert.equal(
+        ofType(guard.observe({ limited: noReset }).actions, 'nudge').length,
+        1
+      );
+    });
   });
 });

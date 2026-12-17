@@ -14,7 +14,7 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
-import { compact, DASH, totalTokens, usd } from '../lib/format.mjs';
+import { compact, DASH, dateTime, totalTokens, usd } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
@@ -56,6 +56,35 @@ const RecentAlerts = () => {
           </li>`
       )}
     </ul>
+  </div>`;
+};
+
+/**
+ * A banner while the orchestrator waits for its provider's usage limit to
+ * reset.
+ *
+ * @param {{ current: Status | null }} props - The daemon status
+ * @returns {Markup} The banner, or nothing
+ */
+const UsageLimitBanner = ({ current }) => {
+  /** @type {{ text: string, resetsAt: number | null, since: number } | null | undefined} */
+  const limited = current?.orchestrator.usageLimited;
+  if (!limited) {
+    return null;
+  }
+
+  return html`<div class="notice danger" role="alert">
+    <strong>The orchestrator is paused on its usage limit</strong>
+    <p>
+      ${
+        limited.resetsAt
+          ? html`It resets ${dateTime(limited.resetsAt)}.`
+          : 'Its provider gave no reset time; Vespiary retries in an hour.'
+      }
+      Running jobs keep going, and chat messages are saved for when it resumes.
+      Paused since <${Time} at=${limited.since} />.
+    </p>
+    <p class="muted small">${limited.text}</p>
   </div>`;
 };
 
@@ -224,6 +253,7 @@ export const OverviewPage = () => {
     />
     <div class="stack">
       <${GettingStarted} />
+      <${UsageLimitBanner} current=${current} />
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
       <div class="overview-panels">

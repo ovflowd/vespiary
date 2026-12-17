@@ -73,6 +73,11 @@ export interface JobFailure {
   error: string;
   retryable?: boolean;
   exitCode?: number | null;
+  /**
+   * Its account hit a usage limit: requeued from `availableAt` without using
+   * up an attempt.
+   */
+  usageLimited?: { availableAt: number };
 }
 
 export interface JobResult {
@@ -150,6 +155,15 @@ export interface Account {
   lastUsedAt: number | null;
   lastError: string | null;
   lastErrorAt: number | null;
+  /** Ruled out until then: a usage limit that resets at that time. */
+  cooldownUntil: number | null;
+}
+
+/** A provider whose every enabled account is on a usage-limit cooldown. */
+export interface ExhaustedProvider {
+  provider: string;
+  /** When the first of its accounts comes back. */
+  until: number;
 }
 
 export type AccountTester = (

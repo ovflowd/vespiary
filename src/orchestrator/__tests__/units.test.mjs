@@ -33,6 +33,9 @@ const HINTS = {
   busy: [/esc to interrupt/i],
   ready: [/^>\s*$/m],
   dialog: [/Do you want to proceed\?/],
+  limited: [],
+  prompt: [],
+  reply: [],
 };
 
 describe('pane classification', () => {
@@ -45,6 +48,7 @@ describe('pane classification', () => {
       busy: false,
       ready: false,
       dialog: false,
+      limited: null,
     });
     const live = `${old}\nDo you want to proceed?\n❯ 1. Yes\n`;
     assert.equal(classifyPane(live, HINTS).dialog, true);
@@ -56,7 +60,12 @@ describe('pane classification', () => {
   });
 
   it('works with global regexes, which keep state between test calls', () => {
-    const hints = { busy: [/busy/g], ready: [], dialog: [] };
+    const hints = {
+      ...HINTS,
+      busy: [/busy/g],
+      ready: [],
+      dialog: [],
+    };
     assert.equal(classifyPane('busy', hints).busy, true);
     assert.equal(classifyPane('busy', hints).busy, true);
   });

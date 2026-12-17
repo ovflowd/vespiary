@@ -63,8 +63,8 @@ const levelOf = ({ hub }) =>
   PROGRESS_LEVELS[hub.messagingSettings().progress.level];
 
 /**
- * Queues an alert for the channels when the progress level wants it; the most
- * severe ones mention the owners.
+ * Queues an alert for the channels when the progress level wants it, or
+ * always when it is for everyone; the most severe ones mention the owners.
  *
  * @param {HubDeps} deps - Services, hub and clock
  * @param {VespiaryEvent} event - The `alert` event
@@ -77,7 +77,7 @@ const onAlert = async (deps, event) => {
     ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]
     : 1;
 
-  if (alertLevel > levelOf(deps)) {
+  if (alertLevel > levelOf(deps) && data.broadcast !== true) {
     return;
   }
 

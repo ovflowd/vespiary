@@ -1,8 +1,9 @@
 import { invalid } from '#core/errors.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
+import { usageLimitOf } from '#providers/limits.mjs';
 
 import { KV, RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
-import { evaluateGuard } from './guard.mjs';
+import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { runHeadlessTurn, turnUsage, wakePrompt } from './headless.mjs';
 import { buildResumePrompt } from './resume.mjs';
 
@@ -43,6 +44,12 @@ export class HeadlessDriver {
 
   /** @type {LastTurn | null} */
   #lastTurn = null;
+
+  /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
+  #limited = null;
+
+  /** A turn got through since the last guard pass. */
+  #activity = false;
 
   /**
    * Creates the driver of one controller.
@@ -137,6 +144,8 @@ export class HeadlessDriver {
     const { runtime } = this;
     if (!result.error) {
       runtime.lastError = null;
+      this.#limited = null;
+      this.#activity = true;
       await runtime.setState('idle');
 
       return;
@@ -148,12 +157,13 @@ export class HeadlessDriver {
       'headless orchestrator turn failed'
     );
 
+    this.#limited = usageLimitOf(result.error, runtime.clock.now());
     if (resumed && !result.sessionId) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
       await runtime.services.kv.delete(KV, this.#sessionKey(providerId));
     } else if (account) {
-      await runtime.services.accounts.setError(account.id, result.error);
+      await runtime.blameAccount(account.id, result.error, this.#limited);
     }
 
     await runtime.setState('failed', { error: result.error });
@@ -365,7 +375,10 @@ export class HeadlessDriver {
       return;
     }
 
-    if (!this.runtime.active || this.#turn || this.#wakeLines.length === 0) {
+    // Turns fail until a usage limit resets: the lines wait for the retry.
+    const { guard, clock } = this.runtime;
+    const held = holdsWakes(guard.usageLimit, clock.now());
+    if (!this.runtime.active || this.#turn || !this.#wakeLines.length || held) {
       return;
     }
 
@@ -444,7 +457,7 @@ export class HeadlessDriver {
   async #perform(action, session) {
     const { runtime } = this;
     if (action.type === 'alert') {
-      await runtime.alert(action.kind, action.level, action.text);
+      await runtime.raise(action);
 
       return;
     }
@@ -497,6 +510,8 @@ export class HeadlessDriver {
     const settings = await runtime.services.settings.get('orchestrator');
     const messaging = await runtime.services.settings.get('messaging');
     const pending = await runtime.gatherPending();
+    const activity = this.#activity;
+    this.#activity = false;
     const result = evaluateGuard({
       now: runtime.clock.now(),
       state: runtime.guard,
@@ -505,12 +520,15 @@ export class HeadlessDriver {
         busy: false,
         dialog: false,
         signature: `turn:${this.#turns}`,
+        limited: this.#limited,
+        activity,
       },
       pending,
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     runtime.guard = result.state;
+    await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, result.pending, {
       busy: false,
       dialog: false,

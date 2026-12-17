@@ -42,6 +42,7 @@ describe('settings schema', () => {
         restartAfterIdleSec: 2100,
         restartMinIntervalSec: 3600,
         heartbeatAfterMin: [30, 60, 120, 240],
+        usageLimitAlert: true,
       },
     });
     assert.deepEqual(settings.swarm, {

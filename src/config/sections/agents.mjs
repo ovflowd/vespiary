@@ -27,6 +27,7 @@ export const orchestratorSchema = z
           .array(positiveInt)
           .max(16)
           .default([30, 60, 120, 240]),
+        usageLimitAlert: z.boolean().default(true),
       })
       .prefault({}),
   })

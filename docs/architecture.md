@@ -87,7 +87,8 @@ after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 For each job, the executor:
 
 1. Picks an enabled account for the job's provider, by weight and least recent use, skipping
-   accounts that hit a rate limit within the cooldown.
+   accounts that hit a rate limit within the cooldown and accounts waiting for a
+   [usage limit](#usage-limits) to reset.
 2. Fetches the project into a blobless clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
    ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
@@ -139,6 +140,48 @@ approval timeout.
 
 With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
 the batched events, resuming the same session.
+
+### Usage limits
+
+A provider account can run out of usage: Claude's weekly and 5-hour limits, Codex's usage limit, an
+exhausted quota. The CLI then refuses every prompt until the limit resets, which is not the same as
+being idle.
+
+The orchestrator is paused when its newest reply in the pane is the provider's limit notice
+(`⎿  You've hit your weekly limit · resets Dec 19, 12am (UTC)`), or, headless, when its last turn
+failed on one. An old notice above a newer prompt doesn't count, and neither does a message that
+only quotes the words. While it is paused, the guard:
+
+- sends no nudge or heartbeat, never restarts it and raises no `orchestrator.stale` alert;
+- raises one `orchestrator.usage_limited` alert per pause, to every channel whatever the progress
+  level, with the reset time;
+- once the reset has passed and the notice still shows, sends one nudge, because the CLI only tries
+  again on a new prompt (an hour after the notice when it gave no reset time). A headless
+  orchestrator keeps the events that arrive until then for the turn after the retry;
+- ends the pause when the session is busy two ticks in a row or spends tokens again, and raises
+  `orchestrator.usage_restored` with how long the pause lasted.
+
+[`orchestrator.guard.usageLimitAlert`](configuration.md#orchestrator) turns the two alerts off; the
+pause stays. Someone who writes in a chat during a pause gets one reply per pause saying so and when
+the limit resets; the message is saved as a request as usual.
+
+A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
+when the notice gives no reset. The job goes back to the queue without using up an attempt; after
+20 such requeues they count like any other failure, so a job whose own output mentions a usage
+limit cannot loop. While every enabled account of a provider is cooling down, the queue holds that
+provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. Changing an
+account's credential ends its cooldown.
+
+| Alert                         | Level | When                                                                      |
+| ----------------------------- | ----- | ------------------------------------------------------------------------- |
+| `orchestrator.usage_limited`  | warn  | The orchestrator is paused on a usage limit, once per pause               |
+| `orchestrator.usage_restored` | info  | The pause ended, with its length                                          |
+| `executor.provider_exhausted` | warn  | Every account of a provider that queued jobs need waits for a reset, once |
+| `executor.provider_available` | info  | An account of that provider is available again                            |
+
+The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, since }`, or `null`.
+`GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and
+`get_live_status` report it, and the dashboard's overview shows a banner while it lasts.
 
 ## Leadership and failover
 

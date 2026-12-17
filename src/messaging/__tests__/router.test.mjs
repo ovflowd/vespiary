@@ -333,6 +333,45 @@ describe('messaging router', () => {
       assert.ok(request && request.priority >= 100);
     });
 
+    it('tells each person once per usage-limit pause why no answer comes', async () => {
+      const since = Date.UTC(2026, 11, 17, 9);
+      await h.services.kv.set('orchestrator', 'usageLimited', {
+        text: "You've hit your weekly limit",
+        resetsAt: Date.UTC(2026, 11, 19),
+        since,
+      });
+      /** @param {string} from @param {string} text */
+      const write = (from, text) =>
+        h.receive({ from, text, mentionsBot: true });
+      /** Replies that explain the pause. */
+      const explained = () =>
+        groupTexts(h).filter(text => text.includes('orchestrator is paused'));
+
+      await write(PHONES.alice, 'status?');
+      await write(PHONES.alice, 'hello?');
+      await write(PHONES.bob, 'anyone?');
+      assert.deepEqual(explained(), [
+        'The orchestrator is paused (usage limit, resets 2026-12-19 00:00 UTC). Your message is saved and will be handled when it resumes.',
+        'The orchestrator is paused (usage limit, resets 2026-12-19 00:00 UTC). Your message is saved and will be handled when it resumes.',
+      ]);
+      const open = await h.services.requests.countOpen();
+      assert.equal(open, 3);
+
+      // A new pause is a new episode.
+      await h.services.kv.set('orchestrator', 'usageLimited', {
+        text: 'usage limit reached',
+        resetsAt: null,
+        since: since + 86_400_000,
+      });
+      await write(PHONES.alice, 'again?');
+      assert.match(explained().at(-1) ?? '', /resets at an unknown time/);
+      assert.equal(explained().length, 3);
+
+      await h.services.kv.delete('orchestrator', 'usageLimited');
+      await write(PHONES.bob, 'back?');
+      assert.equal(explained().length, 3);
+    });
+
     it('ignores group chatter that does not address the bot', async () => {
       await h.receive({ from: PHONES.alice, text: 'lunch?' });
       const openCount = await h.services.requests.countOpen();

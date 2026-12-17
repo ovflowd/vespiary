@@ -67,8 +67,15 @@ export const STDERR_TAIL = Object.freeze({
 });
 export const FAILURE_TAIL = Object.freeze({ lines: 5, chars: 1500 });
 export const RATE_LIMIT_NOTE_CHARS = 300;
-export const RATE_LIMIT_PATTERN =
-  /rate.?limit|too many requests|\b429\b|usage limit|quota exceeded|overloaded/i;
+
+/**
+ * The providers the leader last alerted about as exhausted, with their first
+ * reset, so each episode raises one alert and one clear alert.
+ */
+export const EXHAUSTED_KV = Object.freeze({
+  namespace: 'executor',
+  key: 'exhaustedProviders',
+});
 
 /** A job token outlives the job's timeout by this much. */
 export const TOKEN_TTL_SLACK_MS = 60 * MINUTE_MS;

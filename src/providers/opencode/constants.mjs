@@ -63,4 +63,9 @@ export const OPENCODE_PANE_HINTS = Object.freeze({
   busy: [...COMMON_BUSY, /\besc interrupt\b/i],
   ready: [/ctrl\+p commands/i, /\btab agents\b/i],
   dialog: [...COMMON_DIALOG, /Permission required/i, /Allow (once|always)/i],
+  // Its TUI has no history markers to tell the newest reply from scrollback:
+  // no pane detection; headless turns still report a limit.
+  limited: [],
+  prompt: [],
+  reply: [],
 });

@@ -134,19 +134,20 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### orchestrator
 
-| Key                                        | Default              | Meaning                                                                              |
-| ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------ |
-| `orchestrator.provider`                    | `claude`             | `claude`, `codex`, `opencode`, `grok` or `perplexity` ([providers.md](providers.md)) |
-| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                              |
-| `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                      |
-| `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                   |
-| `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                               |
-| `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)           |
-| `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                       |
-| `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                         |
-| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                 |
-| `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                       |
-| `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row     |
+| Key                                        | Default              | Meaning                                                                                          |
+| ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------ |
+| `orchestrator.provider`                    | `claude`             | `claude`, `codex`, `opencode`, `grok` or `perplexity` ([providers.md](providers.md))             |
+| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                          |
+| `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                  |
+| `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                               |
+| `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                           |
+| `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                       |
+| `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                                   |
+| `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                                     |
+| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                             |
+| `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                                   |
+| `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row                 |
+| `orchestrator.guard.usageLimitAlert`       | `true`               | Alert everyone when a [usage limit](architecture.md#usage-limits) pauses it, and when it resumes |
 
 - Changing `provider`, `model` or `mode` restarts it. A new provider starts a fresh session.
 - It keeps the account its session started on while that account is enabled and not cooling down
