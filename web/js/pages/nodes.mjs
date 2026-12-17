@@ -184,8 +184,8 @@ const AddNodeCard = () => {
     <div class="card-flow">
       <p>
         Other machines join this node over HTTPS with a <code>node</code>
-        token. Running agents is optional: a node can only host runners or
-        share files.
+        token. Running agents is optional: a node can only host runners or share
+        files.
       </p>
       <ol class="guide">
         <li>

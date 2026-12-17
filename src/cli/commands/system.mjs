@@ -10,15 +10,8 @@ import { registerInstallCommands } from './install.mjs';
 import { registerInternalCommands } from './internal.mjs';
 
 /** @import { Command } from 'commander' */
-/**
- * @import {
- *   Check,
- *   Io,
- *   Output,
- *   SetupCodeResult,
- *   StyleFormat,
- * } from '../types.d.ts'
- */
+/** @import { Check, Io, Output, StyleFormat } from '../types.d.ts' */
+/** @import { SetupCodeResult } from '../init/types.d.ts' */
 
 /** @type {Record<Check['status'], [StyleFormat, string]>} */
 const CHECK_MARKS = {
