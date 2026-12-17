@@ -67,7 +67,11 @@ The queue, the orchestrator, requests, approvals and usage, live
 
 ## Install
 
-There is no release yet, so install from a clone:
+```sh
+npm install --global vespiary
+```
+
+Or from a clone, to run `main`:
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
