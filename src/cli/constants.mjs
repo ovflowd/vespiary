@@ -350,3 +350,5 @@ export const DISTRO_FAMILIES = /** @type {const} */ ([
   'suse',
   'arch',
 ]);
+/** How often `accounts login` asks the daemon how a sign-in is going. */
+export const LOGIN_POLL_MS = 1000;

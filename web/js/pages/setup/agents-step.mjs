@@ -201,6 +201,11 @@ export const AgentsStep = () => {
     <${OrchestratorFields} draft=${draft} set=${set} />
     <${SwarmFields} draft=${draft} set=${set} />
     <${ProviderStatus} />
+    <p class="muted small">
+      A provider that is not logged in yet: add a CLI-login account on the next
+      step and press Sign in. The node runs the provider's own login and shows
+      you its link and code here, so the server needs no browser.
+    </p>
     <${FormError} message=${error} />
     <div class="actions">
       <button type="submit" class="primary">

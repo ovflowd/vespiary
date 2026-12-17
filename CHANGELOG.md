@@ -63,6 +63,17 @@ Release notes are generated from the merged pull requests (see
 - Jobs now also need their project's labels, as `projects add --label` always said, and child
   processes inherit `DOCKER_HOST`. Under an agent user, the agent unit's own `DOCKER_HOST` wins
   over the daemon's, so a drop-in on `vespiary-agent@.service` points jobs at a rootless Docker.
+- Provider sign-in from Vespiary: `vespiary accounts login <id>` (also against a remote daemon with
+  `--url`), `vespiary accounts add ... --login` and a Sign in button on the dashboard's Accounts page
+  and setup wizard run the provider's own login on the node and show its link and code, so a
+  headless server needs no hand-written script or copied `auth.json`. Claude Code (`claude auth
+  login`, `--console`, and `claude setup-token` for OAuth token accounts, whose token is stored as
+  the account's key), Codex (`codex login --device-auth`) and Grok (`grok login --device-auth`);
+  OpenCode and Perplexity say why they can't. New routes: `POST /accounts/:id/login`,
+  `GET|DELETE /login-sessions/:id`, `POST /login-sessions/:id/code` (admin only, and only for the
+  caller who started the sign-in). New audit actions: `account.login.start`,
+  `account.login.finish`, `account.login.fail`. `accounts login` no longer only prints the command:
+  use `--print` for that. See docs/security.md#provider-sign-ins.
 - Deployment fixes from a v0.1.0 install on Ubuntu 24.04:
   - The system unit (`deploy/systemd/vespiary.service`, `vespiary install service --systemd-system`
     and the Coder Azure VM template) no longer sets `RestrictSUIDSGID=yes`, which made every

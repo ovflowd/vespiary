@@ -92,20 +92,22 @@ node that ran it.
 
 ### Configuration
 
-| Route                                                                                                              | Who  | What                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------- |
-| `GET /settings`, `GET /settings/:section`                                                                          | R    | Settings. A section has an `ETag`. An unknown section is a 400                                       |
-| `GET /settings/schema`                                                                                             | R    | JSON Schema for every section                                                                        |
-| `PATCH /settings/:section`, `PUT /settings/:section`                                                               | A    | Change a section. Send `If-Match` with the `ETag` to refuse lost updates                             |
-| `PATCH /settings`                                                                                                  | A    | Several sections at once                                                                             |
-| `GET /secrets`, `POST /secrets`, `GET\|PUT\|DELETE /secrets/:id`                                                   | A    | Secrets: values go in, never out                                                                     |
-| `GET /providers[/:id]`, `GET /accounts/:id/login`                                                                  | R    | Providers: installed, version, logged in, capabilities. The command that logs a CLI-login account in |
-| `GET /providers/:id/models`                                                                                        | R    | A local runtime's models (Ollama, MLX), marking the configured one                                   |
-| `GET /accounts[/:id]`, `POST /accounts`, `PATCH\|DELETE /accounts/:id`, `POST /accounts/:id/test`                  | R, A | Provider accounts                                                                                    |
-| `GET /projects[/:id]`, `POST /projects`, `PATCH\|DELETE /projects/:id`                                             | R, A | Projects. On a standalone node, a `path` project's folder must exist                                 |
-| `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People: roles, `aliases`, `description`, `permissions` (`null` for the roles')                       |
-| `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                            |
-| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                            |
+| Route                                                                                                              | Who  | What                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /settings`, `GET /settings/:section`                                                                          | R    | Settings. A section has an `ETag`. An unknown section is a 400                                                     |
+| `GET /settings/schema`                                                                                             | R    | JSON Schema for every section                                                                                      |
+| `PATCH /settings/:section`, `PUT /settings/:section`                                                               | A    | Change a section. Send `If-Match` with the `ETag` to refuse lost updates                                           |
+| `PATCH /settings`                                                                                                  | A    | Several sections at once                                                                                           |
+| `GET /secrets`, `POST /secrets`, `GET\|PUT\|DELETE /secrets/:id`                                                   | A    | Secrets: values go in, never out                                                                                   |
+| `GET /providers[/:id]`, `GET /accounts/:id/login`                                                                  | R    | Providers: installed, version, logged in, capabilities. The login command and guided sign-in methods of an account |
+| `GET /providers/:id/models`                                                                                        | R    | A local runtime's models (Ollama, MLX), marking the configured one                                                 |
+| `GET /accounts[/:id]`, `POST /accounts`, `PATCH\|DELETE /accounts/:id`, `POST /accounts/:id/test`                  | R, A | Provider accounts                                                                                                  |
+| `POST /accounts/:id/login`                                                                                         | A    | Start a [guided sign-in](providers.md#signing-in-on-a-headless-server) (`{ method? }`) on this node, 201           |
+| `GET\|DELETE /login-sessions/:id`, `POST /login-sessions/:id/code`                                                 | A    | Follow, cancel or paste a code into a sign-in; only the token or session that started it                           |
+| `GET /projects[/:id]`, `POST /projects`, `PATCH\|DELETE /projects/:id`                                             | R, A | Projects. On a standalone node, a `path` project's folder must exist                                               |
+| `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People: roles, `aliases`, `description`, `permissions` (`null` for the roles')                                     |
+| `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                                          |
+| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                                          |
 
 A provider's `detected.authenticated` is true when the CLI's default home or any enabled account
 works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a

@@ -1,4 +1,5 @@
 import { detectWithLogin } from '../detect.mjs';
+import { CLAUDE_LOGIN_FLOWS } from '../login-flows.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import {
   CLAUDE_CAPABILITIES,
@@ -52,6 +53,7 @@ export const createClaudeAdapter = () => ({
   login: {
     args: ['auth', 'login'],
     note: 'without a browser on this machine, open the printed URL elsewhere; add --console for API billing',
+    flows: [...CLAUDE_LOGIN_FLOWS],
   },
   /**
    * Detects the CLI and asks `claude auth status` whether it is signed in.

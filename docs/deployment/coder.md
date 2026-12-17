@@ -129,8 +129,10 @@ Credentials skip cloud-init. Once the daemon answers, a startup script in the Co
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.
 
 In the terminal, `vespiary` is a shell function that runs the CLI as the `vespiary` user, so the
-socket and the data stay theirs. Log in `--cli-login` accounts as that user too, with the agent CLIs
-on `PATH` and the folder `vespiary accounts login <id>` prints:
+socket and the data stay theirs. Sign `--cli-login` accounts in with `vespiary accounts login <id>`
+(or the dashboard's Sign in): the daemon runs the provider's login as `vespiary` and shows you the
+link and code ([providers.md](../providers.md#signing-in-on-a-headless-server)). By hand, with the
+agent CLIs on `PATH` and the folder `vespiary accounts login <id> --print` shows:
 
 ```sh
 sudo -u vespiary -H sh -c 'PATH=$HOME/.local/bin:$PATH CODEX_HOME=/home/vespiary/accounts/ac_... codex login --device-auth'

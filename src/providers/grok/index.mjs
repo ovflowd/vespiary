@@ -1,3 +1,4 @@
+import { GROK_LOGIN_FLOWS } from '../login-flows.mjs';
 import { OPENCODE_CAPABILITIES } from '../opencode/constants.mjs';
 import { buildOpencodePresetInvocation } from '../opencode/invocation.mjs';
 import { grokBackend, grokOpencodeModel } from './backend.mjs';
@@ -99,6 +100,7 @@ export const createGrokAdapter = () => ({
   login: {
     args: ['login', '--device-auth'],
     note: "needs xAI's Grok CLI (providers.grok.via cli or auto)",
+    flows: [...GROK_LOGIN_FLOWS],
   },
   detect: detectGrok,
   buildExec: grokBuilder('exec'),

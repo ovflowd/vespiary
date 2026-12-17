@@ -26,16 +26,37 @@ const AUTH_OPTIONS = /** @type {const} */ ([
  * Prints how to sign a CLI-login account in.
  *
  * @param {Output} out - The output
- * @param {{ command: string, note: string | null }} login - The login command
- * and a note
+ * @param {{ accountId?: string, command: string, note: string | null, flows?: { method: string, label: string }[], unguided?: string | null }}
+ * login - The login command, a note and the guided sign-ins
  * @returns {void}
  */
 export const printLogin = (out, login) => {
-  out.line("Sign it in as the daemon's user on every node that runs its jobs:");
+  const methods = (login.flows ?? []).map(
+    (/** @type {{ method: string, label: string }} */ flow) =>
+      `${flow.method} (${flow.label})`
+  );
+
+  if (methods.length > 0) {
+    out.line(
+      `Sign it in with \`vespiary accounts login ${login.accountId}\`; methods: ${methods.join(', ')}.`
+    );
+    out.line(
+      "Or run this as the daemon's user on every node that runs its jobs:"
+    );
+  } else {
+    out.line(
+      "Sign it in as the daemon's user on every node that runs its jobs:"
+    );
+  }
+
   out.line(`  ${login.command}`);
 
   if (login.note) {
     out.line(out.style('dim', `  (${login.note})`));
+  }
+
+  if (login.unguided) {
+    out.line(out.style('dim', `  (${login.unguided})`));
   }
 
   out.line(out.style('dim', 'Then check it with `vespiary accounts test`.'));

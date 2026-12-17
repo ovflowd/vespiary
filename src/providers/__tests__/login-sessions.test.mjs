@@ -1,0 +1,405 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { hasErrorCode } from '#core/errors.mjs';
+import { runCommand } from '#core/process.mjs';
+import { createTmux } from '#orchestrator/tmux.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { accountHome } from '../accounts.mjs';
+import { createLoginSessions } from '../login-sessions.mjs';
+import { startPipeTerminal, startTmuxTerminal } from '../login-terminal.mjs';
+import { getProvider } from '../registry.mjs';
+import { createAccountTester } from '../testers.mjs';
+
+/** @import { Account } from '#services/types.d.ts' */
+/** @import { LoginOwner, LoginSessionView } from '../types.d.ts' */
+
+const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
+
+const OWNER = /** @type {LoginOwner} */ ({
+  actor: 'admin',
+  via: 'socket',
+  key: 'socket:admin',
+});
+
+/** @type {string} */
+let home;
+
+before(async () => {
+  home = await mkdtemp(join(tmpdir(), 'vsp-login-'));
+});
+
+after(async () => {
+  await runCommand('tmux', ['-L', TMUX_SOCKET, 'kill-server']);
+  await rm(home, { recursive: true, force: true });
+});
+
+const tmuxMissing = await runCommand('tmux', ['-V']).then(
+  result => result.code !== 0
+);
+
+let counter = 0;
+
+/**
+ * A fresh account, with the fake CLI's behaviour in its home.
+ *
+ * @param {Partial<Account>} fields - Provider and auth kind
+ * @param {Record<string, unknown>} [behaviour] - fake-login.json
+ * @returns {Promise<Account>} The account
+ */
+const makeAccount = async (fields, behaviour = {}) => {
+  counter += 1;
+  const account = /** @type {Account} */ ({
+    id: `acc_${counter}`,
+    label: `test${counter}`,
+    enabled: true,
+    secret: { set: false, fingerprint: null },
+    ...fields,
+  });
+  const dir = accountHome(home, account.id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'fake-login.json'), JSON.stringify(behaviour));
+
+  return account;
+};
+
+/** The `providers` settings: every CLI is the fake. */
+const providers = async () => ({
+  claude: { command: FAKE_LOGIN },
+  codex: { command: FAKE_LOGIN },
+  grok: { command: FAKE_LOGIN, via: 'cli' },
+});
+
+const TMUX_SOCKET = `vespiary-login-test-${process.pid}`;
+
+/** @type {import('../types.d.ts').LoginTerminalFactory} */
+const tmuxTerminals = options =>
+  startTmuxTerminal(options, {
+    runDir: home,
+    tmux: createTmux({ socket: TMUX_SOCKET, session: options.name }),
+  });
+
+/**
+ * Sign-ins over pipes (or tmux) with the fake CLI, real account testers and
+ * recorded audit rows and credential updates.
+ *
+ * @param {{ timeoutMs?: number, tmux?: boolean }} [options] - Timings and
+ * the terminal
+ */
+const setup = (options = {}) => {
+  /** @type {any[]} */
+  const audits = [];
+  /** @type {{ id: string, secret: string }[]} */
+  const updates = [];
+  /** @type {string[]} */
+  const finished = [];
+  /** @type {Map<string, Account>} */
+  const accounts = new Map();
+  const logins = createLoginSessions({
+    services: /** @type {any} */ ({
+      audit: { record: async (/** @type {any} */ entry) => audits.push(entry) },
+      accounts: {
+        update: async (/** @type {string} */ id, /** @type {any} */ patch) => {
+          updates.push({ id, secret: patch.secret });
+        },
+        test: async (/** @type {string} */ id) => {
+          const account = /** @type {Account} */ (accounts.get(id));
+          const tester = createAccountTester(getProvider(account.provider), {
+            home,
+            providers,
+          });
+          const secret = updates.findLast(item => item.id === id)?.secret;
+
+          return tester(account, secret ?? null);
+        },
+      },
+    }),
+    log: { info: () => {}, warn: () => {} },
+    clock: { now: () => Date.now() },
+    home,
+    providers,
+    terminals: options.tmux ? tmuxTerminals : startPipeTerminal,
+    onFinished: provider => finished.push(provider),
+    pollMs: 20,
+    timeoutMs: options.timeoutMs ?? 20_000,
+    retainMs: 60_000,
+  });
+
+  /**
+   * Starts a sign-in of an account the manager can test.
+   *
+   * @param {Account} account - The account
+   * @param {string} [method] - The method
+   * @returns {Promise<LoginSessionView>} The session
+   */
+  const start = (account, method) => {
+    accounts.set(account.id, account);
+
+    return logins.start(account, { method, owner: OWNER });
+  };
+
+  /**
+   * Waits until the session is in one of the states.
+   *
+   * @param {string} id - The session
+   * @param {string[]} states - The states
+   * @returns {Promise<LoginSessionView>} The session then
+   */
+  const until = async (id, states) => {
+    await waitUntil(() => states.includes(logins.get(id, OWNER).state), {
+      what: `sign-in ${states.join(' or ')}`,
+    });
+
+    return logins.get(id, OWNER);
+  };
+
+  return { logins, audits, updates, finished, start, until };
+};
+
+describe('guided sign-in', () => {
+  it('shows the link and code of a device flow, then tests the account', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'codex',
+      authKind: 'cli_login',
+    });
+    const started = await t.start(account);
+    assert.equal(started.state, 'starting');
+    assert.equal(started.method, 'device');
+
+    const waiting = await t.until(started.id, ['waiting_for_user']);
+    // The decoy link on another host is never shown.
+    assert.equal(waiting.url, 'https://auth.openai.com/codex/device');
+    assert.equal(waiting.userCode, 'ABCD-12345');
+
+    await writeFile(join(accountHome(home, account.id), 'approved'), '');
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+    assert.equal(done.url, null);
+    assert.equal(done.userCode, null);
+    assert.deepEqual(t.finished, ['codex']);
+    assert.deepEqual(
+      t.audits.map(entry => [entry.action, entry.target, entry.data]),
+      [
+        [
+          'account.login.start',
+          account.id,
+          { method: 'device', state: 'starting' },
+        ],
+        [
+          'account.login.finish',
+          account.id,
+          { method: 'device', state: 'done' },
+        ],
+      ]
+    );
+    assert.doesNotMatch(JSON.stringify(t.audits), /openai|ABCD/);
+  });
+
+  it('takes the pasted code of a paste flow', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'cli_login',
+    });
+    const started = await t.start(account);
+    assert.equal(started.method, 'claudeai');
+    const waiting = await t.until(started.id, ['waiting_for_code']);
+    assert.match(
+      waiting.url ?? '',
+      /^https:\/\/claude\.com\/cai\/oauth\/authorize\?/
+    );
+    assert.equal(waiting.userCode, null);
+
+    await assert.rejects(
+      t.logins.submitCode(started.id, OWNER, 'not a code; rm -rf /'),
+      error => hasErrorCode(error, 'E_INVALID')
+    );
+    const sent = await t.logins.submitCode(
+      started.id,
+      OWNER,
+      'good-code#state'
+    );
+    assert.equal(sent.state, 'verifying');
+    assert.equal(sent.url, null);
+
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+    const files = await readdir(accountHome(home, account.id));
+    assert.ok(files.includes('.credentials.json'));
+  });
+
+  it('fails on a code the provider refuses', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'cli_login',
+    });
+    const started = await t.start(account, 'console');
+    await t.until(started.id, ['waiting_for_code']);
+    await t.logins.submitCode(started.id, OWNER, 'wrong-code#state');
+    const failed = await t.until(started.id, ['failed', 'done']);
+    assert.equal(failed.state, 'failed');
+    assert.match(failed.detail ?? '', /did not accept the code/);
+  });
+
+  it('stores the token of claude setup-token as the account secret', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'oauth_token',
+    });
+    const started = await t.start(account);
+    assert.equal(started.method, 'setup-token');
+    assert.equal(started.kind, 'token');
+    await t.until(started.id, ['waiting_for_code']);
+    await t.logins.submitCode(started.id, OWNER, 'good-code#state');
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+    assert.deepEqual(t.updates, [
+      {
+        id: account.id,
+        secret: 'sk-ant-oat01-FAKEtokenFAKEtokenFAKEtoken_-0123',
+      },
+    ]);
+    assert.doesNotMatch(JSON.stringify(done), /sk-ant/);
+  });
+
+  it('cancels a sign-in and allows another one after', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const started = await t.start(account);
+    await assert.rejects(t.start(account), error =>
+      hasErrorCode(error, 'E_CONFLICT')
+    );
+    const cancelled = await t.logins.cancel(started.id, OWNER);
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal(t.audits.at(-1).action, 'account.login.fail');
+
+    const again = await t.start(account);
+    await t.logins.cancel(again.id, OWNER);
+  });
+
+  it('expires a sign-in nobody finishes', async () => {
+    const t = setup({ timeoutMs: 300 });
+    const account = await makeAccount(
+      { provider: 'claude', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const started = await t.start(account);
+    const expired = await t.until(started.id, ['expired']);
+    assert.equal(expired.detail, 'the sign-in timed out');
+    assert.equal(expired.url, null);
+  });
+
+  it('explains known failures and reports other exits', async () => {
+    const t = setup();
+    const refused = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'refuse' }
+    );
+    const first = await t.start(refused);
+    const failed = await t.until(first.id, ['failed']);
+    assert.match(failed.detail ?? '', /turn on device code login/);
+
+    const broken = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'fail' }
+    );
+    const second = await t.start(broken);
+    const exited = await t.until(second.id, ['failed']);
+    assert.match(exited.detail ?? '', /exited with code 3/);
+  });
+
+  it('answers only the session that started it', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const started = await t.start(account);
+    const other = { ...OWNER, key: 'web:someone-else' };
+    assert.throws(
+      () => t.logins.get(started.id, other),
+      error => hasErrorCode(error, 'E_NOT_FOUND')
+    );
+    await assert.rejects(t.logins.cancel(started.id, other), error =>
+      hasErrorCode(error, 'E_NOT_FOUND')
+    );
+    await assert.rejects(
+      t.logins.submitCode(started.id, OWNER, 'good-code#state'),
+      error => hasErrorCode(error, 'E_CONFLICT')
+    );
+    await t.logins.stopAll();
+    assert.equal(t.logins.get(started.id, OWNER).state, 'cancelled');
+  });
+
+  it('refuses accounts without a guided sign-in', async () => {
+    const t = setup();
+    const key = await makeAccount({ provider: 'codex', authKind: 'api_key' });
+    await assert.rejects(t.start(key), /uses an API key/);
+    const opencode = await makeAccount({
+      provider: 'opencode',
+      authKind: 'cli_login',
+    });
+    await assert.rejects(t.start(opencode), /own provider picker/);
+    const perplexity = await makeAccount({
+      provider: 'perplexity',
+      authKind: 'cli_login',
+    });
+    await assert.rejects(t.start(perplexity), /no guided sign-in/);
+    const codex = await makeAccount({
+      provider: 'codex',
+      authKind: 'cli_login',
+    });
+    await assert.rejects(t.start(codex, 'browser'), /unknown sign-in method/);
+  });
+
+  it('fails a sign-in whose CLI is missing', async () => {
+    const account = await makeAccount({
+      provider: 'grok',
+      authKind: 'cli_login',
+    });
+    const logins = createLoginSessions({
+      services: /** @type {any} */ ({ audit: { record: async () => {} } }),
+      log: { info: () => {}, warn: () => {} },
+      clock: { now: () => Date.now() },
+      home,
+      providers: async () => ({ grok: { command: '/nonexistent/grok' } }),
+      terminals: startPipeTerminal,
+      pollMs: 20,
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
+    assert.match(logins.get(started.id, OWNER).detail ?? '', /could not start/);
+  });
+
+  it(
+    'runs a terminal flow in tmux',
+    { skip: tmuxMissing && 'tmux is not installed' },
+    async () => {
+      const t = setup({ tmux: true });
+      const account = await makeAccount({
+        provider: 'claude',
+        authKind: 'cli_login',
+      });
+      const started = await t.start(account);
+      const waiting = await t.until(started.id, ['waiting_for_code', 'failed']);
+      assert.equal(waiting.state, 'waiting_for_code', waiting.detail ?? '');
+      assert.match(waiting.url ?? '', /^https:\/\/claude\.com\//);
+      await t.logins.submitCode(started.id, OWNER, 'good-code#state');
+      const done = await t.until(started.id, ['done', 'failed']);
+      assert.equal(done.state, 'done', done.detail ?? '');
+      const left = await readdir(home);
+      assert.equal(left.filter(name => name.endsWith('.env.json')).length, 0);
+    }
+  );
+});

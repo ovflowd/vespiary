@@ -144,7 +144,7 @@ describe('node and provider views', () => {
       account.login.command,
       `CODEX_HOME=${account.login.home} /nonexistent/codex login`
     );
-    const again = await json(['accounts', 'login', account.id]);
+    const again = await json(['accounts', 'login', account.id, '--print']);
     assert.equal(again.command, account.login.command);
     const keyed = await cli(
       ['accounts', 'add', 'perplexity', '--api-key', '-'],

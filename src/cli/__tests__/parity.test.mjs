@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createProvidersModule } from '#providers/index.mjs';
+import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
@@ -22,6 +24,7 @@ import { cli } from './fixtures/cli.mjs';
  * socket or a token instead of a passkey session.
  */
 const FAKE_EDITOR = fileURLToPath(import.meta.resolve('#test/fake-editor.mjs'));
+const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
 const BROWSER_ONLY = new Set([
   'GET /auth/state',
@@ -136,17 +139,67 @@ async function json(args, options) {
   return result.json();
 }
 
+/**
+ * A Claude CLI-login account whose fake CLI behaves as told.
+ *
+ * @param {Record<string, unknown>} behaviour - fake-login.json
+ * @returns {Promise<string>} The account id
+ */
+const signInAccount = async behaviour => {
+  const added = await json([
+    'accounts',
+    'add',
+    'claude',
+    '--cli-login',
+    '--label',
+    `sign-in-${Object.keys(behaviour).join('-') || 'plain'}`,
+  ]);
+  const home = join(d.home, 'accounts', added.id);
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, 'fake-login.json'), JSON.stringify(behaviour));
+
+  return added.id;
+};
+
+/**
+ * Reaches the sign-in routes the dashboard calls: a pasted code the fake CLI
+ * refuses, and a sign-in cancelled with Ctrl-C while it starts.
+ *
+ * @returns {Promise<void>}
+ */
+async function signInRoutes() {
+  const refused = await signInAccount({});
+  const failed = await run(['accounts', 'login', refused], {
+    stdin: 'wrong-code#state\n',
+  });
+  assert.equal(failed.code, 1, failed.stderr);
+
+  const slow = await signInAccount({ delayMs: 30_000 });
+  const pending = run(['accounts', 'login', slow]);
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  process.emit('SIGINT');
+  const cancelled = await pending;
+  assert.equal(cancelled.code, 130, cancelled.stderr);
+}
+
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'vsp-parity-'));
-  const modules = createDefaultModules().map(module =>
-    ROUTES_ONLY.has(module.name)
-      ? {
-          name: module.name,
-          routes: module.routes,
-          rootRoutes: module.rootRoutes,
-        }
-      : module
-  );
+  // Sign-ins run on pipes: a test must not need tmux.
+  const modules = createDefaultModules()
+    .map(module =>
+      module.name === 'providers'
+        ? createProvidersModule({ terminals: startPipeTerminal })
+        : module
+    )
+    .map(module =>
+      ROUTES_ONLY.has(module.name)
+        ? {
+            name: module.name,
+            routes: module.routes,
+            rootRoutes: module.rootRoutes,
+          }
+        : module
+    );
   d = await startTestDaemon({
     modules,
     seed: {
@@ -155,7 +208,7 @@ before(async () => {
       accounts: [],
       settings: {
         providers: {
-          claude: { command: '/nonexistent/claude' },
+          claude: { command: FAKE_LOGIN },
           codex: { command: '/nonexistent/codex' },
           opencode: { command: '/nonexistent/opencode' },
           grok: { command: '/nonexistent/grok', via: 'cli' },
@@ -226,7 +279,8 @@ describe('CLI parity with the dashboard', () => {
         login.login.command,
         /^CODEX_HOME=\S+ \/nonexistent\/codex login$/
       );
-      await run(['accounts', 'login', login.id], { check: true });
+      await run(['accounts', 'login', login.id, '--print'], { check: true });
+      await signInRoutes();
 
       await run(['people', 'add', 'alice', '--role', 'owner'], { check: true });
       await run(['people', 'ls'], { check: true });

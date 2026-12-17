@@ -68,8 +68,10 @@ in one of three ways:
 Jobs run inside the container, so it needs whatever your projects need to build and test:
 compilers, package managers, browsers for end-to-end tests. A derived image is the usual answer.
 
-Log in `--cli-login` accounts inside the container, in the account's folder.
-`vespiary accounts login <id>` prints the command. Device-code logins need no browser:
+Sign `--cli-login` accounts in with `docker compose exec -it vespiary vespiary accounts login <id>`
+or the dashboard's Sign in: the daemon runs the provider's login in the container and shows you the
+link and code ([providers.md](../providers.md#signing-in-on-a-headless-server)). By hand,
+`vespiary accounts login <id> --print` shows the command:
 
 ```sh
 docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac_... codex login --device-auth'

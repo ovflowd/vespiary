@@ -1,4 +1,6 @@
 import { createDetector } from './detector.mjs';
+import { createLoginSessions } from './login-sessions.mjs';
+import { createLoginTerminals } from './login-terminal.mjs';
 import { listProviders } from './registry.mjs';
 import { validateProviderRoles } from './roles.mjs';
 import { registerProviderRoutes } from './routes.mjs';
@@ -7,18 +9,55 @@ import { createAccountTester } from './testers.mjs';
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
-/** @import { AccountTester } from './types.d.ts' */
+/** @import { LoginSessions } from './login-sessions.mjs' */
+/** @import { AccountTester, LoginTerminalFactory } from './types.d.ts' */
 
 /**
  * The providers module: validates role settings against what each provider
- * can do, registers account testers, and serves provider status.
+ * can do, registers account testers, serves provider status and runs guided
+ * sign-ins.
  *
+ * @param {{ terminals?: LoginTerminalFactory }} [options] - How sign-ins
+ * start their CLI (tests run them on pipes)
  * @returns {Module} The module
  */
-export const createProvidersModule = () => {
+export const createProvidersModule = (options = {}) => {
   const detector = createDetector();
   /** @type {(() => void)[]} */
   let cleanups = [];
+  /** @type {LoginSessions | null} */
+  let logins = null;
+
+  /**
+   * The node's sign-ins, made on first use.
+   *
+   * @param {ModuleContext} ctx - The module context
+   * @returns {LoginSessions} The sign-ins
+   */
+  const loginsFor = ctx => {
+    logins ??= createLoginSessions({
+      services: ctx.services,
+      log: ctx.log,
+      clock: ctx.clock,
+      home: ctx.paths.home,
+      /**
+       * Reads the settings when a sign-in starts.
+       *
+       * @returns {Promise<Settings['providers']>} The `providers` section
+       */
+      providers: () => ctx.services.settings.get('providers'),
+      terminals:
+        options.terminals ?? createLoginTerminals({ runDir: ctx.paths.run }),
+      /**
+       * Forgets the provider's detection, so its new login shows at once.
+       *
+       * @param {string} provider - The provider signed in
+       */
+      onFinished: provider => detector.invalidate(provider),
+    });
+
+    return logins;
+  };
 
   return {
     name: 'providers',
@@ -61,8 +100,10 @@ export const createProvidersModule = () => {
       }
     },
 
-    /** Unregisters what `start` registered. */
+    /** Unregisters what `start` registered and ends running sign-ins. */
     async stop() {
+      await logins?.stopAll();
+
       for (const cleanup of cleanups) {
         cleanup();
       }
@@ -77,7 +118,7 @@ export const createProvidersModule = () => {
      * @param {ModuleContext} ctx - The module context
      */
     async routes(app, ctx) {
-      registerProviderRoutes(app, ctx, detector);
+      registerProviderRoutes(app, ctx, detector, loginsFor(ctx));
     },
   };
 };

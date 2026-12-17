@@ -1,3 +1,6 @@
+import { useState } from 'preact/hooks';
+
+import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { PeoplePanel } from '../../components/people.mjs';
@@ -7,46 +10,83 @@ import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
+import { SignIn } from '../accounts/sign-in.mjs';
 import { StepFooter } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * Adds provider accounts, listing the ones added so far.
+ * The accounts added so far, with "Sign in" on the ones the node can sign in.
+ *
+ * @param {{ list: any[], onSignIn: (account: any) => void }} props - The
+ * accounts and the sign-in opener
+ * @returns {Markup} The list
+ */
+const AddedAccounts = ({ list, onSignIn }) =>
+  html`<ul class="bar-list">
+    ${list.map(
+      account =>
+        html`<li class="row between">
+          <span>${account.label}</span>
+          <span class="row">
+            <span class="muted small"
+              >${providerLabel(account.provider)} ·
+              ${AUTH_KIND_LABELS[account.authKind]}</span
+            >
+            ${
+              canSignIn(account)
+                ? html`<button
+                    type="button"
+                    class="small"
+                    onClick=${() => onSignIn(account)}
+                  >
+                    Sign in
+                  </button>`
+                : null
+            }
+          </span>
+        </li>`
+    )}
+  </ul>`;
+
+/**
+ * Adds provider accounts, listing the ones added so far. A new CLI-login
+ * account opens the sign-in right away, so a headless server needs no shell.
  *
  * @returns {Markup} The step
  */
 export const AccountsStep = () => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const [signingIn, setSigningIn] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const list = accounts.data?.accounts ?? [];
+  /** @param {any} account - The account just added */
+  const added = account => {
+    void accounts.reload();
+    if (account?.authKind === 'cli_login' && canSignIn(account)) {
+      setSigningIn(account);
+    }
+  };
 
   return html`<div class="stack">
     <p>
       Give the agents credentials. Add one per provider you picked; add several
       to spread rate limits.
     </p>
-    ${
-      list.length > 0
-        ? html`<ul class="bar-list">
-            ${list.map(
-              account =>
-                html`<li class="row between">
-                  <span>${account.label}</span>
-                  <span class="muted small"
-                    >${providerLabel(account.provider)} ·
-                    ${AUTH_KIND_LABELS[account.authKind]}</span
-                  >
-                </li>`
-            )}
-          </ul>`
-        : null
-    }
+    ${list.length > 0 ? html`<${AddedAccounts} list=${list} onSignIn=${setSigningIn} />` : null}
     <${Card}
       title=${list.length > 0 ? 'Add another account' : 'Add an account'}
     >
-      <${AccountForm} onDone=${() => void accounts.reload()} />
+      <${AccountForm} onDone=${added} />
+    <//>
+    <${Modal}
+      open=${Boolean(signingIn)}
+      title=${`Sign ${signingIn?.label ?? ''} in`}
+      onClose=${() => setSigningIn(null)}
+    >
+      ${signingIn ? html`<${SignIn} account=${signingIn} onClose=${() => setSigningIn(null)} />` : null}
     <//>
     <${StepFooter}
       step="accounts"

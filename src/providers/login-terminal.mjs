@@ -1,0 +1,213 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { writeJsonAtomic } from '#core/fs.mjs';
+import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
+import { createTmux } from '#orchestrator/tmux.mjs';
+
+import {
+  LOGIN_OUTPUT_MAX_CHARS,
+  LOGIN_STOP_GRACE_MS,
+  LOGIN_TMUX_HEIGHT,
+  LOGIN_TMUX_LINES,
+  LOGIN_TMUX_SOCKET,
+  LOGIN_TMUX_WIDTH,
+} from './constants.mjs';
+
+/** @import { Tmux } from '#orchestrator/types.d.ts' */
+/**
+ * @import {
+ *   LoginTerminal,
+ *   LoginTerminalFactory,
+ *   LoginTerminalOptions,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Runs a sign-in's CLI on pipes, for CLIs that print their link and code
+ * without needing a terminal (device flows). The output is kept up to a
+ * bound; the start of it holds the link and the code.
+ *
+ * @param {LoginTerminalOptions} options - The program, its environment and
+ * working directory
+ * @returns {Promise<LoginTerminal>} The running program
+ */
+export const startPipeTerminal = async options => {
+  const child = spawn(options.command, options.args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let output = '';
+  /** @type {{ code: number | null } | null} */
+  let exited = null;
+  /** @param {Buffer} chunk - Output of the program */
+  const keep = chunk => {
+    if (output.length < LOGIN_OUTPUT_MAX_CHARS) {
+      output = `${output}${chunk.toString('utf8')}`.slice(
+        0,
+        LOGIN_OUTPUT_MAX_CHARS
+      );
+    }
+  };
+
+  child.stdout.on('data', keep);
+  child.stderr.on('data', keep);
+  child.stdin.on('error', () => {});
+  child.on('exit', code => {
+    exited = { code };
+  });
+  child.on('error', () => {
+    exited = { code: null };
+  });
+
+  return {
+    /**
+     * What the program printed so far.
+     *
+     * @returns {Promise<string>} The output
+     */
+    read: async () => output,
+
+    /**
+     * Writes a line to the program's stdin.
+     *
+     * @param {string} text - The line
+     * @returns {Promise<void>}
+     */
+    async writeLine(text) {
+      child.stdin.write(`${text}\n`);
+    },
+
+    /**
+     * How the program exited.
+     *
+     * @returns {Promise<{ code: number | null } | null>} Null while it runs
+     */
+    exit: async () => exited,
+
+    /**
+     * Ends the program: SIGTERM, then SIGKILL after a grace period.
+     *
+     * @returns {Promise<void>}
+     */
+    async stop() {
+      if (exited || child.exitCode !== null) {
+        return;
+      }
+
+      const ended = once(child, 'exit');
+      child.kill('SIGTERM');
+      const winner = await Promise.race([
+        ended.then(() => 'exited'),
+        sleep(LOGIN_STOP_GRACE_MS, 'late'),
+      ]);
+
+      if (winner === 'late') {
+        child.kill('SIGKILL');
+      }
+    },
+  };
+};
+
+/**
+ * Runs a sign-in's CLI in a tmux session of its own, for CLIs whose prompt is
+ * a TUI. The session lives on its own socket, apart from the orchestrator's;
+ * the environment reaches the CLI through the orchestrator's launcher, in a
+ * 0600 file deleted on read, so it shows in no command line and not in the
+ * tmux server's environment. A pasted code goes in through a tmux buffer
+ * loaded from stdin, never as a command-line argument.
+ *
+ * @param {LoginTerminalOptions} options - The program, its environment and
+ * working directory
+ * @param {{ runDir: string, tmux?: Tmux, nodePath?: string }} deps - Where the
+ * environment file goes, and test seams
+ * @returns {Promise<LoginTerminal>} The running program
+ */
+export const startTmuxTerminal = async (options, deps) => {
+  const tmux =
+    deps.tmux ??
+    createTmux({ socket: LOGIN_TMUX_SOCKET, session: options.name });
+  const envFile = join(
+    deps.runDir,
+    `login-${randomBytes(8).toString('hex')}.env.json`
+  );
+  await writeJsonAtomic(envFile, options.env, { mode: 0o600 });
+  await tmux.killSession();
+
+  try {
+    await tmux.newSession({
+      cwd: options.cwd,
+      argv: [
+        deps.nodePath ?? process.execPath,
+        LAUNCHER_PATH,
+        envFile,
+        options.command,
+        ...options.args,
+      ],
+      width: LOGIN_TMUX_WIDTH,
+      height: LOGIN_TMUX_HEIGHT,
+    });
+  } catch (error) {
+    await unlink(envFile).catch(() => {});
+    throw error;
+  }
+
+  return {
+    /**
+     * The pane's text and history.
+     *
+     * @returns {Promise<string>} The output
+     */
+    read: () => tmux.capture({ lines: LOGIN_TMUX_LINES }),
+
+    /**
+     * Pastes the line and presses Enter.
+     *
+     * @param {string} text - The line
+     * @returns {Promise<void>}
+     */
+    async writeLine(text) {
+      await tmux.pasteText(text);
+      await tmux.sendKeys('Enter');
+    },
+
+    /**
+     * The program's exit, from the pane tmux keeps after it ends.
+     *
+     * @returns {Promise<{ code: number | null } | null>} Null while it runs
+     */
+    async exit() {
+      const state = await tmux.paneState();
+
+      if (!state) {
+        return { code: null };
+      }
+
+      return state.dead ? { code: state.exitStatus } : null;
+    },
+
+    /**
+     * Ends the session and the program in it.
+     *
+     * @returns {Promise<void>}
+     */
+    stop: () => tmux.killSession(),
+  };
+};
+
+/**
+ * The terminal a flow runs in: tmux when the CLI needs a terminal, pipes
+ * otherwise.
+ *
+ * @param {{ runDir: string }} deps - Where tmux sign-ins keep their
+ * environment file
+ * @returns {LoginTerminalFactory} Starts a sign-in's CLI
+ */
+export const createLoginTerminals = deps => options =>
+  options.tty ? startTmuxTerminal(options, deps) : startPipeTerminal(options);

@@ -12,22 +12,22 @@ dark theme unless you pick one. Everything it does, the CLI does too
 
 ## Pages
 
-| Page               | What it is for                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Overview           | Running, queued, parked and failed jobs, open requests and approvals, live activity, and what is left to set up                      |
-| Queue              | Active jobs and history, filters, queue a job, move up, down, to the top or bottom, set priority, cancel, park, resume, retry, clear |
-| Job                | Live log, stderr and result, timeline, tokens and cost, CPU and memory, the job a review belongs to, why its branch was not pushed   |
-| Orchestrator       | State, provider, model and mode, start, stop, restart, nudge, the board, the tmux pane read-only                                     |
-| Requests           | Requests from people and agents, replies, message the orchestrator                                                                   |
-| Approvals          | Pending approvals to approve or deny, and history                                                                                    |
-| Usage              | Tokens and cost per day, provider, account, model, job, node or role, and each account's 5-hour and weekly usage limits              |
-| Nodes              | Nodes with health, capacity, running jobs, CPU, memory and disk, the leader, drain, remove, disk cleanup, how to add one             |
-| Projects           | Add, edit and remove projects: source, default branch, setup command, labels, pushing                                                |
-| Accounts           | Provider accounts: add, test, weight, enable, remove, and how much of their usage limits is left                                     |
-| Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, permissions, identities, link codes  |
-| Settings           | Every settings section as a form generated from its schema, with reset                                                               |
-| Security           | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                          |
-| Setup wizard       | The first-run wizard: passkey, agents, accounts, first project, chat channel, people                                                 |
+| Page               | What it is for                                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview           | Running, queued, parked and failed jobs, open requests and approvals, live activity, and what is left to set up                                                                    |
+| Queue              | Active jobs and history, filters, queue a job, move up, down, to the top or bottom, set priority, cancel, park, resume, retry, clear                                               |
+| Job                | Live log, stderr and result, timeline, tokens and cost, CPU and memory, the job a review belongs to, why its branch was not pushed                                                 |
+| Orchestrator       | State, provider, model and mode, start, stop, restart, nudge, the board, the tmux pane read-only                                                                                   |
+| Requests           | Requests from people and agents, replies, message the orchestrator                                                                                                                 |
+| Approvals          | Pending approvals to approve or deny, and history                                                                                                                                  |
+| Usage              | Tokens and cost per day, provider, account, model, job, node or role, and each account's 5-hour and weekly usage limits                                                            |
+| Nodes              | Nodes with health, capacity, running jobs, CPU, memory and disk, the leader, drain, remove, disk cleanup, how to add one                                                           |
+| Projects           | Add, edit and remove projects: source, default branch, setup command, labels, pushing                                                                                              |
+| Accounts           | Provider accounts: add, test, weight, enable, remove, how much of their usage limits is left, and Sign in, which runs the provider's login on the node and shows its link and code |
+| Messaging & people | Channels with guided setup per platform, the WhatsApp QR, groups, test messages; people, roles, permissions, identities, link codes                                                |
+| Settings           | Every settings section as a form generated from its schema, with reset                                                                                                             |
+| Security           | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                                                                        |
+| Setup wizard       | The first-run wizard: passkey, agents, accounts (with Sign in for CLI-login accounts), first project, chat channel, people                                                         |
 
 The board, requests and replies, approval summaries and job results show their Markdown formatted:
 paragraphs, headings, bold, italic, strikethrough, code, lists, links, quotes, rules and tables.

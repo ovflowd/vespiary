@@ -18,8 +18,10 @@ import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { LoginCommand, ReplaceSecret } from './accounts/account-dialogs.mjs';
+import { canSignIn } from '../lib/login.mjs';
+import { ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
+import { SignIn } from './accounts/sign-in.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -38,7 +40,7 @@ const COLUMNS = [
  * @typedef {object} AccountDialogsProps
  * @property {boolean} adding - Whether the add dialog is open
  * @property {any} replacing - The account whose credential is replaced
- * @property {any} loggingIn - The account whose login command is shown
+ * @property {any} loggingIn - The account being signed in
  * @property
  * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any }) => void}
  * open - Opens a dialog, or closes them all with `{}`
@@ -46,7 +48,7 @@ const COLUMNS = [
  */
 
 /**
- * The add, replace-credential and login-command dialogs.
+ * The add, replace-credential and sign-in dialogs.
  *
  * @param {AccountDialogsProps} props - Which dialog is open and with what, an
  * opener and a reload
@@ -57,7 +59,11 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
   const close = () => open({});
   /** @param {any} account - The account just added */
   const added = account => {
-    open(account?.authKind === 'cli_login' ? { loggingIn: account } : {});
+    open(
+      account?.authKind === 'cli_login' && canSignIn(account)
+        ? { loggingIn: account }
+        : {}
+    );
     void reload();
   };
   /** Closes the replace dialog and reloads. */
@@ -86,7 +92,7 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
       title=${`Sign ${loggingIn?.label ?? ''} in`}
       onClose=${close}
     >
-      ${loggingIn ? html`<${LoginCommand} account=${loggingIn} onClose=${close} />` : null}
+      ${loggingIn ? html`<${SignIn} account=${loggingIn} onClose=${close} onDone=${() => void reload()} />` : null}
     <//>`;
 };
 

@@ -40,7 +40,8 @@ the reset after a usage limit. `vespiary usage --by account` shows tokens and co
 ```sh
 vespiary accounts add claude --label team --api-key -
 vespiary accounts add claude --label me --oauth-token -     # from `claude setup-token`
-vespiary accounts add codex --label me --cli-login
+vespiary accounts add codex --label me --cli-login --login   # signs it in right away
+vespiary accounts login codex/me                            # sign it in again later
 vespiary accounts test <id>
 ```
 
@@ -52,9 +53,11 @@ vespiary accounts test <id>
 - **CLI login:** the CLI's own login, in a folder per account (`$VESPIARY_HOME/accounts/<id>`)
   passed as `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Two subscriptions never share state,
   and the login in your own home is never touched.
-- **Logging in:** `accounts add --cli-login` and `vespiary accounts login <id>` print the command,
-  such as `CODEX_HOME=$VESPIARY_HOME/accounts/<id> codex login` (the dashboard shows it under "Login
-  command"). Run it as the daemon's user on each node that runs jobs, then `accounts test` it.
+- **Logging in:** `vespiary accounts login <id>` and the dashboard's **Sign in** button run the
+  provider's own login on the node for you and show its link and code
+  ([Signing in on a headless server](#signing-in-on-a-headless-server)). `accounts login --print`
+  still prints the command to run by hand, such as
+  `CODEX_HOME=$VESPIARY_HOME/accounts/<id> codex login`.
 - **Login status:** `vespiary providers`, the dashboard's Agent CLIs card and `vespiary doctor`
   count a provider as logged in when the CLI's default home or any enabled account works on that
   node: an API key or token account counts as is, a login account when its home on that node is
@@ -113,6 +116,45 @@ settings and the gate is off (with the gate on, Vespiary pins it to `false`); th
 only from jobs and headless turns. The file is deleted before each new session, so a session never
 reads the last one's windows.
 
+### Signing in on a headless server
+
+A server has no browser, and the CLIs' usual logins either open one or wait for a redirect to
+`localhost`, which a browser elsewhere can't reach. Instead of copying `auth.json` or
+`.credentials.json` over from another machine, or a script that drives the CLI by hand, let
+Vespiary run the login:
+
+```sh
+vespiary accounts login codex/me                      # device code: open the link, enter the code
+vespiary accounts login claude/me                     # opens nothing; paste the code the page shows
+vespiary accounts login claude/team --method console  # Claude Console (API billing) instead
+vespiary accounts login claude/ci --method setup-token  # an OAuth token account: mints a new token
+vespiary --url https://vespiary.example --token @~/.config/vespiary-token accounts login codex/me
+```
+
+The daemon that answers starts the provider's own login command as its own user, in the account's
+home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`), with a minimal environment. It reads only
+the link, the code and the outcome from the CLI's output, and shows them to you. The CLI prints
+them and waits; it opens nothing, so the link works from your laptop or phone. When the CLI
+finishes, the daemon runs the account's test and the provider status looks again. A sign-in waits
+at most 15 minutes, one runs per account at a time, and Ctrl-C (or closing the dialog) cancels it.
+Logins live on the node that ran them: sign in on each node that runs the account's jobs, by
+pointing `--url` at it or running the command there.
+
+| Provider    | Methods (`--method`; the first is the default)                       | What you do                                                      |
+| ----------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Claude Code | `claudeai` (`claude auth login --claudeai`), `console` (`--console`) | Open the link, sign in, paste the code the page shows            |
+| Claude Code | `setup-token` (`claude setup-token`), for OAuth token accounts       | The same; the printed one-year token becomes the account's key   |
+| Codex       | `device` (`codex login --device-auth`)                               | Open the link and enter the code                                 |
+| Grok        | `device` (`grok login --device-auth`)                                | Open the link and enter the code                                 |
+| OpenCode    | None: its login is an interactive provider picker, per OS user       | Run `opencode auth login` on the node (`accounts login --print`) |
+| Perplexity  | None: API keys only                                                  | Add an API key account                                           |
+
+Codex's device code login must be turned on in your ChatGPT security settings, or by a workspace
+admin, or the sign-in fails with a message saying so. Claude Code's and Codex's flows were checked
+against Claude Code 2.1.352 and Codex 0.178.0; Grok's output is matched loosely (a link on an x.ai
+host and a code), since xAI doesn't document it. If a CLI changes its wording and the sign-in can't
+find the link, `accounts login --print` still gives you the command to run by hand.
+
 ## Claude Code
 
 ```sh
@@ -130,8 +172,10 @@ run with `--setting-sources user` and `--strict-mcp-config`, so the repository's
 not loaded. Its `CLAUDE.md` (or `.claude/CLAUDE.md`) is still passed in, but nested `CLAUDE.md`
 files and `@` imports are not followed.
 
-For a login account, `accounts login` prints `claude auth login`, and `accounts test` runs
-`claude auth status`. With an API key account, the tmux orchestrator shows Claude Code's "use this
+For a login account, `accounts login` runs `claude auth login` on the node and asks for the code
+the sign-in page shows ([Signing in on a headless server](#signing-in-on-a-headless-server)), and
+`accounts test` runs `claude auth status`. For an OAuth token account, `accounts login` runs
+`claude setup-token` and stores the token it prints. With an API key account, the tmux orchestrator shows Claude Code's "use this
 API key?" prompt the first time it sees the key. Vespiary doesn't answer it, but sends an alert.
 
 ## Codex
@@ -151,9 +195,9 @@ commit themselves.
 - An **API key** is passed as `CODEX_API_KEY`, which only `codex exec` reads. It works for jobs and
   the headless orchestrator (`vespiary orchestrator use codex --mode headless`), but Vespiary
   refuses to start the tmux orchestrator with one.
-- A **ChatGPT login** account works for both. Log it in with the command
-  `vespiary accounts login <id>` prints (`codex login` in the account's `CODEX_HOME`), adding
-  `--device-auth` on a machine without a browser.
+- A **ChatGPT login** account works for both. `vespiary accounts login <id>` signs it in with
+  `codex login --device-auth` in the account's `CODEX_HOME` and shows you the link and code
+  ([Signing in on a headless server](#signing-in-on-a-headless-server)).
 
 Codex's sandbox uses Linux user namespaces (bubblewrap and seccomp), which many container runtimes
 block in unprivileged containers by default. If jobs fail with sandbox errors there, run the

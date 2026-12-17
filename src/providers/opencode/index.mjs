@@ -56,6 +56,9 @@ export const createOpencodeAdapter = () => ({
   login: {
     args: ['auth', 'login'],
     note: 'OpenCode keeps one login per user, shared by every cli_login account',
+    flows: [],
+    unguided:
+      'OpenCode signs in through its own provider picker, and keeps one login per OS user rather than per account: run the login command on the node yourself',
   },
   /**
    * Detects the CLI; OpenCode does not report its login state.
