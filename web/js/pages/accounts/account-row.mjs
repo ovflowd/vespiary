@@ -92,7 +92,7 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
       ${cliLogin ? 'Login command' : 'Replace key'}
     </button>
     <${ActionButton}
-      class="small danger"
+      class="small icon danger"
       onClick=${remove}
       label=${`Remove ${account.label}`}
       ><${Icon} name="trash"
@@ -127,11 +127,13 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
       ${account.lastError ? html`<div class="error" title=${account.lastError}>${account.lastError}</div>` : null}
     </td>
     <td class="actions-cell">
-      <${AccountControls}
-        account=${account}
-        reload=${reload}
-        onReplace=${onReplace}
-        onLogin=${onLogin}
-      />
+      <div class="row-actions">
+        <${AccountControls}
+          account=${account}
+          reload=${reload}
+          onReplace=${onReplace}
+          onLogin=${onLogin}
+        />
+      </div>
     </td>
   </tr>`;

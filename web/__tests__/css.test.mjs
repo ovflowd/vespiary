@@ -116,6 +116,48 @@ describe('dashboard stylesheet layout', () => {
     ]);
   });
 
+  it('never makes a table cell a flex or grid container', () => {
+    for (const { selector, body } of rules) {
+      const cells = selector
+        .split(',')
+        .map(part => part.trim())
+        .filter(part => /(^|[\s>+~])t[dh](?=$|[.:[])/.test(part));
+      if (cells.length === 0) {
+        continue;
+      }
+      for (const value of declared(body, 'display')) {
+        assert.doesNotMatch(
+          value,
+          /flex|grid/,
+          `${selector}: display ${value}`
+        );
+      }
+    }
+  });
+
+  it('gives row action buttons one fixed height, and icon-only ones the same width', () => {
+    const button = rules.find(
+      rule => rule.selector === '.row-actions > button'
+    );
+    const icon = rules.find(
+      rule => rule.selector === '.row-actions > button.icon'
+    );
+    assert.ok(button && icon, 'rules for row action buttons');
+    const [height] = declared(button.body, 'height');
+    assert.ok(height, 'a fixed height');
+    assert.deepEqual(declared(icon.body, 'width'), [height]);
+    const busy = rules.find(
+      rule =>
+        rule.selector ===
+        ".row-actions > button.icon[aria-busy='true'] > svg.icon"
+    );
+    assert.deepEqual(
+      declared(busy?.body ?? '', 'display'),
+      ['none'],
+      'a busy square button shows only its spinner'
+    );
+  });
+
   it('paints a share bar in a calm colour: a large share is not a warning', () => {
     const share = rules.filter(rule => rule.selector.includes('.share-bar'));
     assert.ok(share.length > 0);
