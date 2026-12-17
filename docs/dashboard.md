@@ -29,6 +29,13 @@ dark theme unless you pick one. Everything it does, the CLI does too
 | Security           | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                          |
 | Setup wizard       | The first-run wizard: passkey, agents, accounts, first project, chat channel, people                                                 |
 
+The board, requests and replies, approval summaries and job results show their Markdown formatted:
+paragraphs, headings, bold, italic, strikethrough, code, lists, links, quotes, rules and tables.
+Agents write this text after reading untrusted input, so it never becomes HTML. Raw HTML shows as
+text, links work only for `http`, `https`, `mailto` and the dashboard's own `#/` pages and open in a
+new tab, hovering a link shows where it goes, and images become links, so nothing loads by itself. Logs, the pane and job prompts stay
+plain text.
+
 ## First sign-in
 
 Once the daemon runs, `vespiary setup-code` prints a setup code (valid 30 minutes). The daemon also

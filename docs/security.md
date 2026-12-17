@@ -38,6 +38,11 @@ away with `vespiary tokens revoke <id>`.
 
 Passkeys need HTTPS or `localhost`. Never expose the dashboard over plain HTTP.
 
+Text that agents write (the board, requests, approval summaries, job results) is shown as Markdown
+built into page elements, never as HTML: raw HTML stays text, only `http`, `https`, `mailto` and
+in-app `#/` links are kept (never web addresses with a user name or password in them), hovering a
+link shows its real address, and images become links.
+
 The first passkey needs a one-time setup code, valid for 30 minutes. Only an admin can get one,
 with `vespiary setup-code`, and the daemon logs one when it starts until setup is done. Setup closes
 once the first passkey exists. More passkeys come from a signed-in session or an invite link, which
