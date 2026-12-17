@@ -17,6 +17,7 @@ import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
+import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { JanitorCard } from './nodes/janitor-card.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -181,8 +182,9 @@ const AddNodeCard = () => {
   return html`<${Card} title="Add a node">
     <div class="card-flow">
       <p>
-        Satellite workers join this node over HTTPS with a
-        <code>node</code> token:
+        Other machines join this node over HTTPS with a <code>node</code>
+        token. Running agents is optional: a node can only host runners or
+        share files.
       </p>
       <ol class="guide">
         <li>
@@ -195,6 +197,7 @@ const AddNodeCard = () => {
           <div class="secret-once">
             <code>${join}</code><${CopyButton} text=${join} />
           </div>
+          Add <code>--capabilities files</code> for a node that runs no jobs.
         </li>
       </ol>
       <p class="muted small">
@@ -237,6 +240,7 @@ export const NodesPage = () => {
           node =>
             html`<${NodeCard} node=${node}>
               <${CpuHistory} nodeId=${node.id} />
+              <${NodeCapabilities} node=${node} reload=${nodes.reload} />
               <${NodeControls}
                 node=${node}
                 self=${node.id === current?.node.id}

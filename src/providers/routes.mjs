@@ -4,6 +4,7 @@ import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
+import { runsAgents } from '#services/nodes.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
@@ -46,7 +47,8 @@ const loginCodeBody = z.strictObject({
  * @property {string} id - The node id
  * @property {string} name - `cluster.nodeName`
  * @property {string} mode - `cluster.mode`
- * @property {number} capacity - How many jobs it runs at once
+ * @property {number} capacity - How many jobs it runs at once: 0 without
+ * the `agents` capability
  */
 
 /**
@@ -55,16 +57,20 @@ const loginCodeBody = z.strictObject({
  *
  * @param {ModuleContext} ctx - The module context
  * @param {Settings} all - Every settings section
- * @returns {NodeInfo} This node
+ * @returns {Promise<NodeInfo>} This node
  */
-const nodeInfo = (ctx, all) => {
+const nodeInfo = async (ctx, all) => {
   const { cluster } = ctx.config;
+  const nodes = await ctx.services.nodes.list();
+  const row = nodes.find(node => node.id === ctx.nodeId);
+  // A node that runs no agents needs no login, like one with capacity 0.
+  const agents = row ? runsAgents(row) : true;
 
   return {
     id: ctx.nodeId,
     name: cluster.nodeName,
     mode: cluster.mode,
-    capacity: cluster.capacity ?? all.swarm.maxConcurrentJobs,
+    capacity: agents ? (cluster.capacity ?? all.swarm.maxConcurrentJobs) : 0,
   };
 };
 
@@ -417,7 +423,7 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
     const { refresh } = validate(detectQuery, request.query);
     const all = await ctx.services.settings.getAll();
     const accounts = await ctx.services.accounts.list({ enabled: true });
-    const node = nodeInfo(ctx, all);
+    const node = await nodeInfo(ctx, all);
     const providers = [];
     for (const adapter of listProviders()) {
       const status = await statusOf(adapter, all, {
@@ -446,7 +452,9 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
       admin: authOf(request).role === 'admin',
     });
 
-    return describeProvider(adapter, all, status, nodeInfo(ctx, all));
+    const node = await nodeInfo(ctx, all);
+
+    return describeProvider(adapter, all, status, node);
   });
 
   app.get('/providers/:id/models', { preHandler: requireRead() }, request =>

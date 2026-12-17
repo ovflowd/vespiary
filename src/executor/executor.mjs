@@ -27,6 +27,7 @@ const FILL_EVENTS = [
   'job.requeued',
   'settings.changed',
   'node.draining',
+  'node.capabilities',
 ];
 
 /**

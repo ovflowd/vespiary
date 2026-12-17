@@ -39,6 +39,27 @@ export const CLUSTER_MODES = /** @type {const} */ ([
   'satellite',
 ]);
 
+/**
+ * What a node may do, each optional: run agent jobs, host remote runners,
+ * share files (docs/design/unified-nodes.md).
+ */
+export const NODE_CAPABILITIES = /** @type {const} */ ([
+  'agents',
+  'runners',
+  'files',
+]);
+
+/**
+ * The capabilities each platform can serve. The executor and the runner
+ * supervisor need systemd, process groups and POSIX users, so only Linux
+ * runs them; any platform the node agent runs on can share files.
+ */
+export const PLATFORM_CAPABILITIES = Object.freeze({
+  linux: NODE_CAPABILITIES,
+  darwin: /** @type {const} */ (['files']),
+  win32: /** @type {const} */ (['files']),
+});
+
 /** Keys a settings patch may never set, so a merge cannot reach a prototype. */
 /** The most jobs a node may run at once (`swarm.maxConcurrentJobs`). */
 export const MAX_CONCURRENT_JOBS = 256;

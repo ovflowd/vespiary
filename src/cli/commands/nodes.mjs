@@ -1,6 +1,7 @@
+import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 
-import { enc, intArg } from '../arguments.mjs';
+import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
 import { SAMPLE_COLUMNS } from '../columns.mjs';
 import { bind, clientOptions } from '../context.mjs';
 
@@ -32,6 +33,7 @@ const NODE_COLUMNS = [
   { key: 'running', align: 'right' },
   { key: 'capacity', align: 'right' },
   { key: 'draining', format: 'yesNo' },
+  { key: 'capabilities' },
   { key: 'version' },
   { key: 'lastSeen', label: 'last seen', from: 'lastSeenAt', format: 'time' },
   { key: 'labels' },
@@ -115,6 +117,67 @@ const registerListing = (io, nodes) => {
 };
 
 /**
+ * A node's capabilities as one line.
+ *
+ * @param {any} node - The node
+ * @returns {string} e.g. `box: agents, files`
+ */
+const capabilityLine = node => {
+  const list = node.capabilities?.length
+    ? node.capabilities.join(', ')
+    : 'none (runs no jobs, hosts nothing)';
+
+  return `${node.name ?? node.id}: ${list}`;
+};
+
+/**
+ * Registers `nodes capabilities`: shows a node's capabilities, or switches
+ * some on or off.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} nodes - The `nodes` command
+ * @returns {void}
+ */
+const registerCapabilities = (io, nodes) => {
+  const command = nodes
+    .command('capabilities')
+    .alias('caps')
+    .argument('<id>', NODE_ID)
+    .option(
+      '--enable <capabilities>',
+      `switch on: ${NODE_CAPABILITIES.join(', ')} (comma-separated)`,
+      capabilityList
+    )
+    .option(
+      '--disable <capabilities>',
+      'switch off (comma-separated); without agents a node runs no jobs',
+      capabilityList
+    )
+    .description('show or change what a node does (agents, runners, files)');
+
+  examples(command, [
+    'vespiary nodes capabilities n_abc123',
+    'vespiary nodes capabilities n_abc123 --enable files --disable agents',
+  ]);
+
+  bind(io, clientOptions(command), async (ctx, id) => {
+    const client = await ctx.client();
+    const { enable, disable } = ctx.opts;
+    const path = `/nodes/${enc(id)}`;
+    const request =
+      enable || disable
+        ? client.patch(`${path}/capabilities`, {
+            enable: enable ?? [],
+            disable: disable ?? [],
+          })
+        : client.get(path);
+    const node = await request;
+
+    ctx.out.result(node, data => ctx.out.success(capabilityLine(data)));
+  });
+};
+
+/**
  * Registers `vespiary nodes`: cluster nodes.
  *
  * @param {Io} io - The process streams and environment
@@ -125,6 +188,7 @@ export const registerNodeCommands = (io, program) => {
   const nodes = program.command('nodes').description('cluster nodes');
 
   registerListing(io, nodes);
+  registerCapabilities(io, nodes);
 
   for (const [name, description] of DRAINING) {
     const command = nodes

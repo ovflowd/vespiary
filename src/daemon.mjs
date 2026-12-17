@@ -148,6 +148,8 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
     labels: config.cluster.labels,
     capacity: config.cluster.capacity,
     version: VERSION,
+    platform: process.platform,
+    capabilities: config.cluster.capabilities,
   });
 };
 

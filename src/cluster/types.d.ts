@@ -1,7 +1,13 @@
 import type { Logger } from 'pino';
 
 import type { Clock } from '#core/types.d.ts';
-import type { Job, LeasedJob, NodeInfo, Project } from '#services/types.d.ts';
+import type {
+  Job,
+  LeasedJob,
+  NodeCapability,
+  NodeInfo,
+  Project,
+} from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 export type ChangeListener = (isLeader: boolean) => void;
@@ -92,6 +98,10 @@ export interface JoinInfo {
   capacity?: number | null;
   version: string;
   address?: string | null;
+  /** `process.platform`, so the primary knows what the node can serve. */
+  platform?: string | null;
+  /** What the node starts with; only used the first time it joins. */
+  capabilities?: NodeCapability[] | null;
 }
 
 export interface PrimaryInfo {
@@ -138,7 +148,7 @@ export interface RemoteQueueClient {
   /** Node liveness for the primary's registry, with the latest host stats. */
   nodeHeartbeat(update?: {
     stats?: Record<string, unknown>;
-  }): Promise<{ draining: boolean }>;
+  }): Promise<{ draining: boolean; capabilities?: NodeCapability[] }>;
   lease(request: LeaseRequest): Promise<RemoteLeasedJob | null>;
   heartbeat(
     id: string,

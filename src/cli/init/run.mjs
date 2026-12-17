@@ -368,6 +368,27 @@ const seedData = (node, context) =>
   node.running ? seedThroughDaemon(context) : seedThroughStore(context);
 
 /**
+ * Tells a node started without the `agents` capability that it needs no
+ * agent CLI or account, and how to change its mind.
+ *
+ * @param {InitInput} input - The init input
+ * @param {string} nodeId - This node's id
+ * @param {boolean} satellite - Whether it joins a primary
+ * @returns {string[]} The hint, or nothing for a node that runs agents
+ */
+const agentlessHint = (input, nodeId, satellite) => {
+  if (!input.capabilities || input.capabilities.includes('agents')) {
+    return [];
+  }
+
+  const where = satellite ? ' (on the primary)' : '';
+
+  return [
+    `this node runs no jobs, so it needs no agent CLI or account; to change that later: vespiary nodes capabilities ${nodeId} --enable agents${where}`,
+  ];
+};
+
+/**
  * Bootstraps (or re-applies) an installation: config.yaml, master key, node
  * id, store migrations, settings and data from flags and the init file, a
  * dashboard setup code, optional agent CLIs and a systemd unit. Safe to
@@ -392,6 +413,7 @@ export const runInit = async (initial, { env, onStep = ignoreStep }) => {
       : [];
   const agents = await installAgents(input, env, onStep);
 
+  next.push(...agentlessHint(input, node.nodeId, satellite));
   next.push(
     ...agents
       .filter(agent => agent.ok)

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
+import { capabilityList } from '../arguments.mjs';
 import { attachArgs } from '../commands/orchestrator.mjs';
 import {
   parseAccountArg,
@@ -24,6 +25,21 @@ describe('init flag parsers', () => {
   });
   after(async () => {
     await temp.cleanup();
+  });
+
+  it('parses capability lists, none and repeats', () => {
+    assert.deepEqual(capabilityList('agents, files', undefined), [
+      'agents',
+      'files',
+    ]);
+    assert.deepEqual(capabilityList('files', ['agents', 'files']), [
+      'agents',
+      'files',
+    ]);
+    assert.deepEqual(capabilityList('none', undefined), []);
+    assert.throws(() => capabilityList('agents,gpu', undefined), {
+      message: /capability must be one of agents, runners, files/,
+    });
   });
 
   it('parses --listen', () => {

@@ -3,7 +3,11 @@ import type { z } from 'zod';
 import type { Services } from '#services/types.d.ts';
 
 import type { bootstrapFileSchema } from './bootstrap-schema.mjs';
-import type { CLUSTER_MODES, LOG_LEVELS } from './constants.mjs';
+import type {
+  CLUSTER_MODES,
+  LOG_LEVELS,
+  NODE_CAPABILITIES,
+} from './constants.mjs';
 import type { SECTION_SCHEMAS } from './settings.mjs';
 
 export type SettingsSection = keyof typeof SECTION_SCHEMAS;
@@ -49,6 +53,8 @@ export interface BootstrapConfig {
     capacity: number | null;
     /** GPU jobs at once on this node. */
     gpuCapacity: number;
+    /** What the node starts with; null for the default (`agents`). */
+    capabilities: (typeof NODE_CAPABILITIES)[number][] | null;
   };
   executor: { agentUser: string | null; agentSocket: string };
   masterKey: { file: string } | { env: string };

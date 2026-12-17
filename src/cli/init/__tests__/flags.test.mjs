@@ -33,6 +33,13 @@ describe('inputFromFlags', () => {
     assert.equal(input.publicUrl, '');
   });
 
+  it('passes the capabilities through, an empty list included', async () => {
+    const none = await inputFromFlags(contextFor({ capabilities: [] }));
+    assert.deepEqual(none.capabilities, []);
+    const unset = await inputFromFlags(contextFor({}));
+    assert.equal(unset.capabilities, undefined);
+  });
+
   it('parses the agents to install', async () => {
     const input = await inputFromFlags(
       contextFor({ installAgents: ['codex@latest'] })

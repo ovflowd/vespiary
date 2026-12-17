@@ -2,8 +2,15 @@ import * as initial from './001_initial.mjs';
 import * as accountCooldown from './002_account_cooldown.mjs';
 import * as trustedPeople from './003_trusted_people.mjs';
 import * as runners from './004_runners.mjs';
+import * as nodeCapabilities from './005_node_capabilities.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
 /** @type {Migration[]} */
-export const MIGRATIONS = [initial, accountCooldown, trustedPeople, runners];
+export const MIGRATIONS = [
+  initial,
+  accountCooldown,
+  trustedPeople,
+  runners,
+  nodeCapabilities,
+];

@@ -390,6 +390,10 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'samples', d.daemon.ctx.nodeId], { check: true });
       await run(['nodes', 'drain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
+      await run(['nodes', 'capabilities', 'n_paritytwo'], { check: true });
+      await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
+        check: true,
+      });
       await run(['nodes', 'rm', 'n_paritytwo', '--yes'], { check: true });
 
       await run(

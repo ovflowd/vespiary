@@ -184,6 +184,7 @@ export const liveSnapshot = async call => {
       leader: node.leader,
       lastSeenAt: node.lastSeenAt,
       capacity: node.capacity,
+      capabilities: node.capabilities,
     })),
     board: {
       updatedAt: parts.board.updatedAt,

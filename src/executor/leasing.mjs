@@ -1,6 +1,8 @@
 import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
+import { runsAgents } from '#services/nodes.mjs';
 
 import { launch } from './launch.mjs';
 import { tryReady } from './readiness.mjs';
@@ -9,13 +11,41 @@ import { track } from './runtime.mjs';
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
+ * Whether this node's row says it runs agents. A node not registered yet
+ * (the executor can start first) is taken to, as every node did before
+ * capabilities existed.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<boolean>} False when an admin switched `agents` off
+ */
+const agentsEnabled = async runtime => {
+  try {
+    const node = await runtime.ctx.services.nodes.get(runtime.ctx.nodeId);
+
+    return runsAgents(node);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return true;
+    }
+
+    throw error;
+  }
+};
+
+/**
  * How many jobs this node runs at once.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
- * @returns {Promise<number>} `cluster.capacity` from config.yaml, else
- * `swarm.maxConcurrentJobs`
+ * @returns {Promise<number>} 0 without the `agents` capability, else
+ * `cluster.capacity` from config.yaml, else `swarm.maxConcurrentJobs`
  */
 export const capacity = async runtime => {
+  const agents = await agentsEnabled(runtime);
+
+  if (!agents) {
+    return 0;
+  }
+
   const swarm = await runtime.ctx.services.settings.get('swarm');
 
   return runtime.ctx.config.cluster.capacity ?? swarm.maxConcurrentJobs;

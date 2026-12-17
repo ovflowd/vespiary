@@ -17,6 +17,7 @@ import {
 import { AGENTS, AGENT_NAMES, parseAgentList } from '../installers.mjs';
 import { which } from '../system.mjs';
 import { parseListen, parseProjectArg } from './arguments.mjs';
+import { askCapabilities } from './capabilities.mjs';
 import { initConfigFile } from './config-file.mjs';
 
 /**
@@ -512,6 +513,13 @@ export const promptMissing = async (ctx, input) => {
   await askNodeMode(ctx, input);
 
   if (input.cluster === 'satellite') {
+    await askCapabilities(ctx, input);
+
+    // Agent CLIs are only needed where the node runs jobs.
+    if (input.capabilities?.includes('agents')) {
+      await askInstallAgents(ctx, input);
+    }
+
     return;
   }
 

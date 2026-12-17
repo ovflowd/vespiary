@@ -30,6 +30,15 @@ const suffix = value =>
   value ? `: ${truncate(String(value), DETAIL_CHARS)}` : '';
 
 /**
+ * A node's capabilities as chat shows them.
+ *
+ * @param {unknown} value - The capability list from the event
+ * @returns {string} e.g. `agents, files`, or `nothing` for an empty set
+ */
+const capabilityText = value =>
+  Array.isArray(value) && value.length > 0 ? value.join(', ') : 'nothing';
+
+/**
  * The line for a job event.
  *
  * @param {string} type - Event type
@@ -124,6 +133,11 @@ const clusterLine = (type, data) => {
       return [
         1,
         `\u{1F5A5}\uFE0F Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
+      ];
+    case 'node.capabilities':
+      return [
+        1,
+        `\u{1F5A5}\uFE0F Node ${String(data.nodeId)} now does: ${capabilityText(data.capabilities)}`,
       ];
     default:
       return null;

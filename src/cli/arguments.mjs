@@ -1,6 +1,9 @@
 import { InvalidArgumentError } from 'commander';
 
+import { NODE_CAPABILITIES } from '#config/constants.mjs';
+
 /** @import { Command } from 'commander' */
+/** @import { NodeCapability } from '#services/types.d.ts' */
 
 const INTEGER = /^-?\d+$/;
 
@@ -53,6 +56,26 @@ export const list = (value, previous) => [
     .map(item => item.trim())
     .filter(Boolean),
 ];
+
+/**
+ * A commander argParser for comma-separated node capabilities, repeatable.
+ * `none` stands for the empty set, so a node can start with no capability.
+ *
+ * @param {string} value - This occurrence's value
+ * @param {NodeCapability[] | undefined} previous - The capabilities so far
+ * @returns {NodeCapability[]} Every capability given, without repeats
+ */
+export const capabilityList = (value, previous) => {
+  const items = list(value, []);
+
+  if (items.length === 1 && items[0] === 'none') {
+    return [...(previous ?? [])];
+  }
+
+  const parse = choice(NODE_CAPABILITIES, 'capability');
+
+  return [...new Set([...(previous ?? []), ...items.map(parse)])];
+};
 
 /**
  * A commander argParser that accepts one of a fixed set of values.

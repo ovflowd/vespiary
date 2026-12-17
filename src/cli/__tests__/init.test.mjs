@@ -220,6 +220,45 @@ describe('vespiary init (non-interactive)', () => {
     assert.equal(retried.json().mode, 'standalone');
   });
 
+  it('starts a node without agents when --capabilities leaves them out', async () => {
+    const agentless = join(temp.dir, 'agentless');
+    const result = await cli(
+      [
+        'init',
+        '--non-interactive',
+        '--home',
+        agentless,
+        '--listen',
+        '127.0.0.1:0',
+        '--capabilities',
+        'none',
+        '--json',
+      ],
+      { env, cwd: temp.dir }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const report = result.json();
+    const configText = await readFile(report.configFile, 'utf8');
+    const config = parseYaml(configText);
+    assert.deepEqual(config.cluster.capabilities, []);
+    assert.ok(
+      report.next.some((/** @type {string} */ step) =>
+        step.includes(`nodes capabilities ${report.nodeId} --enable agents`)
+      ),
+      report.next.join('\n')
+    );
+
+    const bad = await cli(
+      ['init', '--home', agentless, '--capabilities', 'gpu'],
+      { env, cwd: temp.dir }
+    );
+    assert.equal(bad.code, 1);
+    assert.match(
+      bad.stderr,
+      /capability must be one of agents, runners, files/
+    );
+  });
+
   it('leaves a home the daemon starts from, with the seeded data', async () => {
     const daemon = await startDaemon({
       env: { VESPIARY_HOME: home },

@@ -18,6 +18,16 @@ const usedOf = (used, total) =>
   total ? `${bytes(used)} of ${bytes(total)}` : undefined;
 
 /**
+ * Whether a node runs no jobs by design: an admin left `agents` out of its
+ * capabilities. Older daemons send no capabilities and always ran agents.
+ *
+ * @param {any} node - The node
+ * @returns {boolean} True without the `agents` capability
+ */
+const runsNoJobs = node =>
+  Array.isArray(node.capabilities) && !node.capabilities.includes('agents');
+
+/**
  * Leader, draining and reachability badges of a node.
  *
  * @param {{ node: any }} props - The node
@@ -27,6 +37,7 @@ const NodeBadges = ({ node }) =>
   html`<div class="row node-badges">
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
+    ${runsNoJobs(node) ? html`<${Badge} plain=${true} title="No agents capability">no jobs<//>` : null}
     ${node.health === 'stale' ? html`<${Badge} tone="danger">unreachable<//>` : html`<${Badge} tone="ok">online<//>`}
   </div>`;
 
@@ -52,7 +63,9 @@ const NodeFacts = ({ node, metrics, running }) => {
     <${Entry} term="Uptime"
       >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
     >
-    <${Entry} term="Capacity">${capacityLabel(node.capacity)}<//>
+    <${Entry} term="Capacity"
+      >${runsNoJobs(node) ? '0, runs no agents' : capacityLabel(node.capacity)}<//
+    >
     <${Entry} term="Running">${running}<//>
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}

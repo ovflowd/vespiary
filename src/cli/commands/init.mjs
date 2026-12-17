@@ -1,7 +1,14 @@
-import { MAX_CONCURRENT_JOBS } from '#config/constants.mjs';
+import { MAX_CONCURRENT_JOBS, NODE_CAPABILITIES } from '#config/constants.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
-import { choice, collect, examples, intArg, list } from '../arguments.mjs';
+import {
+  capabilityList,
+  choice,
+  collect,
+  examples,
+  intArg,
+  list,
+} from '../arguments.mjs';
 import { SERVICE_KINDS } from '../constants.mjs';
 import { bind } from '../context.mjs';
 import { parseListen } from '../init/arguments.mjs';
@@ -155,6 +162,11 @@ const clusterOptions = command =>
       'node job capacity override',
       intArg({ min: 0, max: MAX_CONCURRENT_JOBS })
     )
+    .option(
+      '--capabilities <list>',
+      `what this node does: ${NODE_CAPABILITIES.join(',')} or none (default: agents)`,
+      capabilityList
+    )
     .option('--join <url>', 'join a primary as a satellite')
     .option('--token <value>', 'node token for --join: -, @file or env:NAME')
     .option(
@@ -251,6 +263,7 @@ export const registerInitCommand = (io, program) => {
     'vespiary init --non-interactive --owner alice --swarm codex --project web=https://github.com/org/web.git@main',
     'vespiary init --config init.yaml',
     'vespiary init --join https://vespiary.example.com --token env:VESPIARY_NODE_TOKEN',
+    'vespiary init --join https://vespiary.example.com --token - --capabilities files',
   ]);
   bind(io, command, initHandler);
 };

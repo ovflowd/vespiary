@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
@@ -15,6 +16,12 @@ export const joinBody = z.strictObject({
   capacity: z.number().int().min(0).max(1000).nullable().default(null),
   version: z.string().min(1).max(64),
   address: z.string().min(1).max(500).nullable().optional(),
+  platform: z.string().min(1).max(32).nullable().optional(),
+  capabilities: z
+    .array(z.enum(NODE_CAPABILITIES))
+    .max(NODE_CAPABILITIES.length)
+    .nullable()
+    .optional(),
 });
 
 export const leaseBody = z.strictObject({

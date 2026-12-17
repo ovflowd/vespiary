@@ -11,6 +11,7 @@ import {
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
 
+/** @import { NodeCapability, NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RemoteQueueClient, SatelliteOptions } from './types.d.ts' */
 
@@ -31,13 +32,43 @@ const joinPrimary = async (ctx, client) => {
     labels: ctx.config.cluster.labels,
     capacity: ctx.config.cluster.capacity,
     version: VERSION,
+    platform: process.platform,
+    capabilities: ctx.config.cluster.capabilities,
   });
 
   return result.primary.instance;
 };
 
 /**
- * Heartbeats with the host stats and mirrors the primary's drain flag.
+ * Makes this node's own row match the capabilities the primary holds for it,
+ * so its executor stops leasing as soon as an admin switches `agents` off.
+ * An older primary sends none, and then nothing changes.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NodeInfo} self - This node's row
+ * @param {NodeCapability[] | undefined} capabilities - The primary's set
+ * @returns {Promise<void>}
+ */
+const mirrorCapabilities = async (ctx, self, capabilities) => {
+  if (!capabilities || capabilities.join(',') === self.capabilities.join(',')) {
+    return;
+  }
+
+  await ctx.services.nodes.setCapabilities(
+    ctx.nodeId,
+    {
+      enable: capabilities,
+      disable: self.capabilities.filter(
+        capability => !capabilities.includes(capability)
+      ),
+    },
+    { by: 'primary' }
+  );
+};
+
+/**
+ * Heartbeats with the host stats and mirrors the primary's drain flag and
+ * capabilities.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
@@ -52,6 +83,8 @@ const heartbeat = async (ctx, client) => {
       by: 'primary',
     });
   }
+
+  await mirrorCapabilities(ctx, self, result.capabilities);
 };
 
 /**

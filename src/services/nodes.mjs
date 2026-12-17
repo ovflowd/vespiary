@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
-import { CLUSTER_MODES } from '#config/constants.mjs';
-import { conflict, notFound } from '#core/errors.mjs';
+import {
+  CLUSTER_MODES,
+  NODE_CAPABILITIES,
+  PLATFORM_CAPABILITIES,
+} from '#config/constants.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
 import {
@@ -18,6 +22,7 @@ import {
 /**
  * @import {
  *   Actor,
+ *   NodeCapability,
  *   NodeInfo,
  *   NodesService,
  *   ServiceDeps,
@@ -32,7 +37,81 @@ export const registerNodeSchema = z.strictObject({
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
   capacity: z.number().int().min(0).nullable().optional(),
   version: z.string().min(1).max(64),
+  platform: z.string().min(1).max(32).nullable().optional(),
+  // Only used the first time the node registers: the store keeps the set
+  // after that, like the drain flag.
+  capabilities: z
+    .array(z.enum(NODE_CAPABILITIES))
+    .max(NODE_CAPABILITIES.length)
+    .nullable()
+    .optional(),
 });
+
+const capabilityList = z
+  .array(z.enum(NODE_CAPABILITIES))
+  .max(NODE_CAPABILITIES.length)
+  .default([]);
+
+export const capabilityChangeSchema = z.strictObject({
+  enable: capabilityList,
+  disable: capabilityList,
+});
+
+/**
+ * The capabilities a platform can serve. An unknown platform (a node that
+ * registered before nodes reported theirs) is not held back.
+ *
+ * @param {string | null | undefined} platform - `process.platform`, if known
+ * @returns {readonly NodeCapability[]} What it can serve
+ */
+export const supportedCapabilities = platform => {
+  if (!platform) {
+    return NODE_CAPABILITIES;
+  }
+
+  return Object.hasOwn(PLATFORM_CAPABILITIES, platform)
+    ? PLATFORM_CAPABILITIES[
+        /** @type {keyof typeof PLATFORM_CAPABILITIES} */ (platform)
+      ]
+    : [];
+};
+
+/**
+ * Sorts capabilities into their canonical order and drops repeats, so a set
+ * compares and reads the same however it was given.
+ *
+ * @param {Iterable<NodeCapability>} capabilities - The capabilities
+ * @returns {NodeCapability[]} The sorted set
+ */
+const ordered = capabilities => {
+  const set = new Set(capabilities);
+
+  return NODE_CAPABILITIES.filter(capability => set.has(capability));
+};
+
+/**
+ * The capabilities a node starts with: what it declared, or `agents` where
+ * its platform runs them, limited to what the platform can serve so a node
+ * never registers with one it could not honour.
+ *
+ * @param {NodeCapability[] | null | undefined} declared - From its config
+ * @param {string | null | undefined} platform - `process.platform`
+ * @returns {NodeCapability[]} The starting set
+ */
+export const initialCapabilities = (declared, platform) => {
+  const supported = new Set(supportedCapabilities(platform));
+  const wanted = declared ?? ['agents'];
+
+  return ordered(wanted.filter(capability => supported.has(capability)));
+};
+
+/**
+ * Whether a node runs agent jobs.
+ *
+ * @param {Pick<NodeInfo, 'capabilities'>} node - The node
+ * @returns {boolean} True when it has the `agents` capability
+ */
+export const runsAgents = node => node.capabilities.includes('agents');
 
 /**
  * Maps a `nodes` row.
@@ -48,6 +127,9 @@ const toNode = row => ({
   labels: fromJson(row.labels, []),
   capacity: num(row.capacity),
   draining: fromFlag(row.draining),
+  capabilities: ordered(fromJson(row.capabilities, ['agents'])),
+  platform: row.platform ?? null,
+  supported: [...supportedCapabilities(row.platform)],
   version: row.version,
   startedAt: Number(row.started_at),
   lastSeenAt: Number(row.last_seen_at),
@@ -111,6 +193,7 @@ const held = async ({ store }) => {
 const register = async (deps, input) => {
   const { store, tx, clock } = deps;
   const data = parseInput(registerNodeSchema, input, 'node');
+  const platform = data.platform ?? null;
   const fields = [
     data.name,
     data.address ?? null,
@@ -127,24 +210,27 @@ const register = async (deps, input) => {
     ]);
 
     if (existing) {
+      // An older node reports no platform; keep what an earlier start said.
       await store.run(
         `UPDATE nodes SET name = ?, address = ?, role = ?, labels = ?, capacity = ?, version = ?, started_at = ?,
-           last_seen_at = ? WHERE id = ?`,
-        [...fields, now, now, data.id]
+           last_seen_at = ?, platform = COALESCE(?, platform) WHERE id = ?`,
+        [...fields, now, now, platform, data.id]
       );
 
       return;
     }
 
+    const capabilities = initialCapabilities(data.capabilities, platform);
+
     await store.run(
       `INSERT INTO nodes (name, address, role, labels, capacity, version, started_at, last_seen_at, id, draining,
-         stats) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}')`,
-      [...fields, now, now, data.id]
+         stats, capabilities, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
+      [...fields, now, now, data.id, toJson(capabilities), platform]
     );
     await tx.append(
       'node.joined',
       { kind: 'node', id: data.id },
-      { nodeId: data.id, name: data.name, role: data.role }
+      { nodeId: data.id, name: data.name, role: data.role, capabilities }
     );
   });
 
@@ -205,6 +291,71 @@ const setDraining = async (deps, id, draining, actor) => {
 };
 
 /**
+ * Switches capabilities of a node on or off. Refuses one its platform cannot
+ * serve, and a capability both enabled and disabled in the same change.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @param {string} id - The node id
+ * @param {z.input<typeof capabilityChangeSchema>} change - What to enable and
+ * what to disable
+ * @param {Actor} actor - Who asked
+ * @returns {Promise<NodeInfo>} The node
+ */
+const setCapabilities = async (deps, id, change, actor) => {
+  const { enable, disable } = parseInput(
+    capabilityChangeSchema,
+    change,
+    'capabilities'
+  );
+  const both = enable.filter(capability => disable.includes(capability));
+
+  if (both.length > 0) {
+    throw invalid(`cannot both enable and disable ${both.join(', ')}`);
+  }
+
+  await deps.tx.run(async () => {
+    const node = await get(deps, id);
+    const supported = supportedCapabilities(node.platform);
+    const unsupported = enable.filter(
+      capability => !supported.includes(capability)
+    );
+
+    if (unsupported.length > 0) {
+      throw conflict(
+        `node ${node.name} (${node.platform}) cannot serve ${unsupported.join(', ')}`
+      );
+    }
+
+    const next = ordered(
+      [...node.capabilities, ...enable].filter(
+        capability => !disable.includes(capability)
+      )
+    );
+
+    if (next.join(',') === node.capabilities.join(',')) {
+      return;
+    }
+
+    await deps.store.run('UPDATE nodes SET capabilities = ? WHERE id = ?', [
+      toJson(next),
+      id,
+    ]);
+    await deps.tx.append(
+      'node.capabilities',
+      { kind: 'node', id },
+      {
+        nodeId: id,
+        capabilities: next,
+        previous: node.capabilities,
+        by: actor.by,
+      }
+    );
+  });
+
+  return get(deps, id);
+};
+
+/**
  * Forgets a node. Refuses while it still holds leased or running jobs: drain
  * it or let reclaim requeue them first.
  *
@@ -234,7 +385,7 @@ const remove = (deps, id, actor) =>
   });
 
 /**
- * The cluster's nodes: registration, heartbeats and draining.
+ * The cluster's nodes: registration, heartbeats, draining and capabilities.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns The nodes service
@@ -247,5 +398,6 @@ export const createNodesService = deps =>
     register,
     heartbeat,
     setDraining,
+    setCapabilities,
     remove,
   });

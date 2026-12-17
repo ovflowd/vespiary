@@ -31,6 +31,7 @@ cluster:
   labels: [] # job labels this node accepts
   capacity: null # jobs at once on this node; null = swarm.maxConcurrentJobs
   gpuCapacity: 1 # jobs with the gpu label at once on this node
+  capabilities: null # agents, runners, files; null = [agents]; first start only
 executor:
   agentUser: null # run jobs as this user (security.md#agent-user); the system unit sets vespiary-agent
   agentSocket: /run/vespiary-agent/launch.sock # the agent launcher (vespiary-agent.socket)
@@ -46,6 +47,9 @@ seed: {} # see Seed below
   a time ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 - `member` mode needs a PostgreSQL store, and `satellite` mode needs `primaryUrl` and `nodeToken`.
   Without them the daemon refuses to start. [cluster.md](cluster.md) explains the modes.
+- `cluster.capabilities` is what the node does the first time it registers: `agents` (run jobs),
+  `runners` and `files`. After that the store keeps it, and you change it with
+  [`vespiary nodes capabilities`](cluster.md#capabilities). Without `agents` the node runs no jobs.
 
 ### Environment variables
 

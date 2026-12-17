@@ -447,6 +447,25 @@ describe('satellite cluster API', () => {
     const blocked = await queue.lease({ nodeId, capacity: 1 });
     assert.equal(blocked, null, 'a drained node gets nothing');
     await primary.services.nodes.setDraining(nodeId, false, { by: 'test' });
+
+    assert.equal(registered.platform, process.platform);
+    await primary.services.nodes.setCapabilities(
+      nodeId,
+      { disable: ['agents'] },
+      { by: 'test' }
+    );
+    await waitUntil(async () => {
+      const local = await satellite.services.nodes.get(nodeId);
+      return !local.capabilities.includes('agents');
+    });
+    const agentless = await queue.lease({ nodeId, capacity: 1 });
+    assert.equal(agentless, null, 'a node without agents gets nothing');
+    await primary.services.nodes.setCapabilities(
+      nodeId,
+      { enable: ['agents'] },
+      { by: 'test' }
+    );
+
     const leased = await queue.lease({ nodeId, capacity: 1 });
     assert.equal(leased?.title, 'arm job');
     assert.equal(leased?.leaseNode, nodeId);
