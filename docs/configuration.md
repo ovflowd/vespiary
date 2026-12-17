@@ -330,6 +330,12 @@ It removes worktrees with `git worktree remove`, never with `--force`, so a work
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. Named Docker volumes are
 never pruned.
 
+On the leader and on member nodes, a job folder (`jobs/<id>/`: prompt, result, status and logs)
+whose job the store does not know is taken for a job deleted from the history and removed on the
+next full pass. That includes jobs newer than a restored database backup, or every job after a
+store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
+results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
+
 ### runners
 
 [Remote runners](runners.md). Pools themselves (node, size, secret, options) are not settings: add

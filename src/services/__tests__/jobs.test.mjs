@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+/** @import { JobQuery } from '../types.d.ts' */
+
 for (const driver of DRIVERS) {
   describe(`jobs service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -60,6 +62,157 @@ for (const driver of DRIVERS) {
         project: project.name,
       });
       assert.equal(listed.length, 1);
+    });
+
+    /**
+     * Queues jobs and finishes them in a state, oldest first.
+     *
+     * @param {string} projectName - The project
+     * @param {string} state - The state they end in
+     * @param {number} n - How many
+     * @returns {Promise<string[]>} Their ids
+     */
+    const finished = async (projectName, state, n) => {
+      const ids = [];
+      for (let index = 0; index < n; index++) {
+        const job = await t.services.queue.enqueue(
+          { project: projectName, title: `${state} ${index}`, prompt: 'p' },
+          { by: 'a' }
+        );
+        await t.store.run('UPDATE jobs SET state = ? WHERE id = ?', [
+          state,
+          job.id,
+        ]);
+        ids.push(job.id);
+      }
+      return ids;
+    };
+
+    it('pages through finished jobs with before and after cursors', async () => {
+      const project = await createProject(t.services);
+      const ids = await finished(project.name, 'succeeded', 5);
+      await finished(project.name, 'failed', 1);
+      const newest = ids.toReversed();
+      /** @type {JobQuery} */
+      const query = { state: 'succeeded', project: project.name, limit: 2 };
+
+      const first = await t.services.jobs.page(query);
+      assert.deepEqual(
+        first.jobs.map(job => job.id),
+        newest.slice(0, 2)
+      );
+      assert.equal(first.total, 5);
+      assert.equal(first.offset, 0);
+
+      const second = await t.services.jobs.page({
+        ...query,
+        before: first.jobs.at(-1)?.id,
+      });
+      assert.deepEqual(
+        second.jobs.map(job => job.id),
+        newest.slice(2, 4)
+      );
+      assert.equal(second.offset, 2);
+
+      const back = await t.services.jobs.page({
+        ...query,
+        after: second.jobs[0]?.id,
+      });
+      assert.deepEqual(
+        back.jobs.map(job => job.id),
+        newest.slice(0, 2),
+        'after pages back to the newer jobs, still newest first'
+      );
+      assert.equal(back.offset, 0);
+
+      const past = await t.services.jobs.page({ ...query, before: ids[0] });
+      assert.deepEqual(past.jobs, []);
+      assert.equal(past.offset, 5);
+      const none = await t.services.jobs.count({ state: [] });
+      assert.equal(none, 0);
+    });
+
+    it('deletes finished jobs with their results and samples, never queued ones', async () => {
+      const project = await createProject(t.services);
+      const other = await createProject(t.services, 'other');
+      const [done, gone] = await finished(project.name, 'succeeded', 2);
+      const [failed] = await finished(project.name, 'failed', 1);
+      const [elsewhere] = await finished(other.name, 'cancelled', 1);
+      const queued = await t.services.queue.enqueue(
+        { project: project.name, title: 'waiting', prompt: 'p' },
+        { by: 'a' }
+      );
+      const [parked] = await finished(project.name, 'parked', 1);
+      await t.store.run(
+        'INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)',
+        [String(done), 'result', 1]
+      );
+      await t.services.samples.record({
+        subjectKind: 'job',
+        subjectId: String(done),
+        nodeId: 'n1',
+        cpuPct: 1,
+      });
+
+      const one = await t.services.jobs.removeOne(String(done), { by: 'h' });
+      assert.deepEqual(one, { deleted: 1, ids: [done] });
+      await assert.rejects(t.services.jobs.get(String(done)), {
+        code: 'E_NOT_FOUND',
+      });
+      const result = await t.store.get(
+        'SELECT COUNT(*) AS n FROM job_results WHERE job_id = ?',
+        [String(done)]
+      );
+      assert.equal(Number(result?.n), 0);
+      const samples = await t.services.samples.list({
+        subjectKind: 'job',
+        subjectId: String(done),
+      });
+      assert.equal(samples.length, 0);
+      assert.equal(t.eventsOf('job.updated').at(-1)?.data.deleted, 1);
+
+      await assert.rejects(t.services.jobs.removeOne(queued.id, { by: 'h' }), {
+        code: 'E_CONFLICT',
+      });
+      await assert.rejects(
+        t.services.jobs.removeOne(String(parked), { by: 'h' }),
+        { code: 'E_CONFLICT' }
+      );
+      await assert.rejects(
+        t.services.jobs.removeOne('j_missing', { by: 'h' }),
+        {
+          code: 'E_NOT_FOUND',
+        }
+      );
+
+      const picked = await t.services.jobs.remove(
+        { ids: [String(gone), queued.id] },
+        { by: 'h' }
+      );
+      assert.deepEqual(picked.ids, [gone], 'a queued job is never deleted');
+
+      const matching = await t.services.jobs.remove(
+        { all: true, project: project.name },
+        { by: 'h' }
+      );
+      assert.deepEqual(matching.ids, [failed]);
+      const left = await t.services.jobs.list({});
+      assert.deepEqual(
+        left.map(job => job.id).toSorted(),
+        [elsewhere, queued.id, parked].toSorted()
+      );
+      await assert.rejects(
+        t.services.jobs.remove(
+          { all: true, state: /** @type {any} */ ('queued') },
+          { by: 'h' }
+        ),
+        { code: 'E_INVALID' }
+      );
+      const nothing = await t.services.jobs.remove(
+        { all: true, state: 'failed' },
+        { by: 'h' }
+      );
+      assert.deepEqual(nothing, { deleted: 0, ids: [] });
     });
   });
 }

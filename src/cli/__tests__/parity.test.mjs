@@ -325,6 +325,15 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'usage', job.id], { check: true });
       await run(['jobs', 'samples', job.id], { check: true });
       await run(['queue', 'clear', '--yes'], { check: true });
+      const rerun = await json(['queue', 'rerun', job.id]);
+      assert.equal(rerun.metadata.rerunOf, job.id);
+      await run(['queue', 'cancel', rerun.id], { check: true });
+      await run(['jobs', 'ls', '--state', 'cancelled', '--limit', '1'], {
+        check: true,
+      });
+      await run(['jobs', 'rm', job.id, '--yes'], { check: true });
+      const removed = await json(['jobs', 'rm', '--all', '--yes']);
+      assert.equal(removed.deleted, 2);
 
       const request = await json(['requests', 'add', '-'], {
         stdin: 'a question\n',

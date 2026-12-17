@@ -200,9 +200,10 @@ describe('the runner MCP role', () => {
     assert.equal(settled.cancelled.length, 1);
     const [denied] = settled.cancelled;
 
-    for (const tool of ['queue_resume', 'job_retry']) {
+    for (const tool of ['queue_resume', 'job_retry', 'job_rerun']) {
       const around = await call(orchestrator, tool, { id: denied });
       assert.equal(around.isError, true, `${tool}: ${around.text}`);
+      assert.match(around.text, /approve a remote runner's work/);
     }
     const resumed = await d.services.queue.resume(
       /** @type {string} */ (denied),
@@ -216,6 +217,12 @@ describe('the runner MCP role', () => {
     });
     assert.equal(again.state, 'queued', 'a released hold stays released');
     await d.services.queue.cancel(again.id, { by: 'admin' });
+    const rerun = await call(orchestrator, 'job_rerun', { id: again.id });
+    assert.equal(rerun.isError, false, rerun.text);
+    assert.match(rerun.text, /waits for a human/);
+    assert.ok(rerun.data.approvalRef, 'a rerun is held like any queued job');
+    assert.equal(rerun.data.job.state, 'parked');
+    await d.services.queue.cancel(rerun.data.job.id, { by: 'admin' });
 
     const open = await d.services.requests.listOpen();
     for (const request of open) {

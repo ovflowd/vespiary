@@ -196,8 +196,6 @@ export const HARDENED_GIT = [
 /** Keys a job must never change in the shared repository config. */
 export const PROTECTED_CONFIG = /^(user|core|remote|commit)\./;
 
-export const DEFAULT_BRANCH_PREFIX = 'vespiary/';
-export const FALLBACK_BRANCH_PREFIX = 'vespiary-';
 export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
 export const GIT_ERROR_MAX = 2000;
 

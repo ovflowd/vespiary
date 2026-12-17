@@ -126,8 +126,33 @@ const registerStateChanges = (io, queue) => {
 };
 
 /**
- * Registers the commands that change queued jobs: state changes, `move`,
- * `prio` and `clear`.
+ * Registers `queue rerun`: a finished job's work queued again as a new job.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} queue - The `queue` command
+ * @returns {void}
+ */
+const registerRerun = (io, queue) => {
+  const rerun = queue
+    .command('rerun')
+    .argument('<id>', JOB_ID)
+    .description(
+      'queue a succeeded, failed or cancelled job again as a new job (same project, prompt and options)'
+    );
+
+  bind(io, clientOptions(rerun), async (ctx, id) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/rerun`, {});
+
+    ctx.out.result(job, () =>
+      ctx.out.success(`${job.id} queued as a rerun of ${id}`)
+    );
+  });
+};
+
+/**
+ * Registers the commands that change queued jobs: state changes, `rerun`,
+ * `move`, `prio` and `clear`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} queue - The `queue` command
@@ -135,6 +160,7 @@ const registerStateChanges = (io, queue) => {
  */
 export const registerQueueChanges = (io, queue) => {
   registerStateChanges(io, queue);
+  registerRerun(io, queue);
 
   const move = queue
     .command('move')

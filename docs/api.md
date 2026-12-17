@@ -62,18 +62,48 @@ Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.
 
 ### Queue and jobs
 
-| Route                                                                 | Who        | What                                                                                              |
-| --------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
-| `GET /queue?state=&project=`                                          | R          | The queue: leased and running jobs, then queued ones in the order they will run, then parked ones |
-| `POST /queue`                                                         | O          | Queue a job                                                                                       |
-| `POST /queue/clear`                                                   | A          | Cancel every queued or parked job                                                                 |
-| `POST /jobs/:id/cancel`, `/park`, `/resume`, `/retry`                 | A          | Change a job's state                                                                              |
-| `POST /jobs/:id/move` `{ "to": "up" \| "down" \| "top" \| "bottom" }` | A          | Reorder                                                                                           |
-| `POST /jobs/:id/priority` `{ "priority": 10 }`                        | A          | Set the priority                                                                                  |
-| `GET /jobs?state=&project=&limit=&before=`                            | R          | Jobs in every state                                                                               |
-| `GET /jobs/:id`                                                       | R, own job | One job                                                                                           |
-| `GET /jobs/:id/output?tail=&follow=1`, `/log`                         | R, own job | Output or stderr, kept on the node that ran the job. `follow` streams `chunk` and `end` events    |
-| `GET /jobs/:id/result`, `/usage`, `/samples`                          | R, own job | Result report, usage, CPU and memory. Any node serves a succeeded job's result, up to 64 KB       |
+| Route                                                                    | Who        | What                                                                                              |
+| ------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
+| `GET /queue?state=&project=`                                             | R          | The queue: leased and running jobs, then queued ones in the order they will run, then parked ones |
+| `POST /queue`                                                            | O          | Queue a job                                                                                       |
+| `POST /queue/clear`                                                      | A          | Cancel every queued or parked job                                                                 |
+| `POST /jobs/:id/cancel`, `/park`, `/resume`, `/retry`                    | A          | Change a job's state                                                                              |
+| `POST /jobs/:id/move` `{ "to": "up" \| "down" \| "top" \| "bottom" }`    | A          | Reorder                                                                                           |
+| `POST /jobs/:id/priority` `{ "priority": 10 }`                           | A          | Set the priority                                                                                  |
+| `GET /jobs?state=&project=&limit=&before=&after=`                        | R          | Jobs in every state, newest first, a page at a time, with `total` and `offset` (see below)        |
+| `POST /jobs/:id/rerun`                                                   | O          | Queue a finished job again as a new job; `metadata.rerunOf` names the original                    |
+| `DELETE /jobs/:id`                                                       | A          | Delete a succeeded, failed or cancelled job from the history                                      |
+| `POST /jobs/delete` `{ "ids" }` or `{ "all": true, "project", "state" }` | A          | Delete the finished jobs named, or every one that matches (see below)                             |
+| `GET /jobs/:id`                                                          | R, own job | One job                                                                                           |
+| `GET /jobs/:id/output?tail=&follow=1`, `/log`                            | R, own job | Output or stderr, kept on the node that ran the job. `follow` streams `chunk` and `end` events    |
+| `GET /jobs/:id/result`, `/usage`, `/samples`                             | R, own job | Result report, usage, CPU and memory. Any node serves a succeeded job's result, up to 64 KB       |
+
+`GET /jobs` pages by id: `before=<id>` gives the jobs older than that one, `after=<id>` the ones
+newer. `total` is how many jobs match the filters and `offset` how many of those are newer than the
+page, so a page shows jobs `offset + 1` to `offset + jobs.length`. Counting costs one extra query
+per call, and a second one for a page asked for with `before` or `after`.
+
+A rerun copies the project, title, prompt, kind, parent, provider, model, account, mode, base ref,
+labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata.
+It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch
+the executor named after the original, so the new job starts fresh from the base ref on its own
+branch. A parent deleted from the history since is dropped. Unlike `retry`, the original keeps its
+state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue`
+cannot set one. A rerun is queued like a new job: one the orchestrator asks for while a remote
+runner's request is open is parked behind a `runner.job` approval
+([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)), and a job held for
+such an approval that was never granted can be rerun only by an admin.
+
+`POST /jobs/delete` takes `{ "ids": [...] }` (at most 1000) or
+`{ "all": true, "project", "state" }`, where `all` must be there so an empty body cannot delete the
+whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by
+default). Queued, running and parked jobs are never deleted. The reply is `{ "deleted", "ids" }`,
+with at most 1000 of the deleted ids. A deleted job's stored result and samples go with it; its
+token usage stays in the usage totals, and its events and audit entries age out as usual. The
+janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next
+full pass; a satellite, whose store does not know the job, only drops its logs after the retention.
+References to a deleted job stay as they are: a review's `parentId` or a rerun's `metadata.rerunOf`
+then names a job that is not found.
 
 A job carries `pushError`: why the executor could not commit or push its branch, such as a push the
 remote rejected, or `null`. Such a job can still be `succeeded`; its work then stays only on the

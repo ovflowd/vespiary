@@ -481,6 +481,28 @@ form.row {
   white-space: nowrap;
 }
 
+/* Filters and pagers */
+
+/* A filter row: Fields with their labels above, so the trailing count lines
+   up with the controls, not the labels. */
+.row.filters {
+  align-items: flex-end;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.pager > :first-child {
+  margin-right: 0.5rem;
+}
+td.select-cell,
+th.select-cell {
+  width: 2.5rem;
+  padding-right: 0;
+}
+
 /* Stats */
 
 .stats {

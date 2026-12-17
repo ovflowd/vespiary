@@ -18,6 +18,7 @@ import {
   retry,
 } from './queue/manage.mjs';
 import { move, setPriority } from './queue/order.mjs';
+import { rerun, rerunInput } from './queue/rerun.mjs';
 import { bindOperations } from './utils.mjs';
 
 /**
@@ -78,6 +79,8 @@ export const createQueueService = (
       park,
       resume,
       retry,
+      rerun,
+      rerunInput,
       move,
       setPriority,
       clear,

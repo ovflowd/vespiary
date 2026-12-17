@@ -54,6 +54,24 @@ Each release's notes are its section of this file (see
   needs and takes sudo away; dependency review now allows only the permissive licenses already in
   use, zizmor also runs weekly and the Dockerfile no longer pulls an unpinned frontend image
   ([security](docs/security.md#supply-chain)).
+- Finished jobs can be rerun as a new job with the same project, prompt and options
+  (`POST /jobs/:id/rerun`, `vespiary queue rerun`, the MCP tool `job_rerun`, and a Rerun button in
+  the dashboard). The new job's `metadata.rerunOf` names the original, and the job page links it.
+  A rerun the orchestrator asks for goes through the same checks as `queue_enqueue`: it is refused
+  while a chat request from someone who may not request jobs in the project is open, waits for a
+  `runner.job` approval like any job it queues while a runner's request is open, and a job held for
+  a runner approval that was never granted can be rerun only by an admin.
+- Admins can delete succeeded, failed and cancelled jobs from the history, one at a time or in bulk
+  (`DELETE /jobs/:id`, `POST /jobs/delete`, `vespiary jobs rm`, and the dashboard's history). Their
+  results and samples go with them; their token usage stays in the totals. The janitor removes a
+  deleted job's folder on its next full pass (not on satellites, whose store knows no jobs), and so
+  any job folder the store does not know, such as one newer than a restored backup. Audit
+  actions: `job.delete`, `jobs.delete`, `job.rerun`.
+- The dashboard's queue history pages through every finished job instead of showing only the
+  newest 200. `GET /jobs` takes `after` as well as `before` and returns `total` and `offset`, and
+  `vespiary jobs ls` takes `--after` and prints where the page sits.
+- The queue's project and state filters are compact labelled fields, like the audit log's, instead
+  of full-width selects.
 
 ## 0.2.0 (2026-12-17)
 

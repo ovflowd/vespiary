@@ -27,7 +27,8 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 ## Conventions
 
 - `--json` gives stable JSON on every command that prints something, for scripts and `jq`.
-- `-y, --yes` skips the confirmation of destructive commands (`queue clear`, `accounts rm`...).
+- `-y, --yes` skips the confirmation of destructive commands (`queue clear`, `jobs rm`,
+  `accounts rm`...).
   Without a terminal, they refuse to run unless you pass `--yes`.
 - Never type a secret on the command line. Every flag that takes one accepts `-` (stdin, or a
   hidden prompt on a terminal), `@/path/to/file`, `env:NAME` or `file:/path`. A literal value
@@ -73,9 +74,13 @@ The rest are groups of subcommands:
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`
-- `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `move`, `prio`, `clear`
-- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`. A job whose branch
-  was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`
+- `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `rerun`, `move`, `prio`,
+  `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is
+- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
+  branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`. `ls` pages
+  with `--before <id>` and `--after <id>` and says where the page sits. `rm <id>...` deletes
+  succeeded, failed or cancelled jobs (and says how many it skipped), and
+  `rm --all [--project <name>] [--state <states>]` every one that matches
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`

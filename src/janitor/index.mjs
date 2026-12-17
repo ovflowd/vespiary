@@ -83,6 +83,7 @@ const runPass = async (ctx, deps, request) => {
     apply: request.apply,
     full: request.full,
     leader: ctx.isLeader(),
+    satellite: ctx.config.cluster.mode === 'satellite',
     lastFullAt: state.lastFullAt ?? null,
     deps,
     log: ctx.log.child({ component: 'janitor' }),

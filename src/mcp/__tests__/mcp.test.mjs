@@ -28,6 +28,7 @@ const ORCHESTRATOR_ONLY = [
   'queue_resume',
   'queue_clear',
   'job_retry',
+  'job_rerun',
   'ack_jobs',
   'notify_humans',
   'claim_work',
@@ -288,6 +289,32 @@ describe('MCP server', () => {
       id: secondId,
       reason: 'not needed',
     });
+    const rerun = await ok(clients.orchestrator, 'job_rerun', {
+      id: secondId,
+    });
+    assert.notEqual(rerun.data.job.id, secondId);
+    const copy = await d.services.jobs.get(rerun.data.job.id);
+    assert.equal(copy.metadata.rerunOf, secondId);
+    assert.equal(copy.state, 'queued');
+    const pinned = await d.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'pinned',
+        prompt: 'pinned',
+        accountId: 'acc_pinned',
+      },
+      { by: 'test' }
+    );
+    await d.services.queue.cancel(pinned.id, { by: 'test' });
+    const unpinned = await ok(clients.orchestrator, 'job_rerun', {
+      id: pinned.id,
+    });
+    const unpinnedJob = await d.services.jobs.get(unpinned.data.job.id);
+    assert.equal(
+      unpinnedJob.accountId,
+      null,
+      'queue_enqueue cannot pin an account, so job_rerun drops the pin'
+    );
     await ok(clients.orchestrator, 'job_retry', { id: secondId });
     const retried = await d.services.jobs.get(secondId);
     assert.equal(retried.state, 'queued');
@@ -723,12 +750,22 @@ describe('MCP server', () => {
       'leaving out request_id does not get around the sender'
     );
     assert.match(unattributed.text, new RegExp(fromAsker.id));
+    await d.services.queue.cancel(queued.data.job.id, { by: 'test' });
+    const rerunAround = await call(clients.orchestrator, 'job_rerun', {
+      id: queued.data.job.id,
+    });
+    assert.equal(
+      rerunAround.isError,
+      true,
+      'a rerun does not get around the sender either'
+    );
+    assert.match(rerunAround.text, new RegExp(fromAsker.id));
     const queuedBefore = await d.services.queue.list({ project: 'demo' });
     await d.services.requests.close(fromAsker.id, { by: 'test' });
     await d.services.requests.close(fromBuilder.id, { by: 'test' });
     const own = await ok(clients.orchestrator, 'queue_enqueue', job);
     assert.match(own.text, /Queued/);
-    assert.equal(queuedBefore.length, 1, 'the refused jobs were never queued');
+    assert.equal(queuedBefore.length, 0, 'the refused jobs were never queued');
     await d.services.queue.clear({}, { by: 'test' });
     await d.services.people.remove(asker.id);
   });

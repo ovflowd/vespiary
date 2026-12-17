@@ -1,4 +1,6 @@
-import { JOB_STATES } from '#services/constants.mjs';
+import { InvalidArgumentError } from 'commander';
+
+import { HISTORY_STATES, JOB_STATES } from '#services/constants.mjs';
 
 import { choice, enc, intArg, list } from '../arguments.mjs';
 import { SAMPLE_COLUMNS, USAGE_COLUMNS } from '../columns.mjs';
@@ -7,13 +9,14 @@ import { bind, clientOptions } from '../context.mjs';
 import {
   followFile,
   printJobTable,
+  printPageNote,
   fetchProjectNames,
   showJob,
 } from '../jobs.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { CommandContext, Io } from '../types.d.ts' */
+/** @import { Client, CommandContext, Io } from '../types.d.ts' */
 
 /**
  * Prints a job's output or stderr log, or follows it.
@@ -62,11 +65,16 @@ const registerListing = (io, jobs) => {
       intArg({ min: 1, max: 1000 })
     )
     .option('--before <id>', 'page: jobs older than this id')
+    .option('--after <id>', 'page: jobs newer than this id')
     .description('list jobs, newest first');
 
   bind(io, clientOptions(ls), async ctx => {
     for (const state of ctx.opts.state ?? []) {
       choice(JOB_STATES, 'state')(state);
+    }
+
+    if (ctx.opts.before && ctx.opts.after) {
+      throw new InvalidArgumentError('pass --before or --after, not both');
     }
 
     const client = await ctx.client();
@@ -75,12 +83,14 @@ const registerListing = (io, jobs) => {
       project: ctx.opts.project,
       limit: ctx.opts.limit ?? DEFAULT_LIMIT,
       before: ctx.opts.before,
+      after: ctx.opts.after,
     });
     const names = await fetchProjectNames(client);
 
-    ctx.out.result(body, data =>
-      printJobTable(ctx.out, { jobs: data.jobs, names })
-    );
+    ctx.out.result(body, data => {
+      printJobTable(ctx.out, { jobs: data.jobs, names });
+      printPageNote(ctx.out, data);
+    });
   });
 
   const show = jobs
@@ -89,6 +99,130 @@ const registerListing = (io, jobs) => {
     .description('show one job');
 
   bind(io, clientOptions(show), (ctx, id) => showJob(ctx, `/jobs/${enc(id)}`));
+};
+
+/**
+ * Deletes finished jobs from the history after confirming how many: the ids
+ * given (one goes through `DELETE /jobs/:id`), or with `--all` every one
+ * matching `--project` and `--state`.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string[]} named - The jobs named
+ * @returns {Promise<void>}
+ */
+const deleteJobs = async (ctx, named) => {
+  // A repeated id is one job: counting it twice would report it as skipped.
+  const ids = [...new Set(named)];
+  if (Boolean(ctx.opts.all) === ids.length > 0) {
+    throw new InvalidArgumentError('name the jobs to delete, or pass --all');
+  }
+
+  if (!ctx.opts.all && (ctx.opts.project || ctx.opts.state)) {
+    throw new InvalidArgumentError('--project and --state need --all');
+  }
+
+  for (const state of ctx.opts.state ?? []) {
+    choice(HISTORY_STATES, 'state')(state);
+  }
+
+  const client = await ctx.client();
+
+  if (ids.length === 1) {
+    await ctx.confirm(`Delete job ${ids[0]} and its logs and result?`);
+
+    const result = await client.delete(`/jobs/${enc(String(ids[0]))}`);
+
+    ctx.out.result(result, () => ctx.out.success(`deleted ${ids[0]}`));
+
+    return;
+  }
+
+  /** @type {{ ids: string[] } | { all: true, project?: string, state?: string[] }} */
+  let filter = { ids };
+  let count = ids.length;
+
+  if (ctx.opts.all) {
+    const matching = {
+      all: /** @type {const} */ (true),
+      ...(ctx.opts.project ? { project: ctx.opts.project } : {}),
+      ...(ctx.opts.state ? { state: ctx.opts.state } : {}),
+    };
+
+    filter = matching;
+    count = await countMatching(client, matching);
+  }
+
+  if (count === 0) {
+    ctx.out.result({ deleted: 0, ids: [] }, () =>
+      ctx.out.info('no finished jobs match: nothing to delete')
+    );
+
+    return;
+  }
+
+  await ctx.confirm(
+    `Delete ${count} finished job(s) and their logs and results?`
+  );
+
+  const result = await client.post('/jobs/delete', filter);
+
+  ctx.out.result(result, data => {
+    ctx.out.success(`deleted ${data.deleted} job(s)`);
+
+    // The server skips named jobs that are unknown or not finished.
+    if (!ctx.opts.all && data.deleted < count) {
+      ctx.out.info(`skipped ${count - data.deleted}: unknown or not finished`);
+    }
+
+    // `--all` deletes what matches when it runs, so jobs that finished since
+    // the count go too: say so rather than leave the numbers disagreeing.
+    if (ctx.opts.all && data.deleted > count) {
+      ctx.out.info(
+        `${data.deleted - count} of them finished after the count was confirmed`
+      );
+    }
+  });
+};
+
+/**
+ * How many finished jobs a delete filter matches.
+ *
+ * @param {Client} client - The daemon
+ * @param {{ project?: string, state?: string[] }} filter - The filter
+ * @returns {Promise<number>} The count
+ */
+const countMatching = async (client, filter) => {
+  const page = await client.get('/jobs', {
+    project: filter.project,
+    state: filter.state ?? [...HISTORY_STATES],
+    limit: 1,
+  });
+
+  return page.total;
+};
+
+/**
+ * Registers `jobs rm`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} jobs - The `jobs` command
+ * @returns {void}
+ */
+const registerDelete = (io, jobs) => {
+  const rm = jobs
+    .command('rm')
+    .alias('delete')
+    .argument('[ids...]', 'finished job ids (j_...)')
+    .option('--all', 'every finished job matching --project and --state')
+    .option('--project <name>', 'with --all: only this project')
+    .option(
+      '--state <states>',
+      'with --all: comma-separated succeeded, failed, cancelled',
+      list
+    )
+    .description('delete succeeded, failed or cancelled jobs from the history');
+
+  bind(io, clientOptions(rm, { yes: true }), deleteJobs);
 };
 
 /**
@@ -196,6 +330,7 @@ export const registerJobCommands = (io, program) => {
     .description('jobs in every state: history, logs, results, usage');
 
   registerListing(io, jobs);
+  registerDelete(io, jobs);
   registerOutput(io, jobs);
   registerResources(io, jobs);
 };

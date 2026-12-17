@@ -162,8 +162,9 @@ orchestrator queues is parked** behind a `runner.job` approval. Owners and appro
 approval: on the Approvals page, with `vespiary approvals approve <ref>`, or by replying in chat
 (WhatsApp, Telegram and the rest). Approved, the job is queued; denied, withdrawn or expired
 (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces this; the
-orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume or retry a held job,
-before or after a denial: only its approval or an admin releases it. Jobs people queue themselves
+orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or rerun a held
+job, before or after a denial: only its approval or an admin releases it. A rerun of any other job
+is held like a job the orchestrator queues. Jobs people queue themselves
 are never held.
 
 The window is a heuristic. Vespiary does not know what the orchestrator remembers: its session

@@ -109,4 +109,34 @@ describe('queue job row', () => {
     );
     assert.match(time?.props.class ?? '', /\bnowrap\b/);
   });
+
+  it('has a checkbox to pick the job only when selection is offered', () => {
+    /** @type {[string, boolean][]} */
+    const picked = [];
+    const row = job({ state: 'succeeded', finishedAt: 2 });
+    const plain = cells(row);
+    assert.equal(
+      plain.some(cell => cell.props.class === 'select-cell'),
+      false
+    );
+    const selectable = [
+      expand(
+        JobRow({
+          job: row,
+          active: false,
+          project: 'api',
+          reload() {},
+          selected: true,
+          onSelect: (id, on) => picked.push([id, on]),
+        })
+      ).props.children,
+    ]
+      .flat()
+      .filter(Boolean);
+    const cell = selectable.find(item => item.props.class === 'select-cell');
+    const box = [cell?.props.children].flat().find(Boolean);
+    assert.equal(box?.props.checked, true);
+    box?.props.onChange({ currentTarget: { checked: false } });
+    assert.deepEqual(picked, [['j_1', false]]);
+  });
 });

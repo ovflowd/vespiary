@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
-import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
-import { may } from '#services/permissions.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { queueClearTool } from './queue-clear.mjs';
+import {
+  assertMayRequest,
+  assertNoUnauthorizedAsk,
+} from './request-checks.mjs';
 import {
   audit,
   defineTool,
@@ -20,82 +22,6 @@ import {
 /** @import { ToolCall } from '../types.d.ts' */
 
 const jobId = z.string().min(1).max(100);
-
-/**
- * Refuses a job for a chat request whose sender may not request jobs in the
- * project, so a person who may only ask questions cannot get work queued
- * through the orchestrator, whatever the message says.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {string} requestId - The request the job does
- * @param {string} project - The project, by name or id
- * @returns {Promise<void>}
- */
-const assertMayRequest = async (call, requestId, project) => {
-  const request = await call.services.requests.get(requestId);
-
-  if (!request.personId) {
-    return;
-  }
-
-  try {
-    await call.services.people.authorize(request.personId, 'request', {
-      project,
-    });
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      throw forbidden(
-        `the sender of ${requestId} is no longer a known person: no job is queued for them`
-      );
-    }
-
-    throw error;
-  }
-};
-
-/**
- * Refuses a job the orchestrator files as its own while chat requests from
- * people who may not request jobs in the project are open. Leaving out
- * request_id must not be a way around the sender's permissions: a message
- * from someone who may only ask could otherwise talk the orchestrator into
- * queueing the work as if nobody had asked.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {string} project - The project, by name or id
- * @returns {Promise<void>}
- */
-const assertNoUnauthorizedAsk = async (call, project) => {
-  const open = await call.services.requests.listOpen();
-  const fromPeople = open.filter(request => request.personId);
-
-  if (fromPeople.length === 0) {
-    return;
-  }
-
-  const target = await call.services.projects.get(project);
-  const people = await call.services.people.list();
-  const byId = new Map(people.map(person => [person.id, person]));
-  const blocked = fromPeople.filter(request => {
-    const person = byId.get(/** @type {string} */ (request.personId));
-
-    return (
-      !person ||
-      !may(person, 'request', {
-        project: { id: target.id, name: target.name },
-      })
-    );
-  });
-
-  if (blocked.length > 0) {
-    const ids = blocked.map(request => request.id).join(', ');
-
-    throw forbidden(
-      `open chat requests from people who may not request jobs in ${target.name} are waiting (${ids}): ` +
-        'pass the request_id of the request this job does, or answer and close those requests before queueing ' +
-        'work of your own there'
-    );
-  }
-};
 
 export const queueTools = [
   defineTool({
@@ -391,6 +317,61 @@ export const queueTools = [
       await audit(call, 'job.retry', job.id);
 
       return result(`Requeued ${job.id}.`, { job: jobSummary(job) });
+    },
+  }),
+
+  defineTool({
+    name: 'job_rerun',
+    title: 'Rerun a finished job',
+    description:
+      'Queue a succeeded, failed or cancelled job again as a new job with the same project, prompt and options ' +
+      '(metadata.rerunOf names the original), except for an account pin, which queue_enqueue cannot set either. ' +
+      'Unlike job_retry, the original job and its result stay as they are. The same checks as queue_enqueue ' +
+      'without request_id apply, and a rerun can wait for a runner approval like any job you queue.',
+    access: 'orchestrator',
+    input: z.strictObject({ id: jobId }),
+    /**
+     * Runs `job_rerun`.
+     *
+     * @param args - The validated input
+     * @param call - The caller, its context and the services
+     * @returns The text and structured result
+     */
+    async run(args, call) {
+      // queue_enqueue cannot pin an account, so neither can a rerun from here.
+      const input = await call.services.queue.rerunInput(args.id, {
+        keepAccount: false,
+        release: call.auth.role === 'admin',
+      });
+
+      if (call.auth.role !== 'admin') {
+        await assertNoUnauthorizedAsk(call, input.project);
+      }
+
+      const { job, approvalRef } = await enqueueFor(
+        call.services,
+        call.auth,
+        input,
+        call.actor
+      );
+      await audit(call, 'job.rerun', job.id, {
+        rerunOf: args.id,
+        projectId: job.projectId,
+        title: job.title,
+        approvalRef,
+      });
+
+      if (approvalRef) {
+        return result(
+          `Parked ${job.id}, a rerun of ${args.id}. A remote runner's request is open, so the job waits for a ` +
+            `human to approve ${approvalRef}; it is queued once approved and cancelled if denied.`,
+          { job: jobSummary(job), approvalRef }
+        );
+      }
+
+      return result(`Queued ${job.id} as a rerun of ${args.id}.`, {
+        job: jobSummary(job),
+      });
     },
   }),
 
