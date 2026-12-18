@@ -16,6 +16,7 @@ import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
 import { JobPage } from './pages/job.mjs';
+import { LogsPage } from './pages/logs.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
 import { OrchestratorPage } from './pages/orchestrator.mjs';
@@ -73,6 +74,7 @@ const ROUTES = [
   ],
   ['/approvals', 'Approvals', () => html`<${ApprovalsPage} />`],
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
+  ['/logs', 'Logs', () => html`<${LogsPage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],

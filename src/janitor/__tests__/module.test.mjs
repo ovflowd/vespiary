@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { createJanitorModule } from '../index.mjs';
+import { createJanitorModule, recordPass } from '../index.mjs';
 
 describe('janitor module', () => {
   /** @type {Awaited<ReturnType<typeof startTestDaemon>>} */
@@ -91,5 +91,111 @@ describe('janitor module', () => {
       body: '{}',
     });
     assert.equal(run.status, 403);
+  });
+});
+
+/**
+ * Records a pass's report and hands back what was recorded.
+ *
+ * @param {Record<string, any>} report
+ */
+const recorded = async report => {
+  /** @type {unknown[][]} */
+  const calls = [];
+  const ctx = /** @type {any} */ ({
+    nodeId: 'n1',
+    services: {
+      logs: {
+        /** @param {unknown[]} args */
+        record: async (...args) => {
+          calls.push(args);
+        },
+      },
+    },
+  });
+
+  await recordPass(
+    ctx,
+    /** @type {any} */ ({
+      apply: true,
+      pruned: null,
+      actions: [],
+      reclaimableBytes: 0,
+      ...report,
+    })
+  );
+
+  return calls;
+};
+
+describe('janitor passes in the log', () => {
+  it('records an applied pass that deleted rows or files', async () => {
+    const rows = await recorded({
+      pruned: { events: 3, samples: 0, audit: null },
+      actions: [{ what: 'events', done: true }],
+    });
+    assert.deepEqual(rows, [
+      [
+        'janitor.pass',
+        {
+          subject: { kind: 'node', id: 'n1' },
+          data: {
+            pruned: { events: 3, samples: 0, audit: null },
+            actions: 0,
+            freedBytes: 0,
+          },
+        },
+      ],
+    ]);
+
+    const files = await recorded({
+      actions: [{ what: 'worktree', done: true }],
+      reclaimableBytes: 2048,
+    });
+    assert.equal(files.length, 1);
+  });
+
+  it('warns instead of failing the pass when the entry cannot be written', async () => {
+    /** @type {unknown[]} */
+    const warnings = [];
+    const ctx = /** @type {any} */ ({
+      nodeId: 'n1',
+      log: {
+        /** @param {unknown[]} args */
+        warn: (...args) => warnings.push(args),
+      },
+      services: {
+        logs: {
+          record: async () => {
+            throw new Error('store down');
+          },
+        },
+      },
+    });
+
+    await recordPass(
+      ctx,
+      /** @type {any} */ ({
+        apply: true,
+        pruned: { events: 1 },
+        actions: [],
+        reclaimableBytes: 0,
+      })
+    );
+
+    assert.equal(warnings.length, 1);
+  });
+
+  it('records nothing for a dry run or a pass that deleted nothing', async () => {
+    const dry = await recorded({
+      apply: false,
+      actions: [{ what: 'worktree', done: false }],
+    });
+    const idle = await recorded({
+      pruned: { events: 0, samples: 0, audit: 0 },
+      actions: [{ what: 'events', done: true }],
+    });
+
+    assert.deepEqual([...dry, ...idle], []);
   });
 });

@@ -453,6 +453,147 @@
         ]
       }
     },
+    "/api/v1/logs": {
+      "get": {
+        "operationId": "listLogs",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Read the log",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass `next` as `before` for the page after. A person limited to some projects reads only the events about them, and never the audit log.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{1,15}):(?:(event):(\\d{1,15})|(audit):(\\w{1,64}))$"
+            }
+          },
+          {
+            "name": "categories",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "minLevel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "debug",
+                "info",
+                "notice",
+                "warning",
+                "error",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[a-z-]+:.+$"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/backup": {
       "get": {
         "operationId": "getBackup",
@@ -3897,6 +4038,12 @@
                         "default": 30,
                         "type": "integer",
                         "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "eventMaxRows": {
+                        "default": 200000,
+                        "type": "integer",
+                        "minimum": 1000,
                         "maximum": 9007199254740991
                       },
                       "sampleRetentionDays": {

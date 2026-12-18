@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+import {
+  ADMIN_EVENT_TYPES,
+  categoryOf,
+  levelName,
+  levelOf,
+} from '#services/log-levels.mjs';
+
 import { requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
@@ -8,7 +15,7 @@ import { closeWhenAccessEnds, openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
 /** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof eventScope>>>} EventScope */
@@ -62,6 +69,8 @@ const frame = event => ({
       ? { kind: event.subjectKind, id: event.subjectId }
       : null,
     data: event.data,
+    level: levelName(event.level ?? levelOf(event.type, event.data)),
+    category: categoryOf(event.type),
   },
 });
 
@@ -130,9 +139,11 @@ const recentInScope = async (ctx, query, filter) => {
  */
 const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
-  const scope = await eventScope(ctx.services, authOf(request));
-  const recent = await (scope
-    ? recentInScope(ctx, query, scope.filter)
+  const auth = authOf(request);
+  const scope = await eventScope(ctx.services, auth);
+  const filter = callerFilter(auth, scope);
+  const recent = await (filter
+    ? recentInScope(ctx, query, filter)
     : ctx.services.eventsLog.recent(query));
 
   return { events: recent.map(eventData) };
@@ -165,6 +176,25 @@ const resumeFrom = (request, since) => {
  * @returns {Promise<VespiaryEvent | null>} The event, or null to leave out
  */
 const heard = async (filter, event) => (filter ? filter(event) : event);
+
+/**
+ * What a caller may hear of an event: everything for an admin within their
+ * scope, and for anyone else nothing of the types only admins read.
+ *
+ * @param {Auth} auth - The caller
+ * @param {EventScope | null} scope - The caller's scope, null for all
+ * @returns {EventFilter | null} The filter, null for every event as is
+ */
+const callerFilter = (auth, scope) => {
+  if (auth.role === 'admin') {
+    return scope?.filter ?? null;
+  }
+
+  return async event =>
+    ADMIN_EVENT_TYPES.includes(event.type)
+      ? null
+      : heard(scope?.filter ?? null, event);
+};
 
 /**
  * Sends the stored events after `since`, page by page, as the caller may hear
@@ -219,12 +249,12 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
  * change the stream ends, and the browser reconnects under the new ones.
  *
  * @param {SseStream} stream - The stream
- * @param {{ scope: EventScope | null, holds: () => Promise<boolean> }} access
- * - The caller's scope, null for all, and the check of its access
+ * @param {{ filter: EventFilter | null, holds: () => Promise<boolean> }}
+ * access - What the caller may hear, null for all, and the check of its access
  * @param {(error: unknown) => void} onError - Called when a lookup fails
  * @returns {(event: VespiaryEvent) => void} The sender
  */
-const liveSender = (stream, { scope, holds }, onError) => {
+const liveSender = (stream, { filter, holds }, onError) => {
   /** @type {Promise<void>} */
   let previous = Promise.resolve();
 
@@ -247,7 +277,7 @@ const liveSender = (stream, { scope, holds }, onError) => {
         return;
       }
 
-      const shown = await heard(scope?.filter ?? null, event);
+      const shown = await heard(filter, event);
 
       if (shown && !stream.closed()) {
         stream.send(frame(shown));
@@ -278,6 +308,7 @@ const streamEvents = async (ctx, request, reply) => {
   const since = resumeFrom(request, query.since);
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
+  const filter = callerFilter(auth, scope);
   const holds = await accessHolds(ctx.services, auth);
   const stream = openSse(request, reply, { streams: ctx.streams });
   /**
@@ -290,7 +321,7 @@ const streamEvents = async (ctx, request, reply) => {
     request.log.warn({ err: error }, 'event scope lookup failed');
     stream.close();
   };
-  const send = liveSender(stream, { scope, holds }, fail);
+  const send = liveSender(stream, { filter, holds }, fail);
 
   closeWhenAccessEnds(stream, holds, fail);
 
@@ -316,7 +347,7 @@ const streamEvents = async (ctx, request, reply) => {
         stream,
         since,
         types: query.types,
-        filter: scope?.filter ?? null,
+        filter,
       });
     }
   } catch (error) {

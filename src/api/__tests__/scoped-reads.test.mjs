@@ -618,6 +618,135 @@ describe('reads of a person limited to some projects', () => {
     assert.deepEqual(leaks(recentDeleted.text), []);
   });
 
+  it('reads only the log entries about their projects, never the audit log', async () => {
+    await d.services.audit.record({
+      actor: 'cli',
+      via: 'socket',
+      action: 'settings.set',
+      target: `${SECRET}-setting`,
+    });
+
+    const mine = await get(sessions.scoped, '/api/v1/logs?limit=200');
+    assert.equal(mine.status, 200);
+    assert.ok(
+      mine.body.entries.some(
+        (/** @type {any} */ entry) => entry.subject?.id === ids.alphaJob
+      ),
+      'its job is in the log'
+    );
+    assert.equal(
+      mine.body.entries.some(
+        (/** @type {any} */ entry) => entry.source === 'audit'
+      ),
+      false
+    );
+    assert.deepEqual(leaks(mine.text), []);
+
+    const project = await get(
+      sessions.scoped,
+      `/api/v1/logs?project=${SECRET}`
+    );
+    assert.equal(project.status, 404);
+
+    const owner = await get(sessions.owner, '/api/v1/logs?categories=admin');
+    assert.ok(
+      owner.body.entries.some(
+        (/** @type {any} */ entry) => entry.type === 'settings.set'
+      )
+    );
+
+    const member = await get(sessions.member, '/api/v1/logs?categories=admin');
+    assert.deepEqual(member.body.entries, []);
+
+    const alpha = await get(
+      sessions.owner,
+      `/api/v1/logs?project=alpha&minLevel=info&subject=job:${ids.alphaJob}&node=${d.daemon.ctx.nodeId}&since=1h`
+    );
+    assert.ok(alpha.body.entries.length > 0);
+    assert.ok(
+      alpha.body.entries.every(
+        (/** @type {any} */ entry) => entry.subject?.id === ids.alphaJob
+      )
+    );
+
+    const paged = await get(sessions.scoped, '/api/v1/logs?limit=1');
+    assert.equal(paged.body.entries.length, 1);
+    assert.equal(typeof paged.body.next, 'string');
+    const next = await get(
+      sessions.scoped,
+      `/api/v1/logs?limit=1&before=${encodeURIComponent(paged.body.next)}`
+    );
+    assert.notEqual(next.body.entries[0]?.id, paged.body.entries[0]?.id);
+
+    const bad = await get(sessions.owner, '/api/v1/logs?minLevel=loud');
+    assert.equal(bad.status, 400);
+
+    for (const cursor of ['1:event:abc', '99999999999999999999999:event:1']) {
+      const wrong = await get(
+        sessions.owner,
+        `/api/v1/logs?before=${encodeURIComponent(cursor)}`
+      );
+      assert.equal(wrong.status, 400, cursor);
+    }
+  });
+
+  it('matches a search only on what their scope leaves of an entry', async () => {
+    await d.services.eventsLog.append('job.updated', {
+      data: {
+        jobIds: [ids.alphaJob, ids.bravoJob],
+        projectIds: [ids.alpha, ids.bravo],
+      },
+    });
+
+    const guessed = await get(
+      sessions.scoped,
+      `/api/v1/logs?minLevel=debug&q=${encodeURIComponent(ids.bravoJob)}`
+    );
+    assert.equal(guessed.status, 200);
+    assert.equal(
+      guessed.body.entries.some(
+        (/** @type {any} */ entry) => entry.type === 'job.updated'
+      ),
+      false
+    );
+
+    const own = await get(
+      sessions.scoped,
+      `/api/v1/logs?minLevel=debug&q=${encodeURIComponent(ids.alphaJob)}`
+    );
+    assert.ok(
+      own.body.entries.some(
+        (/** @type {any} */ entry) => entry.type === 'job.updated'
+      )
+    );
+  });
+
+  it('shows daemon errors to admins alone', async () => {
+    await d.services.logs.record('daemon.log', {
+      data: { level: 'error', msg: 'daemon error for admins' },
+    });
+
+    const owner = await get(sessions.owner, '/api/v1/logs?q=daemon%20error');
+    assert.equal(owner.body.entries.length, 1);
+
+    for (const session of [sessions.member, sessions.scoped]) {
+      const page = await get(session, '/api/v1/logs?q=daemon%20error');
+      assert.deepEqual(page.body.entries, []);
+
+      const recent = await get(
+        session,
+        '/api/v1/events/recent?types=daemon.log'
+      );
+      assert.deepEqual(recent.body.events, []);
+    }
+
+    const recent = await get(
+      sessions.owner,
+      '/api/v1/events/recent?types=daemon.log'
+    );
+    assert.equal(recent.body.events.length, 1);
+  });
+
   it(
     'ends their stream once their permissions change',
     { timeout: 10_000 },

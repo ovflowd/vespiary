@@ -3109,3 +3109,118 @@ details.disclosure-card > :not(summary) {
   margin: 0;
   padding: 1rem 0 0.25rem;
 }
+
+/* Logs */
+
+/* Three bars beside the level's name, filled more and redder the worse. */
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+.severity-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.8rem;
+}
+.severity-bars > i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--border);
+}
+.severity-bars > i:nth-child(1) {
+  height: 40%;
+}
+.severity-bars > i:nth-child(2) {
+  height: 70%;
+}
+.severity-bars > i:nth-child(3) {
+  height: 100%;
+}
+.severity.neutral .severity-bars > i.on {
+  background: var(--muted);
+}
+.severity.info .severity-bars > i.on {
+  background: var(--info);
+}
+.severity.warn .severity-bars > i.on {
+  background: var(--warn);
+}
+.severity.danger .severity-bars > i.on {
+  background: var(--danger);
+}
+.severity.warn .severity-label {
+  color: var(--warn);
+}
+.severity.danger .severity-label {
+  color: var(--danger);
+}
+.log-table td {
+  padding-block: 0.35rem;
+}
+.log-table tr.clickable {
+  cursor: pointer;
+}
+/* A row that arrived live is tinted, and the tint fades. */
+.log-table tr.fresh {
+  animation: log-fresh 6s ease-out;
+}
+@keyframes log-fresh {
+  from {
+    background: var(--accent-soft);
+  }
+}
+/* The description takes what the other columns leave, on one line. */
+.log-table td.log-description {
+  width: 100%;
+  min-width: 12rem;
+  max-width: 0;
+}
+.log-table .log-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Stays in view at the top while scrolled down, over the table. */
+.logs-new {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 2;
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+}
+@media (max-width: 900px) {
+  /* Below the sticky top bar. */
+  .logs-new {
+    top: 4rem;
+  }
+}
+/* On a phone: what happened, how bad and when; category and node go. */
+@media (max-width: 600px) {
+  .log-table th:nth-child(1),
+  .log-table td:nth-child(1),
+  .log-table th:nth-child(5),
+  .log-table td:nth-child(5),
+  .log-table td:nth-child(2) .mono {
+    display: none;
+  }
+  .log-table td.nowrap:nth-child(2) {
+    white-space: normal;
+  }
+  .log-table td.log-description {
+    min-width: 6rem;
+  }
+  .log-table .severity-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

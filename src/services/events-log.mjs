@@ -15,6 +15,7 @@ import {
   bindOperations,
   clampLimit,
   fromJson,
+  num,
   sqlList,
   whereClause,
 } from './utils.mjs';
@@ -44,6 +45,7 @@ const toEvent = row => ({
   subjectKind: row.subject_kind ?? null,
   subjectId: row.subject_id ?? null,
   data: fromJson(row.data, {}),
+  level: num(row.level),
 });
 
 /**
@@ -234,6 +236,36 @@ const prune = async ({ store }, olderThan) => {
 };
 
 /**
+ * Event types whose latest row is read as current state (a chat channel's
+ * status, an orchestrator's state, a host key alert): `trim` neither counts
+ * nor deletes them, only their age prunes them.
+ */
+export const STATE_EVENT_TYPES = Object.freeze([
+  'alert',
+  'messaging.notify',
+  'messaging.status',
+  'orchestrator.state',
+]);
+
+/**
+ * Deletes the oldest events beyond the newest `maxRows`, leaving out those
+ * that carry state.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {number} maxRows - How many events to keep at most
+ * @returns {Promise<number>} How many events were deleted
+ */
+const trim = async ({ store }, maxRows) => {
+  const kept = `type NOT IN ${sqlList(STATE_EVENT_TYPES)}`;
+  const result = await store.run(
+    `DELETE FROM events WHERE ${kept} AND id < (SELECT id FROM events WHERE ${kept} ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+    [...STATE_EVENT_TYPES, ...STATE_EVENT_TYPES, Math.max(0, maxRows - 1)]
+  );
+
+  return result.changes;
+};
+
+/**
  * Re-emits, flagged `remote`, the events other nodes wrote after `last`.
  *
  * @param {ServiceDeps} deps - The store, the bus and this node's id
@@ -335,5 +367,6 @@ export const createEventsLogService = deps =>
     orchestratorState,
     maxId,
     prune,
+    trim,
     startRemoteTail,
   });

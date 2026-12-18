@@ -217,6 +217,34 @@ passkey and its sessions. Adding, changing and removing passkeys, invites and pe
 with the person each passkey belongs to. The log names a dashboard user `passkey:<name>`, so
 renaming or moving a passkey records its old name and person too.
 
+## The log
+
+The Logs page, `GET /api/v1/logs` and `vespiary logs` read two tables the cluster shares:
+
+- **Events:** what jobs, requests, approvals, orchestrators, nodes, runners, sources and chat
+  channels do, alerts, a satellite's tunnel going up and down, janitor passes that deleted
+  something, and the daemon's errors and fatal errors. A daemon error keeps its message, the part of
+  the daemon it came from and the error's code and message, cut to 300 characters, never its stack.
+  Credentials in URLs, authorization headers, `NAME=value` pairs whose name looks like a
+  credential's, and GitHub, Anthropic, OpenAI, Slack and Telegram tokens and JWTs are taken out. The
+  same message is kept once per 10 minutes, and at most 60 an hour. Events keep ids, never secrets,
+  prompts, chat messages or the commands an approval is about; a job's progress line is kept as the
+  agent wrote it.
+- **The audit log:** every change an admin makes, and failed passkey sign-ins: at most one a minute
+  per address (an IPv6 address counts by its /64) and 10 a minute in all, each with its address and
+  how many failures went unlogged before it. Values under keys that look like credentials are
+  masked.
+
+Everyone who reads the dashboard reads the events, except the daemon's errors: their message is
+free text, so only an owner, or an admin token, reads them, in the log and in the event stream.
+Someone limited to some projects reads only the events about those projects' jobs and approvals,
+their own requests and node changes, and never alerts, tunnels or janitor passes; a search matches
+only what they may read of an entry. Only an owner, or the CLI on the socket, reads the audit log.
+The janitor prunes events after `janitor.eventRetentionDays` (30) or beyond `janitor.eventMaxRows`
+(200 000), which alerts and the events holding a chat channel's or an orchestrator's state don't
+count against, and the audit log after `janitor.auditRetentionDays` (365).
+A satellite's own alerts and errors stay in its own store.
+
 ## Node tunnels
 
 A satellite keeps one outbound WebSocket to the primary ([cluster.md](cluster.md#the-tunnel)), so

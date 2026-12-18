@@ -19,7 +19,7 @@ import { authOf, mountRoutes, validate } from '../helpers.mjs';
  * @param {Clock} clock - The clock durations count back from
  * @returns {z.ZodType<number | undefined>} The schema, resolving to ms
  */
-const timeSchema = clock =>
+export const timeSchema = clock =>
   z
     .string()
     .optional()

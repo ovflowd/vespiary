@@ -49,6 +49,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | `vespiary setup-code` | Prints a one-time code for registering the first passkey                              |
 | `vespiary version`    | Prints the version                                                                    |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                             |
+| `vespiary logs`       | The log, as the Logs page shows it ([below](#logs))                                   |
 | `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|job\|day\|node\|role`                |
 | `vespiary audit`      | The audit log                                                                         |
 | `vespiary executor`   | This node's executor: capacity and running jobs                                       |
@@ -192,6 +193,7 @@ Most dashboard pages match the group of the same name. The others:
 - Setup wizard: `init`, then `setup-code`. Its provider step is `orchestrator use` and
   `swarm use|max-jobs`.
 - Overview: `status`, `nodes ls` and `events`.
+- Logs: `logs`, with `--follow` to keep printing.
 - Nodes: `nodes` (Add node is `nodes add`), `janitor --node <id>` for a node's Housekeeping,
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
@@ -211,6 +213,22 @@ Most dashboard pages match the group of the same name. The others:
 
 Only the passkey ceremonies (registering a passkey, signing in and out) need a browser, since the
 CLI authenticates through the socket or a token.
+
+## Logs
+
+`vespiary logs` prints the newest 50 entries of the log, oldest first: each event's time, level,
+category, type, what it is about and what it says, and for an owner the audit log too. Filter with
+`--category alerts,jobs`, `--level warning` (this level and above; `info` by default, so `debug`
+entries such as job progress are left out), `--search <text>`, `--project`, `--node`,
+`--subject job:<id>`, `--since 24h` and `--until`. `--limit` takes up to 200, and the last line
+names the `--before` cursor of the page before. `--follow` keeps printing new events until Ctrl-C;
+it takes no `--until` or `--before`, and audit entries are only in the first page. `--json` prints
+the page as JSON, or with `--follow` one entry per line, each shaped as `GET /logs` lists it.
+
+```sh
+vespiary logs --category alerts --since 7d
+vespiary logs --level error --follow
+```
 
 ## Examples
 

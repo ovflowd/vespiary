@@ -31,7 +31,19 @@ const TABLES = /** @type {const} */ ([
 ]);
 
 /**
- * Deletes event, sample and audit rows past their retention (shared tables:
+ * Deletes the oldest events beyond `eventMaxRows`, after those past their
+ * retention.
+ *
+ * @param {JanitorPass} pass - The running pass
+ * @param {JanitorSettings} settings - The janitor settings
+ * @returns {Promise<number>} How many events were deleted
+ */
+const trimEvents = (pass, settings) =>
+  pass.services.eventsLog.trim(settings.eventMaxRows);
+
+/**
+ * Deletes event, sample and audit rows past their retention, and events
+ * beyond the most kept (shared tables:
  * only the leader runs this).
  *
  * @param {JanitorPass} pass - The running pass
@@ -49,7 +61,7 @@ export const pruneTables = async (pass, settings) => {
       pass.record({
         ...entry,
         done: false,
-        note: `would delete ${table.rows} older than ${days}d`,
+        note: `would delete ${table.rows} older than ${days}d${table.name === 'events' ? ` or beyond the newest ${settings.eventMaxRows}` : ''}`,
       });
       continue;
     }
@@ -57,11 +69,17 @@ export const pruneTables = async (pass, settings) => {
     const rows = await pass.services[table.service].prune(
       pass.now - days * DAY_MS
     );
-    pruned[table.name] = rows;
+    let extra = 0;
+
+    if (table.name === 'events') {
+      extra = await trimEvents(pass, settings);
+    }
+
+    pruned[table.name] = rows + extra;
     pass.record({
       ...entry,
       done: true,
-      note: `${rows} rows older than ${days}d`,
+      note: `${rows} rows older than ${days}d${extra ? `, ${extra} beyond the newest ${settings.eventMaxRows}` : ''}`,
     });
   }
 

@@ -6,6 +6,7 @@ import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { createAuthModule } from '../index.mjs';
+import { resetFailedLogins } from '../login-failures.mjs';
 import { createAuthenticator } from './fixtures/authenticator.mjs';
 import { createBrowser } from './fixtures/browser.mjs';
 
@@ -376,6 +377,7 @@ describe('sign-in', () => {
   });
 
   it('refuses a cloned authenticator whose counter went backwards', async () => {
+    resetFailedLogins();
     await login(createBrowser(d.url), owner);
     await login(createBrowser(d.url), owner);
     owner.rewind();
@@ -384,12 +386,25 @@ describe('sign-in', () => {
     const result = await login(browser, owner);
     assert.equal(result.status, 401);
     assert.equal(browser.jar.size, 0);
+    const failed = await d.services.audit.list({ action: 'auth.login.failed' });
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0]?.target, owner.id);
+    assert.equal(failed[0]?.data.reason, 'not verified');
   });
 
   it('refuses unknown passkeys and reused challenges', async () => {
+    resetFailedLogins();
     const browser = createBrowser(d.url);
     const unknown = await login(browser, createAuthenticator());
     assert.equal(unknown.status, 401);
+    const again = await login(browser, createAuthenticator());
+    assert.equal(again.status, 401);
+    const failed = await d.services.audit.list({ action: 'auth.login.failed' });
+    assert.deepEqual(
+      failed.map(entry => [entry.actor, entry.data.reason]),
+      [['anonymous', 'unknown passkey']],
+      'once a minute per address'
+    );
     const begun = await browser.json('/api/v1/auth/login/options', {
       body: {},
     });

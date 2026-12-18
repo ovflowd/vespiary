@@ -66,6 +66,7 @@ export const EVENT_TYPES = Object.freeze([
   'node.left',
   'node.draining',
   'node.capabilities',
+  'node.tunnel',
   'leader.changed',
   'runner.updated',
   'runner.message',
@@ -75,6 +76,8 @@ export const EVENT_TYPES = Object.freeze([
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
+  'janitor.pass',
+  'daemon.log',
   'alert',
 ]);
 

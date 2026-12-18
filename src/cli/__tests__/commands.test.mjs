@@ -1159,6 +1159,74 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     const text = await ok(['audit', '--limit', '3']);
     assert.ok(text.stdout.length > 0);
   });
+
+  it('prints the log, oldest first, and as JSON', async () => {
+    const page = await json(['logs', '--level', 'debug', '--limit', '5']);
+    assert.ok(page.entries.length > 0 && page.entries.length <= 5);
+    assert.ok(page.entries.every((/** @type {any} */ entry) => entry.level));
+
+    const text = await ok(['logs', '--category', 'admin', '--limit', '2']);
+    assert.match(text.stdout, /NOTICE|WARNING/);
+    assert.match(text.stdout, /admin/);
+
+    const none = await ok(['logs', '--search', 'nothing-matches-this']);
+    assert.equal(none.stdout.trim(), 'no log entries');
+
+    const bad = await cli(['logs', '--level', 'loud'], { env });
+    assert.notEqual(bad.code, 0);
+  });
+
+  it('follows new log entries until Ctrl-C', async () => {
+    await d.services.eventsLog.append('alert', {
+      data: { level: 'error', kind: 'test', text: 'before following' },
+    });
+    const bus = d.daemon.ctx.events;
+    const listening = bus.listenerCount('*');
+    const pending = cli(
+      ['logs', '--follow', '--json', '--category', 'alerts', '--limit', '1'],
+      { env }
+    );
+
+    await waitUntil(() => bus.listenerCount('*') > listening);
+    await d.services.eventsLog.append('job.queued', { data: {} });
+    await d.services.eventsLog.append('alert', {
+      data: { level: 'warn', kind: 'test', text: 'while following' },
+    });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    process.emit('SIGINT');
+
+    const result = await pending;
+    const lines = result.stdout
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+
+    assert.deepEqual(
+      lines.map(line => line.data.text),
+      ['before following', 'while following']
+    );
+    for (const line of lines) {
+      assert.deepEqual(Object.keys(line).toSorted(), [
+        'actor',
+        'at',
+        'category',
+        'data',
+        'id',
+        'level',
+        'nodeId',
+        'severity',
+        'source',
+        'sourceId',
+        'subject',
+        'type',
+      ]);
+      assert.match(line.id, /^e\d+$/);
+    }
+
+    const bounded = await cli(['logs', '--follow', '--until', '1h'], { env });
+    assert.notEqual(bounded.code, 0);
+    assert.match(bounded.stderr, /takes no --until or --before/);
+  });
 });
 
 describe('errors', () => {

@@ -185,6 +185,17 @@ Each release's notes are its section of this file (see
   sends package names, versions and the OS release to `api.osv.dev`: set `updates.advisories` to
   `false` to turn it off ([updates.md](docs/updates.md#security-advisories)).
 
+- A Logs page lists every event and alert and, for an owner, the daemon's errors and the audit log, newest
+  first and live, with a category, a severity and filters by category, severity, text, project,
+  node and time. `GET /api/v1/logs` and `vespiary logs` (`--follow`, `--json`) read the same list.
+  Every event now has a level (debug to critical), stored in a new `events.level` column that the
+  upgrade fills in for older events that aren't info. The log also records a satellite's tunnel
+  going up and down, janitor passes that deleted something, the daemon's own errors (deduplicated,
+  at most 60 an hour, with no stack, credentials or known token formats) and failed passkey sign-ins
+  (once a minute per address, 10 a minute in all). `janitor.eventMaxRows` (200 000) caps the events
+  kept besides `janitor.eventRetentionDays`, leaving alone alerts and the events that hold state. The
+  Overview's alerts link to the Logs page.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

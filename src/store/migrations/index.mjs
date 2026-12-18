@@ -8,6 +8,7 @@ import * as projectSources from './007_project_sources.mjs';
 import * as operatorRole from './008_operator_role.mjs';
 import * as personPasskeys from './009_person_passkeys.mjs';
 import * as gitProfileGithubUser from './010_git_profile_github_user.mjs';
+import * as eventLevels from './011_event_levels.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -23,4 +24,5 @@ export const MIGRATIONS = [
   operatorRole,
   personPasskeys,
   gitProfileGithubUser,
+  eventLevels,
 ];

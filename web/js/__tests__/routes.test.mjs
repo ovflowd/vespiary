@@ -293,8 +293,10 @@ describe('data behind the dashboard', () => {
     assert.ok(events[0].id > events[1].id);
     assert.deepEqual(Object.keys(events[0]).toSorted(), [
       'at',
+      'category',
       'data',
       'id',
+      'level',
       'nodeId',
       'subject',
       'type',
