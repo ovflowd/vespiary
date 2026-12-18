@@ -114,6 +114,38 @@ export const Details = {
   },
 };
 
+/** @type {StoryObj<typeof JobHeader>} */
+export const LocalBranch = {
+  render: () => {
+    const job = {
+      ...JOB,
+      pushSkipped: 'project-disabled',
+      metadata: {
+        ...JOB.metadata,
+        pushed: false,
+        commit: 'a'.repeat(40),
+        commits: 1,
+      },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${JobActions} job=${job} reload=${() => {}} />
+      <//>
+      <${JobDetailsCard} job=${job} projectName="acme-web" />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'Push branch' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(/this project keeps branches local/)
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: /Turn on pushing/ })
+    ).toHaveAttribute('href', `#/projects?edit=${JOB.projectId}`);
+  },
+};
+
 /**
  * Before the node's name loaded, or for a node that was removed.
  *

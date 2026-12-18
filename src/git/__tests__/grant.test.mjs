@@ -338,6 +338,11 @@ describe('git grants', () => {
       purpose: 'push',
       mode: 'rw',
     });
+    assert.deepEqual(local.pushProject, {
+      sourceKind: 'path',
+      source: '/srv/local',
+      defaultBranch: null,
+    });
     assert.equal(local.transport, null);
     assert.match(local.notes[0] ?? '', /no remote repository/);
     assert.equal(host.calls.length, 0);

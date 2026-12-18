@@ -256,7 +256,7 @@ const deliverOne = async (ctx, entry, deliver) => {
     if (removed) {
       await auditDelivery(ctx, entry, {
         name: entry.name,
-        error: `${entry.by.actor} may no longer drop files`,
+        error: `Requester may no longer drop files: ${entry.by.actor}`,
       });
     }
 

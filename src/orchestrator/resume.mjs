@@ -114,7 +114,10 @@ const queueSection = (counts, running, queued) => {
 const unackedSection = unacked => {
   const lines = list(unacked, job => {
     const outcome = job.resultSummary ?? job.error ?? job.title;
-    const push = job.pushError ? ' (branch not pushed)' : '';
+    const failure = job.pushError ? ' (branch not pushed)' : '';
+    const push = job.pushSkipped
+      ? ' (branch not pushed: this project keeps branches local)'
+      : failure;
 
     return `${job.id} ${job.state}${push}: ${typeableLine(outcome, RESUME_CUTS.result)}`;
   });

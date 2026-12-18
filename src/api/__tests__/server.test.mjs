@@ -184,6 +184,15 @@ describe('API server', () => {
       body: '{}',
     });
     await expectJson(cancel, 403);
+    const push = await d.httpFetch(`/api/v1/jobs/${job.id}/push`, {
+      token,
+      method: 'POST',
+    });
+    await expectJson(push, 403);
+    const queued = await d.adminFetch(`/api/v1/jobs/${job.id}/push`, {
+      method: 'POST',
+    });
+    await expectJson(queued, 409);
     const board = await d.httpFetch('/api/v1/board', {
       token,
       method: 'PUT',

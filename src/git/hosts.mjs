@@ -267,9 +267,7 @@ export const repoAccess = async (deps, account, token, path) => {
     return { ok: false, detail: hostError(response) };
   }
 
-  // An installation token's repository carries no `permissions`: its mint
-  // already asked for write.
-  return response.body?.permissions?.push === false
+  return response.body?.permissions?.push !== true
     ? { ok: false, detail: 'read only' }
     : { ok: true, detail: 'can push' };
 };

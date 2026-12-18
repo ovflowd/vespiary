@@ -10,6 +10,8 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   own account on your laptop. On a systemd host, set up the [agent user](#agent-user).
 - Give it narrow credentials: a fine-grained GitHub token or deploy key per repository that can push
   branches and nothing more, and provider keys with spend limits.
+- New Git projects from `init --project` or dashboard import can automatically publish job
+  branches. Review the project's push setting and account before queueing work.
 - Protect the default branch, so merging takes a human review on GitHub, not only in Vespiary.
 - Keep the providers' sandboxes on, such as Codex's `workspace-write` and Claude Code's permission
   modes ([providers.md](providers.md)). The [confirmation gate](#the-confirmation-gate) is no
@@ -996,6 +998,10 @@ Who sees what:
   files. The first connection to a host
   records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
   and a changed key fails later commands.
+- **Branch pushes without a Git account** use credential settings defined directly in the
+  daemon's system and global Git configuration. Both automatic and manual pushes ignore
+  `include` and `includeIf` when collecting credentials because included files can point into
+  a clone or worktree that a job can edit. Define any required helper directly in that configuration.
 - **Agents** never get a long-lived token or a private key. A GitHub App account mints the
   daemon's token for the job's one repository, with Contents and Metadata only, valid for an hour
   and revoked when the job ends; the agent never sees it. With a project's `tools` on, a

@@ -203,7 +203,7 @@ const testToken = async (deps, account, served) => {
   const results = [];
   for (const repo of served.repos) {
     const access = await repoAccess(deps.host, account, token, repo.path);
-    results.push({ repo: repo.path, ...access });
+    results.push({ repo: repo.path, ...access, canWrite: access.ok });
   }
 
   const scopes = user.scopes;

@@ -95,7 +95,13 @@ history.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with
-Rerun and Delete.
+Rerun and Delete. When the project keeps branches local, the message beside the branch links to
+its settings. An owner can choose **Push branch** to publish that job's commit once. This works
+for earlier jobs too, provided the node still has the commit.
+
+When importing a repository, **Automatic** enables pushing only after a fresh write check.
+A repository listing alone cannot verify the token’s write access. The Projects row shows when
+automatic pushing is off.
 
 ## Orchestrator
 

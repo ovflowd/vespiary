@@ -5,6 +5,7 @@ import { writeFileAtomic } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
+import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
@@ -20,6 +21,7 @@ import {
   writeLaunchSpec,
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
+import { repositoryIdentity } from './publish.mjs';
 import { bestEffort } from './runtime.mjs';
 import { prepareSource } from './sources.mjs';
 import { saveState } from './state.mjs';
@@ -218,12 +220,19 @@ const resolveJob = async (runtime, item, all) => {
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
+  if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
+    workspace.repositoryIdentity = await repositoryIdentity(project, {
+      cwd: workspace.root,
+      env: runtime.gitEnvironment,
+    });
+  }
   item.state.workspace = workspace;
   item.state.push =
     job.mode === 'rw' &&
     (project.pushBranches ||
       (config.cluster.mode !== 'standalone' && project.sourceKind === 'git'));
 
+  item.state.localBranches = !item.state.push && !isFileProject(project);
   return { account, workspace, project, detected, grant };
 };
 

@@ -11,7 +11,7 @@ import {
   RESULT_SUMMARY_MAX,
   RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { cleanJobMetadata, pushErrorOf, toLeasedJob } from '../job-model.mjs';
+import { branchOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
@@ -465,7 +465,7 @@ export const complete = async (deps, id, token, result = {}) => {
     assertHolder(row, token);
 
     const now = clock.now();
-    const metadata = cleanJobMetadata({
+    const { metadata, pushError, pushSkipped } = branchOutcome({
       ...fromJson(row.metadata, {}),
       ...result.metadata,
     });
@@ -498,7 +498,8 @@ export const complete = async (deps, id, token, result = {}) => {
       projectId: row.project_id,
       nodeId: row.lease_node,
       title: row.title,
-      branchNotPushed: pushErrorOf(metadata) !== null,
+      branchNotPushed: Boolean(pushError || pushSkipped),
+      pushSkipped,
     });
   });
 

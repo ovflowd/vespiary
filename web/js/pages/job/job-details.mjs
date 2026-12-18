@@ -113,9 +113,10 @@ const WhereItRuns = ({ job, nodeName }) =>
       ${
         job.branch
           ? html`<span class="value-line">
-              <${LongValue} value=${job.branch} label="branch" />
-              ${job.baseRef ? html`<span class="nowrap">from <code>${job.baseRef}</code></span>` : null}
-            </span>`
+                <${LongValue} value=${job.branch} label="branch" />
+                ${job.baseRef ? html`<span class="nowrap">from <code>${job.baseRef}</code></span>` : null}
+              </span>
+              ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}`
           : DASH
       }
     <//>

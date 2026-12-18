@@ -5,10 +5,12 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { safeSource } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
+import { pushDefault } from './push-default.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -40,6 +42,7 @@ const gitSource = z
   .string()
   .min(1)
   .max(2000)
+  .refine(safeSource, 'use a credential-free Git URL')
   .refine(
     value => !value.startsWith('-') && !/[\s\0]/.test(value),
     'not a valid git url'
@@ -91,6 +94,7 @@ export const createSchema = z.discriminatedUnion('sourceKind', [
     name: projectName,
     sourceKind: z.literal('git'),
     source: gitSource,
+    autoPush: z.union([z.literal(true), z.string().min(1).max(100)]).optional(),
     ...fields,
   }),
   z.strictObject({
@@ -275,7 +279,7 @@ const get = async (deps, idOrName, options) => {
  * Registers a project: a git URL to clone, a local path, or a folder on a
  * file remote.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
  * @returns {Promise<Project>} The project
  */
@@ -284,6 +288,13 @@ const create = async (deps, input) => {
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
+  let push = {
+    enabled: data.pushBranches ?? false,
+    accountId: /** @type {string|null} */ (null),
+  };
+  if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
+    push = await pushDefault(deps, data.source, data.autoPush);
+  }
 
   await tx.run(async () => {
     const existing = await store.get('SELECT id FROM projects WHERE name = ?', [
@@ -304,7 +315,7 @@ const create = async (deps, input) => {
         data.source,
         data.defaultBranch ?? null,
         data.setupCommand ?? null,
-        toFlag(data.pushBranches ?? false),
+        toFlag(push.enabled),
         toJson(data.labels ?? []),
         toJson(data.providerOverrides ?? {}),
         remoteId,
@@ -312,6 +323,9 @@ const create = async (deps, input) => {
         clock.now(),
       ]
     );
+    if (push.accountId) {
+      await deps.git.setMapping(id, { accountId: push.accountId });
+    }
   });
 
   return get(deps, id);
@@ -460,7 +474,7 @@ const remove = (deps, id) =>
 /**
  * The repositories and directories jobs run in.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
  * @returns The projects service
  */
 export const createProjectsService = deps =>

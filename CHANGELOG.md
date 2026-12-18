@@ -436,6 +436,11 @@ Each release's notes are its section of this file (see
   and labels first. See [destructive operations](docs/api.md#destructive-operations).
   Bulk confirmations now reject changes to the matching jobs. In chat, send `/clear [project]`
   and copy the confirmation command from the reply.
+- Jobs explain why branches stayed local. Owners can publish a saved commit with **Push branch**
+  or `vespiary jobs push <id>`. Pushes only create the job's generated branch on its original
+  repository. Jobs without a recorded destination stay local. Git URLs must be free of credentials.
+  New Git projects from `init --project` and dashboard imports enable automatic pushing only
+  with verified write access. The dashboard explains when clusters push branches.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

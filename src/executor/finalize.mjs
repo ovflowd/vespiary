@@ -1,4 +1,8 @@
+import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#services/logs.mjs';
+
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { publish } from './publish.mjs';
 
 /**
  * @import {
@@ -59,40 +63,6 @@ const commitLeftovers = async (context, input, options) => {
 };
 
 /**
- * Pushes the job's branch to origin.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {FinalizeInput} input - The workspace and the environment pushes run
- * with
- * @param {GitOptions} options - git options for the worktree
- * @returns {Promise<string | null>} Why the push was skipped, or null once it
- * went through
- */
-const pushBranch = async (context, input, options) => {
-  const remote = await context.probe(['remote', 'get-url', 'origin'], options);
-  if (remote === null) {
-    return 'push skipped: the repository has no origin remote';
-  }
-
-  await context.run(
-    [
-      'push',
-      '--quiet',
-      '--set-upstream',
-      'origin',
-      `HEAD:refs/heads/${input.workspace.branch}`,
-    ],
-    {
-      cwd: options.cwd,
-      env: context.worktreeEnv(input.workspace, input.pushEnv),
-      timeoutMs: GIT_TIMEOUTS.push,
-    }
-  );
-
-  return null;
-};
-
-/**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
  * gets recorded.
@@ -132,11 +102,24 @@ export const finalizeWorkspace = async (context, input) => {
     }
 
     if (input.push && result.commits > 0) {
-      result.error = await pushBranch(context, input, options);
-      result.pushed = result.error === null;
+      if (!input.project) {
+        throw conflict('missing project for push');
+      }
+      await publish({
+        project: input.project,
+        account: input.account,
+        identity: workspace.repositoryIdentity,
+        id: input.job.id,
+        recordedBranch: input.job.branch,
+        branch: workspace.branch,
+        commit: result.commit,
+        options,
+        env: context.worktreeEnv(workspace, input.pushEnv),
+      });
+      result.pushed = true;
     }
   } catch (error) {
-    result.error = /** @type {Error} */ (error).message;
+    result.error = scrubText(/** @type {Error} */ (error).message);
   }
 
   return result;

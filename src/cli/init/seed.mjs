@@ -222,8 +222,17 @@ const seedEntries = async (services, { input, env, select }) => {
     }
   }
 
+  const seed = select({ settings: {}, ...flagEntities(input) });
+  for (const project of seed.projects) {
+    if (project.sourceKind === 'git') {
+      const existing = await services.projects.find(String(project.name));
+      if (!existing) {
+        project.autoPush = true;
+      }
+    }
+  }
   const flags = await seedOnce(services, {
-    seed: select({ settings: {}, ...flagEntities(input) }),
+    seed,
     input,
     env,
   });

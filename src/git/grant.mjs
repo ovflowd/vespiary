@@ -337,6 +337,13 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   /** @type {GitGrant} */
   const grant = {
     ...profileGrant(profile),
+    ...(purpose === 'push' && {
+      pushProject: {
+        sourceKind: project.sourceKind,
+        source: project.source,
+        defaultBranch: project.defaultBranch,
+      },
+    }),
     transport: null,
     tools: null,
     notes: [],

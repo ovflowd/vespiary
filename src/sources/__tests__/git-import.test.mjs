@@ -42,6 +42,54 @@ describe('importing from Git accounts', () => {
     home: t.paths.home,
   });
 
+  it('keeps listed GitLab projects local without a verified token check', async () => {
+    const host = createFakeHost({
+      'GET https://gitlab.com/api/v4/projects': {
+        body: [
+          { id: 7, path_with_namespace: 'team/site', visibility: 'private' },
+        ],
+      },
+    });
+    const lab = await t.services.git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'test',
+    });
+    const project = await importGitProject(depsWith(host), {
+      account: 'lab',
+      repo: 'team/site',
+      name: 'site',
+    });
+    assert.equal(project.pushBranches, false);
+    for (const scope of ['read_repository', 'write_repository']) {
+      await t.services.git.recordAccountCheck(lab.id, {
+        check: {
+          status: 'ok',
+          scopes: [scope],
+          at: t.clock.now(),
+          detail: 'checked',
+          missing: [],
+          repos: [
+            {
+              repo: 'team/site',
+              ok: true,
+              canWrite: true,
+              detail: 'developer',
+            },
+          ],
+        },
+      });
+      const imported = await importGitProject(depsWith(host), {
+        account: 'lab',
+        repo: 'team/site',
+        name: scope,
+      });
+      assert.equal(imported.pushBranches, scope === 'write_repository');
+    }
+  });
+
   it('lists, caches, searches and imports a token account’s repositories', async () => {
     let listed = 0;
     const host = createFakeHost({
@@ -131,6 +179,17 @@ describe('importing from Git accounts', () => {
     );
     const before = await t.services.projects.list();
     assert.deepEqual(before, [], 'a refused import creates no project');
+    await t.services.git.recordAccountCheck(sources[0].id, {
+      check: {
+        status: 'ok',
+        at: t.clock.now(),
+        detail: 'verified',
+        missing: [],
+        repos: [
+          { repo: 'octo/site', ok: true, canWrite: true, detail: 'can push' },
+        ],
+      },
+    });
     const project = await importGitProject(deps, {
       account: 'pat',
       repo: 'octo/site',
@@ -139,6 +198,20 @@ describe('importing from Git accounts', () => {
     });
     assert.equal(project.source, 'https://github.com/octo/site.git');
     assert.equal(project.defaultBranch, 'next');
+    assert.equal(project.pushBranches, true);
+    const local = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/site',
+      name: 'local',
+      pushBranches: false,
+    });
+    assert.equal(local.pushBranches, false);
+    const unknown = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/api',
+      name: 'api',
+    });
+    assert.equal(unknown.pushBranches, false);
     const mapping = await t.services.git.getMapping(project.id);
     assert.equal(mapping?.accountId, sources[0]?.id);
     assert.equal(mapping?.tools, false);
@@ -235,6 +308,7 @@ describe('importing from Git accounts', () => {
       account: 'forge',
       repo: 'https://git.example/team/r.git',
       name: 'r',
+      pushBranches: false,
     });
     assert.equal(project.source, 'https://git.example/team/r.git');
   });

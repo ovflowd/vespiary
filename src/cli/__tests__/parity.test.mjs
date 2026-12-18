@@ -625,6 +625,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
       await run(['jobs', 'logs', job.id, '--setup'], { check: true });
       await run(['jobs', 'result', job.id]);
+      await run(['jobs', 'push', job.id]);
       await run(['jobs', 'usage', job.id], { check: true });
       await run(['jobs', 'samples', job.id], { check: true });
       await run(['queue', 'clear', '--yes'], { check: true });

@@ -84,6 +84,10 @@ describe('queue push badge', () => {
 
   it("is passed the row's push error", () => {
     assert.equal(badge(row({ pushError: 'GH013' }))?.props.reason, 'GH013');
+    assert.match(
+      badge(row({ pushSkipped: 'project-disabled' }))?.props.reason,
+      /local/
+    );
     assert.equal(badge(row({}))?.props.reason, null);
   });
 });
