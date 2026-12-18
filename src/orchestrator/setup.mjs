@@ -37,14 +37,17 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
 /**
  * The status line a tmux session's TUI runs (Claude Code reads it): it saves
  * the usage windows the CLI passes it to the session's files, where the
- * daemon reads them. Headless turns report them in their stream.
+ * daemon reads them. Headless turns report them in their stream. With
+ * `orchestrator.statusLine` off the session keeps the owner's own status
+ * line, and its windows come only from jobs and headless turns.
  *
  * @param {SessionMode} mode - How the orchestrator runs
- * @param {string} filesDir - The session's own files
+ * @param {{ filesDir: string, enabled: boolean }} options - The session's
+ * own files, and `orchestrator.statusLine`
  * @returns {{ argv: string[], file: string } | null} The command and its file
  */
-const statusLineFor = (mode, filesDir) => {
-  if (mode !== 'tmux') {
+const statusLineFor = (mode, { filesDir, enabled }) => {
+  if (mode !== 'tmux' || !enabled) {
     return null;
   }
 
@@ -300,12 +303,13 @@ export class SessionSetup {
     await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
     const providerSettings =
       all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
-    const statusLine = statusLineFor(mode, this.filesDir);
-    if (statusLine) {
-      // The last session's windows may be another account's: the poll would
-      // read them before the new TUI draws its first status line.
-      await rm(statusLine.file, { force: true });
-    }
+    const statusLine = statusLineFor(mode, {
+      filesDir: this.filesDir,
+      enabled: settings.statusLine,
+    });
+    // The last session's windows may be another account's: the poll would
+    // read them before the new TUI draws its first status line.
+    await rm(join(this.filesDir, STATUS_LINE_FILE), { force: true });
 
     /** @type {BuildOptions} */
     const build = {

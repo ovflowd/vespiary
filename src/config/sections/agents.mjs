@@ -47,6 +47,9 @@ export const orchestratorSchema = z
     mode: z.enum(['tmux', 'headless']).default('tmux'),
     enabled: z.boolean().default(true),
     promptAppend: z.string().max(20_000).default(''),
+    // Vespiary's status line in a Claude Code TUI session, which records its
+    // usage windows; off leaves the owner's own status line there.
+    statusLine: z.boolean().default(true),
     guard: z
       .strictObject({
         nudgeAfterIdleSec: positiveInt.default(300),

@@ -13,6 +13,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Account id to run the orchestrator with; empty picks one automatically.',
   'orchestrator.promptAppend':
     'Your own instructions, appended to the built-in orchestrator prompt.',
+  'orchestrator.statusLine':
+    "Vespiary's status line in the orchestrator's Claude Code session (records usage windows); off keeps your own.",
   'orchestrator.guard.nudgeAfterIdleSec':
     'Idle this long with pending work → the orchestrator is nudged.',
   'orchestrator.guard.restartAfterIdleSec':

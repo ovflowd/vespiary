@@ -168,6 +168,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                 |
 | `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                                                                                                             |
 | `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                                                                                                         |
+| `orchestrator.statusLine`                  | `true`               | Vespiary's status line in a Claude Code `tmux` session, which records its [usage windows](providers.md#usage-windows); `false` keeps your own status line there                    |
 | `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                                                                                                                     |
 | `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                                                                                                                       |
 | `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                                                                                                               |
@@ -178,10 +179,12 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.routing`                     | `least-loaded`       | How new requests and finished jobs are shared out: `least-loaded` or `round-robin`                                                                                                 |
 
 - The section's own `provider`, `model`, `account`, `mode` and `enabled` are the orchestrator
-  `main`. The prompt, the guard and the routing are shared by every orchestrator. An `id` is a
-  lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
+  `main`. The prompt, `statusLine`, the guard and the routing are shared by every orchestrator. An
+  `id` is a lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
   `vespiary orchestrators add|set|rm` edits the list.
 - Changing `provider`, `model` or `mode` restarts it. A new provider starts a fresh session.
+  `statusLine` applies from each orchestrator's next session; `vespiary orchestrator restart`
+  applies it to `main` now and `vespiary orchestrators restart <id>` to another.
 - It keeps the account its session started on while that account is enabled and not cooling down
   after an error. When it has to switch, it starts a fresh session with a resume prompt.
 - `vespiary usage --by role` counts its tokens as role `orchestrator`. In `tmux` mode only a Claude
