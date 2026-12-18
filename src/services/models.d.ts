@@ -264,7 +264,8 @@ export interface ExhaustedProvider {
 
 export type AccountTester = (
   account: Account,
-  credential: string | null
+  credential: string | null,
+  stage?: string
 ) => Promise<{ ok: boolean; detail?: string }>;
 
 export interface PickOptions {

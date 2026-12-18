@@ -567,9 +567,10 @@ const registerTester = ({ testers }, provider, tester) => {
  *
  * @param {AccountsDeps} deps - The store, clock, secrets service and testers
  * @param {string} id - The account id
+ * @param {string} [stage] - Private home for a pending CLI login
  * @returns {Promise<{ ok: boolean, detail?: string }>} The test's outcome
  */
-const test = async (deps, id) => {
+const test = async (deps, id, stage) => {
   const account = await get(deps, id);
   const tester = deps.testers.get(account.provider);
 
@@ -580,7 +581,7 @@ const test = async (deps, id) => {
   }
 
   const secretValue = await credential(deps, id);
-  const result = await tester(account, secretValue);
+  const result = await tester(account, secretValue, stage);
 
   await setError(deps, id, result.ok ? null : (result.detail ?? 'test failed'));
 

@@ -492,9 +492,11 @@ sign-in answers only the token or web session that started it: another admin get
   tmux on its own socket, `vespiary-login`; its environment reaches it in a 0600 file deleted on
   read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
   argument. Device flows (Codex, Grok, Copilot) run on pipes.
-- For Copilot device login, Vespiary sets both `HOME` and `COPILOT_HOME` to the daemon's private
-  account directory (0700). It sets `storeTokenPlaintext: true` in that directory's `settings.json`
-  so Copilot saves the token in plain text in `config.json` without using the system keychain.
+- For Copilot device login, Vespiary points both `HOME` and `COPILOT_HOME` at a fresh private
+  directory inside the account home (0700). It sets `storeTokenPlaintext: true` in `settings.json`
+  so Copilot saves the token without using the system keychain. After a successful exit, Vespiary
+  checks for a new token matching the signed-in user and atomically replaces the account's
+  plaintext `config.json` (0600).
   Protect backups of this directory like other credential files. Isolated jobs receive a copy of
   `config.json` and cannot write their changes back to the account.
 - A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
@@ -505,9 +507,11 @@ sign-in answers only the token or web session that started it: another admin get
   always prints the link.
 - A daemon that crashes leaves its sign-ins behind, since the unit stops only the daemon
   (`KillMode=process`). The next start kills the `vespiary-login` tmux server, which ends Claude
-  Code sign-ins. A device flow on pipes (Codex, Grok) keeps polling until its device code expires
-  (15 minutes for Codex): it can only finish a login someone completes with the code shown before
-  the crash, in the account's own home.
+  Code sign-ins. A device flow on pipes (Codex, Grok, Copilot) can keep polling until its device
+  code expires (15 minutes for Codex). Someone with the code shown before the crash can still
+  complete the flow. A Copilot token saved after the crash stays in a private `.login-*` directory.
+  The restarted daemon never installs it. Start a new sign-in and remove the abandoned directory
+  once the old CLI has exited.
 
 ## The confirmation gate
 

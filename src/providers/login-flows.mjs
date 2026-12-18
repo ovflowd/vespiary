@@ -1,4 +1,4 @@
-import { prepareCopilotLogin } from './copilot/login.mjs';
+import { installCopilotLogin, prepareCopilotLogin } from './copilot/login.mjs';
 
 /**
  * The guided sign-ins each CLI supports, and how to read them. Every pattern
@@ -134,6 +134,7 @@ export const COPILOT_LOGIN_FLOWS = Object.freeze([
     authKind: 'cli_login',
     tty: false,
     prepare: prepareCopilotLogin,
+    install: installCopilotLogin,
     urlHosts: ['github.com'],
     exactHost: true,
     userCodeAfter: /enter (?:the )?code/i,
