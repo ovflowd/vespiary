@@ -15,10 +15,9 @@ import {
   WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { formatMessage } from './format.mjs';
-import { createNotifyIntake } from './intake.mjs';
 import { createNotifier } from './notifier.mjs';
 import { createOutboxDrain } from './outbox-drain.mjs';
-import { internalNotifySchema } from './outbox.mjs';
+import { prepareNotification, internalNotifySchema } from './outbox.mjs';
 import { createProgressReporter } from './progress.mjs';
 import { createRateLimiter } from './ratelimit.mjs';
 import { createReplyRelay } from './replies.mjs';
@@ -30,7 +29,6 @@ import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
 /** @import { Logger } from 'pino' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { NotifyIntake } from './intake.mjs' */
 /** @import { ProgressReporter } from './progress.mjs' */
 /**
  * @import {
@@ -81,8 +79,6 @@ export class Hub {
   #relay;
   /** @type {Router} */
   #router;
-  /** @type {NotifyIntake} */
-  #intake;
   /** @type {ProgressReporter} */
   #progress;
   /** @type {() => Promise<void>} */
@@ -130,13 +126,6 @@ export class Hub {
       messaging: this.messagingSettings,
       running: this.#isRunning,
       router: this.#router,
-      leading: this.leading,
-    });
-    this.#intake = createNotifyIntake({
-      services,
-      events,
-      clock,
-      log,
       leading: this.leading,
     });
     this.#progress = createProgressReporter({
@@ -210,11 +199,6 @@ export class Hub {
   /** @returns {ProgressReporter} The progress reporter */
   get progress() {
     return this.#progress;
-  }
-
-  /** @returns {NotifyIntake} The notification intake */
-  get intake() {
-    return this.#intake;
   }
 
   /**
@@ -353,7 +337,8 @@ export class Hub {
       return { pending: false, retryAt: null, sent: 0 };
     }
 
-    return this.#notifier.deliver(message, new Set());
+    const prepared = await prepareNotification(this.#ctx.services, message);
+    return this.#notifier.deliver(prepared, new Set());
   }
 
   /**
@@ -445,7 +430,6 @@ export class Hub {
       events.on('request.replied', () => this.#sweepInBackground())
     );
     this.#progress.start();
-    await this.#intake.start();
     this.#startLoops();
     await this.reconcile();
   }
@@ -467,7 +451,6 @@ export class Hub {
     }
 
     await this.#progress.stop();
-    await this.#intake.stop();
     await this.#channels.idle();
     await this.#channels.stopAll();
   }

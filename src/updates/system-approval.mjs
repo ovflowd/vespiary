@@ -30,17 +30,18 @@ const approvalSummary = (node, packages) =>
  * Files the approval every system package upgrade needs.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ node: { id: string, name: string }, packages: SystemPackage[], by: string }}
+ * @param {{ node: { id: string, name: string }, packages: SystemPackage[], by: string,requesterId?:string }}
  * input - The node, the packages and who asked
  * @returns {Promise<Approval>} The pending approval
  */
-export const fileSystemApproval = (ctx, { node, packages, by }) =>
+export const fileSystemApproval = (ctx, { node, packages, by, requesterId }) =>
   ctx.services.approvals.create(
     {
       kind: SYSTEM_UPDATE_KIND,
       summary: approvalSummary(node, packages),
       detail: { node: node.id, packages },
       requestedBy: by,
+      requesterId,
     },
     { system: true }
   );
@@ -66,17 +67,18 @@ export const nodeApprovalSummary = (node, { from, to }) =>
  * Files the approval every Node.js update needs.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ node: { id: string, name: string }, from: string | null, to: string, by: string }}
+ * @param {{ node: { id: string, name: string }, from: string | null, to: string, by: string,requesterId?:string }}
  * input - The node, the versions and who asked
  * @returns {Promise<Approval>} The pending approval
  */
-export const fileNodeApproval = (ctx, { node, from, to, by }) =>
+export const fileNodeApproval = (ctx, { node, from, to, by, requesterId }) =>
   ctx.services.approvals.create(
     {
       kind: SYSTEM_UPDATE_KIND,
       summary: nodeApprovalSummary(node, { from, to }),
       detail: { node: node.id, nodejs: { from, to } },
       requestedBy: by,
+      requesterId,
     },
     { system: true }
   );

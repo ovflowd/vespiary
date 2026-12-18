@@ -1,17 +1,13 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { PERSON_ROLES } from '#services/constants.mjs';
-import { may } from '#services/permissions.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { may, effectivePermissions } from '#services/permissions.mjs';
 
-import {
-  DELIVERY_RETRY_MS,
-  DM_CONTEXT_NAMESPACE,
-  DM_CONTEXT_STORED_CHARS,
-} from './constants.mjs';
+import { DELIVERY_RETRY_MS } from './constants.mjs';
 import { identityOn } from './model.mjs';
 import { retryAt, sendToGroup, takeBudget } from './notifier-group.mjs';
 import { canUseWebChat } from './web-chat.mjs';
 
-/** @import { Person, Services } from '#services/types.d.ts' */
+/** @import { Person } from '#services/types.d.ts' */
 /**
  * @import {
  *   ChannelRuntime,
@@ -25,48 +21,7 @@ import { canUseWebChat } from './web-chat.mjs';
 /** @typedef {'sent' | 'skip' | 'failed' | 'refused'} DmOutcome */
 
 /**
- * Resolves names, aliases, roles or a mix ("bob,approver"). `all`, `none` and unknown
- * names mention nobody: alerts never tag everyone.
- *
- * @param {Services} services - People access
- * @param {string[]} to - Names and roles as given
- * @returns {Promise<Person[]>} The people, each once
- */
-const resolveRecipients = async (services, to) => {
-  const tokens = to
-    .flatMap(item => item.split(','))
-    .map(token => token.trim().toLowerCase())
-    .filter(token => token && token !== 'all' && token !== 'none');
-
-  if (tokens.length === 0) {
-    return [];
-  }
-
-  const everyone = await services.people.list();
-  /** @type {Map<string, Person>} */
-  const found = new Map();
-
-  for (const token of tokens) {
-    const isRole = PERSON_ROLES.includes(/** @type {any} */ (token));
-    const matches = everyone.filter(person =>
-      isRole
-        ? person.roles.includes(/** @type {any} */ (token))
-        : [person.name, ...person.aliases].some(
-            name => name.toLowerCase() === token
-          )
-    );
-
-    for (const person of matches) {
-      found.set(person.id, person);
-    }
-  }
-
-  return [...found.values()];
-};
-
-/**
- * Remembers what was last sent to someone privately, as context for their
- * answer.
+ * Records the approval reference without forwarding private text as reply context.
  *
  * @param {HubDeps} deps - Notifier dependencies
  * @param
@@ -74,15 +29,10 @@ const resolveRecipients = async (services, to) => {
  * sent - The send
  * @returns {Promise<void>}
  */
-const recordDm = async ({ services, hub, clock, log }, sent) => {
-  const { runtime, person, message, messageId } = sent;
+const recordDm = async ({ hub, log }, sent) => {
+  const { runtime, message, messageId } = sent;
 
   try {
-    await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
-      at: clock.now(),
-      kind: message.kind,
-      text: message.text.slice(0, DM_CONTEXT_STORED_CHARS),
-    });
     await hub.recordSent(runtime, message, messageId, { dm: true });
   } catch (error) {
     log.warn(
@@ -124,7 +74,10 @@ const dmOn = async (deps, runtime, person, message) => {
   try {
     sent = await runtime.platform.sendDm({
       to: platformId,
-      text,
+      text: scrubText(text),
+      ownerOnly: message.ownerOnly,
+      projectId: message.projectId,
+      approvalId: message.approvalId,
       kind: message.kind,
       ref: message.ref,
     });
@@ -255,6 +208,7 @@ const deliverToPreferrers = async (deps, delivery) => {
   }
 
   for (const person of people.filter(candidate => candidate.preferDm)) {
+    done.add('private-copy');
     if (done.has(`dm:${person.id}`)) {
       privately.push(person);
       continue;
@@ -291,17 +245,7 @@ const deliverWeb = async (deps, delivery, runtime) => {
     return;
   }
 
-  let recipients = people;
-  if (!message.to.length) {
-    recipients = await resolveRecipients(deps.services, ['owner']);
-  }
-  if (message.kind === 'approval' && message.ref) {
-    const approval = await deps.services.approvals.get(message.ref);
-    const project = await deps.services.approvals.projectOf(approval);
-    recipients = recipients.filter(person =>
-      may(person, 'approve', { project })
-    );
-  }
+  const recipients = people;
   const waiting = recipients.filter(
     person => !done.has(`web:${person.id}`) && canUseWebChat(person)
   );
@@ -328,11 +272,49 @@ const deliverWeb = async (deps, delivery, runtime) => {
 };
 
 /**
+ * Recheck the pinned audience against current roles and project permissions.
+ * @param {HubDeps} deps - Services
+ * @param {OutboundMessage} input - Queued or immediate message
+ * @returns {Promise<{message:OutboundMessage, people:Person[]}>} Authorized recipients
+ */
+const currentAudience = async (deps, input) => {
+  let message = {
+    ...input,
+    text: scrubText(input.text),
+    title: input.title && scrubText(input.title),
+  };
+  const everyone = await deps.services.people.list();
+  let people = everyone.filter(person =>
+    message.ownerOnly
+      ? person.roles.includes('owner') &&
+        (!message.to.length || message.recipientIds?.includes(person.id))
+      : message.recipientIds?.includes(person.id)
+  );
+  if (message.kind === 'approval' && message.ref) {
+    const approval = await deps.services.approvals.get(message.ref);
+    const project = await deps.services.approvals.projectOf(approval);
+    people = people.filter(person => may(person, 'approve', { project }));
+    message = { ...message, approvalId: approval.id, projectId: project?.id };
+  }
+  if (message.projectId && message.kind !== 'approval') {
+    const project = await deps.services.projects.get(message.projectId);
+    people = people.filter(person => {
+      const { projects } = effectivePermissions(person);
+      return (
+        projects === null ||
+        projects.includes(project.id) ||
+        projects.includes(project.name)
+      );
+    });
+  }
+  return { message, people };
+};
+
+/**
  * Creates the notifier, which fans one message out to the channels: groups get
  * it with @-mentions of only the named people; DMs go to a person once (on the
  * first channel that reaches them). A question for someone who prefers DMs is
- * sent privately and the group gets an information copy; a refused DM falls
- * back to the group mention so nothing is lost.
+ * sent privately. The group gets only a receipt or a neutral mention.
  *
  * @param {HubDeps} deps - Notifier dependencies
  * @returns
@@ -343,15 +325,15 @@ export const createNotifier = deps => ({
   /**
    * Delivers a message to every target not in `done` yet.
    *
-   * @param {OutboundMessage} message - The message
+   * @param {OutboundMessage} input - The message
    * @param {Set<string>} done - Delivered targets; updated in place
    * @returns {Promise<DeliveryResult>} What was sent and whether to try again
    */
-  async deliver(message, done) {
+  async deliver(input, done) {
+    const { message, people } = await currentAudience(deps, input);
     const runtimes = deps.hub
       .runtimes()
       .filter(runtime => !message.channel || runtime.id === message.channel);
-    const people = await resolveRecipients(deps.services, message.to);
     /** @type {Delivery} */
     const delivery = {
       message,
@@ -361,22 +343,28 @@ export const createNotifier = deps => ({
       result: { pending: false, retryAt: null, sent: 0 },
     };
 
-    if (message.dm) {
-      await deliverPrivately(deps, delivery);
-
-      return delivery.result;
-    }
-
     const web = runtimes.find(
       runtime => String(runtime.config.platform) === 'web'
     );
     if (web) {
-      await deliverWeb(deps, delivery, web);
+      const targets = message.dm
+        ? people.filter(person => privateRoutes(person, runtimes).includes(web))
+        : people;
+      await deliverWeb(deps, { ...delivery, people: targets }, web);
       delivery.runtimes = runtimes.filter(runtime => runtime !== web);
+      if (message.dm) {
+        delivery.people = people.filter(person => !targets.includes(person));
+      }
     }
-
+    if (message.dm) {
+      await deliverPrivately(deps, delivery);
+      return delivery.result;
+    }
+    if (message.ownerOnly && !message.to.length) {
+      delivery.people = [];
+    }
     const privately = await deliverToPreferrers(deps, delivery);
-    const rest = people.filter(person => !privately.includes(person));
+    const rest = delivery.people.filter(person => !privately.includes(person));
 
     for (const runtime of delivery.runtimes) {
       await sendToGroup(deps, { delivery, runtime, privately, rest });

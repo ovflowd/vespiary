@@ -156,6 +156,7 @@ export const holdJob = (deps, input, actor, hold) =>
           "session's words.",
         detail: { jobId: queued.id, requestIds: hold.requestIds },
         requestedBy: actor.by,
+        requesterId: actor.principal,
         jobId: queued.id,
         timeoutSec: hold.timeoutSec,
       },

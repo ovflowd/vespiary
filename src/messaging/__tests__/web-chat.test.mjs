@@ -5,6 +5,7 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import {
@@ -109,7 +110,7 @@ const send = async (headers, method, path, body = {}) => {
 
   const response = await d.daemon.server.app.inject({
     method: /** @type {any} */ (method),
-    url: `${API}${path}`,
+    url: `${path.startsWith('/api/') ? '' : API}${path}`,
     remoteAddress: `198.51.100.${host % 250}`,
     headers: { ...headers, ...extra },
     payload,
@@ -166,6 +167,85 @@ before(async () => {
 after(() => d.stop());
 
 describe('dashboard chat', () => {
+  it('rejects both dashboard decisions from the requesting owner', async () => {
+    const owner = await signIn('Self', { roles: ['owner'] });
+    const asked = await send(owner.headers, 'POST', '/api/v1/approvals', {
+      json: { kind: 'deploy', summary: 'self' },
+    });
+    assert.equal(asked.status, 201);
+    const issued = await send(owner.headers, 'POST', '/api/v1/tokens', {
+      json: { role: 'admin', label: 'other label' },
+    });
+    assert.equal(issued.status, 201);
+    const tokenDecision = await send(
+      { authorization: `Bearer ${issued.body.token}` },
+      'POST',
+      `/api/v1/approvals/${asked.body.ref}/approve`
+    );
+    assert.equal(tokenDecision.status, 403);
+    for (const action of ['approve', 'deny']) {
+      const res = await send(
+        owner.headers,
+        'POST',
+        `/api/v1/approvals/${asked.body.ref}/${action}`
+      );
+      assert.equal(res.status, 403);
+    }
+  });
+  it('removes owner and approval notices from history and unread after revocation', async () => {
+    const owner = await signIn('Former', { roles: ['owner'] });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({ kind: 'progress', text: 'private' });
+    await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'private',
+      requestedBy: 'bot',
+    });
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const initial = await send(owner.headers, 'GET', '/messages');
+    assert.ok(initial.body.unread >= 2);
+    assert.equal(initial.body.messages.at(-1).text, '');
+    await d.services.people.update(owner.id, { roles: ['member'] });
+    const remaining = await d.services.webChat.list(owner.id);
+    assert.deepEqual(remaining, []);
+    const read = await d.services.webChat.readState(owner.id);
+    assert.equal(read.unread, 0);
+  });
+  it('checks project scope before delivery and again on history and unread reads', async () => {
+    const reviewer = await signIn('Scoped', { roles: ['approver'] });
+    await createProject(d.services, 'release');
+    const job = await d.services.queue.enqueue(
+      { project: 'release', title: 't', prompt: 'p' },
+      { by: 'test' }
+    );
+    const hub = module.hub();
+    assert.ok(hub);
+    const input = {
+      kind: 'test',
+      summary: 'project detail',
+      jobId: job.id,
+      requestedBy: 'bot',
+    };
+    await d.services.approvals.create(input);
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const initial = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(initial.body.unread, 1);
+    await d.services.approvals.create(input);
+    await hub.progress.idle();
+    await d.services.people.update(reviewer.id, {
+      permissions: { actions: ['ask', 'approve'], projects: [] },
+    });
+    await hub.drainOutbox();
+    const restricted = await send(reviewer.headers, 'GET', '/messages?after=0');
+    assert.equal(restricted.body.unread, 0);
+    assert.deepEqual(restricted.body.messages, []);
+    await d.services.people.update(reviewer.id, { permissions: null });
+    const restored = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(restored.body.unread, 1);
+  });
   it('routes notices by person, counts unread and attaches live approval refs', async () => {
     const reviewer = await signIn('Reviewer', { roles: ['approver'] });
     const member = await signIn('Reader', { roles: ['member'] });

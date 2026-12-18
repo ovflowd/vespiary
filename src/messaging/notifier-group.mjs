@@ -1,4 +1,8 @@
-import { DELIVERY_RETRY_MS, LIMITED_KINDS } from './constants.mjs';
+import {
+  DELIVERY_RETRY_MS,
+  LIMITED_KINDS,
+  MAX_MENTIONED,
+} from './constants.mjs';
 import { identityOn } from './model.mjs';
 
 /** @import { Person } from '#services/types.d.ts' */
@@ -71,12 +75,12 @@ const groupCopy = (message, privately, rest) => {
   }
 
   if (rest.length > 0) {
-    const text = `${message.text}\n\n_Also sent to ${names(privately)} as a private message (they answer there)._`;
+    const text = `_Also sent to ${names(privately)} as a private message (they answer there)._`;
 
-    return { message: { ...message, text }, mentioned: rest };
+    return { message: { ...message, title: null, text }, mentioned: rest };
   }
 
-  const text = `${message.text}\n\n_Sent to ${names(privately)} as a private message. They answer there; nothing needed here._`;
+  const text = `_Sent to ${names(privately)} as a private message. They answer there; nothing needed here._`;
 
   return {
     message: {
@@ -188,13 +192,29 @@ export const sendToGroup = async (
     return;
   }
 
-  const copy = groupCopy(message, privately, rest);
+  // Retries must stay neutral even if the recipient was removed or changed preferences.
+  const copy =
+    done.has('private-copy') && !privately.length
+      ? {
+          message: {
+            ...message,
+            kind: /** @type {const} */ ('info'),
+            title: null,
+            text: 'Private notification.',
+            ref: null,
+          },
+          mentioned: rest,
+        }
+      : groupCopy(message, privately, rest);
   let sent;
 
   try {
     sent = await platform.sendGroup({
       text: deps.hub.format(runtime, copy.message),
-      mentions: mentionsOn(copy.mentioned, runtime.config.platform),
+      mentions: mentionsOn(copy.mentioned, runtime.config.platform).slice(
+        0,
+        MAX_MENTIONED
+      ),
       replyTo: message.replyTo[runtime.id] ?? null,
     });
   } catch (error) {

@@ -101,8 +101,9 @@ export const unreadOf = (messages, readId) =>
     .length;
 
 /** Unread answers in the loaded thread. */
-export const chatUnread = computed(() =>
-  unreadOf(chatMessages.value, chatReadId.value)
+const serverUnread = signal(/** @type {number|null} */ (null));
+export const chatUnread = computed(
+  () => serverUnread.value ?? unreadOf(chatMessages.value, chatReadId.value)
 );
 
 /**
@@ -336,11 +337,37 @@ export const shortcutLabel = (
  */
 const lastId = () => chatMessages.value.at(-1)?.id ?? 0;
 
+/** Invalidates asynchronous work from a previous session. */
+export let chatGeneration = 0;
+
+/**
+ * Drop every trace of the previous thread.
+ * @returns {void}
+ */
+export const resetChat = () => {
+  chatGeneration += 1;
+  chatOpen.value = false;
+  clearChatDraft();
+  chatMessages.value = [];
+  chatReadId.value = 0;
+  serverUnread.value = null;
+  chatLoading.value = false;
+  chatSending.value = false;
+  chatCommands.value = null;
+  chatError.value = null;
+};
+
+export const chatIdentity = computed(() => {
+  const user = authState.value?.user;
+  return JSON.stringify([user?.person?.id, user?.credentialId, user?.rights]);
+});
+chatIdentity.subscribe(resetChat);
+
 /**
  * One page of the thread.
  *
  * @param {number | undefined} after - Only what came after this message
- * @returns {Promise<{ messages: ChatMessage[], readId: number }>} The page
+ * @returns {Promise<{ messages: ChatMessage[], readId: number,unread:number }>} The page
  */
 const readPage = after =>
   after === undefined
@@ -355,6 +382,7 @@ const readPage = after =>
  * @returns {Promise<void>}
  */
 export const loadChat = async after => {
+  const generation = chatGeneration;
   const first = chatMessages.value.length === 0 && after === undefined;
 
   if (first) {
@@ -364,13 +392,25 @@ export const loadChat = async after => {
   try {
     const answer = await readPage(after);
 
-    chatMessages.value = mergeMessages(chatMessages.value, answer.messages);
+    if (generation !== chatGeneration) {
+      return;
+    }
+    chatMessages.value =
+      after === undefined
+        ? answer.messages
+        : mergeMessages(chatMessages.value, answer.messages);
+    serverUnread.value = answer.unread;
     chatReadId.value = Math.max(chatReadId.value, answer.readId);
     chatError.value = null;
   } catch (error) {
+    if (generation !== chatGeneration) {
+      return;
+    }
     chatError.value = /** @type {Error} */ (error);
   } finally {
-    chatLoading.value = false;
+    if (generation === chatGeneration) {
+      chatLoading.value = false;
+    }
   }
 };
 
@@ -380,6 +420,7 @@ export const loadChat = async after => {
  * @returns {Promise<void>}
  */
 export const loadCommands = async () => {
+  const generation = chatGeneration;
   if (chatCommands.value) {
     return;
   }
@@ -387,9 +428,13 @@ export const loadCommands = async () => {
   try {
     const answer = await api.get('/messaging/web/commands');
 
-    chatCommands.value = answer.commands;
+    if (generation === chatGeneration) {
+      chatCommands.value = answer.commands;
+    }
   } catch {
-    chatCommands.value = [];
+    if (generation === chatGeneration) {
+      chatCommands.value = [];
+    }
   }
 };
 
@@ -401,9 +446,12 @@ export const loadCommands = async () => {
  * @returns {Promise<void>}
  */
 export const sendChat = async (text, uploads) => {
+  const generation = chatGeneration;
   const answer = await api.post('/messaging/web/messages', { text, uploads });
 
-  chatMessages.value = mergeMessages(chatMessages.value, [answer.message]);
+  if (generation === chatGeneration) {
+    chatMessages.value = mergeMessages(chatMessages.value, [answer.message]);
+  }
 };
 
 /**
@@ -455,14 +503,24 @@ export const markChatRead = async () => {
   const visible =
     typeof document === 'undefined' || document.visibilityState === 'visible';
 
-  if (!chatOpen.value || !visible || chatUnread.value === 0) {
+  if (
+    !chatOpen.value ||
+    !visible ||
+    chatUnread.value === 0 ||
+    newest <= chatReadId.peek()
+  ) {
     return;
   }
 
+  const generation = chatGeneration;
   chatReadId.value = newest;
+  serverUnread.value = 0;
 
   try {
-    await api.post('/messaging/web/read', { messageId: newest });
+    const answer = await api.post('/messaging/web/read', { messageId: newest });
+    if (generation === chatGeneration && chatReadId.peek() === newest) {
+      serverUnread.value = answer.unread;
+    }
   } catch {
     // Read state is a convenience; the next look marks it again.
   }
@@ -489,7 +547,7 @@ export const followChat = () => {
     const open = connection.value === 'open';
 
     if (open && !wasOpen) {
-      void loadChat(lastId());
+      void loadChat();
     }
 
     wasOpen = open;

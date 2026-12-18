@@ -49,6 +49,8 @@ const listTokens = async (ctx, request) => {
 const createToken = async (ctx, request, reply) => {
   const body = validate(createBody, request.body, 'body');
   const created = await ctx.services.tokens.create({
+    ownerId:
+      request.auth?.personId ?? request.auth?.principal ?? request.auth?.actor,
     label: body.label,
     role: body.role,
     ttl: body.ttlSec ? body.ttlSec * 1000 : null,

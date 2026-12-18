@@ -206,7 +206,7 @@ const assertNodeItem = (item, { system, name, body }) => {
  * for it, as a system package upgrade does. Runs under the node's lock.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ node: { id: string, name: string }, body: any, actor: { by: string } }}
+ * @param {{ node: { id: string, name: string }, body: any, actor: { by: string,principal?:string } }}
  * input - The node, the request body and who asked
  * @returns {Promise<UpdateRequest>} The request as saved
  */
@@ -217,6 +217,7 @@ export const queueNodeRequest = async (ctx, { node, body, actor }) => {
     from,
     to,
     by: actor.by,
+    requesterId: actor.principal,
   });
 
   return saveWaiting(ctx, {
@@ -270,7 +271,7 @@ const saveWaiting = async (ctx, { node, approval, request }) => {
  * approval.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ node: { id: string, name: string }, body: any, actor: { by: string } }}
+ * @param {{ node: { id: string, name: string }, body: any, actor: { by: string,principal?:string } }}
  * input - The node, the request body and who asked
  * @returns {Promise<UpdateRequest>} The request as saved
  */
@@ -280,6 +281,7 @@ export const queueSystemRequest = async (ctx, { node, body, actor }) => {
     node,
     packages,
     by: actor.by,
+    requesterId: actor.principal,
   });
 
   return saveWaiting(ctx, {

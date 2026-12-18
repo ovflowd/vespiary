@@ -49,7 +49,7 @@ export interface ToolCall {
   ctx: ModuleContext;
   services: ModuleContext['services'];
   auth: Auth;
-  actor: { by: string };
+  actor: { by: string; principal?: string };
   log: Logger;
   /** The client, when it told us. */
   client?: McpClient | null;

@@ -97,6 +97,7 @@ export const decide = async (deps, who, approval, approve) => {
   await deps.services.approvals.decide(approval.ref, {
     approve,
     by: who.person.name,
+    principal: who.person.id,
     via: `${who.runtime.config.platform}:${who.runtime.id}`,
     roles: who.person.roles,
     permissions: who.person.permissions,

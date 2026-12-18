@@ -1,16 +1,10 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
-import { PERSON_ROLES } from '#services/constants.mjs';
 
-import {
-  audit,
-  defineTool,
-  result,
-  senderLine,
-  senderView,
-} from './shared.mjs';
+import { defineTool, result, senderLine, senderView } from './shared.mjs';
 
 const NOTIFY_KINDS = /** @type {const} */ ([
   'info',
@@ -126,7 +120,7 @@ export const peopleTools = [
     description:
       'Send a message to the humans over the configured chat channels (the group, or DMs). kind: info (FYI), ' +
       'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
-      '(something is wrong), progress. to: person names or roles to mention (default: nobody in particular). ' +
+      '(something is wrong), progress. to: person names or role:owner, role:approver etc. to mention (default: nobody in particular). ' +
       'Keep it short; options as a list. Never ask for credentials. For yes/no permission use request_approval.',
     access: 'steer',
     input: z.strictObject({
@@ -154,14 +148,6 @@ export const peopleTools = [
      */
     async run(args, call) {
       const recipients = args.to ?? [];
-      for (const name of recipients) {
-        if (/** @type {readonly string[]} */ (PERSON_ROLES).includes(name)) {
-          continue;
-        }
-
-        await call.services.people.get(name);
-      }
-
       if (args.dm && recipients.length === 0) {
         throw invalid('dm needs at least one name or role in to');
       }
@@ -179,24 +165,21 @@ export const peopleTools = [
         );
       }
 
+      const queued = await enqueueNotification(call.services, args);
+      const data = { id: queued.id, kind: args.kind, count: recipients.length };
       const event = await call.services.eventsLog.append('messaging.notify', {
-        data: {
-          kind: args.kind,
-          text: args.text,
-          to: recipients,
-          dm: args.dm,
-          channel: args.channel ?? null,
-          by: call.actor.by,
-        },
+        data,
       });
-      await audit(call, 'messaging.notify', args.channel ?? null, {
-        kind: args.kind,
-        to: recipients,
-        dm: args.dm,
+      await call.services.audit.record({
+        actor: call.auth.actor,
+        via: 'mcp',
+        action: 'messaging.notify',
+        target: queued.id,
+        data,
       });
       const delivery = enabled.length
         ? `Queued for delivery (${args.channel ?? enabled.map(channel => channel.id).join(', ')}).`
-        : 'No messaging channel is enabled: the message is only logged. Ask a human to add one.';
+        : 'No messaging channel is enabled: the message is queued. Ask a human to add one.';
 
       return result(delivery, { eventId: event.id, channels: enabled.length });
     },

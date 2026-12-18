@@ -14,7 +14,12 @@ export type WebChatPart =
 
 export type WebChatKind = 'text' | 'progress' | 'approval' | 'notice';
 
-export interface WebChatMessageInput {
+export interface NotificationVisibility {
+  ownerOnly?: boolean;
+  approvalId?: string;
+  projectId?: string;
+}
+export interface WebChatMessageInput extends NotificationVisibility {
   personId: string;
   direction: 'in' | 'out';
   kind: WebChatKind;

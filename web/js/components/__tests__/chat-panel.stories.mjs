@@ -1,14 +1,17 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import { ApiError } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
 import {
   chatCommands,
   chatDraft,
   chatMessages,
   chatOpen,
   chatReadId,
+  loadChat,
+  chatUnread,
 } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
+import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
 import { FileChip } from '../chat/file-chip.mjs';
@@ -693,6 +696,53 @@ export const ReopenDuringSend = {
       await expect(box).toHaveValue('second');
     } finally {
       globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const SwitchAccounts = {
+  render: () => html`<${ChatButton} />`,
+  play: async ({ canvasElement }) => {
+    const previous = authState.peek();
+    const get = api.get;
+    const first = Promise.withResolvers();
+    try {
+      authState.value = /** @type {any} */ ({
+        user: { person: { id: 'alice' } },
+      });
+      chatMessages.value = [message(1, { text: 'Alice private' })];
+      chatDraft.value = 'Alice draft';
+      api.get = /** @type {any} */ (async () => first.promise);
+      const pending = loadChat();
+      authState.value = /** @type {any} */ ({
+        user: { person: { id: 'bob' } },
+      });
+      api.get = /** @type {any} */ (
+        async () => ({
+          messages: [message(2, { text: 'Bob' })],
+          readId: 0,
+          unread: 21,
+        })
+      );
+      await loadChat();
+      first.resolve({
+        messages: [message(3, { text: 'Alice late' })],
+        readId: 3,
+        unread: 0,
+      });
+      await pending;
+      await within(canvasElement).findByRole('button', {
+        name: 'Chat, 9+ unread',
+      });
+      await expect(chatMessages.value.map(item => item.text)).toEqual(['Bob']);
+      await expect(chatDraft.value).toBe('');
+      authState.value = null;
+      await expect(chatMessages.value).toEqual([]);
+      await expect(chatUnread.value).toBe(0);
+    } finally {
+      api.get = get;
+      authState.value = previous;
     }
   },
 };

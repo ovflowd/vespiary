@@ -159,19 +159,18 @@ const idByAlias = async ({ store }, name) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The person's id, name or alias
- * @param {{ lock?: boolean }} [options] - Lock the row, inside a transaction
+ * @param {{ lock?: boolean, byId?: boolean }} [options] - Require an exact ID or lock the row inside a transaction
  * that rewrites it from what it read
  * @returns {Promise<Person>} The person
  */
 const get = async (deps, idOrName, options = {}) => {
   const { store } = deps;
   const lock = options.lock ? forUpdate(store) : '';
-  let row = await store.get(
-    `SELECT * FROM people WHERE id = ? OR name = ?${lock}`,
-    [idOrName, idOrName]
-  );
+  let row = await store.get(`SELECT * FROM people WHERE id = ?${lock}`, [
+    idOrName,
+  ]);
 
-  if (!row) {
+  if (!row && !options.byId) {
     const id = await idByAlias(deps, idOrName);
 
     if (id) {

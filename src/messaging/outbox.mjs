@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
+import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { PERSON_ROLES } from '#services/constants.mjs';
+import { nameKey } from '#services/people-checks.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { OUTBOX_NAMESPACE } from './constants.mjs';
@@ -33,9 +37,66 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  recipientIds: z.array(z.string()).optional(),
+  ownerOnly: z.boolean().optional(),
+  approvalId: z.string().optional(),
+  projectId: z.string().optional(),
   ref: z.string().min(4).max(8).nullable().default(null),
   replyTo: z.record(z.string(), z.string()).default({}),
 });
+
+/**
+ * Snapshot the audience once. Delivery only matches immutable person IDs.
+ * @param {Services} services - People directory
+ * @param {OutboundMessage} message - Validated input
+ * @returns {Promise<OutboundMessage>} Ready for storage or immediate delivery
+ */
+export const prepareNotification = async (services, message) => {
+  const ids = new Set(message.recipientIds);
+  const selectors = message.to
+    .flatMap(item => item.split(','))
+    .map(nameKey)
+    .filter(Boolean);
+  const people = await services.people.list();
+  for (const selector of selectors) {
+    if (selector.startsWith('role:')) {
+      const role = selector.slice(5);
+      if (!PERSON_ROLES.some(item => item === role)) {
+        throw invalid('unknown recipient role');
+      }
+      for (const person of people) {
+        if (person.roles.some(item => item === role)) {
+          ids.add(person.id);
+        }
+      }
+    } else {
+      const person = people.find(candidate =>
+        [candidate.name, ...candidate.aliases].some(
+          name => nameKey(name) === selector
+        )
+      );
+      if (person) {
+        ids.add(person.id);
+      } else if (!['all', 'none'].includes(selector)) {
+        throw notFound('unknown notification recipient');
+      }
+    }
+  }
+  if (message.dm && !ids.size) {
+    throw invalid('dm needs a recipient');
+  }
+  return {
+    ...message,
+    text: scrubText(message.text),
+    title: message.title && scrubText(message.title),
+    recipientIds: [...ids],
+    ownerOnly:
+      message.ownerOnly ??
+      ((!message.to.length && !message.recipientIds) ||
+        (selectors.length > 0 &&
+          selectors.every(item => item === 'role:owner'))),
+  };
+};
 
 /**
  * Stores a validated message in the outbox.
@@ -47,9 +108,16 @@ export const internalNotifySchema = notifySchema.extend({
  * @returns {Promise<{ id: string }>} The outbox entry id
  */
 const put = async (services, message, { now, done }) => {
+  const prepared = await prepareNotification(services, message);
   const id = newId('mo', now);
   /** @type {OutboxEntry} */
-  const entry = { message, createdAt: now, done, retryAt: 0, attempts: 0 };
+  const entry = {
+    message: prepared,
+    createdAt: now,
+    done,
+    retryAt: 0,
+    attempts: 0,
+  };
 
   await services.kv.set(OUTBOX_NAMESPACE, id, entry, { encrypt: true });
 

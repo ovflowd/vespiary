@@ -87,7 +87,9 @@ const chatPerson = async (ctx, request) => {
   let person;
 
   try {
-    person = await ctx.services.people.get(String(auth.personId));
+    person = await ctx.services.people.get(String(auth.personId), {
+      byId: true,
+    });
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       throw forbidden('this person is no longer in People');

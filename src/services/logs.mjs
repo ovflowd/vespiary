@@ -1,4 +1,5 @@
 import { redactDeep } from '#core/logger.mjs';
+import { scrubText as scrub } from '#core/scrub.mjs';
 
 import {
   CLAIMED_PREFIXES,
@@ -48,25 +49,6 @@ const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
   'auth.login.failed': LOG_LEVELS.warning,
 });
 
-/** A URL's `user:password@`, and its query and fragment. */
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
-const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
-const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
-
-/** `token <value>`, as GitHub's authorization header has it. */
-const TOKEN_HEADER = /\b(token)\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi;
-
-/** `NAME=value` where the name looks like a credential's. */
-const SECRET_ASSIGNMENT =
-  /\b(\w*(?:token|secret|key|password|passwd|credential)\w*)=[^\s&;,]+/gi;
-
-/** A Telegram bot token in a URL path. */
-const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
-
-/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
-const KNOWN_TOKENS =
-  /\b(?:(?:gh[pousr]_|github_pat_)\w+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
-
 /**
  * A string with credentials in URLs, authorization headers, credential-like
  * assignments and known token formats taken out, and clipped.
@@ -75,18 +57,7 @@ const KNOWN_TOKENS =
  * @param {number} [max] - Its longest length
  * @returns {string} The clean text
  */
-export const scrubText = (text, max = MAX_LOG_TEXT) => {
-  const clean = text
-    .replaceAll(URL_USERINFO, '$1')
-    .replaceAll(URL_QUERY, '$1')
-    .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
-    .replaceAll(KNOWN_TOKENS, '[redacted]')
-    .replaceAll(BEARER, '$1 [redacted]')
-    .replaceAll(TOKEN_HEADER, '$1 [redacted]')
-    .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');
-
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-};
+export const scrubText = (text, max = MAX_LOG_TEXT) => scrub(text, max);
 
 /**
  * Bounds a value for the log: strings scrubbed and clipped, arrays and depth

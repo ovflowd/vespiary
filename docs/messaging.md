@@ -36,8 +36,8 @@ An identity on a platform with no channel reaches nothing until you add one. The
 form asks for ids only on platforms that have a channel, and marks an identity on any other, which
 can then only be removed; `people add --identity` and `people link` warn about it.
 
-`--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
-the direct message cannot be delivered, the question goes to the group instead.
+`--prefer-dm` sends questions to that person privately, with only a receipt in the group. If
+the direct message cannot be delivered, the group mention still omits the question.
 
 A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
 roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
@@ -155,7 +155,8 @@ instructions.
   - `normal` (default): also jobs finishing or failing, and warnings.
   - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
 - **Questions, blockers and alerts** from the orchestrator (`notify_humans`), mentioning only the
-  people or roles it names.
+  people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
+  Vespiary resolves names and roles when it queues the message.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
   orchestrator and when it resumes, to every channel whatever the progress level. Someone who writes
   during the pause gets one reply saying their message is saved and when the limit resets.
@@ -192,8 +193,9 @@ the last answer it sent as context, as in any direct message.
 
 Notifications addressed to you appear in this thread. Owners also receive instance-wide updates,
 including job failures and alerts. Replies to requests you posted on the dashboard come here too.
-The chat button counts unread messages. Use **Approve** or **Deny** on an approval card just as
-on the Approvals page.
+The chat button counts unread messages. Decisions require `approve` for the project. Requesters
+cannot approve or deny their own requests on any channel. Use **Approve** or **Deny** on an approval
+card just as on the Approvals page.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under

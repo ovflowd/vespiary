@@ -46,20 +46,28 @@ for (const driver of DRIVERS) {
         kind: 'text',
         text: 'hi',
       });
+      const approval = await t.services.approvals.create({
+        kind: 'deploy',
+        summary: 'approve?',
+        requestedBy: 'test',
+      });
       await t.services.webChat.append({
         personId,
         direction: 'out',
+        approvalId: approval.id,
         kind: 'approval',
         text: 'approve?',
-        parts: [{ type: 'approval', ref: 'K7Q2' }],
+        parts: [{ type: 'approval', ref: approval.ref }],
       });
 
       const all = await t.services.webChat.list(personId);
       assert.deepEqual(
         all.map(message => message.text),
-        ['hi', 'approve?']
+        ['hi', '']
       );
-      assert.deepEqual(all[1]?.parts, [{ type: 'approval', ref: 'K7Q2' }]);
+      assert.deepEqual(all[1]?.parts, [
+        { type: 'approval', ref: approval.ref },
+      ]);
 
       const after = await t.services.webChat.list(personId, {
         after: asked.id,
@@ -128,16 +136,24 @@ for (const driver of DRIVERS) {
       );
 
       await platform.start();
+      const approval = await t.services.approvals.create({
+        kind: 'deploy',
+        summary: 'approve?',
+        requestedBy: 'test',
+      });
       await platform.sendDm({
+        approvalId: approval.id,
         to: personId,
         text: 'Approval needed',
         kind: 'approval',
-        ref: 'K7Q2',
+        ref: approval.ref,
       });
 
       const [message] = await t.services.webChat.list(personId);
       assert.equal(message?.kind, 'approval');
-      assert.deepEqual(message?.parts, [{ type: 'approval', ref: 'K7Q2' }]);
+      assert.deepEqual(message?.parts, [
+        { type: 'approval', ref: approval.ref },
+      ]);
       assert.deepEqual(heard, [{ personId, messageId: message?.id }]);
     });
   });

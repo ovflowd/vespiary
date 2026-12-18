@@ -124,6 +124,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
   }
 
   const access = await services.tokens.create({
+    ownerId: grant.approvedById ?? undefined,
     label: accessLabel(client),
     role,
     ttl: ACCESS_TTL_MS,

@@ -1,0 +1,27 @@
+import { z } from 'zod';
+
+import { scrubText, scrubValue } from '#core/scrub.mjs';
+
+export const createApprovalSchema = z.strictObject({
+  kind: z.string().trim().min(1).max(64),
+  summary: z.string().trim().min(1).max(2000),
+  detail: z.record(z.string(), z.unknown()).default({}),
+  requesterId: z.string().optional(),
+  requestedBy: z.string().trim().min(1).max(200),
+  sessionId: z.string().min(1).max(200).nullable().optional(),
+  jobId: z.string().min(1).nullable().optional(),
+  timeoutSec: z.number().int().min(5).max(86_400).optional(),
+});
+
+/**
+ * Scrub agent input before it reaches the approval row or the event log.
+ * @param {z.output<typeof createApprovalSchema>} data - Validated input
+ * @returns {void}
+ */
+export const scrubApproval = data => {
+  data.summary = scrubText(data.summary);
+  data.kind = scrubText(data.kind);
+  data.detail = /** @type {Record<string, unknown>} */ (
+    scrubValue(data.detail)
+  );
+};

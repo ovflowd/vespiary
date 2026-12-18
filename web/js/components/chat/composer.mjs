@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
   chatPaste,
+  chatGeneration,
   coarsePointer,
   deleteChatUpload,
   fitHeight,
@@ -339,6 +340,7 @@ const useSend = (props, attachments) => {
       return;
     }
 
+    const generation = chatGeneration;
     const keys = new Set(ready.map(file => file.key));
     setBusy(true);
     setError('');
@@ -348,12 +350,16 @@ const useSend = (props, attachments) => {
         text.trim(),
         ready.map(file => file.upload?.id ?? '')
       );
-      setText(current => (current === text ? '' : current));
-      attachments.clearSent(keys);
+      if (generation === chatGeneration) {
+        setText(current => (current === text ? '' : current));
+        attachments.clearSent(keys);
+      }
     } catch (failure) {
       setError(failureText(failure));
     } finally {
-      setBusy(false);
+      if (generation === chatGeneration) {
+        setBusy(false);
+      }
     }
   };
 

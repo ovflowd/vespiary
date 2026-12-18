@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { createApprovalSchema } from '#services/approvals.mjs';
+import { createApprovalSchema } from '#services/approval-input.mjs';
 
 import {
   jobFor,
@@ -19,7 +19,10 @@ import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
-export const createBody = createApprovalSchema.omit({ requestedBy: true });
+export const createBody = createApprovalSchema.omit({
+  requesterId: true,
+  requestedBy: true,
+});
 
 export const listQuery = z.object({
   state: z
@@ -91,6 +94,7 @@ const requestApproval = async (ctx, request, reply) => {
     ...body,
     jobId: jobFor(auth, body.jobId),
     requestedBy: auth.actor,
+    requesterId: auth.personId ?? auth.principal ?? auth.actor,
   });
 
   await audit(services, request, {
@@ -147,6 +151,7 @@ const decide = action =>
     const approval = await ctx.services.approvals.decide(ref, {
       approve: action === 'approve',
       by: auth.actor,
+      principal: auth.personId ?? auth.principal ?? auth.actor,
       via: auth.via,
       ...deciderOf(auth),
     });

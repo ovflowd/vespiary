@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   chatAvailable,
   chatOpen,
-  clearChatDraft,
+  chatIdentity,
+  resetChat,
   followChat,
 } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
@@ -418,10 +419,10 @@ const skipToContent = event => {
  * @returns {void}
  */
 const useChat = available => {
+  const identity = chatIdentity.value;
   useEffect(() => {
     if (!available) {
-      chatOpen.value = false;
-      clearChatDraft();
+      resetChat();
 
       return undefined;
     }
@@ -443,7 +444,7 @@ const useChat = available => {
       stop();
       window.removeEventListener('keydown', onKey);
     };
-  }, [available]);
+  }, [available, identity]);
 };
 
 /**

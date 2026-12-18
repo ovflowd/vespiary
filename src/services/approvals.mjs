@@ -1,9 +1,8 @@
-import { z } from 'zod';
-
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
+import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
 import { approvalConditions } from './approval-query.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
@@ -25,6 +24,7 @@ import {
   whereClause,
 } from './utils.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ApprovalQuery } from './approval-query.mjs' */
 /**
@@ -45,16 +45,6 @@ import {
  * action, never a caller's.
  */
 const SYSTEM_KINDS = new Set(SYSTEM_APPROVAL_KINDS);
-
-export const createApprovalSchema = z.strictObject({
-  kind: z.string().trim().min(1).max(64),
-  summary: z.string().trim().min(1).max(2000),
-  detail: z.record(z.string(), z.unknown()).default({}),
-  requestedBy: z.string().trim().min(1).max(200),
-  sessionId: z.string().min(1).max(200).nullable().optional(),
-  jobId: z.string().min(1).nullable().optional(),
-  timeoutSec: z.number().int().min(5).max(86_400).optional(),
-});
 
 /**
  * Maps an `approvals` row.
@@ -187,6 +177,9 @@ const create = async (deps, input, origin = {}) => {
     throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
   }
 
+  if (!origin.system) {
+    scrubApproval(data);
+  }
   await assertJobExists(deps, data.jobId);
 
   const messaging = await settings.get('messaging');
@@ -198,8 +191,8 @@ const create = async (deps, input, origin = {}) => {
     const now = clock.now();
 
     await store.run(
-      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, session_id, job_id, state, created_at,
-         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, session_id, job_id, state, created_at,
+         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         id,
         ref,
@@ -207,6 +200,7 @@ const create = async (deps, input, origin = {}) => {
         data.summary,
         toJson(data.detail),
         data.requestedBy,
+        data.requesterId ?? data.requestedBy,
         data.sessionId ?? null,
         data.jobId ?? null,
         now,
@@ -383,6 +377,13 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
+    if (
+      row?.requester_id
+        ? row.requester_id === (decision.principal ?? decision.by)
+        : approval.requestedBy === decision.by
+    ) {
+      throw forbidden('requesters cannot decide their own approvals');
+    }
     await recordDecision(deps, approval, decision);
 
     return { id: approval.id };

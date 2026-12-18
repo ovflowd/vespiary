@@ -6,7 +6,6 @@ import {
   APPROVAL_DETAIL_SHOWN,
   APPROVAL_DETAILS_LISTED,
   APPROVAL_MESSAGES_NAMESPACE,
-  MAX_MENTIONED,
   SUMMARY_CHARS,
   THUMBS_DOWN,
   THUMBS_UP,
@@ -94,7 +93,14 @@ const answerLine = (approval, { timezone, reactions }) => {
 const announcement = (approval, options) => {
   const detail = Object.entries(approval.detail)
     .filter(
-      ([, value]) => value !== null && value !== undefined && value !== ''
+      ([key, value]) =>
+        ['command', 'cwd', 'path', 'project', 'branch', 'reason'].includes(
+          key
+        ) &&
+        typeof value === 'string' &&
+        value !== null &&
+        value !== undefined &&
+        value !== ''
     )
     .slice(0, APPROVAL_DETAILS_LISTED)
     .map(([key, value]) => `- ${key}: ${detailValue(value)}`);
@@ -114,15 +120,16 @@ const announcement = (approval, options) => {
  * own permissions, and nobody whose own permissions took it away.
  *
  * @param {Services} services - People access
- * @returns {Promise<string[]>} Their names
+ * @param {Approval} approval - Pending approval
+ * @returns {Promise<string[]>} Their IDs
  */
-const approvers = async services => {
+const approvers = async (services, approval) => {
+  const project = await services.approvals.projectOf(approval);
   const people = await services.people.list();
 
   return people
-    .filter(person => may(person, 'approve'))
-    .map(person => person.name)
-    .slice(0, MAX_MENTIONED);
+    .filter(person => may(person, 'approve', { project }))
+    .map(person => person.id);
 };
 
 /**
@@ -147,11 +154,11 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     reactions: hub.messagingSettings().approvals.reactions,
   });
 
-  const to = await approvers(services);
+  const recipientIds = await approvers(services, approval);
 
   await enqueueInternal(
     services,
-    { kind: 'approval', text, ref: approval.ref, to },
+    { kind: 'approval', text, ref: approval.ref, recipientIds },
     clock.now()
   );
 };
