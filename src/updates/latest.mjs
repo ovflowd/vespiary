@@ -8,8 +8,10 @@ import {
   LATEST_TTL_MS,
   NODE_DIST_INDEX,
   NPM_REGISTRY,
+  RELEASES_PAGE,
   VESPIARY_REPO,
 } from './constants.mjs';
+import { compareVersions, lineOf } from './versions.mjs';
 
 /**
  * @import {
@@ -29,6 +31,12 @@ const VERSION = z
 
 const npmManifest = z.object({ version: VERSION });
 const githubRelease = z.object({ tag_name: VERSION });
+const githubReleases = z.array(z.unknown()).max(RELEASES_PAGE);
+const githubListedRelease = z.object({
+  tag_name: VERSION,
+  draft: z.boolean().default(false),
+  prerelease: z.boolean().default(false),
+});
 const nodeIndex = z.array(z.object({ version: VERSION })).max(5000);
 
 /**
@@ -90,23 +98,21 @@ export const githubRetryAt = (response, now) => {
 };
 
 /**
- * Vespiary's latest release, from GitHub's latest release, which is never a
- * draft or a pre-release. Vespiary is not on npm. The call is unauthenticated,
- * so it shares the address's 60 requests an hour: a limited answer throws with
- * the time it may ask again, and a successful one that spent the limit carries
- * that time too.
+ * Asks GitHub's API. The call is unauthenticated, so it shares the address's
+ * 60 requests an hour: a limited answer throws with the time it may ask
+ * again, and a successful one that spent the limit carries that time too.
  *
  * @param {UpdatesDeps} deps - The fetcher
+ * @param {string} url - The API URL
  * @param {number} now - The time
- * @returns {Promise<LatestLookup>} The version, null when nothing is released
- * yet (GitHub answers 404)
+ * @returns {Promise<{ body: unknown, retryAt: number | null } | null>} The
+ * answer, null for a 404
  */
-export const vespiaryLatest = async (deps, now) => {
-  const url = `${GITHUB_API}/repos/${VESPIARY_REPO}/releases/latest`;
+const githubGet = async (deps, url, now) => {
   const response = await deps.fetchResponse(url);
 
   if (response.status === 404) {
-    return { version: null };
+    return null;
   }
 
   if (response.status === 403 || response.status === 429) {
@@ -124,14 +130,151 @@ export const vespiaryLatest = async (deps, now) => {
     throw unavailable(`${url} answered ${response.status}`);
   }
 
-  const version = githubRelease.parse(response.body).tag_name.replace(/^v/, '');
   const retryAt =
     response.headers['x-ratelimit-remaining'] === '0'
       ? githubRetryAt(response, now)
       : null;
 
-  return retryAt ? { version, retryAt } : { version };
+  return { body: response.body, retryAt };
 };
+
+/**
+ * A lookup's answer, with the time GitHub asked to wait when it did.
+ *
+ * @param {string | null} version - The version found
+ * @param {number | null} retryAt - When GitHub may be asked again
+ * @param {{ stable?: string | null }} [extra] - The latest release, for a line
+ * @returns {LatestLookup} The answer
+ */
+const lookupOf = (version, retryAt, extra = {}) =>
+  retryAt ? { version, ...extra, retryAt } : { version, ...extra };
+
+/**
+ * A repository's latest GitHub release, which is never a draft or a
+ * pre-release.
+ *
+ * @param {UpdatesDeps} deps - The fetcher
+ * @param {number} now - The time
+ * @param {string} repo - Such as `ovflowd/vespiary`
+ * @returns {Promise<LatestLookup>} The version, null when nothing is released
+ * yet (GitHub answers 404)
+ */
+export const githubLatest = async (deps, now, repo) => {
+  const answer = await githubGet(
+    deps,
+    `${GITHUB_API}/repos/${repo}/releases/latest`,
+    now
+  );
+
+  if (!answer) {
+    return { version: null };
+  }
+
+  const version = githubRelease.parse(answer.body).tag_name.replace(/^v/, '');
+
+  return lookupOf(version, answer.retryAt);
+};
+
+/**
+ * Vespiary's latest release. Vespiary is not on npm.
+ *
+ * @param {UpdatesDeps} deps - The fetcher
+ * @param {number} now - The time
+ * @returns {Promise<LatestLookup>} The version, null when nothing is released
+ * yet
+ */
+export const vespiaryLatest = (deps, now) =>
+  githubLatest(deps, now, VESPIARY_REPO);
+
+/**
+ * The newest of some versions.
+ *
+ * @param {string[]} versions - The versions
+ * @returns {string | null} The newest, null when there are none
+ */
+const newest = versions => versions.toSorted(compareVersions).at(-1) ?? null;
+
+/**
+ * What a node on a Vespiary prerelease can move to: the newest of the
+ * releases and of the prereleases of its own line (`0.3.0-rc.2` and `0.3.0`
+ * for `0.3.0-rc.1`), with the latest release beside it. Prereleases of other
+ * lines are never offered.
+ *
+ * @param {UpdatesDeps} deps - The fetcher
+ * @param {number} now - The time
+ * @param {string} line - The installed line, such as `0.3.0`
+ * @returns {Promise<LatestLookup>} The version and the latest release, null
+ * when there are none
+ */
+export const vespiaryLineLatest = async (deps, now, line) => {
+  const answer = await githubGet(
+    deps,
+    `${GITHUB_API}/repos/${VESPIARY_REPO}/releases?per_page=${RELEASES_PAGE}`,
+    now
+  );
+  // One release with a tag that is no version (a test tag, say) is skipped,
+  // not the whole lookup failed.
+  const releases = githubReleases.parse(answer?.body ?? []).flatMap(entry => {
+    const release = githubListedRelease.safeParse(entry);
+
+    return release.success && !release.data.draft
+      ? [
+          {
+            version: release.data.tag_name.replace(/^v/, ''),
+            prerelease: release.data.prerelease,
+          },
+        ]
+      : [];
+  });
+  const stable = newest(
+    releases.filter(release => !release.prerelease).map(r => r.version)
+  );
+  const version = newest(
+    releases
+      .filter(
+        release => !release.prerelease || lineOf(release.version) === line
+      )
+      .map(release => release.version)
+  );
+
+  return lookupOf(version, answer?.retryAt ?? null, { stable });
+};
+
+/**
+ * What a lookup found, as the cache keeps it.
+ *
+ * @param {string | null | LatestLookup} found - The lookup's answer
+ * @param {number} now - The time
+ * @returns {LatestVersion} The answer
+ */
+const foundAnswer = (found, now) => {
+  const { version, retryAt, stable } =
+    found !== null && typeof found === 'object' ? found : { version: found };
+
+  return {
+    version,
+    at: now,
+    ...(stable === undefined ? {} : { stable }),
+    ...(retryAt === undefined ? {} : { retryAt }),
+  };
+};
+
+/**
+ * A failed lookup, as the cache keeps it: the last versions known, with the
+ * error and when to ask again.
+ *
+ * @param {LatestVersion | undefined} known - The last answer
+ * @param {Error & { retryAt?: number }} error - Why it failed
+ * @param {number} now - The time
+ * @returns {LatestVersion} The answer
+ */
+const failedAnswer = (known, error, now) => ({
+  version: known?.version ?? null,
+  at: now,
+  error: error.message,
+  ...(known?.stable === undefined ? {} : { stable: known.stable }),
+  ...(error.retryAt === undefined ? {} : { retryAt: error.retryAt }),
+});
 
 /**
  * Looks one source up, or reuses the cached answer while it is fresh. A failed
@@ -159,24 +302,14 @@ export const cachedLatest = async (cache, { key, now, force }, lookup) => {
 
   try {
     const found = await lookup();
-    const { version, retryAt } =
-      found !== null && typeof found === 'object' ? found : { version: found };
 
-    answer =
-      retryAt === undefined
-        ? { version, at: now }
-        : { version, at: now, retryAt };
+    answer = foundAnswer(found, now);
   } catch (error) {
-    const { message, retryAt } = /** @type {Error & { retryAt?: number }} */ (
-      error
+    answer = failedAnswer(
+      known,
+      /** @type {Error & { retryAt?: number }} */ (error),
+      now
     );
-
-    answer = {
-      version: known?.version ?? null,
-      at: now,
-      error: message,
-      ...(retryAt === undefined ? {} : { retryAt }),
-    };
   }
 
   cache[key] = answer;

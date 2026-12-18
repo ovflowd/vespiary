@@ -48,6 +48,8 @@ export interface UpdateItem {
 export interface LatestVersion {
   version: string | null;
   at: number;
+  /** For a prerelease's line: the latest release, beside the newest of both. */
+  stable?: string | null;
   error?: string;
   /**
    * The source asked not to be asked again before this time (GitHub's rate
@@ -59,6 +61,7 @@ export interface LatestVersion {
 /** What a lookup found: a version, or null when there is none yet. */
 export interface LatestLookup {
   version: string | null;
+  stable?: string | null;
   retryAt?: number;
 }
 

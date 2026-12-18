@@ -23,23 +23,23 @@ The daemon starts the modules below in order and stops them in reverse. A module
 start is logged and left stopped, and the rest keep running. The orchestrator and messaging run
 only on the cluster leader, so each orchestrator runs once and each chat bot has one connection.
 
-| Module       | What it does                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------ |
-| providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage    |
-| security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer       |
-| auth         | Passkeys (each a person's), the setup code, invites and web sessions                             |
-| mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through         |
-| cluster      | Leader election, node health and the routes satellites use                                       |
-| git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get            |
-| metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                            |
-| executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                      |
-| janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked        |
-| runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to        |
-| updates      | Reports this node's agent CLI, system and Vespiary versions, and applies agent CLI updates       |
-| sources      | File remotes for file projects, and applies their approved writes back to SFTP, SCP and Samba    |
-| integrations | One list of everything the daemon connects to, over the services that own each, with their tests |
-| messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief             |
-| orchestrator | Starts the orchestrator agents, watches their panes, wakes and restarts them, shares the work    |
+| Module       | What it does                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage                |
+| security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer                   |
+| auth         | Passkeys (each a person's), the setup code, invites and web sessions                                         |
+| mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through                     |
+| cluster      | Leader election, node health and the routes satellites use                                                   |
+| git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get                        |
+| metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                                        |
+| executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                                  |
+| janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked                    |
+| runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to                    |
+| updates      | Reports this node's agent CLI, system, runtime (Ollama) and Vespiary versions, and applies agent CLI updates |
+| sources      | File remotes for file projects, and applies their approved writes back to SFTP, SCP and Samba                |
+| integrations | One list of everything the daemon connects to, over the services that own each, with their tests             |
+| messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief                         |
+| orchestrator | Starts the orchestrator agents, watches their panes, wakes and restarts them, shares the work                |
 
 ## The store
 

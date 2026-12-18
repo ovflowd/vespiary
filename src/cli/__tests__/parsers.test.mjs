@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { capabilityList } from '../arguments.mjs';
 import { attachArgs } from '../commands/orchestrator.mjs';
-import { actionCell } from '../commands/updates.mjs';
+import { actionCell, uncheckedNames } from '../commands/updates.mjs';
 import {
   parseAccountArg,
   parseListen,
@@ -324,5 +324,80 @@ describe('updates action cell', () => {
     const manual = { ...row, applicable: false, command: 'sudo npm i -g x' };
     assert.equal(actionCell(manual, { id: 'n_other' }), 'sudo npm i -g x');
     assert.equal(actionCell({ ...row, state: 'current' }, { id: 'n' }), '');
+  });
+
+  it('names what no node could check, leaving out the tools a container image brings', () => {
+    const nodes = [
+      {
+        name: 'mac-mini',
+        report: {
+          items: [
+            {
+              id: 'system:git',
+              kind: 'system',
+              state: 'unknown',
+              install: 'other',
+            },
+            {
+              id: 'agent:claude',
+              kind: 'agent',
+              state: 'current',
+              install: 'native',
+            },
+          ],
+        },
+      },
+      {
+        name: 'docker',
+        report: {
+          items: [
+            {
+              id: 'system:git',
+              kind: 'system',
+              state: 'unknown',
+              install: 'image',
+            },
+            {
+              id: 'vespiary',
+              kind: 'vespiary',
+              state: 'unknown',
+              install: 'image',
+            },
+          ],
+        },
+      },
+      { name: 'new', report: null },
+    ];
+    assert.deepEqual(uncheckedNames(nodes), [
+      'system:git on mac-mini',
+      'vespiary on docker',
+    ]);
+  });
+
+  it('prints the restart of a pre-release waiting on disk, and the note of one ahead of every release', () => {
+    const rc = {
+      id: 'vespiary',
+      kind: 'vespiary',
+      state: 'current',
+      installed: '0.3.0-rc.1',
+      applicable: false,
+      command: 'systemctl --user restart vespiary',
+      note: '0.3.0-rc.2 is installed: restart the daemon to run it',
+      restartPending: true,
+    };
+    assert.equal(
+      actionCell(rc, { id: 'n' }),
+      'systemctl --user restart vespiary'
+    );
+    const ahead = {
+      ...rc,
+      restartPending: false,
+      command: null,
+      note: 'newer than the latest release 0.2.0',
+    };
+    assert.equal(
+      actionCell(ahead, { id: 'n' }),
+      'newer than the latest release 0.2.0'
+    );
   });
 });

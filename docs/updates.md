@@ -1,9 +1,16 @@
 # Updates
 
 Every node reports what it runs: the agent CLIs (Claude Code and Codex), the system tools Vespiary
-relies on (Node.js, git, tmux, bubblewrap, and the OpenSSH client and Docker when they are there)
-and Vespiary itself. Next to each it shows the latest version and where that came from. The
-dashboard's **Updates** page and `vespiary updates` show it per node.
+relies on (Node.js, git, tmux, bubblewrap, and the OpenSSH client and Docker when they are there),
+the runtimes its integrations use (Ollama, when it is there) and Vespiary itself. Next to each it
+shows the latest version and where that came from.
+
+The dashboard's **Updates** page shows it per node. `vespiary updates ls` lists only what can
+be updated, a newer version, one on disk waiting for a restart or a tool Vespiary needs that is
+not installed, with its update or the command to run. It names the components whose latest
+version could not be told (the lookup failed, or the install is one Vespiary cannot follow),
+which may be out of date, rather than calling their node up to date. `--all` lists every
+component; `--json` always has every component.
 
 Vespiary applies only what the daemon can do as itself: updating an agent CLI it can write to. For
 everything that needs root or a restart of the daemon, it shows the exact command to run, and the
@@ -11,12 +18,13 @@ next check shows when it was done.
 
 ## Where the versions come from
 
-| Component                          | Installed                                                                        | Latest                                                                                                                                           |
-| ---------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code, Codex                 | `<cli> --version`, found the way the providers find it                           | The npm registry (`@anthropic-ai/claude-code`, `@openai/codex`, tag `latest`)                                                                    |
-| git, tmux, bubblewrap, ssh, Docker | The package manager (apt, pacman, rpm), else `--version`                         | The package manager's candidate: apt and pacman from their local lists, so as fresh as the last `apt-get update` or `pacman -Sy`; dnf gives none |
-| Node.js                            | The package manager, else the running `node`                                     | The package manager, else the newest release of the same major on nodejs.org                                                                     |
-| Vespiary                           | The running version, and the one on disk (a restart is pending when they differ) | The latest [GitHub release](https://github.com/ovflowd/vespiary/releases) (never a draft or a pre-release). Vespiary is not on npm               |
+| Component                          | Installed                                                                        | Latest                                                                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code, Codex                 | `<cli> --version`, found the way the providers find it                           | The npm registry (`@anthropic-ai/claude-code`, `@openai/codex`, tag `latest`)                                                                      |
+| git, tmux, bubblewrap, ssh, Docker | The package manager (apt, pacman, rpm), else `--version`                         | The package manager's candidate: apt and pacman from their local lists, so as fresh as the last `apt-get update` or `pacman -Sy`; dnf gives none   |
+| Node.js                            | The package manager, else the running `node`                                     | The package manager, else the newest release of the same major on nodejs.org                                                                       |
+| Vespiary                           | The running version, and the one on disk (a restart is pending when they differ) | The latest [GitHub release](https://github.com/ovflowd/vespiary/releases) (never a draft; a pre-release only for a pre-release, below). Not on npm |
+| Ollama                             | The package manager, else `ollama --version`                                     | The package manager, else its latest [GitHub release](https://github.com/ollama/ollama/releases)                                                   |
 
 Each node checks its installed versions every 15 minutes and a minute after it starts. It looks the
 latest versions up at most every 6 hours, and keeps a failed lookup's last answer with the error, so
@@ -24,7 +32,14 @@ an offline node does not retry every time. **Check now** (`vespiary updates chec
 up again. Lookups send no credentials: a plain `GET` with a `vespiary/<version>` user agent.
 
 Vespiary's own version comes from `GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`,
-never the npm registry. The call is unauthenticated, so it shares the 60 requests an hour GitHub
+never the npm registry. A node that runs a pre-release, such as `0.3.0-rc.1`, reads the releases
+instead (`GET .../releases?per_page=100`, one call too) and follows its own line: it is offered a
+newer pre-release of that line (`0.3.0-rc.2`) or its release (`0.3.0`), and any newer release, but
+never a pre-release of another line. A release whose tag is no version is skipped. While nothing
+newer is out it shows as a pre-release, newer than the latest release, not as up to date, unless a
+newer version on disk waits for a restart, which it then shows instead. Ollama installed by its own
+script or app is compared with its latest release the same way, and shows no command: update it the
+way you installed it. The call is unauthenticated, so it shares the 60 requests an hour GitHub
 allows each address, every node on one address included. A `403` or `429` is GitHub's rate limit:
 the node keeps its last answer and does not ask again, not even for **Check now**, until
 `X-RateLimit-Reset` when `X-RateLimit-Remaining` is `0`, else for `Retry-After` seconds, else for a
@@ -79,6 +94,7 @@ for another one); the outcome names each.
 | An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                                                          |
 | An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
 | A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                                                           |
+| A runtime from its own installer (Ollama)         | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
 | Anything in a container                           | Pull a newer Vespiary image                                                                                                                                                                                                                                                                                         |
 | Vespiary from a release tarball, in an npm prefix | In a new temporary folder: download `vespiary-<version>.tgz` and `SHA256SUMS` from the release, `sha256sum --check --ignore-missing SHA256SUMS`, `npm install --global --prefix <prefix> ./vespiary-<version>.tgz` (with `sudo` when root owns the prefix), then restart the service. None until a release is known |
 | Vespiary from a git checkout                      | `git pull --ff-only`, `npm ci --omit=dev`, then restart the service                                                                                                                                                                                                                                                 |
@@ -142,7 +158,7 @@ trust as much as the primary.
 ## Commands and routes
 
 ```sh
-vespiary updates ls [--node <id>]
+vespiary updates ls [--node <id>] [--all]
 vespiary updates check [--node <id>]
 vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
 vespiary updates cancel [--node <id>]

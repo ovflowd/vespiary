@@ -18,11 +18,13 @@ export const IMAGE_AGENT_PREFIX = '/opt/agents';
 
 /**
  * The system tools Vespiary relies on (see `doctor`, the bare-metal guide and
- * the Dockerfile): id, label, binary, version arguments and package names per
- * manager. Node.js is the running `process.execPath`, so its binary is
- * resolved at run time. An optional tool that is not there is left out
- * instead of reported missing: Docker only matters to Docker sandboxes, and
- * ssh only to git remotes over ssh.
+ * the Dockerfile) and the runtimes its integrations use: id, label, binary,
+ * version arguments and package names per manager. Node.js is the running
+ * `process.execPath`, so its binary is resolved at run time. An optional tool
+ * that is not there is left out instead of reported missing: Docker only
+ * matters to Docker sandboxes, ssh only to git remotes over ssh, and Ollama
+ * only to local models. `releases` is the GitHub repository whose latest
+ * release a copy from outside a package manager is compared with.
  */
 export const SYSTEM_TOOLS = Object.freeze([
   {
@@ -81,6 +83,21 @@ export const SYSTEM_TOOLS = Object.freeze([
     },
     optional: true,
   },
+  {
+    id: 'ollama',
+    label: 'Ollama',
+    binary: 'ollama',
+    versionArgs: ['--version'],
+    packages: {
+      apt: ['ollama'],
+      pacman: ['ollama', 'ollama-cuda', 'ollama-rocm', 'ollama-vulkan'],
+      dnf: ['ollama'],
+    },
+    optional: true,
+    // Mostly installed by its own script or app: its releases say what is
+    // newer then.
+    releases: 'ollama/ollama',
+  },
 ]);
 
 /** Package managers in the order they are looked for. */
@@ -97,6 +114,9 @@ export const NPM_REGISTRY = 'https://registry.npmjs.org';
 export const NODE_DIST_INDEX = 'https://nodejs.org/dist/index.json';
 export const VESPIARY_PACKAGE = 'vespiary';
 export const VESPIARY_REPO = 'ovflowd/vespiary';
+
+/** Releases a prerelease node reads, newest first: one page of GitHub's API. */
+export const RELEASES_PAGE = 100;
 export const GITHUB_API = 'https://api.github.com';
 export const VESPIARY_RELEASES = 'https://github.com/ovflowd/vespiary/releases';
 
