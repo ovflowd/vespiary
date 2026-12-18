@@ -343,28 +343,14 @@ const registerMerge = (io, program) => {
   const merge = program
     .command('merge-queue')
     .description('manage reviewed work and owner approvals');
-  for (const action of [
-    'ls',
-    'add',
-    'up',
-    'down',
-    'priority',
-    'approve',
-    'remove',
-    'retry',
-    'pause',
-    'resume',
-    'grant',
-    'revoke',
-    'automatic',
-    'manual',
-    'fix',
-  ]) {
+  registerPolicy(io, merge);
+  for (const action of MERGE_ACTIONS) {
     const cmd = merge.command(action).description(`${action} merge queue`);
     if (action !== 'ls') {
       cmd.argument('<id>', 'job or project ID');
     }
     cmd
+      .option('--base <branch>', 'configured target branch')
       .option('--candidate <sha>', 'commit to approve')
       .option(
         '--hours <hours>',
@@ -390,6 +376,7 @@ const registerMerge = (io, program) => {
           depends: ctx.opts.depends?.split(','),
           hours: ctx.opts.hours,
           candidate: ctx.opts.candidate,
+          base: ctx.opts.base,
         });
       }
       ctx.out.result(response, data =>
@@ -416,3 +403,63 @@ export const registerJobCommands = (io, program) => {
   registerOutput(io, jobs);
   registerResources(io, jobs);
 };
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerPolicy(io, merge) {
+  const settings = merge
+    .command('settings')
+    .description('read or patch merge queue defaults or project overrides')
+    .option('--project <id>', 'Git project')
+    .argument('[json]', 'settings patch as JSON');
+  bind(io, clientOptions(settings), async (ctx, raw) => {
+    const client = await ctx.client();
+    const patch = raw === undefined ? undefined : JSON.parse(raw);
+    if (
+      raw !== undefined &&
+      (!patch || typeof patch !== 'object' || Array.isArray(patch))
+    ) {
+      throw new InvalidArgumentError('Expected a JSON object');
+    }
+    let value;
+    if (ctx.opts.project) {
+      const url = `/projects/${enc(ctx.opts.project)}`;
+      const project = await client.get(url);
+      const overrides = project.providerOverrides;
+      value = overrides.mergeQueue ?? {};
+      if (patch) {
+        value = { ...value, ...patch };
+        await client.patch(url, {
+          providerOverrides: { ...overrides, mergeQueue: value },
+        });
+      }
+    } else {
+      let entry;
+      if (patch) {
+        entry = await client.patch('/settings/mergeQueue', patch);
+      } else {
+        entry = await client.get('/settings/mergeQueue');
+      }
+      value = entry.value;
+    }
+    ctx.out.result(value, data => ctx.out.line(JSON.stringify(data, null, 2)));
+  });
+}
+
+const MERGE_ACTIONS = [
+  'ls',
+  'add',
+  'up',
+  'down',
+  'priority',
+  'approve',
+  'remove',
+  'retry',
+  'pause',
+  'resume',
+  'grant',
+  'revoke',
+  'automatic',
+  'manual',
+  'fix',
+];

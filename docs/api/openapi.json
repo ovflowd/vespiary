@@ -1415,7 +1415,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per project default branch.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1470,6 +1470,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100
+                  },
+                  "base": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
                   },
                   "priority": {
                     "type": "integer",
@@ -4243,6 +4248,107 @@
                           }
                         },
                         "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "title": "mergeQueue",
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "baseBranches": {
+                        "default": [],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
+                        }
+                      },
+                      "queueReviewedWork": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "approvalMode": {
+                        "default": "per-entry",
+                        "type": "string",
+                        "enum": [
+                          "per-entry",
+                          "standing"
+                        ]
+                      },
+                      "approvalHours": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 168
+                      },
+                      "requireSignature": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "checks": {
+                        "default": [],
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048,
+                            "pattern": "^[^\\0]+$"
+                          }
+                        }
+                      },
+                      "allowBaselineFailures": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "mergeMethod": {
+                        "default": "squash",
+                        "type": "string",
+                        "enum": [
+                          "squash",
+                          "rebase",
+                          "keep"
+                        ]
+                      },
+                      "speculativeGroupSize": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
+                      "waitForRequiredCI": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "pauseOnRedBase": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "requeueOnMovedBase": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "maxRetries": {
+                        "default": 3,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "queueFixOnFailure": {
+                        "default": false,
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false

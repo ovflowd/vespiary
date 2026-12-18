@@ -10,12 +10,9 @@ Vespiary has two kinds of configuration:
 
 ## Project merge queues
 
-For a Git project, set `defaultBranch`, enable `pushBranches` and configure
-`providerOverrides.land` with `projects set`. The [merge queue guide](merge-queue.md) shows a
-complete example. The policy defaults to `queueReviewedWork: true`, `requireSignature: true`
-and an empty `checks` list. Without a land policy, adding work is manual. The Queue tab can
-override automatic enrollment for that queue. Each check is an argument array with the program
-first. Up to 64 commands run in order, with up to 100 arguments including the program.
+Use **Settings → Merge queue** for defaults and project overrides. A Git project's edit
+form shows the same overrides. Enable branch pushes and set a default branch or configure
+explicit bases. See the [merge queue guide](merge-queue.md) for reviews and approvals.
 
 ## Bootstrap config
 
@@ -333,6 +330,41 @@ with the daemon running, using your installation's user and home. This writes th
 `seed.settings.executor.limits` or the defaults. Until reinstall, isolated jobs reserve the
 larger of the installed and configured memory limits. If the installed limit is unknown or
 unlimited, the node admits one job at a time.
+
+### mergeQueue
+
+```sh
+vespiary merge-queue settings
+vespiary config set mergeQueue.maxRetries 2
+vespiary merge-queue settings '{"checks":[["npm","test"],["npm","run","lint"],["npm","run","typecheck"]]}'
+vespiary merge-queue settings --project demo '{"baseBranches":["main","release"],"approvalMode":"standing"}'
+vespiary merge-queue add j_first --base release
+```
+
+Omit the JSON patch to read defaults or a project's overrides. The admin MCP tool
+`merge_queue_settings` accepts optional `project` and `patch` fields and asks for confirmation
+before a write. Project overrides in `providerOverrides.mergeQueue` take precedence over
+legacy `providerOverrides.land` settings, which still opt into automatic enrollment by default.
+Clear overrides in the dashboard to inherit again. Changes to checks, history or approval
+policy can select a separate queue. Finish work and revoke any grants before switching.
+
+| Key                                | Default   | Meaning                                                                                                                                                              |
+| ---------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mergeQueue.enabled`               | true      | Allow queues for Git projects with branch pushes.                                                                                                                    |
+| `mergeQueue.baseBranches`          | []        | Up to 32 branches. Empty uses the project's default. Automatic and untargeted additions use the first.                                                               |
+| `mergeQueue.queueReviewedWork`     | false     | Add approved reviews automatically. A queue's manual or automatic switch takes precedence.                                                                           |
+| `mergeQueue.approvalMode`          | per-entry | Approve each candidate or select standing to allow a time-limited owner grant. Changing settings never authorizes a push.                                            |
+| `mergeQueue.approvalHours`         | 1         | Standing grant duration in hours, 1–168.                                                                                                                             |
+| `mergeQueue.requireSignature`      | true      | Verify every incoming commit.                                                                                                                                        |
+| `mergeQueue.checks`                | []        | Up to 64 commands, each an array of up to 100 strings starting with the program. No shell expansion.                                                                 |
+| `mergeQueue.allowBaselineFailures` | true      | Accept an identical failure on the base.                                                                                                                             |
+| `mergeQueue.mergeMethod`           | squash    | Use one commit, rebase a linear range for fast-forward, or keep the original commits under a merge commit.                                                           |
+| `mergeQueue.speculativeGroupSize`  | 1         | Prepare up to 16 candidates on preceding heads. One disables speculation.                                                                                            |
+| `mergeQueue.waitForRequiredCI`     | false     | Wait for GitHub.com branch protection checks. Requires API access to protection, check runs and statuses. Unsupported hosts and unreadable protection block landing. |
+| `mergeQueue.pauseOnRedBase`        | false     | Pause on failed baseline commands or, with host CI enabled, failed required base checks.                                                                             |
+| `mergeQueue.requeueOnMovedBase`    | true      | Reintegrate when the base moves before push.                                                                                                                         |
+| `mergeQueue.maxRetries`            | 3         | Maximum automatic retries on movement, 0–100.                                                                                                                        |
+| `mergeQueue.queueFixOnFailure`     | false     | Enqueue a fix round for failed work. The fix needs review.                                                                                                           |
 
 ### security
 

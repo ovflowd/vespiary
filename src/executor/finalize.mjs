@@ -219,6 +219,48 @@ const pushBranch = async (context, input, options, commit) => {
   return null;
 };
 
+/** Replay a reviewed linear range or make a two-parent commit, using executor signing.
+ * @param {WorkspaceContext} context - Worktree Git access
+ * @param {FinalizeInput} input - Commit identity and job
+ * @param {GitOptions} options - Worktree options */
+async function integrate(context, input, options) {
+  const { mergeMethod, mergeHead } = input.job.metadata ?? {};
+  if (
+    input.job.createdBy !== 'merge-queue' ||
+    !['rebase', 'keep'].includes(String(mergeMethod))
+  ) {
+    return commitLeftovers(context, input, options);
+  }
+  const head = z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .parse(mergeHead);
+  const status = await context.run(['status', '--porcelain'], options);
+  if (status.trim()) {
+    throw new Error('Integration requires a clean checkout');
+  }
+  const args =
+    mergeMethod === 'keep'
+      ? ['merge', '--no-ff', '--no-edit', head]
+      : ['cherry-pick', `HEAD..${head}`];
+  await context.run(
+    [
+      ...configArgs([
+        ['user.name', input.gitUser.name],
+        ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+        ...(input.signing ?? []),
+      ]),
+      ...args,
+    ],
+    {
+      ...options,
+      env: { ...options.env, ...input.commitEnv },
+      timeoutMs: GIT_TIMEOUTS.commit,
+    }
+  );
+  return true;
+}
+
 /**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
@@ -249,7 +291,7 @@ export const finalizeWorkspace = async (context, input) => {
     if (input.branchRules) {
       assertJobBranch(workspace.branch, input.branchRules);
     }
-    result.committed = await commitLeftovers(context, input, options);
+    result.committed = await integrate(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();
     if (result.committed) {

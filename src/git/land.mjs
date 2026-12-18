@@ -8,7 +8,9 @@ import { gitEnvironmentFrom } from '#executor/runtime.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { laneFor, readLane, reviewed } from './merge.mjs';
+import { readLane, reviewed } from './merge.mjs';
+import { policyFor } from './queue-policy.mjs';
+import { requiredCI } from './required-ci.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -16,11 +18,13 @@ import { prepareTransport } from './transport.mjs';
 
 /** @param {Lane} lane - Current policy
  * @param {Entry} entry - Tested candidate
- * @param {number} now - Current time */
-export function approver(lane, entry, now) {
+ * @param {number} now - Current time
+ * @param {boolean} [standing] - Whether the policy accepts grants */
+export function approver(lane, entry, now, standing = true) {
   return (
     entry.approved ??
-    (lane.grant &&
+    (standing &&
+    lane.grant &&
     lane.grant.until > now &&
     lane.grant.since <= entry.reviewedAt
       ? lane.grant.actor
@@ -35,7 +39,8 @@ export function approver(lane, entry, now) {
 async function authorize(ctx, project, lane, entry) {
   const { services } = ctx;
   const fresh = await services.projects.get(project.id);
-  const state = await readLane(ctx, fresh);
+  const state = await readLane(ctx, fresh, lane.base);
+  const policy = await policyFor(ctx, fresh);
   const active = state.entries.find(e => e.id === entry.id);
   const job = await services.jobs.get(entry.id);
   const review = await reviewed(ctx, fresh, job);
@@ -48,7 +53,12 @@ async function authorize(ctx, project, lane, entry) {
     active.candidate !== entry.candidate ||
     review.id !== entry.review ||
     job.metadata.commit !== entry.head ||
-    approver(state, active, ctx.clock.now()) !== entry.actor
+    approver(
+      state,
+      active,
+      ctx.clock.now(),
+      policy.approvalMode === 'standing'
+    ) !== entry.actor
   ) {
     throw conflict('Landing authorization changed');
   }
@@ -112,7 +122,10 @@ export async function remote(ctx, project, lane, entry) {
     throw conflict('Missing candidate');
   }
   const settings = await services.settings.get('executor');
-  const verify = laneFor(project).policy.requireSignature;
+  const { requireSignature: verify, mergeMethod: method } = await policyFor(
+    ctx,
+    project
+  );
   try {
     const old = await fastForward(
       options,
@@ -122,6 +135,8 @@ export async function remote(ctx, project, lane, entry) {
         expected,
         head,
         branch,
+        method,
+        reviewed: entry.head,
         verify,
         publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
       },
@@ -138,4 +153,43 @@ export async function remote(ctx, project, lane, entry) {
     return latest;
   }
   return current();
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {Lane} lane - Protected branch
+ * @param {Entry} entry - Tested candidate */
+export async function ciReady(ctx, project, lane, entry) {
+  await using cleanup = new AsyncDisposableStack();
+  const { grant } = await access(ctx, project, cleanup, entry);
+  const policy = await policyFor(ctx, project);
+  if (policy.pauseOnRedBase && entry.base && !entry.predecessor) {
+    try {
+      const green = await requiredCI(
+        project.source,
+        lane.base,
+        entry.base,
+        grant.transport
+      );
+      if (!green) {
+        return false;
+      }
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.includes('Required CI failed')
+      ) {
+        lane.paused = true;
+        throw conflict(`Base ${error.message}`);
+      }
+      throw error;
+    }
+  }
+  const ready = await requiredCI(
+    project.source,
+    lane.base,
+    entry.candidate ?? '',
+    grant.transport
+  );
+  return ready;
 }

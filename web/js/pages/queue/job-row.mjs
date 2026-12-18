@@ -1,5 +1,6 @@
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
+import { MergeBadge } from '../../components/merge-badge.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -60,7 +61,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     <td><${JobTitle} job=${job} /></td>
     <td>${project}</td>
     <td>
-      <${StateBadge} state=${job.state} />
+      <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
       <${PushBadge} reason=${job.pushError} />
     </td>
     <td class="small">

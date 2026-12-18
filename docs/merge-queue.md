@@ -1,7 +1,7 @@
 # Merge queue
 
 Use **Queue → Merge queue** to integrate reviewed work onto a Git project's default branch.
-The leader processes one entry per project and base at a time. Each job runs on the normal
+The leader lands one entry per project and base at a time. Each job runs on the normal
 executor fleet. The leader alone updates the base.
 
 ## Configure a project
@@ -53,19 +53,20 @@ vespiary merge-queue automatic demo
 
 Higher priorities run first, then arrival order. Add dependencies first. A dependent waits until
 every listed entry lands. The integration agent applies the reviewed change to the current
-base, resolves conflicts and leaves a squash for the executor to commit with the source message.
+base, resolves conflicts and by default leaves a squash for the executor to commit with the source message.
 The queue links the integration and both check jobs.
 
 ## Approve and operate the queue
 
 Inspect the candidate SHA and logs. Choose **Approve Land** on the queue or on **Approvals →
-Merge queue**. A standing approval covers work reviewed during the grant, for one hour in the
-dashboard or 1 to 168 hours from the local CLI. Only owners and local administrators can
+Merge queue**. Select standing approval in [settings](configuration.md#mergequeue) before granting it.
+The grant covers reviews completed during its configured lifetime. Only owners and local administrators can
 authorize landing. See [security](security.md#job-pushes-and-experimental-land).
 
 ```sh
 vespiary merge-queue approve j_first --candidate "$sha"
-vespiary merge-queue grant demo --hours 2
+vespiary merge-queue settings --project demo '{"approvalMode":"standing","approvalHours":2}'
+vespiary merge-queue grant demo
 vespiary merge-queue revoke demo
 vespiary merge-queue pause demo
 vespiary merge-queue resume demo
@@ -74,7 +75,7 @@ vespiary merge-queue fix j_first
 vespiary merge-queue remove j_first
 ```
 
-The leader fetches the exact refs, requires one commit on the tested parent and pushes without
+The leader fetches the exact refs, verifies the configured commit history against the tested base and pushes without
 force. A moved base sends the entry to the front for fresh integration and approval. The audit
 log records the old and new SHA and approver. Landed and failed entries emit alerts. On failure
 the next eligible entry can proceed. Retry a transient failure or queue a fix on the original

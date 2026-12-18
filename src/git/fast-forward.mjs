@@ -36,13 +36,13 @@ const verifyRange = async (options, range, publicKey) => {
  * Fetches two exact refs into a fresh private repository. The pre-push hook
  * also rejects deletion or movement between fetch and receive-pack.
  * @param {GitOptions & {cwd:string}} options - Private directory and transport
- * @param {{source:string,base:string,branch:string,head:string,expected:string,verify:boolean,publicKey?:string|null}} target - Approved refs
+ * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,verify:boolean,publicKey?:string|null}} target - Approved refs
  * @param {()=>Promise<void>} authorize - Last check before push
  * @returns {Promise<string|null>} Old base or null for a divergent branch
  */
 export const fastForward = async (
   options,
-  { source, base, branch, head, expected, verify, publicKey },
+  { source, base, branch, head, expected, verify, publicKey, method, reviewed },
   authorize
 ) => {
   if (!/^[a-f0-9]{40}$/.test(head)) {
@@ -68,10 +68,7 @@ export const fastForward = async (
   if (old.trim() !== expected) {
     return null;
   }
-  const parents = await git(['show', '-s', '--format=%P', head], options);
-  if (parents.trim() !== expected) {
-    throw conflict('Expected exactly one commit on the tested base');
-  }
+  await checkParents(options, { expected, head, method, reviewed });
   if (pushed.trim() !== head || old.trim() === head) {
     throw conflict('Job head changed or already landed');
   }
@@ -100,3 +97,25 @@ read -r local_ref local_sha remote_ref remote_sha &&
   );
   return old.trim();
 };
+
+/** @param {GitOptions} options - Private repository
+ * @param {{expected:string,head:string,method?:string,reviewed?:string}} target - Approved history */
+async function checkParents(options, { expected, head, method, reviewed }) {
+  const parents = await git(['show', '-s', '--format=%P', head], options);
+  if (method === 'rebase') {
+    const mergeBase = await git(['merge-base', expected, head], options);
+    const merges = await git(
+      ['rev-list', '--merges', `${expected}..${head}`],
+      options
+    );
+    if (mergeBase.trim() !== expected || merges.trim()) {
+      throw conflict('Expected a linear range on the tested base');
+    }
+  } else if (method === 'keep') {
+    if (parents.trim() !== `${expected} ${reviewed}`) {
+      throw conflict('Expected the tested base and reviewed head as parents');
+    }
+  } else if (parents.trim() !== expected) {
+    throw conflict('Expected exactly one commit on the tested base');
+  }
+}

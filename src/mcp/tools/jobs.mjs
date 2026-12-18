@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
+import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { controls, control } from '#git/merge.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
+import { confirmThen, confirmInput } from './confirm.mjs';
 import {
   clip,
   clipStart,
@@ -19,15 +21,86 @@ const jobId = z.string().min(1).max(100);
 
 export const jobTools = [
   defineTool({
+    name: 'merge_queue_settings',
+    title: 'Merge queue settings',
+    access: 'admin',
+    description:
+      'Read or patch global defaults or a Git project’s merge queue overrides. Checks are arrays of command arguments. Does not grant landing approval.',
+    input: z.strictObject({
+      ...confirmInput,
+      project: jobId.optional(),
+      patch: z
+        .record(z.string(), z.unknown())
+        .refine(
+          value => landPolicy.safeParse(value).success,
+          'Invalid merge queue settings'
+        )
+        .optional(),
+    }),
+    confirm: 'ask',
+    annotations: { destructiveHint: true, openWorldHint: false },
+    /** Read or update the policy.
+     * @param args - Requested scope and fields
+     * @param call - Authenticated administrator
+     */
+    async run(args, call) {
+      const { project, patch, approval_ref, wait_sec } = args;
+      /** Apply only after a human confirms the exact patch. */
+      const act = async () => {
+        const { settings, projects, audit } = call.services;
+        let value;
+        if (project) {
+          const p = await projects.get(project);
+          value = p.providerOverrides.mergeQueue ?? {};
+          if (patch) {
+            value = { ...value, ...patch };
+            await projects.update(p.id, {
+              providerOverrides: { ...p.providerOverrides, mergeQueue: value },
+            });
+          }
+        } else {
+          if (patch) {
+            await settings.update('mergeQueue', patch, call.actor);
+          }
+          value = await settings.get('mergeQueue');
+        }
+        if (patch) {
+          await audit.record({
+            actor: call.actor.by,
+            via: 'mcp',
+            action: 'merge.settings',
+            target: project ?? 'global',
+            data: { keys: Object.keys(patch) },
+          });
+        }
+        return result(JSON.stringify(value), { value });
+      };
+      if (!patch) {
+        return act();
+      }
+      return confirmThen(call, {
+        tool: 'merge_queue_settings',
+        target: project ?? 'global',
+        summary: `Change merge queue settings for ${project ?? 'all projects'} to ${JSON.stringify(patch)}`,
+        args: { project: project ?? null, patch },
+        waitSec: wait_sec,
+        ref: approval_ref,
+        act,
+      });
+    },
+  }),
+  defineTool({
     name: 'merge_queue_add',
     title: 'Queue reviewed work',
     description:
       'Add reviewed work to the merge queue or adjust its position. Job agents are limited to their project. Cannot approve.',
     access: 'agent',
     annotations: { destructiveHint: false, openWorldHint: false },
-    input: controls.pick({ id: true, depends: true, priority: true }).extend({
-      action: z.enum(['add', 'up', 'down', 'priority']).default('add'),
-    }),
+    input: controls
+      .pick({ base: true, id: true, depends: true, priority: true })
+      .extend({
+        action: z.enum(['add', 'up', 'down', 'priority']).default('add'),
+      }),
     /**
      * Edits reviewed work without granting permission to land.
      * @param args - Queue command

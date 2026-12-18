@@ -21,6 +21,7 @@ import {
   settingsIndex,
   settingsPath,
 } from '../lib/settings-search.mjs';
+import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -62,21 +63,22 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
   ];
 
   return html`<${Card}
-    title=${humanize(current)}
-    actions=${html`<${CliCommands} commands=${commands} />`}
-  >
-    <p class="muted">${SECTION_DESCRIPTIONS[current] ?? ''}</p>
-    ${
-      matches && !here && matches.sections.size > 0
-        ? html`<${Notice}
-            ><p>Nothing in this section matches “${query}”.</p><//
-          >`
-        : null
-    }
-    <${SettingsMatches.Provider} value=${matches?.paths ?? NO_MATCHES}>
-      <${SectionEditor} section=${current} tabs=${tabs} matches=${here} />
+      title=${humanize(current)}
+      actions=${html`<${CliCommands} commands=${commands} />`}
+    >
+      <p class="muted">${SECTION_DESCRIPTIONS[current] ?? ''}</p>
+      ${
+        matches && !here && matches.sections.size > 0
+          ? html`<${Notice}
+              ><p>Nothing in this section matches “${query}”.</p><//
+            >`
+          : null
+      }
+      <${SettingsMatches.Provider} value=${matches?.paths ?? NO_MATCHES}>
+        <${SectionEditor} section=${current} tabs=${tabs} matches=${here} />
+      <//>
     <//>
-  <//>`;
+    ${current === 'mergeQueue' && html`<${MergeProjects} />`}`;
 };
 
 /**

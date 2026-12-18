@@ -1,20 +1,15 @@
 import { z } from 'zod';
 
-import { toJob } from './job-model.mjs';
+import { landPolicy } from '#config/sections/merge-queue.mjs';
 
-export const landPolicy = z.strictObject({
-  queueReviewedWork: z.boolean().default(true),
-  requireSignature: z.boolean().default(true),
-  checks: z
-    .array(z.array(z.string().min(1).max(2048)).min(1).max(100))
-    .max(64)
-    .default([]),
-});
+import { toJob } from './job-model.mjs';
 export const overrides = z
   .record(z.string(), z.unknown())
   .refine(
     value =>
-      value.land === undefined || landPolicy.safeParse(value.land).success,
+      (value.land === undefined || landPolicy.safeParse(value.land).success) &&
+      (value.mergeQueue === undefined ||
+        landPolicy.safeParse(value.mergeQueue).success),
     'Invalid land policy'
   )
   .optional();

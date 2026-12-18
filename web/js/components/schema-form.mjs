@@ -8,7 +8,7 @@ import {
   isByteCount,
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
-import { Fieldset } from './fields.mjs';
+import { Fieldset, TextField } from './fields.mjs';
 import {
   BooleanField,
   BytesField,
@@ -106,9 +106,7 @@ const fieldFor = (schema, name, value) => {
 
   switch (schema.type) {
     case 'array':
-      return LIST_ITEM_TYPES.has(schema.items?.type)
-        ? ListField
-        : UnsupportedField;
+      return arrayField(schema);
     case 'integer':
       return isByteCount(name) ? BytesField : NumberField;
     case 'number':
@@ -209,3 +207,50 @@ export const SchemaForm = ({ section, schema, value, onChange }) =>
       onChange=${onChange}
     />
   </div>`;
+
+/** @param {{value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors */
+function Commands({ value = [], onChange, hint }) {
+  return html`<${Fieldset} legend="Checks"
+    ><p class="muted small">${hint}</p>
+    ${value.map((args, i) => {
+      /** @param {string[]} argv - Replacement command */
+      const replace = argv => onChange(value.with(i, argv));
+      return html`<div class="stack">
+        ${args.map(
+          (arg, j) =>
+            html`<div class="actions">
+              <${TextField}
+                label=${`Check ${i + 1} · ${j ? `Argument ${j}` : 'Program'}`}
+                value=${arg}
+                required=${true}
+                onInput=${(/** @type {string} */ next) => replace(args.with(j, next))}
+              />
+              ${j > 0 && html`<button type="button" onClick=${() => replace(args.toSpliced(j, 1))}>Remove argument</button>`}
+            </div>`
+        )}
+        <div class="actions">
+          <button type="button" onClick=${() => replace([...args, ''])}>
+            Add argument
+          </button>
+          <button
+            type="button"
+            onClick=${() => onChange(value.toSpliced(i, 1))}
+          >
+            Remove check
+          </button>
+        </div>
+      </div>`;
+    })}
+    <button type="button" onClick=${() => onChange([...value, ['']])}>
+      Add check
+    </button><//
+  >`;
+}
+
+/** @param {any} schema - List item schema */
+function arrayField(schema) {
+  if (schema.items?.type === 'array' && schema.items.items?.type === 'string') {
+    return Commands;
+  }
+  return LIST_ITEM_TYPES.has(schema.items?.type) ? ListField : UnsupportedField;
+}

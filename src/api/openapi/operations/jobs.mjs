@@ -46,7 +46,7 @@ export const JOB_OPERATIONS = [
     id: 'listMergeQueue',
     tag: 'Jobs',
     summary: 'List merge queues and standing approvals',
-    description: 'One queue per project default branch.',
+    description: 'One queue per configured project and base branch.',
     roles: ADMIN,
   },
   {

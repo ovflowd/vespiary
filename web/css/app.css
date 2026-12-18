@@ -4815,3 +4815,14 @@ button.chat-thumb {
     outline: 2px solid Highlight;
   }
 }
+
+.merge-entry {
+  border-top: 1px solid var(--border);
+  padding-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.merge-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}

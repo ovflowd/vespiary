@@ -188,6 +188,7 @@ describe('MCP server', () => {
         ...OBSERVE,
         ...OPERATE,
         'audit_list',
+        'merge_queue_settings',
       ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);
@@ -682,6 +683,26 @@ describe('MCP server', () => {
       approval_ref: asAdmin.data.ref,
     });
     assert.equal(direct.data.cancelled, 1);
+  });
+
+  it('confirms an MCP merge policy patch before changing the defaults', async () => {
+    const tool = 'merge_queue_settings';
+    const patch = { maxRetries: 5 };
+    const request = await ok(clients.admin, tool, { patch });
+    assert.equal(request.data.status, 'pending');
+    const original = await ok(clients.admin, tool, {});
+    assert.equal(original.data.value.maxRetries, 3);
+    await d.services.approvals.decide(request.data.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    const saved = await ok(clients.admin, tool, {
+      patch,
+      approval_ref: request.data.ref,
+    });
+    assert.equal(saved.data.value.maxRetries, 5);
   });
 
   it('queues chat notifications for the messaging module', async () => {

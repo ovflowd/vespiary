@@ -6,6 +6,7 @@ import {
   swarmSchema,
 } from './sections/agents.mjs';
 import { clusterSchema } from './sections/cluster.mjs';
+import { mergeQueueSchema } from './sections/merge-queue.mjs';
 import { messagingSchema } from './sections/messaging.mjs';
 import { runnersSchema } from './sections/runners.mjs';
 import {
@@ -27,6 +28,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   messaging: messagingSchema,
   dashboard: dashboardSchema,
   executor: executorSchema,
+  mergeQueue: mergeQueueSchema,
   security: securitySchema,
   janitor: janitorSchema,
   runners: runnersSchema,

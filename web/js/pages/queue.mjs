@@ -4,11 +4,8 @@ import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { Icon } from '../components/icons.mjs';
-import { Tabs } from '../components/tabs.mjs';
 import {
-  ACTIONS_COLUMN,
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -18,16 +15,17 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { mergeEntries } from '../lib/merge-queue.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
-import { MergePanel } from './merge-queue.mjs';
+import { useMergeQueue } from './merge-queue.mjs';
 import {
   DeleteButtons,
   HISTORY_STATES,
   HistoryPager,
 } from './queue/history.mjs';
-import { JobRow } from './queue/job-row.mjs';
+import { JobsTable } from './queue/jobs-table.mjs';
 import {
   ACTIVE_FILTER_STATES,
   filterChange,
@@ -35,14 +33,10 @@ import {
   readQuery,
 } from './queue/query.mjs';
 import { QueueFilters } from './queue/queue-filters.mjs';
+import { QueueViews } from './queue/views.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { QueueQuery } from './queue/query.mjs' */
-
-const VIEW_TABS = [
-  { id: 'active', label: 'Active' },
-  { id: 'history', label: 'History' },
-];
 
 /**
  * The jobs of a view: the queue in run order, or a page of finished jobs.
@@ -103,76 +97,6 @@ const clearQueue = async ({ project, state, count }) => {
  */
 
 /**
- * The checkbox heading the selection column: picks or drops every job of the
- * page.
- *
- * @param {{ list: any[], selection: Selection }} props - The jobs shown and
- * the selection
- * @returns {Markup} The checkbox
- */
-const SelectAll = ({ list, selection }) => {
-  const picked = list.filter(job => selection.ids.has(job.id)).length;
-
-  return html`<input
-    type="checkbox"
-    aria-label="Select every job on this page"
-    checked=${list.length > 0 && picked === list.length}
-    indeterminate=${picked > 0 && picked < list.length}
-    onChange=${(/** @type {any} */ event) =>
-      selection.pickAll(
-        list.map(job => job.id),
-        event.currentTarget.checked
-      )}
-  />`;
-};
-
-/**
- * The jobs table of a view; the history's rows can be picked.
- *
- * @param
- * {{ active: boolean, list: any[], projects: any[], reload: () => void, selection?: Selection }}
- * props - Whether the active view is shown, the jobs, the projects, a reload
- * and, in the history, the selection
- * @returns {Markup} The table
- */
-const JobsTable = ({ active, list, projects, reload, selection }) => {
-  /** @param {string} id - A project id */
-  const projectName = id => projects.find(item => item.id === id)?.name ?? id;
-
-  return html`<${DataTable}
-    card=${true}
-    caption=${active ? 'Active jobs' : 'Finished jobs'}
-    columns=${[
-      selection
-        ? {
-            label: html`<${SelectAll} list=${list} selection=${selection} />`,
-            class: 'select-cell',
-          }
-        : null,
-      active ? { label: '#', class: 'num' } : null,
-      'Job',
-      'Project',
-      'State',
-      'Agent',
-      active ? 'Created' : 'Finished',
-      ACTIONS_COLUMN,
-    ]}
-  >
-    ${list.map(
-      job =>
-        html`<${JobRow}
-          job=${job}
-          active=${active}
-          project=${projectName(job.projectId)}
-          reload=${reload}
-          selected=${selection?.ids.has(job.id) ?? false}
-          onSelect=${selection?.pick}
-        />`
-    )}
-  <//>`;
-};
-
-/**
  * Cancels the waiting jobs of the active view: queued ones, or parked ones
  * when that filter is on. Off while a search narrows the list.
  *
@@ -231,12 +155,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
     search.current?.focus();
   };
 
-  return html`<div
-    role="tabpanel"
-    id=${`panel-${view}`}
-    aria-labelledby=${`tab-${view}`}
-    class="stack"
-  >
+  return html`<div class="stack">
     <${QueueFilters}
       projects=${projects}
       project=${project}
@@ -409,20 +328,6 @@ const EnqueueDialog = ({ open, projects, onClose, onQueued }) =>
   <//>`;
 
 /**
- * Shows another view, with its own state filter, from its first page.
- *
- * @param {string} next - The view's id
- * @returns {void}
- */
-const switchView = next =>
-  setQuery({
-    view: next === 'active' ? null : next,
-    state: null,
-    before: null,
-    after: null,
-  });
-
-/**
  * The page header's bulk actions: clearing the queue in the active view,
  * deleting finished jobs in the history. Both are an owner's.
  *
@@ -488,6 +393,9 @@ export const QueuePage = () => {
     [view, project, state, q, before, after],
     { events: ['job.*', 'queue.*'] }
   );
+  const merges = useMergeQueue();
+
+  const filtered = isAdmin() && location.value.query.get('view') === 'in-merge';
   const merging = isAdmin() && location.value.query.get('view') === 'merge';
   const selection = useSelection([view, project, state, q, before, after]);
   useEmptyPageReset(query, jobs.data);
@@ -505,7 +413,7 @@ export const QueuePage = () => {
           : 'Jobs for the swarm, in the order they will run.'
       }
     >
-      ${!merging && html`<${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />`}
+      ${!merging && !filtered && html`<${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />`}
       <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}
@@ -515,22 +423,20 @@ export const QueuePage = () => {
         <${Icon} name="plus" />Queue job
       <//>
     <//>
-    <${Tabs}
-      label="Queue views"
-      value=${merging ? 'merge' : view}
-      onChange=${switchView}
-      tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
-    />
-    ${
-      merging
-        ? html`<${MergePanel} />`
-        : html`<${JobsPanel}
-            query=${query}
-            jobs=${jobs}
-            projects=${projectList}
-            selection=${selection}
-          />`
-    }
+    <${QueueViews}
+      merging=${merging}
+      filtered=${filtered}
+      view=${view}
+      projectList=${projectList}
+      merges=${merges}
+    >
+      <${JobsPanel}
+        query=${query}
+        jobs=${withEntries(jobs, merges.data)}
+        projects=${projectList}
+        selection=${selection}
+      />
+    <//>
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}
@@ -538,3 +444,22 @@ export const QueuePage = () => {
       onQueued=${queued}
     />`;
 };
+
+/** @param {any} jobs - Job resource
+ * @param {any[]} lanes - Visible merge queues */
+function withEntries(jobs, lanes) {
+  if (!jobs.data) {
+    return jobs;
+  }
+  const entries = mergeEntries(lanes);
+  return {
+    ...jobs,
+    data: {
+      ...jobs.data,
+      jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({
+        ...job,
+        merge: entries.find(e => e.id === job.id),
+      })),
+    },
+  };
+}

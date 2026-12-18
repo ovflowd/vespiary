@@ -8,6 +8,7 @@ import { api } from '../../lib/api.mjs';
 import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { ProjectPolicy } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
 import { isFileProject, kindLabel, syncBody, syncDraft } from './sources.mjs';
@@ -84,11 +85,16 @@ const BranchAndSync = ({ project, draft, set }) => {
  *
  * @param {any} project - The project
  * @param {Record<string, string>} draft - The form's text fields
- * @param {{ pushBranches: boolean, labels: string[] }} options - The push
+ * @param {{ pushBranches: boolean, labels: string[],policy?:any }} options - The push
  * option and the labels
  * @returns {Record<string, unknown>} The PATCH body
  */
-const patchBody = (project, draft, { pushBranches, labels }) => ({
+const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
+  ...(policy !== project.providerOverrides?.mergeQueue
+    ? {
+        providerOverrides: { ...project.providerOverrides, mergeQueue: policy },
+      }
+    : {}),
   source: draft.source.trim(),
   // A file project's jobs start from its snapshot, never a branch.
   ...(isFileProject(project)
@@ -160,6 +166,7 @@ const SourceHeading = ({ project, icon }) =>
  * @returns {Markup} The form
  */
 export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
+  const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
   const row = git.rows.get(project.id);
   const account = row?.accountFrom === 'mapping' ? row.accountId : '';
   const [draft, set] = useDraft({
@@ -183,7 +190,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     try {
       await api.patch(
         `/projects/${encodeURIComponent(project.id)}`,
-        patchBody(project, draft, { pushBranches, labels })
+        patchBody(project, draft, { pushBranches, labels, policy })
       );
       await saveIfMoved(project, git, draft, account);
 
@@ -215,7 +222,25 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
       checked=${pushBranches}
       onChange=${setPushBranches}
     />
+    <${PolicyDetails} project=${project} policy=${policy} edit=${edit} />
     <${FormError} message=${error} />
     <${DialogActions} onCancel=${onCancel} label="Save" />
   </form>`;
 };
+
+/** @param {{project:any,policy:any,edit:(value:any)=>void}} props - Project queue draft */
+function PolicyDetails({ project, policy, edit }) {
+  return html`
+    ${
+      project.sourceKind === 'git' &&
+      html`<details>
+        <summary>Merge queue</summary>
+        <${ProjectPolicy}
+          project=${project}
+          patch=${policy ?? {}}
+          edit=${edit}
+        />
+      </details>`
+    }
+  `;
+}

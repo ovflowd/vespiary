@@ -451,7 +451,10 @@ A standing grant delegates conflict resolution to integration agents for reviews
 its lifetime. Trust the project, its checks and executor nodes before granting one. A passing test
 cannot establish that an agent preserved the intent of a change. Use per-commit approval when
 you need to inspect the integrated diff. The leader uses a private repository and fresh credentials,
-checks the sole parent and signature policy, and checks the grant again before a normal push.
+checks the tested base and signature policy, and checks the grant again before a normal push.
+Squash requires one parent. Rebase requires a linear range from that base. Keep requires the
+tested base and reviewed head as the two parents. Signature verification covers every incoming
+commit. Only a separate owner decision grants standing approval, even with standing mode enabled.
 Revocation cannot recall a push already sent to the server.
 
 For executor pushes, `main`, `master`, `release/*`, the configured default and the remote's

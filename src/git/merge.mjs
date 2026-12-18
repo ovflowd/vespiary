@@ -1,13 +1,13 @@
-import { createHash } from 'node:crypto';
-
 import { z } from 'zod';
 
+import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
-import { landPolicy } from '#services/merge-policy.mjs';
+
+import { digest, policyFor, laneFor, commitRoot } from './queue-policy.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,approved?:string,actor?:string,fix?:string}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,approved?:string,actor?:string,predecessor?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export const controls = z.strictObject({
@@ -28,6 +28,7 @@ export const controls = z.strictObject({
     'fix',
   ]),
   id: z.string().min(1).max(100),
+  base: baseBranch.optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
   depends: z.array(z.string().min(1).max(100)).max(50).optional(),
   hours: z.number().int().min(1).max(168).optional(),
@@ -37,39 +38,19 @@ export const controls = z.strictObject({
     .optional(),
 });
 const ns = 'merge.queue';
-/** @param {string} s - Source or policy */
-const digest = s => createHash('sha256').update(s).digest('hex');
-/** @param {Project} p - Git project */
-export function laneFor(p) {
-  if (p.sourceKind !== 'git' || !p.defaultBranch || !p.pushBranches) {
-    throw conflict('Set a Git default branch and enable branch pushes');
-  }
-  const policy = landPolicy.parse(
-    p.providerOverrides.land ?? { queueReviewedWork: false }
-  );
-  const key = digest(
-    JSON.stringify([
-      p.id,
-      p.source,
-      p.defaultBranch,
-      policy.requireSignature,
-      policy.checks,
-    ])
-  );
-  return { policy, key };
-}
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Project
+ * @param {string} [target] - Requested branch
  * @returns {Promise<Lane>} Current queue
  */
-export async function readLane(ctx, p) {
-  const { key } = laneFor(p);
+export async function readLane(ctx, p, target) {
+  const { key, base } = await laneFor(ctx, p, target);
   const lane = await ctx.services.kv.get(ns, key);
   return (
     lane ?? {
       project: p.id,
       name: p.name,
-      base: p.defaultBranch,
+      base,
       key,
       paused: false,
       entries: [],
@@ -98,11 +79,17 @@ export async function lanes(ctx) {
   const projects = await ctx.services.projects.list();
   const out = [];
   for (const p of projects) {
-    if (p.defaultBranch && p.sourceKind === 'git' && p.pushBranches) {
-      const lane = await readLane(ctx, p);
-      const { policy } = laneFor(p);
+    if (p.sourceKind !== 'git' || !p.pushBranches) {
+      continue;
+    }
+    const policy = await policyFor(ctx, p);
+    for (const base of policy.enabled ? policy.bases : []) {
+      const lane = await readLane(ctx, p, base);
       out.push({
         ...lane,
+        approvalHours: policy.approvalHours,
+        approvalMode: policy.approvalMode,
+        commitRoot: commitRoot(p.source),
         automatic: lane.automatic ?? policy.queueReviewedWork,
         requireSignature: policy.requireSignature,
         checks: policy.checks,
@@ -307,21 +294,43 @@ export async function control(ctx, input, actor, owner) {
   const job = await resolveWork(ctx, input);
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
-  const old = await readLane(ctx, p);
+  const old = await readLane(ctx, p, input.base);
   const lane = structuredClone(old);
   const entries = lane.entries;
 
   if (!job) {
-    configure(lane, input, actor, ctx.clock.now());
+    const policy = await policyFor(ctx, p);
+    if (action === 'grant' && policy.approvalMode !== 'standing') {
+      throw conflict('Select standing approval in merge queue settings first');
+    }
+    configure(
+      lane,
+      { ...input, hours: input.hours ?? policy.approvalHours },
+      actor,
+      ctx.clock.now()
+    );
   } else if (action === 'fix') {
     await fix(ctx, lane, job, actor);
   } else if (action === 'add') {
     const review = await reviewed(ctx, p, job);
+    if (owner) {
+      const removed = entries.findIndex(
+        e => e.id === job.id && e.state === 'removed'
+      );
+      if (removed >= 0) {
+        entries.splice(removed, 1);
+      }
+    }
     addReviewed(entries, job, review, input);
   } else {
     edit(entries, input, actor);
   }
-  entries.sort((a, b) => b.priority - a.priority);
+  entries.sort((a, b) => {
+    if (a.state === 'waiting' && b.state === 'waiting') {
+      return b.priority - a.priority;
+    }
+    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
+  });
   await saveLane(ctx, old, lane);
   await audit.record({
     actor,

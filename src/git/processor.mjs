@@ -3,15 +3,10 @@ import { z } from 'zod';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 
-import { approver, remote } from './land.mjs';
-import {
-  control,
-  laneFor,
-  nextEntry,
-  readLane,
-  reviewed,
-  saveLane,
-} from './merge.mjs';
+import { approver, remote, ciReady } from './land.mjs';
+import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
+import { policyFor } from './queue-policy.mjs';
+import { invalidate, speculate } from './speculation.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -23,8 +18,9 @@ export const regressions = (baseline, result) =>
 
 /** @param {import('#services/types.d.ts').Job} job - Finished integration
  * @param {Entry} e - Expected base
- * @param {string} sourceHash - Original remote */
-function validateIntegration(job, e, sourceHash) {
+ * @param {string} sourceHash - Original remote
+ * @param {string} method - History policy */
+function validateIntegration(job, e, sourceHash, method) {
   const m = job.metadata;
   if (
     job.state !== 'succeeded' ||
@@ -35,7 +31,7 @@ function validateIntegration(job, e, sourceHash) {
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .safeParse(m.commit).success ||
-    m.commits !== 1 ||
+    (method === 'squash' ? m.commits !== 1 : !(m.commits > 0)) ||
     m.baseCommit !== e.base ||
     !z
       .string()
@@ -52,9 +48,10 @@ function validateIntegration(job, e, sourceHash) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Work
- * @param {number} count - Commands
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
  * @param {string} sourceHash - Original remote */
-async function compare(ctx, e, count, sourceHash) {
+async function compare(ctx, e, policy, sourceHash) {
+  const count = policy.checks.length;
   const { jobs } = ctx.services;
   if (count && e.checks?.length !== 2) {
     throw conflict('Missing check jobs');
@@ -79,8 +76,20 @@ async function compare(ctx, e, count, sourceHash) {
     }
     reports.push(report.data);
   }
+  evaluate(e, reports, policy);
+}
+/** @param {Entry} e - Candidate
+ * @param {string[][]} reports - Baseline and candidate
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements */
+function evaluate(e, reports, policy) {
   e.baseline = reports[0] ?? [];
-  const failures = regressions(e.baseline, reports[1] ?? []);
+  if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
+    throw conflict('Base checks failed');
+  }
+  const failures = regressions(
+    policy.allowBaselineFailures ? e.baseline : [],
+    reports[1] ?? []
+  );
   if (failures.length) {
     throw conflict(`New failures in checks ${failures.join(', ')}`);
   }
@@ -93,8 +102,14 @@ async function compare(ctx, e, count, sourceHash) {
 async function land(ctx, p, lane, e) {
   const sha = await remote(ctx, p, lane, e);
   if (sha !== e.candidate) {
+    const policy = await policyFor(ctx, p);
+    const retries = (e.retries ?? 0) + 1;
+    if (!policy.requeueOnMovedBase || retries > policy.maxRetries) {
+      throw conflict('Base moved before landing');
+    }
     lane.entries.splice(lane.entries.indexOf(e), 1);
     lane.entries.unshift({
+      retries,
       id: e.id,
       head: e.head,
       review: e.review,
@@ -120,14 +135,14 @@ async function land(ctx, p, lane, e) {
  * @param {Entry} e - Next work */
 async function check(ctx, p, source, e) {
   const { jobs, queue } = ctx.services;
-  const { checks } = laneFor(p).policy;
+  const { checks, mergeMethod } = await policyFor(ctx, p);
   const actor = { by: 'merge-queue' };
   const common = { project: p.id, parentId: e.id, maxAttempts: 1 };
   const job = await jobs.get(e.integration ?? '');
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }
-  validateIntegration(job, e, source.metadata.mergeSource);
+  validateIntegration(job, e, source.metadata.mergeSource, mergeMethod);
   e.checks = [];
   if (checks.length) {
     for (const baseRef of [e.base, e.candidate]) {
@@ -153,10 +168,8 @@ async function check(ctx, p, source, e) {
  * @param {Lane} lane - Working copy
  * @param {Entry} e - Next work */
 async function advance(ctx, p, lane, e) {
-  const { jobs, queue } = ctx.services;
-  const { checks } = laneFor(p).policy;
-  const actor = { by: 'merge-queue' };
-  const common = { project: p.id, parentId: e.id, maxAttempts: 1 };
+  const { jobs } = ctx.services;
+  const policy = await policyFor(ctx, p);
   if (e.state === 'landing') {
     return land(ctx, p, lane, e);
   }
@@ -166,49 +179,68 @@ async function advance(ctx, p, lane, e) {
     throw conflict('Reviewed work changed');
   }
   if (e.state === 'waiting') {
-    e.base = await remote(ctx, p, lane, e);
-    const integration = await queue.enqueue(
-      {
-        ...common,
-        title: `Integrate ${e.id}`,
-        mode: 'rw',
-        baseRef: e.base,
-        prompt: `Apply the complete reviewed change at ${e.head} onto this checkout of ${e.base} as a single squash. Inspect the merge base and preserve both sides' intent including fixes. Leave changes uncommitted. If unresolved, report BLOCKER on the first line. Otherwise start your final answer with INTEGRATED on a line by itself.`,
-        metadata: { mergeMessage: source.metadata.subjectBody ?? source.title },
-      },
-      actor
-    );
-    e.integration = integration.id;
-    e.state = 'rebasing';
+    if (!e.predecessor) {
+      e.base = await remote(ctx, p, lane, e);
+    }
+    await integrate(ctx, e, policy, source);
     return;
   }
   if (e.state === 'rebasing') {
     return check(ctx, p, source, e);
   }
-  if (e.state === 'checking') {
-    await compare(ctx, e, checks.length, source.metadata.mergeSource);
+  const checking = e.state === 'checking';
+  if (checking) {
+    await compare(ctx, e, policy, source.metadata.mergeSource);
     if (e.state === 'checking') {
       return;
     }
   }
-  const who = approver(lane, e, ctx.clock.now());
+  const who = approver(
+    lane,
+    e,
+    ctx.clock.now(),
+    policy.approvalMode === 'standing'
+  );
+  if (policy.waitForRequiredCI && (checking || who)) {
+    const ready = await ciReady(ctx, p, lane, e);
+    if (!ready) {
+      e.state = 'checking';
+      return;
+    }
+  }
+  if (nextEntry(lane) !== e) {
+    return;
+  }
   if (who) {
     e.actor = who;
     e.state = 'landing';
   }
 }
 /** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - One project */
-export async function processProject(ctx, p) {
-  const old = await readLane(ctx, p);
+ * @param {Project} p - One project
+ * @param {string} [base] - Branch */
+export async function processProject(ctx, p, base) {
+  const old = await readLane(ctx, p, base);
   const lane = structuredClone(old);
-  const entry = nextEntry(lane);
+  const policy = await policyFor(ctx, p);
+  invalidate(lane);
+  let entry = nextEntry(lane);
   if (!entry) {
     return;
   }
   try {
     await advance(ctx, p, lane, entry);
+    if (JSON.stringify(old) === JSON.stringify(lane)) {
+      const next = speculate(lane, policy.speculativeGroupSize);
+      if (next) {
+        entry = next;
+        await advance(ctx, p, lane, next);
+      }
+    }
   } catch (error) {
+    if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
+      lane.paused = true;
+    }
     entry.state = 'failed';
     entry.reason = scrubText(String(error)).slice(0, 500);
   }
@@ -216,6 +248,14 @@ export async function processProject(ctx, p) {
     return;
   }
   await saveLane(ctx, old, lane);
+  if (entry.state === 'failed' && policy.queueFixOnFailure) {
+    await control(
+      ctx,
+      { action: 'fix', id: entry.id, base: lane.base },
+      'merge-queue',
+      true
+    );
+  }
   if (['landed', 'failed'].includes(entry.state)) {
     await ctx.services.eventsLog.append('alert', {
       subject: { kind: 'job', id: entry.id },
@@ -236,11 +276,14 @@ export async function tick(ctx) {
   const projects = await ctx.services.projects.list();
   await discover(ctx);
   for (const p of projects) {
-    if (p.sourceKind !== 'git' || !p.defaultBranch || !p.pushBranches) {
+    if (p.sourceKind !== 'git' || !p.pushBranches) {
       continue;
     }
     try {
-      await processProject(ctx, p);
+      const policy = await policyFor(ctx, p);
+      for (const base of policy.enabled ? policy.bases : []) {
+        await processProject(ctx, p, base);
+      }
     } catch (error) {
       ctx.log.warn({ err: error }, 'Merge queue tick failed');
     }
@@ -258,7 +301,7 @@ async function discover(ctx) {
     }
     try {
       const p = await projects.find(item.project);
-      if (p?.sourceKind === 'git' && p.defaultBranch && p.pushBranches) {
+      if (p?.sourceKind === 'git' && p.pushBranches) {
         await autoAdd(ctx, p, item.id);
       }
     } catch (error) {
@@ -279,8 +322,41 @@ async function discover(ctx) {
  * @param {Project} p - Git project
  * @param {string} id - Reviewed job */
 async function autoAdd(ctx, p, id) {
+  const policy = await policyFor(ctx, p);
+  if (!policy.enabled || !policy.bases.length) {
+    return;
+  }
   const lane = await readLane(ctx, p);
-  if (lane.automatic ?? laneFor(p).policy.queueReviewedWork) {
+  if (lane.automatic ?? policy.queueReviewedWork) {
     await control(ctx, { action: 'add', id }, 'merge-queue', false);
   }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Entry} e - Next work
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
+ * @param {import('#services/types.d.ts').Job} source - Reviewed job */
+async function integrate(ctx, e, policy, source) {
+  const integration = await ctx.services.queue.enqueue(
+    {
+      project: source.projectId,
+      parentId: e.id,
+      maxAttempts: 1,
+      title: `Integrate ${e.id}`,
+      mode: 'rw',
+      baseRef: e.base,
+      prompt:
+        policy.mergeMethod !== 'squash'
+          ? `Inspect the reviewed change at ${e.head} for integration onto ${e.base}. Leave the checkout clean. The executor will perform the ${policy.mergeMethod} operation. Start your answer with INTEGRATED alone on a line or BLOCKER if unsafe.`
+          : `Apply the complete reviewed change at ${e.head} onto this checkout of ${e.base} as a single squash. Inspect the merge base and preserve both sides' intent including fixes. Leave changes uncommitted. If unresolved, report BLOCKER on the first line. Otherwise start your final answer with INTEGRATED on a line by itself.`,
+      metadata: {
+        mergeMethod: policy.mergeMethod,
+        mergeHead: e.head,
+        mergeMessage: source.metadata.subjectBody ?? source.title,
+      },
+    },
+    { by: 'merge-queue' }
+  );
+  e.integration = integration.id;
+  e.state = 'rebasing';
 }

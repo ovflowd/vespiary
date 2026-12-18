@@ -105,3 +105,66 @@ export const General = {
     ).toBeVisible();
   },
 };
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const MergeQueue = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const value = {
+      enabled: true,
+      baseBranches: ['main'],
+      queueReviewedWork: true,
+      approvalMode: 'standing',
+      approvalHours: 2,
+      checks: [['npm', 'test']],
+      requireSignature: true,
+      allowBaselineFailures: true,
+      mergeMethod: 'squash',
+      speculativeGroupSize: 1,
+      waitForRequiredCI: false,
+      pauseOnRedBase: false,
+      requeueOnMovedBase: true,
+      maxRetries: 3,
+      queueFixOnFailure: false,
+    };
+    const properties = {
+      ...Object.fromEntries(
+        Object.entries(value).map(([name, v]) => [name, { type: typeof v }])
+      ),
+      approvalMode: { enum: ['standing', 'per-entry'] },
+      mergeMethod: { enum: ['rebase', 'squash', 'keep'] },
+      checks: {
+        type: 'array',
+        items: { type: 'array', items: { type: 'string' } },
+      },
+      baseBranches: { type: 'array', items: { type: 'string' } },
+    };
+    globalThis.fetch = async input => {
+      const path = new URL(String(input), window.location.href).pathname;
+      if (path.endsWith('/settings/schema')) {
+        return Response.json({
+          sections: { mergeQueue: { type: 'object', properties } },
+        });
+      }
+      if (path.endsWith('/settings/mergeQueue')) {
+        return Response.json({ value });
+      }
+      if (path.endsWith('/projects')) {
+        return Response.json({
+          projects: [{ id: 'p', name: 'Dashboard', sourceKind: 'git' }],
+        });
+      }
+      return real(input);
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () => html`<${SettingsPage} section="mergeQueue" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Add check');
+    await userEvent.selectOptions(canvas.getByLabelText('Git project'), 'p');
+    await canvas.findByText('Clear overrides');
+  },
+};
