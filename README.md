@@ -36,7 +36,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/overview-dark.png">
-  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: job, request and approval counts, the running orchestrator with its usage limits, the running jobs and live activity">
+  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: counts of running, queued, parked and failed jobs, open requests, pending approvals and tokens today, the running orchestrator with its usage limits, the running jobs, live activity and the nodes">
 </picture>
 
 ## Features
@@ -100,52 +100,48 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/orchestrator-dark.png">
-        <img src="docs/assets/screenshots/orchestrator-light.png" alt="The Orchestrators page: two orchestrators sharing the work, the state and usage limits of main, its Markdown board and its terminal pane">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/orchestrator-board-dark.png">
+        <img src="docs/assets/screenshots/orchestrator-board-light.png" alt="The orchestrator's Markdown board with what it is doing now, a table of what waits on people, and what is next, above the read-only terminal pane of its tmux session">
       </picture>
-      <p align="center">Orchestrators, the board and the live pane</p>
     </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/nodes-dark.png">
-        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: three nodes with their CPU, memory, disk, tunnel, running jobs, CPU chart and capabilities">
-      </picture>
-      <p align="center">Nodes, their capabilities and tunnels</p>
-    </td>
-  </tr>
-  <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queue-dark.png">
-        <img src="docs/assets/screenshots/queue-light.png" alt="The Queue page: running, queued and parked jobs with their priority and actions">
+        <img src="docs/assets/screenshots/queue-light.png" alt="The Queue page's Active tab: three running jobs, five queued jobs in order with their priority and move, park and cancel buttons, and a parked job with resume and retry">
       </picture>
-      <p align="center">The queue</p>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queue-history-dark.png">
-        <img src="docs/assets/screenshots/queue-history-light.png" alt="The Queue page's History tab: succeeded, failed and cancelled jobs with when they finished">
-      </picture>
-      <p align="center">Queue history</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/usage-dark.png">
-        <img src="docs/assets/screenshots/usage-light.png" alt="The Usage page: token and cost totals and each account's 5-hour and weekly usage limits">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/integrations-dark.png">
+        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for agents, git, file remotes, CI and chat, and the agent accounts with their sign-in, status, usage limits and what uses them, and sign in, test, manage and disconnect">
       </picture>
-      <p align="center">Usage and usage limits</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/projects-import-dark.png">
+        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: git accounts on GitHub, GitLab and Gitea to browse, and SCP and Samba file remotes">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/nodes-dark.png">
+        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and two satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour and capabilities">
+      </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/runners-dark.png">
-        <img src="docs/assets/screenshots/runners-light.png" alt="The Runners page: a pool of four claude.ai runner slots on node-3, two of them busy">
+        <img src="docs/assets/screenshots/runners-light.png" alt="The Runners page: a claude.ai runner pool with two busy and one idle slot, and a GitHub Actions runner pool with its scope, runner group, labels and git account">
       </picture>
-      <p align="center">Remote runners</p>
     </td>
   </tr>
 </table>
+
+Every page, in light and dark, is in [docs/dashboard.md](docs/dashboard.md).
 
 ## How it works
 
