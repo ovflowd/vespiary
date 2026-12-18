@@ -766,9 +766,10 @@ Who sees what:
   passes. `ssh` and `gpg` profiles sign on the primary and have no such gap.
 
 Hosts verify a signature only when the key is registered on an account and the committer email is
-a verified email of that account. `vespiary git profiles check` looks the key up on the host;
-`vespiary doctor` warns when commits would carry the default `vespiary@localhost`, and about
-tokens that expire within 14 days.
+a verified email of that account. `vespiary git profiles check` looks the key up in the host's
+public listing for that user, without a token, so it cannot see the account's emails: only a GitHub
+noreply address shows whose it is. `vespiary doctor` warns when commits would carry the default
+`vespiary@localhost`, and about tokens that expire within 14 days.
 
 ## Commit signing
 

@@ -22,6 +22,7 @@ export const PROFILE_COLUMNS = [
   { key: 'name', max: 30 },
   { key: 'email', from: 'userEmail', max: 40 },
   { key: 'signing' },
+  { key: 'githubUser', label: 'github user', max: 39 },
   { key: 'default', get: defaultCell },
   { key: 'check', get: checkCell },
 ];
@@ -72,6 +73,7 @@ const addProfile = async (ctx, name) => {
     ...(opts.publicKey ? { publicKey: opts.publicKey } : {}),
     ...(opts.signerSocket ? { signerSocket: opts.signerSocket } : {}),
     ...(opts.account ? { accountId: opts.account } : {}),
+    ...(opts.githubUser ? { githubUser: opts.githubUser } : {}),
     ...(opts.host ? { hosts: opts.host } : {}),
     isDefault: Boolean(opts.default),
   });
@@ -118,6 +120,10 @@ const registerAdd = (io, profiles) => {
     )
     .option('--signer-socket <path>', "signer: the signer's socket")
     .option('--account <account>', 'the account whose host lists the key')
+    .option(
+      '--github-user <login>',
+      'the GitHub user who holds the key, to check it without such an account'
+    )
     .option('--host <host>', 'the default for this host (repeatable)', collect)
     .option('--default', 'the default profile everywhere else')
     .description(
@@ -142,6 +148,11 @@ const registerChanges = (io, profiles) => {
     .option('--email <email>', 'git user.email')
     .option('--account <account>', 'the account to check the key with')
     .option(
+      '--github-user <login>',
+      'the GitHub user who holds the key, to check it without such an account'
+    )
+    .option('--no-github-user', 'forget the GitHub user')
+    .option(
       '--host <host>',
       'the hosts it is the default for (replaces)',
       collect
@@ -158,6 +169,9 @@ const registerChanges = (io, profiles) => {
       ...(opts.userName ? { userName: opts.userName } : {}),
       ...(opts.email ? { userEmail: opts.email } : {}),
       ...(opts.account ? { accountId: opts.account } : {}),
+      ...(opts.githubUser === undefined
+        ? {}
+        : { githubUser: opts.githubUser || null }),
       ...(opts.host ? { hosts: opts.host } : {}),
       ...(opts.default ? { isDefault: true } : {}),
     });

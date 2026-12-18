@@ -10084,6 +10084,17 @@
                       }
                     ]
                   },
+                  "githubUser": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "hosts": {
                     "maxItems": 32,
                     "type": "array",
@@ -10186,6 +10197,17 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "githubUser": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
                       },
                       {
                         "type": "null"

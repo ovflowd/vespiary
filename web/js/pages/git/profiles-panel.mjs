@@ -97,7 +97,10 @@ const ProfileRow = ({ profile }) =>
       ${profile.userName}
       <div class="muted small">${profile.userEmail}</div>
     </td>
-    <td>${SIGNING[profile.signing] ?? profile.signing}</td>
+    <td>
+      ${SIGNING[profile.signing] ?? profile.signing}
+      ${profile.githubUser ? html`<div class="muted small">GitHub user ${profile.githubUser}</div>` : null}
+    </td>
     <td><${CheckBadge} check=${profile.lastCheck} /></td>
     <${ActionsCell}>
       ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}

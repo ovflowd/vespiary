@@ -349,6 +349,22 @@ Each release's notes are its section of this file (see
   Coder, pin `vespiary_version` (or the Docker template's `image`) in a cluster: on Azure, `latest`
   upgrades a satellite that restarts before its primary.
 
+- `vespiary git profiles check` said "no account on a known host to check the key against" for a
+  profile with no account, such as the `default` profile made from the commit signer's settings, and
+  doctor warned. It now checks such a profile against GitHub's public listing of a user's signing
+  keys, with no token: the profile's new GitHub user (`git profiles add|set --github-user`, cleared
+  with `--no-github-user`, a column of `git profiles ls` and a field in the dashboard's profile
+  form), else the user a noreply email (`<id>+<login>@users.noreply.github.com`) names, found by its
+  id so a renamed user is still found. A profile whose account is a GitHub App is checked the same
+  way on the App's host; one whose account is on GitLab or Gitea is checked there as before, and the
+  check says it left the GitHub user aside. The answer is `verified`, `key not on that account` or
+  `can't check`; a profile that names no user to check is `info`, in the check and in doctor, and
+  says that the check is optional and what would enable it, as does a host that lists keys only to
+  signed-in users. The warnings older checks stored are dropped on upgrade. A listing that has the
+  key is reused for 10 minutes, a spent rate limit stops lookups until GitHub's reset and the check
+  says until when, and a host that does not answer is a warning instead of a failure
+  ([cli](docs/cli.md#git)).
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

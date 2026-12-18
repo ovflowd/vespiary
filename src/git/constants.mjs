@@ -102,6 +102,13 @@ export const KEYGEN_TIMEOUT_MS = 60_000;
 /** The largest payload `POST /git/sign` takes: a commit or tag object. */
 export const MAX_SIGN_BYTES = 512 * 1024;
 
+/**
+ * How long a public key listing that has the key, or the login of a GitHub
+ * user id, is reused. A listing without the key is read again, so a key just
+ * registered shows at once.
+ */
+export const KEY_CACHE_MS = 10 * MINUTE_MS;
+
 /** A token that expires within this is reported by doctor. */
 export const EXPIRY_WARNING_MS = 14 * 24 * 60 * MINUTE_MS;
 

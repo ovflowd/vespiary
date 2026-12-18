@@ -28,7 +28,7 @@ was one signing key per node, no way to use different identities for different r
 - **Profile**: who commits. `user.name`, `user.email` and signing: `none`, `signer` (the existing
   signer socket, which holds a key no Vespiary process can read), `ssh` or `gpg` (a key generated
   or imported, kept encrypted in the store). A profile can be the global default and the default
-  for a list of hosts. It names an account to check its key against.
+  for a list of hosts. It names an account, or a GitHub user, to check its key against.
 - **Mapping**: per project, an account, a profile and whether the job gets `gh`/`glab`. Without a
   mapping, the host's default account and profile apply, then the global default profile, then the
   node's `executor.gitUser`/`executor.signing` (old behaviour). A project without any account keeps
@@ -83,10 +83,22 @@ in its signer; a node whose signer answers with another key logs a warning.
 
 `vespiary git accounts test` and the dashboard ask the host who the credential is, its scopes and
 expiry, and whether it can write each mapped repository, listing the permissions missing for the
-host and method. `vespiary git profiles check` looks the public key up on the account's host
-(`/users/<login>/ssh_signing_keys`, `/gpg_keys`, GitLab's `/users/:id/keys`) so commits will show as
-verified. Results are stored, and `vespiary doctor` reports them with the identity and expiry
-checks (`GET /git/doctor`).
+host and method. `vespiary git profiles check` looks the public key up in what the host lists for
+the user who signs (`/users/<login>/ssh_signing_keys`, `/gpg_keys`, GitLab's `/users/:id/keys`),
+without a token, so commits will show as verified. With an account on GitHub, or none, that user is
+the profile's GitHub user, else the one a github.com noreply email names, else the account's (a
+token's owner, an SSH account's username), on the account's host or, without one, github.com. The
+id in a noreply email (`<id>+<login>@`) is resolved with `/user/<id>`, as GitHub attributes such
+commits by the id whatever the login in the email says. An account on GitLab or Gitea is checked as
+its own user, and the check says that it left the profile's GitHub user aside. A GitHub App or an
+SSH account without a username is no user: the check then cannot run (on GitHub, unless the profile
+has a GitHub user or a noreply email) and says so as `info`, since signing works either way, and so
+does a host that shows keys only to signed-in users (401, or a 403 that is no rate limit). Listings
+that have the key, and the logins of ids, are cached for 10 minutes per daemon, and a host's rate
+limit (`x-ratelimit-*`, `retry-after`) stops lookups until it resets. Results are stored, and
+`vespiary doctor` reports them with the identity and expiry checks (`GET /git/doctor`); a profile
+nothing can check is `info` there whatever its last check found. Migration 009 drops the warnings
+older checks stored, which all said no account could tell whose key it is.
 
 ## Migration
 

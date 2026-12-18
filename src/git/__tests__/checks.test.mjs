@@ -188,14 +188,14 @@ describe('git profile checks', () => {
     });
     const missing = await checkProfile(depsOf(t, host), 'me');
     assert.equal(missing.status, 'fail');
-    assert.match(missing.detail, /not registered/);
+    assert.match(missing.detail, /^key not on that account/);
     keys = [{ key: KEY.replace(' me', ' other comment') }];
     const found = await checkProfile(depsOf(t, host), 'me');
     assert.equal(found.status, 'ok');
     assert.match(found.detail, /me@example.com must be a verified email/);
   });
 
-  it('matches GPG key ids, refuses a localhost email and warns without an account', async () => {
+  it('matches GPG key ids, refuses a localhost email and says without an account that the check is optional', async () => {
     await using t = await createTestServices();
     const host = createFakeHost({
       'GET https://api.github.com/users/octo/ssh_signing_keys': { body: [] },
@@ -241,12 +241,13 @@ describe('git profile checks', () => {
       publicKey: KEY,
     });
     const lone = await checkProfile(depsOf(t, host), 'lone');
-    assert.equal(lone.status, 'warn');
+    assert.equal(lone.status, 'info');
+    assert.match(lone.detail, /optional/);
   });
 });
 
 describe('git doctor checks', () => {
-  it('reports identities, unchecked keys, expiring and expired tokens from stored state', async () => {
+  it('reports identities, unchecked and uncheckable keys, expiring and expired tokens from stored state', async () => {
     await using t = await createTestServices();
     const { git } = t.services;
     const empty = await doctorChecks(t.services, NOW);
@@ -272,6 +273,14 @@ describe('git doctor checks', () => {
       signing: 'signer',
       publicKey: KEY,
     });
+    await git.createProfile({
+      name: 'named',
+      userName: 'V',
+      userEmail: 'v@example.com',
+      signing: 'signer',
+      publicKey: KEY,
+      githubUser: 'octo',
+    });
     const base = /** @type {const} */ ({
       host: 'github.com',
       hostType: 'github',
@@ -295,8 +304,9 @@ describe('git doctor checks', () => {
     );
     assert.deepEqual(byLabel, {
       'git identity': 'ok',
+      'git profile named': 'warn',
       'git profile plain': 'ok',
-      'git profile signed': 'warn',
+      'git profile signed': 'info',
       'git account expired': 'fail',
       'git account fresh': 'ok',
       'git account soon': 'warn',

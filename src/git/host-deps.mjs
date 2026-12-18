@@ -1,3 +1,5 @@
+import { createKeyCache } from './key-listing.mjs';
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FetchLike, HostDeps } from './types.d.ts' */
 
@@ -10,15 +12,17 @@
  */
 
 /**
- * How git code reaches hosts and the clock in this daemon.
+ * How git code reaches hosts and the clock in this daemon, with one cache of
+ * public key listings, so checks spend little of a host's rate limit.
  *
  * @param {Pick<ModuleContext, 'clock'>} ctx - The module context
  * @param {GitModuleOptions} [options] - Overrides
- * @returns {HostDeps} fetch, the clock and the binaries
+ * @returns {HostDeps} fetch, the clock, the binaries and the key cache
  */
 export const hostDeps = (ctx, options = {}) => ({
   fetch: options.fetch ?? globalThis.fetch,
   now: ctx.clock.now.bind(ctx.clock),
+  keyCache: createKeyCache(),
   ...(options.git ? { git: options.git } : {}),
   ...(options.gpg ? { gpg: options.gpg } : {}),
   ...(options.sshKeygen ? { sshKeygen: options.sshKeygen } : {}),

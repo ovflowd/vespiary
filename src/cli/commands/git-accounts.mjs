@@ -63,6 +63,8 @@ export const reportCheck = (ctx, check) => {
     const line = `${data.status}: ${data.detail}`;
     if (data.status === 'ok') {
       ctx.out.success(line);
+    } else if (data.status === 'info') {
+      ctx.out.info(line);
     } else {
       ctx.out.warn(line);
     }
