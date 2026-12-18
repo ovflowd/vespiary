@@ -6,12 +6,6 @@ Actions workflow jobs ([below](#github-actions-runners)). Vespiary installs the 
 starts and stops them, watches their health, and lets Claude sessions talk to the orchestrator over
 MCP. Runners never take jobs from the queue, and their sessions are not jobs.
 
-| Kind     | Who starts the work                                   | Credential                                                 | Isolation                                                                       | Status                                                             |
-| -------- | ----------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `claude` | A claude.ai user, in a self-hosted environment        | The environment secret, held by the vendor orchestrator    | One user per slot, reset by root between sessions; MCP with the `runner` role   | Supported, not yet live-tested                                     |
-| `codex`  | One paired device of one ChatGPT login                | A ChatGPT login in each instance, readable by its sessions | One user per instance, never reset between sessions; MCP with the `runner` role | [Experimental](#codex-remote-control-experimental), off by default |
-| `github` | A workflow run in a GitHub repository or organization | A GitHub App or fine-grained token, held by the daemon     | One user per slot, cleaned by root after every job; no MCP                      | Experimental, untested on GitHub                                   |
-
 Runner sessions are **untrusted**. Anyone in the claude.ai organization can start one, and a
 repository's text can steer it. Vespiary keeps each session in a user of its own, never gives it
 the environment's long-lived secret, and holds every job that follows from a runner's request until
@@ -21,11 +15,11 @@ The design behind this page is [design/remote-runners.md](design/remote-runners.
 
 ## Kinds
 
-| Kind     | What one pool is                                                                                                | Credential                                                              | Status                                                             |
-| -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `claude` | Slots that serve claude.ai sessions queued on a self-hosted environment, one session per slot, reset after each | The environment secret, held by the orchestrator only                   | Supported                                                          |
-| `codex`  | Codex servers, each signed in to one ChatGPT account and reachable only from the devices paired with it         | A ChatGPT login in each instance's CODEX_HOME, readable by its sessions | [Experimental](#codex-remote-control-experimental), off by default |
-| `github` | Slots that each take one GitHub Actions job through a just-in-time registration, cleaned by root after each     | A GitHub App or fine-grained token, held by the daemon only             | [Experimental](#github-actions-runners), untested on GitHub        |
+| Kind     | What one pool is                                                                                                | Credential                                                                | Isolation                                                                       | Status                                                             |
+| -------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `claude` | Slots that serve the claude.ai sessions people queue on a self-hosted environment, one session per slot         | The environment secret, held by the vendor orchestrator only              | One user per slot, reset by root after each session; MCP with the `runner` role | Supported, not yet live-tested                                     |
+| `codex`  | Codex servers, each signed in to one ChatGPT account and reachable only from the devices paired with it         | A ChatGPT login in each instance's `CODEX_HOME`, readable by its sessions | One user per instance, never reset between sessions; MCP with the `runner` role | [Experimental](#codex-remote-control-experimental), off by default |
+| `github` | Slots that each take one GitHub Actions job of a repository or organization through a just-in-time registration | A GitHub App or fine-grained token, held by the daemon only               | One user per slot, cleaned by root after every job; no MCP                      | [Experimental](#github-actions-runners), untested on GitHub        |
 
 All run on nodes with the `runners` [capability](cluster.md#capabilities), as users of their own
 under systemd. Claude and Codex hold every job that follows from their sessions' requests for a
@@ -121,10 +115,10 @@ word of letters, digits and `._/:@%+=,-`; `--no-mcp` keeps sessions off Vespiary
 | `vespiary runners stop <pool>/<n>`  | Ends that slot's session now, after a confirmation                                                                 |
 | `vespiary runners rm <pool>`        | Removes a stopped pool and revokes its slots' MCP tokens. `--delete-secret` also deletes the stored secret         |
 
-The dashboard's **Runners** section, under Integrations, has the same actions, with the same confirmations, and adds and
-configures pools of every kind (**Add pool**, **Configure**) as `runners add` and `runners set` do.
-Every action is audited (`runner.pool.add|set|rm`, `runner.start|stop|restart|drain`,
-`runner.secret.set`).
+The dashboard's **Runners** section, under Integrations, has the same actions, with the same
+confirmations, and adds and configures pools of every kind (**Add pool**, **Configure**) as
+`runners add` and `runners set` do. Every action is audited (`runner.pool.add|set|rm`,
+`runner.start|stop|restart|drain`, `runner.secret.set`).
 
 After a reboot, the daemon starts the pools whose desired state is `running`. Slots are never
 restarted: a work order works once.
@@ -194,16 +188,16 @@ below.
 
 The orchestrator reads runner requests as untrusted text. While a runner's request is open, or for
 `runners.approval.windowMin` minutes (1440, a day) after one last changed, **every job the
-orchestrator queues is parked** behind a `runner.job` approval. Owners and approvers decide it like any other
-approval: on the Approvals page, with `vespiary approvals approve <ref>`, or by replying in chat
-(WhatsApp, Telegram and the rest). Approved, the job is queued; denied, withdrawn or expired
+orchestrator queues is parked** behind a `runner.job` approval. Owners and approvers decide it like
+any other approval: on the Approvals page, with `vespiary approvals approve <ref>`, or by replying
+in chat (WhatsApp, Telegram and the rest). Approved, the job is queued; denied, withdrawn or expired
 (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces this; the
-orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or rerun a held
-job, before or after a denial: only its approval or an admin releases it. A rerun of any other job
-is held like a job the orchestrator queues. Jobs a person's MCP client queues or reruns are held
+orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or rerun a
+held job, before or after a denial: only its approval or an admin releases it. A rerun of any other
+job is held like a job the orchestrator queues. Jobs a person's MCP client queues or reruns are held
 the same way, whatever its role, since it is a model reading the same requests
-([mcp.md](mcp.md#roles)), and no MCP client can release a held job. Jobs people queue themselves,
-on the dashboard, with the CLI or over the REST API, are never held.
+([mcp.md](mcp.md#roles)), and no MCP client can release a held job. Jobs people queue themselves, on
+the dashboard, with the CLI or over the REST API, are never held.
 
 The window is a heuristic. Vespiary does not know what the orchestrator remembers: its session
 resumes across restarts and it can reread a closed request, so a job it queues after the window on
@@ -301,19 +295,19 @@ these units yet.
   (`ExecStartPre=+`) renames it into a root-only spool, where the daemon can no longer swap it,
   accepts it only as a regular file with one link, owned by the daemon, mode 0600 and at most 64 KiB
   (a link is moved as a link and refused, never followed), and copies at most that much of it to
-  `/run/vespiary-ci/<n>.start`, 0400 and the slot user's, in a directory only root writes. `slot-run`
-  passes it to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the variable and
-  clears it, so job steps do not inherit it. They can still read their own runner's registration,
-  which is single-use and already bound to their job; the cleanup deletes it. The daemon's file is
-  never an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root,
-  following links, so nothing the daemon writes reaches root's commands.
+  `/run/vespiary-ci/<n>.start`, 0400 and the slot user's, in a directory only root writes.
+  `slot-run` passes it to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the
+  variable and clears it, so job steps do not inherit it. They can still read their own runner's
+  registration, which is single-use and already bound to their job; the cleanup deletes it. The
+  daemon's file is never an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would
+  read as root, following links, so nothing the daemon writes reaches root's commands.
 - **Cleanup after every job** (`ExecStopPost=+`, as root): the slot's containers, volumes, networks
   and images (its own dockerd only), every process of the slot user, its crontab, its files in
   `/tmp`, `/var/tmp`, `/dev/shm` and `/dev/mqueue`, its job hook files, the runner copy, work folder
   and tool cache, and its home, reset from a root-owned skeleton. With rootless Docker it then
-  starts the slot user's manager again, so the next job has a dockerd. Deletes inside the slot's directories run as the
-  slot user, so a planted link cannot point them anywhere else. **If any step fails, the slot goes
-  out of service and an alert is raised**; it stays out until you look and run
+  starts the slot user's manager again, so the next job has a dockerd. Deletes inside the slot's
+  directories run as the slot user, so a planted link cannot point them anywhere else. **If any step
+  fails, the slot goes out of service and an alert is raised**; it stays out until you look and run
   `vespiary runners restart <pool>`.
 - **No metadata services.** The unit and the slot user's slice deny `169.254.0.0/16` (the AWS, GCP
   and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server) and IPv6
@@ -555,8 +549,8 @@ vespiary runners start github-<satellite name>
   sends the satellite the version, the archive's name and its SHA-256 (`ci.release`). The
   satellite downloads it from the actions/runner release only
   (`https://github.com/actions/runner/releases/download/v<version>/actions-runner-linux-<arch>-<version>.tar.gz`,
-  its own architecture), one download at a time, checks the checksum and caches it. No runner
-  starts there until it has it.
+  its own architecture), one download at a time, checks the checksum and caches it. No runner starts
+  there until it has it.
 - **Offline or draining.** Nothing is minted for a satellite whose tunnel is down or that is
   [draining](cluster.md#node-health); runners already there keep serving the jobs they hold. Once
   its heartbeat is a minute late, the leader shows the pool `down` (or `stopping`, `draining`)
@@ -565,11 +559,12 @@ vespiary runners start github-<satellite name>
 - **Capacity.** A satellite with `agents` shares its job limit with these runners: the primary
   starts runners only into room the satellite's jobs leave, and leases it fewer jobs while they
   run.
-- **Versions.** The satellite must run this release or newer: an older one does not answer these
+- **Versions.** The satellite must run 0.3.0 or newer: an older one does not answer these
   calls, and the pool shows `down` with `update it`.
 
 `vespiary runners doctor` on the satellite checks its install, units and host; the pool's
-credential, permissions and scope are tested from the primary's Integrations page. `runners logs` does not reach a satellite yet: read `<root>/logs/ci-<n>.log` there.
+credential, permissions and scope are tested from the primary's Integrations page. `runners logs`
+does not reach a satellite yet: read `<root>/logs/ci-<n>.log` there.
 
 ### Not supported yet
 
@@ -632,12 +627,12 @@ vespiary runners start codex-<node name>
 vespiary runners pair codex-<node name>/1      # a short-lived code for the Codex app
 ```
 
-The dashboard's Integrations → Runners section has the same steps: **Sign in** and **Pair device** on each instance.
-Turning `runners.codex.enabled` off stops every Codex instance at once and refuses new pools. While
-an instance runs, the settings API answers 409 with `confirm: "force"`, because its running turns
-end; `vespiary config set` and the dashboard's settings form say so and ask first (`--yes`, or
-`?force=true` in the API). `vespiary config edit` and `import` do not ask: they fail, so stop the
-pools first. A stopped pool can still be removed.
+The dashboard's Integrations → Runners section has the same steps: **Sign in** and **Pair device**
+on each instance. Turning `runners.codex.enabled` off stops every Codex instance at once and refuses
+new pools. While an instance runs, the settings API answers 409 with `confirm: "force"`, because its
+running turns end; `vespiary config set` and the dashboard's settings form say so and ask first
+(`--yes`, or `?force=true` in the API). `vespiary config edit` and `import` do not ask: they fail,
+so stop the pools first. A stopped pool can still be removed.
 
 ### Sign-in
 
@@ -706,12 +701,12 @@ Removing a pool (`rm`) or shrinking it (`set --instances`) **resets** the instan
 uses: the node stops them (their server, sign-in and any pairing in progress), then
 `vespiary-codex-reset@<n>.service` runs `codex logout` and empties the instance's CODEX_HOME and
 work directory as its user. The daemon starts the reset without waiting and checks it on the next
-tick, so a slow logout never holds up other pools; a failed reset is retried. The ChatGPT login, the remote-control
-enrollment, threads and files go, so devices paired with it lose their way in. Shrinking asks first
-(`?force=true` in the API); `rm` asks as always. The Codex apps may still list those devices:
-revoke them there too. Each instance remembers which pool its home belongs to, so a pool added
-again on the node never inherits the previous pool's login: its instances show "resetting" until
-the reset has run.
+tick, so a slow logout never holds up other pools; a failed reset is retried. The ChatGPT login, the
+remote-control enrollment, threads and files go, so devices paired with it lose their way in.
+Shrinking asks first (`?force=true` in the API); `rm` asks as always. The Codex apps may still list
+those devices: revoke them there too. Each instance remembers which pool its home belongs to, so a
+pool added again on the node never inherits the previous pool's login: its instances show
+"resetting" until the reset has run.
 
 Codex has no health endpoint. An instance is `running` while its unit is active, it was signed in
 through Vespiary, and its log since the last start shows no login error (with the `foreground`
@@ -754,9 +749,9 @@ is held for a human** (the Approvals page, `vespiary approvals approve`, or chat
 ### Security
 
 - **Sessions can read the ChatGPT login.** Codex's sandbox mounts the root read-only, so a command a
-  session runs can read `auth.json` in its CODEX_HOME and act as that ChatGPT account. Use an account
-  you would hand to whoever can steer those sessions, including the text of any repository they
-  open.
+  session runs can read `auth.json` in its CODEX_HOME and act as that ChatGPT account. Use an
+  account you would hand to whoever can steer those sessions, including the text of any repository
+  they open.
 - **Sessions can read the MCP token**, from the server's environment. It is a `runner` token: it can
   post requests and talk to other runner sessions, nothing more. Codex keeps it out of the shells
   sessions run (`ignore_default_excludes = false`), which raises the bar but is no boundary.
@@ -766,20 +761,20 @@ is held for a human** (the Approvals page, `vespiary approvals approve`, or chat
   Codex on the machine, Vespiary's job agents included. Vespiary does not write it.
 - **No reset between sessions.** Unlike a Claude slot, an instance keeps its home, threads and files
   from one session to the next. It is reset only when its pool stops using it (removed or shrunk).
-- **Its own users and units.** Each instance runs as `vespiary-codex-<n>` with a private home, no new
-  privileges, a private `/tmp`, no access to the daemon's home or sockets, no link-local addresses
-  and no binding of the daemon's port. User namespaces stay allowed, since Codex's bubblewrap
-  sandbox needs them; on Ubuntu 24.04 unprivileged user namespaces may need an AppArmor profile for
-  `bwrap`.
+- **Its own users and units.** Each instance runs as `vespiary-codex-<n>` with a private home, no
+  new privileges, a private `/tmp`, no access to the daemon's home or sockets, no link-local
+  addresses and no binding of the daemon's port. User namespaces stay allowed, since Codex's
+  bubblewrap sandbox needs them; on Ubuntu 24.04 unprivileged user namespaces may need an AppArmor
+  profile for `bwrap`.
 
 See also [security.md](security.md).
 
 ## Not yet verified
 
 Nothing here has run against claude.ai yet. The two live tests so far, on an Ubuntu 20.04 host,
-confirmed that it cannot run the units and that the vendor flags exist in 2.1.351 and 2.1.352. These are
-untested on a supported host: the units under systemd 250+, the polkit rule's `unit` and `verb` details, the hook's work-order hand-off and slot
-selection, session survival across an orchestrator restart, rootless Docker through the global user
-unit, the reset script, `runner-credential` as root under systemd (its checks ran in tests as an
-ordinary user), and the advisory `settings.json` deny on `/run/credentials` and
-`/run/vespiary-runners`.
+confirmed that it cannot run the units and that the vendor flags exist in 2.1.351 and 2.1.352. These
+are untested on a supported host: the units under systemd 250+, the polkit rule's `unit` and `verb`
+details, the hook's work-order hand-off and slot selection, session survival across an orchestrator
+restart, rootless Docker through the global user unit, the reset script, `runner-credential` as root
+under systemd (its checks ran in tests as an ordinary user), and the advisory `settings.json` deny
+on `/run/credentials` and `/run/vespiary-runners`.

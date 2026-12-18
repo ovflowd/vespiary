@@ -32,7 +32,8 @@ vsp status
 The Compose file:
 
 - Publishes the port on `127.0.0.1` only. Passkeys work on `http://localhost`. To reach Vespiary
-  from other machines, put a TLS reverse proxy in front ([dashboard.md](../dashboard.md#reaching-it)).
+  from other machines, put a TLS reverse proxy in front
+  ([dashboard.md](../dashboard.md#reaching-it)).
 - Seeds `dashboard.origins` with `http://localhost:7700` from `config.yaml`. Requests through
   Docker's port mapping do not come from loopback, so Vespiary needs the origin spelled out. If you
   change `VESPIARY_PORT` or add a proxy, change the origin too: in `config.yaml` before the first

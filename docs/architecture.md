@@ -55,9 +55,9 @@ every lock SQLite holds there, and another program would take the database for u
 `-shm` under the daemon (`SIGBUS`) or delete `-wal` and `-shm` on exit while the daemon still
 writes to them. So only SQLite opens these files; the store makes them owner-only by path when it
 opens them. On Linux the daemon checks at start and every minute, from `/proc/self/fd` and
-`/proc/self/fdinfo`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the three
-files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports it
-under `store.files`, and `vespiary doctor` as `store files`.
+`/proc/self/fdinfo`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the
+three files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports
+it under `store.files`, and `vespiary doctor` as `store files`.
 
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Everything else refers to them as `secret:<id>`, and the API never returns
@@ -170,9 +170,10 @@ raises an alert when one stays open longer than the approval timeout.
 A CLI with no usable login sits on its sign-in screen (Claude Code's "Select login method:" or its
 OAuth page, Codex's "Sign in with ChatGPT"), and one on a fresh home on its first-run screens
 (Claude Code's theme picker, security notes, "Is this a project you created or one you trust?"
-and, for an API key it has not seen, "Detected a custom API key", Codex's "Do you trust the contents of this directory?"). No prompt gets past them, and a
-typed nudge would answer them, so the guard reports them as states of their own. A screen counts
-only while the CLI's own input prompt is gone, so a reply that quotes one is not mistaken for it:
+and, for an API key it has not seen, "Detected a custom API key", Codex's "Do you trust the contents
+of this directory?"). No prompt gets past them, and a typed nudge would answer them, so the guard
+reports them as states of their own. A screen counts only while the CLI's own input prompt is gone,
+so a reply that quotes one is not mistaken for it:
 
 - `needs_login` or `needs_setup`, in the status and the `orchestrator.state` event; the status also
   has `screen`: `login`, `setup` or `null`;
@@ -250,8 +251,9 @@ account's credential ends its cooldown.
 | `executor.provider_available` | info  | An account of that provider is available again                            |
 
 Before a limit is hit, the CLIs report how full the 5-hour and weekly windows are. Jobs and the
-orchestrator record them per account ([usage windows](providers.md#usage-windows)); the orchestrator's
-status, `GET /api/v1/status` and `get_live_status` carry its account's as `usageWindows`.
+orchestrator record them per account ([usage windows](providers.md#usage-windows)); the
+orchestrator's status, `GET /api/v1/status` and `get_live_status` carry its account's as
+`usageWindows`.
 
 The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, since }`, or `null`.
 `GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and

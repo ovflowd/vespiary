@@ -107,9 +107,9 @@ loginctl enable-linger "$USER"     # keep it running when you log out
 
 An account of kind `login` keeps its own CLI login in `$VESPIARY_HOME/accounts/<id>`, apart from
 the one in your home directory (except OpenCode, which keeps one login per user). To sign it in,
-run `vespiary accounts login <id>`: it prints a link (and, for Codex, a code) to open in any browser,
-asks for the code the page shows when the provider needs one, and tests the account when it is done
-([Signing in on a headless server](providers.md#signing-in-on-a-headless-server)).
+run `vespiary accounts login <id>`: it prints a link (and, for Codex, a code) to open in any
+browser, asks for the code the page shows when the provider needs one, and tests the account when it
+is done ([Signing in on a headless server](providers.md#signing-in-on-a-headless-server)).
 `vespiary accounts login <id> --print` shows the command to run by hand instead.
 
 ## 5. Open the dashboard

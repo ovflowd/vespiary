@@ -37,20 +37,21 @@ latest versions up at most every 6 hours, and keeps a failed lookup's last answe
 an offline node does not retry every time. **Check now** (`vespiary updates check`) looks everything
 up again. Lookups send no credentials: a plain `GET` with a `vespiary/<version>` user agent.
 
-Vespiary's own version comes from `GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`,
-never the npm registry. A node that runs a pre-release, such as `0.3.0-rc.1`, reads the releases
-instead (`GET .../releases?per_page=100`, one call too) and follows its own line: it is offered a
-newer pre-release of that line (`0.3.0-rc.2`) or its release (`0.3.0`), and any newer release, but
-never a pre-release of another line. A release whose tag is no version is skipped. While nothing
-newer is out it shows as a pre-release, newer than the latest release, not as up to date, unless a
-newer version on disk waits for a restart, which it then shows instead. Ollama installed by its own
-script or app is compared with its latest release the same way, and shows no command: update it the
-way you installed it. The call is unauthenticated, so it shares the 60 requests an hour GitHub
-allows each address, every node on one address included. A `403` or `429` is GitHub's rate limit:
-the node keeps its last answer and does not ask again, not even for **Check now**, until
-`X-RateLimit-Reset` when `X-RateLimit-Remaining` is `0`, else for `Retry-After` seconds, else for a
-minute. An answer that spends the limit waits for the reset the same way. A `404` means nothing is
-released yet: the item says so, with no command.
+Vespiary's own version comes from
+`GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`, never the npm registry. A node
+that runs a pre-release, such as `0.3.0-rc.1`, reads the releases instead
+(`GET .../releases?per_page=100`, one call too) and follows its own line: it is offered a newer
+pre-release of that line (`0.3.0-rc.2`) or its release (`0.3.0`), and any newer release, but never a
+pre-release of another line. A release whose tag is no version is skipped. While nothing newer is
+out it shows as a pre-release, newer than the latest release, not as up to date, unless a newer
+version on disk waits for a restart, which it then shows instead. Ollama installed by its own script
+or app is compared with its latest release the same way, and shows no command: update it the way you
+installed it. The call is unauthenticated, so it shares the 60 requests an hour GitHub allows each
+address, every node on one address included. A `403` or `429` is GitHub's rate limit: the node keeps
+its last answer and does not ask again, not even for **Check now**, until `X-RateLimit-Reset` when
+`X-RateLimit-Remaining` is `0`, else for `Retry-After` seconds, else for a minute. An answer that
+spends the limit waits for the reset the same way. A `404` means nothing is released yet: the item
+says so, with no command.
 
 ## What Vespiary updates itself
 
@@ -89,8 +90,8 @@ for another node's. One update at a time per node. A version is an exact `x.y.z`
 installer knows (`latest`; `stable` for Claude Code only), checked when the update is asked for.
 When a node is removed from the cluster, its reports and any pending request are dropped, and the
 request is audited as cancelled. Orchestrators that run on that node with that CLI keep the old
-version until they restart (`vespiary orchestrator restart`, or `vespiary orchestrators restart <id>`
-for another one); the outcome names each.
+version until they restart (`vespiary orchestrator restart`, or
+`vespiary orchestrators restart <id>` for another one); the outcome names each.
 
 ## System packages
 
@@ -123,8 +124,8 @@ candidate in apt's local lists: `bubblewrap`, `ca-certificates`, `gh`, `git`, `g
 `openssh-client`, `polkitd`, `tmux` and `uidmap`. Node.js, Docker and Ollama are left out on
 purpose: replacing them stops or breaks what runs on them. The Updates page lists them under
 **System packages**, with **Apply** when the helper is installed for that node's daemon and
-otherwise the command to install it, with that daemon's user and data folder; `vespiary updates ls` shows them too. Elsewhere (pacman, dnf, a
-container) the page keeps showing the commands.
+otherwise the command to install it, with that daemon's user and data folder; `vespiary updates ls`
+shows them too. Elsewhere (pacman, dnf, a container) the page keeps showing the commands.
 
 How a run goes:
 
@@ -145,9 +146,9 @@ How a run goes:
    daemon's uid owns it, no one else can write it, it has one link and is small. It refuses any
    other field, a package off the allowlist, and a malformed or repeated name, and leaves out a
    package that is not installed. Then it runs `apt-get update` and
-   `apt-get install --only-upgrade --no-remove --no-install-recommends -y <packages>`, each waiting up to five
-   minutes for apt's lock (`DPkg::Lock::Timeout`), with 10 and 20 minute limits, keeping changed
-   config files (`--force-confdef`, `--force-confold`), with no prompts (`DEBIAN_FRONTEND`,
+   `apt-get install --only-upgrade --no-remove --no-install-recommends -y <packages>`, each waiting
+   up to five minutes for apt's lock (`DPkg::Lock::Timeout`), with 10 and 20 minute limits, keeping
+   changed config files (`--force-confdef`, `--force-confold`), with no prompts (`DEBIAN_FRONTEND`,
    `APT_LISTCHANGES_FRONTEND`) and needrestart only listing what to restart. Its output goes to the
    journal (`journalctl -u vespiary-system-update`), and its result, with each package's version
    before and after, to `/var/lib/vespiary-system-update/result.json`. A request it refuses gets a
@@ -188,10 +189,10 @@ whole trust boundary.
 | Vespiary in a container or on Kubernetes          | `docker pull ghcr.io/ovflowd/vespiary:<version> && docker compose up -d`, or `helm upgrade ... --set image.tag=<version>`                                                                                                                                                                                           |
 
 The Vespiary command is the README's install by hand: the tarball is installed only once it matches
-the release's `SHA256SUMS`. Paths in these commands are shell-quoted. The restart is `sudo systemctl restart vespiary` for a
-system service (a home under `/var/lib/`) and `systemctl --user restart vespiary` otherwise.
-Vespiary never runs these: they need root, and a daemon that replaced itself would have to restart
-in the middle of its own request.
+the release's `SHA256SUMS`. Paths in these commands are shell-quoted. The restart is
+`sudo systemctl restart vespiary` for a system service (a home under `/var/lib/`) and
+`systemctl --user restart vespiary` otherwise. Vespiary never runs these: they need root, and a
+daemon that replaced itself would have to restart in the middle of its own request.
 
 ## Several nodes
 

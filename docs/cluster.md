@@ -69,8 +69,9 @@ new orchestrator continues the work, not the conversation.
 
 Every node heartbeats every 15 seconds. A node silent for 60 seconds is `stale`, and the leader
 posts an alert to the chat groups, and another when it comes back. A node with neither `agents` nor
-`runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert. `vespiary nodes ls`, or the
-dashboard's Nodes page, shows each node's health, capacity and running jobs, and which one leads.
+`runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert.
+`vespiary nodes ls`, or the dashboard's Nodes page, shows each node's health, capacity and running
+jobs, and which one leads.
 
 On the Nodes page, each node's card has its **Info** (its role, platform, version, what it does,
 and every component it runs with the installed and latest versions), **Update** (the updates
@@ -88,7 +89,7 @@ Members share their settings; a satellite reads its own, not the primary's, and 
 in its heartbeat. `vespiary nodes ls`, the dashboard, `vespiary executor`, `vespiary providers` and
 `vespiary doctor` show the limit that applies and where it comes from, as in
 `2 (cluster.capacity)`, `3 (swarm.maxConcurrentJobs)` or `0 (swarm.maxConcurrentJobs, paused)`;
-the JSON has them as `jobCapacity`. A satellite older than this release reports nothing, so the
+the JSON has them as `jobCapacity`. A satellite older than 0.3.0 reports nothing, so the
 primary knows its limit only when its `cluster.capacity` is set. When an admin switches `agents` off
 for a satellite, the primary shows 0 at once, before the satellite's next heartbeat says so.
 
@@ -282,9 +283,9 @@ and a usage report sent twice counts once.
 
 ### The tunnel
 
-Once joined, a satellite opens one WebSocket to the primary (`wss://<primary>/api/v1/cluster/tunnel`,
-`ws://` for a loopback primary) with its node token, and keeps it open. Nothing listens on the
-satellite. The tunnel carries:
+Once joined, a satellite opens one WebSocket to the primary
+(`wss://<primary>/api/v1/cluster/tunnel`, `ws://` for a loopback primary) with its node token, and
+keeps it open. Nothing listens on the satellite. The tunnel carries:
 
 - **The satellite's calls:** join, heartbeats, leases, results, usage, samples and its
   [updates](updates.md#several-nodes) report, the same calls
@@ -320,8 +321,8 @@ location. An older primary without the tunnel answers the upgrade with 404, and 
 using HTTPS.
 
 `cluster.transport: https` (or `VESPIARY_NODE_TRANSPORT=https`) turns the tunnel off on a satellite.
-It then only polls, as before, and the primary can't call it. [security.md](security.md#node-tunnels)
-explains what a tunnel can and can't do.
+It then only polls, as before, and the primary can't call it.
+[security.md](security.md#node-tunnels) explains what a tunnel can and can't do.
 
 Each member of a PostgreSQL cluster holds the tunnels of the satellites connected to it. A call to
 a satellite whose tunnel is on another member fails with `E_UNAVAILABLE` for now; point satellites
@@ -418,9 +419,10 @@ vespiary nodes files reject drop-…
 
 The orchestrator uses the MCP tools `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and
 `node_put` ([mcp.md](mcp.md)); fetches from `read` roots and every drop go through a one-shot
-approval. Apart from a queued drop, a node that is asleep or offline answers `E_UNAVAILABLE`, and so does another member,
-whose files are reached from that member, since members hold no tunnels to each other. A node with
-`files` but neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
+approval. Apart from a queued drop, a node that is asleep or offline answers `E_UNAVAILABLE`, and so
+does another member, whose files are reached from that member, since members hold no tunnels to each
+other. A node with `files` but neither `agents` nor `runners` shows as `asleep` when it goes quiet
+and raises no alert.
 
 Windows nodes can only have `files`, and macOS nodes `files` and `agents` for local models. The
 file-sharing code is plain Node.js and its tests run on Linux, macOS and Windows in CI; packaging

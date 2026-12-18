@@ -144,7 +144,8 @@ The rest are groups of subcommands:
   `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`, and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
-  `held`, `accept` and `reject` (drops and fetches that wait for you) ([cluster.md](cluster.md#file-sharing))
+  `held`, `accept` and `reject` (drops and fetches that wait for you)
+  ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
   ([runners.md](runners.md#codex-remote-control-experimental)). GitHub Actions pools:
@@ -262,8 +263,8 @@ or `disabled`. A kept test stops counting once what it checked changes, however 
 key or token, a re-pinned host key, a local runtime's new model, or a channel made again under the
 same id. A file remote whose server showed another host key since its pin and its last test is
 `failing`. A step left to do is no failure: a WhatsApp channel with no phone linked yet is
-`needs_pairing`, and an SFTP or SCP remote whose host key is not pinned yet, a connected channel with
-no group yet or a runner pool whose slots are not installed on its node is `needs_setup`.
+`needs_pairing`, and an SFTP or SCP remote whose host key is not pinned yet, a connected channel
+with no group yet or a runner pool whose slots are not installed on its node is `needs_setup`.
 
 `rm` is refused while something uses the integration, and names what. `--force` first detaches
 what can be detached: projects mapped to a git account fall back to their host's default account,
@@ -286,13 +287,13 @@ vespiary projects import git:work octo/site --branch main --push --profile bot
 ```
 
 The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
-URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything is
-created, unless the account can give jobs gh or glab, as for `git map set`). Token and OAuth accounts
-list what the credential reaches on GitHub, GitLab (projects with Developer access) and Gitea or
-Forgejo; a GitHub App lists every installation's repositories, with a read-only token minted for the
-listing and revoked right after. The list is cached ten minutes per account (`--refresh` asks
-again), and the search filters it. SSH keys and generic hosts have no listing: give the repository's
-URL, and `branches` asks `git ls-remote` with the account's credential.
+URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything
+is created, unless the account can give jobs gh or glab, as for `git map set`). Token and OAuth
+accounts list what the credential reaches on GitHub, GitLab (projects with Developer access) and
+Gitea or Forgejo; a GitHub App lists every installation's repositories, with a read-only token
+minted for the listing and revoked right after. The list is cached ten minutes per account
+(`--refresh` asks again), and the search filters it. SSH keys and generic hosts have no listing:
+give the repository's URL, and `branches` asks `git ls-remote` with the account's credential.
 
 ## Projects from file remotes
 
@@ -502,10 +503,10 @@ model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install`
 `--print` shows the commands. Ollama's Linux install script asks for `sudo` itself.
 
 `vespiary install gpu` gives Docker containers this machine's GPU: NVIDIA's container toolkit and
-runtime, or for rootless Docker AMD's device groups. It runs only what it may: root steps run when it already runs as
-root, and otherwise it prints them as commands to run. `--print` only prints, `--user` picks whose
-Docker (default: the agent user), and `--docker rootless` configures that user's rootless Docker
-([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
+runtime, or for rootless Docker AMD's device groups. It runs only what it may: root steps run when
+it already runs as root, and otherwise it prints them as commands to run. `--print` only prints,
+`--user` picks whose Docker (default: the agent user), and `--docker rootless` configures that
+user's rootless Docker ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
 
 `vespiary install system-updates` (as root) installs the helper, its oneshot unit and the polkit
 rule that let the daemon upgrade its own system packages with apt, each run approved

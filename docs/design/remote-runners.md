@@ -1,8 +1,10 @@
 # Design: remote runners
 
-Status: built in `src/runners` (phase 1, Claude only). The user-facing page is
-[runners.md](../runners.md); this page keeps the decisions and why. The
-[GitHub Actions runners](github-actions-runners.md) design builds on the same kind registry.
+Status: built in `src/runners`. This page covers phase 1, the Claude kind; the
+[GitHub Actions runners](github-actions-runners.md) design builds on the same kind registry, and
+the experimental Codex kind is described in
+[runners.md](../runners.md#codex-remote-control-experimental). The user-facing page is
+[runners.md](../runners.md); this page keeps the decisions and why.
 
 A **remote runner** is a vendor process on a node that serves sessions started outside Vespiary,
 such as a claude.ai session on a self-hosted environment. Vespiary installs, supervises and shows
@@ -10,8 +12,8 @@ it, and lets its sessions talk to the orchestrator. Runners never take jobs from
 their sessions are not jobs.
 
 Facts about the vendor CLI come from the 2.1.351 npm tarball (strings read from the binary, never
-run), the code.claude.com self-hosted pages, and `--help` and `/healthz` captured from a runner VM on
-2.1.337. **[U]** marks what is not verified on a real host.
+run), the code.claude.com self-hosted pages, and `--help` and `/healthz` captured from a runner VM
+on 2.1.337. **[U]** marks what is not verified on a real host.
 
 ## Decisions
 

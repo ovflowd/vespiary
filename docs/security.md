@@ -158,8 +158,8 @@ name projects, every read of their session is cut to them, with the same helper 
 
 Owners, and anyone whose permissions name no project, read everything. Only chat identities (phone
 numbers and account ids) are an owner's to read, as over MCP. API tokens, and MCP clients an owner
-or someone of every project connected, are not people and are not limited by project. The API reference marks each read as cut to a person's
-projects or refused to them.
+or someone of every project connected, are not people and are not limited by project. The API
+reference marks each read as cut to a person's projects or refused to them.
 
 Some of this differs from chat on purpose, or reaches further:
 
@@ -174,7 +174,7 @@ Some of this differs from chat on purpose, or reaches further:
 When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#oauth), it gets
 `observer` only. A client keeps more than `observer` only while whoever authorized it is an owner:
 at its next refresh, within the hour, it drops to `observer` once they no longer are, and is signed
-out once they are removed from People. A client authorized before this version keeps its role:
+out once they are removed from People. A client authorized before 0.3.0 keeps its role:
 remove it to end it.
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
@@ -182,11 +182,11 @@ passkey for any person, or move one to another person, and that person's roles t
 may do. Only owners can do either.
 
 There is always an owner: Vespiary refuses to take the role from the last one, or to remove them,
-from the dashboard, chat and the CLI alike. The dashboard also refuses to remove the last passkey, or
-the person who holds every passkey left, since nobody could sign in afterwards, and any change that
-would leave no owner with a passkey, such as removing or moving the owner's last passkey or taking
-the role from the only owner who has one, since nobody could manage the dashboard afterwards. Only
-the dashboard checks that last part: chat, an admin MCP client and the CLI's socket may still
+from the dashboard, chat and the CLI alike. The dashboard also refuses to remove the last passkey,
+or the person who holds every passkey left, since nobody could sign in afterwards, and any change
+that would leave no owner with a passkey, such as removing or moving the owner's last passkey or
+taking the role from the only owner who has one, since nobody could manage the dashboard afterwards.
+Only the dashboard checks that last part: chat, an admin MCP client and the CLI's socket may still
 leave no owner with a passkey, and the CLI can always make a new invite.
 
 Passkeys registered before passkeys belonged to people, and invites still open then, went to the
@@ -255,8 +255,9 @@ reach it at all.
 
 ## Node file sharing
 
-A node with the `files` capability shares folders with the primary ([cluster.md](cluster.md#file-sharing)).
-Assume the orchestrator is prompt-injected, through chat or through a shared file; what holds then:
+A node with the `files` capability shares folders with the primary
+([cluster.md](cluster.md#file-sharing)). Assume the orchestrator is prompt-injected, through chat or
+through a shared file; what holds then:
 
 - **The node's own config is the ceiling.** Only `files.roots` in the node's `config.yaml` names
   what it shares, with a mode per root. The primary and the orchestrator can narrow it
@@ -362,10 +363,11 @@ Samba share. What holds:
   secrets, so jobs of file projects run only on standalone and member nodes.
 - **Remote content is untrusted.** Names with `..`, absolute paths, control characters, line or
   paragraph separators, bidi controls, quotes, backslashes or a `.git` component are dropped, as are
-  links, devices and names that collide by case or Unicode form. Samba's tar stream is read by Vespiary's own reader, which writes only
-  regular files inside the snapshot folder. A project's size and file-count limits are checked once
-  a pull's copy is on disk, before anything is committed: the copy itself is bounded only by
-  `sync.timeoutSec`, so `$VESPIARY_HOME/sources/pulls/` needs room for the largest remote.
+  links, devices and names that collide by case or Unicode form. Samba's tar stream is read by
+  Vespiary's own reader, which writes only regular files inside the snapshot folder. A project's
+  size and file-count limits are checked once a pull's copy is on disk, before anything is
+  committed: the copy itself is bounded only by `sync.timeoutSec`, so
+  `$VESPIARY_HOME/sources/pulls/` needs room for the largest remote.
 - **Samba is SMB3 and encrypted** by default (`--client-protection=encrypt`). An admin can lower a
   remote to signing only, for servers that cannot encrypt (Samba before 4.2, some NAS boxes).
   **This loosens a default:** traffic stays authenticated and tamper-evident but is readable on the
@@ -383,9 +385,9 @@ outcome is audited with ids and counts, never content or secrets.
 Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent,
 `queue_clear` from the orchestrator, its fetches from `read` roots and drops on nodes, every
 write back to a [file remote](#file-remotes), and every
-[system package upgrade](#system-package-upgrades). A destructive tool called by an `operator` or `admin`
-MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a runner's live
-work) asks the person at the client, or files an approval when the client cannot ask
+[system package upgrade](#system-package-upgrades). A destructive tool called by an `operator` or
+`admin` MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a
+runner's live work) asks the person at the client, or files an approval when the client cannot ask
 ([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
 ([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the chat groups and
 the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
@@ -619,7 +621,8 @@ capacity only keeps well-behaved jobs from sharing one.
 - **Docker is the boundary, not the GPU.** A job that can use the system Docker (the `docker` group,
   or a rootful socket) can mount any host path into a container and is root on the machine, agent
   user or not. Give the agent user its own rootless Docker instead, and point jobs at it with
-  `DOCKER_HOST` in the agent unit ([how](deployment/bare-metal.md#docker-for-jobs)). `vespiary install gpu --docker rootless` sets up the GPU for it.
+  `DOCKER_HOST` in the agent unit ([how](deployment/bare-metal.md#docker-for-jobs)).
+  `vespiary install gpu --docker rootless` sets up the GPU for it.
 - **Rootless NVIDIA needs `no-cgroups`.** `vespiary install gpu --docker rootless` sets
   `nvidia-container-cli.no-cgroups` host-wide, so containers aren't limited to the GPUs they were
   given. On a machine with several GPUs, every GPU container can reach all of them. It also
@@ -645,20 +648,20 @@ settings, hooks and MCP servers. Vespiary answers yes in advance for one folder 
 orchestrator's own working directory, `$VESPIARY_HOME/orchestrator` (mode 0700), where Vespiary
 writes its instructions and config files. The orchestrator agent can write files there too, so
 project settings it leaves there (a `.claude/settings.json` with hooks, say) load on its next start
-without a prompt, as they would after a person answered yes. It sets `projects["<that folder>"].hasTrustDialogAccepted`
-in the global config the session reads, which may be your own `~/.claude.json` when the
-orchestrator runs without a CLI-login account. No parent folder or repository is trusted, and job
-worktrees are not affected (jobs run in print mode with only user settings, see
-[providers.md](providers.md)).
+without a prompt, as they would after a person answered yes. It sets
+`projects["<that folder>"].hasTrustDialogAccepted` in the global config the session reads, which may
+be your own `~/.claude.json` when the orchestrator runs without a CLI-login account. No parent
+folder or repository is trusted, and job worktrees are not affected (jobs run in print mode with
+only user settings, see [providers.md](providers.md)).
 
 ## Updates
 
 An admin can have the daemon update an agent CLI it installed (the [Updates](updates.md) page or
 `vespiary updates apply`). The daemon then runs npm, with the package's install scripts, as its own
-user, the same as `vespiary install agents`. It drains the node and never replaces a CLI a running job
-uses. It gets no new privilege: system packages and Vespiary itself need root or a restart, so it
-only shows the command for those, and never runs `sudo` or a package manager's install, unless root
-installed the system package helper below. The request and its outcome are audited
+user, the same as `vespiary install agents`. It drains the node and never replaces a CLI a running
+job uses. It gets no new privilege: system packages and Vespiary itself need root or a restart, so
+it only shows the command for those, and never runs `sudo` or a package manager's install, unless
+root installed the system package helper below. The request and its outcome are audited
 (`updates.apply`, `updates.applied`, `updates.cancel.request`, `updates.cancel`).
 
 ### System package upgrades
@@ -772,8 +775,8 @@ part of the above, which is why `runners.codex.enabled` is `false` until an admi
   ask first whenever an instance runs, and so does turning `runners.codex.enabled` off (409 with
   `confirm: "force"` from the settings API).
 - **The sandbox is the client's choice.** A paired Codex app picks each thread's sandbox mode and
-  approval policy. Only the machine-wide `/etc/codex/requirements.toml` can pin them, which would also
-  bind Vespiary's own Codex jobs, so Vespiary leaves it to you.
+  approval policy. Only the machine-wide `/etc/codex/requirements.toml` can pin them, which would
+  also bind Vespiary's own Codex jobs, so Vespiary leaves it to you.
 - **A sign-in's device code is shared among admins.** Unlike a provider sign-in, which answers only
   the caller that started it, an instance's sign-in shows its link and device code to every admin
   while it waits (the CLI's `--status`, the dashboard, a second `login`). Whoever enters the code
@@ -887,10 +890,10 @@ Who sees what:
     refreshed: in a longer job gh stops working after that hour, while the daemon's own push mints
     a fresh token. On GitHub Enterprise Server gh gets it as `GH_ENTERPRISE_TOKEN` with `GH_HOST`.
   - GitLab: a project access token created for the job with the `api` scope only, Developer role,
-    expiring at the end of the next UTC day (one to two days), revoked when the job ends. Minting one
-    needs a Maintainer's token, and on gitlab.com Premium or Ultimate; when the host refuses, the
-    job runs without glab and its log says why. **What it still reaches:** GitLab has no scope that
-    opens merge requests without `api`, and `api` at Developer can also write to unprotected
+    expiring at the end of the next UTC day (one to two days), revoked when the job ends. Minting
+    one needs a Maintainer's token, and on gitlab.com Premium or Ultimate; when the host refuses,
+    the job runs without glab and its log says why. **What it still reaches:** GitLab has no scope
+    that opens merge requests without `api`, and `api` at Developer can also write to unprotected
     branches through the API. Protect the default branch, and turn `tools` on only for projects
     whose jobs should open merge requests.
 
@@ -999,9 +1002,9 @@ What Scorecard's Pinned-Dependencies check still flags, on purpose:
 
 - **`scripts/install.sh` runs `npm install --global` on the release tarball.** The script checks
   the tarball it downloads against the release's `SHA256SUMS` before npm sees it, and npm installs
-  that local file. `--package <spec>` installs what the user names instead, unchecked. Its dependencies come from the registry, the direct ones at the exact versions
-  `package.json` pins and the rest within their ranges, since a tarball from `npm pack` carries no
-  lock file.
+  that local file. `--package <spec>` installs what the user names instead, unchecked. Its
+  dependencies come from the registry, the direct ones at the exact versions `package.json` pins and
+  the rest within their ranges, since a tarball from `npm pack` carries no lock file.
 - **The Dockerfile's optional agent CLIs** are installed with `npm install --global` at the exact
   versions passed as build arguments. Left empty, as in the published image, nothing is installed.
 - **`vespiary install agents --method native` and `vespiary install runtime ollama`** run the

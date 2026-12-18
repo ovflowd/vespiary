@@ -205,6 +205,9 @@ follow the groups above, each a list of cards with name, kind icon, status, `use
 | Runners                   | CI section lists GitHub Actions pools; Runners page stays for claude.ai runners and live status | unchanged                                         |
 | (new)                     | File remotes section: SFTP, SCP, Samba                                                          | none                                              |
 
+Since built: people moved to their own People page, and Runners became a section of the
+Integrations page that replaced the CI section ([dashboard.md](../dashboard.md#integrations)).
+
 Usage windows stay on the agent cards and the Usage page; the Settings sections for messaging
 and providers stay where they are.
 
@@ -226,8 +229,9 @@ calls the same services.
 | `projects pull <name>` / `projects push --revert <job>`              | Refresh a file project's snapshot / roll one back (approval)                                            |
 
 An integration's id is `<group>:<existing id>` (`agent:ac…`, `chat:<channel id>`, `ci:rn…`), so
-the umbrella never renames anything and each id says which service owns it. REST mirrors it under `/api/v1/integrations`, and MCP gets read-only
-`list_integrations` for the orchestrator (no secrets, no repository listing).
+the umbrella never renames anything and each id says which service owns it. REST mirrors it under
+`/api/v1/integrations`, and MCP gets read-only `list_integrations` for the orchestrator (no secrets,
+no repository listing).
 
 ## Store
 
@@ -258,8 +262,8 @@ the umbrella never renames anything and each id says which service owns it. REST
 - Netlify: [self-hosted Git](https://docs.netlify.com/build/git-workflows/self-hosted-git) (one
   instance per provider, public URL required),
   [repository permissions](https://docs.netlify.com/build/git-workflows/repo-permissions-linking).
-- Render: [Git providers](https://render.com/docs/git-provider), [GitLab](https://render.com/docs/gitlab)
-  (gitlab.com only).
+- Render: [Git providers](https://render.com/docs/git-provider),
+  [GitLab](https://render.com/docs/gitlab) (gitlab.com only).
 - Coolify: [GitHub App](https://coolify.io/docs/applications/sources/github/app) (one, selected or
   all repositories), [deploy keys](https://coolify.io/docs/applications/sources/github/deploy-key),
   [Gitea and Forgejo](https://coolify.io/docs/applications/sources/gitea),

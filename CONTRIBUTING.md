@@ -142,19 +142,25 @@ GHCR with an SBOM and an attestation, then a GitHub release. The release job che
 matches `package.json`, packs the tarball with `npm pack` from the tagged commit, writes an SPDX
 SBOM of its runtime dependencies from `package-lock.json` (`npm sbom --omit dev`) and the
 `SHA256SUMS` of both, attests the tarball's build provenance and its SBOM, and creates the release
-with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section of [CHANGELOG.md](CHANGELOG.md) as notes. A
-version with a pre-release part, such as `0.3.0-rc.1`, becomes a pre-release, which installs and
-update checks skip, and a version older than the current latest release, such as a `0.2.1` backport
-after `0.3.0`, is not marked latest.
+with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section of
+[CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `0.3.0-rc.1`,
+becomes a pre-release, which installs and update checks skip, and a version older than the current
+latest release, such as a `0.2.1` backport after `0.3.0`, is not marked latest.
 
 To release:
 
 1. Bump the version with `npm version 0.1.0 --no-git-tag-version`, which changes `package.json` and
-   `package-lock.json`, run `node --run docs:api` for the version the OpenAPI document carries, and
+   `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
+   (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries, and
    turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
    Unreleased. Commit that to `main`.
 2. Tag that commit with a signed tag and push the tag:
    `git tag -s v0.1.0 -m v0.1.0 && git push origin v0.1.0`.
+
+A release after pre-releases gets one section, since `release.yml` publishes only the lines under
+its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`
+with the Unreleased items, then each pre-release's section demoted to a `###` heading. Its notes
+then cover everything since the last release.
 
 ## AI assistants
 
@@ -169,8 +175,9 @@ follows a [code of conduct](CODE_OF_CONDUCT.md).
 ## Reporting a problem
 
 Questions and ideas are welcome as issues too. For a bug, include `vespiary version`, how you run
-it (from a release tarball, a checkout, the container, the chart or Coder), your Node.js version and operating system,
-the providers and chat platforms you use, and what you saw. `vespiary doctor --json` helps.
+it (from a release tarball, a checkout, the container, the chart or Coder), your Node.js version and
+operating system, the providers and chat platforms you use, and what you saw.
+`vespiary doctor --json` helps.
 
 Never paste tokens, API keys, `master.key`, WhatsApp session files, prompts or job output from
 private repositories. For a security problem, see [SECURITY.md](SECURITY.md).
