@@ -16,7 +16,7 @@ import { defaultJanitorDeps, runJanitor } from './janitor.mjs';
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { JanitorDeps, JanitorReport } from './types.d.ts' */
 
-const runBody = z.strictObject({
+export const runBody = z.strictObject({
   apply: z.boolean().default(false),
   full: z.boolean().default(false),
 });

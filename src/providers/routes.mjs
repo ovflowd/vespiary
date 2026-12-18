@@ -32,13 +32,13 @@ import { adapterRoleProblem } from './roles.mjs';
  * } from './types.d.ts'
  */
 
-const detectQuery = z.strictObject({ refresh: queryFlag });
+export const detectQuery = z.strictObject({ refresh: queryFlag });
 
-const loginStartBody = z.strictObject({
+export const loginStartBody = z.strictObject({
   method: z.string().min(1).max(64).optional(),
 });
 
-const loginCodeBody = z.strictObject({
+export const loginCodeBody = z.strictObject({
   code: z.string().trim().min(1).max(4096),
 });
 

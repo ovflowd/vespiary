@@ -1,0 +1,67 @@
+import { idParams, listQuery, removeQuery } from '#integrations/routes.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const INTEGRATIONS = `${V1}/integrations`;
+
+const NAMED =
+  "`id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess.";
+
+/** @type {Operation[]} */
+export const INTEGRATION_OPERATIONS = [
+  {
+    method: 'GET',
+    path: INTEGRATIONS,
+    id: 'listIntegrations',
+    tag: 'Integrations',
+    summary: 'List every integration',
+    description:
+      'Provider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. `status` is `ok`, `failing`, `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.',
+    roles: READ,
+    query: listQuery,
+  },
+  {
+    method: 'GET',
+    path: `${INTEGRATIONS}/kinds`,
+    id: 'listIntegrationKinds',
+    tag: 'Integrations',
+    summary: 'List the kinds of integration',
+    description: 'Every kind, with its group and the command that adds one.',
+    roles: READ,
+  },
+  {
+    method: 'GET',
+    path: `${INTEGRATIONS}/:id`,
+    id: 'getIntegration',
+    tag: 'Integrations',
+    summary: 'Read an integration',
+    description: `${NAMED} A runner pool is a 404 to anyone but an admin.`,
+    roles: READ,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${INTEGRATIONS}/:id/test`,
+    id: 'testIntegration',
+    tag: 'Integrations',
+    summary: 'Test an integration',
+    description: `Runs its group's own test and keeps the outcome: \`{ ok, detail, at, integration }\`. A kept outcome stops counting once what it checked changes. A chat channel's test on a node that does not lead the cluster is a 503 and is not kept. ${NAMED}`,
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'DELETE',
+    path: `${INTEGRATIONS}/:id`,
+    id: 'removeIntegration',
+    tag: 'Integrations',
+    summary: 'Remove an integration',
+    description: `Removes it through its group's own service and answers \`{ id, detached }\`, audited under the group's own action (\`account.delete\`, \`git.account.delete\`, ...). While something uses it, a 409 whose \`details\` are \`{ code: 'INTEGRATION_IN_USE', users }\`; \`force\` detaches first the users that can be detached. A local model runtime (\`removable: false\`) is a 400. ${NAMED}`,
+    roles: ADMIN,
+    params: idParams,
+    query: removeQuery,
+  },
+];

@@ -6,7 +6,7 @@ import { mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const listQuery = z.object({
+export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(1000).optional(),
   before: z.string().min(1).optional(),
   action: z.string().min(1).optional(),

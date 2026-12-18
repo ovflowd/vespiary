@@ -1,0 +1,184 @@
+import { idParams } from '#api/helpers.mjs';
+import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
+import {
+  detectQuery,
+  loginCodeBody,
+  loginStartBody,
+} from '#providers/routes.mjs';
+import {
+  createSchema as accountCreate,
+  updateSchema as accountUpdate,
+} from '#services/accounts.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const DETECTED = `\`detected.authenticated\` is true when the CLI's default home or any enabled account works on the node that answers. \`login\` says which (\`via\`, \`account\`) and whether that node needs a login at all (\`needed\`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and \`node\` names the node, since logins are per node.
+
+\`refresh=1\` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.`;
+
+const OWN_SIGN_IN =
+  'Only the token or web session that started the sign-in may use it. The answer is never cached.';
+
+/** @type {Operation[]} */
+export const PROVIDER_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/providers`,
+    id: 'listProviders',
+    tag: 'Providers',
+    summary: 'List the providers',
+    description: `Each one installed or not, its version, its login and capabilities, on the node that answers.\n\n${DETECTED}`,
+    roles: READ,
+    query: detectQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/providers/:id`,
+    id: 'getProvider',
+    tag: 'Providers',
+    summary: 'Read a provider',
+    description: DETECTED,
+    roles: READ,
+    params: idParams,
+    query: detectQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/providers/:id/models`,
+    id: 'listProviderModels',
+    tag: 'Providers',
+    summary: "List a local runtime's models",
+    description:
+      'The models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
+    roles: READ,
+    params: idParams,
+    query: detectQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/accounts`,
+    id: 'listAccounts',
+    tag: 'Providers',
+    summary: 'List provider accounts',
+    description: 'Without their secrets.',
+    roles: READ,
+    query: accountsQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/accounts/:id`,
+    id: 'getAccount',
+    tag: 'Providers',
+    summary: 'Read a provider account',
+    roles: READ,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/accounts`,
+    id: 'createAccount',
+    tag: 'Providers',
+    summary: 'Add a provider account',
+    roles: ADMIN,
+    body: accountCreate,
+    status: 201,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/accounts/:id`,
+    id: 'updateAccount',
+    tag: 'Providers',
+    summary: 'Change a provider account',
+    roles: ADMIN,
+    params: idParams,
+    body: accountUpdate,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/accounts/:id`,
+    id: 'deleteAccount',
+    tag: 'Providers',
+    summary: 'Remove a provider account',
+    roles: ADMIN,
+    params: idParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/accounts/:id/test`,
+    id: 'testAccount',
+    tag: 'Providers',
+    summary: "Check an account's credentials",
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/accounts/:id/login`,
+    id: 'getAccountLogin',
+    tag: 'Providers',
+    summary: 'Show how to sign an account in',
+    description:
+      'The home a CLI-login account runs with, the command that signs the CLI in there by hand, and the guided sign-in methods it can use.',
+    roles: READ,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/accounts/:id/login`,
+    id: 'startAccountLogin',
+    tag: 'Providers',
+    summary: 'Start a guided sign-in',
+    description:
+      'Runs the CLI\'s sign-in on this node for the account (see "Signing in on a headless server" in the providers guide). Follow it with the login-session routes. The answer is never cached.',
+    roles: ADMIN,
+    params: idParams,
+    body: loginStartBody,
+    status: 201,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/accounts/:id/login`,
+    id: 'cancelAccountLogin',
+    tag: 'Providers',
+    summary: "Cancel an account's running sign-in",
+    description: 'Whoever started it. A 404 when none runs.',
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/login-sessions/:id`,
+    id: 'getLoginSession',
+    tag: 'Providers',
+    summary: 'Follow a guided sign-in',
+    description: OWN_SIGN_IN,
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/login-sessions/:id/code`,
+    id: 'submitLoginCode',
+    tag: 'Providers',
+    summary: 'Paste a code into a guided sign-in',
+    description: `Once its \`state\` is \`waiting_for_code\`, which a CLI that takes a pasted code reaches when it asks for one: a code sent before is a 409. ${OWN_SIGN_IN}`,
+    roles: ADMIN,
+    params: idParams,
+    body: loginCodeBody,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/login-sessions/:id`,
+    id: 'cancelLoginSession',
+    tag: 'Providers',
+    summary: 'Cancel a guided sign-in',
+    description: OWN_SIGN_IN,
+    roles: ADMIN,
+    params: idParams,
+  },
+];

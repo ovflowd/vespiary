@@ -1,0 +1,113 @@
+import { listQuery as auditQuery } from '#api/routes/audit.mjs';
+import { boardBody } from '#api/routes/board.mjs';
+import { recentQuery, streamQuery } from '#api/routes/events.mjs';
+import { usageQuery } from '#api/routes/usage.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+/** The usage query does not depend on the clock's reading for its shape. */
+const DOCS_CLOCK = {
+  /**
+   * Any time will do.
+   *
+   * @returns {number} The epoch
+   */
+  now: () => 0,
+};
+
+/** @type {Operation[]} */
+export const STATUS_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/status`,
+    id: 'getStatus',
+    tag: 'Status',
+    summary: 'Show the instance at a glance',
+    description:
+      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with.",
+    roles: READ,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/board`,
+    id: 'getBoard',
+    tag: 'Status',
+    summary: "Read the orchestrator's status board",
+    roles: READ,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/board`,
+    id: 'setBoard',
+    tag: 'Status',
+    summary: "Replace the board's text",
+    description:
+      "An orchestrator's token writes its own orchestrator's section of the board.",
+    roles: ORCHESTRATOR,
+    body: boardBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/usage`,
+    id: 'getUsage',
+    tag: 'Status',
+    summary: 'Report tokens and cost',
+    description:
+      'Grouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
+    roles: READ,
+    query: usageQuery(DOCS_CLOCK),
+  },
+  {
+    method: 'GET',
+    path: `${V1}/usage/limits`,
+    id: 'getUsageLimits',
+    tag: 'Status',
+    summary: 'List the usage windows last seen',
+    description:
+      'The 5-hour and weekly windows last seen per account, and per provider for runs without an account.',
+    roles: READ,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/audit`,
+    id: 'listAudit',
+    tag: 'Status',
+    summary: 'Read the audit log',
+    description: 'Every change an admin made through the API, newest first.',
+    roles: ADMIN,
+    query: auditQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/events`,
+    id: 'streamEvents',
+    tag: 'Events',
+    summary: 'Follow the events',
+    description:
+      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets.',
+    roles: READ,
+    query: streamQuery,
+    headers: [
+      {
+        name: 'Last-Event-ID',
+        description:
+          'The id of the last event a reconnecting client saw, which browsers send on their own; `since` wins when both are there.',
+      },
+    ],
+    produces: 'sse',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/events/recent`,
+    id: 'listRecentEvents',
+    tag: 'Events',
+    summary: 'List the newest events',
+    description:
+      'Newest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.',
+    roles: READ,
+    query: recentQuery,
+  },
+];

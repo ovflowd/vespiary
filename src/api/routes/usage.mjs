@@ -38,6 +38,19 @@ const timeSchema = clock =>
     });
 
 /**
+ * The query of `GET /usage`; its times are read against the clock's now.
+ *
+ * @param {Clock} clock - The clock
+ * @returns The query schema
+ */
+export const usageQuery = clock =>
+  z.object({
+    by: z.enum(USAGE_GROUPS).default('provider'),
+    since: timeSchema(clock),
+    until: timeSchema(clock),
+  });
+
+/**
  * Usage grouped by provider, account, model or day, with totals.
  *
  * @param {RouteContext} ctx - The route context
@@ -45,12 +58,7 @@ const timeSchema = clock =>
  * @returns {Promise<Record<string, unknown>>} The rows and totals
  */
 const getUsage = async (ctx, request) => {
-  const querySchema = z.object({
-    by: z.enum(USAGE_GROUPS).default('provider'),
-    since: timeSchema(ctx.clock),
-    until: timeSchema(ctx.clock),
-  });
-  const query = validate(querySchema, request.query, 'query');
+  const query = validate(usageQuery(ctx.clock), request.query, 'query');
   const since = query.since ?? ctx.clock.now() - DEFAULT_USAGE_DAYS * DAY_MS;
   const rows = await ctx.services.usage.summary({
     by: query.by,

@@ -21,11 +21,13 @@ import { parseRemote } from './remote.mjs';
 /** @import { GitRouteContext } from './routes.mjs' */
 /** @import { HostDeps } from './types.d.ts' */
 
-const idParams = z.strictObject({ id: z.string().min(1).max(100) });
+export const idParams = z.strictObject({ id: z.string().min(1).max(100) });
 
-const projectParams = z.strictObject({ project: z.string().min(1).max(100) });
+export const projectParams = z.strictObject({
+  project: z.string().min(1).max(100),
+});
 
-const accountPatch = z.strictObject({
+export const accountPatch = z.strictObject({
   label: z.string().trim().min(1).max(64).optional(),
   apiUrl: z
     .url({ protocol: /^https?$/ })
@@ -38,7 +40,7 @@ const accountPatch = z.strictObject({
   isDefault: z.boolean().optional(),
 });
 
-const profilePatch = z.strictObject({
+export const profilePatch = z.strictObject({
   name: z.string().trim().min(1).max(64).optional(),
   userName: z.string().trim().min(1).max(200).optional(),
   userEmail: z.email().max(254).optional(),
@@ -48,7 +50,7 @@ const profilePatch = z.strictObject({
   isDefault: z.boolean().optional(),
 });
 
-const mappingBody = z.strictObject({
+export const mappingBody = z.strictObject({
   account: z.string().min(1).max(100).nullable().default(null),
   profile: z.string().min(1).max(100).nullable().default(null),
   tools: z.boolean().default(false),

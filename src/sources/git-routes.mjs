@@ -18,14 +18,14 @@ import {
 
 /** @typedef {ModuleContext & { gitImport: () => GitImportDeps }} GitRouteContext */
 
-const accountParams = z.strictObject({
+export const accountParams = z.strictObject({
   account: z.string().min(1).max(MAX_ID_LENGTH),
 });
-const reposQuery = z.object({
+export const reposQuery = z.object({
   search: z.string().max(200).default(''),
   refresh: queryFlag,
 });
-const branchesQuery = z.object({ repo: z.string().min(1).max(2000) });
+export const branchesQuery = z.object({ repo: z.string().min(1).max(2000) });
 
 /**
  * The Git accounts projects can be imported from.

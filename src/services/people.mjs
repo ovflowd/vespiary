@@ -64,7 +64,7 @@ const personName = z
 const aliasList = z.array(personName).max(MAX_PERSON_ALIASES);
 const description = z.string().trim().max(PERSON_DESCRIPTION_MAX);
 
-const createSchema = z.strictObject({
+export const createSchema = z.strictObject({
   name: personName,
   roles: roleList.default(['member']),
   aliases: aliasList.default([]),
@@ -74,7 +74,7 @@ const createSchema = z.strictObject({
   preferDm: z.boolean().default(false),
 });
 
-const updateSchema = z.strictObject({
+export const updateSchema = z.strictObject({
   name: personName.optional(),
   roles: roleList.optional(),
   aliases: aliasList.optional(),

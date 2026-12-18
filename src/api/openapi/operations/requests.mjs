@@ -1,0 +1,124 @@
+import { idParams } from '#api/helpers.mjs';
+import {
+  createBody as approvalBody,
+  listQuery as approvalsQuery,
+  refParams,
+  waitQuery,
+} from '#api/routes/approvals.mjs';
+import { listQuery, postBody, replyBody } from '#api/routes/requests.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+/**
+ * Approving, denying and cancelling share their shape.
+ *
+ * @param {'approve' | 'deny' | 'cancel'} action - The decision
+ * @param {string} summary - What it does
+ * @returns {Operation} The operation
+ */
+const decision = (action, summary) => ({
+  method: 'POST',
+  path: `${V1}/approvals/:ref/${action}`,
+  id: `${action}Approval`,
+  tag: 'Approvals',
+  summary,
+  roles: ADMIN,
+  params: refParams,
+  body: 'none',
+});
+
+/** @type {Operation[]} */
+export const REQUEST_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/requests`,
+    id: 'listRequests',
+    tag: 'Requests',
+    summary: 'List requests',
+    description: 'By status, newest first, paged with `before` and `limit`.',
+    roles: READ,
+    query: listQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/requests/:id`,
+    id: 'getRequest',
+    tag: 'Requests',
+    summary: 'Read a request and its replies',
+    roles: READ,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/requests`,
+    id: 'postRequest',
+    tag: 'Requests',
+    summary: 'Ask the orchestrator',
+    description:
+      "At most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0.",
+    roles: ORCHESTRATOR_OR_AGENT,
+    body: postBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/requests/:id/reply`,
+    id: 'replyToRequest',
+    tag: 'Requests',
+    summary: 'Answer a request',
+    description: 'With `close: true`, closes it too.',
+    roles: ORCHESTRATOR,
+    params: idParams,
+    body: replyBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/requests/:id/close`,
+    id: 'closeRequest',
+    tag: 'Requests',
+    summary: 'Close a request',
+    description: 'Its replies stay readable.',
+    roles: ORCHESTRATOR,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/approvals`,
+    id: 'listApprovals',
+    tag: 'Approvals',
+    summary: 'List approvals',
+    description: 'By state, newest first.',
+    roles: READ,
+    query: approvalsQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/approvals/:ref`,
+    id: 'getApproval',
+    tag: 'Approvals',
+    summary: 'Read an approval',
+    roles: READ,
+    params: refParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/approvals`,
+    id: 'requestApproval',
+    tag: 'Approvals',
+    summary: 'Ask for an approval',
+    description:
+      "Waits up to `wait` seconds (at most 3600) for the decision, and answers with the approval as it stands then. An agent's approval is bound to its job. Kind `queue.clear` is refused.",
+    roles: ORCHESTRATOR_OR_AGENT,
+    query: waitQuery,
+    body: approvalBody,
+    status: 201,
+  },
+  decision('approve', 'Approve'),
+  decision('deny', 'Deny'),
+  decision('cancel', 'Cancel a pending approval'),
+];

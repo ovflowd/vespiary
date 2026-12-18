@@ -1,0 +1,216 @@
+import {
+  createSchema as remoteCreate,
+  updateSchema as remoteUpdate,
+} from '#services/file-remotes.mjs';
+import { importSchema } from '#sources/git-import.mjs';
+import {
+  accountParams,
+  branchesQuery,
+  reposQuery,
+} from '#sources/git-routes.mjs';
+import {
+  browseQuery,
+  pinBody,
+  remoteParams,
+  writesQuery,
+} from '#sources/routes.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const ADMINS_ONLY =
+  "Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.";
+
+/** @type {Operation[]} */
+const PROJECTS = [
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/snapshot`,
+    id: 'getProjectSnapshot',
+    tag: 'Projects',
+    summary: "Read a file project's last snapshot",
+    description:
+      'What the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.',
+    roles: READ,
+    params: remoteParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/pull`,
+    id: 'pullProject',
+    tag: 'Projects',
+    summary: 'Pull a file project now',
+    description:
+      'Pulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it.',
+    roles: ADMIN,
+    params: remoteParams,
+    body: 'none',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/git`,
+    id: 'listGitSources',
+    tag: 'Projects',
+    summary: 'List the Git accounts projects can be imported from',
+    description: ADMINS_ONLY,
+    roles: ADMIN,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/git/:account/repos`,
+    id: 'listGitSourceRepos',
+    tag: 'Projects',
+    summary: 'List the repositories a Git account reaches',
+    description: `Filtered by \`search\`, and cached for ten minutes unless \`refresh=true\`. ${ADMINS_ONLY}`,
+    roles: ADMIN,
+    params: accountParams,
+    query: reposQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/git/:account/branches`,
+    id: 'listGitSourceBranches',
+    tag: 'Projects',
+    summary: "List a repository's branches",
+    description:
+      'With its default branch. `repo` is a repository of the listing; an SSH key or a generic host takes a URL, whose branches `git ls-remote` lists.',
+    roles: ADMIN,
+    params: accountParams,
+    query: branchesQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/import`,
+    id: 'importProject',
+    tag: 'Projects',
+    summary: 'Import a project from a Git account',
+    description:
+      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential.",
+    roles: ADMIN,
+    body: importSchema,
+    status: 201,
+  },
+];
+
+/** @type {Operation[]} */
+const REMOTES = [
+  {
+    method: 'GET',
+    path: `${V1}/sources/remotes`,
+    id: 'listFileRemotes',
+    tag: 'File remotes',
+    summary: 'List file remotes',
+    description:
+      'SFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.',
+    roles: READ,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/remotes/:id`,
+    id: 'getFileRemote',
+    tag: 'File remotes',
+    summary: 'Read a file remote',
+    description: 'By id or name, with the projects using it.',
+    roles: READ,
+    params: remoteParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/sources/remotes`,
+    id: 'addFileRemote',
+    tag: 'File remotes',
+    summary: 'Add a file remote',
+    description:
+      'A key or password goes in, never out. An SSH remote is unusable until an admin pins its host key.',
+    roles: ADMIN,
+    body: remoteCreate,
+    status: 201,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/sources/remotes/:id`,
+    id: 'updateFileRemote',
+    tag: 'File remotes',
+    summary: 'Change a file remote',
+    description:
+      'Its fields or its credential. A new host or port drops the pinned host key.',
+    roles: ADMIN,
+    params: remoteParams,
+    body: remoteUpdate,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/sources/remotes/:id`,
+    id: 'deleteFileRemote',
+    tag: 'File remotes',
+    summary: 'Remove a file remote',
+    description: 'One a project uses cannot be removed.',
+    roles: ADMIN,
+    params: remoteParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/sources/remotes/:id/scan`,
+    id: 'scanFileRemoteKeys',
+    tag: 'File remotes',
+    summary: "List the SSH host keys a remote's server offers",
+    description:
+      "With the pinned one, so an admin can compare a fingerprint with the server's own before pinning it.",
+    roles: ADMIN,
+    params: remoteParams,
+    body: 'none',
+  },
+  {
+    method: 'POST',
+    path: `${V1}/sources/remotes/:id/pin`,
+    id: 'pinFileRemoteKey',
+    tag: 'File remotes',
+    summary: "Pin an SSH remote's host key",
+    description:
+      'By a fingerprint the scan showed. Pinning again, after the server changed its key, is audited.',
+    roles: ADMIN,
+    params: remoteParams,
+    body: pinBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/sources/remotes/:id/test`,
+    id: 'testFileRemote',
+    tag: 'File remotes',
+    summary: 'Test a file remote',
+    description:
+      'Lists its root with the stored credential: `{ ok, entries, error }`, where `entries` is how many it found.',
+    roles: ADMIN,
+    params: remoteParams,
+    body: 'none',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/remotes/:id/browse`,
+    id: 'browseFileRemote',
+    tag: 'File remotes',
+    summary: 'List a folder of a file remote',
+    description:
+      "`path` is a folder under the remote's root, the root itself when left out.",
+    roles: ADMIN,
+    params: remoteParams,
+    query: browseQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/writes`,
+    id: 'listSourceWrites',
+    tag: 'File remotes',
+    summary: 'List writes back to file remotes',
+    description:
+      'Newest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.',
+    roles: READ,
+    query: writesQuery,
+  },
+];
+
+/** @type {Operation[]} */
+export const SOURCE_OPERATIONS = [...PROJECTS, ...REMOTES];

@@ -192,8 +192,8 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   /** @type {RouteEntry[]} */
   const routes = [];
 
-  // Fastify keeps no list of its routes, and tests read this one to call
-  // every route.
+  // Fastify keeps no list of its routes. Tests read this one to call every
+  // route, and the API reference's tests check its operations against it.
   app.addHook('onRoute', route => {
     routes.push({ method: [route.method].flat(), url: route.url });
   });

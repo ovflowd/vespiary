@@ -76,7 +76,7 @@ const common = {
   ...credentialFields,
 };
 
-const createSchema = z.discriminatedUnion('kind', [
+export const createSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sftp'), ...common }),
   z.strictObject({ kind: z.literal('scp'), ...common }),
   z.strictObject({
@@ -88,7 +88,7 @@ const createSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const updateSchema = z.strictObject({
+export const updateSchema = z.strictObject({
   host: host.optional(),
   port: z.number().int().min(1).max(65_535).nullable().optional(),
   user: user.optional(),

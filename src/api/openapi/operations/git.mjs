@@ -1,0 +1,247 @@
+import { accountBody, deviceBody, profileBody } from '#git/inputs.mjs';
+import {
+  accountPatch,
+  idParams,
+  mappingBody,
+  profilePatch,
+  projectParams,
+} from '#git/routes-manage.mjs';
+import { grantBody, releaseBody, signBody } from '#git/routes.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, AGENT, NODE, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const NO_SECRETS =
+  'Never a secret: public keys, fingerprints, expiry and the last check.';
+
+const DEVICE_OWNER = 'Only the token or session that started it reads it.';
+
+/** @type {Operation[]} */
+const ACCOUNTS = [
+  {
+    method: 'GET',
+    path: `${V1}/git/accounts`,
+    id: 'listGitAccounts',
+    tag: 'Git',
+    summary: 'List git accounts',
+    description: NO_SECRETS,
+    roles: READ,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/accounts`,
+    id: 'addGitAccount',
+    tag: 'Git',
+    summary: 'Add a git account',
+    description: 'With its `secret`, or `generate: true` for an SSH key.',
+    roles: ADMIN,
+    body: accountBody,
+    status: 201,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/git/accounts/:id`,
+    id: 'updateGitAccount',
+    tag: 'Git',
+    summary: 'Change a git account',
+    roles: ADMIN,
+    params: idParams,
+    body: accountPatch,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/git/accounts/:id`,
+    id: 'removeGitAccount',
+    tag: 'Git',
+    summary: 'Remove a git account',
+    roles: ADMIN,
+    params: idParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/accounts/:id/test`,
+    id: 'testGitAccount',
+    tag: 'Git',
+    summary: "Check a git account's credential",
+    description:
+      'Asks the host who the credential is, its scopes and expiry, and push access per repository.',
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/device`,
+    id: 'startGitDevice',
+    tag: 'Git',
+    summary: 'Start an OAuth device sign-in',
+    description: `Answers the code and the link to enter it at. ${DEVICE_OWNER}`,
+    roles: ADMIN,
+    body: deviceBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/device/:id/poll`,
+    id: 'pollGitDevice',
+    tag: 'Git',
+    summary: 'Poll an OAuth device sign-in once',
+    description: DEVICE_OWNER,
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/git/device/:id`,
+    id: 'cancelGitDevice',
+    tag: 'Git',
+    summary: 'Cancel an OAuth device sign-in',
+    description: DEVICE_OWNER,
+    roles: ADMIN,
+    params: idParams,
+  },
+];
+
+/** @type {Operation[]} */
+const PROFILES = [
+  {
+    method: 'GET',
+    path: `${V1}/git/profiles`,
+    id: 'listGitProfiles',
+    tag: 'Git',
+    summary: 'List commit profiles',
+    description: NO_SECRETS,
+    roles: READ,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/profiles`,
+    id: 'addGitProfile',
+    tag: 'Git',
+    summary: 'Add a commit profile',
+    description:
+      'A commit identity, with a signing key from `generate: true` or `privateKey`.',
+    roles: ADMIN,
+    body: profileBody,
+    status: 201,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/git/profiles/:id`,
+    id: 'updateGitProfile',
+    tag: 'Git',
+    summary: 'Change a commit profile',
+    roles: ADMIN,
+    params: idParams,
+    body: profilePatch,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/git/profiles/:id`,
+    id: 'removeGitProfile',
+    tag: 'Git',
+    summary: 'Remove a commit profile and its key',
+    roles: ADMIN,
+    params: idParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/profiles/:id/check`,
+    id: 'checkGitProfile',
+    tag: 'Git',
+    summary: "Check that the host lists a profile's key",
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+];
+
+/** @type {Operation[]} */
+export const GIT_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/git`,
+    id: 'getGit',
+    tag: 'Git',
+    summary: 'Read the git overview',
+    description:
+      'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`).',
+    roles: READ,
+  },
+  ...ACCOUNTS,
+  ...PROFILES,
+  {
+    method: 'GET',
+    path: `${V1}/git/mappings`,
+    id: 'listGitMappings',
+    tag: 'Git',
+    summary: 'List the project mappings',
+    roles: READ,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/git/mappings/:project`,
+    id: 'setGitMapping',
+    tag: 'Git',
+    summary: "Set a project's account and profile",
+    description: 'And whether its jobs get `gh` or `glab` signed in (`tools`).',
+    roles: ADMIN,
+    params: projectParams,
+    body: mappingBody,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/git/mappings/:project`,
+    id: 'removeGitMapping',
+    tag: 'Git',
+    summary: 'Put a project back on the defaults',
+    roles: ADMIN,
+    params: projectParams,
+    status: 204,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/git/doctor`,
+    id: 'getGitDoctor',
+    tag: 'Git',
+    summary: 'Read the git checks',
+    description: 'The git checks `vespiary doctor` shows, from stored results.',
+    roles: READ,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/sign`,
+    id: 'signGit',
+    tag: 'Git',
+    summary: 'Sign a commit or tag for a job',
+    description:
+      "With the key of the job's profile; `data` is the base64 payload git hands its signer.",
+    roles: AGENT,
+    body: signBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/cluster/git/grant`,
+    id: 'grantGit',
+    tag: 'Cluster',
+    summary: "Get a satellite job's git grant",
+    description:
+      "The primary's account and profile for a job the satellite holds, with short-lived credentials.",
+    roles: NODE,
+    body: grantBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/cluster/git/release`,
+    id: 'releaseGit',
+    tag: 'Cluster',
+    summary: "Revoke the tokens minted for a satellite's job",
+    roles: NODE,
+    body: releaseBody,
+  },
+];

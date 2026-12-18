@@ -22,14 +22,14 @@ import {
 
 /** @typedef {ModuleContext & { sources: () => SourcesDeps }} SourcesRouteContext */
 
-const remoteParams = z.strictObject({
+export const remoteParams = z.strictObject({
   id: z.string().min(1).max(MAX_ID_LENGTH),
 });
-const browseQuery = z.object({ path: z.string().max(4096).default('') });
-const pinBody = z.strictObject({
+export const browseQuery = z.object({ path: z.string().max(4096).default('') });
+export const pinBody = z.strictObject({
   fingerprint: z.string().trim().min(8).max(128),
 });
-const writesQuery = z.object({
+export const writesQuery = z.object({
   project: z.string().min(1).max(MAX_ID_LENGTH).optional(),
   state: z.enum(WRITE_STATES).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),

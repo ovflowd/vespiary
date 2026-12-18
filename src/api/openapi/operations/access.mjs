@@ -1,0 +1,245 @@
+import {
+  ceremonyBody,
+  codeBody,
+  inviteBody,
+  inviteParams,
+  passkeyParams,
+  registerOptionsBody,
+  sessionParams,
+} from '#api/auth/schemas.mjs';
+import { auditEntrySchema } from '#security/audit.mjs';
+import { auditQuery, checkBody } from '#security/routes.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, ORCHESTRATOR_OR_AGENT, PUBLIC, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const LIMITED =
+  'Has a lower rate limit of its own than the rest of the API, per client address.';
+
+/** @type {Operation[]} */
+const SECURITY = [
+  {
+    method: 'GET',
+    path: `${V1}/security/gate`,
+    id: 'getGate',
+    tag: 'Security',
+    summary: "Read the confirmation gate's config and rules",
+    roles: READ,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/security/gate/check`,
+    id: 'checkGate',
+    tag: 'Security',
+    summary: 'Dry-run the gate on a command or path',
+    description:
+      'What the gate would decide for a Bash `command`, or another tool on a `path`. Changes nothing, so the read roles may ask.',
+    roles: READ,
+    body: checkBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/security/gate/audit`,
+    id: 'readGateAudit',
+    tag: 'Security',
+    summary: "Read the gate's log",
+    description: 'Its last `tail` decisions.',
+    roles: ADMIN,
+    query: auditQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/security/gate/audit`,
+    id: 'recordGateDecision',
+    tag: 'Security',
+    summary: 'Report a gate decision',
+    description:
+      "What a gate hook sends. The daemon logs it with its own time and, for a job's token, the token's job.",
+    roles: ORCHESTRATOR_OR_AGENT,
+    body: auditEntrySchema,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/security/signer`,
+    id: 'getSigner',
+    tag: 'Security',
+    summary: "Read the commit signer's state",
+    roles: READ,
+  },
+];
+
+/** @type {Operation[]} */
+const SIGN_IN = [
+  {
+    method: 'GET',
+    path: `${V1}/auth/state`,
+    id: 'getAuthState',
+    tag: 'Sign-in',
+    summary: 'Read the sign-in state',
+    description:
+      "Whether setup is complete, whether the caller is signed in and as whom, and the instance's name. Never cached.",
+    roles: PUBLIC,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/setup/check`,
+    id: 'checkSetupCode',
+    tag: 'Sign-in',
+    summary: 'Check a setup code',
+    description: LIMITED,
+    roles: PUBLIC,
+    body: codeBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/invites/check`,
+    id: 'checkInvite',
+    tag: 'Sign-in',
+    summary: 'Check an invite code',
+    description: LIMITED,
+    roles: PUBLIC,
+    body: codeBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/login/options`,
+    id: 'startLogin',
+    tag: 'Sign-in',
+    summary: 'Start a passkey sign-in',
+    description: `The WebAuthn options for the browser, and the ceremony id to finish with. ${LIMITED}`,
+    roles: PUBLIC,
+    body: 'none',
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/login/verify`,
+    id: 'finishLogin',
+    tag: 'Sign-in',
+    summary: 'Finish a passkey sign-in',
+    description: `Sets the session cookie. ${LIMITED}`,
+    roles: PUBLIC,
+    body: ceremonyBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/logout`,
+    id: 'logout',
+    tag: 'Sign-in',
+    summary: 'Sign out',
+    description: 'Ends the session and clears its cookie.',
+    roles: PUBLIC,
+    body: 'none',
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/register/options`,
+    id: 'startRegistration',
+    tag: 'Sign-in',
+    summary: 'Start adding a passkey',
+    description: `With the setup code for the first passkey, an invite code, or from a signed-in session. ${LIMITED}`,
+    roles: PUBLIC,
+    body: registerOptionsBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/register/verify`,
+    id: 'finishRegistration',
+    tag: 'Sign-in',
+    summary: 'Finish adding a passkey',
+    description: `Starts a web session, unless the passkey was added from one. ${LIMITED}`,
+    roles: PUBLIC,
+    body: ceremonyBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/setup-code`,
+    id: 'createSetupCode',
+    tag: 'Sign-in',
+    summary: 'Create a fresh setup code',
+    description: 'Only until setup is complete; then a 409.',
+    roles: ADMIN,
+    body: 'none',
+    status: 201,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/auth/invites`,
+    id: 'listInvites',
+    tag: 'Sign-in',
+    summary: 'List open invites',
+    roles: ADMIN,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/invites`,
+    id: 'createInvite',
+    tag: 'Sign-in',
+    summary: 'Create an invite',
+    description: 'A link that adds one passkey, with its code in `url`.',
+    roles: ADMIN,
+    body: inviteBody,
+    status: 201,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/auth/invites/:id`,
+    id: 'revokeInvite',
+    tag: 'Sign-in',
+    summary: 'Revoke an invite',
+    roles: ADMIN,
+    params: inviteParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/auth/passkeys`,
+    id: 'listPasskeys',
+    tag: 'Sign-in',
+    summary: 'List passkeys',
+    roles: ADMIN,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/auth/passkeys/:id`,
+    id: 'removePasskey',
+    tag: 'Sign-in',
+    summary: 'Remove a passkey',
+    roles: ADMIN,
+    params: passkeyParams,
+    status: 204,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/auth/sessions`,
+    id: 'listSessions',
+    tag: 'Sign-in',
+    summary: 'List web sessions',
+    roles: ADMIN,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/auth/sessions/:id`,
+    id: 'revokeSession',
+    tag: 'Sign-in',
+    summary: 'Revoke a web session',
+    roles: ADMIN,
+    params: sessionParams,
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/sessions/revoke-all`,
+    id: 'revokeAllSessions',
+    tag: 'Sign-in',
+    summary: 'Revoke every web session',
+    description: "The caller's own included.",
+    roles: ADMIN,
+    body: 'none',
+  },
+];
+
+/** @type {Operation[]} */
+export const ACCESS_OPERATIONS = [...SECURITY, ...SIGN_IN];

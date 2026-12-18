@@ -27,19 +27,19 @@ import { signForJob } from './signing.mjs';
  * @typedef {ModuleContext & { host: HostDeps, devices: DeviceFlows }} GitRouteContext
  */
 
-const signBody = z.strictObject({
+export const signBody = z.strictObject({
   jobId: z.string().min(1).max(100).optional(),
   format: z.enum(['ssh', 'openpgp']),
   data: z.base64().max(Math.ceil((MAX_SIGN_BYTES * 4) / 3) + 4),
 });
 
-const grantBody = z.strictObject({
+export const grantBody = z.strictObject({
   jobId: z.string().min(1).max(100),
   leaseToken: z.string().min(1).max(200),
   purpose: z.enum(['job', 'push']).default('job'),
 });
 
-const releaseBody = z.strictObject({
+export const releaseBody = z.strictObject({
   jobId: z.string().min(1).max(100),
   leaseToken: z.string().min(1).max(200),
 });

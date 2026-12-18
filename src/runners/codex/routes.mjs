@@ -22,10 +22,10 @@ import {
 const poolParams = z.strictObject({
   pool: z.string().min(1).max(MAX_ID_LENGTH),
 });
-const slotBody = z
+export const slotBody = z
   .strictObject({ slot: z.number().int().min(1).optional() })
   .default({});
-const slotQuery = z.object({
+export const slotQuery = z.object({
   slot: z.coerce.number().int().min(1).optional(),
 });
 

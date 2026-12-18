@@ -81,6 +81,15 @@ export const VENDOR = [
 export const isTestPath = path => path.split(/[\\/]/).includes('__tests__');
 
 /**
+ * Whether a path below web/ is in `vendor/`: other projects' builds, which
+ * the routes that use them read on demand rather than at start.
+ *
+ * @param {string} path - A path relative to web/
+ * @returns {boolean} True below `web/vendor`
+ */
+export const isVendoredPath = path => path.split(/[\\/]/)[0] === 'vendor';
+
+/**
  * A path relative to a root, with forward slashes as URLs use.
  *
  * @param {string} root - The root directory
@@ -176,7 +185,8 @@ export const loadVendor = async () => {
 };
 
 /**
- * Reads the dashboard's modules and styles, minus the page and the tests.
+ * Reads the dashboard's modules and styles, minus the page, the tests and
+ * the vendored builds.
  *
  * @returns {Promise<Map<string, Asset>>} The assets by URL path under /ui/
  */
@@ -188,7 +198,10 @@ export const loadUi = async () => {
   for (const path of paths) {
     const rel = urlPath(WEB_DIR, path);
     const served =
-      rel !== 'index.html' && !isTestPath(rel) && CONTENT_TYPES[extname(path)];
+      rel !== 'index.html' &&
+      !isTestPath(rel) &&
+      !isVendoredPath(rel) &&
+      CONTENT_TYPES[extname(path)];
 
     if (served) {
       const body = await readFile(path);
