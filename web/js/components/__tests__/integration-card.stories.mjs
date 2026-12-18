@@ -233,3 +233,49 @@ export const UnknownKind = {
       <${IntegrationCard} ...${args} />
     </div>`,
 };
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const AllGroups = {
+  render: () =>
+    html`<div class="integration-groups">
+      ${[
+        [
+          'git',
+          'Git hosts',
+          'No git accounts yet. Jobs use the daemon user’s own git credentials.',
+        ],
+        ['file', 'File remotes', 'No file remotes yet.'],
+        ['ci', 'CI', 'No CI connections yet.'],
+      ].map(
+        ([group, name, text]) =>
+          html`<section class="stack integration-group">
+            <h2>${name}</h2>
+            <div class="integration-grid">
+              <${EmptyIntegrationCard}
+                group=${group}
+                text=${text}
+                label=${`Connect ${name}`}
+                onConnect=${() => {}}
+              />
+            </div>
+          </section>`
+      )}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const groups = canvasElement.querySelectorAll('.integration-group');
+    const first = groups[0].getBoundingClientRect();
+    const card = groups[0]
+      .querySelector('.integration-card')
+      ?.getBoundingClientRect();
+    for (const group of groups) {
+      if (group.getBoundingClientRect().left > first.left) {
+        const box = group
+          .querySelector('.integration-card')
+          ?.getBoundingClientRect();
+        await expect(group.getBoundingClientRect().top).toBe(first.top);
+        await expect(box?.top).toBe(card?.top);
+        await expect(box?.height).toBe(card?.height);
+      }
+    }
+  },
+};

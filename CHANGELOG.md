@@ -399,6 +399,9 @@ Each release's notes are its section of this file (see
 - Fixed: every daemon restart of a standalone node added two `leader.changed` events (a step-down
   and the same node leading again) to Recent events. Only a change of the leading node is recorded
   now, and the orchestrator's resume prompt leaves out the repeats older releases recorded.
+- Settings groups now have tabs with direct links. Search opens the matching tab, and the
+  terminal button beside the section title shows its CLI commands.
+- Integration cards in the same row now line up on the All page.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

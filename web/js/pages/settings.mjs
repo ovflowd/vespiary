@@ -1,5 +1,6 @@
 import { useMemo } from 'preact/hooks';
 
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Notice } from '../components/notice.mjs';
 import { SettingsMatches } from '../components/schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../components/settings-nav.mjs';
@@ -20,7 +21,7 @@ import {
   settingsIndex,
   settingsPath,
 } from '../lib/settings-search.mjs';
-import { SectionEditor } from './settings/section-editor.mjs';
+import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches as Matches } from '../lib/settings-search.mjs' */
@@ -38,6 +39,15 @@ const NO_MATCHES = new Set();
  * @returns {Markup} The card
  */
 const SectionCard = ({ sections, current, tab, query, matches }) => {
+  const here = matches?.sections.get(current);
+  const schema = sections[current];
+  const tabs = useSectionTabs({
+    section: current,
+    schema,
+    tab,
+    query,
+    matches: here,
+  });
   if (!Object.hasOwn(sections, current)) {
     return html`<${Card}>
       <${Empty} title=${`There is no settings section named “${current}”`}>
@@ -46,9 +56,15 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
     <//>`;
   }
 
-  const here = matches?.sections.get(current);
+  const commands = [
+    `vespiary config get ${tabs.path}`,
+    `vespiary config set ${tabs.path}.<key> <value>`,
+  ];
 
-  return html`<${Card} title=${humanize(current)}>
+  return html`<${Card}
+    title=${humanize(current)}
+    actions=${html`<${CliCommands} commands=${commands} />`}
+  >
     <p class="muted">${SECTION_DESCRIPTIONS[current] ?? ''}</p>
     ${
       matches && !here && matches.sections.size > 0
@@ -58,14 +74,7 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
         : null
     }
     <${SettingsMatches.Provider} value=${matches?.paths ?? NO_MATCHES}>
-      <${SectionEditor}
-        key=${current}
-        section=${current}
-        schema=${sections[current]}
-        tab=${tab}
-        query=${query}
-        matches=${here}
-      />
+      <${SectionEditor} section=${current} tabs=${tabs} matches=${here} />
     <//>
   <//>`;
 };
@@ -120,6 +129,7 @@ export const SettingsPage = ({ section, tab }) => {
         />
       </div>
       <${SectionCard}
+        key=${current}
         sections=${sections}
         current=${current}
         tab=${tab}

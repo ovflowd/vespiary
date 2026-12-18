@@ -40,28 +40,45 @@ const isGroup = schema =>
   typeof schema.properties === 'object';
 
 /**
- * The entries of a section made only of entries of one kind, such as one per
- * provider: every property is an object, and they all share some keys. Each
- * entry gets its own tab.
+ * Give each top-level group a tab when there are at least two. Keep
+ * standalone settings together under General at their original paths.
  *
  * @param {any} schema - The section's JSON Schema
- * @returns {string[] | null} The entry keys, or null for a section edited as
- * one form
+ * @returns {string[] | null} Tab keys, or null for a single form
  */
 export const entryKeys = schema => {
   const children = Object.entries(schema?.properties ?? {});
-  if (children.length < 2 || !children.every(([, child]) => isGroup(child))) {
+  const groups = children
+    .filter(([, child]) => isGroup(child))
+    .map(([key]) => key);
+  if (
+    groups.length < 2 ||
+    (groups.includes('general') && groups.length < children.length)
+  ) {
     return null;
   }
 
-  const [first, ...rest] = children.map(([, child]) =>
-    Object.keys(child.properties)
-  );
-  const shared = (first ?? []).filter(key =>
-    rest.every(keys => keys.includes(key))
+  return groups.length === children.length ? groups : [...groups, 'general'];
+};
+
+/**
+ * Resolve a tab to the schema and key it edits. General edits a subset
+ * of the section itself.
+ *
+ * @param {any} schema - The section schema
+ * @param {string | null} entry - The selected tab
+ * @returns {{ key: string | null, schema: any }} The form target
+ */
+export const entryForm = (schema, entry) => {
+  if (!entry || isGroup(schema.properties[entry])) {
+    return { key: entry, schema: entry ? schema.properties[entry] : schema };
+  }
+
+  const properties = Object.fromEntries(
+    Object.entries(schema.properties).filter(([, child]) => !isGroup(child))
   );
 
-  return shared.length > 0 ? children.map(([key]) => key) : null;
+  return { key: null, schema: { ...schema, properties } };
 };
 
 /**
@@ -116,7 +133,13 @@ export const settingsIndex = sections => {
     }
 
     for (const entry of entries) {
-      collect(schema.properties[entry], [entry], { section, entry }, items);
+      const form = entryForm(schema, entry);
+      collect(
+        form.schema,
+        form.key ? [form.key] : [],
+        { section, entry },
+        items
+      );
     }
   }
 
