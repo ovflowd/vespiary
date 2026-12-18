@@ -277,11 +277,13 @@ const lsRemoteBranches = async (deps, account, url) => {
   const repo = parseRemote(url);
 
   if (!repo) {
-    throw invalid(`${url} is not a git URL Vespiary can reach`);
+    throw invalid(`${redactUrl(url)} is not a git URL Vespiary can reach`);
   }
 
   if (repo.host !== account.host) {
-    throw invalid(`${url} is not on ${account.host}, ${account.label}'s host`);
+    throw invalid(
+      `${redactUrl(url)} is not on ${account.host}, ${account.label}'s host`
+    );
   }
 
   const transport = await transportFor(deps, account, repo);

@@ -231,6 +231,18 @@ describe('importing from Git accounts', () => {
       repoBranches(depsWith(host), 'forge', 'https://elsewhere.example/r.git'),
       /not on git\.example/
     );
+    const prefix = 'https://user@example.org:dummy @secret@primary.example.com';
+    await assert.rejects(repoBranches(depsWith(host), 'forge', `${prefix}/x`), {
+      message:
+        "https://primary.example.com/x is not on git.example, forge's host",
+    });
+    await assert.rejects(
+      repoBranches(depsWith(host), 'forge', `${prefix}:bad/x`),
+      {
+        message:
+          'https://primary.example.com:bad/x is not a git URL Vespiary can reach',
+      }
+    );
     const project = await importGitProject(depsWith(host), {
       account: 'forge',
       repo: 'https://git.example/team/r.git',

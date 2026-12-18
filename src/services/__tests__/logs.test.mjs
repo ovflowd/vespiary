@@ -10,8 +10,11 @@ import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
 /** @import { TestServices } from '#test/types.d.ts' */
 
 it('strips through the last authority @, including malformed URLs', () => {
+  const notice = 'https://host failed, contact ops@example.org';
+  assert.equal(scrubText(notice), notice);
   for (const info of [
     'test@example.org:dummy @secret',
+    'user:two words',
     'test@example.org:dummysecret',
     'test@example.org:dummy@secret',
   ]) {

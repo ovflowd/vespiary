@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -169,7 +170,7 @@ describe('job workspaces', () => {
     assert.equal(git(bare, ['rev-parse', 'main']), old);
   });
 
-  it('fails closed on downgrade or an undisclosed alias at a protected tip', async t => {
+  it('rejects downgrade and a hidden alias even with a forged job receipt', async t => {
     const { source, manager, deps } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
@@ -207,6 +208,13 @@ describe('job workspaces', () => {
     const downgraded = await finalize();
     assert.match(downgraded.error ?? '', /Enable Git protocol v2/);
     downgrade = false;
+    const dir = deps.paths.job(task.id).dir;
+    await mkdir(dir, { recursive: true });
+    const hash = createHash('sha256').update(bare).digest('hex');
+    await writeFile(
+      join(dir, 'created-branch'),
+      `${hash} refs/heads/topic ${old.trim()}`
+    );
     const hidden = await finalize();
     assert.match(hidden.error ?? '', /shares a protected branch commit/);
     assert.equal(git(bare, ['rev-parse', 'main']), old);

@@ -9,6 +9,7 @@ import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { assertJobBranch, isProtectedBranch } from '#services/job-branch.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { stateDir } from './state.mjs';
 
 /**
  * @import {
@@ -213,8 +214,11 @@ const inspectBranch = async (context, input, pushOptions, branch) => {
     return tips;
   }
   const { expected, protectedTip } = tips;
-  // Bind the job-local record to the remote without storing its credentials.
-  const receipt = join(context.paths.job(input.job.id).dir, 'created-branch');
+  // The agent can forge a receipt in the job directory. Keep it with daemon state.
+  const receipt = join(
+    stateDir(context.paths),
+    `${input.job.id}.created-branch`
+  );
   const hash = createHash('sha256').update(remote.trim()).digest('hex');
   const key = `${hash} ${destination}`;
   const previous = await readTextFile(receipt, { maxBytes: 4096 }).catch(
