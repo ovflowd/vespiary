@@ -163,7 +163,7 @@ const NavLink = ({ item }) => {
  *
  * @returns {Markup} The nav element
  */
-const Navigation = () =>
+export const Navigation = () =>
   html`<nav aria-label="Main">
     ${NAV_GROUPS.map(
       ([group, items = []]) =>

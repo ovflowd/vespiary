@@ -111,6 +111,11 @@ Each release's notes are its section of this file (see
   accounts test …`, `sudo vespiary install runners`) as code with a copy button. Long messages
   wrap, and the list has a loading and an empty state.
 
+- The sidebar's current page reads like a selected tab: its name and icon in the accent colour with
+  the bar at its edge, without the tinted fill, in both themes; hovering it shows the same grey as
+  the other entries. The Requests list, the Settings sections and the Setup wizard's steps mark
+  theirs the same way, with the bar under the current one where they sit in a row on a phone.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

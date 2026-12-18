@@ -295,11 +295,26 @@ hr {
 .nav a:hover {
   background: var(--surface-2);
 }
+/* The current page reads like the selected tab: accent text and a bar at
+   its edge, no fill, so hover keeps its own grey. */
 .nav a[aria-current='page'] {
-  background: var(--accent-soft);
-  color: var(--text);
+  color: var(--accent);
   font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   box-shadow: inset 3px 0 0 var(--accent);
+}
+/* An open request's sender and preview stay as light as the other rows'. */
+.nav a[aria-current='page'] .muted {
+  font-weight: 400;
+}
+@media (forced-colors: active) {
+  /* High contrast drops the inset bar. Focus keeps its own ring, so tabbing
+     onto the current entry still changes what shows. */
+  .nav a[aria-current='page']:not(:focus-visible),
+  .steps [aria-current='step']:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .nav .count {
   margin-left: auto;
@@ -1514,8 +1529,10 @@ dialog header h2 {
   color: var(--surface);
 }
 .steps [aria-current='step'] {
-  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .steps [aria-current='step']::before {
   border-color: var(--accent);
@@ -1540,6 +1557,12 @@ dialog header h2 {
   }
   .wizard .nav a {
     white-space: nowrap;
+  }
+  /* In a row the bar goes under the current item, as under a tab. */
+  .steps [aria-current='step'],
+  .wizard .nav a[aria-current='page'] {
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    box-shadow: inset 0 -3px 0 var(--accent);
   }
 }
 
