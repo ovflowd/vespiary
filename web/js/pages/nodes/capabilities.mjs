@@ -29,17 +29,14 @@ const confirmNoAgents = node =>
   });
 
 /**
- * Where a runner node's pools are managed, and what only the node itself
- * can do.
+ * Where a runner node's pools are managed. How instances that sign in one by
+ * one (Codex) do it is on that page, with the pool.
  *
  * @returns {Markup} The note
  */
 const RunnersNote = () =>
   html`<p class="muted small">
-    Pools are added and managed on the
-    <a href=${href('/runners')}>Runners</a> page. Instances that sign in one by
-    one (Codex) do it as their own user, from this node's own dashboard or
-    <code>vespiary runners login</code> and <code>pair</code> there.
+    Its pools are on the <a href=${href('/runners')}>Runners</a> page.
   </p>`;
 
 /**

@@ -129,7 +129,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/nodes-dark.png">
-        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and two satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour and capabilities">
+        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour, capabilities, and each node's Info, Update, Housekeeping and Files">
       </picture>
     </td>
     <td width="50%">

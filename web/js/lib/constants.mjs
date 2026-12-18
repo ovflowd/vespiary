@@ -12,6 +12,9 @@ export const JOB_STATES = [
 ];
 /** The states in which a node holds the job. */
 export const ACTIVE_STATES = ['leased', 'running'];
+
+/** Vespiary's docs, on GitHub, for links out of the dashboard. */
+export const DOCS_URL = 'https://github.com/ovflowd/vespiary/blob/main/docs';
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
 export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
 export const CHAT_KINDS = ['dm', 'group'];

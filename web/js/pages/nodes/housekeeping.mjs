@@ -4,9 +4,10 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { Notice } from '../../components/notice.mjs';
 import {
   Badge,
-  Card,
+  CliHint,
   DataTable,
   ErrorNotice,
   Loading,
@@ -17,6 +18,7 @@ import { bytes, pct } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { unreachable } from './reach.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 
@@ -85,16 +87,17 @@ const JanitorReport = ({ report }) =>
   </div>`;
 
 /**
- * Runs the janitor, asking first when it is a real run.
+ * Runs the janitor on a node, asking first when it is a real run.
  *
+ * @param {any} node - The node
  * @param {{ apply: boolean, full: boolean }} options - Whether to delete
  * anything, and whether to clean everything past its retention
  * @returns {Promise<any>} The new report, or null when the user backed out
  */
-const runJanitor = async ({ apply, full }) => {
+const runJanitor = async (node, { apply, full }) => {
   if (apply) {
     const ok = await confirmAction({
-      title: 'Clean up now?',
+      title: `Clean up ${node.name} now?`,
       body: 'Runs what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Data, keys, job results and dirty worktrees are never touched.',
       confirmLabel: 'Clean up',
       danger: true,
@@ -104,11 +107,11 @@ const runJanitor = async ({ apply, full }) => {
     }
   }
 
-  const result = await api.post('/janitor/run', { apply, full });
+  const result = await api.post('/janitor/run', { node: node.id, apply, full });
   toast(
     apply
-      ? `Freed about ${bytes(result.report.reclaimableBytes)}.`
-      : 'Dry run finished.',
+      ? `Freed about ${bytes(result.report.reclaimableBytes)} on ${node.name}.`
+      : `Dry run on ${node.name} finished.`,
     'ok'
   );
 
@@ -116,33 +119,66 @@ const runJanitor = async ({ apply, full }) => {
 };
 
 /**
- * The janitor's last pass on the node serving the dashboard (GET
- * /janitor/report), with a dry run and a real run.
+ * The Full pass option and the two runs, or why they cannot run from here.
  *
- * @param {{ nodeName: string | undefined }} props - Name of the node serving
- * the dashboard
- * @returns {Markup} The card
+ * @param {{ node: any, blocked: string | null, onReport: (report: any) => void }}
+ * props - The node, why it cannot run from here, and what to do with a new
+ * report
+ * @returns {Markup} The controls, or the reason
  */
-export const JanitorCard = ({ nodeName }) => {
-  const stored = useResource(
-    signal => api.get('/janitor/report', { signal }),
-    []
-  );
-  const [fresh, setFresh] = useState(/** @type {any} */ (null));
+const JanitorControls = ({ node, blocked, onReport }) => {
   const [full, setFull] = useState(false);
-  const report = fresh ?? stored.data?.report ?? null;
+
+  if (blocked) {
+    return html`<${Notice} tone="info">${blocked}<//>`;
+  }
 
   /** @param {boolean} apply - Whether to delete anything */
   const run = async apply => {
-    const next = await runJanitor({ apply, full });
+    const next = await runJanitor(node, { apply, full });
     if (next) {
-      setFresh(next);
+      onReport(next);
     }
   };
 
+  return html`<div class="janitor-controls">
+    <${CheckField}
+      label="Full pass"
+      checked=${full}
+      onChange=${setFull}
+      hint="Clean everything past its retention, even when the disk is not under pressure."
+    />
+    <div class="row">
+      <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
+      <${ActionButton} class="small danger" onClick=${() => run(true)}
+        >Clean up now<//
+      >
+    </div>
+  </div>`;
+};
+
+/**
+ * The last janitor pass on a node, read where the node keeps it (GET
+ * /janitor/report), and the runs.
+ *
+ * @param {{ node: any, blocked: string | null }} props - The node, and why
+ * a pass cannot run from here
+ * @returns {Markup} The report and controls
+ */
+const ReportAndRuns = ({ node, blocked }) => {
+  const stored = useResource(
+    signal =>
+      api.get(`/janitor/report?node=${encodeURIComponent(node.id)}`, {
+        signal,
+      }),
+    [node.id]
+  );
+  const [fresh, setFresh] = useState(/** @type {any} */ (null));
+  const report = fresh ?? stored.data?.report ?? null;
+
   /** @type {Markup} */
   let body = html`<p class="muted small">
-    No janitor pass has run on this node yet.
+    No janitor pass has run on ${node.name} yet.
   </p>`;
   if (stored.loading) {
     body = html`<${Loading} />`;
@@ -150,30 +186,38 @@ export const JanitorCard = ({ nodeName }) => {
     body = html`<${JanitorReport} report=${report} />`;
   }
 
-  return html`<${Card}
-    title=${`Disk cleanup${nodeName ? ` on ${nodeName}` : ''}`}
-  >
-    <div class="card-flow">
-      <${ErrorNotice} error=${stored.error} retry=${stored.reload} />
-      ${body}
-      <div class="janitor-controls">
-        <${CheckField}
-          label="Full pass"
-          checked=${full}
-          onChange=${setFull}
-          hint="Clean everything past its retention, even when the disk is not under pressure."
-        />
-        <div class="row">
-          <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
-          <${ActionButton} class="small danger" onClick=${() => run(true)}
-            >Clean up now<//
-          >
-        </div>
-      </div>
-      <p class="muted small">
-        From the CLI: <code>vespiary janitor report</code> for the last pass,
-        <code>vespiary janitor run --apply</code> to clean up.
-      </p>
-    </div>
-  <//>`;
+  return html`<div class="card-flow">
+    <${ErrorNotice} error=${stored.error} retry=${stored.reload} />
+    ${stored.error ? null : body}
+    <${JanitorControls} node=${node} blocked=${blocked} onReport=${setFresh} />
+  </div>`;
+};
+
+/**
+ * Housekeeping on one node: its disk, its last janitor pass and what that
+ * pass freed or could free, with a dry run and a real one. A satellite is
+ * reached over its tunnel; a member's report is in the store they share, but
+ * its passes run on it.
+ *
+ * @param {{ node: any, selfId: string | undefined }} props - The node, and
+ * the node serving the dashboard
+ * @returns {Markup} The dialog's content
+ */
+export const Housekeeping = ({ node, selfId }) => {
+  const unread =
+    node.role === 'satellite'
+      ? unreachable(node, selfId, 'janitor.report', 'Housekeeping')
+      : null;
+
+  return html`<div class="card-flow">
+    ${
+      unread
+        ? html`<${Notice} tone="info">${unread}<//>`
+        : html`<${ReportAndRuns}
+            node=${node}
+            blocked=${unreachable(node, selfId, 'janitor.run', 'a pass')}
+          />`
+    }
+    <${CliHint} cli=${`vespiary janitor run --node ${node.id}`} />
+  </div>`;
 };

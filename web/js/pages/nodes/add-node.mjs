@@ -1,0 +1,214 @@
+import { useState } from 'preact/hooks';
+
+import { SubmitButton } from '../../components/buttons.mjs';
+import { Modal } from '../../components/dialog.mjs';
+import {
+  CheckField,
+  Fieldset,
+  FormActions,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
+import { Notice } from '../../components/notice.mjs';
+import { Snippet } from '../../components/snippet.mjs';
+import { CliHint, FormError } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { DOCS_URL } from '../../lib/constants.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+const DAY_SEC = 86_400;
+
+/** How long a new node's token lives; the node stops working after it. */
+const EXPIRIES = [
+  { value: '', label: 'Never' },
+  { value: String(DAY_SEC), label: '1 day' },
+  { value: String(7 * DAY_SEC), label: '7 days' },
+  { value: String(30 * DAY_SEC), label: '30 days' },
+  { value: String(90 * DAY_SEC), label: '90 days' },
+];
+
+/** What a new node may do, with where each runs. */
+const CAPABILITIES = /** @type {const} */ ([
+  ['agents', 'Agents', 'Runs agent jobs. Linux; a Mac runs local models only.'],
+  ['runners', 'Runners', 'Hosts runner pools. Linux only.'],
+  ['files', 'Files', 'Shares folders its own config names. Any platform.'],
+]);
+
+/**
+ * The capability checkboxes of a new node.
+ *
+ * @param {{ value: string[], onChange: (value: string[]) => void }} props
+ * - The capabilities picked and the change handler
+ * @returns {Markup} The fieldset
+ */
+const CapabilityChoice = ({ value, onChange }) =>
+  html`<${Fieldset} legend="What it does">
+    ${CAPABILITIES.map(
+      ([capability, label, hint]) =>
+        html`<${CheckField}
+          label=${label}
+          hint=${hint}
+          checked=${value.includes(capability)}
+          onChange=${(/** @type {boolean} */ on) =>
+            onChange(
+              on
+                ? [...value, capability]
+                : value.filter(item => item !== capability)
+            )}
+        />`
+    )}
+  <//>`;
+
+/**
+ * The form that names the new node and creates its token.
+ *
+ * @param {{ onCreated: (created: any) => void, onCancel: () => void }} props
+ * - What to do with the new token and command, and how to back out
+ * @returns {Markup} The form's fields and buttons
+ */
+const AddNodeForm = ({ onCreated, onCancel }) => {
+  const [name, setName] = useState('');
+  const [ttl, setTtl] = useState('');
+  const [capabilities, setCapabilities] = useState(['agents']);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+
+  /** Creates the token and hands it over, once. */
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+
+    try {
+      const created = await api.post('/nodes/join-tokens', {
+        name: name.trim(),
+        ttlSec: ttl ? Number(ttl) : null,
+        capabilities,
+      });
+
+      toast(`Token for ${created.token.label} created.`, 'ok');
+      onCreated(created);
+    } catch (caught) {
+      setError(/** @type {Error} */ (caught).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<form
+    class="stack"
+    onSubmit=${(/** @type {SubmitEvent} */ event) => {
+      event.preventDefault();
+      void submit();
+    }}
+  >
+    <p class="muted small">
+      Another machine joins this one with a <code>node</code> token, over HTTPS,
+      and needs no open port: it connects out.
+    </p>
+    <${TextField}
+      label="Name"
+      value=${name}
+      onInput=${setName}
+      placeholder="gpu-box"
+      hint="The node's name and the token's label."
+      required=${true}
+    />
+    <${CapabilityChoice} value=${capabilities} onChange=${setCapabilities} />
+    <${SelectField}
+      label="Token expires"
+      value=${ttl}
+      onChange=${setTtl}
+      options=${EXPIRIES}
+      hint="The node stops working when its token expires."
+    />
+    <${FormError} message=${error} />
+    <${FormActions}>
+      <button type="button" onClick=${onCancel}>Cancel</button>
+      <${SubmitButton} busy=${busy} disabled=${!name.trim()}>Create token<//>
+    <//>
+  </form>`;
+};
+
+/**
+ * The join command, shown once: the token in it is not stored anywhere it
+ * could be read back.
+ *
+ * @param {{ created: any, onDone: () => void }} props - The answer of POST
+ * /nodes/join-tokens, and how to close
+ * @returns {Markup} The command and what to do with it
+ */
+const JoinCommand = ({ created, onDone }) =>
+  html`<div class="stack">
+    <${Notice} tone="warn" title="Shown once">
+      Copy the command now: the token in it is not shown again. If it is lost,
+      revoke it under Security and add the node again.
+    <//>
+    <p>Run this on ${created.token.label}, where Vespiary is installed:</p>
+    <${Snippet}
+      text=${created.command}
+      label="Copy command"
+      caption="The join command"
+    />
+    <p class="muted small">
+      The token stays out of <code>ps</code>, but a shell keeps what you paste
+      in its history: start the command with a space where the shell skips those
+      (bash's <code>ignorespace</code>, zsh's <code>HIST_IGNORE_SPACE</code>),
+      or clear it from the history after.
+    </p>
+    ${created.warnings.map(
+      (/** @type {string} */ warning) =>
+        html`<${Notice} tone="warn">${warning}<//>`
+    )}
+    <p class="muted small">
+      It appears on this page once it joins, and binds the token to itself. For
+      failover of the orchestrator rather than more capacity, run members on a
+      shared PostgreSQL instead (<a
+        href=${`${DOCS_URL}/cluster.md#members`}
+        target="_blank"
+        rel="noopener noreferrer"
+        >cluster docs</a
+      >).
+    </p>
+    <${FormActions}>
+      <button type="button" class="primary" onClick=${onDone}>Done</button>
+    <//>
+  </div>`;
+
+/**
+ * The steps of adding a node: the form, then the command. It holds the new
+ * token, and the dialog renders it only while open, so closing the dialog in
+ * any way (Done, Cancel, the close button, Escape) forgets the token.
+ *
+ * @param {{ onClose: () => void }} props - How to close the dialog
+ * @returns {Markup} The form, or the command once the token exists
+ */
+export const AddNodeFlow = ({ onClose }) => {
+  const [created, setCreated] = useState(/** @type {any} */ (null));
+
+  return created
+    ? html`<${JoinCommand} created=${created} onDone=${onClose} />`
+    : html`<${AddNodeForm} onCreated=${setCreated} onCancel=${onClose} />`;
+};
+
+/**
+ * Adds a node: names it, picks what it does, creates its token and shows the
+ * one command that joins it, once. It keeps no state of its own: the token
+ * lives in `AddNodeFlow`, which the modal drops when it closes.
+ *
+ * @param {{ open: boolean, onClose: () => void }} props - Whether the dialog
+ * is open, and how to close it
+ * @returns {Markup} The dialog
+ */
+export const AddNodeDialog = ({ open, onClose }) =>
+  html`<${Modal}
+    open=${open}
+    title="Add a node"
+    onClose=${onClose}
+    wide=${true}
+  >
+    <${AddNodeFlow} onClose=${onClose} />
+    <${CliHint} cli="vespiary nodes add <name> --capabilities agents" />
+  <//>`;

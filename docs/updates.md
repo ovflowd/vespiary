@@ -5,12 +5,17 @@ relies on (Node.js, git, tmux, bubblewrap, and the OpenSSH client and Docker whe
 the runtimes its integrations use (Ollama, when it is there) and Vespiary itself. Next to each it
 shows the latest version and where that came from.
 
-The dashboard's **Updates** page shows it per node. `vespiary updates ls` lists only what can
-be updated, a newer version, one on disk waiting for a restart or a tool Vespiary needs that is
-not installed, with its update or the command to run. It names the components whose latest
-version could not be told (the lookup failed, or the install is one Vespiary cannot follow),
-which may be out of date, rather than calling their node up to date. `--all` lists every
-component; `--json` always has every component.
+The dashboard's **Updates** page lists, across every node, only what can be updated: a newer
+version, one on disk waiting for a restart, or a tool Vespiary needs that is not installed, each
+with its update or the command to run. When nothing can, it says everything is up to date and when
+the nodes last checked. A component whose latest version could not be told (its lookup failed, or
+it was installed in a way Vespiary cannot follow, such as Homebrew) may be out of date, so it is
+named under the list instead, and with one the page only says there is nothing to update. A
+system tool of a container image is not: the image's update brings it. An agent CLI that is not
+installed is a choice, not an update, and shows only in Info. On the **Nodes** page, each node's
+**Update** shows that node's updates the same way, and its **Info** every component with its
+installed and latest version, where the latest came from and its status. `vespiary updates ls`
+lists the updates too, and `--all` every component; `--json` always has every component.
 
 Vespiary applies only what the daemon can do as itself: updating an agent CLI it can write to. For
 everything that needs root or a restart of the daemon, it shows the exact command to run, and the

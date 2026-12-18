@@ -1,0 +1,148 @@
+import { ActionButton } from '../../components/buttons.mjs';
+import { Entry, KeyValues } from '../../components/key-values.mjs';
+import {
+  Badge,
+  CliHint,
+  ErrorNotice,
+  Loading,
+  Time,
+} from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { DASH } from '../../lib/format.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import {
+  AvailableUpdates,
+  CheckedLine,
+  checkNode,
+  ComponentsTable,
+} from '../updates/node-updates.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** How often an open dialog reloads, to follow a pending update. */
+const REFRESH_MS = 5000;
+
+/**
+ * One node's row of GET /updates, kept fresh while the dialog is open.
+ *
+ * @param {string} nodeId - The node
+ * @returns {{ row: any, loading: boolean, error: unknown, reload: () => Promise<void> }}
+ * The row (null until loaded, or for a node the updates module does not
+ * know), and the load's state
+ */
+const useNodeUpdates = nodeId => {
+  const updates = useResource(signal => api.get('/updates', { signal }), [], {
+    events: ['node.*'],
+    intervalMs: REFRESH_MS,
+  });
+  /** @type {any[]} */
+  const nodes = updates.data?.nodes ?? [];
+
+  return {
+    row: nodes.find(node => node.id === nodeId) ?? null,
+    loading: updates.loading,
+    error: updates.error,
+    reload: updates.reload,
+  };
+};
+
+/**
+ * What can be updated on one node, with the same rules as the Updates page:
+ * an agent CLI updates after the node drains and once typed to confirm, and
+ * whatever needs root shows its command.
+ *
+ * @param {{ node: any }} props - The node (a /cluster/status entry)
+ * @returns {Markup} The dialog's content
+ */
+export const NodeUpdatesPanel = ({ node }) => {
+  const { row, loading, error, reload } = useNodeUpdates(node.id);
+
+  if (loading) {
+    return html`<${Loading} />`;
+  }
+
+  if (!row) {
+    return error
+      ? html`<${ErrorNotice} error=${error} retry=${reload} />`
+      : html`<p class="muted small">
+          ${node.name} has not reported its versions yet.
+        </p>`;
+  }
+
+  /** Checks the node and reloads. */
+  const check = async () => {
+    await checkNode(row);
+    await reload();
+  };
+
+  return html`<div class="card-flow">
+    <${ErrorNotice} error=${error} retry=${reload} />
+    <div class="row between">
+      <${CheckedLine} node=${row} />
+      <${ActionButton} class="small" onClick=${check}>Check now<//>
+    </div>
+    <${AvailableUpdates} node=${row} reload=${reload} />
+    <p class="muted small">
+      Installed versions are under Info; every node's updates are on the
+      <a href=${href('/updates')}>Updates</a> page.
+    </p>
+    <${CliHint} cli=${`vespiary updates ls --node ${node.id}`} />
+  </div>`;
+};
+
+/**
+ * Who a node is: its id, role, platform, version, what it does and since
+ * when it runs.
+ *
+ * @param {{ node: any }} props - The node (a /cluster/status entry)
+ * @returns {Markup} The key-value list
+ */
+const NodeFacts = ({ node }) =>
+  html`<${KeyValues} small=${true}>
+    <${Entry} term="Id"><code>${node.id}</code><//>
+    <${Entry} term="Role">${node.role}${node.leader ? ', leader' : ''}<//>
+    <${Entry} term="Vespiary">${node.version}<//>
+    <${Entry} term="Platform">${node.platform ?? DASH}<//>
+    <${Entry} term="Address">${node.address ?? DASH}<//>
+    <${Entry} term="Capabilities"
+      >${node.capabilities?.length ? node.capabilities.join(', ') : 'none'}<//
+    >
+    <${Entry} term="Labels"
+      >${node.labels?.length ? node.labels.join(', ') : DASH}<//
+    >
+    <${Entry} term="Started"><${Time} at=${node.startedAt} /><//>
+    ${
+      node.tunnel
+        ? html`<${Entry} term="Tunnel"
+            >${node.tunnel.connected ? html`<${Badge} tone="ok">up<//> since <${Time} at=${node.tunnel.since} />` : html`<${Badge} tone="neutral">down<//>`}<//
+          >`
+        : null
+    }
+  <//>`;
+
+/**
+ * A node's facts and every component it runs, with its installed and latest
+ * versions, where the latest came from and its status: up-to-date ones too,
+ * which the Updates page leaves out.
+ *
+ * @param {{ node: any }} props - The node (a /cluster/status entry)
+ * @returns {Markup} The dialog's content
+ */
+export const NodeInfo = ({ node }) => {
+  const { row, loading, error, reload } = useNodeUpdates(node.id);
+
+  return html`<div class="card-flow">
+    <${NodeFacts} node=${node} />
+    <h3>Versions</h3>
+    <${ErrorNotice} error=${error} retry=${reload} />
+    ${loading ? html`<${Loading} />` : null}
+    ${
+      row
+        ? html`<${CheckedLine} node=${row} /><${ComponentsTable} node=${row} />`
+        : null
+    }
+    <${CliHint} cli=${`vespiary updates ls --all --node ${node.id}`} />
+  </div>`;
+};
