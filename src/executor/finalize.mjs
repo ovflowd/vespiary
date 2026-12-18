@@ -2,7 +2,7 @@ import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
-import { publish } from './publish.mjs';
+import { publish, repositoryIdentity } from './publish.mjs';
 
 /**
  * @import {
@@ -21,6 +21,23 @@ import { publish } from './publish.mjs';
  */
 const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+
+/**
+ * A job the previous release started, then picked up again after an upgrade,
+ * never recorded its origin: record it now, as that release pushed to
+ * whatever origin was. An origin found unsafe at the start is recorded as
+ * null and still refused.
+ *
+ * @param {FinalizeInput['workspace']} workspace - The job's workspace
+ * @param {NonNullable<FinalizeInput['project']>} project - The job's project
+ * @param {GitOptions} options - git options for the worktree
+ * @returns {Promise<void>}
+ */
+const recordLegacyIdentity = async (workspace, project, options) => {
+  if (workspace.repositoryIdentity === undefined) {
+    workspace.repositoryIdentity = await repositoryIdentity(project, options);
+  }
+};
 
 /**
  * Commits whatever the agent left uncommitted, as the configured user and
@@ -116,6 +133,7 @@ export const finalizeWorkspace = async (context, input) => {
       if (!input.project) {
         throw conflict('missing project for push');
       }
+      await recordLegacyIdentity(workspace, input.project, options);
       await publish({
         project: input.project,
         account: input.account,
