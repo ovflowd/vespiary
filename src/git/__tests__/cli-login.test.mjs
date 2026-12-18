@@ -892,16 +892,26 @@ it('distinguishes broken Git CLI interpreters and helpers from missing tokens', 
   t.after(() => rm(dir, { recursive: true, force: true }));
   for (const cli of /** @type {const} */ (['gh', 'glab'])) {
     const bin = join(dir, `${cli}-broken`);
+    // Keep a write pending when the credential helper exits without reading.
+    const host = cli === 'glab' ? 'x'.repeat(4 * 1024 * 1024) : 'example.com';
+    const drain = 'if [ "$2" = git-credential ]; then cat >/dev/null; fi';
     for (const script of [
       '#!/nonexistent/interpreter\n',
       '#!/bin/sh\nexit 127\n',
+      `#!/bin/sh\n${drain}\nexit 127\n`,
     ]) {
       await writeFile(bin, script, { mode: 0o755 });
       await assert.rejects(
-        readCliToken({ cli, bin, dir, host: 'example.com' }),
+        readCliToken({ cli, bin, dir, host }),
         /CLI failed to run/
       );
     }
+
+    await writeFile(bin, `#!/bin/sh\n${drain}\nexit 1\n`);
+    await assert.rejects(
+      readCliToken({ cli, bin, dir, host: 'example.com' }),
+      /has no token/
+    );
   }
 });
 
