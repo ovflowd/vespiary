@@ -15,24 +15,21 @@ const TONES = /** @type {Record<string, Tone>} */ ({
 
 /**
  * The last test or check of an account or profile, its detail in the badge's
- * tooltip so a table cell stays one line, or under the badge in a list of
- * checks, where the detail is the point.
+ * tooltip so a table cell stays one line.
  *
- * @param {{ check: any, inline?: boolean }} props - The stored check, or
- * null, and `inline` to show the detail under the badge
- * @returns {Markup} The status and its detail
+ * @param {{ check: any }} props - The stored check, or null
+ * @returns {Markup} The status, with its detail on request
  */
-export const CheckBadge = ({ check, inline }) => {
+export const CheckBadge = ({ check }) => {
   if (!check) {
     return html`<${Badge} tone="neutral">not checked<//>`;
   }
 
-  const tone = TONES[check.status] ?? 'neutral';
-
-  return inline
-    ? html`<${Badge} tone=${tone}>${check.status}<//>
-        <div class="muted small">${check.detail}</div>`
-    : html`<${Badge} tone=${tone} detail=${check.detail}>${check.status}<//>`;
+  return html`<${Badge}
+    tone=${TONES[check.status] ?? 'neutral'}
+    detail=${check.detail}
+    >${check.status}<//
+  >`;
 };
 
 /**

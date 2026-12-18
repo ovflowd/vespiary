@@ -1,12 +1,27 @@
 import { ActionButton } from '../../components/buttons.mjs';
-import { KeyValues } from '../../components/key-values.mjs';
-import { Card, CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { ChecksList } from '../../components/checks-list.mjs';
+import { Card, CliHint, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { checkStatus, splitFix } from '../../lib/checks.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { CheckBadge } from './shared.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { CheckItem, Markup } from '../../types.d.ts' */
+
+/**
+ * A git check as a row of the checks list, with a command its detail names
+ * offered to copy.
+ *
+ * @param {{ id: string, label: string, status: string, detail: string }}
+ * check - The check
+ * @returns {CheckItem} The row
+ */
+const gitCheck = check => ({
+  key: check.id,
+  name: check.label,
+  status: checkStatus(check.status),
+  ...splitFix(check.detail),
+});
 
 /**
  * What `vespiary doctor` says about git: the fallback identity, keys not
@@ -22,19 +37,22 @@ export const ChecksPanel = () => {
   const checks = doctor.data?.checks ?? [];
 
   return html`<div class="stack">
-    <${Card} title="Git checks">
+    <${Card}
+      title="Git checks"
+      actions=${html`<${ActionButton} class="small" onClick=${doctor.reload}
+        >Check again<//
+      >`}
+    >
       <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
-      ${doctor.loading ? html`<${Loading} />` : null}
-      <${KeyValues}>
-        ${checks.map(
-          check =>
-            html`<dt>${check.label}</dt>
-              <dd><${CheckBadge} check=${check} inline=${true} /></dd>`
-        )}
-      <//>
-      <div class="row end">
-        <${ActionButton} class="small" onClick=${doctor.reload}>Check again<//>
-      </div>
+      ${
+        doctor.data || doctor.loading
+          ? html`<${ChecksList}
+              checks=${checks.map(gitCheck)}
+              label="Git checks"
+              loading=${doctor.loading}
+            />`
+          : null
+      }
     <//>
     <${CliHint} cli="vespiary git doctor" />
   </div>`;

@@ -79,6 +79,23 @@ export interface TimelineEntry {
   fresh?: boolean;
 }
 
+/** How a doctor-style check went, worst first in a `ChecksList`. */
+export type CheckStatus = 'fail' | 'warn' | 'info' | 'skip' | 'ok';
+
+/** What a check's row offers to fix it: a command to copy, or a link. */
+export type CheckAction = { command: string } | { href: string; label: string };
+
+/** One row of a `ChecksList`. */
+export interface CheckItem {
+  key: string;
+  status: CheckStatus;
+  /** What was checked: `git identity`, `polkit rule`. */
+  name: string;
+  /** What the check found. */
+  message: string;
+  action?: CheckAction;
+}
+
 /** GET /auth/state. */
 export interface AuthState {
   setup: { completed: boolean; codeActive: boolean };
