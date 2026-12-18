@@ -475,6 +475,7 @@ Each release's notes are its section of this file (see
 
 - Git account setup and reauthorization now share the same device sign-in options. This cleanup
   also removes unused exports and consolidates test helpers.
+- Completed setup steps keep their check mark when you revisit them.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -545,3 +545,20 @@ export const Rail = {
     );
   },
 };
+
+/** @type {StoryObj<typeof StepRail>} */
+export const RevisitingADoneStep = {
+  render: () =>
+    html`<${StepRail}
+      current="providers"
+      linked=${true}
+      states=${{ passkey: 'done', providers: 'done' }}
+    />`,
+  play: async ({ canvasElement }) => {
+    const mark = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[aria-current="step"] .setup-rail-mark')
+    );
+    const { color, backgroundColor } = getComputedStyle(mark);
+    await expect(color).not.toBe(backgroundColor);
+  },
+};

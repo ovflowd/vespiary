@@ -2642,8 +2642,10 @@ button.live-indicator:hover {
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  border: 2px solid var(--border);
-  background: var(--surface);
+  /* An open marker's ring must read as strongly as a filled one, or it
+     looks smaller than the done ones next to it. */
+  border: 2px solid var(--muted);
+  background: var(--surface-2);
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 700;
@@ -2656,15 +2658,15 @@ button.live-indicator:hover {
   width: 0.9rem;
   height: 0.9rem;
 }
-.setup-rail [data-state='done'] .setup-rail-mark {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-contrast);
-}
 .setup-rail [data-state='current'] .setup-rail-mark,
 .setup-rail [aria-current='step'] .setup-rail-mark {
   border-color: var(--accent);
   color: var(--accent);
+}
+.setup-rail [data-state='done'] .setup-rail-mark {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
 }
 .setup-rail [data-state='skipped'] .setup-rail-mark {
   border-style: dashed;
