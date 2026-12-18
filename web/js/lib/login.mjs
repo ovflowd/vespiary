@@ -7,9 +7,8 @@ const LOGIN_FINAL_STATES = new Set(['done', 'failed', 'expired', 'cancelled']);
 
 const STATE_TEXT = /** @type {Record<string, string>} */ ({
   starting: 'Starting the sign-in on the node…',
-  waiting_for_user: 'Open the link and enter the code.',
-  waiting_for_code:
-    'Open the link, sign in, then paste the code the page shows.',
+  waiting_for_user: 'Complete sign-in in your browser.',
+  waiting_for_code: 'Paste the code after signing in.',
   verifying: 'Checking the sign-in…',
   done: 'Signed in.',
   failed: 'The sign-in failed.',

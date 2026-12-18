@@ -1,8 +1,10 @@
 import { expect, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { CopyValue } from '../buttons.mjs';
+import { LoginProgress } from '../../pages/accounts/sign-in.mjs';
+import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
 import { Modal } from '../dialog.mjs';
+import { FormActions } from '../fields.mjs';
 import { DeviceCode, QrCode, SIGN_IN_QR_ALT } from '../qr-code.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -48,7 +50,7 @@ const SVG =
 export default {
   title: 'Data/QrCode',
   component: QrCode,
-  subcomponents: { DeviceCode },
+  subcomponents: { DeviceCode, DeviceSignInLayout },
   args: { svg: SVG, alt: SIGN_IN_QR_ALT },
 };
 
@@ -61,40 +63,39 @@ export const Default = {};
  * @type {StoryObj<typeof QrCode>}
  */
 export const WithLink = {
-  render: args =>
-    html`<div class="stack">
-      <p>
-        Open this link in a browser, on any device, or scan its QR code with a
-        phone:
-      </p>
-      <${CopyValue} value=${LINK} label="Copy link" link=${true} />
-      <${QrCode} ...${args} />
-    </div>`,
+  render: args => html`<${DeviceSignInLayout} url=${LINK} qr=${args.svg} />`,
 };
 
 /**
- * A device sign-in in its dialog: the code centred under it, large, with its
- * copy button. The dialog opens on its title, not on the link.
+ * Shows a provider session inside the wide integration picker.
  *
- * @type {StoryObj<typeof QrCode>}
+ * @param {string} state - The provider session state
+ * @returns {import('preact').VNode} The open dialog
  */
-export const SignInDialog = {
-  render: args =>
-    html`<${Modal}
-      open=${true}
-      title="Sign in with a device code"
-      onClose=${() => {}}
-      focusTitle=${true}
-    >
-      <p>
-        Open
-        <a href=${LINK} target="_blank" rel="noopener noreferrer">${LINK}</a>,
-        or scan its QR code with a phone:
-      </p>
-      <${QrCode} ...${args} />
-      <p>Then enter this code:</p>
-      <${DeviceCode} code="WDJB-MJHT" />
-    <//>`,
+const signIn = state =>
+  html`<${Modal}
+    open=${true}
+    wide=${true}
+    title="Sign in with a device code"
+    onClose=${() => {}}
+    focusTitle=${true}
+  >
+    <${LoginProgress}
+      session=${{ state, url: LINK, userCode: 'WDJB-MJHT', detail: state === 'failed' ? 'The provider declined access.' : null }}
+      command="codex login --device-auth"
+      qr=${SVG}
+      update=${() => {}}
+    />
+    <${FormActions}>
+      <button type="button">
+        ${state === 'waiting_for_user' ? 'Cancel' : 'Close'}
+      </button>
+    <//>
+  <//>`;
+
+/** @type {StoryObj<typeof QrCode>} */
+export const Waiting = {
+  render: () => signIn('waiting_for_user'),
   play: async ({ canvasElement }) => {
     const dialog = await within(canvasElement).findByRole('dialog');
     await waitFor(() =>
@@ -111,10 +112,44 @@ export const SignInDialog = {
     const body = /** @type {HTMLElement} */ (
       dialog.querySelector('.dialog-body')
     );
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+    await expect(dialog.clientWidth).toBeLessThanOrEqual(
+      26 *
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    );
+    const link = within(dialog).getByRole('link');
+    await expect(link).toHaveAttribute('title', LINK);
+    await expect(
+      within(dialog).getByRole('button', { name: 'Copy link' })
+    ).toBeVisible();
     const box = qr.getBoundingClientRect();
     const outer = body.getBoundingClientRect();
     await expect(
       Math.abs(box.left - outer.left - (outer.right - box.right))
     ).toBeLessThan(2);
+  },
+};
+
+/** @type {StoryObj<typeof QrCode>} */
+export const Succeeded = { render: () => signIn('done') };
+
+/** @type {StoryObj<typeof QrCode>} */
+export const Failed = { render: () => signIn('failed') };
+
+/** @type {StoryObj<typeof QrCode>} */
+export const LongLink = {
+  render: () =>
+    html`<${Modal} open=${true} title="Sign in" onClose=${() => {}}>
+      <${DeviceSignInLayout} url=${`${LINK}?state=${'a'.repeat(160)}`} />
+    <//>`,
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement).getByRole('dialog', {
+      name: 'Sign in',
+    });
+    const link = within(dialog).getByRole('link');
+    await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
+    await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
+    await expect(link.title).toBe(link.getAttribute('href'));
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
   },
 };

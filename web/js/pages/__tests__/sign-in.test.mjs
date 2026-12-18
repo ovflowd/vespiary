@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CopyValue } from '../../components/buttons.mjs';
+import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
 import {
   DeviceCode,
   QrCode,
@@ -10,7 +11,6 @@ import {
 import {
   isGone,
   LoginProgress,
-  LoginSteps,
   isRunningConflict,
 } from '../accounts/sign-in.mjs';
 
@@ -101,16 +101,15 @@ const update = () => {};
 
 describe('sign-in dialog', () => {
   it('shows the link and the device code with copy buttons', () => {
-    const shown = texts(
-      LoginSteps({ session: { url: URL, userCode: 'ABCD-12345' } })
-    );
+    const shown = texts(DeviceSignInLayout({ url: URL, code: 'ABCD-12345' }));
     assert.ok(shown.includes('ABCD-12345'));
     assert.equal(shown.filter(text => text === URL).length, 3);
   });
 
   it('adds the QR code of the link once there is one, keeping the link as text', () => {
-    const steps = LoginSteps({
-      session: { url: URL, userCode: 'ABCD-12345' },
+    const steps = DeviceSignInLayout({
+      url: URL,
+      code: 'ABCD-12345',
       qr: '<svg></svg>',
     });
     const shown = texts(steps);
@@ -120,7 +119,7 @@ describe('sign-in dialog', () => {
     const [qr] = nodesOf(steps, QrCode);
     assert.deepEqual(qr?.props, { svg: '<svg></svg>', alt: SIGN_IN_QR_ALT });
 
-    const without = LoginSteps({ session: { url: URL, userCode: null } });
+    const without = DeviceSignInLayout({ url: URL });
     assert.deepEqual(nodesOf(without, QrCode), []);
     assert.ok(!texts(without).some(text => /QR/.test(text)));
   });
@@ -131,15 +130,16 @@ describe('sign-in dialog', () => {
       update,
     });
     assert.ok(components(waiting).includes('PasteCode'));
-    assert.ok(components(waiting).includes('SessionSteps'));
+    assert.equal(nodesOf(waiting, DeviceSignInLayout)[0].props.url, URL);
 
     const done = LoginProgress({
       session: { state: 'done', url: null, detail: 'logged in' },
       update,
     });
-    assert.deepEqual(components(done), ['Badge']);
+    const [layout] = nodesOf(done, DeviceSignInLayout);
+    assert.equal(layout.props.url, null);
     assert.ok(texts(done).includes('logged in'));
-    assert.ok(texts(done).includes('Signed in.'));
+    assert.equal(layout.props.status.text, 'Signed in.');
   });
 
   it('shows a device link before its code is read', () => {
@@ -147,7 +147,7 @@ describe('sign-in dialog', () => {
       session: { state: 'waiting_for_user', url: URL, userCode: null },
       update,
     });
-    assert.ok(components(waiting).includes('SessionSteps'));
+    assert.equal(nodesOf(waiting, DeviceSignInLayout)[0].props.url, URL);
     assert.ok(!components(waiting).includes('PasteCode'));
   });
 

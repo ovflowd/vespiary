@@ -1431,6 +1431,13 @@ dialog {
 dialog.wide {
   width: min(52rem, calc(100vw - 2rem));
 }
+dialog:has(.device-dialog, .device-sign-in) {
+  width: min(26rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+}
+dialog:has(.device-dialog, .device-sign-in) > .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}
 dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
@@ -1963,6 +1970,44 @@ ol.guide {
   padding-left: 1.25rem;
   display: grid;
   gap: 0.35rem;
+}
+
+form.device-dialog > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-sign-in {
+  width: min(100%, 26rem);
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.device-sign-in p {
+  margin-bottom: 0.35rem;
+}
+.device-sign-in .secret-once {
+  justify-content: center;
+  text-align: start;
+}
+.device-sign-in .secret-once a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-sign-in .secret-once button {
+  flex-shrink: 0;
+}
+.device-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.device-sign-in .device-code code {
+  font-size: clamp(1.25rem, 6vw, 1.65rem);
+  letter-spacing: 0.08em;
 }
 
 .qr {

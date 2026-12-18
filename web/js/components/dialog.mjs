@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
 import { FormActions } from './fields.mjs';
@@ -58,7 +58,7 @@ export const Modal = ({
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const titleId = usePrefixedId('dialog');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (open && dialog?.isConnected && !dialog.open) {
       dialog.showModal();

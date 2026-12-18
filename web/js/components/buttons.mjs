@@ -222,6 +222,7 @@ export const CopyValue = ({ value, label = 'Copy', name, link }) => {
       target
         ? html`<a
             class="mono"
+            title=${value}
             href=${target}
             target="_blank"
             rel="noopener noreferrer"
