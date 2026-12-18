@@ -45,8 +45,10 @@ const resolveAgentUid = async isolation => {
 /**
  * Opens Vespiary's home to the agent's group just enough to reach the job
  * directories, and closes again what only the daemon may read, even where a
- * umask of 0007 created it open (SQLite gives its -wal and -shm files the
- * database's mode).
+ * umask of 0007 created it open. The SQLite store is not on the list: it
+ * makes its own files owner-only when it opens them, by path, and a
+ * descriptor opened and closed here on any of them would drop every lock
+ * SQLite holds on it (store/sqlite-files.mjs).
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
@@ -65,10 +67,8 @@ const restrictHome = async runtime => {
   }
 
   await mkdir(stateDir(paths), { recursive: true, mode: 0o700 });
-  const { driver, url } = config.store;
-  const store = driver === 'sqlite' ? [url, `${url}-wal`, `${url}-shm`] : [];
   const key = 'file' in config.masterKey ? [config.masterKey.file] : [];
-  for (const file of [...key, ...store, config.configFile, paths.nodeId]) {
+  for (const file of [...key, config.configFile, paths.nodeId]) {
     await chmodNoFollow(file, 0o600);
   }
 

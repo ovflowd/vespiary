@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -10,10 +10,19 @@ import {
   STATEMENT_CACHE_SIZE,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
+import { inspectSqliteFiles, restrictSqliteFiles } from './sqlite-files.mjs';
 import { createMutex, routeQueries } from './utils.mjs';
 
 /** @import { StatementSync } from 'node:sqlite' */
-/** @import { Queryable, Row, SqlValue, Store } from './types.d.ts' */
+/**
+ * @import {
+ *   Queryable,
+ *   Row,
+ *   SqlValue,
+ *   Store,
+ *   StoreFileHealth,
+ * } from './types.d.ts'
+ */
 
 const IN_MEMORY = ':memory:';
 
@@ -72,9 +81,10 @@ const openDatabase = path => {
   });
 
   // SQLite gives the -wal/-shm files the main file's mode, so tighten it
-  // before WAL mode creates them.
+  // before WAL mode creates them, and theirs where a crash left them. By
+  // path only: a descriptor of ours on them would drop SQLite's locks.
   if (path !== IN_MEMORY) {
-    chmodSync(path, 0o600);
+    restrictSqliteFiles(path);
   }
 
   db.exec('PRAGMA journal_mode = WAL');
@@ -249,6 +259,16 @@ export const openSqliteStore = ({ path }) => {
         }
       });
     },
+
+    /**
+     * Which of the database's files this process holds without SQLite's lock,
+     * or has open though they were deleted.
+     *
+     * @returns {Promise<StoreFileHealth | null>} Null for `:memory:` and
+     * where the platform cannot tell
+     */
+    inspectFiles: async () =>
+      path === IN_MEMORY ? null : inspectSqliteFiles(path),
 
     /**
      * Closes the database once running statements finish; later calls are

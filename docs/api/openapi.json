@@ -195,7 +195,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell.",
         "responses": {
           "200": {
             "description": "OK",

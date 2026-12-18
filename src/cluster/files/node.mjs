@@ -1,6 +1,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { sqliteFiles } from '#store/sqlite-files.mjs';
+
 import { FILE_LIMITS } from './constants.mjs';
 import { createFileShare } from './share.mjs';
 
@@ -16,6 +18,25 @@ const NOTHING_SHARED = Object.freeze({
   deny: [],
   limits: { ...FILE_LIMITS },
 });
+
+/**
+ * What no root may hold or lead into: the Vespiary home, the config file,
+ * and a SQLite store kept outside the home, whose files only SQLite may open
+ * in the daemon (a descriptor of the share's on one would drop its locks).
+ *
+ * @param {Pick<ModuleContext, 'config' | 'paths'>} ctx - The node's config
+ * and paths
+ * @returns {string[]} The paths
+ */
+export const protectedPathsOf = ctx => {
+  const { store, configFile } = ctx.config;
+
+  return [
+    ctx.paths.home,
+    configFile,
+    ...(store.driver === 'sqlite' ? sqliteFiles(store.url) : []),
+  ].filter(Boolean);
+};
 
 /**
  * This node's file share, one per daemon so its daily budget and finished
@@ -38,7 +59,7 @@ export const nodeFileShare = ctx => {
     home: homedir(),
     stagingDir: join(ctx.paths.files, 'staging', 'drops'),
     auditFile: join(ctx.paths.logs, 'files-audit.jsonl'),
-    protectedPaths: [ctx.paths.home, ctx.config.configFile].filter(Boolean),
+    protectedPaths: protectedPathsOf(ctx),
     clock: ctx.clock,
     log: ctx.log,
 

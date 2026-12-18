@@ -296,6 +296,21 @@ Each release's notes are its section of this file (see
   moving a passkey audits its old name and person too, since the log names dashboard users by
   passkey.
 
+- The daemon held no SQLite locks on its own database on every node with an agent user, from the
+  executor's start on: closing the home to the agent's group opened `vespiary.db`, `-wal` and
+  `-shm` to change their mode and closed them again, and closing any descriptor drops every POSIX
+  lock the process holds on that file. Another program that opened the database then took it for
+  unused: `sqlite3` deleted `-wal` and `-shm` on exit while the daemon kept writing to them, so
+  what it wrote after that was lost unless it stopped cleanly, and in a field report
+  `sqlite3 -readonly` killed the daemon with `SIGBUS`, most likely by rebuilding `-shm` under it. The executor leaves the store's files alone
+  now, and the store makes all three owner-only by path when it opens them. On Linux the daemon
+  checks at start and every minute that it still holds its locks and that no file of the database
+  was deleted under it, logs an error when not, and reports both in `GET /api/v1/status`
+  (`store.files`) and in `vespiary doctor` (`store files`); only a restart mends either
+  ([architecture](docs/architecture.md#the-store)). When the daemon does not answer,
+  `vespiary doctor` no longer opens a SQLite store to check it, since the daemon may still be
+  running.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

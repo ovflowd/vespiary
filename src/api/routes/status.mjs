@@ -77,7 +77,7 @@ const fleetSummary = async services => {
 
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
- * approvals, today's usage and the cluster.
+ * approvals, today's usage, the cluster and the hold on the store's files.
  *
  * @param {RouteContext} ctx - The route context
  * @returns {Promise<Record<string, unknown>>} The status
@@ -101,6 +101,7 @@ const getStatus = async ctx => {
   const windows = await services.usageWindows.ofOrchestrator(
     orchestrator?.data
   );
+  const files = await services.health.files();
 
   return {
     now,
@@ -132,6 +133,7 @@ const getStatus = async ctx => {
     approvals: { pending: pendingApprovals },
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),
+    store: { driver: ctx.config.store.driver, files },
   };
 };
 

@@ -27,6 +27,7 @@ import { createUsageWindowsService } from './usage-windows.mjs';
 import { createUsageService } from './usage.mjs';
 import { createWebSessionsService } from './web-sessions.mjs';
 
+/** @import { Store } from '#store/types.d.ts' */
 /** @import { CreateServicesOptions, Services } from './types.d.ts' */
 
 /**
@@ -93,6 +94,15 @@ export const createServices = options => {
       ping: async () => {
         await pingStore(store);
       },
+
+      /**
+       * Which of a SQLite store's files this process holds without SQLite's
+       * lock, or has open though they were deleted.
+       *
+       * @returns {ReturnType<Store['inspectFiles']>} Null where it cannot
+       * tell
+       */
+      files: () => store.inspectFiles(),
     },
   };
 };

@@ -1,4 +1,4 @@
-import { HOUR_MS } from '#core/constants.mjs';
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 /** The daemon's periodic tasks. */
 export const DEFAULT_INTERVALS = {
@@ -6,6 +6,7 @@ export const DEFAULT_INTERVALS = {
   expireApprovalsMs: 5_000,
   nodeHeartbeatMs: 15_000,
   housekeepingMs: HOUR_MS,
+  storeFilesMs: MINUTE_MS,
   eventTailMs: 1_000,
   clockSyncMs: 15_000,
 };

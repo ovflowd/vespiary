@@ -63,7 +63,10 @@ bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher
 agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace. It
 warns when commits are signed but authored as the default `vespiary@localhost`, whose signatures no
 forge verifies, and adds the [git checks](#git): accounts whose test failed or whose token expires
-within 14 days, and profiles whose key the host does not list.
+within 14 days, and profiles whose key the host does not list. On Linux it warns when the daemon
+holds no SQLite lock on its database, and fails when a file of it was deleted under the daemon.
+When the daemon does not answer, doctor checks a PostgreSQL store directly but never opens a SQLite
+one, since the daemon may still be running.
 
 The rest are groups of subcommands:
 
