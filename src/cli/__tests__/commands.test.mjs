@@ -426,7 +426,11 @@ describe('projects, people and accounts', () => {
       'telegram:123456',
     ]);
     assert.deepEqual(person.roles, ['owner', 'approver']);
-    await ok(['people', 'link', 'Alice', 'slack', 'U0123']);
+    const linking = await ok(['people', 'link', 'Alice', 'slack', 'U0123']);
+    assert.match(
+      linking.stderr,
+      /no slack channel is set up, so Vespiary neither hears nor reaches slack:U0123; add one with `vespiary messaging add slack`/
+    );
     const linked = await json(['people', 'show', 'Alice']);
     assert.deepEqual(linked.identities, {
       telegram: ['123456'],
@@ -828,6 +832,20 @@ describe('messaging', () => {
     assert.equal(status.status, 'disabled');
     const list = await json(['messaging', 'ls']);
     assert.equal(list.channels.length, 1);
+    const person = await ok([
+      'people',
+      'add',
+      'Tess',
+      '--role',
+      'member',
+      '--identity',
+      'telegram:42',
+      '--identity',
+      'discord:4242',
+    ]);
+    assert.doesNotMatch(person.stderr, /telegram/);
+    assert.match(person.stderr, /no discord channel is set up/);
+    await ok(['people', 'rm', 'Tess', '--yes']);
     const badGroup = await fails([
       'messaging',
       'use-group',

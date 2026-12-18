@@ -168,16 +168,21 @@ export const CheckField = ({ label, hint, checked, onChange }) => {
  * The chips of a ChipsField, each with a remove button.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void }}
- * props - List label, values and change handler
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, describedBy?: string }}
+ * props - List label, values, change handler, and the id of a hint that
+ * describes the list
  * @returns {Markup} The list, or nothing when empty
  */
-const Chips = ({ label, values, onChange }) => {
+const Chips = ({ label, values, onChange, describedBy }) => {
   if (values.length === 0) {
     return null;
   }
 
-  return html`<ul class="chips" aria-label=${label}>
+  return html`<ul
+    class="chips"
+    aria-label=${label}
+    aria-describedby=${describedBy}
+  >
     ${values.map(
       value =>
         html`<li class="chip">
@@ -195,16 +200,16 @@ const Chips = ({ label, values, onChange }) => {
 };
 
 /**
- * Editable list of short strings (labels, identities).
+ * The input and Add button of a ChipsField.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string }}
- * props - Label, values, change handler, placeholder and hint
- * @returns {Markup} The field
+ * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string }}
+ * props - The input's id, the values, change handler, placeholder, and the
+ * id of the field's hint
+ * @returns {Markup} The row
  */
-export const ChipsField = ({ label, values, onChange, placeholder, hint }) => {
+const ChipsInput = ({ id, values, onChange, placeholder, hintId }) => {
   const [draft, setDraft] = useState('');
-  const id = usePrefixedId('chips');
   /** Adds the draft as a chip unless it is blank or already listed. */
   const add = () => {
     const value = draft.trim();
@@ -222,28 +227,67 @@ export const ChipsField = ({ label, values, onChange, placeholder, hint }) => {
     }
   };
 
+  return html`<div class="row">
+    <input
+      id=${id}
+      value=${draft}
+      placeholder=${placeholder}
+      aria-describedby=${hintId}
+      onInput=${(/** @type {Event} */ event) => setDraft(valueOf(event))}
+      onKeyDown=${onKeyDown}
+    />
+    <button
+      type="button"
+      class="small"
+      onClick=${add}
+      disabled=${!draft.trim()}
+    >
+      Add
+    </button>
+  </div>`;
+};
+
+/**
+ * Editable list of short strings (labels, identities). With `canAdd` false
+ * its values can only be removed: the list and the hint stay, the input goes.
+ *
+ * @param
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean }}
+ * props - Label, values, change handler, placeholder, hint, and whether values
+ * can be added (true by default)
+ * @returns {Markup} The field
+ */
+export const ChipsField = ({
+  label,
+  values,
+  onChange,
+  placeholder,
+  hint,
+  canAdd = true,
+}) => {
+  const id = usePrefixedId('chips');
+  const hintId = hint ? `${id}-hint` : undefined;
+
   return html`<div class="field">
-    <label for=${id}>${label}</label>
-    <${Chips} label=${label} values=${values} onChange=${onChange} />
-    <div class="row">
-      <input
-        id=${id}
-        value=${draft}
-        placeholder=${placeholder}
-        aria-describedby=${hint ? `${id}-hint` : undefined}
-        onInput=${(/** @type {Event} */ event) => setDraft(valueOf(event))}
-        onKeyDown=${onKeyDown}
-      />
-      <button
-        type="button"
-        class="small"
-        onClick=${add}
-        disabled=${!draft.trim()}
-      >
-        Add
-      </button>
-    </div>
-    ${hint ? html`<span class="hint" id=${`${id}-hint`}>${hint}</span>` : null}
+    ${canAdd ? html`<label for=${id}>${label}</label>` : html`<span class="label">${label}</span>`}
+    <${Chips}
+      label=${label}
+      values=${values}
+      onChange=${onChange}
+      describedBy=${canAdd ? undefined : hintId}
+    />
+    ${
+      canAdd
+        ? html`<${ChipsInput}
+            id=${id}
+            values=${values}
+            onChange=${onChange}
+            placeholder=${placeholder}
+            hintId=${hintId}
+          />`
+        : null
+    }
+    ${hint ? html`<span class="hint" id=${hintId}>${hint}</span>` : null}
   </div>`;
 };
 

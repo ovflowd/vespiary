@@ -19,6 +19,7 @@ const FEATURE_MODULES = [
   'channels/pairing-panel.mjs',
   'forms/account-form.mjs',
   'forms/enqueue-form.mjs',
+  'forms/identities-field.mjs',
   'forms/person-form.mjs',
   'forms/project-form.mjs',
   'job-actions.mjs',

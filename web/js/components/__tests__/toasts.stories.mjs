@@ -36,4 +36,26 @@ export const Kinds = {
 };
 
 /** @type {StoryObj<typeof Toasts>} */
+export const Short = {
+  beforeEach: () => show([{ id: 1, kind: 'ok', text: 'Saved.' }]),
+};
+
+/** @type {StoryObj<typeof Toasts>} */
+export const Wrapping = {
+  beforeEach: () =>
+    show([
+      {
+        id: 1,
+        kind: 'ok',
+        text: 'Alex added. Send them a link code so they can prove their chat account is theirs.',
+      },
+      {
+        id: 2,
+        kind: 'danger',
+        text: 'Could not read /srv/vespiary/projects/billing-api/.vespiary/write-backs/2026-12-18T09-41-07Z.json: permission denied for the daemon user.',
+      },
+    ]),
+};
+
+/** @type {StoryObj<typeof Toasts>} */
 export const None = { beforeEach: () => show([]) };

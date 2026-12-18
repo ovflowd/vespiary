@@ -4,7 +4,7 @@ import { ChannelCard } from '../components/channels/channel-card.mjs';
 import { ChannelForm } from '../components/channels/channel-form.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
-import { PeoplePanel } from '../components/people.mjs';
+import { PeoplePanel, useChatPlatforms } from '../components/people.mjs';
 import {
   Card,
   Empty,
@@ -85,6 +85,7 @@ export const ChannelsPanel = () => {
  */
 export const MessagingPage = () => {
   const channels = location.value.query.get('tab') === 'channels';
+  const platforms = useChatPlatforms();
 
   useEffect(() => {
     if (channels) {
@@ -98,5 +99,5 @@ export const MessagingPage = () => {
     >
       <a class="button" href=${href('/integrations/chat')}>Chat channels</a>
     <//>
-    <${PeoplePanel} />`;
+    <${PeoplePanel} platforms=${platforms} />`;
 };
