@@ -145,6 +145,11 @@ Each release's notes are its section of this file (see
 - [providers.md](docs/providers.md) showed `vespiary --url ... accounts login`, which the CLI
   refuses: `--url` and `--token` go after the command.
 
+- The release builds the arm64 image on an arm64 runner instead of under QEMU on an amd64 one,
+  where `npm ci` once crashed the 0.3.0-rc.1 build with SIGILL. Each platform's image is pushed by
+  digest with its provenance and SBOM, then joined into the one tagged, attested multi-platform
+  image as before.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
