@@ -145,6 +145,13 @@ Each release's notes are its section of this file (see
 - Checkboxes are drawn in the dashboard's colours, with a clear checked, partial and disabled look
   in both themes.
 
+- Settings → Providers shows one tab per provider, each with its own link
+  (`#/settings/providers/claude`), instead of one long form. Any section made of entries of one
+  kind gets tabs the same way. The section header no longer shows its internal version number.
+- A search box above the Settings menu (`/` focuses it) finds settings by section, label, help
+  text or key, such as `extraArgs`: the menu keeps only the sections with a match and their count,
+  the matching fields are marked, and a match on another provider's tab opens that tab.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -27,7 +27,7 @@ say: hover, focus or tap it to read it.
 | Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                 |
 | Integrations | Every connection to something outside ([below](#integrations))                                |
 | People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))  |
-| Settings     | Every settings section as a form generated from its schema, with reset                        |
+| Settings     | Every settings section as a form from its schema, with tabs per provider, reset and a search  |
 | Security     | Sessions, API tokens, the command gate and the audit log                                      |
 | Setup wizard | The first-run wizard ([below](#first-sign-in))                                                |
 

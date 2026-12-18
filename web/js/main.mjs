@@ -113,6 +113,12 @@ const ROUTES = [
     'Settings',
     params => html`<${SettingsPage} section=${params.section} />`,
   ],
+  [
+    '/settings/:section/:tab',
+    'Settings',
+    params =>
+      html`<${SettingsPage} section=${params.section} tab=${params.tab} />`,
+  ],
   ['/security', 'Security', () => html`<${SecurityPage} />`],
   ['/setup', 'Setup', () => html`<${SetupPage} />`],
   [
