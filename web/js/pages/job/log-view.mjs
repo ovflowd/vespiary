@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CheckField } from '../../components/fields.mjs';
 import { LogBox } from '../../components/log-box.mjs';
+import { Transcript } from '../../components/transcript.mjs';
 import { ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { MAX_LOG_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { transcriptRows } from '../../lib/transcript.mjs';
 
-/** @import { Ref } from 'preact' */
+/** @import { Entry } from '../../lib/transcript.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @typedef {'output' | 'log' | 'setup'} JobFile */
@@ -133,12 +135,15 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
  * The text of a job file: followed live while the job is active, fetched once
  * otherwise.
  *
- * @param {{ jobId: string, kind: JobFile, active: boolean }} options - The job,
+ * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean }} options - The job,
  * which file, and whether the job is active
- * @returns {{ text: string, error: Error | null, streaming: boolean, loaded: boolean }}
+ * @returns {{ text: string, error: Error | null, streaming: boolean, loaded: boolean, rows?:Entry[] }}
  * What is known so far, and whether a finished job's file has loaded
  */
-const useJobFile = ({ jobId, kind, active }) => {
+const useJobFile = ({ jobId, kind, provider, active }) => {
+  const [rows, setRows] = useState(
+    /** @type {Entry[]|undefined} */ (undefined)
+  );
   const [text, setText] = useState('');
   const [error, setError] = useState(/** @type {Error | null} */ (null));
   const [streaming, setStreaming] = useState(false);
@@ -146,13 +151,23 @@ const useJobFile = ({ jobId, kind, active }) => {
   const [resumed, setResumed] = useState(0);
 
   useEffect(() => {
+    const feed =
+      kind === 'output' && (provider === 'claude' || provider === 'codex')
+        ? transcriptRows(provider, active ? MAX_LOG_CHARS : Infinity)
+        : undefined;
+    setRows(feed ? [] : undefined);
     setText('');
     setError(null);
     setLoaded(false);
 
     if (active) {
       /** @param {string} chunk - New text from the stream */
-      const onChunk = chunk => setText(current => appendCapped(current, chunk));
+      const onChunk = chunk => {
+        setText(current => appendCapped(current, chunk));
+        if (feed) {
+          setRows(feed(chunk));
+        }
+      };
       /** Reopens the stream after the page came back from the cache. */
       const onResume = () => setResumed(count => count + 1);
 
@@ -160,7 +175,16 @@ const useJobFile = ({ jobId, kind, active }) => {
         jobId,
         kind,
         onChunk,
-        onStreaming: setStreaming,
+        /**
+         * Flush any final line without a newline.
+         * @param opened - Whether the stream is open
+         */
+        onStreaming: opened => {
+          setStreaming(opened);
+          if (!opened && feed) {
+            setRows(feed('', true));
+          }
+        },
         onResume,
       });
     }
@@ -171,6 +195,7 @@ const useJobFile = ({ jobId, kind, active }) => {
       try {
         const fetched = await fetchTail(jobId, kind, controller.signal);
         setText(fetched);
+        setRows(feed?.(fetched, true));
         setLoaded(true);
       } catch (caught) {
         if (!controller.signal.aborted) {
@@ -181,9 +206,9 @@ const useJobFile = ({ jobId, kind, active }) => {
     void load();
 
     return () => controller.abort();
-  }, [jobId, kind, active, resumed]);
+  }, [jobId, kind, provider, active, resumed]);
 
-  return { text, error, streaming, loaded };
+  return { text, error, streaming, loaded, rows };
 };
 
 /**
@@ -216,6 +241,7 @@ const FILES =
 /**
  * @typedef {object} LogPanelProps
  * @property {JobFile} kind - Which file
+ * @property {Entry[]} [rows] - Parsed agent activity
  * @property {string} text - Its text so far
  * @property {string} status - What the view is doing, such as `Last 1000
  * lines`
@@ -224,8 +250,6 @@ const FILES =
  * of showing an empty box
  * @property {boolean} [autoscroll] - Keep the view scrolled to the end
  * @property {(on: boolean) => void} [setAutoscroll] - Changes `autoscroll`
- * @property {Ref<HTMLPreElement>} [boxRef] - The text
- * element
  */
 
 /**
@@ -238,13 +262,22 @@ const FILES =
 export const LogPanel = ({
   kind,
   text,
+  rows,
   status,
   error = null,
   empty = false,
   autoscroll = true,
   setAutoscroll = () => {},
-  boxRef,
 }) => {
+  const [raw, setRaw] = useState(false);
+  const boxRef = useRef(/** @type {HTMLPreElement | null} */ (null));
+
+  useEffect(() => {
+    if (autoscroll && boxRef.current) {
+      boxRef.current.scrollTop = boxRef.current.scrollHeight;
+    }
+  }, [text, rows, raw, autoscroll]);
+
   const file = FILES[kind];
   if (empty && !error) {
     return html`<p class="muted log-empty">${file.empty}</p>`;
@@ -253,6 +286,7 @@ export const LogPanel = ({
   return html`<div class="stack">
     <div class="row between">
       <span class="muted small" role="status">${status}</span>
+      ${rows && html`<${CheckField} label="Raw" checked=${raw} onChange=${setRaw} />`}
       <${CheckField}
         label="Keep scrolled to the end"
         checked=${autoscroll}
@@ -260,13 +294,17 @@ export const LogPanel = ({
       />
     </div>
     <${ErrorNotice} error=${error} />
-    <${LogBox}
-      label=${file.label}
-      text=${text}
-      empty=${error ? '' : '(empty)'}
-      tall=${true}
-      boxRef=${boxRef}
-    />
+    ${
+      rows && !raw
+        ? html`<${Transcript} rows=${rows} boxRef=${boxRef} />`
+        : html`<${LogBox}
+            label=${file.label}
+            text=${text}
+            empty=${error ? '' : '(empty)'}
+            tall=${true}
+            boxRef=${boxRef}
+          />`
+    }
   </div>`;
 };
 
@@ -274,30 +312,24 @@ export const LogPanel = ({
  * Tail of a job file. While the job is active it follows over SSE
  * (`?follow=1`), otherwise it is fetched once.
  *
- * @param {{ jobId: string, kind: JobFile, active: boolean }} props - The job,
+ * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean }} props - The job,
  * which file, and whether the job is active
  * @returns {Markup} The log
  */
-export const LogView = ({ jobId, kind, active }) => {
-  const { text, error, streaming, loaded } = useJobFile({
+export const LogView = ({ jobId, kind, provider, active }) => {
+  const { text, error, streaming, loaded, rows } = useJobFile({
     jobId,
+    provider,
     kind,
     active,
   });
   const [autoscroll, setAutoscroll] = useState(true);
-  const box = useRef(/** @type {HTMLPreElement | null} */ (null));
-
-  useEffect(() => {
-    if (autoscroll && box.current) {
-      box.current.scrollTop = box.current.scrollHeight;
-    }
-  }, [text, autoscroll]);
-
   if (!active && !loaded && !error) {
     return html`<${Loading} />`;
   }
 
   return html`<${LogPanel}
+    rows=${rows}
     kind=${kind}
     text=${text}
     status=${statusOf(streaming, active)}
@@ -305,6 +337,5 @@ export const LogView = ({ jobId, kind, active }) => {
     empty=${!active && loaded && !text.trim()}
     autoscroll=${autoscroll}
     setAutoscroll=${setAutoscroll}
-    boxRef=${box}
   />`;
 };

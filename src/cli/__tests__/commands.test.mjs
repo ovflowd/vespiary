@@ -1276,3 +1276,13 @@ describe('errors', () => {
     assert.equal(body.error.code, 'E_NOT_FOUND');
   });
 });
+
+it('rejects conflicting pretty log modes before opening a stream', async () => {
+  for (const flags of [['--setup'], ['--stderr'], ['--json', '--follow']]) {
+    const result = await cli(['jobs', 'logs', 'id', '--pretty', ...flags], {
+      env,
+    });
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--pretty cannot be combined/u);
+  }
+});

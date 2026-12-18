@@ -4861,3 +4861,32 @@ button.chat-thumb {
     outline: 2px solid Highlight;
   }
 }
+
+.transcript {
+  position: relative;
+  max-height: 70vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.transcript > * {
+  padding: 0.6rem 0.9rem;
+}
+.transcript > * + * {
+  border-top: 1px solid var(--border);
+}
+.transcript summary {
+  cursor: pointer;
+}
+.transcript details:not([open]) summary code {
+  display: inline-block;
+  max-width: min(100%, 70ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.transcript summary code {
+  white-space: pre-wrap;
+}

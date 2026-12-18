@@ -1,6 +1,11 @@
 import { MAX_REDACT_DEPTH } from '#core/constants.mjs';
 import { redactDeep } from '#core/logger.mjs';
-import { MAX_LOG_TEXT, scrubText } from '#core/scrub.mjs';
+import {
+  maskDiagnosticBlocks,
+  MAX_LOG_TEXT,
+  scrubText as scrubDiagnostic,
+} from '#core/scrub.mjs';
+import { redactText } from '#web/lib/redact.mjs';
 
 import {
   CLAIMED_PREFIXES,
@@ -36,7 +41,17 @@ import {
 export const LOG_PAGE = 50;
 export const MAX_LOG_PAGE = 200;
 
-export { MAX_LOG_TEXT, scrubText };
+export { MAX_LOG_TEXT };
+
+/**
+ * Clean terminal output before applying the shared diagnostic masks and limit.
+ * @param {string} text - Log text
+ * @param {number} [max] - Output limit
+ * @param {...(string | null | undefined)} secrets - Known credentials
+ * @returns {string} Clean log text
+ */
+export const scrubText = (text, max = MAX_LOG_TEXT, ...secrets) =>
+  scrubDiagnostic(redactText(maskDiagnosticBlocks(text)), max, ...secrets);
 
 /** The most items an array of a recorded entry keeps. */
 const MAX_LOG_ITEMS = 20;

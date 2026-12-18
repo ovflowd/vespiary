@@ -53,6 +53,29 @@ export const jobFileSource = async (ctx, jobId, kind) => {
   const nodeId = job.leaseNode;
 
   if (hub && nodeId && nodeId !== ctx.nodeId && hub.connected(nodeId)) {
+    // A strict older node rejects follow/final. Probe once per reader,
+    // before treating an invalid setup request as a missing setup log.
+    let legacy = false;
+    /**
+     * @param {{tail?: number, offset?: number}} range - Original log request
+     * @param {{follow?: boolean, final?: boolean}} flags - Streaming options
+     * @returns {Promise<{text:string, size?:number, offset?:number}>} Log bytes
+     */
+    const read = async (range, flags) => {
+      const params = { jobId, kind, ...range };
+      if (!legacy && (flags.follow || flags.final)) {
+        try {
+          return await hub.call(nodeId, 'logs', { ...params, ...flags });
+        } catch (error) {
+          if (!isVespiaryError(error) || error.code !== 'E_INVALID') {
+            throw error;
+          }
+          legacy = true;
+        }
+      }
+      return hub.call(nodeId, 'logs', params);
+    };
+
     return {
       remote: nodeId,
 
@@ -60,27 +83,26 @@ export const jobFileSource = async (ctx, jobId, kind) => {
        * The file's last lines, from the satellite.
        *
        * @param {number} lines - How many
+       * @param {boolean} [follow] - Preserve incomplete records
        * @returns {Promise<{ text: string, size?: number }>} The lines
        */
-      tail: lines =>
-        setupFromOlderNode(
-          kind,
-          hub.call(nodeId, 'logs', { jobId, kind, tail: lines }),
-          { text: '' }
-        ),
+      tail: (lines, follow) =>
+        setupFromOlderNode(kind, read({ tail: lines }, { follow }), {
+          text: '',
+        }),
 
       /**
        * What was appended since an offset, from the satellite.
        *
        * @param {number} offset - Where the last read stopped
+       * @param {boolean} [final] - Flush the last fragment
        * @returns {Promise<{ text: string, offset?: number }>} The new lines
        */
-      from: offset =>
-        setupFromOlderNode(
-          kind,
-          hub.call(nodeId, 'logs', { jobId, kind, offset }),
-          { text: '', offset }
-        ),
+      from: (offset, final) =>
+        setupFromOlderNode(kind, read({ offset }, { final }), {
+          text: '',
+          offset,
+        }),
     };
   }
 
@@ -94,16 +116,19 @@ export const jobFileSource = async (ctx, jobId, kind) => {
      * The file's last lines, from this node.
      *
      * @param {number} lines - How many
+     * @param {boolean} [follow] - Preserve incomplete records
      * @returns {Promise<{ text: string, size?: number }>} The lines
      */
-    tail: lines => jobs.readFile(jobId, kind, { tail: lines }),
+    tail: (lines, follow) =>
+      jobs.readFile(jobId, kind, { tail: lines, follow }),
 
     /**
      * What was appended since an offset, from this node.
      *
      * @param {number} offset - Where the last read stopped
+     * @param {boolean} [final] - Flush the last fragment
      * @returns {Promise<{ text: string, offset?: number }>} The new lines
      */
-    from: offset => readFrom(path, offset),
+    from: (offset, final) => readFrom(path, offset, { final }),
   };
 };

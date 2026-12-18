@@ -31,6 +31,7 @@
     "./package.json": "./package.json"
   },
   "imports": {
+    "#web/*": "./web/js/*",
     "#api/*": "./src/api/*",
     "#cli/*": "./src/cli/*",
     "#cluster/*": "./src/cluster/*",

@@ -431,6 +431,12 @@ export type JobFileKind = 'output' | 'log' | 'setup';
 export interface JobFileSource {
   /** The satellite the file is read from, null for this node. */
   remote: string | null;
-  tail(lines: number): Promise<{ text: string; size?: number }>;
-  from(offset: number): Promise<{ text: string; offset?: number }>;
+  tail(
+    lines: number,
+    follow?: boolean
+  ): Promise<{ text: string; size?: number }>;
+  from(
+    offset: number,
+    final?: boolean
+  ): Promise<{ text: string; offset?: number }>;
 }

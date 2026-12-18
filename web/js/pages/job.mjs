@@ -126,7 +126,12 @@ const JobFiles = ({ job, tab, setTab }) => {
     ${
       tab === 'result'
         ? html`<${ResultView} jobId=${job.id} finished=${finished} />`
-        : html`<${LogView} jobId=${job.id} kind=${kind} active=${active} />`
+        : html`<${LogView}
+            provider=${job.provider}
+            jobId=${job.id}
+            kind=${kind}
+            active=${active}
+          />`
     }
   <//>`;
 };
