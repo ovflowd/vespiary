@@ -114,6 +114,34 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9',
     'M13.7 21a2 2 0 0 1-3.4 0',
   ],
+  terminal: ['M4 17l6-6-6-6', 'M12 19h8'],
+  code: ['M16 18l6-6-6-6', 'M8 6l-6 6 6 6'],
+  'hard-drive': [
+    'M22 12H2',
+    'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+    'M6 16h.01',
+    'M10 16h.01',
+  ],
+  transfer: ['M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'],
+  network: [
+    'M16 16h6v6h-6z',
+    'M2 16h6v6H2z',
+    'M9 2h6v6H9z',
+    'M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3',
+    'M12 12V8',
+  ],
+  chip: [
+    'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
+    'M9 9h6v6H9z',
+    'M9 1v3',
+    'M15 1v3',
+    'M9 20v3',
+    'M15 20v3',
+    'M20 9h3',
+    'M20 14h3',
+    'M1 9h3',
+    'M1 14h3',
+  ],
 });
 
 /** The names of every icon, for pickers and the component catalog. */

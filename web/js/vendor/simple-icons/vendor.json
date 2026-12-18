@@ -1,0 +1,68 @@
+{
+  "package": "simple-icons",
+  "version": "16.41.0",
+  "integrity": "sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==",
+  "license": "CC0-1.0",
+  "icons": {
+    "claude": {
+      "title": "Claude",
+      "source": "https://claude.ai",
+      "guidelines": null
+    },
+    "opencode": {
+      "title": "OpenCode",
+      "source": "https://github.com/anomalyco/opencode/blob/1251a870cb384543c150c4a72fb101b55eec971b/packages/identity/mark.svg",
+      "guidelines": null
+    },
+    "perplexity": {
+      "title": "Perplexity",
+      "source": "https://www.perplexity.ai",
+      "guidelines": null
+    },
+    "ollama": {
+      "title": "Ollama",
+      "source": "https://github.com/ollama/ollama/issues/2152#issuecomment-1905286922",
+      "guidelines": null
+    },
+    "github": {
+      "title": "GitHub",
+      "source": "https://github.com/logos",
+      "guidelines": "https://github.com/logos"
+    },
+    "gitlab": {
+      "title": "GitLab",
+      "source": "https://about.gitlab.com/press/press-kit/",
+      "guidelines": "https://about.gitlab.com/handbook/marketing/corporate-marketing/brand-activation/trademark-guidelines/"
+    },
+    "gitea": {
+      "title": "Gitea",
+      "source": "https://github.com/go-gitea/gitea/blob/e0c753e770a64cda5e3900aa1da3d7e1f3263c9a/assets/logo.svg",
+      "guidelines": null
+    },
+    "githubactions": {
+      "title": "GitHub Actions",
+      "source": "https://github.com/features/actions",
+      "guidelines": null
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "source": "https://about.meta.com/brand/resources/whatsapp/whatsapp-brand",
+      "guidelines": "https://about.meta.com/brand/resources/whatsapp/whatsapp-brand"
+    },
+    "telegram": {
+      "title": "Telegram",
+      "source": "https://telegram.org/tour/screenshots",
+      "guidelines": null
+    },
+    "discord": {
+      "title": "Discord",
+      "source": "https://discord.com/branding",
+      "guidelines": "https://discord.com/branding"
+    }
+  },
+  "sha256": {
+    "icons.mjs": "2c7fca77bebee4db313596d3ba6e957e6d4e92cdb61c0d3728db226c297d47bf",
+    "LICENSE": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
+    "DISCLAIMER": "f921095158b73e61e675ff99b327930fa95ad6f4cf667d414ffe8ae585205724"
+  }
+}

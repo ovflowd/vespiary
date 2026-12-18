@@ -17,7 +17,9 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { IntegrationCard } = await import('../integrations/card.mjs');
+const { describeIntegration, IntegrationItem } =
+  await import('../integrations/card.mjs');
+const { countByKind } = await import('../integrations/picker.mjs');
 
 describe('Integrations page sections', () => {
   it('has a section and a title for every group the server lists', () => {
@@ -84,7 +86,7 @@ const texts = node => {
  */
 const card = fields =>
   texts(
-    IntegrationCard({
+    IntegrationItem({
       item: {
         id: 'agent:ac_1',
         ref: 'ac_1',
@@ -130,5 +132,44 @@ describe('integration card', () => {
     });
     assert.ok(!runtime.includes('Disconnect'));
     assert.ok(runtime.includes('Settings'));
+  });
+});
+
+describe('integration descriptions', () => {
+  it('starts with the kind, unless the detail names it already', () => {
+    assert.equal(
+      describeIntegration({
+        kind: 'github',
+        group: 'git',
+        detail: 'github.com · token · default',
+      }),
+      'GitHub · github.com · token · default'
+    );
+    assert.equal(
+      describeIntegration({
+        kind: 'claude',
+        group: 'agent',
+        detail: 'Claude Code OAuth token',
+      }),
+      'Claude Code OAuth token'
+    );
+    assert.equal(
+      describeIntegration({ kind: 'telegram', group: 'chat', detail: null }),
+      'Telegram'
+    );
+  });
+});
+
+describe('Add integration', () => {
+  it('counts the integrations of each kind, by group', () => {
+    const counts = countByKind([
+      { group: 'agent', kind: 'claude' },
+      { group: 'agent', kind: 'claude' },
+      { group: 'git', kind: 'github' },
+    ]);
+
+    assert.equal(counts.get('agent:claude'), 2);
+    assert.equal(counts.get('git:github'), 1);
+    assert.equal(counts.get('chat:slack'), undefined);
   });
 });

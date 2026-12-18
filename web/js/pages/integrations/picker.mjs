@@ -3,15 +3,18 @@ import { useState } from 'preact/hooks';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
+import { IntegrationCard } from '../../components/integration-card.mjs';
 import { CliHint, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectedStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
+import { useIntegrations } from './overview.mjs';
 import { GROUP_TITLES } from './sections.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -116,27 +119,62 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
 };
 
 /**
- * Every kind by group, as buttons.
+ * How many integrations there are of each kind.
  *
- * @param {{ kinds: any[], onPick: (kind: any) => void }} props - The kinds
- * and what picking one does
+ * @param {any[]} items - The integrations
+ * @returns {Map<string, number>} Counts by `<group>:<kind>`
+ */
+export const countByKind = items => {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+
+  for (const item of items) {
+    const key = `${item.group}:${item.kind}`;
+
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  return counts;
+};
+
+/**
+ * @typedef {object} KindListProps
+ * @property {any[]} kinds - The kinds the server offers
+ * @property {Map<string, number> | null} counts - Integrations by
+ * `<group>:<kind>`, or null when the list did not load
+ * @property {(kind: any) => void} onPick - What picking one does
+ */
+
+/**
+ * Every kind by group, as cards to pick, each saying whether one is
+ * connected already.
+ *
+ * @param {KindListProps} props - The kinds, the counts and the pick handler
  * @returns {Markup} The picker
  */
-const KindList = ({ kinds, onPick }) =>
+const KindList = ({ kinds, counts, onPick }) =>
   html`<div class="stack">
     ${Object.entries(GROUP_TITLES).map(
       ([group, title]) =>
         html`<section class="stack" aria-label=${title}>
           <h3>${title}</h3>
-          <div class="row">
+          <div class="integration-grid picker">
             ${kinds
               .filter(kind => kind.group === group)
-              .map(
-                kind =>
-                  html`<button type="button" onClick=${() => onPick(kind)}>
-                    ${kind.label}
-                  </button>`
-              )}
+              .map(kind => {
+                const info = kindInfo(kind.kind, kind.group);
+                const count = counts?.get(`${group}:${kind.kind}`) ?? 0;
+
+                return html`<${IntegrationCard}
+                  kind=${kind.kind}
+                  group=${kind.group}
+                  name=${kind.label}
+                  description=${info.description}
+                  tags=${[info.tag]}
+                  status=${counts ? connectedStatus(count) : null}
+                  onPick=${() => onPick(kind)}
+                />`;
+              })}
           </div>
         </section>`
     )}
@@ -144,24 +182,68 @@ const KindList = ({ kinds, onPick }) =>
   </div>`;
 
 /**
+ * @typedef {object} AddBodyProps
+ * @property {any} kind - The kind picked, or null to pick one
+ * @property {(kind: any) => void} onPick - Picks a kind
+ * @property {() => void} onDone - Closes the dialog
+ */
+
+/**
+ * The open dialog: the kinds to pick from, then the one picked's form. It
+ * mounts only while the dialog is open, so the kinds and the integrations
+ * there are load then and not with the page.
+ *
+ * @param {AddBodyProps} props - The kind picked, the pick and close handlers
+ * @returns {Markup} The picker or the form
+ */
+const AddBody = ({ kind, onPick, onDone }) => {
+  const kinds = useResource(
+    signal => api.get('/integrations/kinds', { signal }),
+    []
+  );
+  const list = useIntegrations(null);
+  /** @type {any[] | undefined} */
+  const items = list.data?.integrations;
+  const channelIds = (items ?? [])
+    .filter(item => item.group === 'chat')
+    .map(item => item.ref);
+
+  return html`<${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
+    <${ErrorNotice} error=${list.error} retry=${list.reload} />
+    <${Loaded}
+      loading=${kinds.loading || list.loading}
+      empty=${false}
+      fallback=${null}
+    >
+      ${
+        kind
+          ? html`<${ConnectForm}
+              kind=${kind}
+              channelIds=${channelIds}
+              onDone=${onDone}
+            />`
+          : html`<${KindList}
+              kinds=${kinds.data?.kinds ?? []}
+              counts=${items ? countByKind(items) : null}
+              onPick=${onPick}
+            />`
+      }
+    <//>`;
+};
+
+/**
  * @typedef {object} AddProps
  * @property {boolean} open - Whether the dialog is open
- * @property {string[]} channelIds - Chat channel ids already taken
  * @property {() => void} onClose - Closes it, reloading what it changed
  */
 
 /**
  * "Add integration": a picker of every kind, then that kind's own form.
  *
- * @param {AddProps} props - Whether it is open, the channel ids and the
- * close handler
+ * @param {AddProps} props - Whether it is open and the close handler
  * @returns {Markup} The dialog
  */
-export const AddIntegration = ({ open, channelIds, onClose }) => {
-  const kinds = useResource(
-    signal => api.get('/integrations/kinds', { signal }),
-    []
-  );
+export const AddIntegration = ({ open, onClose }) => {
   const [kind, setKind] = useState(/** @type {any} */ (null));
   /** Closes the dialog and starts over at the picker. */
   const close = () => {
@@ -175,20 +257,6 @@ export const AddIntegration = ({ open, channelIds, onClose }) => {
     onClose=${close}
     wide=${true}
   >
-    <${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
-    <${Loaded} loading=${kinds.loading} empty=${false} fallback=${null}>
-      ${
-        kind
-          ? html`<${ConnectForm}
-              kind=${kind}
-              channelIds=${channelIds}
-              onDone=${close}
-            />`
-          : html`<${KindList}
-              kinds=${kinds.data?.kinds ?? []}
-              onPick=${setKind}
-            />`
-      }
-    <//>
+    <${AddBody} kind=${kind} onPick=${setKind} onDone=${close} />
   <//>`;
 };

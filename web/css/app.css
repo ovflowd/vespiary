@@ -1618,3 +1618,118 @@ td .error {
 .choice:hover:not(:disabled) {
   border-color: var(--accent);
 }
+
+/* Integrations: a box per integration, and per kind in Add integration. At
+   20rem an integration's box fits its four actions on one line from tablet
+   to the widest main area; only the narrowest phones wrap them. */
+.integration-grid {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+.integration-grid.picker {
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+}
+/* Two kinds a row on a phone wide enough for their tags, not one tall box
+   each. */
+@media (max-width: 600px) {
+  .integration-grid.picker {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  }
+  .integration-grid.picker > .integration-card {
+    padding: 0.75rem;
+  }
+}
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.integration-card p {
+  margin: 0;
+}
+/* A kind to pick: its name is the button, and the button's ::after covers the
+   card, so a click anywhere picks it and the card shows the focus. */
+.integration-card.pickable {
+  position: relative;
+}
+.integration-card.pickable:hover {
+  border-color: var(--accent);
+}
+.integration-card.pickable:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+button.integration-pick {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  white-space: normal;
+}
+button.integration-pick:hover {
+  background: none;
+}
+button.integration-pick:focus-visible {
+  outline: none;
+}
+button.integration-pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.integration-tags > .badge {
+  margin-inline-end: 0;
+}
+/* Brand marks and the dashboard's own icons share one tile, in the text
+   colour of either theme. */
+.integration-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  align-self: flex-start;
+  margin-bottom: 0.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.integration-icon > svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+svg.brand-icon {
+  fill: currentColor;
+}
+.integration-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* Never cut short: an error's reason is what a failing box is for. */
+.integration-description {
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.integration-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+/* A kind's tags at the bottom, so they line up across a row of kinds. */
+.integration-card.pickable > .integration-tags {
+  margin-top: auto;
+}
+/* Pinned to the bottom so the actions line up across a row of cards. */
+.integration-card > .integration-actions {
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
