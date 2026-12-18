@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import type { TunnelOp } from '#cluster/types.d.ts';
 import type { Settings } from '#config/types.d.ts';
 import type { Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
@@ -115,6 +116,22 @@ export interface UnitState {
   exitStatus?: number | null;
 }
 
+/**
+ * The tunnels this node holds to satellites, as the reconciler uses them:
+ * a primary's hub, null on a satellite. Tests swap in a fake.
+ */
+export interface RunnerTunnel {
+  connected(nodeId: string): boolean;
+  /** Since when a node's tunnel is up here: which connection it is. */
+  info?(nodeId: string): { since: number | null };
+  call(
+    nodeId: string,
+    op: TunnelOp,
+    params?: Record<string, unknown>,
+    options?: { timeoutMs?: number }
+  ): Promise<any>;
+}
+
 /** How the reconciler drives systemd; tests swap in a fake. */
 export interface UnitDriver {
   show(units: string[]): Promise<Map<string, UnitState>>;
@@ -194,6 +211,11 @@ export interface RunnerKind {
    * `runners.codex.manifest`).
    */
   manifest: 'shared' | 'own';
+  /**
+   * Whether its pools may run on a satellite, driven by the primary over
+   * the satellite's tunnel. Kinds without it run on the primary and members.
+   */
+  satellites?: boolean;
   /** What a pool that is down stops serving, for its alert. */
   serves: string;
   /** Whether `runner.down` repeats while a pool stays down. */
@@ -287,6 +309,8 @@ export interface ReconcilerDeps {
   github: GithubDeps;
   /** What GitHub Actions pools read from this host. */
   host: GithubHostDeps;
+  /** The tunnels to satellites whose GitHub pools this node drives. */
+  tunnel?: (ctx: ModuleContext) => RunnerTunnel | null;
 }
 
 /** One line of `vespiary runners doctor`. */

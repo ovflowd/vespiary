@@ -105,3 +105,13 @@ export const EXIT = Object.freeze({
   configurationRefreshed: 6,
   versionDeprecated: 7,
 });
+
+/**
+ * How long the primary waits for a satellite to start a slot: `systemctl
+ * start --no-block` returns at once, but the node writes the start and sets
+ * the limits first, and a call waits for a dropped tunnel to come back.
+ */
+export const CI_START_TIMEOUT_MS = 60_000;
+
+/** Slot starts a satellite remembers, so a resent one is not run twice. */
+export const CI_STARTS_KEPT = 64;

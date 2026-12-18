@@ -1,3 +1,4 @@
+import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { SECOND_MS } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 
@@ -8,6 +9,7 @@ import { createRunnerFiles } from './files.mjs';
 import { GITHUB_API } from './github/constants.mjs';
 import { createGithubHost } from './github/host.mjs';
 import { readManifest } from './manifest.mjs';
+import { setNodeRunnerDeps } from './node-deps.mjs';
 import { createReconciler } from './reconciler.mjs';
 import { registerRunnerRoutes } from './routes.mjs';
 import { watchRunners } from './watch.mjs';
@@ -33,7 +35,49 @@ const reconcilerDeps = options => ({
     now: Date.now,
   },
   host: options.host ?? createGithubHost(),
+  tunnel: options.tunnel ?? getTunnelHub,
 });
+
+/**
+ * Releases or cancels jobs whose runner approval was decided.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+const settleHeld = async ctx => {
+  if (ctx.isLeader()) {
+    await ctx.services.runners.settleHeldJobs();
+  }
+};
+
+/**
+ * One tick: this node's pools, then, on the leader, alerts, held jobs and
+ * old runner messages.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {{ tick: () => Promise<void> }} reconciler - This node's reconciler
+ * @returns {Promise<void>}
+ */
+const runTick = async (ctx, reconciler) => {
+  await reconciler.tick();
+  await watchRunners(ctx);
+  await settleHeld(ctx);
+
+  if (ctx.isLeader()) {
+    await ctx.services.runners.pruneMessages(
+      ctx.clock.now() - MESSAGE_RETENTION_MS
+    );
+  }
+};
+
+/**
+ * Logs a failed tick.
+ *
+ * @param {{ warn: (data: object, message: string) => void }} log - The log
+ * @param {string} message - What failed
+ * @returns {(error: unknown) => void} The handler
+ */
+const warn = (log, message) => error => log.warn({ err: error }, message);
 
 /**
  * Remote runners, on every node: the reconciler drives this node's pools,
@@ -46,8 +90,8 @@ const reconcilerDeps = options => ({
  */
 export const createRunnersModule = (options = {}) => {
   const deps = reconcilerDeps(options);
-  /** @type {NodeJS.Timeout | undefined} */
-  let timer;
+  /** @type {NodeJS.Timeout[]} */
+  let timers = [];
   /** @type {(() => void) | undefined} */
   let unsubscribe;
 
@@ -64,41 +108,29 @@ export const createRunnersModule = (options = {}) => {
     async start(ctx) {
       const log = ctx.log.child({ component: 'runners' });
       const reconciler = createReconciler(ctx, deps);
-      const settings = await ctx.services.settings.get('runners');
 
-      /**
-       * Releases or cancels jobs whose runner approval was decided.
-       *
-       * @returns {Promise<void>}
-       */
-      const settle = async () => {
-        if (ctx.isLeader()) {
-          await ctx.services.runners.settleHeldJobs();
-        }
-      };
+      setNodeRunnerDeps(ctx, deps);
+      const settings = await ctx.services.settings.get('runners');
 
       /**
        * One tick; `every` skips it while the last one still runs.
        *
        * @returns {Promise<void>}
        */
-      const tick = async () => {
-        await reconciler.tick();
-        await watchRunners(ctx);
-        await settle();
+      const tick = () => runTick(ctx, reconciler);
 
-        if (ctx.isLeader()) {
-          await ctx.services.runners.pruneMessages(
-            ctx.clock.now() - MESSAGE_RETENTION_MS
-          );
-        }
-      };
+      const intervalMs = options.intervalMs ?? settings.pollSec * SECOND_MS;
 
-      timer = every(
-        options.intervalMs ?? settings.pollSec * SECOND_MS,
-        tick,
-        error => log.warn({ err: error }, 'runner tick failed')
-      );
+      timers = [
+        every(intervalMs, tick, warn(log, 'runner tick failed')),
+        // Apart from the tick: a satellite that answers slowly delays only
+        // its own pools.
+        every(
+          intervalMs,
+          reconciler.satellites,
+          warn(log, 'satellite runner tick failed')
+        ),
+      ];
       /**
        * Settles at once when an approval is decided, logging a failure.
        *
@@ -106,7 +138,7 @@ export const createRunnersModule = (options = {}) => {
        */
       const settleNow = async () => {
         try {
-          await settle();
+          await settleHeld(ctx);
         } catch (error) {
           log.warn({ err: error }, 'settling held jobs failed');
         }
@@ -123,8 +155,11 @@ export const createRunnersModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
-      clearInterval(timer);
-      timer = undefined;
+      for (const timer of timers) {
+        clearInterval(timer);
+      }
+
+      timers = [];
       unsubscribe?.();
       unsubscribe = undefined;
     },

@@ -1,3 +1,4 @@
+import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
 import {
@@ -5,16 +6,16 @@ import {
   INACTIVE_UNIT,
   STARTUP_GRACE_MS,
 } from '../constants.mjs';
-import { ciUnit } from '../manifest.mjs';
+import { localCiHost } from './ci-host.mjs';
 import {
   JOB_HISTORY,
   KV_JOBS_PREFIX,
   NAME_PREFIX,
   VERSION_WARN_MS,
 } from './constants.mjs';
-import { takeEvents } from './jobs.mjs';
 import { optionWarnings } from './options.mjs';
-import { GithubPass, newGithubMemo } from './pass.mjs';
+import { backoff, GithubPass, newGithubMemo } from './pass.mjs';
+import { satelliteCiHost, satellitePools } from './satellite.mjs';
 import {
   applyEvents,
   nodeTag,
@@ -26,6 +27,7 @@ import {
 export { newGithubMemo };
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { NodeInfo } from '#services/types.d.ts' */
 /**
  * @import {
  *   PoolStatus,
@@ -37,7 +39,10 @@ export { newGithubMemo };
  * } from '../types.d.ts'
  */
 /** @import { GithubMemo } from './pass.mjs' */
-/** @import { GithubSlotStatus } from './types.d.ts' */
+/** @import { CiHost, GithubSlotStatus } from './types.d.ts' */
+
+/** The longest start error kept on a slot: a satellite may have written it. */
+const MAX_ERROR_TEXT = 500;
 
 /** Pool states that count as down for the alert. */
 const BAD = new Set(['down', 'failed', 'degraded', 'blocked']);
@@ -63,20 +68,25 @@ export const runnerPrefix = (pool, nodeName) =>
  * How many more GitHub runners the node may start. A node that runs agents
  * shares its capacity between swarm jobs and every runner slot, warm ones
  * included; a node that only runs CI is bounded by the pool's count alone.
+ * A satellite's limit is the one it reports, as it reads its own settings.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
+ * @param {NodeInfo} node - Its node
  * @returns {Promise<number>} How many may start
  */
-const nodeRoom = async (ctx, pool) => {
-  const node = await ctx.services.nodes.get(pool.nodeId);
-
+const nodeRoom = async (ctx, pool, node) => {
   if (!runsAgents(node)) {
     return Number.POSITIVE_INFINITY;
   }
 
   const swarm = await ctx.services.settings.get('swarm');
-  const capacity = ctx.config?.cluster?.capacity ?? swarm.maxConcurrentJobs;
+  const capacity =
+    node.id === ctx.nodeId
+      ? (ctx.config?.cluster?.capacity ?? swarm.maxConcurrentJobs)
+      : (jobTotal(
+          viewedJobCapacity(node, { settings: null, runnerSlots: 0 })
+        ) ?? 0);
   const held = await ctx.services.nodes.held();
   const inUse = await ctx.services.runners.slotsInUse(pool.nodeId);
 
@@ -142,7 +152,7 @@ const observeSlot = async (pass, slot, unit, restart) => {
   const { pool } = pass;
   /** @type {GithubSlotStatus} */
   const next = { .../** @type {GithubSlotStatus} */ (slot.status) };
-  const events = await takeEvents(pass.layout.root, slot.n);
+  const events = await pass.host.events(slot.n);
   const done = applyEvents(next, events, { scope: pass.scope, now: pass.now });
   const effective = pool.desired === 'running' ? slot.desired : pool.desired;
   const usable = slot.n <= pool.instances;
@@ -288,20 +298,60 @@ const poolStatus = (pass, slots, host) => {
 };
 
 /**
- * Starts fresh runners in waiting slots while the pool may mint: it should
- * run, GitHub can be asked, the scope passed its check, the disk is above
- * its floor, a verified runner is cached and the node has room.
+ * Starts one slot. A start that fails (a satellite that timed out or
+ * refused, systemd) backs that slot off and is recorded on it, so the pass
+ * still records what it saw of every slot: the hook events a satellite has
+ * already handed over are not lost.
  *
  * @param {GithubPass} pass - The pass
- * @param {{ slot: RunnerSlot, next: GithubSlotStatus, unit: UnitState }[]}
- * waiting - The slots that may start
- * @param {{ prefix: string, node: string, lowDisk: boolean }} context - The
- * name prefix, the node's name and the disk check
+ * @param {{ slot: RunnerSlot, next: GithubSlotStatus }} target - The slot
+ * and its status (changed in place)
+ * @param {{ prefix: string, node: string }} names - The name prefix and the
+ * node's name
+ * @returns {Promise<boolean>} Whether it started
+ */
+const tryStart = async (pass, target, names) => {
+  const { next } = target;
+
+  try {
+    const started = await startSlot(pass, target, names);
+
+    next.lastError = null;
+
+    return started;
+  } catch (error) {
+    next.fastExits = (next.fastExits ?? 0) + 1;
+    next.backoffUntil = pass.now + backoff(next.fastExits);
+    next.lastError = (
+      error instanceof Error ? error.message : String(error)
+    ).slice(0, MAX_ERROR_TEXT);
+    next.state = 'backoff';
+    pass.log.warn(
+      { err: next.lastError, slot: target.slot.n },
+      'starting a GitHub runner failed'
+    );
+
+    return false;
+  }
+};
+
+/**
+ * Starts fresh runners in waiting slots while the pool may mint: it should
+ * run, its node is not draining, GitHub can be asked, the scope passed its
+ * check, the disk is above its floor, a verified runner is cached and the
+ * node has room.
+ *
+ * @param {GithubPass} pass - The pass
+ * @param {{ slot: RunnerSlot, next: GithubSlotStatus }[]} waiting - The
+ * slots that may start
+ * @param {{ prefix: string, node: NodeInfo, lowDisk: boolean }} context
+ * - The name prefix, the node and the disk check
  * @returns {Promise<void>}
  */
 const fillSlots = async (pass, waiting, context) => {
   const ready =
     pass.pool.desired === 'running' &&
+    !context.node.draining &&
     pass.online &&
     !pass.blocked &&
     !context.lowDisk &&
@@ -311,14 +361,17 @@ const fillSlots = async (pass, waiting, context) => {
     return;
   }
 
-  let room = await nodeRoom(pass.ctx, pass.pool);
+  let room = await nodeRoom(pass.ctx, pass.pool, context.node);
 
   for (const target of waiting) {
     if (room <= 0) {
       return;
     }
 
-    const started = await startSlot(pass, target, context);
+    const started = await tryStart(pass, target, {
+      prefix: context.prefix,
+      node: context.node.name,
+    });
 
     if (started) {
       room -= 1;
@@ -373,15 +426,15 @@ const readGithub = async (pass, prefix) => {
  * systemd's, not the daemon's, so a daemon restart ends no job.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {ReconcilerDeps} deps - systemd, files, GitHub and the host
- * @param {{ pool: RunnerPool, manifest: RunnerManifest,
- * memo: GithubMemo }} target - The pool, the install and the memo
+ * @param {ReconcilerDeps} deps - How to reach GitHub
+ * @param {{ pool: RunnerPool, host: CiHost,
+ * memo: GithubMemo }} target - The pool, where its slots run and the memo
  * @returns {Promise<void>}
  */
 export const reconcileGithubPool = async (ctx, deps, target) => {
   const pass = new GithubPass(ctx, deps, target);
-  const { pool, manifest, memo } = target;
-  const install = manifest.github?.slots ?? [];
+  const { pool, host, memo } = target;
+  const install = host.install.slots;
   const restart =
     pool.restartGeneration > Number(pool.status.appliedRestart ?? 0);
 
@@ -406,12 +459,12 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
   const installed = new Set(install.map(slot => slot.n));
   const all = await ctx.services.runners.listSlots(pool.id);
   const slots = all.filter(slot => installed.has(slot.n));
-  const states = await deps.driver.show(slots.map(slot => ciUnit(slot.n)));
-  const free = await deps.host.diskFree(pass.layout.root);
+  const states = await host.units(slots.map(slot => slot.n));
+  const free = await host.diskFree();
   const lowDisk = free !== null && free < pass.options.diskFloorGb * 1024 ** 3;
   /** @type {{ n: number, status: GithubSlotStatus }[]} */
   const results = [];
-  /** @type {{ slot: RunnerSlot, next: GithubSlotStatus, unit: UnitState }[]} */
+  /** @type {{ slot: RunnerSlot, next: GithubSlotStatus }[]} */
   const waiting = [];
 
   if (lowDisk) {
@@ -419,17 +472,17 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
   }
 
   for (const slot of slots) {
-    const unit = states.get(ciUnit(slot.n)) ?? INACTIVE_UNIT;
+    const unit = states.get(slot.n) ?? INACTIVE_UNIT;
     const next = await observeSlot(pass, slot, unit, restart);
 
     results.push({ n: slot.n, status: next });
 
     if (next.state === 'waiting') {
-      waiting.push({ slot, next, unit });
+      waiting.push({ slot, next });
     }
   }
 
-  await fillSlots(pass, waiting, { prefix, node: node.name, lowDisk });
+  await fillSlots(pass, waiting, { prefix, node, lowDisk });
 
   const statuses = results.map(item => item.status);
 
@@ -442,38 +495,41 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
     installed: install.length,
   });
 
+  if (host.current && !host.current()) {
+    // The satellite moved on: the pass of the member it reconnected to is
+    // the one that counts.
+    return;
+  }
+
   await ctx.services.runners.recordStatus(pool.id, status, results);
 };
 
 /**
  * The GitHub part of the reconciler: one memo per pool (client, scope check,
- * runner list, release), and a status that says how to install when this
- * node has no GitHub slots.
+ * runner list, release), for pools on this node and pools on satellites
+ * whose tunnel is here. A pool whose slots cannot be reached gets a status
+ * that says why.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {ReconcilerDeps} deps - systemd, files, GitHub and the host
+ * @param {ReconcilerDeps} deps - systemd, files, GitHub, the host and the
+ * tunnels
  * @param {PoolStatus} notInstalled - The status of a pool with no install
- * @returns {(pool: RunnerPool, manifest: RunnerManifest | null) =>
- * Promise<void>} Reconciles one GitHub pool
+ * @returns {{ local: (pool: RunnerPool, manifest: RunnerManifest | null) =>
+ * Promise<void>, satellites: () => Promise<void> }} Reconcilers of a pool on
+ * this node and of the satellites' pools
  */
 export const createGithubReconciler = (ctx, deps, notInstalled) => {
   /** @type {Map<string, GithubMemo>} */
   const memos = new Map();
+  const log = ctx.log.child({ component: 'runners' });
 
-  return async (pool, manifest) => {
-    if (!manifest?.github) {
-      await ctx.services.runners.recordStatus(
-        pool.id,
-        {
-          ...notInstalled,
-          detail: 'run vespiary install runners --kind github as root',
-        },
-        []
-      );
-
-      return;
-    }
-
+  /**
+   * The memo of a pool, made on first use.
+   *
+   * @param {RunnerPool} pool - The pool
+   * @returns {GithubMemo} The memo
+   */
+  const memoOf = pool => {
     let memo = memos.get(pool.id);
 
     if (!memo) {
@@ -481,6 +537,80 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
       memos.set(pool.id, memo);
     }
 
-    await reconcileGithubPool(ctx, deps, { pool, manifest, memo });
+    return memo;
+  };
+
+  /**
+   * Reconciles a pool with its slots, or records why it cannot.
+   *
+   * @param {RunnerPool} pool - The pool
+   * @param {CiHost | PoolStatus | null} found - Its slots, a status, or
+   * null when another node reconciles it
+   * @returns {Promise<void>}
+   */
+  const run = async (pool, found) => {
+    if (found === null) {
+      return;
+    }
+
+    if ('state' in found) {
+      await ctx.services.runners.recordStatus(pool.id, found, []);
+
+      return;
+    }
+
+    await reconcileGithubPool(ctx, deps, {
+      pool,
+      host: found,
+      memo: memoOf(pool),
+    });
+  };
+
+  return {
+    /**
+     * A pool on this node, from its install.
+     *
+     * @param {RunnerPool} pool - The pool
+     * @param {RunnerManifest | null} manifest - The install
+     * @returns {Promise<void>}
+     */
+    local: (pool, manifest) =>
+      run(
+        pool,
+        manifest?.github
+          ? localCiHost(deps, manifest, log)
+          : {
+              ...notInstalled,
+              detail: 'run vespiary install runners --kind github as root',
+            }
+      ),
+    /**
+     * The pools of satellites whose tunnels this node holds, side by side:
+     * one slow satellite does not hold up another's pools. A satellite holds
+     * no tunnels and skips this.
+     *
+     * @returns {Promise<void>}
+     */
+    async satellites() {
+      if (!deps.tunnel?.(ctx)) {
+        return;
+      }
+
+      const pools = await satellitePools(ctx);
+      const passes = pools.map(async pool => {
+        try {
+          const found = await satelliteCiHost(ctx, deps, {
+            pool,
+            notInstalled,
+          });
+
+          await run(pool, found);
+        } catch (error) {
+          log.warn({ err: error, pool: pool.name }, 'runner reconcile failed');
+        }
+      });
+
+      await Promise.allSettled(passes);
+    },
   };
 };

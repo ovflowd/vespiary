@@ -381,6 +381,45 @@ describe('satellite cluster API', () => {
     }
   });
 
+  it('counts the GitHub runners the primary drives on a satellite against its leases', async () => {
+    const token = await nodeToken('sat-ci');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_satci',
+      name: 'sat-ci',
+      capacity: 1,
+      version: VERSION,
+    });
+    const pool = await primary.services.runners.addPool({
+      node: 'n_satci',
+      kind: 'github',
+      name: 'ci-sat',
+      instances: 1,
+      options: { scope: 'repo:acme/api' },
+    });
+    /** @param {string} activeState */
+    const runner = activeState =>
+      primary.services.runners.recordStatus(pool.id, { state: 'running' }, [
+        { n: 1, status: { state: 'idle', activeState } },
+      ]);
+    await primary.services.queue.enqueue(
+      { project: 'demo', title: 'after the runner', prompt: 'p' },
+      { by: 'test' }
+    );
+
+    await runner('active');
+    const full = await client.lease({ capacity: 1 });
+    assert.equal(full, null, 'the idle runner holds its only place');
+
+    await runner('inactive');
+    const leased = await client.lease({ capacity: 1 });
+    assert.ok(leased);
+    await client.fail(leased.id, leased.leaseToken, {
+      error: 'test over',
+      retryable: false,
+    });
+  });
+
   it('serves satellites only to node tokens and exposes a read-only cluster view', async () => {
     const lease = await primary.adminFetch('/api/v1/cluster/lease', {
       method: 'POST',

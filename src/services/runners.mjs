@@ -167,6 +167,33 @@ const ensureSlots = async ({ store }, poolId, instances) => {
 };
 
 /**
+ * The node a new pool goes on. A satellite takes only kinds the primary can
+ * drive over its tunnel.
+ *
+ * @param {RunnersDeps} deps - The store
+ * @param {{ node: string, kind: string }} data - The node and the kind
+ * @returns {Promise<Row>} The node's id and name
+ */
+const poolNode = async ({ store }, data) => {
+  const node = await store.get(
+    'SELECT id, name, role FROM nodes WHERE id = ?',
+    [data.node]
+  );
+
+  if (!node) {
+    throw notFound(`node ${data.node} not found`);
+  }
+
+  if (node.role === 'satellite' && !runnerKind(data.kind).satellites) {
+    throw conflict(
+      `${data.kind} pools run on the primary and members only: ${node.name} is a satellite (GitHub Actions pools can run there)`
+    );
+  }
+
+  return node;
+};
+
+/**
  * Adds a pool on a node, in desired state `stopped` until an admin starts it.
  * The environment secret goes into the secrets store; the pool keeps a ref.
  *
@@ -184,13 +211,7 @@ const addPool = async (deps, input) => {
     kind.checkSecret?.(data.secret);
   }
 
-  const node = await store.get('SELECT id, name FROM nodes WHERE id = ?', [
-    data.node,
-  ]);
-
-  if (!node) {
-    throw notFound(`node ${data.node} not found`);
-  }
+  const node = await poolNode(deps, data);
 
   const name = data.name ?? `${data.kind}-${node.name}`.slice(0, 63);
   const id = newId(ID_PREFIX.runnerPool);

@@ -49,6 +49,8 @@ export const githubKind = {
   // The daemon hands each slot one job, as a vendor orchestrator would.
   shape: 'orchestrated',
   manifest: 'shared',
+  // The primary mints each registration and hands it over the tunnel.
+  satellites: true,
   serves: 'queued workflow jobs wait for another runner',
   // Alerts go out once and again on recovery, never on a timer.
   repeatAlerts: false,

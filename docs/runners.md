@@ -323,9 +323,9 @@ these units yet.
   its stored runner names and GitHub's runner list, and adopts what runs. While the daemon is down
   no slot is replaced, so the warm pool shrinks; running jobs are unaffected.
 - **Capacity is shared.** On a node with `agents`, swarm jobs, Claude sessions and GitHub runners
-  (idle ones included) share `cluster.capacity` (or `swarm.maxConcurrentJobs`): the executor
-  leases fewer jobs while runners run, and the daemon keeps fewer runners warm while jobs run. On a
-  node without `agents`, the pool's count is the only limit.
+  (idle ones included) share `cluster.capacity` (or `swarm.maxConcurrentJobs`, or the limit a
+  satellite reports): the executor leases fewer jobs while runners run, and the daemon keeps fewer
+  runners warm while jobs run. On a node without `agents`, the pool's count is the only limit.
 - **No MCP.** GitHub runners get no Vespiary token and cannot ask the orchestrator for anything, so
   nothing they do starts work in Vespiary. If that ever changes, their requests need approval like
   Claude runner sessions'.
@@ -470,7 +470,8 @@ group). Neither is tested.
 stopped only once its registration is deleted (GitHub can no longer give it a job) and it shows no
 job for 15 seconds (no job hook, no `Runner.Worker` process, GitHub not reporting it busy), or when
 it exits by itself. GitHub answering the delete with 422 counts as busy. Lowering `--count` drains
-the slots above it the same way.
+the slots above it the same way. While its node is draining (`vespiary nodes drain`), a pool starts
+no new runner; the ones running keep serving.
 
 **Back-off.** A rate limit waits for `retry-after`, then `x-ratelimit-reset`, else at least a
 minute; other GitHub errors back the pool off from 30 seconds, doubling while they last, up to 15
@@ -512,19 +513,77 @@ registration), visibility and the fork pull request setting, rootless Docker, fr
 cached runner version. Runners also need `*.actions.githubusercontent.com`, which doctor does not
 check.
 
+### On satellites
+
+A [satellite](cluster.md#satellites) can host GitHub runners too: a CI box behind NAT, or a GPU
+machine that runs workflow jobs and agent jobs. The GitHub credential stays on the primary, which
+drives the satellite's slots over its [tunnel](cluster.md#the-tunnel):
+
+```sh
+# On the satellite, as root: the slot users and units, as on any node
+sudo vespiary install runners --kind github --max-slots 2 --docker rootless
+
+# On the primary
+vespiary nodes capabilities <satellite id> --enable runners
+vespiary runners add github --node <satellite id> --scope org:acme --count 2 --account acme-ci
+vespiary runners start github-<satellite name>
+```
+
+- **The primary decides, the satellite runs.** The node that holds the satellite's tunnel (the
+  primary, or the member it joined) reads GitHub, checks the scope's visibility, mints each JIT
+  config and deletes registrations, exactly as for a local pool. Each tick it asks the satellite
+  for its slots: the units, the job hooks' events, the last cleanups, `Runner.Worker` and memory,
+  free disk and the cached runner version. These passes run on a timer of their own, side by side,
+  so a satellite that answers slowly delays only its own pools, never the node's own pools, alerts
+  or approvals.
+- **One start at a time crosses the tunnel.** For a free slot the primary mints a registration and
+  sends that start alone (`ci.start`): the JIT config, or a persistent runner's registration
+  inputs, and the pool's limits. The satellite checks it, writes it to its own
+  `$VESPIARY_HOME/runners/github/slot-<n>.env` (0600) and starts the slot; root's
+  `slot-credential` takes it from there as on any node. The satellite never gets the App key or
+  token, and nothing it is sent is logged or stored on either side; the primary's store keeps the
+  runner's name and id only. A start the tunnel loses is sent again and answered once; the
+  satellite keeps the last start's id beside the start file, so one resent after its daemon
+  restarted is answered as done too. A start that fails backs that slot off, and its registration
+  is deleted.
+- **Root's install on the satellite is the ceiling.** The satellite starts and stops only the
+  GitHub slots its root wrote into `/etc/vespiary/runners.json` (`vespiary install runners`), and
+  refuses a slot that still runs. The `runners` capability is a switch the primary sets, not a
+  guard against it: the satellite answers nothing while it is off, nor while it drives a GitHub
+  pool of its own. To keep a machine from ever hosting runners, don't install them there.
+- **Runner versions.** The primary reads GitHub's download list with the pool's credential and
+  sends the satellite the version, the archive's name and its SHA-256 (`ci.release`). The
+  satellite downloads it from the actions/runner release only
+  (`https://github.com/actions/runner/releases/download/v<version>/actions-runner-linux-<arch>-<version>.tar.gz`,
+  its own architecture), one download at a time, checks the checksum and caches it. No runner
+  starts there until it has it.
+- **Offline or draining.** Nothing is minted for a satellite whose tunnel is down or that is
+  [draining](cluster.md#node-health); runners already there keep serving the jobs they hold. Once
+  its heartbeat is a minute late, the leader shows the pool `down` (or `stopping`, `draining`)
+  with the reason. Stop and remove a pool while its satellite is online, so its registrations are
+  deleted; otherwise `runners rm` refuses until you delete them on GitHub.
+- **Capacity.** A satellite with `agents` shares its job limit with these runners: the primary
+  starts runners only into room the satellite's jobs leave, and leases it fewer jobs while they
+  run.
+- **Versions.** The satellite must run this release or newer: an older one does not answer these
+  calls, and the pool shows `down` with `update it`.
+
+`vespiary runners doctor` on the satellite checks its install, units and host; the pool's
+credential, permissions and scope are tested from the primary's Integrations page. `runners logs` does not reach a satellite yet: read `<root>/logs/ci-<n>.log` there.
+
 ### Not supported yet
 
-- **Satellites.** A pool needs the store and the master key on its node, so GitHub pools run on
-  the primary and on members, like Claude pools. Satellites behind the tunnel are the next step:
-  the primary would mint the JIT config and hand it to the node over its tunnel. Until then a
-  machine that should only run CI joins as a member, or runs its own Vespiary.
+- **Claude and Codex pools on satellites.** Only GitHub Actions pools run on
+  [satellites](#on-satellites); the others need the store on their node and run on the primary and
+  members. Adding one on a satellite is refused.
 - **A disk quota per slot.** `--disk-floor` stops new runners when the runners' filesystem is
   nearly full, but one job can still fill it for the others, and for the daemon if it shares the
   filesystem. Put `<root>` (default `/var/lib/vespiary-runners`) on a filesystem of its own, or
   use XFS project quotas on `<root>/ci/slots` and `<root>/ci/home` yourself.
 - **Docker mode per pool.** `--docker` is chosen at install time for every slot of the node.
 - **Autoscaling** with the runner scale set API, a preview API with only a Go client.
-- **Untested:** everything against real GitHub (JIT registration, the labels GitHub adds, whether
+- **Untested:** pools on a satellite over a real tunnel (the tests drive the satellite's calls
+  directly), everything against real GitHub (JIT registration, the labels GitHub adds, whether
   DELETE refuses a busy runner, the deprecations endpoint), the units and the cleanup on a real
   host, `set-property` through polkit, rootless Docker with `container:` jobs and `services:`, and
   persistent runners' `config.sh` reading its inputs from the environment, and `slot-credential`

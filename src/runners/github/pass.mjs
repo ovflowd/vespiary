@@ -1,6 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
 
-import { runnerLayout } from '../manifest.mjs';
 import { createGithubClient } from './client.mjs';
 import {
   LIST_INTERVAL_MS,
@@ -18,15 +17,10 @@ import {
 } from './registrar.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { ReconcilerDeps, RunnerPool } from '../types.d.ts' */
 /**
  * @import {
- *   ReconcilerDeps,
- *   RunnerManifest,
- *   RunnerPool,
- * } from '../types.d.ts'
- */
-/**
- * @import {
+ *   CiHost,
  *   GithubClient,
  *   GithubOptions,
  *   GithubRunner,
@@ -90,17 +84,16 @@ export class GithubPass {
    * Sets up the pass.
    *
    * @param {ModuleContext} ctx - The module context
-   * @param {ReconcilerDeps} deps - systemd, files, GitHub and the host
-   * @param {{ pool: RunnerPool, manifest: RunnerManifest,
-   * memo: GithubMemo }} target - The pool, the install and the memo
+   * @param {ReconcilerDeps} deps - How to reach GitHub
+   * @param {{ pool: RunnerPool, host: CiHost,
+   * memo: GithubMemo }} target - The pool, where its slots run and the memo
    */
-  constructor(ctx, deps, { pool, manifest, memo }) {
+  constructor(ctx, deps, { pool, host, memo }) {
     this.ctx = ctx;
     this.deps = deps;
     this.pool = pool;
-    this.manifest = manifest;
+    this.host = host;
     this.memo = memo;
-    this.layout = runnerLayout(manifest);
     this.now = ctx.clock.now();
     this.options = /** @type {GithubOptions} */ (
       githubOptions.parse(pool.options)
@@ -294,8 +287,9 @@ export class GithubPass {
   }
 
   /**
-   * Keeps the verified runner in the cache current, and reads when its
-   * version stops getting jobs.
+   * Keeps the verified runner in the cache of the slots' node current, and
+   * reads when its version stops getting jobs. A satellite still fetching
+   * it leaves the release unknown, so nothing starts until it has it.
    *
    * @returns {Promise<void>}
    */
@@ -307,12 +301,7 @@ export class GithubPass {
     }
 
     const version = await this.api(client =>
-      this.deps.host.ensureRunner({
-        root: this.layout.root,
-        client,
-        scope: this.scope,
-        arch: this.manifest.github?.arch ?? 'x64',
-      })
+      this.host.ensureRunner(client, this.scope)
     );
 
     if (!version) {

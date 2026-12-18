@@ -152,7 +152,8 @@ The rest are groups of subcommands:
   <a,b> --count <n>` with `--app-id <id> --app-key @key.pem`, `--github-token -` or
   `--account <git account>`, and
   `--persistent`, `--allow-public`, `--allow-internal`, `--job-timeout`, `--memory`,
-  `--cpu`, `--disk-floor`, `--work-folder` ([runners.md](runners.md#github-actions-runners))
+  `--cpu`, `--disk-floor`, `--work-folder`; `--node` may name a satellite
+  ([runners.md](runners.md#on-satellites))
 - `tokens`, API tokens: `ls`, `create`, `revoke`
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,

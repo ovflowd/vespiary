@@ -1,9 +1,13 @@
 import type { z } from 'zod';
 
+import type { githubInstallSchema } from '../manifest.mjs';
+import type { UnitState } from '../types.d.ts';
 import type { credentialSchema, githubOptions } from './options.mjs';
 
 export type GithubOptions = z.output<typeof githubOptions>;
 export type GithubCredential = z.output<typeof credentialSchema>;
+/** The GitHub part of an install: its slots, Docker mode, arch and limits. */
+export type GithubInstall = z.output<typeof githubInstallSchema>;
 
 export interface GithubScope {
   kind: 'org' | 'repo';
@@ -110,6 +114,84 @@ export interface GithubHostDeps {
     scope: GithubScope;
     arch: string;
   }): Promise<string>;
+  /**
+   * Puts an archive the primary listed into the cache; a satellite has no
+   * GitHub credential to list it with. Returns the version.
+   */
+  installRunner?(root: string, download: RunnerDownload): Promise<string>;
+}
+
+/** A runner archive as GitHub lists it, with its checksum. */
+export interface RunnerDownload {
+  url: string;
+  filename: string;
+  sha256: string;
+  version: string;
+}
+
+/** What root's cleanup recorded after a slot's last job. */
+export interface CleanupRecord {
+  ok: boolean;
+  at: number;
+  detail: string;
+}
+
+/** A persistent runner's registration inputs for `config.sh`. */
+export interface PersistentStart {
+  url: string;
+  token: string;
+  name: string;
+  labels: string[];
+  group: string;
+  workFolder: string;
+}
+
+/**
+ * One start of a slot: its single-use JIT config or a persistent runner's
+ * registration, and the pool's limits (the install's when unset).
+ */
+export interface CiStart {
+  jitConfig?: string;
+  persistent?: PersistentStart;
+  memory?: string | null;
+  cpu?: string | null;
+}
+
+/**
+ * Where a GitHub pool's slots run: this node's systemd and files, or a
+ * satellite's, asked over its tunnel. The pass reads and drives slots only
+ * through it.
+ */
+export interface CiHost {
+  /** The install: its slots, architecture and default limits. */
+  install: GithubInstall;
+  /** The units of some slots, by slot. */
+  units(slots: number[]): Promise<Map<number, UnitState>>;
+  /** Free bytes on the runners' filesystem. */
+  diskFree(): Promise<number | null>;
+  /** A slot's job hook events since the last pass. */
+  events(slot: number): Promise<HookEvent[]>;
+  /** What the slot's last cleanup recorded. */
+  cleanup(slot: number): Promise<CleanupRecord | null>;
+  workerAlive(slot: number): Promise<boolean>;
+  memoryOf(slot: number): Promise<number | null>;
+  /**
+   * Keeps the newest verified runner in the cache; null while a satellite
+   * is still fetching it.
+   */
+  ensureRunner(
+    client: GithubClient,
+    scope: GithubScope
+  ): Promise<string | null>;
+  /** Hands a slot its start and starts its unit. */
+  start(slot: number, start: CiStart): Promise<void>;
+  /** Stops a slot's unit; root cleans it. */
+  stop(slot: number): Promise<void>;
+  /**
+   * Whether what this pass saw still counts: false once a satellite's tunnel
+   * dropped or moved to another member, whose pass records instead.
+   */
+  current?(): boolean;
 }
 
 export interface GithubClient {

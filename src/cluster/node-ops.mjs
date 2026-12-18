@@ -2,6 +2,7 @@ import { notFound } from '#core/errors.mjs';
 import { pathExists, readFrom, readTailOrGzipped } from '#core/fs.mjs';
 import { VERSION } from '#core/version.mjs';
 import { nodeJanitorOps } from '#janitor/registry.mjs';
+import { nodeCiOps } from '#runners/github/node-ops.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
 import { nodeFileShare } from './files/node.mjs';
@@ -15,8 +16,9 @@ const DEFAULT_TAIL = 200;
 /**
  * The answers a node gives its primary over the tunnel: its health, its own
  * status, the output and stderr of jobs it ran, which stay on the node, the
- * folders its own config shares, and its janitor. Every parameter was checked
- * against `OP_PARAMS` already.
+ * folders its own config shares, its janitor, and the GitHub Actions slots
+ * root installed on it. Every parameter was checked against `OP_PARAMS`
+ * already.
  *
  * @param {ModuleContext} ctx - The node's module context
  * @returns {TunnelHandlers} The handlers
@@ -34,6 +36,7 @@ export const createNodeOps = ctx => {
   return {
     ...nodeFileShare(ctx),
     ...nodeJanitorOps(ctx),
+    ...nodeCiOps(ctx),
 
     /**
      * The node's liveness, as seen from the inside.

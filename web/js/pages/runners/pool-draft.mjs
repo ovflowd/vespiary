@@ -14,6 +14,22 @@ import { kindView } from './kinds/index.mjs';
  */
 
 /**
+ * The nodes a new pool of a kind can go on: those with the runners
+ * capability, satellites only for a kind the primary drives over their
+ * tunnel (GitHub Actions), as the server refuses the others there.
+ *
+ * @param {any[]} nodes - The nodes the API lists
+ * @param {RunnerKind | undefined} kind - The kind chosen
+ * @returns {any[]} The nodes to offer
+ */
+export const poolNodes = (nodes, kind) =>
+  nodes.filter(
+    node =>
+      (node.capabilities ?? []).includes('runners') &&
+      (node.role !== 'satellite' || kind?.satellites === true)
+  );
+
+/**
  * A form's values for a new pool of a kind: one slot, MCP on, the kind's
  * defaults.
  *

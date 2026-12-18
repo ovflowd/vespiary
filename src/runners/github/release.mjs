@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { conflict, unavailable } from '#core/errors.mjs';
+import { conflict, invalid, unavailable } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
@@ -13,7 +13,14 @@ import {
 } from './constants.mjs';
 import { runnerDownload } from './registrar.mjs';
 
-/** @import { FetchFn, GithubClient, GithubScope } from './types.d.ts' */
+/**
+ * @import {
+ *   FetchFn,
+ *   GithubClient,
+ *   GithubScope,
+ *   RunnerDownload,
+ * } from './types.d.ts'
+ */
 
 /** Redirects followed at most; each must stay on a GitHub download host. */
 const MAX_REDIRECTS = 5;
@@ -166,22 +173,47 @@ const unpack = async (archive, staging, env) => {
 };
 
 /**
- * Makes sure the newest runner GitHub offers for this scope is in the cache:
- * downloads `actions-runner-linux-<arch>-<version>.tar.gz`, refuses it
- * unless its SHA-256 matches the one GitHub lists, extracts it and points
- * `current` at it. The daemon owns the cache; slot users only read it.
+ * The one address a satellite fetches a runner from: the actions/runner
+ * release of that version, for the archive of its own architecture. What
+ * the primary sends is checked against it, so a primary cannot point a node
+ * at another repository's assets.
  *
- * @param {{ root: string, client: GithubClient, scope: GithubScope,
- * arch: string }} input - The install root, the pool's client and scope,
- * and the architecture
+ * @param {{ version: string, filename: string, sha256: string }} release
+ * - What the primary read from GitHub
+ * @param {string} arch - The node's architecture
+ * @returns {RunnerDownload} The download
+ */
+export const pinnedDownload = (release, arch) => {
+  const filename = `actions-runner-linux-${arch}-${release.version}.tar.gz`;
+
+  if (release.filename !== filename) {
+    throw invalid(
+      `runner ${release.filename} is not ${filename}, the archive for this node`
+    );
+  }
+
+  return {
+    ...release,
+    url: `https://github.com/actions/runner/releases/download/v${release.version}/${filename}`,
+  };
+};
+
+/**
+ * Puts a runner archive GitHub listed into the cache, unless it is there
+ * already: downloads it from GitHub's download hosts only, refuses it unless
+ * its SHA-256 matches the listed one, extracts it and points `current` at
+ * it. A satellite runs this with the listing its primary read for it, so it
+ * needs no GitHub credential.
+ *
+ * @param {string} root - The runners root
+ * @param {RunnerDownload} download - The archive and its checksum
  * @param {{ fetch: FetchFn, downloadHosts?: readonly string[],
  * env?: NodeJS.ProcessEnv }} deps - fetch, the allowed hosts, and the
  * environment for `tar`
  * @returns {Promise<string>} The version in the cache
  */
-export const ensureRunner = async (input, deps) => {
-  const { dir, current } = cachePaths(input.root);
-  const download = await runnerDownload(input.client, input.scope, input.arch);
+export const installRunner = async (root, download, deps) => {
+  const { dir, current } = cachePaths(root);
   const target = join(dir, download.version);
   const marker = join(target, '.vespiary-sha256');
   const verified = await readTextFile(marker);
@@ -223,7 +255,7 @@ export const ensureRunner = async (input, deps) => {
     }
   }
 
-  const before = await cachedVersion(input.root);
+  const before = await cachedVersion(root);
 
   if (before !== download.version) {
     await writeFileAtomic(current, `${download.version}\n`, { mode: 0o644 });
@@ -232,4 +264,23 @@ export const ensureRunner = async (input, deps) => {
   await prune(dir, download.version);
 
   return download.version;
+};
+
+/**
+ * Makes sure the newest runner GitHub offers for this scope is in the cache
+ * (`installRunner`). The daemon owns the cache; slot users only read it.
+ *
+ * @param {{ root: string, client: GithubClient, scope: GithubScope,
+ * arch: string }} input - The install root, the pool's client and scope,
+ * and the architecture
+ * @param {{ fetch: FetchFn, downloadHosts?: readonly string[],
+ * env?: NodeJS.ProcessEnv }} deps - fetch, the allowed hosts, and the
+ * environment for `tar`
+ * @returns {Promise<string>} The version in the cache
+ */
+export const ensureRunner = async (input, deps) => {
+  const download = await runnerDownload(input.client, input.scope, input.arch);
+  const version = await installRunner(input.root, download, deps);
+
+  return version;
 };
