@@ -388,7 +388,7 @@ export interface Worker {
 
 export type ClusterLogger = Logger;
 
-export type JobFileKind = 'output' | 'log';
+export type JobFileKind = 'output' | 'log' | 'setup';
 
 export interface JobFileSource {
   /** The satellite the file is read from, null for this node. */

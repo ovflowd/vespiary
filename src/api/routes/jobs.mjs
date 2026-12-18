@@ -232,7 +232,7 @@ const getJob = async (ctx, request) => {
 /**
  * A handler for the tail (or, with `?follow`, the stream) of a job file.
  *
- * @param {JobFileKind} kind - Agent output or stderr log
+ * @param {JobFileKind} kind - Agent output, stderr or setup log
  * @returns {RouteSpec['handler']} The handler
  */
 const readJobFile = kind =>
@@ -355,6 +355,12 @@ const ROUTES = [
   },
   {
     method: 'GET',
+    url: '/jobs/:id/setup',
+    preHandler: ownJob,
+    handler: readJobFile('setup'),
+  },
+  {
+    method: 'GET',
     url: '/jobs/:id/result',
     preHandler: ownJob,
     handler: getResult,
@@ -374,7 +380,7 @@ const ROUTES = [
 ];
 
 /**
- * Job reads (lists, details, output and log tails, results, usage and
+ * Job reads (lists, details, output, stderr and setup log tails, results, usage and
  * samples) and deleting finished jobs from the history.
  *
  * @param {FastifyInstance} app - The /api/v1 scope

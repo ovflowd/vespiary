@@ -4,29 +4,25 @@ import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Notice } from '../components/notice.mjs';
 import { Tabs } from '../components/tabs.mjs';
-import {
-  Card,
-  ErrorNotice,
-  Loading,
-  PageHeader,
-  StateBadge,
-} from '../components/ui.mjs';
+import { Card, ErrorNotice, Loading, PageHeader } from '../components/ui.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href, jobPath, navigate } from '../lib/router.mjs';
+import { jobPath, navigate } from '../lib/router.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
+import { JobHeader, PromptCard } from './job/job-header.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-const FILE_TABS = [
+export const FILE_TABS = [
   { id: 'output', label: 'Output' },
   { id: 'log', label: 'Stderr' },
+  { id: 'setup', label: 'Setup' },
   { id: 'result', label: 'Result' },
 ];
 
@@ -52,6 +48,20 @@ const fetchResult = async (jobId, signal) => {
 };
 
 /**
+ * A job's result, set straight in its tab panel like the logs.
+ *
+ * @param {{ text: string | null }} props - The result, or null before there
+ * is one
+ * @returns {Markup} The result, or why there is none
+ */
+export const ResultBody = ({ text }) =>
+  text
+    ? html`<${Markdown} text=${text} />`
+    : html`<p class="muted log-empty">
+        No result yet. The agent writes it when it finishes.
+      </p>`;
+
+/**
  * The result file of a job, reloaded when the job finishes.
  *
  * @param {{ jobId: string, finished: boolean }} props - The job, and whether it
@@ -74,17 +84,34 @@ const ResultView = ({ jobId, finished }) => {
     />`;
   }
 
-  if (!result.data) {
-    return html`<p class="muted">
-      No result yet. The agent writes it when it finishes.
-    </p>`;
-  }
-
-  return html`<${Markdown} class="card" text=${String(result.data)} />`;
+  return html`<${ResultBody}
+    text=${result.data ? String(result.data) : null}
+  />`;
 };
 
 /**
- * Output, stderr and result of a job, one tab each.
+ * The card of a job's files: one tab each, and the open tab's panel.
+ *
+ * @param
+ * {{ tab: string, setTab: (tab: string) => void, children: Markup }}
+ * props - The open tab, its setter, and the panel's content
+ * @returns {Markup} The card
+ */
+export const JobFileTabs = ({ tab, setTab, children }) =>
+  html`<${Card} label="Logs and result" class="job-files">
+    <${Tabs}
+      label="Job files"
+      value=${tab}
+      onChange=${setTab}
+      tabs=${FILE_TABS}
+    />
+    <div role="tabpanel" id=${`panel-${tab}`} aria-labelledby=${`tab-${tab}`}>
+      ${children}
+    </div>
+  <//>`;
+
+/**
+ * Output, stderr, setup log and result of a job, one tab each.
  *
  * @param {{ job: any, tab: string, setTab: (tab: string) => void }} props - The
  * job, the open tab and its setter
@@ -93,21 +120,14 @@ const ResultView = ({ jobId, finished }) => {
 const JobFiles = ({ job, tab, setTab }) => {
   const active = ACTIVE_STATES.includes(job.state);
   const finished = FINISHED_STATES.includes(job.state);
+  const kind = /** @type {'output' | 'log' | 'setup'} */ (tab);
 
-  return html`<${Card} label="Logs and result">
-    <${Tabs}
-      label="Job files"
-      value=${tab}
-      onChange=${setTab}
-      tabs=${FILE_TABS}
-    />
-    <div role="tabpanel" id=${`panel-${tab}`} aria-labelledby=${`tab-${tab}`}>
-      ${
-        tab === 'result'
-          ? html`<${ResultView} jobId=${job.id} finished=${finished} />`
-          : html`<${LogView} jobId=${job.id} kind=${tab} active=${active} />`
-      }
-    </div>
+  return html`<${JobFileTabs} tab=${tab} setTab=${setTab}>
+    ${
+      tab === 'result'
+        ? html`<${ResultView} jobId=${job.id} finished=${finished} />`
+        : html`<${LogView} jobId=${job.id} kind=${kind} active=${active} />`
+    }
   <//>`;
 };
 
@@ -120,11 +140,7 @@ const JobFiles = ({ job, tab, setTab }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) =>
-  html`<${PageHeader}
-      title=${job.title}
-      description=${html`<a href=${href('/queue')}>Queue</a> › <code>${job.id}</code>`}
-    >
-      <${StateBadge} state=${job.state} />
+  html`<${JobHeader} job=${job}>
       <${JobActions}
         job=${job}
         reload=${reload}
@@ -142,14 +158,11 @@ const JobView = ({ job, reload, tab, setTab }) =>
       }
       <${JobApprovals} jobId=${job.id} />
       <${PushNotice} reason=${job.pushError} />
-      <div class="grid pair">
+      <div class="grid pair top">
         <${JobDetails} job=${job} />
         <${JobTimeline} job=${job} />
       </div>
-      <details class="card">
-        <summary>Prompt</summary>
-        <pre class="prose small">${job.prompt}</pre>
-      </details>
+      <${PromptCard} prompt=${job.prompt} />
       <${UsageAndLoad}
         jobId=${job.id}
         active=${ACTIVE_STATES.includes(job.state)}

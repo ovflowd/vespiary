@@ -196,7 +196,8 @@ Most dashboard pages match the group of the same name. The others:
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there).
 - Updates: `updates ls|check|apply|cancel`.
-- Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
+- Job: `jobs logs <id> -f` (`--stderr` for the Stderr tab, `--setup` for Setup) and
+  `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,

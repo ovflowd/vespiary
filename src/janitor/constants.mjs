@@ -41,7 +41,7 @@ export const GZIP_SAVING = 0.85;
 export const ACTIVE_JOB_STATES = new Set(['queued', 'leased', 'running']);
 
 /** The log files of a job's directory. */
-export const JOB_LOG_FILES = ['output.jsonl', 'stderr.log'];
+export const JOB_LOG_FILES = ['output.jsonl', 'stderr.log', 'setup.log'];
 
 /** The log files of the logs directory, plain or gzipped. */
 export const LOG_FILE = /\.(?:log|jsonl)(?:\.gz)?$/;

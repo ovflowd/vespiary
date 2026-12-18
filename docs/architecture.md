@@ -123,8 +123,9 @@ For each job, the executor:
 4. Starts `vespiary exec-wrapper --job <id>` in its own process group, as a transient systemd user
    unit (`vespiary-job-<id>`) when `executor.launcher` allows it, or as the
    [agent user](security.md#agent-user). A job leased again on the same node first waits for its
-   previous attempt to stop. The wrapper runs the project's setup command in a new worktree, then
-   the agent CLI. It streams the output to `jobs/<id>/output.jsonl`, counts tokens and writes
+   previous attempt to stop. The wrapper runs the project's setup command in a new worktree, with
+   its output in `jobs/<id>/setup.log`, then the agent CLI, with its stderr in `stderr.log`. It
+   streams the output to `jobs/<id>/output.jsonl`, counts tokens and writes
    `status.json` when the agent exits.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, pushes the branch if the project says so, completes or
@@ -316,22 +317,22 @@ The claims are in the store under orchestrator ids, so each orchestrator keeps i
 `VESPIARY_HOME` is `$XDG_DATA_HOME/vespiary` (`~/.local/share/vespiary`) by default, and
 `/var/lib/vespiary` in the container.
 
-| Path                         | What                                                                                     |
-| ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `config.yaml`                | Bootstrap config ([configuration.md](configuration.md))                                  |
-| `master.key`                 | The key that encrypts secrets. Back it up.                                               |
-| `vespiary.db`                | The SQLite store                                                                         |
-| `node-id`                    | This node's id                                                                           |
-| `run/`                       | The unix socket, the pidfile, and a backup's copy while `vespiary backup` makes it       |
-| `repos/<project>/`           | Clones                                                                                   |
-| `worktrees/<project>/<job>/` | Job worktrees                                                                            |
-| `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `result.md`, `status.json`, `pid`, `scratch/` |
-| `executor/<job>.json`        | The executor's state for each job                                                        |
-| `orchestrator/`              | The orchestrator's working folder and instructions                                       |
-| `orchestrators/<id>/`        | The working folder of each [further orchestrator](#several-orchestrators)                |
-| `files/`                     | Attachments received over chat                                                           |
-| `accounts/<id>/`             | Login state of `--cli-login` accounts                                                    |
-| `sources/`                   | File projects' last pulls, and short-lived pull folders and credential files             |
-| `gate.json`                  | The confirmation gate's settings, read by its hook                                       |
-| `logs/`                      | The confirmation gate's audit log (`gate-audit.jsonl`)                                   |
-| `node-token`                 | A satellite's node token, written by `init --join`                                       |
+| Path                         | What                                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `config.yaml`                | Bootstrap config ([configuration.md](configuration.md))                                               |
+| `master.key`                 | The key that encrypts secrets. Back it up.                                                            |
+| `vespiary.db`                | The SQLite store                                                                                      |
+| `node-id`                    | This node's id                                                                                        |
+| `run/`                       | The unix socket, the pidfile, and a backup's copy while `vespiary backup` makes it                    |
+| `repos/<project>/`           | Clones                                                                                                |
+| `worktrees/<project>/<job>/` | Job worktrees                                                                                         |
+| `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `setup.log`, `result.md`, `status.json`, `pid`, `scratch/` |
+| `executor/<job>.json`        | The executor's state for each job                                                                     |
+| `orchestrator/`              | The orchestrator's working folder and instructions                                                    |
+| `orchestrators/<id>/`        | The working folder of each [further orchestrator](#several-orchestrators)                             |
+| `files/`                     | Attachments received over chat                                                                        |
+| `accounts/<id>/`             | Login state of `--cli-login` accounts                                                                 |
+| `sources/`                   | File projects' last pulls, and short-lived pull folders and credential files                          |
+| `gate.json`                  | The confirmation gate's settings, read by its hook                                                    |
+| `logs/`                      | The confirmation gate's audit log (`gate-audit.jsonl`)                                                |
+| `node-token`                 | A satellite's node token, written by `init --join`                                                    |

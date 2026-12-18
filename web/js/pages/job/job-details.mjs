@@ -1,6 +1,8 @@
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { Timeline } from '../../components/timeline.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, dateTime, duration } from '../../lib/format.mjs';
@@ -11,49 +13,117 @@ import { href, jobPath } from '../../lib/router.mjs';
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
 /**
- * The name of a project, by id.
+ * The name a loader finds, or null until it loaded or when it could not.
  *
- * @param {{ id: string }} props - The project id
- * @returns {Markup} Its name, or the id until it loaded
+ * @param {string | null} id - The id, or null for none
+ * @param {(id: string, signal: AbortSignal) => Promise<any>} load - Reads
+ * the item
+ * @returns {string | null} The name
  */
-const ProjectName = ({ id }) => {
-  const project = useResource(
-    signal => api.get(`/projects/${encodeURIComponent(id)}`, { signal }),
+const useName = (id, load) => {
+  const item = useResource(
+    signal =>
+      id ? load(encodeURIComponent(id), signal) : Promise.resolve(null),
     [id]
   );
 
-  return html`${project.data?.name ?? id}`;
+  return item.data?.name ?? null;
 };
 
 /**
- * Agent, branch and node of a job.
+ * Reads a project.
  *
- * @param {{ job: any }} props - The job
+ * @param {string} id - The encoded id
+ * @param {AbortSignal} signal - Cancels the request
+ * @returns {Promise<any>} The project
+ */
+const loadProject = (id, signal) => api.get(`/projects/${id}`, { signal });
+
+/**
+ * Reads a node.
+ *
+ * @param {string} id - The encoded id
+ * @param {AbortSignal} signal - Cancels the request
+ * @returns {Promise<any>} The node
+ */
+const loadNode = (id, signal) => api.get(`/nodes/${id}`, { signal });
+
+/**
+ * The node a job runs or ran on: its name, linking to the Nodes page, with its
+ * id in a tooltip, and the agent's pid.
+ *
+ * @param {{ id: string | null, name: string | null, pid?: number | null }}
+ * props - The node's id, its name when known, and the pid
+ * @returns {Markup} The node
+ */
+export const NodeName = ({ id, name, pid }) => {
+  if (!id) {
+    return DASH;
+  }
+
+  const pidText = pid ? html`<span class="muted"> · pid ${pid}</span>` : null;
+  if (!name) {
+    return html`<code>${id}</code>${pidText}`;
+  }
+
+  return html`<${Tooltip} content=${`Node id ${id}`}>
+      <a href=${href('/nodes')}>${name}</a> <//
+    >${pidText}`;
+};
+
+/**
+ * Agent, branch, worktree and node of a job.
+ *
+ * @param {{ job: any, nodeName: string | null }} props - The job and the name
+ * of its node
  * @returns {Markup} The key-value pairs
  */
-const WhereItRuns = ({ job }) =>
+const WhereItRuns = ({ job, nodeName }) =>
   html`<${Entry} term="Agent">
       ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
     <//>
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
     <${Entry} term="Branch">
-      ${job.branch ? html`<code>${job.branch}</code>` : DASH}${job.baseRef ? html` from <code>${job.baseRef}</code>` : null}
+      ${
+        job.branch
+          ? html`<span class="value-line">
+              <${LongValue} value=${job.branch} label="branch" />
+              ${job.baseRef ? html`<span class="nowrap">from <code>${job.baseRef}</code></span>` : null}
+            </span>`
+          : DASH
+      }
     <//>
-    ${job.metadata?.worktree ? html`<${Entry} term="Worktree"><code>${job.metadata.worktree}</code><//>` : null}
+    ${
+      job.metadata?.worktree
+        ? html`<${Entry} term="Worktree">
+            <${LongValue}
+              value=${job.metadata.worktree}
+              label="worktree path"
+            />
+          <//>`
+        : null
+    }
     <${Entry} term="Node">
-      ${job.leaseNode ?? job.nodeAffinity ?? DASH}${job.pid ? ` · pid ${job.pid}` : ''}
+      <${NodeName}
+        id=${job.leaseNode ?? job.nodeAffinity ?? null}
+        name=${nodeName}
+        pid=${job.pid}
+      />
     <//>`;
 
 /**
- * What a job is and where it runs.
+ * What a job is and where it runs, with the names of its project and node
+ * as given.
  *
- * @param {{ job: any }} props - The job
+ * @param
+ * {{ job: any, projectName?: string | null, nodeName?: string | null }}
+ * props - The job, and the names of its project and node when known
  * @returns {Markup} The card
  */
-export const JobDetails = ({ job }) =>
+export const JobDetailsCard = ({ job, projectName = null, nodeName = null }) =>
   html`<${Card} title="Details">
     <${KeyValues}>
-      <${Entry} term="Project"><${ProjectName} id=${job.projectId} /><//>
+      <${Entry} term="Project">${projectName ?? job.projectId}<//>
       <${Entry} term="Kind">
         ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>` : null}
       <//>
@@ -66,7 +136,7 @@ export const JobDetails = ({ job }) =>
             >`
           : null
       }
-      <${WhereItRuns} job=${job} />
+      <${WhereItRuns} job=${job} nodeName=${nodeName} />
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}
       <//>
@@ -74,6 +144,23 @@ export const JobDetails = ({ job }) =>
       ${job.labels?.length ? html`<${Entry} term="Labels">${job.labels.join(', ')}<//>` : null}
     <//>
   <//>`;
+
+/**
+ * What a job is and where it runs, loading the names of its project and node.
+ *
+ * @param {{ job: any }} props - The job
+ * @returns {Markup} The card
+ */
+export const JobDetails = ({ job }) => {
+  const projectName = useName(job.projectId, loadProject);
+  const nodeName = useName(job.leaseNode ?? job.nodeAffinity ?? null, loadNode);
+
+  return html`<${JobDetailsCard}
+    job=${job}
+    projectName=${projectName}
+    nodeName=${nodeName}
+  />`;
+};
 
 /** How a finished job's last entry reads, by its state. */
 const ENDINGS = /** @type {Record<string, [TimelineKind, string]>} */ ({

@@ -39,6 +39,57 @@ describe('codex', () => {
     noSecretIn(run.args);
   });
 
+  it('runs exec with approval policy never, whatever extraArgs ask for', () => {
+    const run = adapter.buildExec(
+      buildOptions({
+        settings: {
+          ...settings,
+          extraArgs: [
+            '-c',
+            'approval_policy="on-request"',
+            '--ask-for-approval',
+            'untrusted',
+            '-a=on-request',
+            '--ask-for-approval=on-failure',
+            '--profile',
+            'asks',
+          ],
+        },
+      })
+    );
+    const policies = run.args.filter(arg => arg.startsWith('approval_policy='));
+    assert.equal(policies.at(-1), 'approval_policy="never"');
+    assert.ok(
+      run.args.lastIndexOf('approval_policy="never"') >
+        run.args.indexOf('--profile')
+    );
+    assert.ok(!run.args.includes('--ask-for-approval'));
+    assert.ok(!run.args.includes('untrusted'));
+    assert.ok(!run.args.some(arg => /^(-a|--ask-for-approval)=/.test(arg)));
+    assert.equal(run.args.at(-1), '-');
+  });
+
+  it('keeps approval policy never when a headless turn resumes its session', () => {
+    const run = adapter.buildHeadlessTurn?.(
+      buildOptions({ settings, sessionId: 's_1' })
+    );
+    assert.ok(run);
+    const never = run.args.indexOf('approval_policy="never"');
+    assert.ok(never > 0);
+    assert.ok(never < run.args.indexOf('resume'));
+  });
+
+  it('leaves the TUI asking before what its sandbox would block', () => {
+    const run = adapter.buildInteractive(
+      buildOptions({ settings, account: LOGIN_ACCOUNT })
+    );
+    assert.equal(
+      run.args[run.args.indexOf('--ask-for-approval') + 1],
+      'on-request'
+    );
+    assert.ok(!run.args.includes('approval_policy="never"'));
+  });
+
   it('passes the MCP token by env var name', () => {
     const run = adapter.buildExec(buildOptions({ settings }));
     assert.ok(run.args.includes(`mcp_servers.vespiary.url="${MCP.url}"`));

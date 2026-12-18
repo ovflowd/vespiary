@@ -356,6 +356,67 @@ describe('executor resilience', () => {
     assert.equal(runs.trim().split('\n').length, 2);
   });
 
+  it("keeps the setup command's output out of the agent's stderr", async t => {
+    const h = await createExecutorHarness();
+    const counter = join(h.paths.home, 'setup-runs');
+    const job = await enqueueJob(
+      h,
+      {},
+      {
+        setupCommand: `echo run >> '${counter}'; echo installing; echo resolving >&2; [ "$(wc -l < '${counter}')" -ge 2 ] || { echo 'lockfile is stale' >&2; exit 3; }`,
+        maxAttempts: 3,
+      }
+    );
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const files = h.paths.job(job.id);
+    const setup = await readFile(files.setup, 'utf8');
+    assert.match(setup, /^\[vespiary\] setup: echo run/);
+    assert.match(setup, /^installing$/m);
+    assert.match(setup, /^resolving$/m);
+    assert.match(
+      setup,
+      /\[vespiary\] setup exited with code 0 after \d+\.\d s\n$/
+    );
+    const failed = await readFile(`${files.setup}.1`, 'utf8');
+    assert.match(failed, /lockfile is stale/);
+    assert.match(failed, /setup exited with code 3/);
+    for (const stderr of [files.stderr, `${files.stderr}.1`]) {
+      const text = await readFile(stderr, 'utf8').catch(() => '');
+      assert.doesNotMatch(text, /\[vespiary\] setup|installing|resolving/);
+    }
+  });
+
+  it('names what the setup command printed when it fails', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(
+      h,
+      {},
+      { setupCommand: "echo 'lockfile is stale' >&2; exit 3", maxAttempts: 1 }
+    );
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const done = await waitForState(h.services, job.id, ['failed', 'parked']);
+    assert.match(
+      done.error ?? '',
+      /setup command failed \(3\): lockfile is stale$/
+    );
+  });
+
   it('records usage once when a restart finishes the job again', async t => {
     const h = await createExecutorHarness();
     const job = await enqueueJob(h, {});

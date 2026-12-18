@@ -1,0 +1,62 @@
+import { CopyButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
+import { StateBadge } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * The job page's header: its title, then one line with the way back to the
+ * Queue and the job's id to copy on the left, and its state and actions on the
+ * right.
+ *
+ * @param {{ job: any, children?: Markup }} props - The job, and its actions
+ * @returns {Markup} The header
+ */
+export const JobHeader = ({ job, children }) =>
+  html`<header class="page-header job-header">
+    <h1 id="page-title" tabindex="-1">${job.title}</h1>
+    <div class="job-header-bar">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href=${href('/queue')}>Queue</a>
+        <span class="breadcrumb-sep" aria-hidden="true">›</span>
+        <span class="id-chip" aria-current="page">
+          <code>${job.id}</code>
+          <${CopyButton} text=${job.id} compact=${true} label="Copy job id" />
+        </span>
+      </nav>
+      <div class="job-header-actions">
+        <${StateBadge} state=${job.state} />
+        ${children}
+      </div>
+    </div>
+  </header>`;
+
+/**
+ * The first line of a prompt that has text, for the collapsed prompt card.
+ *
+ * @param {string | null | undefined} prompt - The prompt
+ * @returns {string} The line, or empty
+ */
+export const firstLine = prompt =>
+  (prompt ?? '')
+    .split('\n')
+    .map(line => line.trim())
+    .find(Boolean) ?? '';
+
+/**
+ * The job's prompt, collapsed to its first line until opened.
+ *
+ * @param {{ prompt: string }} props - The prompt
+ * @returns {Markup} The card
+ */
+export const PromptCard = ({ prompt }) =>
+  html`<details class="card disclosure-card">
+    <summary>
+      <${Icon} name="down" />
+      <span class="disclosure-title">Prompt</span>
+      <span class="disclosure-preview">${firstLine(prompt)}</span>
+    </summary>
+    <pre class="prose small">${prompt}</pre>
+  </details>`;

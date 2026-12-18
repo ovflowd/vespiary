@@ -1,5 +1,4 @@
 import { isVespiaryError } from '#core/errors.mjs';
-import { readTail } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
   cooldownUntil,
@@ -9,12 +8,8 @@ import {
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
-import {
-  RATE_LIMIT_NOTE_CHARS,
-  STDERR_TAIL,
-  SUMMARY_CHARS,
-} from './constants.mjs';
-import { describeFailure } from './failure.mjs';
+import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
+import { describeFailure, failureLog } from './failure.mjs';
 import { commitAccess, grantSigningConfig } from './git-access.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
@@ -344,10 +339,9 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
  * start does it)
  */
 const fail = async (runtime, item, status) => {
-  const { text: stderrTail } = await readTail(
-    runtime.paths.job(item.id).stderr,
-    STDERR_TAIL.lines,
-    { maxBytes: STDERR_TAIL.maxBytes }
+  const { text: stderrTail } = await failureLog(
+    runtime.paths.job(item.id),
+    status
   );
   const failure = describeFailure(item, status, stderrTail);
   const output = `${failure}\n${stderrTail}`;

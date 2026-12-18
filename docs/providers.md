@@ -207,6 +207,12 @@ agents cannot commit: their prompt tells them to leave changes uncommitted, and 
 (and pushes, when it pushes the branch) when the job ends. Only `danger-full-access` lets them
 commit themselves.
 
+`codex exec` (jobs and the headless orchestrator) always runs with `-c approval_policy="never"`:
+nobody can answer it, so it would reject every request it asks, and Vespiary gates jobs with its own
+approvals and the sandbox. The flag comes after `providers.codex.extraArgs`, so it wins over a `-c`,
+a `--profile` and `config.toml` there, and `-a`/`--ask-for-approval` in `extraArgs` are dropped for
+exec runs. The tmux orchestrator keeps `--ask-for-approval on-request`.
+
 - An **API key** is passed as `CODEX_API_KEY`, which only `codex exec` reads. It works for jobs and
   the headless orchestrator (`vespiary orchestrator use codex --mode headless`), but Vespiary
   refuses to start the tmux orchestrator with one.

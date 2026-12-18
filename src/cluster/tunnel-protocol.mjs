@@ -151,7 +151,7 @@ export const OP_PARAMS = Object.freeze({
   logs: z
     .strictObject({
       jobId,
-      kind: z.enum(['output', 'log']),
+      kind: z.enum(['output', 'log', 'setup']),
       tail: z.number().int().min(0).max(MAX_TAIL_LINES).optional(),
       offset: z.number().int().min(0).optional(),
     })

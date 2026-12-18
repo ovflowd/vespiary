@@ -29,6 +29,7 @@ export const CODEX_CONFIG_KEYS = Object.freeze({
   networkAccess: 'sandbox_workspace_write.network_access',
   mcpUrl: 'mcp_servers.vespiary.url',
   mcpBearerEnv: 'mcp_servers.vespiary.bearer_token_env_var',
+  approvalPolicy: 'approval_policy',
 });
 
 /** The variable Codex reads the MCP bearer token from. */
@@ -36,6 +37,16 @@ export const CODEX_TOKEN_ENV = 'VESPIARY_TOKEN';
 
 /** The TUI's approval policy: it asks before what its sandbox would block. */
 export const CODEX_TUI_APPROVAL = 'on-request';
+
+/**
+ * `codex exec`'s approval policy. Nobody can answer it, so it would reject
+ * every request it asks; Vespiary gates jobs with its own approvals and the
+ * sandbox instead.
+ */
+export const CODEX_EXEC_APPROVAL = 'never';
+
+/** Flags that set the approval policy, dropped from `extraArgs` for exec. */
+export const CODEX_APPROVAL_FLAGS = Object.freeze(['-a', '--ask-for-approval']);
 
 export const CODEX_CAPABILITIES = capabilities({
   orchestrator: true,

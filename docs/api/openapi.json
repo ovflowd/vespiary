@@ -1546,7 +1546,78 @@
           "Jobs"
         ],
         "summary": "Read a job's stderr log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "tail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator",
+          "agent"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/jobs/{id}/setup": {
+      "get": {
+        "operationId": "getJobSetupLog",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Read a job's setup log",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",

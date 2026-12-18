@@ -181,6 +181,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `GET /jobs/:id`         | read, agent | Read a job                             |
 | `GET /jobs/:id/output`  | read, agent | Read a job's output                    |
 | `GET /jobs/:id/log`     | read, agent | Read a job's stderr log                |
+| `GET /jobs/:id/setup`   | read, agent | Read a job's setup log                 |
 | `GET /jobs/:id/result`  | read, agent | Read a job's result report             |
 | `GET /jobs/:id/usage`   | read, agent | Report a job's token usage             |
 | `GET /jobs/:id/samples` | read, agent | Read a job's CPU and memory samples    |
