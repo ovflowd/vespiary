@@ -51,9 +51,29 @@ export const TabBar = ({ label, tabs, value, onChange, action }) => {
   const bar = useRef(/** @type {HTMLDivElement | null} */ (null));
   useEffect(() => {
     const list = bar.current?.querySelector('[role="tablist"]');
-    if (list) {
-      revealSelected(list);
+    if (!list) {
+      return undefined;
     }
+
+    /** Shows the selected tab whole again. */
+    const reveal = () => revealSelected(list);
+    reveal();
+    // Widths settle after the first paint (web fonts, a badge that changes
+    // state), which would leave the selected tab cut off again.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    for (const tab of list.querySelectorAll('[role="tab"]')) {
+      observer.observe(tab);
+    }
+
+    /** Reveals it once the page's fonts have loaded. */
+    const afterFonts = async () => {
+      await document.fonts?.ready;
+      reveal();
+    };
+    void afterFonts();
+
+    return () => observer.disconnect();
   }, [value, tabs.length]);
 
   return html`<div class="tab-bar" ref=${bar}>
