@@ -47,7 +47,7 @@ const RequestList = ({ items, status, selected }) =>
             aria-current=${item.id === selected ? 'page' : undefined}
           >
             <span>
-              <strong>${item.title}</strong>
+              <strong>${item.title}</strong>${' '}
               <span class="muted small">
                 · ${item.fromLabel} · <${Time} at=${item.updatedAt}
               /></span>

@@ -74,7 +74,7 @@ const pinsByAccount = orchestrator => {
         {
           kind: 'orchestrator',
           id,
-          name: `orchestrator ${id}`,
+          name: id,
           detachable: true,
         },
       ]);
