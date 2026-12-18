@@ -38,7 +38,9 @@ The chat button, at the foot of the sidebar or in the top bar on a phone, opens 
 page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens and closes it, and Escape
 closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
 notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners
-and approvers can attach files with Attach, a drop or a pasted image. Drag the panel's edge, or
+and approvers can attach files with Attach, drag and drop, or paste, including screenshots.
+Pasting more than 1,000 characters or 20 lines creates a removable `.txt` attachment. Preview it
+and choose **Edit in message** to insert the text at the cursor. Drag the panel's edge, or
 focus it and use the arrow keys, to resize it; on a narrow screen it opens full screen. On a touch
 screen, Enter starts a new line and the send button sends. Closing the panel keeps what you typed
 and attached.

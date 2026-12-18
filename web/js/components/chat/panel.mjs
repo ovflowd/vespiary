@@ -11,6 +11,7 @@ import {
   chatLoading,
   chatMessages,
   chatOpen,
+  chatSending,
   chatUnread,
   clampWidth,
   coarsePointer,
@@ -385,7 +386,7 @@ export const ChatDock = () => {
     dialog=${narrow}
     canAttach=${chatCanAttach()}
     id=${DOCK_ID}
-    composer=${{ draft: chatDraft, files: chatDraftFiles }}
+    composer=${{ draft: chatDraft, files: chatDraftFiles, sending: chatSending }}
   />`;
 
   if (narrow) {

@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
+  chatPaste,
   coarsePointer,
   deleteChatUpload,
   fitHeight,
   matchCommands,
   rateLimitText,
   sentence,
+  snippetLines,
   uploadChatFile,
 } from '../../lib/chat.mjs';
-import { bytes, plural } from '../../lib/format.mjs';
+import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { Icon } from '../icons.mjs';
-import { Spinner, usePrefixedId } from '../ui.mjs';
+import { usePrefixedId } from '../ui.mjs';
+import { FileChip } from './file-chip.mjs';
 import { uploadUrl } from './message.mjs';
 
 /** @import { Signal } from '@preact/signals' */
@@ -33,67 +36,12 @@ const failureText = error =>
   (sentence(/** @type {Error} */ (error)?.message ?? '') || 'Failed.');
 
 /**
- * The files of the clipboard, a drop or the file picker.
+ * The files of a drop or the file picker.
  *
  * @param {DataTransfer | HTMLInputElement | null} source - Where they are
  * @returns {File[]} The files
  */
 const filesOf = source => [...(source?.files ?? [])];
-
-/**
- * What a chip says under the file's name.
- *
- * @param {ChatFile} file - The file
- * @returns {string} Its state
- */
-const chipDetail = file => {
-  switch (file.state) {
-    case 'uploading':
-      return 'Uploading…';
-    case 'failed':
-      return file.error ?? 'Failed.';
-    default:
-      return bytes(file.upload?.size ?? 0);
-  }
-};
-
-/**
- * One attached file: its preview once uploaded, its name and state, and a
- * button that takes it off.
- *
- * @param
- * {{ file: ChatFile, onRemove: () => void, uploadSrc: (id: string) => string }}
- * props - The file, what removes it, and where uploads are served
- * @returns {Markup} The chip
- */
-const FileChip = ({ file, onRemove, uploadSrc }) => {
-  const image = file.state === 'ready' && file.upload?.kind === 'image';
-  const icon = file.state === 'failed' ? 'alert' : 'attach';
-
-  return html`<li
-    class=${classes('chat-chip', file.state === 'failed' && 'failed')}
-  >
-    ${
-      image
-        ? html`<img src=${uploadSrc(file.upload?.id ?? '')} alt="" />`
-        : html`<span class="chat-chip-icon">
-            ${file.state === 'uploading' ? html`<${Spinner} />` : html`<${Icon} name=${icon} />`}
-          </span>`
-    }
-    <span class="chat-chip-text">
-      <span class="truncate">${file.name}</span>
-      <span class="small muted">${chipDetail(file)}</span>
-    </span>
-    <button
-      type="button"
-      class="ghost icon small"
-      aria-label=${`Remove ${file.name}`}
-      onClick=${onRemove}
-    >
-      <${Icon} name="close" />
-    </button>
-  </li>`;
-};
 
 /**
  * The suggestions for a command being typed.
@@ -159,7 +107,7 @@ const useKept = (kept, initial) => {
  * @param {ComposerProps} props - What uploads and discards, and the kept
  * files
  * @param {(text: string) => void} announce - Tells the screen reader
- * @returns {{ files: ChatFile[], add: (picked: File[]) => void, remove: (file: ChatFile) => void, clearSent: () => void }}
+ * @returns {{ files: ChatFile[], add: (picked: File[], snippet?: string) => void, remove: (file: ChatFile) => void, clearSent: (keys: Set<number>) => void }}
  * The chips and what changes them
  */
 const useAttachments = (props, announce) => {
@@ -183,16 +131,20 @@ const useAttachments = (props, announce) => {
    * Uploads one file into its chip.
    *
    * @param {File} file - The file
+   * @param {string} [snippet] - Original text for preview and editing
    * @returns {Promise<void>}
    */
-  const uploadOne = async file => {
+  const uploadOne = async (file, snippet) => {
+    const name = snippet
+      ? `Pasted text, ${plural(snippetLines(snippet), 'line')}`
+      : file.name;
     fileKey += 1;
     const key = fileKey;
     const controller = new AbortController();
 
     setFiles(current => [
       ...current,
-      { key, name: file.name, state: 'uploading', controller },
+      { key, name, snippet, state: 'uploading', controller },
     ]);
 
     try {
@@ -202,13 +154,14 @@ const useAttachments = (props, announce) => {
         void discard(stored.id);
       } else {
         update(key, { state: 'ready', upload: stored });
+        announce(`${name} attached.`);
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
         const error = failureText(failure);
 
         update(key, { state: 'failed', error });
-        announce(`${file.name} was not attached. ${error}`);
+        announce(`${name} was not attached. ${error}`);
       }
     }
   };
@@ -217,11 +170,13 @@ const useAttachments = (props, announce) => {
    * Uploads files, each into a chip of its own.
    *
    * @param {File[]} picked - The files
+   * @param {string} [snippet] - Text of a single pasted snippet
    * @returns {void}
    */
-  const add = picked => {
+  const add = (picked, snippet) => {
+    announce('');
     for (const file of picked) {
-      void uploadOne(file);
+      void uploadOne(file, snippet);
     }
   };
 
@@ -244,10 +199,11 @@ const useAttachments = (props, announce) => {
   /**
    * Takes off the chips that were sent.
    *
+   * @param {Set<number>} keys - Chips submitted with this request
    * @returns {void}
    */
-  const clearSent = () =>
-    setFiles(current => current.filter(file => file.state !== 'ready'));
+  const clearSent = keys =>
+    setFiles(current => current.filter(file => !keys.has(file.key)));
 
   return { files, add, remove, clearSent };
 };
@@ -350,6 +306,7 @@ const commandNotice = ({ matches, active }) => {
  * @property {boolean} [canAttach] - Whether the person may attach files
  * @property {{ current: ((files: File[]) => void) | null }} [adderRef] - Set
  * to what attaches files, for drops on the whole panel
+ * @property {Signal<boolean>} [sending] - Keeps the send guard across mounts
  * @property {Signal<string>} [draft] - Keeps the text while the panel is
  * closed
  * @property {Signal<ChatFile[]>} [files] - Keeps the files while the panel
@@ -367,7 +324,7 @@ const commandNotice = ({ matches, active }) => {
 const useSend = (props, attachments) => {
   const [text, setText] = useKept(props.draft, props.initialText ?? '');
   const [error, setError] = useState(props.initialError ?? '');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useKept(props.sending, false);
   const uploading = attachments.files.some(file => file.state === 'uploading');
   const ready = attachments.files.filter(file => file.state === 'ready');
   const empty = !text.trim() && ready.length === 0;
@@ -378,10 +335,11 @@ const useSend = (props, attachments) => {
    * @returns {Promise<void>}
    */
   const send = async () => {
-    if (empty || busy || uploading) {
+    if (empty || (props.sending?.peek() ?? busy) || uploading) {
       return;
     }
 
+    const keys = new Set(ready.map(file => file.key));
     setBusy(true);
     setError('');
 
@@ -390,8 +348,8 @@ const useSend = (props, attachments) => {
         text.trim(),
         ready.map(file => file.upload?.id ?? '')
       );
-      setText('');
-      attachments.clearSent();
+      setText(current => (current === text ? '' : current));
+      attachments.clearSent(keys);
     } catch (failure) {
       setError(failureText(failure));
     } finally {
@@ -419,6 +377,19 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
     attachments.remove(file);
     inputRef?.current?.focus();
   },
+  /** @param {ChatFile} file - The snippet to insert at the caret */
+  edit: file => {
+    const box = inputRef?.current;
+    if (box && file.snippet) {
+      // setRangeText computes the end from the pre-normalized length.
+      const inline = file.snippet.replaceAll(/\r\n?/g, '\n');
+      box.setRangeText(inline, box.selectionEnd, box.selectionEnd, 'end');
+      sending.setText(box.value);
+      picker.reset();
+      attachments.remove(file);
+      queueMicrotask(() => box.focus());
+    }
+  },
   /** @param {KeyboardEvent} event - A key in the text box */
   onKeyDown: event => {
     if (picker.onKey(event)) {
@@ -438,11 +409,14 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
   },
   /** @param {ClipboardEvent} event - A paste */
   onPaste: event => {
-    const pasted = filesOf(event.clipboardData);
+    if (!canAttach || !event.clipboardData) {
+      return;
+    }
+    const { files, snippet } = chatPaste(event.clipboardData);
 
-    if (canAttach && pasted.length > 0) {
+    if (files.length > 0) {
       event.preventDefault();
-      attachments.add(pasted);
+      attachments.add(files, snippet);
     }
   },
   /** @param {Event} event - Files picked with Attach */
@@ -542,9 +516,18 @@ const InputRow = ({
  * @returns {Markup} The composer
  */
 export const Composer = props => {
-  const { inputRef, uploadSrc = uploadUrl, canAttach = true } = props;
+  const localRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  const {
+    inputRef = localRef,
+    uploadSrc = uploadUrl,
+    canAttach = true,
+  } = props;
   const [notice, setNotice] = useState('');
-  const attachments = useAttachments(props, setNotice);
+  const attachments = useAttachments(props, message =>
+    setNotice(previous =>
+      message && previous ? `${previous} ${message}` : message
+    )
+  );
   const sending = useSend(props, attachments);
   const picker = useCommandPicker(
     sending.text,
@@ -570,7 +553,7 @@ export const Composer = props => {
     ${
       attachments.files.length > 0
         ? html`<ul class="chat-chips" aria-label="Attached files">
-            ${attachments.files.map(file => html`<${FileChip} key=${file.key} file=${file} uploadSrc=${uploadSrc} onRemove=${() => on.remove(file)} />`)}
+            ${attachments.files.map(file => html`<${FileChip} key=${file.key} file=${file} uploadSrc=${uploadSrc} onEdit=${() => on.edit(file)} onRemove=${() => on.remove(file)} />`)}
           </ul>`
         : null
     }
