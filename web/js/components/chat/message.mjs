@@ -10,6 +10,7 @@ import { decideApproval } from '../../pages/approvals/decide.mjs';
 import { useApprovalFacts } from '../../pages/approvals/facts.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { Modal } from '../dialog.mjs';
+import { Disclosure } from '../disclosure.mjs';
 import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
 import { Loading } from '../ui.mjs';
@@ -187,10 +188,11 @@ const Body = ({ message }) => {
   if (message.kind === 'progress') {
     const lines = message.text.split('\n').filter(Boolean).length;
 
-    return html`<details class="chat-progress">
-      <summary>${lines === 1 ? '1 update' : `${lines} updates`}</summary>
+    return html`<${Disclosure}
+      label=${lines === 1 ? '1 update' : `${lines} updates`}
+    >
       <${Markdown} text=${message.text} />
-    </details>`;
+    <//>`;
   }
 
   return html`<${Markdown} text=${message.text} />`;

@@ -1,0 +1,40 @@
+import { classes, html } from '../lib/html.mjs';
+import { CopyCommand } from './buttons.mjs';
+import { Icon } from './icons.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+
+/**
+ * A native disclosure, optionally a card with a preview while closed.
+ *
+ * @param {{ label: string, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, children?: Markup }} props - The summary, initial state and content
+ * @returns {Markup} The disclosure
+ */
+export const Disclosure = ({
+  label,
+  icon,
+  card,
+  preview,
+  open,
+  hidden,
+  class: extra,
+  boxRef,
+  command,
+  children,
+}) =>
+  html`<details
+    ref=${boxRef}
+    class=${classes('disclosure', card && 'card', extra)}
+    open=${open}
+    hidden=${hidden}
+  >
+    <summary>
+      ${icon ? html`<${Icon} name=${icon} />` : null}
+      <span>${label}</span>
+      <span class="disclosure-chevron"><${Icon} name="down" /></span>
+      ${preview ? html`<span class="disclosure-preview">${preview}</span>` : null}
+    </summary>
+    <div class=${classes('disclosure-body', command && 'secret-once')}>
+      ${command ? html`<code>${command}</code><${CopyCommand} command=${command} name="Copy command" />` : children}
+    </div>
+  </details>`;

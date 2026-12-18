@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CopyValue } from '../../components/buttons.mjs';
+import { Disclosure } from '../../components/disclosure.mjs';
 import {
   FormActions,
   SelectField,
@@ -324,10 +325,11 @@ const StartForm = ({ info, onStart, busy }) => {
             any device. Nothing opens on the server.
           </p>`
     }
-    <details>
-      <summary class="small">Run the login command by hand instead</summary>
-      <${CopyValue} value=${info.command} />
-    </details>
+    <${Disclosure}
+      icon="terminal"
+      label="Run the login command by hand instead"
+      command=${info.command}
+    />
     ${
       flows.length > 0
         ? html`<${FormActions}>

@@ -8,6 +8,7 @@ import { classes, html } from '../lib/html.mjs';
 import { ChangeList, writeLines } from './change-list.mjs';
 import { Modal } from './dialog.mjs';
 import { DiffView } from './diff-view.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { SearchField } from './fields.mjs';
 import { TreeView } from './tree-view.mjs';
 import { Empty, ErrorNotice, Loading } from './ui.mjs';
@@ -161,40 +162,41 @@ const FilesPane = ({ write, root, skipped, selected, onSelect }) => {
     [root, closed, filter]
   );
 
-  return html`<details class="changes-files" open>
-    <summary>${plural(root.files, 'file')}</summary>
-    <div class="changes-files-body">
-      <${SearchField}
-        label="Filter files"
-        value=${filter}
-        onChange=${setFilter}
-        delayMs=${150}
-      />
-      ${
-        rows.length > 0
-          ? html`<${TreeView}
-              rows=${rows}
-              closed=${closed}
-              onToggle=${toggle}
-              selected=${selected}
-              onSelect=${onSelect}
-              label=${`Files of write ${write.id}`}
-            />`
-          : html`<p class="muted small">No file matches.</p>`
-      }
-      ${
-        skipped.length > 0
-          ? html`<div class="changes-skipped">
-              <p class="eyebrow">Not written</p>
-              <${ChangeList}
-                lines=${writeLines({ changes: [], skipped })}
-                label="Files not written"
-              />
-            </div>`
-          : null
-      }
-    </div>
-  </details>`;
+  return html`<${Disclosure}
+    class="changes-files"
+    open
+    label=${plural(root.files, 'file')}
+  >
+    <${SearchField}
+      label="Filter files"
+      value=${filter}
+      onChange=${setFilter}
+      delayMs=${150}
+    />
+    ${
+      rows.length > 0
+        ? html`<${TreeView}
+            rows=${rows}
+            closed=${closed}
+            onToggle=${toggle}
+            selected=${selected}
+            onSelect=${onSelect}
+            label=${`Files of write ${write.id}`}
+          />`
+        : html`<p class="muted small">No file matches.</p>`
+    }
+    ${
+      skipped.length > 0
+        ? html`<div class="changes-skipped">
+            <p class="eyebrow">Not written</p>
+            <${ChangeList}
+              lines=${writeLines({ changes: [], skipped })}
+              label="Files not written"
+            />
+          </div>`
+        : null
+    }
+  <//>`;
 };
 
 /**
