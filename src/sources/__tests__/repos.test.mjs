@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { scrubText } from '#core/scrub.mjs';
+
 import {
   listBranches,
   listRepos,
@@ -43,6 +45,60 @@ const pageOf = (/** @type {number} */ count, /** @type {number} */ from) =>
   }));
 
 describe('repository listing', () => {
+  it('keeps passwordless SSH remotes and warns without echoing unsafe entries', async t => {
+    const warn = t.mock.method(process, 'emitWarning', () => {});
+    const urls = [
+      'ssh://git@git.example.org:2222/team/repo.git',
+      'ssh://alice@git.example.org/team/repo.git',
+      'alice@git.example.org:team/repo.git',
+      'ssh://alice:fakePassword@git.example.org/team/repo.git',
+      'fakeCredential@git.example.org:team/repo.git',
+      'ssh://fakeCredential@git.example.org/team/repo.git',
+      'alice:fakePassword@git.example.org:team/repo.git',
+      123,
+    ];
+    const repos = await listRepos(
+      {
+        base: 'https://git.example.org/api/v4',
+        auth: 'Bearer fakeCredential',
+        fetch: async () =>
+          Response.json(
+            urls.map((ssh_url_to_repo, id) => ({
+              id,
+              path_with_namespace: `team/repo${id}`,
+              ssh_url_to_repo,
+              http_url_to_repo: 'https://git.example.org/team/repo.git',
+            }))
+          ),
+      },
+      'gitlab'
+    );
+    assert.deepEqual(
+      repos.map(repo => repo.sshUrl),
+      urls.slice(0, 3)
+    );
+    assert.ok(warn.mock.callCount());
+    assert.doesNotMatch(
+      JSON.stringify(warn.mock.calls),
+      /fakePassword|fakeCredential/
+    );
+  });
+
+  it('rejects GitLab clone credentials before caching and masks embedded at signs', async () => {
+    const url = 'https://git:fake@opaqueClone@gitlab.com/a/b.git';
+    const api = {
+      base: 'https://gitlab.com/api/v4',
+      auth: 'Bearer opaqueClone',
+      fetch: async () =>
+        Response.json([
+          { id: 1, path_with_namespace: 'a/b', http_url_to_repo: url },
+        ]),
+    };
+    const repos = await listRepos(api, 'gitlab');
+    assert.deepEqual(repos, []);
+    assert.equal(scrubText(url), 'https://gitlab.com/a/b.git');
+  });
+
   it('reads every page of a GitHub token listing', async () => {
     const fake = fakeFetch({
       '/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1':
@@ -201,12 +257,16 @@ describe('repository listing', () => {
       message: 'git.example answered HTTP 404: Not Found',
     });
     const refused = {
-      fetch: async () => new Response('token is expired', { status: 401 }),
+      fetch: async () =>
+        new Response('token is expired opaqueSecret', {
+          status: 401,
+          headers: { authorization: 'Bearer opaqueSecret' },
+        }),
       base: 'https://git.example/api/v1',
-      auth: null,
+      auth: 'Bearer opaqueSecret',
     };
     await assert.rejects(listRepos(refused, 'gitea'), {
-      message: 'git.example answered HTTP 401: token is expired',
+      message: 'git.example answered HTTP 401: token is expired [redacted]',
     });
     const down = {
       fetch: async () => {

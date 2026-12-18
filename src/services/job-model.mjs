@@ -1,4 +1,4 @@
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { fromJson, num } from './utils.mjs';
 

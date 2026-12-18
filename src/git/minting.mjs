@@ -8,7 +8,7 @@ import {
   APP_JWT_TTL_SEC,
   GITLAB_TOOLS_SCOPES,
 } from './constants.mjs';
-import { ownerRepo } from './hosts.mjs';
+import { hostIdentifier, ownerRepo } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { HostDeps } from './types.d.ts' */
@@ -173,9 +173,22 @@ export const appInfo = async (deps, app) => {
   });
   expectOk(response, 'GET /app');
 
+  const grants = response.body?.permissions;
+  const permissions =
+    grants && typeof grants === 'object' && !Array.isArray(grants)
+      ? Object.fromEntries(
+          Object.entries(grants)
+            .slice(0, 256)
+            .filter(
+              ([name, level]) =>
+                hostIdentifier(name, jwt) === name &&
+                (level === 'read' || level === 'write' || level === 'admin')
+            )
+        )
+      : {};
   return {
-    slug: String(response.body?.slug ?? app.appId),
-    permissions: response.body?.permissions ?? {},
+    slug: hostIdentifier(response.body?.slug ?? app.appId, jwt),
+    permissions,
   };
 };
 

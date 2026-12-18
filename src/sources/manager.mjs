@@ -159,7 +159,12 @@ export const browseRemote = async (deps, idOrName, path) => {
   const files = await writeRunFiles(deps.paths.home, remote, credentials);
 
   try {
-    const op = { tools: deps.tools, remote, files };
+    const op = {
+      tools: deps.tools,
+      remote,
+      files,
+      password: credentials.password,
+    };
     const entries = await (folder
       ? transportOf(remote.kind).list(op, folder)
       : testRemote(op));

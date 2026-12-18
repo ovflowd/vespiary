@@ -1,7 +1,7 @@
 import { VespiaryError } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { ASKPASS_PASSWORD_ENV } from '#git/constants.mjs';
-import { scrubText } from '#services/logs.mjs';
 
 import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -114,12 +114,9 @@ export const git = async (args, options) => {
       `git transport failed: ${pushFailure(diagnostic)}`
     );
   }
-  const clean = password
-    ? diagnostic.replaceAll(password, '[redacted]')
-    : diagnostic;
   throw new VespiaryError(
     'E_INTERNAL',
-    `git ${args[0] ?? ''} failed: ${scrubText(clean, GIT_ERROR_MAX)}`
+    `git ${args[0] ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
   );
 };
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { unavailable } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { INACTIVE_UNIT } from '../constants.mjs';
 import { CI_START_TIMEOUT_MS } from './constants.mjs';
@@ -147,7 +148,7 @@ const remoteCiHost = async (tunnel, node, slots) => {
 
       if (answer.error) {
         throw unavailable(
-          `${node.name} could not fetch runner ${download.version}: ${answer.error}`
+          `${node.name} could not fetch runner ${download.version}: ${scrubText(answer.error, MAX_NODE_TEXT)}`
         );
       }
 
@@ -196,7 +197,7 @@ const unreachable = (pool, why, now) => {
   return {
     ...pool.status,
     state,
-    lastError: why.slice(0, MAX_NODE_TEXT),
+    lastError: scrubText(why, MAX_NODE_TEXT),
     downSince: state === 'down' ? (pool.status.downSince ?? now) : null,
   };
 };

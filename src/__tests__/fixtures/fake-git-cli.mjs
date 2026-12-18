@@ -70,6 +70,7 @@ const login = async () => {
   );
 
   if (config.mode === 'fail') {
+    process.stderr.write('Authorization: Bearer gho_leaked glpat-leaked\n');
     return 1;
   }
 

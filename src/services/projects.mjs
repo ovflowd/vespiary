@@ -6,7 +6,8 @@ import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { safeSource } from '#git/remote.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { safeRemote } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
@@ -43,7 +44,7 @@ const gitSource = z
   .string()
   .min(1)
   .max(2000)
-  .refine(safeSource, 'use a credential-free Git URL')
+  .refine(safeRemote, 'use a credential-free Git URL')
   .refine(
     value => !value.startsWith('-') && !/[\s\0]/.test(value),
     'not a valid git url'
@@ -142,7 +143,10 @@ const toProject = row => ({
   id: row.id,
   name: row.name,
   sourceKind: row.source_kind,
-  source: row.source,
+  source:
+    row.source_kind === 'git' && !safeRemote(row.source)
+      ? scrubText(row.source, Infinity)
+      : row.source,
   defaultBranch: row.default_branch ?? null,
   setupCommand: row.setup_command ?? null,
   reviewInstall: fromFlag(row.review_install),

@@ -649,6 +649,26 @@ describe('guided sign-in edge cases', () => {
     );
   });
 
+  it('scrubs terminal errors before showing sign-in details', async () => {
+    const terminals = scriptedTerminals({
+      /** @returns {string} The terminal output */
+      get output() {
+        throw new Error('Authorization: Bearer leaked glpat-hidden');
+      },
+    });
+    terminals.stopGate.resolve();
+    const { logins } = scripted(terminals);
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'oauth_token',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
+    const ended = logins.get(started.id, OWNER);
+    assert.match(ended.detail ?? '', /redacted/);
+    assert.doesNotMatch(JSON.stringify(ended), /leaked|hidden/);
+  });
+
   it('stores no token when the sign-in is cancelled while it verifies', async () => {
     const terminals = scriptedTerminals({
       output:

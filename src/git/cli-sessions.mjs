@@ -1,5 +1,6 @@
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import {
   cliLoginDir,
@@ -232,8 +233,9 @@ const settleCliLogin = async (deps, input, run, guard) => {
     };
   }
 
+  let token;
   try {
-    const token = await readCliToken({
+    token = await readCliToken({
       cli: run.cli,
       host: input.host,
       dir: run.dir,
@@ -249,7 +251,10 @@ const settleCliLogin = async (deps, input, run, guard) => {
 
     return { state: 'done', accountId };
   } catch (error) {
-    return { state: 'failed', detail: /** @type {Error} */ (error).message };
+    return {
+      state: 'failed',
+      detail: scrubText(/** @type {Error} */ (error).message, 300, token),
+    };
   }
 };
 
@@ -271,6 +276,9 @@ export const releaseCli = async (log, run, { keep }) => {
       await removeCliLoginDir(run.dir);
     }
   } catch (error) {
-    log.warn({ err: error }, 'could not clean up a git sign-in');
+    log.warn(
+      { err: scrubText(String(error)) },
+      'could not clean up a git sign-in'
+    );
   }
 };

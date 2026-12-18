@@ -1,6 +1,8 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubRecord, scrubText } from '#core/scrub.mjs';
+import { knownSecrets } from '#git/known-secrets.mjs';
 
 import {
   accountCreate,
@@ -9,6 +11,7 @@ import {
   changed,
   findAccountRow,
   clearDefaults,
+  CHECK_VERSION,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
 import { decrypt, refToId } from './secrets.mjs';
@@ -25,22 +28,57 @@ import { parseInput, toFlag, toJson } from './utils.mjs';
  */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */
 
+/** @typedef {ServiceDeps & { secretsService: SecretsService }} AccountDeps */
+
+/**
+ * Keep the fixed status enum intact even for a short test credential.
+ *
+ * @param {AccountDeps} deps - Services
+ * @param {GitAccountRecord} account - Owner of the check
+ * @param {GitCheck} check - Host result
+ * @returns {Promise<GitCheck>} The masked check
+ */
+const maskCheck = async (deps, account, check) => {
+  const secret = await deps.secretsService.resolve(account.secretRef);
+  const { status, at, ...fields } = check;
+  return {
+    status,
+    at,
+    ...scrubRecord(fields, ...knownSecrets(account, secret)),
+  };
+};
+
+/**
+ * @param {AccountDeps} deps - Services
+ * @param {Row} row - Stored account
+ * @returns {Promise<GitAccountRecord>} The account with its check masked
+ */
+const readAccount = async (deps, row) => {
+  const account = toAccount(row);
+  if (account.lastCheck) {
+    account.lastCheck = await maskCheck(deps, account, account.lastCheck);
+  }
+  return account;
+};
+
 /**
  * Lists the accounts, by label.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {AccountDeps} deps - The store
  * @returns {Promise<GitAccountRecord[]>} The accounts
  */
-export const listAccounts = async ({ store }) => {
-  const rows = await store.all('SELECT * FROM git_accounts ORDER BY label');
+export const listAccounts = async deps => {
+  const rows = await deps.store.all(
+    'SELECT * FROM git_accounts ORDER BY label'
+  );
 
-  return rows.map(toAccount);
+  return Promise.all(rows.map(row => readAccount(deps, row)));
 };
 
 /**
  * Reads an account by id or label.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {AccountDeps} deps - The store
  * @param {string} idOrLabel - Its id or label
  * @param {{idOnly?:boolean}} [options] - Require an account ID
  * @returns {Promise<GitAccountRecord>} The account
@@ -53,29 +91,29 @@ export const getAccount = async (deps, idOrLabel, options) => {
     throw notFound(`git account ${idOrLabel} not found`);
   }
 
-  return toAccount(row);
+  return readAccount(deps, row);
 };
 
 /**
  * The default account of a host, if any.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {AccountDeps} deps - The store
  * @param {string} host - The host
  * @returns {Promise<GitAccountRecord | null>} The account
  */
-export const defaultAccount = async ({ store }, host) => {
-  const row = await store.get(
+export const defaultAccount = async (deps, host) => {
+  const row = await deps.store.get(
     'SELECT * FROM git_accounts WHERE host = ? AND is_default = 1',
     [host]
   );
 
-  return row ? toAccount(row) : null;
+  return row ? readAccount(deps, row) : null;
 };
 
 /**
  * Adds an account; its secret goes to the secrets table.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
+ * @param {AccountDeps} deps - The store,
  * transactor, clock and secrets
  * @param {import('zod').input<typeof accountCreate>} input - The account
  * @returns {Promise<GitAccountRecord>} The account
@@ -154,7 +192,7 @@ const checkCliUpdate = (account, data, expectedDir) => {
 /**
  * Changes an account; a new secret replaces the stored one in place.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
+ * @param {AccountDeps} deps - The store,
  * transactor, clock and secrets
  * @param {string} idOrLabel - The account
  * @param {import('zod').input<typeof accountUpdate>} patch - What changes
@@ -229,30 +267,33 @@ export const updateAccount = async (deps, idOrLabel, patch, expectedDir) => {
 /**
  * Stores the result of an account's test, and the expiry the host reported.
  *
- * @param {ServiceDeps} deps - The store and clock
+ * @param {AccountDeps} deps - The store and clock
  * @param {string} id - The account
  * @param {{ check: GitCheck, expiresAt?: number | null }} result - The check
- * @returns {Promise<void>}
+ * @returns {Promise<GitCheck>} The sanitized check
  */
 export const recordAccountCheck = async (deps, id, { check, expiresAt }) => {
+  const account = await getAccount(deps, id);
+  const clean = await maskCheck(deps, account, check);
+  clean.detail = scrubText(clean.detail);
+  const stored = toJson({ ...clean, version: CHECK_VERSION });
   await deps.tx.run(async () => {
     await deps.store.run(
       expiresAt === undefined
         ? 'UPDATE git_accounts SET last_check = ? WHERE id = ?'
         : 'UPDATE git_accounts SET last_check = ?, expires_at = ? WHERE id = ?',
-      expiresAt === undefined
-        ? [toJson(check), id]
-        : [toJson(check), expiresAt, id]
+      expiresAt === undefined ? [stored, id] : [stored, expiresAt, id]
     );
     await changed(deps, 'account', id);
   });
+  return clean;
 };
 
 /**
  * Removes an account and its secret. Refused while a mapping, a profile or
  * a GitHub runner pool uses it.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
+ * @param {AccountDeps} deps - The store,
  * transactor and secrets
  * @param {string} idOrLabel - The account
  * @param {{idOnly?:boolean}} [options] - Require an account ID

@@ -1,5 +1,6 @@
 import { VespiaryError } from '#core/errors.mjs';
 import { commandFailure } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { isHostKeyFailure } from './ssh.mjs';
 import { watchPull } from './usage.mjs';
@@ -46,6 +47,11 @@ export const runTool = async (op, command, options) => {
           cwd: op.files.dir,
           signal,
         }));
+  } catch (error) {
+    throw new VespiaryError(
+      'E_UNAVAILABLE',
+      `${options.what} on ${op.remote.name} failed: ${scrubText(String(error), ERROR_CHARS, op.password)}`
+    );
   } finally {
     watch?.stop();
   }
@@ -70,6 +76,6 @@ export const runTool = async (op, command, options) => {
 
   throw new VespiaryError(
     'E_UNAVAILABLE',
-    `${options.what} on ${op.remote.name} failed: ${reason.slice(0, ERROR_CHARS)}`
+    `${options.what} on ${op.remote.name} failed: ${scrubText(reason, ERROR_CHARS, op.password)}`
   );
 };

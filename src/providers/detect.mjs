@@ -1,6 +1,7 @@
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { DETECT_TIMEOUT_MS, VERSION_PATTERN } from './constants.mjs';
 import { firstLine } from './utils.mjs';
@@ -58,7 +59,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
       installed: false,
       errorCode:
         result.errorCode === 'ENOENT' ? 'EXEC_FAILED' : result.errorCode,
-      detail: spawnFailure(command, result),
+      detail: scrubText(spawnFailure(command, result)),
     };
   }
 
@@ -66,7 +67,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
   if (result.code !== 0) {
     return {
       installed: true,
-      detail: firstLine(output) || `exit code ${result.code}`,
+      detail: firstLine(scrubText(output)) || `exit code ${result.code}`,
     };
   }
 
@@ -74,7 +75,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
 
   return version
     ? { installed: true, version }
-    : { installed: true, detail: firstLine(output) };
+    : { installed: true, detail: firstLine(scrubText(output)) };
 };
 
 /**

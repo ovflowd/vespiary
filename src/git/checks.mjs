@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { scrubError, scrubRecord, scrubText } from '#core/scrub.mjs';
 
 import { cliHealth } from './cli-tokens.mjs';
 import {
@@ -32,15 +33,6 @@ import { prepareTransport } from './transport.mjs';
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {string} home - VESPIARY_HOME, for key files during a probe
  */
-
-/**
- * The message of an error, for a check's detail.
- *
- * @param {unknown} error - What was thrown
- * @returns {string} Its message
- */
-const messageOf = error =>
-  error instanceof Error ? error.message : String(error);
 
 /**
  * The repositories of the projects an account serves, by mapping or as its
@@ -113,7 +105,7 @@ const lsRemote = async (deps, account, repo) => {
 
     return result.code === 0
       ? { ok: true, detail: 'git can read it (push access is not probed)' }
-      : { ok: false, detail: commandFailure(result).slice(0, 300) };
+      : { ok: false, detail: scrubText(commandFailure(result), 300, secret) };
   } finally {
     await prepared.dispose();
   }
@@ -168,7 +160,7 @@ const testApp = async (deps, account, repos) => {
       await installationFor(deps.host, app, repo.path);
       results.push({ repo: repo.path, ok: true, detail: 'installed' });
     } catch (error) {
-      results.push({ repo: repo.path, ok: false, detail: messageOf(error) });
+      results.push({ repo: repo.path, ok: false, detail: scrubError(error) });
     }
   }
 
@@ -185,6 +177,23 @@ const testApp = async (deps, account, repos) => {
     missing,
     repos: results,
   };
+};
+
+/**
+ * @param {string[] | null} scopes - Full validated grants
+ * @returns {string[] | null} Bounded list for storage and display
+ */
+const scopeSummary = scopes => {
+  // jobTools reads the saved check to decide whether glab can be enabled.
+  let summary = scopes;
+  if (scopes && scopes.length > 256) {
+    summary = scopes.slice(0, 256);
+    if (scopes.includes('api') && !summary.includes('api')) {
+      summary[255] = 'api';
+    }
+    summary.push(`[${scopes.length - 256} more]`);
+  }
+  return summary;
 };
 
 /**
@@ -281,10 +290,11 @@ const summarize = (found, { now, served }) => {
   const { expiresAt, ...rest } = found;
   const failed = (found.repos ?? []).filter(repo => !repo.ok).length;
   const missing = found.missing ?? [];
+  const invalidScopes = found.scopes?.includes('[redacted]');
   const expiring = typeof expiresAt === 'number';
   /** @type {CheckStatus} */
   let status = 'ok';
-  if (failed > 0 || missing.length > 0) {
+  if (failed > 0 || missing.length > 0 || invalidScopes) {
     status = 'fail';
   } else if (
     (expiring && expiresAt - now < EXPIRY_WARNING_MS) ||
@@ -294,6 +304,7 @@ const summarize = (found, { now, served }) => {
   }
 
   const parts = [
+    invalidScopes ? 'invalid host scopes' : null,
     found.login ? `as ${found.login}` : null,
     served === 0
       ? 'no repository uses it yet'
@@ -332,6 +343,9 @@ export const testAccount = async (deps, idOrLabel) => {
       ({ expiresAt } = found);
     }
     check = summarize(found, { now, served: served.repos.length });
+    if (check.scopes) {
+      check.scopes = scopeSummary(check.scopes);
+    }
     if (account.method === 'cli') {
       const problem = await cliHealth(deps.services, account, now);
       if (problem && check.status !== 'fail') {
@@ -343,19 +357,17 @@ export const testAccount = async (deps, idOrLabel) => {
     check = {
       status: 'fail',
       at: now,
-      detail: messageOf(error),
+      detail: scrubError(error),
       missing: isVespiaryError(error)
         ? missingFor(account, { write: true, tools: served.tools })
         : [],
     };
   }
 
-  await deps.services.git.recordAccountCheck(
+  return deps.services.git.recordAccountCheck(
     account.id,
     expiresAt === undefined ? { check } : { check, expiresAt }
   );
-
-  return check;
 };
 
 /**
@@ -385,10 +397,12 @@ export const checkProfile = async (deps, id) => {
               at: now,
               detail: `can't check now: ${error.message}`,
             }
-          : { status: 'fail', at: now, detail: messageOf(error) };
+          : { status: 'fail', at: now, detail: scrubError(error) };
     }
   }
 
+  check = scrubRecord(check);
+  check.detail = scrubText(check.detail, 500);
   await deps.services.git.recordProfileCheck(
     profile.id,
     profile.updatedAt,

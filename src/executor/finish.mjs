@@ -1,4 +1,5 @@
 import { isVespiaryError } from '#core/errors.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
   MODEL_REJECTION,
@@ -6,7 +7,6 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
-import { scrubText } from '#services/logs.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
@@ -49,7 +49,7 @@ const alert = async (runtime, jobId, text) => {
       data: { level: 'warn', kind: 'job', jobId, text },
     });
   } catch (error) {
-    runtime.log.warn({ err: error }, 'could not raise alert');
+    runtime.log.warn({ err: scrubError(error) }, 'could not raise alert');
   }
 };
 
@@ -250,9 +250,9 @@ const saveBranch = async (runtime, item, metadata) => {
       error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
     };
   }
-  if (git.error) {
-    git.error = scrubText(git.error);
-  }
+  const gitError = git.error
+    ? scrubText(git.error, Infinity, item.token)
+    : null;
   if (job.mode === 'rw') {
     Object.assign(metadata, {
       repositoryIdentity: workspace.repositoryIdentity ?? null,
@@ -268,14 +268,11 @@ const saveBranch = async (runtime, item, metadata) => {
   }
   // Null, not absent: completing merges into the old metadata, so a clean
   // run must overwrite the error an earlier one left.
-  metadata.gitError = git.error;
+  metadata.gitError = gitError;
 
-  if (git.error) {
-    await alert(
-      runtime,
-      item.id,
-      `Job ${item.id} finished, but its branch was not saved: ${git.error}`
-    );
+  if (gitError) {
+    const text = `Job ${item.id} finished, but its branch was not saved: ${gitError}`;
+    await alert(runtime, item.id, text);
   }
 };
 
@@ -337,7 +334,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setCooldown(accountId, {
           until: cooldownUntil(limit, now),
-          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS)}`,
+          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
@@ -347,7 +344,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setError(
           accountId,
-          `rate limited: ${failure.slice(0, RATE_LIMIT_NOTE_CHARS)}`
+          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
         )
     );
   }
@@ -385,7 +382,8 @@ const fail = async (runtime, item, status) => {
     : [...events].find(event => causedExit(event, status, stderrTail, killed));
   const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
   const diagnosis = describeFailure(item, status, stderrTail);
-  const failure = scrubText(resource ?? diagnosis + context, Infinity);
+  const message = resource ?? diagnosis + context;
+  const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const agentFailed = !resource && status && item.stopping === null;
@@ -432,7 +430,8 @@ const fail = async (runtime, item, status) => {
  */
 const finishFailed = async (runtime, item, { error, metadata }) => {
   if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
-    runtime.log.error({ jobId: item.id, err: error }, 'finishing a job failed');
+    const err = scrubError(error);
+    runtime.log.error({ jobId: item.id, err }, 'finishing a job failed');
 
     return;
   }

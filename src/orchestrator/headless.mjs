@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import {
   newestWindows,
   observed,
@@ -235,7 +236,9 @@ export const runHeadlessTurn = async ({
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),
-    error: turn.error,
+    error: turn.error
+      ? scrubText(turn.error, Infinity, invocation.env?.VESPIARY_TOKEN)
+      : null,
     windows: newestWindows(turn.windows, written),
   };
 };

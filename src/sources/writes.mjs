@@ -241,7 +241,12 @@ export const applyWrite = async input => {
     );
 
     try {
-      const op = { tools: input.tools, remote: input.remote, files };
+      const op = {
+        tools: input.tools,
+        remote: input.remote,
+        files,
+        password: input.credentials.password,
+      };
       const timeoutMs = syncOptions(input.sync).timeoutSec * SECOND_MS;
       const { conflicts, modes } = await remoteConflicts(op, {
         changes: input.write.changes,

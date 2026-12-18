@@ -90,6 +90,51 @@ describe('importing from Git accounts', () => {
     }
   });
 
+  it('rejects encoded credentials before caching or importing clone URLs', async () => {
+    const url = 'https://github.com/octo/fakeRefresh%2babc%2fdef%3d.git';
+    const deps = depsWith(
+      createFakeHost({
+        [`GET ${API}/user/repos`]: {
+          body: [{ full_name: 'octo/site', clone_url: url }],
+        },
+      })
+    );
+    await t.services.git.createAccount({
+      label: 'pat',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'fakeRefresh+abc/def=',
+    });
+    const listing = await accountRepos(deps, 'pat');
+    assert.deepEqual(listing.repos, []);
+    const integration = await t.store.get('SELECT * FROM integration_cache');
+    assert.doesNotMatch(JSON.stringify(integration), /fakeRefresh/);
+    await assert.rejects(
+      importGitProject(deps, {
+        account: 'pat',
+        repo: 'octo/site',
+        name: 'site',
+      }),
+      /does not reach/
+    );
+    for (const repo of [
+      url,
+      url.replaceAll('%', '%25'),
+      url.replace('fake', '%66ake'),
+      'https://github.com/octo/site%3fkey=fake',
+      'ssh://name:fakePassword@github.com/octo/site',
+      'https://name%40github.com/octo/site',
+    ]) {
+      await assert.rejects(
+        importGitProject(deps, { account: 'pat', repo, name: 'site' }),
+        /unsafe repository URL/
+      );
+    }
+    const projects = await t.store.get('SELECT * FROM projects');
+    assert.ok(!projects);
+  });
+
   it('lists, caches, searches and imports a token account’s repositories', async () => {
     let listed = 0;
     const host = createFakeHost({

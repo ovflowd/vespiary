@@ -103,6 +103,7 @@ export interface SourceTools {
 
 /** One operation against a remote. */
 export interface RemoteOp {
+  password?: string | null;
   tools: SourceTools;
   remote: FileRemote;
   files: RunFiles;

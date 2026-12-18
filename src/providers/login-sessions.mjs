@@ -1,6 +1,7 @@
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import {
   LOGIN_MAX_ACTIVE,
@@ -176,7 +177,7 @@ const finish = async (manager, session, state, detail) => {
   }
 
   session.state = state;
-  session.detail = detail;
+  session.detail = detail && scrubText(detail, 300, session.token);
   session.url = null;
   session.userCode = null;
   session.token = null;
@@ -205,7 +206,6 @@ const verify = async (manager, session) => {
   const { accounts } = manager.deps.services;
   session.state = 'verifying';
   const { token } = session;
-  session.token = null;
   await release(session);
 
   // A cancel while the CLI was stopped wins: nothing is stored.

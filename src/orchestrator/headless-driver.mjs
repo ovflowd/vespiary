@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
 
@@ -319,9 +320,11 @@ export class HeadlessDriver {
     try {
       return await this.#runTurn(prompt, reason);
     } catch (error) {
-      runtime.lastError = /** @type {Error} */ (error).message;
+      runtime.lastError = scrubText(
+        error instanceof Error ? error.message : String(error)
+      );
       runtime.log.error(
-        { err: error },
+        { err: runtime.lastError },
         'headless orchestrator turn could not run'
       );
 

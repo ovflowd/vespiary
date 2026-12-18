@@ -1,15 +1,17 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
 
-import { getAccount } from './git-accounts.mjs';
 import {
+  findAccountRow,
   sshPublicKey,
   profileCreate,
   profileUpdate,
   toProfile,
   changed,
   clearDefaults,
+  CHECK_VERSION,
 } from './git-records.mjs';
 import { refToId } from './secrets.mjs';
 import { parseInput, toFlag, toJson } from './utils.mjs';
@@ -89,9 +91,12 @@ export const accountRef = async (deps, accountId) => {
     return accountId;
   }
 
-  const account = await getAccount(deps, accountId);
+  const account = await findAccountRow(deps, accountId);
+  if (!account) {
+    throw notFound(`git account ${accountId} not found`);
+  }
 
-  return account.id;
+  return String(account.id);
 };
 
 /**
@@ -277,7 +282,7 @@ export const recordProfileCheck = async (deps, id, updatedAt, check) => {
   await deps.tx.run(async () => {
     const result = await deps.store.run(
       'UPDATE git_profiles SET last_check = ? WHERE id = ? AND updated_at = ?',
-      [toJson(check), id, updatedAt]
+      [toJson({ ...scrubRecord(check), version: CHECK_VERSION }), id, updatedAt]
     );
     if (result.changes) {
       await changed(deps, 'profile', id);

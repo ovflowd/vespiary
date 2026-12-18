@@ -1189,6 +1189,24 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('scrubs failed jobs before persistence and event delivery', async () => {
+      const job = await enqueue('failure');
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      await t.services.queue.fail(job.id, String(lease?.leaseToken), {
+        error: 'Bearer opaqueAgentFailure',
+        retryable: false,
+      });
+      const stored = await t.store.get('SELECT error FROM jobs WHERE id = ?', [
+        job.id,
+      ]);
+      const failed = t.eventsOf('job.failed');
+      assert.equal(failed.length, 1);
+      assert.doesNotMatch(
+        JSON.stringify([stored, failed]),
+        /opaqueAgentFailure/
+      );
+    });
+
     it('emits events only after commit', async () => {
       const events = [];
       t.events.on('job.queued', event => {
