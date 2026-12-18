@@ -96,7 +96,9 @@ export const MessagingPage = () => {
       title="People"
       description="People who use Vespiary, with their roles, chat identities, and the passkeys and invites for signing in to this dashboard."
     >
-      <a class="button" href=${href('/integrations/chat')}>Chat channels</a>
+      <a class="button" href=${href('/integrations/chat')}
+        ><${Icon} name="messaging" />Chat channels</a
+      >
     <//>
     <${PeoplePanel} platforms=${platforms} />`;
 };

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { AdvisoryCheckFailed } from '../components/advisories.mjs';
 import { ActionButton } from '../components/buttons.mjs';
+import { Icon } from '../components/icons.mjs';
 import {
   Card,
   CliHint,
@@ -190,7 +191,7 @@ export const UpdatesPage = () => {
         nodes.length > 0
           ? html`<${ActionButton}
               onClick=${() => checkAll(nodes, updates.reload)}
-              >Check all now<//
+              ><${Icon} name="refresh" />Check all now<//
             >`
           : null
       }

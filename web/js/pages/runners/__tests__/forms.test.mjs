@@ -560,8 +560,9 @@ describe('saving a changed pool', () => {
 });
 
 /**
- * The labels of the buttons a rendered part shows. Components are rendered
- * in turn; those that need hooks to render are looked into instead.
+ * The labels of the buttons a rendered part shows, their icons left out.
+ * Components are rendered in turn; those that need hooks to render are looked
+ * into instead.
  *
  * @param {any} node - The output of the html tag
  * @returns {string[]} Each button's text
@@ -578,7 +579,13 @@ const buttonsOf = node => {
   const props = node.props ?? {};
 
   if (node.type === 'button' || node.type === ActionButton) {
-    return [[props.children].flat(Infinity).join('').trim()];
+    return [
+      [props.children]
+        .flat(Infinity)
+        .filter(child => typeof child !== 'object')
+        .join('')
+        .trim(),
+    ];
   }
 
   if (typeof node.type === 'function') {

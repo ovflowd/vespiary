@@ -22,7 +22,13 @@
     "DisposableStack": "readonly",
     "SuppressedError": "readonly"
   },
-  "ignorePatterns": ["node_modules", "coverage", ".build", "web/vendor"],
+  "ignorePatterns": [
+    "node_modules",
+    "coverage",
+    ".build",
+    "web/vendor",
+    "web/js/vendor/libphonenumber/libphonenumber.mjs"
+  ],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",

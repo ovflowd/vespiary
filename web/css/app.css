@@ -966,6 +966,10 @@ button.icon.small {
 button[aria-busy='true'] {
   cursor: progress;
 }
+/* A busy button's spinner takes the place of its icon. */
+button[aria-busy='true'] > .spinner + svg.icon {
+  display: none;
+}
 
 svg.icon {
   width: 1.1em;
@@ -1870,6 +1874,31 @@ ol.guide {
   padding: 0;
   border: 0;
   background: transparent;
+}
+/* A chat identity: its platform's mark, then the number, name or id. */
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+svg.platform-icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.chip svg.platform-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.identity-id {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.identity-id-tag {
+  font-size: 0.85em;
+  font-weight: 600;
 }
 
 .chart {

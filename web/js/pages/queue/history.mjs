@@ -159,6 +159,6 @@ export const DeleteButtons = ({
       disabled=${total === 0}
       denied=${searching ? SEARCH_BLOCKS_DELETE : null}
     >
-      Delete all matching
+      <${Icon} name="trash" />Delete all matching
     <//>`;
 };

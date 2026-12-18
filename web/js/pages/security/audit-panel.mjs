@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { DataCell } from '../../components/data-details.mjs';
 import { TextField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import {
@@ -136,8 +137,8 @@ const AuditFilters = ({ filtered, onApply }) => {
       onInput=${setActor}
       placeholder="passkey:laptop"
     />
-    <button type="submit">Filter</button>
-    ${filtered ? html`<button type="button" class="ghost" onClick=${clear}>Clear</button>` : null}
+    <button type="submit"><${Icon} name="filter" />Filter</button>
+    ${filtered ? html`<button type="button" class="ghost" onClick=${clear}><${Icon} name="close" />Clear</button>` : null}
   <//>`;
 };
 

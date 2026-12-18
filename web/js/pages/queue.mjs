@@ -201,7 +201,9 @@ const ClearButton = ({ list, project, state, searching, reload }) => {
     disabled=${clearable === 0}
     denied=${searching ? SEARCH_BLOCKS_CLEAR : null}
   >
-    ${clearState === 'parked' ? 'Clear parked' : 'Clear queue'}
+    <${Icon}
+      name="trash"
+    />${clearState === 'parked' ? 'Clear parked' : 'Clear queue'}
   <//>`;
 };
 

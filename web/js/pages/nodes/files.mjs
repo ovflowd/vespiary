@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Snippet } from '../../components/snippet.mjs';
@@ -155,7 +156,7 @@ const RootBrowser = ({ node, root }) => {
       <h3>
         ${root.name}${path ? html` <span class="muted">/ ${path}</span>` : null}
       </h3>
-      ${path ? html`<button type="button" class="small" onClick=${() => setPath(parentOf(path))}>Up</button>` : null}
+      ${path ? html`<button type="button" class="small" onClick=${() => setPath(parentOf(path))}><${Icon} name="up" />Up</button>` : null}
     </div>
     <${ErrorNotice} error=${listing.error} retry=${listing.reload} />
     ${listing.loading ? html`<${Loading} />` : null}
@@ -307,12 +308,12 @@ const PendingFiles = ({ node }) => {
               <${ActionButton}
                 class="small primary"
                 onClick=${() => decide(approval, 'approve')}
-                >Approve<//
+                ><${Icon} name="check" />Approve<//
               >
               <${ActionButton}
                 class="small danger"
                 onClick=${() => decide(approval, 'deny')}
-                >Deny<//
+                ><${Icon} name="close" />Deny<//
               >
             <//>
           </tr>`

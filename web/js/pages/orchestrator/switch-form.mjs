@@ -7,6 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -132,7 +133,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
     <${FormError} message=${form.error} />
     <${FormActions}>
       <a class="button" href=${href('/settings/orchestrator')}
-        >All orchestrator settings</a
+        ><${Icon} name="settings" />All orchestrator settings</a
       >
       <button
         type="submit"

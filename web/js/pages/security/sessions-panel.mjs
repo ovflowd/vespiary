@@ -1,5 +1,6 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -63,7 +64,7 @@ const SessionRow = ({ session, onRevoke }) =>
     <td><${Time} at=${session.expiresAt} /></td>
     <${ActionsCell}>
       <${ActionButton} class="small" onClick=${() => onRevoke(session)}
-        >${session.current ? 'Sign out' : 'End'}<//
+        ><${Icon} name="logout" />${session.current ? 'Sign out' : 'End'}<//
       >
     <//>
   </tr>`;
@@ -96,7 +97,7 @@ export const SessionsPanel = () => {
   return html`<div class="stack">
     <div class="row end">
       <${ActionButton} class="danger" onClick=${revokeAllSessions}
-        >Sign out everywhere<//
+        ><${Icon} name="logout" />Sign out everywhere<//
       >
     </div>
     <${ErrorNotice} error=${sessions.error} retry=${sessions.reload} />

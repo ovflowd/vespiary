@@ -1,5 +1,6 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { Time } from '../../components/ui.mjs';
@@ -112,13 +113,13 @@ const RemoveAction = ({ item, reload }) =>
     ? html`<${ActionButton}
         class="small danger"
         onClick=${() => disconnect(item, reload)}
-        >Disconnect<//
+        ><${Icon} name="trash" />Disconnect<//
       >`
     : html`<a
         class="button small"
         href=${href(settingsPath('providers', item.ref))}
         title=${`Turn it off with providers.${item.ref}.enabled`}
-        >Settings</a
+        ><${Icon} name="settings" />Settings</a
       >`;
 
 /**
@@ -168,7 +169,7 @@ const NextStep = ({ item, manage, onPair }) => {
       aria-label=${`Pair ${item.name}`}
       onClick=${() => onPair(item)}
     >
-      Pair
+      <${Icon} name="qr" />Pair
     </button>`;
   }
 
@@ -232,14 +233,14 @@ export const IntegrationItem = ({
               class="small"
               onClick=${() => onSignIn(item)}
             >
-              Sign in
+              <${Icon} name="login" />Sign in
             </button>`
           : null
       }
       <${ActionButton} class="small" onClick=${() => runTest(item, reload)}
         >Test<//
       >
-      ${setUp ? null : html`<a class="button small" href=${href(manage)}>Manage</a>`}
+      ${setUp ? null : html`<a class="button small" href=${href(manage)}><${Icon} name="settings" />Manage</a>`}
       <${RemoveAction} item=${item} reload=${reload} />
     </div>
   <//>`;

@@ -61,7 +61,7 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
           onClick=${() => onLogin(account)}
           aria-label=${`Sign ${account.label} in`}
         >
-          Sign in
+          <${Icon} name="login" />Sign in
         </button>`
       : null
   }
@@ -73,7 +73,7 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
           class="small"
           onClick=${() => onReplace(account)}
         >
-          Replace key
+          <${Icon} name="key" />Replace key
         </button>`
   }`;
 

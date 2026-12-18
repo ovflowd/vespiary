@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { TunnelBadge } from '../../components/tunnel-status.mjs';
 import { CliHint, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
@@ -76,7 +77,9 @@ export const NodeUpdatesPanel = ({ node }) => {
     <${ErrorNotice} error=${error} retry=${reload} />
     <div class="row between">
       <${CheckedLine} node=${row} />
-      <${ActionButton} class="small" onClick=${check}>Check now<//>
+      <${ActionButton} class="small" onClick=${check}
+        ><${Icon} name="refresh" />Check now<//
+      >
     </div>
     <${AvailableUpdates} node=${row} reload=${reload} />
     <p class="muted small">

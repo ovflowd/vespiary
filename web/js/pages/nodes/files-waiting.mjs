@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -96,7 +97,7 @@ export const QueuedDrops = ({ node }) => {
             <td class="nowrap"><${Time} at=${drop.expiresAt} /></td>
             <${ActionsCell}>
               <${ActionButton} class="small" onClick=${() => cancel(drop)}
-                >Cancel<//
+                ><${Icon} name="stop" />Cancel<//
               >
             <//>
           </tr>`
@@ -136,13 +137,13 @@ const HoldRow = ({ hold, decide }) =>
           : html`<${ActionButton}
               class="small primary"
               onClick=${() => decide(hold, 'accept')}
-              >Accept<//
+              ><${Icon} name="check" />Accept<//
             >`
       }
       <${ActionButton}
         class="small danger"
         onClick=${() => decide(hold, 'reject')}
-        >Reject<//
+        ><${Icon} name="close" />Reject<//
       >
     <//>
   </tr>`;

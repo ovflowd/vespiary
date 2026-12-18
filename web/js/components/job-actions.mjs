@@ -190,11 +190,11 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
         : null
     }
     ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} reload=${reload} denied=${denied} />` : null}
-    ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}>Park<//>` : null}
-    ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}>Resume<//>` : null}
-    ${RETRYABLE.has(job.state) ? html`<${JobButton} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.')}>Retry<//>` : null}
-    ${finished ? html`<${JobButton} denied=${denied} label=${`Rerun ${job.title} as a new job`} onClick=${rerun}>Rerun<//>` : null}
-    ${CANCELLABLE.has(job.state) ? html`<${JobButton} class="small danger" denied=${denied} label=${`Cancel ${job.title}`} onClick=${cancel}>Cancel<//>` : null}
-    ${finished && isAdmin() ? html`<${JobButton} class="small danger" label=${`Delete ${job.title}`} onClick=${remove}>Delete<//>` : null}
+    ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}><${Icon} name="pause" />Park<//>` : null}
+    ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}><${Icon} name="play" />Resume<//>` : null}
+    ${RETRYABLE.has(job.state) ? html`<${JobButton} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.')}><${Icon} name="refresh" />Retry<//>` : null}
+    ${finished ? html`<${JobButton} denied=${denied} label=${`Rerun ${job.title} as a new job`} onClick=${rerun}><${Icon} name="refresh" />Rerun<//>` : null}
+    ${CANCELLABLE.has(job.state) ? html`<${JobButton} class="small danger" denied=${denied} label=${`Cancel ${job.title}`} onClick=${cancel}><${Icon} name="stop" />Cancel<//>` : null}
+    ${finished && isAdmin() ? html`<${JobButton} class="small danger" label=${`Delete ${job.title}`} onClick=${remove}><${Icon} name="trash" />Delete<//>` : null}
   <//>`;
 };

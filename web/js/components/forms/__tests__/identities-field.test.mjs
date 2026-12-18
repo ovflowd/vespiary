@@ -10,6 +10,9 @@ globalThis.window = /** @type {any} */ ({
 const { ChipsField } = await import('../../fields.mjs');
 const { IdentitiesField, identityPlatforms } =
   await import('../identities-field.mjs');
+const { loadPhoneNumbers } = await import('../../../lib/identities.mjs');
+
+await loadPhoneNumbers();
 
 /**
  * Calls every function component down to elements, except the chips fields,
@@ -179,6 +182,30 @@ describe('IdentitiesField', () => {
     assert.equal(fields[0].props.hint, undefined);
     assert.match(shown, /\/link CODE/);
     assert.equal(links.length, 0);
+  });
+
+  it('formats each platform’s ids, names them, and reads typed ones', () => {
+    const { fields } = render({
+      configured: ['whatsapp', 'telegram'],
+      identities: { whatsapp: ['4915112345678'] },
+    });
+    const [whatsapp, telegram] = fields;
+    assert.equal(whatsapp.props.placeholder, '+49 1511 2345678');
+    assert.equal(telegram.props.placeholder, '123456789');
+    assert.equal(
+      whatsapp.props.name('4915112345678'),
+      'WhatsApp +49 1511 2345678'
+    );
+    assert.equal(telegram.props.name('123'), 'Telegram ID 123');
+    assert.deepEqual(whatsapp.props.parse('+49 1511 2345678'), {
+      value: '4915112345678',
+      note: 'Adds +49 1511 2345678.',
+    });
+    assert.deepEqual(whatsapp.props.display('4915112345678').props, {
+      platform: 'whatsapp',
+      id: '4915112345678',
+    });
+    assert.equal(whatsapp.props.icon.props.platform, 'whatsapp');
   });
 
   it('keeps a saved identity without a channel, marked and only removable', () => {

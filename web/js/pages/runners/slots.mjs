@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -31,10 +32,10 @@ export const capitalized = word =>
 export const DrainButton = ({ slot, run }) =>
   slot.desired === 'running'
     ? html`<${ActionButton} class="small" onClick=${() => run('drain', slot.n)}
-        >Drain<//
+        ><${Icon} name="pause" />Drain<//
       >`
     : html`<${ActionButton} class="small" onClick=${() => run('start', slot.n)}
-        >Enable<//
+        ><${Icon} name="play" />Enable<//
       >`;
 
 /**
@@ -76,7 +77,7 @@ export const SlotTable = ({ pool, kind, run }) =>
                       ? html`<${ActionButton}
                           class="small danger"
                           onClick=${() => run('stop', slot.n)}
-                          >End ${kind.work}<//
+                          ><${Icon} name="stop" />End ${kind.work}<//
                         >`
                       : null
                   }

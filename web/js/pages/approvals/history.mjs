@@ -5,6 +5,7 @@ import {
   ApprovalState,
 } from '../../components/approval-card.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import {
   Card,
@@ -155,7 +156,7 @@ const NoDecisions = ({ filtered, onClear }) =>
       ${
         filtered
           ? html`<button type="button" class="small" onClick=${onClear}>
-              Clear the filters
+              <${Icon} name="close" />Clear the filters
             </button>`
           : html`<p class="muted">
               Approved, denied, withdrawn and expired approvals are listed here.

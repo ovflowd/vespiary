@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
@@ -69,7 +70,7 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
   const removeButton = html`<${ActionButton}
     class="small danger"
     onClick=${remove}
-    >Remove<//
+    ><${Icon} name="trash" />Remove<//
   >`;
 
   if (kind.unknown) {
@@ -82,18 +83,20 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
   }
 
   return html`<${RowActions}>
-    <button type="button" class="small" onClick=${configure}>Configure</button>
+    <button type="button" class="small" onClick=${configure}>
+      <${Icon} name="settings" />Configure
+    </button>
     ${
       pool.desired === 'running'
         ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
-              >Drain<//
+              ><${Icon} name="pause" />Drain<//
             ><${ActionButton} class="small" onClick=${() => run('restart')}
-              >${kind.restartLabel}<//
+              ><${Icon} name="refresh" />${kind.restartLabel}<//
             >`
         : html`<${ActionButton}
             class="small primary"
             onClick=${() => run('start')}
-            >Start<//
+            ><${Icon} name="play" />Start<//
           >`
     }
     ${
@@ -102,7 +105,7 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
         : html`<${ActionButton}
             class="small danger"
             onClick=${() => run('stop')}
-            >Stop<//
+            ><${Icon} name="stop" />Stop<//
           >`
     }
   <//>`;

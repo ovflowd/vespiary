@@ -1,5 +1,6 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { ChecksList } from '../../components/checks-list.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Card, CliHint, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { checkStatus, splitFix } from '../../lib/checks.mjs';
@@ -40,7 +41,7 @@ export const ChecksPanel = () => {
     <${Card}
       title="Git checks"
       actions=${html`<${ActionButton} class="small" onClick=${doctor.reload}
-        >Check again<//
+        ><${Icon} name="refresh" />Check again<//
       >`}
     >
       <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />

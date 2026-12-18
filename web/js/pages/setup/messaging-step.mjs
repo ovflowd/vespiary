@@ -4,6 +4,7 @@ import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { GroupPicker } from '../../components/channels/group-picker.mjs';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { FormActions } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Card, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -161,7 +162,7 @@ const ReadyNotice = ({ channel, ready, onAnother }) => {
       ${ready ? html`You can test it under ${chat}.` : leftToDo(channel, chat)}
     </p>
     <button type="button" class="small" onClick=${onAnother}>
-      Add another channel
+      <${Icon} name="plus" />Add another channel
     </button>
   <//>`;
 };

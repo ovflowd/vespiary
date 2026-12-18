@@ -159,10 +159,10 @@ const ListingNotes = ({ accounts, listings, query, retry }) =>
         <p>${listing.error.message}</p>
         <div class="row">
           <a class="button small" href=${href(GIT_SECTION)}
-            >Fix in Integrations</a
+            ><${Icon} name="integrations" />Fix in Integrations</a
           >
           <button type="button" class="small" onClick=${() => retry(account)}>
-            Try again
+            <${Icon} name="refresh" />Try again
           </button>
         </div>
       <//>`;
@@ -179,7 +179,7 @@ const ListingNotes = ({ accounts, listings, query, retry }) =>
           repositories instead.
         </p>
         <button type="button" class="small" onClick=${() => retry(account)}>
-          Search again
+          <${Icon} name="refresh" />Search again
         </button>
       <//>`;
     }

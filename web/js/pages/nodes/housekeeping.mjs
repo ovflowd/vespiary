@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import {
@@ -151,7 +152,7 @@ const JanitorControls = ({ node, blocked, onReport }) => {
     <div class="row">
       <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
       <${ActionButton} class="small danger" onClick=${() => run(true)}
-        >Clean up now<//
+        ><${Icon} name="trash" />Clean up now<//
       >
     </div>
   </div>`;

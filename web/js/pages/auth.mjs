@@ -215,7 +215,9 @@ export const InvitePage = ({ code }) => {
         error=${checkError}
         title="This invite cannot be used"
       />
-      <a class="button" href=${href('/')}>Go to sign in</a>`;
+      <a class="button" href=${href('/')}
+        ><${Icon} name="login" />Go to sign in</a
+      >`;
   } else if (invite) {
     body = html`<${InviteForm} code=${code} invite=${invite} />`;
   }

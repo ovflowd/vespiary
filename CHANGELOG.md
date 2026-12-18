@@ -258,6 +258,21 @@ Each release's notes are its section of this file (see
   the write changes, cut a patch at 512 KiB and answer a person limited to other projects as if
   there were no write.
 
+- Chat identities show with their platform's mark, on a person's card and in their Chat
+  identities field: WhatsApp numbers formatted for dialling from abroad (+49 1511 2345678) rather
+  than as bare digits, usernames after an @, and user IDs muted and marked ID. The WhatsApp input
+  takes a formatted number or bare digits and shows what it adds, with a warning when it doesn't
+  fit its country; numbers are still stored as digits. Older WhatsApp ids of Brazilian and Mexican
+  mobiles show as those numbers are written today. A username typed for Telegram, Discord or
+  Slack is added with a warning, as those platforms name senders by user ID. libphonenumber-js is
+  vendored for the formatting (`scripts/vendor-libphonenumber.mjs`) and only loaded where a
+  number shows.
+
+- Buttons and button links show an icon before their label where it helps to find them: edit,
+  remove, refresh and check again, sign in and out, approve and deny, start, stop, drain and
+  restart, back, filter, send, pull, update, pair and link. The same action has the same icon on
+  every page; dialog buttons such as Save, Done and Cancel stay text only.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

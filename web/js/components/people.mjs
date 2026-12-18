@@ -2,15 +2,16 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from '../lib/constants.mjs';
-import { platformLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { identityName } from '../lib/identities.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ActionButton, SecretOnce } from './buttons.mjs';
 import { confirmAction, Modal } from './dialog.mjs';
 import { PersonForm } from './forms/person-form.mjs';
 import { Icon } from './icons.mjs';
+import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Notice } from './notice.mjs';
 import { AccessDialogs } from './people/dialogs.mjs';
@@ -126,9 +127,9 @@ const Identities = ({ person, onUnlink }) => {
     ${identities.map(
       ([platform, platformId]) =>
         html`<li class="chip">
-          ${platformLabel(platform)}: ${platformId}
+          <${Identity} platform=${platform} id=${platformId} />
           <${ActionButton}
-            label=${`Unlink ${platformLabel(platform)} ${platformId}`}
+            label=${`Unlink ${identityName(platform, platformId)}`}
             onClick=${() => onUnlink(platform, platformId)}
             ><${Icon} name="close"
           /><//>
@@ -208,14 +209,16 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
   };
 
   return html`<div class="row end">
-    <${ActionButton} class="small" onClick=${createCode}>Link code<//>
+    <${ActionButton} class="small" onClick=${createCode}
+      ><${Icon} name="link" />Link code<//
+    >
     <button
       type="button"
       class="small"
       aria-label=${`Edit person ${person.name}`}
       onClick=${() => actions.onEdit(person)}
     >
-      Edit person
+      <${Icon} name="edit" />Edit person
     </button>
     <${ActionButton}
       class="small danger"
@@ -248,7 +251,7 @@ const PersonCard = ({ person, access, me, actions }) => {
     await api.del(
       `/people/${encodeURIComponent(person.id)}/identities/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}`
     );
-    toast(`Unlinked ${platformLabel(platform)} ${platformId}.`, 'ok');
+    toast(`Unlinked ${identityName(platform, platformId)}.`, 'ok');
     await actions.reload();
   };
 

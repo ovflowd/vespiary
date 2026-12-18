@@ -211,7 +211,7 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
             class="small"
             label=${`Pull ${project.name} now`}
             onClick=${() => pullProject(project)}
-            >Pull<//
+            ><${Icon} name="download" />Pull<//
           >`
         : null
     }
@@ -221,7 +221,7 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
       onClick=${() => onEdit(project)}
       aria-label=${`Edit ${project.name}`}
     >
-      Edit
+      <${Icon} name="edit" />Edit
     </button>
     <${ActionButton}
       class="small icon danger"

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ActionButton, SecretOnce } from '../../../components/buttons.mjs';
 import { Modal } from '../../../components/dialog.mjs';
+import { Icon } from '../../../components/icons.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -298,7 +299,7 @@ export const CodexInstances = ({ pool, run, reload }) => {
                   ? html`<${ActionButton}
                       class="small"
                       onClick=${() => setDialog({ pool, slot: slot.n, what: 'login' })}
-                      >Sign in<//
+                      ><${Icon} name="login" />Sign in<//
                     >`
                   : null
               }
@@ -309,7 +310,7 @@ export const CodexInstances = ({ pool, run, reload }) => {
                   ? html`<${ActionButton}
                       class="small primary"
                       onClick=${() => setDialog({ pool, slot: slot.n, what: 'pair' })}
-                      >Pair device<//
+                      ><${Icon} name="qr" />Pair device<//
                     >`
                   : null
               }

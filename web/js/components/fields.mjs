@@ -285,15 +285,22 @@ export const CheckField = ({ label, hint, checked, onChange, disabled }) => {
 };
 
 /**
+ * @typedef {object} ChipDraft
+ * @property {string | null} value - The chip the typed text adds, or null
+ * when it cannot be added yet
+ * @property {string} [note] - What the text reads as, or what is missing
+ */
+
+/**
  * The chips of a ChipsField, each with a remove button.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void, describedBy?: string }}
- * props - List label, values, change handler, and the id of a hint that
- * describes the list
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, describedBy?: string, display?: (value: string) => Markup, name?: (value: string) => string }}
+ * props - List label, values, change handler, the id of a hint that
+ * describes the list, and how a value shows and is named, when not as it is
  * @returns {Markup} The list, or nothing when empty
  */
-const Chips = ({ label, values, onChange, describedBy }) => {
+const Chips = ({ label, values, onChange, describedBy, display, name }) => {
   if (values.length === 0) {
     return null;
   }
@@ -306,10 +313,10 @@ const Chips = ({ label, values, onChange, describedBy }) => {
     ${values.map(
       value =>
         html`<li class="chip">
-          ${value}
+          ${display ? display(value) : value}
           <button
             type="button"
-            aria-label=${`Remove ${value}`}
+            aria-label=${`Remove ${name ? name(value) : value}`}
             onClick=${() => onChange(values.filter(item => item !== value))}
           >
             <${Icon} name="close" />
@@ -320,24 +327,44 @@ const Chips = ({ label, values, onChange, describedBy }) => {
 };
 
 /**
- * The input and Add button of a ChipsField.
+ * Reads typed text as it is, trimmed.
+ *
+ * @param {string} draft - The input's text
+ * @returns {ChipDraft} The chip it adds
+ */
+const asTyped = draft => ({ value: draft.trim() || null });
+
+/**
+ * The input and Add button of a ChipsField. `parse` reads the typed text:
+ * Add stays off until it gives a value, and its note shows under the input.
  *
  * @param
- * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string }}
- * props - The input's id, the values, change handler, placeholder, and the
- * id of the field's hint
- * @returns {Markup} The row
+ * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string, parse?: (draft: string) => ChipDraft }}
+ * props - The input's id, the values, change handler, placeholder, the id of
+ * the field's hint, and how typed text reads
+ * @returns {Markup} The row, and the note on the typed text
  */
-const ChipsInput = ({ id, values, onChange, placeholder, hintId }) => {
+const ChipsInput = ({
+  id,
+  values,
+  onChange,
+  placeholder,
+  hintId,
+  parse = asTyped,
+}) => {
   const [draft, setDraft] = useState('');
-  /** Adds the draft as a chip unless it is blank or already listed. */
+  const parsed = parse(draft);
+  const noteId = parsed.note ? `${id}-note` : undefined;
+  /** Adds the draft as a chip unless it cannot be added or is listed. */
   const add = () => {
-    const value = draft.trim();
+    const { value } = parsed;
     if (value && !values.includes(value)) {
       onChange([...values, value]);
     }
 
-    setDraft('');
+    if (value || !draft.trim()) {
+      setDraft('');
+    }
   };
   /** @param {KeyboardEvent} event - Enter adds the draft */
   const onKeyDown = event => {
@@ -348,33 +375,37 @@ const ChipsInput = ({ id, values, onChange, placeholder, hintId }) => {
   };
 
   return html`<div class="row">
-    <input
-      id=${id}
-      value=${draft}
-      placeholder=${placeholder}
-      aria-describedby=${hintId}
-      onInput=${(/** @type {Event} */ event) => setDraft(valueOf(event))}
-      onKeyDown=${onKeyDown}
-    />
-    <button
-      type="button"
-      class="small"
-      onClick=${add}
-      disabled=${!draft.trim()}
-    >
-      Add
-    </button>
-  </div>`;
+      <input
+        id=${id}
+        value=${draft}
+        placeholder=${placeholder}
+        aria-describedby=${[noteId, hintId].filter(Boolean).join(' ') || undefined}
+        onInput=${(/** @type {Event} */ event) => setDraft(valueOf(event))}
+        onKeyDown=${onKeyDown}
+      />
+      <button
+        type="button"
+        class="small"
+        onClick=${add}
+        disabled=${!parsed.value}
+      >
+        <${Icon} name="plus" />Add
+      </button>
+    </div>
+    ${parsed.note ? html`<span class="hint" id=${noteId}>${parsed.note}</span>` : null}`;
 };
 
 /**
  * Editable list of short strings (labels, identities). With `canAdd` false
  * its values can only be removed: the list and the hint stay, the input goes.
+ * `display`, `name` and `parse` show, name and read values that are not
+ * plain text, such as phone numbers stored as digits.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean }}
- * props - Label, values, change handler, placeholder, hint, and whether values
- * can be added (true by default)
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean, icon?: Markup, display?: (value: string) => Markup, name?: (value: string) => string, parse?: (draft: string) => ChipDraft }}
+ * props - Label, values, change handler, placeholder, hint, whether values
+ * can be added (true by default), an icon before the label, how a value
+ * shows and is named, and how typed text reads
  * @returns {Markup} The field
  */
 export const ChipsField = ({
@@ -384,17 +415,26 @@ export const ChipsField = ({
   placeholder,
   hint,
   canAdd = true,
+  icon,
+  display,
+  name,
+  parse,
 }) => {
   const id = usePrefixedId('chips');
   const hintId = hint ? `${id}-hint` : undefined;
+  const text = icon
+    ? html`<span class="with-icon">${icon}${label}</span>`
+    : label;
 
   return html`<div class="field">
-    ${canAdd ? html`<label for=${id}>${label}</label>` : html`<span class="label">${label}</span>`}
+    ${canAdd ? html`<label for=${id}>${text}</label>` : html`<span class="label">${text}</span>`}
     <${Chips}
       label=${label}
       values=${values}
       onChange=${onChange}
       describedBy=${canAdd ? undefined : hintId}
+      display=${display}
+      name=${name}
     />
     ${
       canAdd
@@ -404,6 +444,7 @@ export const ChipsField = ({
             onChange=${onChange}
             placeholder=${placeholder}
             hintId=${hintId}
+            parse=${parse}
           />`
         : null
     }
