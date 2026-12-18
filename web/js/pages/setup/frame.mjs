@@ -1,7 +1,7 @@
 import { Icon } from '../../components/icons.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { Nest, StepArt } from './art.mjs';
+import { StepArt } from './art.mjs';
 import { STEPS } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -92,8 +92,8 @@ export const StepRail = ({ current, states, linked }) => {
  */
 
 /**
- * The layout of every setup screen, signed in or not: the nest and the steps
- * beside one panel with the heading, the step's drawing, and its content.
+ * The layout of every setup screen, signed in or not: the steps beside one
+ * panel with the heading, the step's drawing, and its content.
  * The heading is `#page-title`, where the shell moves focus on every step
  * change; the line over it describes it, so the step's number is read once
  * with its title. The layout follows the width it gets, not the window's, as
@@ -118,9 +118,6 @@ export const SetupFrame = ({
   return html`<div class="setup">
     <div class="setup-layout">
       <aside class="setup-aside" aria-label="Setup progress">
-        <div class="setup-nest">
-          <${Nest} states=${states} current=${current} />
-        </div>
         <${StepRail} current=${current} states=${states} linked=${linked} />
       </aside>
       <section class="card setup-panel" aria-labelledby="page-title">
@@ -140,7 +137,7 @@ export const SetupFrame = ({
               <p class="muted">${why}</p>
             </div>
             <div class="setup-scene" data-scene=${scene}>
-              <${StepArt} scene=${scene} states=${states} />
+              <${StepArt} scene=${scene} />
             </div>
           </header>
           <div class="setup-body">${children}</div>

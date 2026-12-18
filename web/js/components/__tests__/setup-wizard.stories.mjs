@@ -226,6 +226,9 @@ export const Welcome = {
         canvas.getByRole('navigation', { name: 'Setup steps' })
       ).toBeVisible()
     );
+    await expect(
+      canvasElement.querySelector('.setup-aside .setup-art')
+    ).toBeNull();
     await waitFor(() =>
       expect(canvas.getByRole('button', { name: 'Get started' })).toBeVisible()
     );

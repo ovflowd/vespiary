@@ -46,7 +46,7 @@ const ALMOST = {
 
 /**
  * Which steps are done, kept from the last check while a new one runs, so the
- * nest does not empty and refill on every step.
+ * step markers do not empty and refill on every step.
  *
  * @param {string} step - The step open now: opening another rechecks
  * @returns {{ checks: Record<string, boolean>, loaded: boolean, reload: () => Promise<void> }}
