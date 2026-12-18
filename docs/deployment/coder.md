@@ -159,6 +159,10 @@ sudo systemctl stop vespiary.socket vespiary
 sudo install -o vespiary -g vespiary -m 0600 /home/vespiary/vespiary.db /home/vespiary/vespiary-$(date +%F).db
 ```
 
+The journal shows `utempter: pututline: Permission denied` when the orchestrator's tmux session
+starts. It is harmless ([bare-metal.md](bare-metal.md#the-service)): the session is only missing
+from `who`.
+
 With **Remote runner slots** above 0 (and the `runner_version` variable for the Claude Code
 version), cloud-init installs `polkitd` and `uidmap`, the `claude` binary under
 `/opt/vespiary-runner-cli`, and runs `vespiary install runners` with everything under `/home` so a

@@ -318,6 +318,10 @@ Each release's notes are its section of this file (see
   `sqlite3 vespiary.db ".backup ..."`, and say how to restore a copy and how to copy the database
   of a daemon of 0.3.0-rc.1 or earlier, which has no backup route, before upgrading it: stopped
   cleanly first ([bare-metal](docs/deployment/bare-metal.md#backups)).
+- `utempter: pututline: Permission denied` in the journal when the orchestrator's tmux session
+  starts is harmless, and documented: `NoNewPrivileges=yes` keeps tmux's utmp helper from its
+  group, so the session is only missing from `who`
+  ([bare-metal](docs/deployment/bare-metal.md#the-service)).
 
 ## 0.3.0-rc.1 (2026-12-18)
 
