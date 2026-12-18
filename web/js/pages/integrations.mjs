@@ -7,6 +7,7 @@ import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
+import { ModelsPanel } from './integrations/models.mjs';
 import { IntegrationsList } from './integrations/overview.mjs';
 import { AddIntegration } from './integrations/picker.mjs';
 import { SECTIONS, sectionPath } from './integrations/sections.mjs';
@@ -34,6 +35,7 @@ const AllPanel = ({ onConnect }) =>
 const PANELS = /** @type {Record<string, (props: PanelProps) => Markup>} */ ({
   all: AllPanel,
   agents: AccountsPanel,
+  models: ModelsPanel,
   git: GitPanel,
   files: RemotesPanel,
   runners: RunnersPanel,

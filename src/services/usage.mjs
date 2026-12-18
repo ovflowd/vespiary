@@ -194,10 +194,38 @@ const totals = async ({ store }, query = {}) => {
 };
 
 /**
+ * When each model of the given providers last ran on each node.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} providers - The providers, such as `ollama` and `mlx`
+ * @returns {Promise<{ nodeId: string, provider: string, model: string, at: number }[]>}
+ * The latest use of each model per node
+ */
+const lastUsed = async ({ store }, providers) => {
+  if (providers.length === 0) {
+    return [];
+  }
+
+  const rows = await store.all(
+    `SELECT node_id, provider, model, MAX(at) AS at FROM usage
+     WHERE provider IN (${providers.map(() => '?').join(', ')}) AND model IS NOT NULL
+     GROUP BY node_id, provider, model`,
+    providers
+  );
+
+  return rows.map(row => ({
+    nodeId: String(row.node_id),
+    provider: String(row.provider),
+    model: String(row.model),
+    at: Number(row.at),
+  }));
+};
+
+/**
  * Token and cost accounting per provider, account, model, job and node.
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
  * @returns The usage service
  */
 export const createUsageService = deps =>
-  bindOperations(deps, { record, summary, totals });
+  bindOperations(deps, { record, summary, totals, lastUsed });

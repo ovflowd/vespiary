@@ -1,4 +1,7 @@
 import { createDetector } from './detector.mjs';
+import { createModelManager } from './local/manager.mjs';
+import { registerModelRoutes } from './local/model-routes.mjs';
+import { registerModelManager } from './local/registry.mjs';
 import { createLoginSessions } from './login-sessions.mjs';
 import { clearStaleLogins, createLoginTerminals } from './login-terminal.mjs';
 import { listProviders } from './registry.mjs';
@@ -10,7 +13,47 @@ import { createAccountTester } from './testers.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { LoginSessions } from './login-sessions.mjs' */
-/** @import { AccountTester, LoginTerminalFactory } from './types.d.ts' */
+/** @import { ModelManager } from './local/types.d.ts' */
+/**
+ * @import {
+ *   AccountTester,
+ *   Detector,
+ *   LoginTerminalFactory,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Starts this node's model manager and makes it reachable over the tunnel.
+ * A pull or removal makes detection look again, so the model shows in this
+ * node's pickers at once.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Detector} detector - The caching detector
+ * @param {typeof fetch} [fetcher] - How runtimes are reached, for tests
+ * @returns {ModelManager} The manager
+ */
+const startModels = (ctx, detector, fetcher) => {
+  const models = createModelManager({
+    clock: ctx.clock,
+    fetch: fetcher,
+    /**
+     * Reads the settings on each call, so a changed URL counts at once.
+     *
+     * @returns {Promise<Settings['providers']>} The `providers` section
+     */
+    providers: () => ctx.services.settings.get('providers'),
+    /**
+     * Forgets the runtime's detection.
+     *
+     * @param {string} runtime - The runtime whose models changed
+     */
+    onChange: runtime => detector.invalidate(runtime),
+  });
+
+  registerModelManager(ctx, models);
+
+  return models;
+};
 
 /**
  * The providers module: validates role settings against what each provider
@@ -18,9 +61,10 @@ import { createAccountTester } from './testers.mjs';
  * sign-ins.
  *
  * @param
- * {{ terminals?: LoginTerminalFactory, env?: NodeJS.ProcessEnv }}
- * [options] - How sign-ins start their CLI (tests run them on pipes), and the
- * environment detection runs in (default: the daemon's)
+ * {{ terminals?: LoginTerminalFactory, env?: NodeJS.ProcessEnv, fetch?: typeof fetch }}
+ * [options] - How sign-ins start their CLI (tests run them on pipes), the
+ * environment detection runs in (default: the daemon's), and how local
+ * runtimes' servers are reached (tests use a fake)
  * @returns {Module} The module
  */
 export const createProvidersModule = (options = {}) => {
@@ -29,6 +73,8 @@ export const createProvidersModule = (options = {}) => {
   let cleanups = [];
   /** @type {LoginSessions | null} */
   let logins = null;
+  /** @type {ModelManager | null} */
+  let models = null;
 
   /**
    * The node's sign-ins, made on first use.
@@ -72,6 +118,8 @@ export const createProvidersModule = (options = {}) => {
     async start(ctx) {
       const { services } = ctx;
 
+      models = startModels(ctx, detector, options.fetch);
+
       // Tests bring their own terminals and leave the real tmux alone.
       if (!options.terminals) {
         await clearStaleLogins();
@@ -111,6 +159,7 @@ export const createProvidersModule = (options = {}) => {
     /** Unregisters what `start` registered and ends running sign-ins. */
     async stop() {
       await logins?.stopAll();
+      models?.stop();
 
       for (const cleanup of cleanups) {
         cleanup();
@@ -127,6 +176,7 @@ export const createProvidersModule = (options = {}) => {
      */
     async routes(app, ctx) {
       registerProviderRoutes(app, ctx, detector, loginsFor(ctx));
+      registerModelRoutes(app, ctx);
     },
   };
 };

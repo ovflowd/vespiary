@@ -19,4 +19,6 @@ export const HOST = {
   temperature: { main: 48, max: 61 },
   network: [{ iface: 'eth0', rxPerSec: 1000, txPerSec: 200 }],
   uptimeSec: 100,
+  arch: 'x64',
+  gpus: [{ model: 'RTX 4080', vramBytes: 16 * 2 ** 30 }],
 };

@@ -81,7 +81,7 @@ export const FocusedFromKeyboard = {
 };
 
 /**
- * The Integrations page's sections, Runners selected: six tabs that scroll
+ * The Integrations page's sections, Runners selected: seven tabs that scroll
  * sideways on a phone rather than wrap.
  *
  * @type {StoryObj<typeof Tabs>}
@@ -102,7 +102,7 @@ export const IntegrationsSections = {
     await expect(
       list.querySelector('[role="tab"][aria-selected="true"]')
     ).toHaveTextContent('Runners');
-    await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(6);
+    await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(7);
     await expect(getComputedStyle(list).overflowX).toBe('auto');
     await expect(list.getBoundingClientRect().height).toBeLessThan(60);
   },

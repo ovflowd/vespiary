@@ -1,25 +1,60 @@
-import { cpus, loadavg, uptime } from 'node:os';
+import { readdir, readFile, realpath } from 'node:fs/promises';
+import { arch, cpus, loadavg, uptime } from 'node:os';
+import { basename, join } from 'node:path';
 
 import {
   cpuTemperature,
   currentLoad,
   fsSize,
+  graphics,
   mem,
   networkStats,
 } from 'systeminformation';
 
-import { PSEUDO_FS } from './constants.mjs';
+import { GPU_PROBE_EVERY_MS, MIN_VRAM_MB, PSEUDO_FS } from './constants.mjs';
 
 /** @import { Systeminformation } from 'systeminformation' */
 /**
  * @import {
  *   DiskStats,
+ *   GpuStats,
  *   HostStats,
  *   MemoryStats,
  *   NetworkStats,
  *   SystemInfo,
  * } from './types.d.ts'
  */
+
+/** Where Linux lists the graphics cards. */
+const DRM_DIR = '/sys/class/drm';
+
+/**
+ * The video memory of each AMD card by PCI address (`0000:03:00.0`), as the
+ * amdgpu driver reports it. systeminformation reads it from `lspci`, which
+ * gives the card's memory window, often 256 MB, not its memory.
+ *
+ * @returns {Promise<Map<string, number>>} Bytes by address; none off Linux
+ */
+const amdVram = async () => {
+  /** @type {Map<string, number>} */
+  const sizes = new Map();
+  const cards = await readdir(DRM_DIR).catch(() => []);
+
+  for (const card of cards.filter(name => /^card\d+$/.test(name))) {
+    const device = join(DRM_DIR, card, 'device');
+
+    try {
+      const total = await readFile(join(device, 'mem_info_vram_total'), 'utf8');
+      const address = await realpath(device);
+
+      sizes.set(basename(address), Number(total.trim()));
+    } catch {
+      // Only amdgpu has the file.
+    }
+  }
+
+  return sizes;
+};
 
 /** The systeminformation calls used, injectable for tests. */
 const SYSTEM_INFO = Object.freeze({
@@ -28,6 +63,8 @@ const SYSTEM_INFO = Object.freeze({
   fsSize,
   cpuTemperature,
   networkStats,
+  graphics,
+  amdVram,
 });
 
 /**
@@ -114,6 +151,71 @@ const networkRates = network =>
     }));
 
 /**
+ * The GPUs with memory of their own; an integrated GPU that borrows a few
+ * hundred MB of RAM is left out. An AMD card's memory comes from its driver
+ * where it reports one.
+ *
+ * @param {Systeminformation.GraphicsData | null} data - The graphics probe's
+ * reading
+ * @param {Map<string, number>} amd - AMD cards' memory by PCI address
+ * @returns {GpuStats[]} Each GPU's model and memory
+ */
+const gpuStats = (data, amd) =>
+  (data?.controllers ?? [])
+    .map(gpu => {
+      const address = gpu.busAddress
+        ? [...amd.keys()].find(key => key.endsWith(gpu.busAddress ?? ''))
+        : undefined;
+      const driverBytes = address ? amd.get(address) : undefined;
+
+      return {
+        model: gpu.model || gpu.vendor || 'GPU',
+        vramBytes: driverBytes ?? (gpu.vram ?? 0) * 2 ** 20,
+        shared: driverBytes === undefined && Boolean(gpu.vramDynamic),
+      };
+    })
+    .filter(gpu => !gpu.shared && gpu.vramBytes >= MIN_VRAM_MB * 2 ** 20)
+    .map(({ model, vramBytes }) => ({ model, vramBytes }));
+
+/**
+ * Probes the GPUs.
+ *
+ * @param {SystemInfo} info - The systeminformation calls
+ * @returns {Promise<GpuStats[]>} The GPUs, none when the probe fails
+ */
+const readGpus = async info => {
+  const data = await probe(() => info.graphics(), null);
+  const amd = await probe(async () => info.amdVram?.() ?? new Map(), new Map());
+
+  return gpuStats(data, amd);
+};
+
+/** @type {WeakMap<SystemInfo, { at: number, gpus: Promise<GpuStats[]> }>} */
+const gpuReadings = new WeakMap();
+
+/**
+ * The GPUs, probed again only now and then: the probe runs `nvidia-smi` or
+ * `lspci`, and the cards do not change.
+ *
+ * @param {SystemInfo} info - The systeminformation calls
+ * @param {number} now - The time now, in ms
+ * @returns {Promise<GpuStats[]>} The GPUs
+ */
+const cachedGpus = (info, now) => {
+  const known = gpuReadings.get(info);
+
+  if (known && now - known.at < GPU_PROBE_EVERY_MS) {
+    return known.gpus;
+  }
+
+  const gpus = readGpus(info);
+
+  gpuReadings.set(info, { at: now, gpus });
+
+  return gpus;
+};
+
+/**
  * One reading of the host. Every probe is independent, so a failing one only
  * leaves its own part empty.
  *
@@ -130,6 +232,7 @@ export const collectHostStats = async (
   const disks = await probe(() => info.fsSize(), []);
   const temperature = await probe(() => info.cpuTemperature(), null);
   const network = await probe(() => info.networkStats('*'), []);
+  const gpus = await cachedGpus(info, clock.now());
   const [load1 = 0, load5 = 0, load15 = 0] = loadavg();
 
   return {
@@ -144,6 +247,8 @@ export const collectHostStats = async (
     },
     network: networkRates(network),
     uptimeSec: Math.round(uptime()),
+    arch: arch(),
+    gpus,
   };
 };
 

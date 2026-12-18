@@ -17,6 +17,7 @@ import { fleetTools } from './tools/fleet.mjs';
 import { historyTools } from './tools/history.mjs';
 import { integrationTools } from './tools/integrations.mjs';
 import { jobTools } from './tools/jobs.mjs';
+import { modelTools } from './tools/models.mjs';
 import { nodeFileTools } from './tools/node-files.mjs';
 import { nodeTools } from './tools/nodes.mjs';
 import { peopleTools } from './tools/people.mjs';
@@ -54,7 +55,7 @@ export const TOOL_GROUPS = Object.freeze([
   { title: 'Requests', tools: requestTools },
   { title: 'Approvals', tools: approvalTools },
   { title: 'People and projects', tools: peopleTools },
-  { title: 'Integrations', tools: integrationTools },
+  { title: 'Integrations', tools: [...integrationTools, ...modelTools] },
   { title: 'Orchestrators, accounts and the fleet', tools: fleetTools },
   { title: 'Work claims', tools: claimTools },
   { title: 'Nodes', tools: nodeTools },

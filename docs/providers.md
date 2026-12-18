@@ -402,6 +402,42 @@ pulls the model, `--print` shows the commands and `--no-install` only pulls:
   service's `PATH` lacks: when it is not on `PATH`, the installer runs them by full path and prints
   the `vespiary config set providers.mlx.command <dir>/mlx_lm.server` that points detection at it.
 
+**Browsing and installing models.** Integrations → Models is a catalogue of about 40 popular
+models (Qwen3 and Qwen3 Coder, gpt-oss, DeepSeek-R1, Gemma 3, Llama, Mistral, Devstral, Phi-4 and
+more for Ollama, and their mlx-community conversions for MLX). Each model shows its license and
+capabilities (tools, thinking, vision, embedding), and each size its download, the memory it needs
+and whether it fits each node: on its GPU, partly on its CPU, CPU only, or too big. The memory is
+the download plus a fifth, an estimate at the default context. A node's GPUs and memory come from
+its host stats: NVIDIA cards through `nvidia-smi`, AMD cards through the amdgpu driver, and Apple
+silicon, whose GPU can use about two thirds of the memory (three quarters above 36 GB). Other cards,
+such as Intel Arc, are not seen, so such a node reads as CPU only. MLX sizes fit only Apple
+silicon, and Install is off for them on other nodes. Above the catalogue, each node lists the models
+it has, with size, when each was pulled and last used by a job, and whether it is in memory now.
+
+```sh
+vespiary models search coder --tag tools
+vespiary models pull qwen3-coder:30b --node gpu-box
+vespiary models ls
+vespiary models rm qwen3-coder:30b --node gpu-box
+```
+
+**Install** and **Remove** need an admin, like the other integrations, and are audited as
+`models.pull` and `models.remove`; they ask for no approval. A pull runs on the node in the
+background (on a satellite, through its tunnel). The page and `models pull` ask that node for its
+progress every second or two; `models pull` waits for the pull unless given `--no-wait`. Once
+pulled, **Use for swarm** makes it the swarm's model on every node, after a dialog naming the nodes
+that lack it. The model lists in the swarm and orchestrator pickers show this node's models only;
+`ollama:<model>` or `mlx:<repo>` picks one on another node. An MLX model downloads into the Hugging Face cache through `mlx_lm.generate`, as `install
+runtime` does; mlx-lm cannot remove a model, so remove it on the node (`huggingface-cli
+delete-cache`). Another member of the cluster lists and installs its models from its own
+dashboard, since members hold no tunnels to each other.
+
+Ollama's library has no public API, so the catalogue is a curated file in the repository
+(`src/providers/local/catalogue.json`). `node scripts/refresh-model-catalogue.mjs --write` reads
+each model's page on ollama.com and each MLX repo's Hugging Face model API again, and keeps the
+list of models and their curated license as they are. The `search_models` MCP tool gives agents the
+same catalogue, read only.
+
 **Capacity.** One GPU serves one generation well, and a second model would share its memory, so
 each node runs one job per local provider at once (`providers.<id>.maxConcurrentJobs`), whatever
 its overall capacity. Other providers' jobs still fill the remaining slots. A node whose platform

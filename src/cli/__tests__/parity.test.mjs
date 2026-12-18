@@ -856,6 +856,11 @@ describe('CLI parity with the dashboard', () => {
       await run(['messaging', 'rm', 'telegram', '--yes'], { check: true });
 
       await run(['providers'], { check: true });
+      await run(['models', 'ls'], { check: true });
+      await run(['models', 'search', 'coder'], { check: true });
+      // A name the API refuses, so nothing reaches a real Ollama.
+      await run(['models', 'pull', '../x', '--no-wait']);
+      await run(['models', 'rm', '../x']);
       await run(['security', 'rules'], { check: true });
       await run(['security', 'check', 'rm', '-rf', '/'], { check: true });
       await run(['security', 'log'], { check: true });

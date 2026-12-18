@@ -13,6 +13,7 @@ import { registerJobCommands } from './jobs.mjs';
 import { registerLogCommands } from './logs.mjs';
 import { registerMcpCommands } from './mcp.mjs';
 import { registerMessagingCommands } from './messaging.mjs';
+import { registerModelCommands } from './models.mjs';
 import { registerNodeRuntimeCommands } from './node-runtime.mjs';
 import { registerNodeCommands } from './nodes.mjs';
 import { registerOrchestratorCommands } from './orchestrator.mjs';
@@ -59,6 +60,7 @@ const COMMAND_GROUPS = [
   registerNodeRuntimeCommands,
   registerRunnerCommands,
   registerProviderCommands,
+  registerModelCommands,
   registerTokenCommands,
   registerAuthCommands,
   registerSecretCommands,

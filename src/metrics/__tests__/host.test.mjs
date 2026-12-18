@@ -39,6 +39,9 @@ describe('host stats', () => {
       },
       networkStats: async () =>
         /** @type {any} */ ([{ iface: 'lo', rx_sec: 5, tx_sec: 5 }]),
+      graphics: async () => {
+        throw new Error('no lspci');
+      },
     });
     assert.equal(stats.cpu.pct, 33.33);
     assert.equal(stats.memory.used, 40);
@@ -48,6 +51,53 @@ describe('host stats', () => {
     );
     assert.deepEqual(stats.temperature, { main: null, max: null });
     assert.deepEqual(stats.network, []);
+    assert.deepEqual(stats.gpus, []);
+  });
+
+  it('reports GPUs with memory of their own, probing them once in a while', async () => {
+    let probes = 0;
+    const info = {
+      currentLoad: async () => /** @type {any} */ ({ currentLoad: 1 }),
+      mem: async () => /** @type {any} */ (null),
+      fsSize: async () => [],
+      cpuTemperature: async () => /** @type {any} */ ({}),
+      networkStats: async () => [],
+      graphics: async () => {
+        probes += 1;
+
+        return /** @type {any} */ ({
+          controllers: [
+            { vendor: 'NVIDIA', model: 'RTX 4080', vram: 16_384 },
+            { vendor: 'Intel', model: 'UHD 770', vram: 256 },
+            { vendor: 'Apple', model: 'M3', vram: 8192, vramDynamic: true },
+            {
+              vendor: 'Advanced Micro Devices, Inc. [AMD/ATI]',
+              model: 'Navi 32 [Radeon RX 7800 XT]',
+              busAddress: '03:00.0',
+              vram: 256,
+            },
+          ],
+        });
+      },
+      amdVram: async () => new Map([['0000:03:00.0', 16 * 2 ** 30]]),
+    };
+    let now = 0;
+    const clock = { now: () => now };
+    const first = await collectHostStats(info, clock);
+
+    now = 1000;
+    await collectHostStats(info, clock);
+
+    assert.deepEqual(first.gpus, [
+      { model: 'RTX 4080', vramBytes: 16 * 2 ** 30 },
+      { model: 'Navi 32 [Radeon RX 7800 XT]', vramBytes: 16 * 2 ** 30 },
+    ]);
+    assert.equal(probes, 1);
+
+    now = 2 * 60 * 60_000;
+    await collectHostStats(info, clock);
+
+    assert.equal(probes, 2);
   });
 
   it('finds the filesystem a path lives on', () => {

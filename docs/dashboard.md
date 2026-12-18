@@ -155,6 +155,9 @@ with a credential, in these sections:
 - **Agents:** provider accounts and the local model runtimes in use. Add, test, weight, enable and
   remove accounts, see the usage limits left, and **Sign in**, which runs the provider's login on
   the node and shows its link and code.
+- **Models:** the local models each node has, with their pulls' progress, and a catalogue of
+  popular Ollama and MLX models showing which nodes each size fits, with **Install**, **Remove**
+  and **Use for swarm** for owners ([providers.md](providers.md#local-models-ollama-and-mlx)).
 - **Git:** accounts, commit profiles, whether the node reaches the commit signer, each
   repository's account and profile, and the checks. Adding a GitHub or GitLab account offers
   **Sign in with gh or glab** first, which shows the CLI's code and link, and **Sign in with your
