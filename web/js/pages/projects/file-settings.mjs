@@ -1,5 +1,6 @@
 import { Disclosure } from '../../components/disclosure.mjs';
 import { TextField } from '../../components/fields.mjs';
+import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
@@ -80,6 +81,13 @@ export const SnapshotSummary = ({ project }) => {
     [project.id]
   );
   const snapshot = state.data?.snapshot;
+  /** @type {{ path: string, reason: string }[]} */
+  const skipped = snapshot?.skipped ?? [];
+  const { items, paging } = useWindowedList(
+    skipped,
+    snapshot?.commit,
+    SHOWN_SKIPPED
+  );
 
   if (state.error) {
     return html`<${ErrorNotice} error=${state.error} retry=${state.reload} />`;
@@ -91,9 +99,6 @@ export const SnapshotSummary = ({ project }) => {
     </p>`;
   }
 
-  /** @type {{ path: string, reason: string }[]} */
-  const skipped = snapshot.skipped;
-
   return html`<div class="small">
     <p>
       Pulled <${Time} at=${snapshot.pulledAt} />: ${snapshot.files} files,
@@ -103,8 +108,9 @@ export const SnapshotSummary = ({ project }) => {
       skipped.length > 0
         ? html`<${Disclosure} label=${`${skipped.length} left out`}>
             <ul>
-              ${skipped.slice(0, SHOWN_SKIPPED).map(entry => html`<li><code>${entry.path}</code> <span class="muted">${entry.reason}</span></li>`)}
+              ${items.map(entry => html`<li><code>${entry.path}</code> <span class="muted">${entry.reason}</span></li>`)}
             </ul>
+            ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
           <//>`
         : null
     }

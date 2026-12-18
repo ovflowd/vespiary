@@ -43,10 +43,16 @@ export const groupBody = z.strictObject({
   group: z.string().trim().min(1).max(300).nullable(),
 });
 
-export const webMessagesQuery = z.strictObject({
-  after: z.coerce.number().int().min(0).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-});
+export const webMessagesQuery = z
+  .strictObject({
+    before: z.coerce.number().int().positive().optional(),
+    after: z.coerce.number().int().min(0).optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+  })
+  .refine(
+    q => q.before === undefined || q.after === undefined,
+    'pass before or after, not both'
+  );
 
 export const webMessageBody = z.strictObject({
   text: z.string().max(WEB_MESSAGE_CHARS).default(''),

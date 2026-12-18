@@ -36,6 +36,93 @@ const setupFromOlderNode = async (kind, call, none) => {
 };
 
 /**
+ * @param {import('./types.d.ts').TunnelHub} hub - Connected nodes
+ * @param {string} nodeId - Satellite holding the file
+ * @param {string} jobId - Job to read
+ * @param {JobFileKind} kind - File to read
+ * @returns {JobFileSource} Reader with fallback for older satellites
+ */
+const remoteSource = (hub, nodeId, jobId, kind) => {
+  // A strict older node rejects follow/final. Probe once per reader,
+  // before treating an invalid setup request as a missing setup log.
+  let legacyStream = false;
+  /**
+   * @param {{tail?: number, offset?: number}} range - Original log request
+   * @param {{follow?: boolean, final?: boolean}} flags - Streaming options
+   * @returns {Promise<{text:string, size?:number, offset?:number}>} Log bytes
+   */
+  const read = async (range, flags) => {
+    const params = { jobId, kind, ...range };
+    if (!legacyStream && (flags.follow || flags.final)) {
+      try {
+        return await hub.call(nodeId, 'logs', { ...params, ...flags });
+      } catch (error) {
+        if (!isVespiaryError(error) || error.code !== 'E_INVALID') {
+          throw error;
+        }
+        legacyStream = true;
+      }
+    }
+    return hub.call(nodeId, 'logs', params);
+  };
+
+  return {
+    remote: nodeId,
+
+    /**
+     * The file's last lines, from the satellite.
+     *
+     * @param {number} lines - How many
+     * @param {boolean} [follow] - Preserve incomplete records
+     * @param {number} [before] - Exclusive end offset
+     * @returns {Promise<{ text: string, size?: number,next?:number,olderUnavailable?:boolean }>} The lines
+     */
+    tail: async (lines, follow, before) => {
+      /** @returns The latest lines without a byte cursor */
+      const legacy = () =>
+        setupFromOlderNode(kind, read({ tail: lines }, { follow }), {
+          text: '',
+        });
+      if (before === undefined) {
+        return legacy();
+      }
+      try {
+        return await hub.call(nodeId, 'logs', {
+          jobId,
+          kind,
+          tail: lines,
+          before,
+          ...(follow ? { follow } : {}),
+        });
+      } catch (error) {
+        if (!isVespiaryError(error) || error.code !== 'E_INVALID') {
+          throw error;
+        }
+        // A satellite may have downgraded since the initial read. Never prepend its tail twice.
+        let page = { text: '' };
+        if (before === Number.MAX_SAFE_INTEGER) {
+          page = await legacy();
+        }
+        return { ...page, next: 0, olderUnavailable: true };
+      }
+    },
+
+    /**
+     * What was appended since an offset, from the satellite.
+     *
+     * @param {number} offset - Where the last read stopped
+     * @param {boolean} [final] - Flush the last fragment
+     * @returns {Promise<{ text: string, offset?: number }>} The new lines
+     */
+    from: (offset, final) =>
+      setupFromOlderNode(kind, read({ offset }, { final }), {
+        text: '',
+        offset,
+      }),
+  };
+};
+
+/**
  * Where a job's output, stderr or setup log is read from: this node's files, or,
  * for a job a satellite ran, that satellite over its tunnel (the files stay
  * where the job ran).
@@ -53,57 +140,7 @@ export const jobFileSource = async (ctx, jobId, kind) => {
   const nodeId = job.leaseNode;
 
   if (hub && nodeId && nodeId !== ctx.nodeId && hub.connected(nodeId)) {
-    // A strict older node rejects follow/final. Probe once per reader,
-    // before treating an invalid setup request as a missing setup log.
-    let legacy = false;
-    /**
-     * @param {{tail?: number, offset?: number}} range - Original log request
-     * @param {{follow?: boolean, final?: boolean}} flags - Streaming options
-     * @returns {Promise<{text:string, size?:number, offset?:number}>} Log bytes
-     */
-    const read = async (range, flags) => {
-      const params = { jobId, kind, ...range };
-      if (!legacy && (flags.follow || flags.final)) {
-        try {
-          return await hub.call(nodeId, 'logs', { ...params, ...flags });
-        } catch (error) {
-          if (!isVespiaryError(error) || error.code !== 'E_INVALID') {
-            throw error;
-          }
-          legacy = true;
-        }
-      }
-      return hub.call(nodeId, 'logs', params);
-    };
-
-    return {
-      remote: nodeId,
-
-      /**
-       * The file's last lines, from the satellite.
-       *
-       * @param {number} lines - How many
-       * @param {boolean} [follow] - Preserve incomplete records
-       * @returns {Promise<{ text: string, size?: number }>} The lines
-       */
-      tail: (lines, follow) =>
-        setupFromOlderNode(kind, read({ tail: lines }, { follow }), {
-          text: '',
-        }),
-
-      /**
-       * What was appended since an offset, from the satellite.
-       *
-       * @param {number} offset - Where the last read stopped
-       * @param {boolean} [final] - Flush the last fragment
-       * @returns {Promise<{ text: string, offset?: number }>} The new lines
-       */
-      from: (offset, final) =>
-        setupFromOlderNode(kind, read({ offset }, { final }), {
-          text: '',
-          offset,
-        }),
-    };
+    return remoteSource(hub, nodeId, jobId, kind);
   }
 
   const files = jobs.files(jobId);
@@ -117,10 +154,11 @@ export const jobFileSource = async (ctx, jobId, kind) => {
      *
      * @param {number} lines - How many
      * @param {boolean} [follow] - Preserve incomplete records
-     * @returns {Promise<{ text: string, size?: number }>} The lines
+     * @param {number} [before] - Exclusive end offset
+     * @returns {Promise<{ text: string, size?: number,next?:number,olderUnavailable?:boolean }>} The lines
      */
-    tail: (lines, follow) =>
-      jobs.readFile(jobId, kind, { tail: lines, follow }),
+    tail: (lines, follow, before) =>
+      jobs.readFile(jobId, kind, { tail: lines, follow, before }),
 
     /**
      * What was appended since an offset, from this node.

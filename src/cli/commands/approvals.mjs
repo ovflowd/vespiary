@@ -54,6 +54,13 @@ export const registerApprovalCommands = (io, program) => {
       choice(APPROVAL_STATES, 'state')
     )
     .option('--all', 'every state')
+    .option('--job <id>', 'one job')
+    .option(
+      '--from-expiry <ms>',
+      'earliest deadline first, starting at this timestamp',
+      intArg({ min: 0 })
+    )
+    .option('--before <id>', 'entries older than this id')
     .option('--limit <n>', 'how many', intArg({ min: 1, max: 1000 }))
     .description('list approvals');
 
@@ -61,6 +68,9 @@ export const registerApprovalCommands = (io, program) => {
     const client = await ctx.client();
     const body = await client.get('/approvals', {
       state: ctx.opts.all ? undefined : (ctx.opts.state ?? 'pending'),
+      jobId: ctx.opts.job,
+      fromExpiry: ctx.opts.fromExpiry,
+      before: ctx.opts.before,
       limit: ctx.opts.limit,
     });
 

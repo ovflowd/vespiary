@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -217,6 +218,7 @@ export const IntegrationsList = ({ group, onConnect }) => {
     <${ErrorNotice} error=${list.error} retry=${list.reload} />
     <${Loaded}
       loading=${list.loading}
+      skeleton=${html`<${Skeleton} grid="integration-grid" />`}
       empty=${false}
       fallback=${html`<${Card}><${Empty} title="No integrations yet" /><//>`}
     >

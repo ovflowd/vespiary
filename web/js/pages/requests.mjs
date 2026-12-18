@@ -4,6 +4,8 @@ import { ActionButton } from '../components/buttons.mjs';
 import { DialogActions, Modal } from '../components/dialog.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
+import { PagingFooter, useIdList } from '../components/paging.mjs';
+import { Skeleton } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   Card,
@@ -15,7 +17,6 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { truncate } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isProjectLimited } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
@@ -39,7 +40,7 @@ const STATUS_TABS = [
  * - The requests, their status, and the open one
  * @returns {Markup} The list
  */
-const RequestList = ({ items, status, selected }) =>
+export const RequestList = ({ items, status, selected }) =>
   html`<ul class="nav" aria-label=${`${status} requests`}>
     ${items.map(
       item =>
@@ -129,6 +130,20 @@ const ComposeButton = ({ onClick }) =>
   <//>`;
 
 /**
+ * Keeps each status on its own cursor.
+ * @param {string} status - Open or closed
+ * @returns Matching requests
+ */
+const useRequests = status =>
+  useIdList(
+    status,
+    (params, signal) =>
+      api.get(`/requests?status=${status}&${params}`, { signal }),
+    'requests',
+    ['request.*']
+  );
+
+/**
  * Messages for the orchestrator from people and agents, and the answers.
  *
  * @param {{ id?: string }} props - The open request, from `/requests/:id`
@@ -138,14 +153,8 @@ export const RequestsPage = ({ id }) => {
   const status =
     location.value.query.get('status') === 'closed' ? 'closed' : 'open';
   const [composing, setComposing] = useState(false);
-  const list = useResource(
-    signal => api.get(`/requests?status=${status}&limit=200`, { signal }),
-    [status],
-    { events: ['request.*'] }
-  );
-  /** @type {any[]} */
-  const items = list.data?.requests ?? [];
-
+  const list = useRequests(status);
+  const { items } = list;
   return html`<${PageHeader}
       title="Requests"
       description=${
@@ -172,10 +181,14 @@ export const RequestsPage = ({ id }) => {
         <${ErrorNotice} error=${list.error} retry=${list.reload} />
         <${Loaded}
           loading=${list.loading}
+          skeleton=${html`<${Skeleton} />`}
           empty=${items.length === 0}
           fallback=${html`<${Empty} title=${status === 'open' ? 'No open requests' : 'No closed requests'} />`}
         >
           <${RequestList} items=${items} status=${status} selected=${id} />
+          ${list.paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
+            paging=${list.paging}
+          />
         <//>
       <//>
       <div>

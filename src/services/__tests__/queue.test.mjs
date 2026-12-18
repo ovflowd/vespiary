@@ -281,6 +281,25 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('seeks past the saved queue position after reprioritization and removal', async () => {
+      const first = await enqueue('first', { priority: 5 });
+      const second = await enqueue('second');
+      const queue = t.services.queue;
+      const head = await queue.page({ limit: 1 });
+      assert.ok(head.next);
+      const query = { after: head.next, limit: 1 };
+      await queue.setPriority(first.id, -1, by);
+      const moved = await queue.page(query);
+      assert.equal(moved.jobs[0]?.id, second.id);
+      await queue.cancel(first.id, by);
+      const removed = await queue.page(query);
+      assert.equal(removed.jobs[0]?.id, second.id);
+      assert.equal(removed.next, null);
+      await assert.rejects(queue.page({ after: 'bad!' }), {
+        code: 'E_INVALID',
+      });
+    });
+
     it('clears queued jobs, optionally of one project only', async () => {
       const other = await createProject(t.services, 'other');
       await enqueue('a');

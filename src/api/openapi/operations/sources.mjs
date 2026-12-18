@@ -65,7 +65,7 @@ const PROJECTS = [
     id: 'listGitSourceRepos',
     tag: 'Projects',
     summary: 'List the repositories a Git account reaches',
-    description: `Filtered by \`search\`, every word in the path or description, and cached for ten minutes unless \`refresh=true\`. \`sort=recent\` puts the most recently changed first instead of ordering by path, and \`limit\` returns at most that many matches; \`matched\` says how many there are and \`total\` how many the account reaches. ${ADMINS_ONLY}`,
+    description: `Filtered by \`search\`, every word in the path or description, and cached for ten minutes unless \`refresh=true\`. \`sort=recent\` puts the most recently changed first instead of ordering by path, and \`limit\` returns at most that many matches; \`matched\` says how many there are and \`total\` how many the account reaches. Continue with the last repository path as \`after\` and the returned \`generation\`. Replace earlier pages when \`restarted\` is true. ${ADMINS_ONLY}`,
     roles: ADMIN,
     params: accountParams,
     query: reposQuery,
@@ -210,7 +210,7 @@ const REMOTES = [
     tag: 'File remotes',
     summary: 'List writes back to file remotes',
     description:
-      'Newest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.',
+      'Newest first. Continue with the last write id as `before`. States include `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.',
     roles: READ,
     projects: 'scoped',
     query: writesQuery,

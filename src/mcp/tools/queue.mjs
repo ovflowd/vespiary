@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { enqueueWatched } from '#runners/hold.mjs';
-import { JOB_STATES } from '#services/constants.mjs';
+import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
@@ -78,12 +78,14 @@ export const queueTools = [
     title: 'Queue',
     description:
       'The job queue in scheduling order (priority, then rank). Defaults to queued, leased, running and parked jobs; ' +
-      'pass state to see others (succeeded, failed, cancelled), and search to narrow by text.',
+      'pass state to see others (succeeded, failed, cancelled), and search to narrow by text. Pass next as after to continue.',
     access: 'read',
     input: z.strictObject({
       state: z.array(z.enum(JOB_STATES)).min(1).optional(),
       project: z.string().min(1).max(100).optional(),
       search: searchInput,
+      after: z.string().min(1).max(512).optional(),
+      limit: z.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
@@ -94,7 +96,9 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const jobs = await call.services.queue.list({
+      const { jobs, ...counts } = await call.services.queue.page({
+        after: args.after,
+        limit: args.limit,
         state: args.state,
         project: args.project,
         q: args.search,
@@ -103,6 +107,7 @@ export const queueTools = [
       const lines = jobs.map(job => jobLine(job, names));
 
       return result(lines.join('\n') || emptyQueueText(args), {
+        ...counts,
         jobs: jobs.map(jobSummary),
       });
     },

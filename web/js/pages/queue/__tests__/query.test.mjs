@@ -45,18 +45,22 @@ describe('queue filters in the URL', () => {
     const active = queryOf('project=web&state=parked&q=fix login');
     assert.equal(
       String(jobsParams(active)),
-      'project=web&q=fix+login&state=parked'
+      'project=web&q=fix+login&limit=50&state=parked'
     );
 
-    const history = queryOf('view=history&q=fix&before=j_9');
     assert.equal(
-      String(jobsParams(history)),
-      'q=fix&state=succeeded&state=failed&state=cancelled&limit=50&before=j_9'
+      String(jobsParams(active, 'j_1')),
+      'project=web&q=fix+login&limit=50&after=j_1&state=parked'
+    );
+    const history = queryOf('view=history&q=fix');
+    assert.equal(
+      String(jobsParams(history, 'j_9')),
+      'q=fix&limit=50&before=j_9&state=succeeded&state=failed&state=cancelled'
     );
   });
 
   it('sends no search when there is none', () => {
-    assert.equal(String(jobsParams(queryOf(''))), '');
+    assert.equal(String(jobsParams(queryOf(''))), 'limit=50');
   });
 
   it('goes back to the first page of the history when a filter changes', () => {

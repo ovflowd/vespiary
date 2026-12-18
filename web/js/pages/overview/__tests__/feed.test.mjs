@@ -79,9 +79,9 @@ describe('activity feed', () => {
       event(99, 'alert', { text: 'Disk low' }),
     ];
     const merged = mergeActivity(recent, live);
-    assert.equal(merged.length, ACTIVITY_LIMIT);
+    assert.equal(merged.length, ACTIVITY_LIMIT + 1);
     assert.equal(describeEvent(merged[0] ?? event(0, 'x')).text, 'Disk low');
-    assert.equal(new Set(merged.map(item => item.id)).size, ACTIVITY_LIMIT);
+    assert.equal(new Set(merged.map(item => item.id)).size, ACTIVITY_LIMIT + 1);
   });
 
   it('says how an approval ended and who decided it, in plain words', () => {

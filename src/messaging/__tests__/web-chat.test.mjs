@@ -247,6 +247,18 @@ describe('dashboard chat', () => {
 
     const read = await send(max.headers, 'GET', '/messages');
     assert.equal(read.body.unread, 1);
+    const older = await send(
+      max.headers,
+      'GET',
+      `/messages?before=${answer.id}&limit=1`
+    );
+    assert.deepEqual(older.body.messages, [thread.at(-2)]);
+    const start = await send(
+      max.headers,
+      'GET',
+      `/messages?before=${thread[0].id}`
+    );
+    assert.deepEqual(start.body.messages, []);
     const marked = await send(max.headers, 'POST', '/read', {
       json: { messageId: answer.id },
     });

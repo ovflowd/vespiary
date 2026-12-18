@@ -29,12 +29,12 @@ const jobFile = (file, summary, what = '') => ({
   id: JOB_FILE_IDS[file],
   tag: 'Jobs',
   summary,
-  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
+  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`paged=1\`, returns JSON with text and a byte cursor \`next\` (zero at the start). Pass that cursor as \`before\` for older text. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
   roles: READ_OR_OWN_JOB,
   projects: 'scoped',
   params: idParams,
   query: tailQuery,
-  produces: ['text', 'sse'],
+  produces: ['text', 'sse', 'json'],
 });
 
 /** @type {Operation[]} */

@@ -14,6 +14,7 @@ import * as identityNames from './013_identity_names.mjs';
 import * as gitCliAccounts from './014_git_cli_accounts.mjs';
 import * as webChat from './015_web_chat.mjs';
 import * as reviewInstall from './016_review_install.mjs';
+import * as paging from './017_paging.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -35,4 +36,5 @@ export const MIGRATIONS = [
   gitCliAccounts,
   webChat,
   reviewInstall,
+  paging,
 ];

@@ -14,9 +14,12 @@ import { Icon } from './icons.mjs';
 import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Notice } from './notice.mjs';
+import { PagingFooter, useWindowedList } from './paging.mjs';
 import { AccessDialogs } from './people/dialogs.mjs';
+import { identitiesOf } from './people/identities.mjs';
 import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
+import { Skeleton } from './skeleton.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -32,19 +35,6 @@ import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
  * @property {(person: any) => void} onInvite - Opens the invite dialog
  * @property {(passkey: any) => void} onEditPasskey - Opens a passkey's dialog
  */
-
-/**
- * Every chat identity of a person, as `[platform, id]` pairs.
- *
- * @param {any} person - A person from GET /people
- * @returns {[string, string][]} Platform and user id of each identity
- */
-const identitiesOf = person =>
-  Object.entries(
-    /** @type {Record<string, string[]>} */ (person.identities)
-  ).flatMap(([platform, ids]) =>
-    ids.map(id => /** @type {[string, string]} */ ([platform, id]))
-  );
 
 /**
  * The platforms that have a chat channel, enabled or not.
@@ -245,7 +235,7 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
  * person, and the card's actions
  * @returns {Markup} The card
  */
-const PersonCard = ({ person, access, me, actions }) => {
+export const PersonCard = ({ person, access, me, actions }) => {
   /**
    * Removes one chat identity.
    *
@@ -427,15 +417,17 @@ const PanelIntro = ({ onInvite, onAdd }) =>
 const PeopleList = ({ people, access, actions, compact }) => {
   /** @type {any[]} */
   const list = people.data?.people ?? [];
+  const { items, paging } = useWindowedList(list);
   const me = authState.value?.user?.person?.id;
 
   return html`<${Loaded}
     loading=${people.loading}
+    skeleton=${html`<${Skeleton} />`}
     empty=${list.length === 0}
     fallback=${html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
   >
     <div class=${compact ? 'stack' : 'grid wide'}>
-      ${list.map(
+      ${items.map(
         person =>
           html`<${PersonCard}
             person=${person}
@@ -445,6 +437,7 @@ const PeopleList = ({ people, access, actions, compact }) => {
           />`
       )}
     </div>
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
   <//>`;
 };
 

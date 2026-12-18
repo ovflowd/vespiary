@@ -550,6 +550,12 @@ describe('reads of a person limited to some projects', () => {
       approvals.body.approvals.map((/** @type {any} */ item) => item.ref),
       [ids.alphaApproval]
     );
+    const [first] = approvals.body.approvals;
+    const rest = await get(
+      sessions.scoped,
+      `/api/v1/approvals?fromExpiry=${first.expiresAt}&before=${first.id}&jobId=${first.jobId}`
+    );
+    assert.deepEqual(rest.body.approvals, []);
     const approvalSearch = await get(
       sessions.scoped,
       '/api/v1/approvals?q=approval%20summary&state=pending&limit=5'
@@ -663,6 +669,17 @@ describe('reads of a person limited to some projects', () => {
     const [deleted] = recentDeleted.body.events;
     assert.deepEqual(deleted?.data.jobIds, [mine.id], 'hears of its own');
     assert.equal(deleted?.data.deleted, 1);
+    const earlier = await get(
+      sessions.scoped,
+      `/api/v1/events/recent?before=${deleted.id}&limit=5`
+    );
+    assert.ok(earlier.body.events.length);
+    assert.ok(
+      earlier.body.events.every(
+        (/** @type {any} */ item) => item.id < deleted.id
+      )
+    );
+    assert.deepEqual(leaks(earlier.text), []);
     assert.deepEqual(leaks(recentDeleted.text), []);
   });
 
@@ -854,5 +871,35 @@ describe('reads of a person limited to some projects', () => {
       const usage = await get(headers, '/api/v1/usage');
       assert.equal(usage.body.totals.costUsd, 601, who);
     }
+  });
+
+  it('continues past 2000 hidden events to older activity', async t => {
+    const visible = await d.services.eventsLog.append('job.updated', {
+      data: { jobIds: [ids.alphaJob], projectIds: [ids.alpha] },
+    });
+    const hidden = await d.services.eventsLog.append('job.updated', {
+      data: { jobIds: [ids.bravoJob], projectIds: [ids.bravo] },
+    });
+    // Exercise the real scope filter without committing 2,000 transactions.
+    const rows = Array.from({ length: 2000 }, (_, i) => ({
+      ...hidden,
+      id: hidden.id + 1999 - i,
+    }));
+    rows.push(visible);
+    t.mock.method(
+      d.services.eventsLog,
+      'recent',
+      async ({ before: boundary = Infinity, limit = 500 }) =>
+        rows.filter(row => row.id < boundary).slice(0, limit)
+    );
+    const url = '/api/v1/events/recent?types=job.updated&limit=1';
+    const first = await get(sessions.scoped, url);
+    assert.deepEqual(first.body.events, []);
+    assert.equal(first.body.next, hidden.id);
+    const second = await get(
+      sessions.scoped,
+      `${url}&before=${first.body.next}`
+    );
+    assert.deepEqual(second.body.events[0].data.jobIds, [ids.alphaJob]);
   });
 });

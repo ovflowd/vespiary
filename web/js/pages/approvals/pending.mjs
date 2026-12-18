@@ -1,14 +1,13 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
+import { PagingFooter } from '../../components/paging.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
-import { byDeadline } from '../../lib/approvals.mjs';
-import { APPROVALS_MAX } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { decideApproval } from './decide.mjs';
 import { useApprovalFacts } from './facts.mjs';
+import { usePending } from './use-pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -46,15 +45,8 @@ const NothingPending = () =>
  * @returns {Markup} The view
  */
 export const PendingView = () => {
-  const pending = useResource(
-    signal =>
-      api.get(`/approvals?state=pending&limit=${APPROVALS_MAX}`, { signal }),
-    [],
-    { events: ['approval.*'] }
-  );
-  /** @type {any[]} */
-  const all = pending.data?.approvals ?? [];
-  const list = byDeadline(all);
+  const pending = usePending();
+  const list = pending.items;
   const factsOf = useApprovalFacts(
     list,
     list.some(item => item.kind === 'source.write') ? 'pending' : ''
@@ -77,11 +69,12 @@ export const PendingView = () => {
   return html`<${ErrorNotice} error=${pending.error} retry=${pending.reload} />
     <${Loaded}
       loading=${pending.loading}
+      skeleton=${html`<${Skeleton} grid="grid wide approvals" />`}
       empty=${list.length === 0}
       fallback=${html`<${NothingPending} />`}
     >
       <p class="muted small">
-        ${plural(list.length, 'approval')} waiting, the soonest to expire first.
+        ${plural(list.length, 'approval')} shown, the soonest to expire first.
       </p>
       <div class="grid wide approvals">
         ${list.map(
@@ -98,5 +91,8 @@ export const PendingView = () => {
             />`
         )}
       </div>
+      ${pending.paging.busy ? html`<${Skeleton} grid="grid wide approvals" />` : null}<${PagingFooter}
+        paging=${pending.paging}
+      />
     <//>`;
 };

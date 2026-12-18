@@ -22,6 +22,10 @@ import { JOB_ID } from './queue-changes.mjs';
 
 /** @param {CommandContext} ctx - Requested output modes */
 const validateLogs = ctx => {
+  if (ctx.opts.follow && (ctx.opts.before || ctx.opts.paged)) {
+    throw new InvalidArgumentError('cannot follow an older page');
+  }
+
   if (
     ctx.opts.pretty &&
     (ctx.opts.stderr || ctx.opts.setup || (ctx.opts.json && ctx.opts.follow))
@@ -52,6 +56,7 @@ const printLogs = async (ctx, id) => {
   const tail = ctx.opts.tail ?? DEFAULT_LOG_TAIL;
   const path = `/jobs/${enc(id)}/${kind}`;
 
+  /** @type {ReturnType<typeof prettyLogs>|undefined} */
   let pretty;
   if (ctx.opts.pretty && kind === 'output' && !ctx.opts.json) {
     const job = await client.get(`/jobs/${enc(id)}`);
@@ -69,6 +74,21 @@ const printLogs = async (ctx, id) => {
     return;
   }
 
+  if (ctx.opts.before || ctx.opts.paged) {
+    const page = await client.get(path, {
+      tail,
+      paged: 1,
+      before: ctx.opts.before,
+    });
+    ctx.out.result(page, data => {
+      if (pretty) {
+        pretty(data.text, true);
+      } else {
+        ctx.io.stdout.write(data.text);
+      }
+    });
+    return;
+  }
   const text = await client.get(path, { tail });
 
   if (ctx.opts.json) {
@@ -270,6 +290,12 @@ const registerOutput = (io, jobs) => {
   const logs = jobs
     .command('logs')
     .option('--pretty', 'render agent output as a transcript')
+    .option(
+      '--before <byte>',
+      'read before a byte cursor',
+      intArg({ min: 1, max: Number.MAX_SAFE_INTEGER })
+    )
+    .option('--paged', 'include the previous byte cursor')
     .argument('<id>', JOB_ID)
     .option('-f, --follow', 'keep streaming until the job finishes')
     .option(

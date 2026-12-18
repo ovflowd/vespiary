@@ -39,6 +39,7 @@ const printEvent = ({ opts, io, out }, event) => {
  */
 const printRecent = async (ctx, client) => {
   const body = await client.get('/events/recent', {
+    before: ctx.opts.before,
     limit: ctx.opts.limit ?? DEFAULT_RECENT_EVENTS,
     types: ctx.opts.type?.join(','),
   });
@@ -97,6 +98,11 @@ export const registerEventCommands = (io, program) => {
     .option(
       '--limit <n>',
       'stop after this many events (--recent: how many, default 20)',
+      intArg({ min: 1 })
+    )
+    .option(
+      '--before <id>',
+      'with --recent, events before this id',
       intArg({ min: 1 })
     )
     .option('--recent', 'print the newest events and exit instead of streaming')

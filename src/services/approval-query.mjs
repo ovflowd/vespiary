@@ -21,6 +21,8 @@ const SEARCH_COLUMNS = [
  * those whose name in the dashboard contains it
  * @property {string} [before] - The id of the last approval of the page
  * before
+ * @property {string} [jobId] - One job
+ * @property {number} [fromExpiry] - Deadline order from this timestamp
  * @property {number} [limit] - How many at most
  * @property {readonly string[] | null} [projectIds] - The projects a person
  * may read: an approval tied to no job is of no project
@@ -61,6 +63,14 @@ export const approvalConditions = query => [
     ? ["state <> 'pending'"]
     : query.state && ['state = ?', query.state],
   approvalSearch(query.q, query.kinds),
-  query.before && ['id < ?', query.before],
+  query.jobId && ['job_id = ?', query.jobId],
+  query.fromExpiry === undefined
+    ? query.before && ['id < ?', query.before]
+    : [
+        '(expires_at > ? OR (expires_at = ? AND id > ?))',
+        query.fromExpiry,
+        query.fromExpiry,
+        query.before ?? '',
+      ],
   jobInProjects('job_id', query.projectIds),
 ];

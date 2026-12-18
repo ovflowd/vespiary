@@ -203,6 +203,12 @@ before(async () => {
     skipped: [{ path: 'unlisted.txt', reason: 'excluded' }],
   });
   writeId = write.id;
+  const older = await d.adminFetch(
+    `/api/v1/sources/writes?project=site&before=${writeId}`,
+    {}
+  );
+  const page = await older.json();
+  assert.deepEqual(page.writes, []);
   projectId = project.id;
 
   sessions.site = await sessionOf('Sam', {

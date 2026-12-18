@@ -83,10 +83,12 @@ export interface OpenedEntry {
 }
 
 export interface ReadLimit {
+  before?: number;
   maxBytes?: number;
 }
 
 export interface TailResult {
+  next?: number;
   text: string;
   size: number;
 }

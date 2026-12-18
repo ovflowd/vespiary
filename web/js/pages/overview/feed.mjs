@@ -31,7 +31,7 @@ export const ACTIVITY_TYPES = [
 export const ACTIVITY_LIMIT = 40;
 
 /**
- * Most entries shown: about as tall as the orchestrator and running jobs
+ * Entries per batch: about as tall as the orchestrator and running jobs
  * cards beside the feed.
  */
 export const ENTRIES_SHOWN = 8;
@@ -96,7 +96,7 @@ export const activityTimeline = (events, fresh = new Set()) => {
  *
  * @param {LiveEvent[]} recent - Events loaded on mount
  * @param {LiveEvent[]} live - Events received since
- * @returns {LiveEvent[]} The newest `ACTIVITY_LIMIT` events
+ * @returns {LiveEvent[]} All loaded events
  */
 export const mergeActivity = (recent, live) => {
   const byId = new Map(
@@ -105,7 +105,5 @@ export const mergeActivity = (recent, live) => {
       .map(event => [event.id, event])
   );
 
-  return [...byId.values()]
-    .toSorted((a, b) => b.id - a.id)
-    .slice(0, ACTIVITY_LIMIT);
+  return [...byId.values()].toSorted((a, b) => b.id - a.id);
 };

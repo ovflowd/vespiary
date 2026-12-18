@@ -51,7 +51,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'List the queue',
     description:
-      'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue.',
+      'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).',
     roles: READ,
     projects: 'scoped',
     query: listQuery,

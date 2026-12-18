@@ -30,6 +30,7 @@ import {
   whereClause,
 } from '../utils.mjs';
 import { linkWork } from './continuation.mjs';
+import { queueCursor } from './cursor.mjs';
 import { initialMetadata } from './metadata.mjs';
 import { defaultModel } from './model.mjs';
 import {
@@ -164,6 +165,21 @@ export const enqueue = async (deps, input, actor) => {
 };
 
 /**
+ * @typedef {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string, after?:string, limit?:number }} QueueFilters
+ */
+
+/**
+ * Reads the default scheduling snapshot for internal callers.
+ * @param {QueueDeps} deps - Queue services
+ * @param {QueueFilters} [query] - Scope and filters
+ * @returns {Promise<(Job & { position?: number })[]>} Matching jobs
+ */
+export const list = async (deps, query = {}) => {
+  const result = await page(deps, query);
+  return result.jobs;
+};
+
+/**
  * The queue view: jobs a node holds first, then queued jobs in scheduling
  * order, then parked ones; queued jobs carry their 1-based position. With
  * `projectIds` it is the queue of those projects alone, positions included,
@@ -171,14 +187,10 @@ export const enqueue = async (deps, input, actor) => {
  * the jobs have in the whole queue.
  *
  * @param {QueueDeps} deps - The store and projects
- * @param
- * {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string }}
- * [query] - States (default queued, leased, running and parked), a project,
- * the projects a person may read, and text the title, prompt, id or branch
- * contains
- * @returns {Promise<(Job & { position?: number })[]>} The jobs
+ * @param {QueueFilters} [query] - Filters and last job seen in scheduling order
+ * @returns A page and counts for actions covering the entire selection
  */
-export const list = async (deps, query = {}) => {
+export const page = async (deps, query = {}) => {
   const states =
     query.state === undefined ? [...QUEUE_STATES] : [query.state].flat();
   let projectId = null;
@@ -195,12 +207,49 @@ export const list = async (deps, query = {}) => {
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),
   ]);
+  const limit = query.limit ?? QUEUE_LIST_LIMIT;
+  const { key, encode } = queueCursor(query, states, projectId);
+  // Count the whole selection before seeking past the saved scheduling key.
   const rows = await deps.store.all(
-    `SELECT * FROM jobs ${where}
-     ORDER BY CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END, priority DESC, rank ASC, created_at ASC
-     LIMIT ${QUEUE_LIST_LIMIT}`,
-    params
+    `WITH ranked AS (
+       SELECT id, CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END AS bucket,
+         COUNT(*) OVER () AS matched,
+         SUM(CASE WHEN state = ? THEN 1 ELSE 0 END) OVER () AS waiting
+       FROM jobs ${where}
+     )
+     SELECT jobs.*, ranked.matched, ranked.waiting, ranked.bucket
+     FROM ranked JOIN jobs ON jobs.id = ranked.id
+     ${key.length ? 'WHERE (bucket, -priority, rank, created_at, jobs.id) > (?, ?, ?, ?, ?)' : ''}
+     ORDER BY bucket, priority DESC, rank, created_at, jobs.id LIMIT ?`,
+    [
+      query.state === 'parked' ? 'parked' : 'queued',
+      ...params,
+      ...key,
+      limit + 1,
+    ]
   );
+  const more = rows.length > limit;
+  if (more) {
+    rows.pop();
+  }
+  const jobs = await positioned(deps, rows, query);
+  const last = rows.at(-1);
+  return {
+    jobs,
+    total: Number(rows[0]?.matched ?? 0),
+    waiting: Number(rows[0]?.waiting ?? 0),
+    next: last && more ? encode(last) : null,
+  };
+};
+
+/**
+ * Positions use the whole visible queue, even when a search narrows a page.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row[]} rows - One page
+ * @param {QueueFilters} query - Caller scope
+ * @returns {Promise<(Job & { position?: number })[]>} Ranked jobs
+ */
+const positioned = async (deps, rows, query) => {
   const allQueued = await queuedOrder(deps);
   const queued = query.projectIds
     ? allQueued.filter(row =>
