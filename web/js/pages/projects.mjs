@@ -260,7 +260,7 @@ const ProjectRow = ({ project, icon, onEdit, onRemove }) =>
     <td>
       <div class="row">
         ${project.pushBranches ? html`<${Badge} tone="info" plain=${true}>pushes branches<//>` : null}
-        ${project.setupCommand ? html`<${Badge} plain=${true} title=${project.setupCommand}>setup command<//>` : null}
+        ${project.setupCommand ? html`<${Badge} plain=${true} detail=${html`<code>${project.setupCommand}</code>`}>setup command<//>` : null}
         ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}
       </div>
     </td>

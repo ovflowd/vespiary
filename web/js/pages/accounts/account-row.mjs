@@ -155,7 +155,7 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
     <td><${UsageWindows} windows=${windows} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />
-      ${account.lastError ? html`<div class="error" title=${account.lastError}>${account.lastError}</div>` : null}
+      ${account.lastError ? html` <${Badge} tone="danger" detail=${account.lastError}>last error<//>` : null}
     </td>
     <${ActionsCell}>
       <${AccountControls}

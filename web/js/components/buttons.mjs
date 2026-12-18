@@ -108,16 +108,14 @@ export const SubmitButton = ({ busy, disabled, icon, children }) =>
   </button>`;
 
 /**
- * Copies a text to the clipboard and says so for a moment. `name` is the
- * accessible name when several buttons share one short label, so a screen
- * reader hears which value each copies; it starts with the label, so a
- * spoken command for the visible text still works.
+ * Copies a text to the clipboard, and says for a moment that it did. When the
+ * browser refuses, a toast says to copy it by hand.
  *
- * @param {{ text: string, label?: string, name?: string }} props - What to
- * copy, the button text, and the accessible name when the text is not enough
- * @returns {Markup} The button
+ * @param {string} text - What to copy
+ * @returns {[boolean, () => Promise<void>]} Whether it was just copied, and
+ * the copy
  */
-export const CopyButton = ({ text, label = 'Copy', name }) => {
+const useCopy = text => {
   const [copied, setCopied] = useState(false);
   /** Copies the text, or explains that the browser refused. */
   const copy = async () => {
@@ -134,6 +132,22 @@ export const CopyButton = ({ text, label = 'Copy', name }) => {
     }
   };
 
+  return [copied, copy];
+};
+
+/**
+ * Copies a text to the clipboard and says so for a moment. `name` is the
+ * accessible name when several buttons share one short label, so a screen
+ * reader hears which value each copies; it starts with the label, so a
+ * spoken command for the visible text still works.
+ *
+ * @param {{ text: string, label?: string, name?: string }} props - What to
+ * copy, the button text, and the accessible name when the text is not enough
+ * @returns {Markup} The button
+ */
+export const CopyButton = ({ text, label = 'Copy', name }) => {
+  const [copied, copy] = useCopy(text);
+
   return html`<button
     type="button"
     class="small"
@@ -143,6 +157,31 @@ export const CopyButton = ({ text, label = 'Copy', name }) => {
   >
     <${Icon} name=${copied ? 'check' : 'copy'} />${copied ? 'Copied' : label}
   </button>`;
+};
+
+/**
+ * A command to copy, as an icon button that fits beside a badge in a table
+ * cell. Its tooltip shows the command, so it is clear what lands on the
+ * clipboard; screen readers hear `name` and then the command.
+ *
+ * @param {{ command: string, name: string }} props - The command, and the
+ * button's accessible name, such as "Copy the install command for Ollama"
+ * @returns {Markup} The button and its tooltip
+ */
+export const CopyCommand = ({ command, name }) => {
+  const [copied, copy] = useCopy(command);
+
+  return html`<${Tooltip} content=${html`<code>${command}</code>`}>
+    <button
+      type="button"
+      class="ghost icon small copy-icon"
+      onClick=${copy}
+      aria-live="polite"
+    >
+      <${Icon} name=${copied ? 'check' : 'copy'} />
+      <span class="sr-only">${copied ? 'Copied' : name}</span>
+    </button>
+  <//>`;
 };
 
 /**
