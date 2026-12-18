@@ -13,12 +13,12 @@ import { Empty, PageHeader } from './ui.mjs';
 const Why = ({ reason, person }) =>
   reason === 'projects'
     ? html`<p>
-        It covers every project, and your permissions limit you to some.
+        It covers every project, and your permissions only include some.
         ${person ? ` You’re signed in as ${person}.` : null} An owner can change
         your permissions on the People page.
       </p>`
     : html`<p>
-        Only owners open it: they manage people, credentials, settings and
+        Only owners can open it. It manages people, credentials, settings and
         security.
         ${person ? ` You’re signed in as ${person}, who is not an owner.` : null}
         An owner can change your roles on the People page.

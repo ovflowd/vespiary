@@ -50,7 +50,7 @@ const PlacementFields = ({ draft, set, kinds, nodes, errors }) =>
         { value: '', label: 'Choose a node' },
         ...nodes.map(node => ({ value: node.id, label: node.name })),
       ]}
-      hint="Nodes with the runners capability; satellites for GitHub Actions only. Install the slots there as root first (vespiary install runners)."
+      hint="Nodes with the runners capability. Satellites can run GitHub Actions pools only. Install the slots there as root first (vespiary install runners)."
       required=${true}
       error=${errors.node}
     />
@@ -79,7 +79,7 @@ const SizeFields = ({ draft, set, kind, errors }) =>
         onInput=${set('instances')}
         required=${true}
         error=${errors.instances}
-        hint="At most what the node's install created."
+        hint="Up to the number the node's install created."
       />
       ${
         kindView(draft.kind).usesLabel
@@ -89,7 +89,7 @@ const SizeFields = ({ draft, set, kind, errors }) =>
               onInput=${set('label')}
               placeholder=${draft.name || 'the pool name'}
               error=${errors.label}
-              hint="How the runners appear where sessions start: one word, no spaces."
+              hint="The name runners show where sessions start. One word, no spaces."
             />`
           : null
       }
@@ -98,7 +98,7 @@ const SizeFields = ({ draft, set, kind, errors }) =>
       kind?.mcp
         ? html`<${CheckField}
             label="Give sessions Vespiary's MCP server"
-            hint="As the runner role: jobs that follow their requests wait for your approval."
+            hint="Sessions get the runner role. Jobs they request wait for your approval."
             checked=${draft.mcp}
             onChange=${set('mcp')}
           />`
@@ -126,7 +126,7 @@ export const PoolForm = ({ pool, kinds, onDone }) => {
   const submit = useSubmit(async () => {
     if (pool === null) {
       await api.post('/runners', addBody(draft, view));
-      toast('Pool added, stopped until you start it.', 'ok');
+      toast('Pool added. It stays stopped until you start it.', 'ok');
       onDone();
 
       return;

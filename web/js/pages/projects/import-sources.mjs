@@ -345,6 +345,6 @@ export const partialNote = (account, listing, query) => {
   const found = /** @type {NonNullable<Listing['found']>} */ (listing.found);
 
   return found.matched > found.repos.length
-    ? `${account.label}: the first ${found.repos.length} of ${found.matched} matches. Type more to narrow them down.`
+    ? `${account.label}: showing the first ${found.repos.length} of ${found.matched} matches. Type more to narrow them down.`
     : null;
 };

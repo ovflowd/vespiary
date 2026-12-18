@@ -84,14 +84,14 @@ export const GroupPicker = ({ channel, onDone }) => {
   };
 
   if (groups.loading) {
-    return html`<${Loading} label="Asking the platform for groups…" />`;
+    return html`<${Loading} label="Loading groups…" />`;
   }
 
   return html`<div class="stack">
     <${ErrorNotice}
       error=${groups.error}
       retry=${groups.reload}
-      title="Could not list groups"
+      title="Couldn’t load the groups"
     />
     ${
       list.length === 0 && !groups.error

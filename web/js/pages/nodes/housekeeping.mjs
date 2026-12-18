@@ -98,7 +98,7 @@ const runJanitor = async (node, { apply, full }) => {
   if (apply) {
     const ok = await confirmAction({
       title: `Clean up ${node.name} now?`,
-      body: 'Runs what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Data, keys, job results and dirty worktrees are never touched.',
+      body: 'Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Data, keys, job results and dirty worktrees are never touched.',
       confirmLabel: 'Clean up',
       danger: true,
     });

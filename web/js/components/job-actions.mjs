@@ -40,7 +40,7 @@ const cancelJob = async job => {
     title: `Cancel “${job.title}”?`,
     body:
       job.state === 'running'
-        ? 'The running agent is stopped (SIGTERM, then SIGKILL after 10 s).'
+        ? 'Vespiary stops the running agent (SIGTERM, then SIGKILL after 10 s).'
         : null,
     confirmLabel: 'Cancel job',
     danger: true,
@@ -61,7 +61,7 @@ const cancelJob = async job => {
 const deleteJob = async job => {
   const ok = await confirmAction({
     title: `Delete “${job.title}”?`,
-    body: 'The job is deleted with its logs and result. Its token usage stays in the usage totals.',
+    body: 'This deletes the job, its logs and its result. Its token usage still counts in the usage totals.',
     confirmLabel: 'Delete job',
     danger: true,
   });

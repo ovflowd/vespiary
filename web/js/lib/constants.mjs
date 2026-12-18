@@ -55,9 +55,9 @@ export const PROVIDERS = [
       api_key:
         'An Anthropic API key (ANTHROPIC_API_KEY) from console.anthropic.com → API keys.',
       oauth_token:
-        'A long-lived token for a Claude subscription: run `claude setup-token` on any machine and paste the result (CLAUDE_CODE_OAUTH_TOKEN).',
+        'A long-lived token for a Claude subscription (CLAUDE_CODE_OAUTH_TOKEN). Run `claude setup-token` on any machine and paste the result.',
       cli_login:
-        'Sign Claude Code in on each node: after adding the account, the dashboard shows the command to run.',
+        'Sign Claude Code in on each node. After you add the account, the dashboard shows the command to run.',
     },
   },
   {
@@ -68,7 +68,7 @@ export const PROVIDERS = [
       api_key:
         'An OpenAI API key (OPENAI_API_KEY) from platform.openai.com → API keys.',
       cli_login:
-        'A ChatGPT login on each node: after adding the account, the dashboard shows the `codex login` command to run.',
+        'A ChatGPT login on each node. After you add the account, the dashboard shows the `codex login` command to run.',
     },
   },
   {
@@ -77,7 +77,7 @@ export const PROVIDERS = [
     site: 'https://opencode.ai/docs/',
     auth: {
       api_key:
-        'An API key for the model provider OpenCode should use (e.g. OPENROUTER_API_KEY, ANTHROPIC_API_KEY).',
+        'An API key for the model provider OpenCode should use, like OPENROUTER_API_KEY or ANTHROPIC_API_KEY.',
       cli_login:
         'Use the credentials stored by `opencode auth login` on each node.',
     },
@@ -89,7 +89,7 @@ export const PROVIDERS = [
     auth: {
       api_key: 'An xAI API key (XAI_API_KEY) from console.x.ai.',
       cli_login:
-        "A login of xAI's Grok CLI on each node: after adding the account, the dashboard shows the command to run.",
+        'An xAI Grok CLI login on each node. After you add the account, the dashboard shows the command to run.',
     },
   },
   {
@@ -145,8 +145,8 @@ export const PLATFORMS = [
     pairs: true,
     secrets: [],
     steps: [
-      'Use a dedicated phone number for Vespiary if you can: it links as a WhatsApp companion device, like WhatsApp Web.',
-      'Save the channel, then press Pair: a QR code appears here.',
+      'Use a dedicated phone number for Vespiary if you can. It links as a WhatsApp companion device, like WhatsApp Web.',
+      'Save the channel, then press Pair to show a QR code.',
       'On the phone, open WhatsApp → Settings → Linked devices → Link a device, and scan the code.',
       'Create a group with the people who should talk to Vespiary, add the linked number, then pick that group below.',
     ],
@@ -160,7 +160,7 @@ export const PLATFORMS = [
       { key: 'botToken', label: 'Bot token', placeholder: '123456789:AA…' },
     ],
     steps: [
-      'Open a chat with @BotFather in Telegram and send /newbot; choose a name and a username ending in “bot”.',
+      'Open a chat with @BotFather in Telegram and send /newbot, then choose a name and a username ending in “bot”.',
       'Copy the token BotFather sends and paste it below.',
       'Optional, for groups: send /setprivacy to @BotFather, pick the bot and choose Disable so it can read group messages.',
       'Add the bot to your group, save the channel, then pick the group from the list.',
@@ -175,7 +175,7 @@ export const PLATFORMS = [
     steps: [
       'Open discord.com/developers/applications → New Application, then Bot → Reset Token and copy the token.',
       'Under Bot → Privileged Gateway Intents, enable Message Content Intent (and Server Members Intent for mentions).',
-      'Under OAuth2 → URL Generator, tick bot with Send Messages, Read Message History, Add Reactions and Attach Files; open the URL to invite the bot to your server.',
+      'Under OAuth2 → URL Generator, tick bot with Send Messages, Read Message History, Add Reactions and Attach Files. Open the URL to invite the bot to your server.',
       'Paste the token below, save, then pick the channel Vespiary should use.',
     ],
   },
@@ -190,8 +190,8 @@ export const PLATFORMS = [
     ],
     steps: [
       'Create an app at api.slack.com/apps → From scratch, in your workspace.',
-      'Enable Socket Mode (no public URL needed) and create an app-level token with connections:write: that is the xapp- token.',
-      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read, users:read; under Event Subscriptions subscribe to message.channels, message.groups, message.im and reaction_added.',
+      'Enable Socket Mode (no public URL needed) and create an app-level token with connections:write. That is the xapp- token.',
+      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read and users:read. Under Event Subscriptions, subscribe to message.channels, message.groups, message.im and reaction_added.',
       'Install the app to the workspace, copy the Bot User OAuth token (xoxb-), invite the bot to your channel, then pick it below.',
     ],
   },

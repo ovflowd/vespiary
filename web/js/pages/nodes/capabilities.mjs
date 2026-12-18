@@ -13,7 +13,7 @@ import { toast, toastError } from '../../lib/toast.mjs';
 const CAPABILITIES = /** @type {const} */ ([
   ['agents', 'Agents', 'Leases and runs agent jobs'],
   ['runners', 'Runners', 'Hosts runner pools of any kind'],
-  ['files', 'Files', 'Shares folders its own config names'],
+  ['files', 'Files', 'Shares the folders named in its own config'],
 ]);
 
 /**
@@ -25,7 +25,7 @@ const CAPABILITIES = /** @type {const} */ ([
 const confirmNoAgents = node =>
   confirmAction({
     title: `Stop running agents on ${node.name}?`,
-    body: 'It finishes the jobs it is running and leases no new ones until you switch agents back on. Its accounts and agent CLIs stay where they are.',
+    body: 'It finishes its running jobs and takes no new ones until you switch agents back on. Its accounts and agent CLIs stay installed.',
     confirmLabel: 'Switch off agents',
   });
 
@@ -37,7 +37,7 @@ const confirmNoAgents = node =>
  */
 const RunnersNote = () =>
   html`<p class="muted small">
-    Its pools are under
+    Manage its pools under
     <a href=${href('/integrations/runners')}>Integrations → Runners</a>.
   </p>`;
 

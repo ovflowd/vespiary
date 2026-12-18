@@ -86,7 +86,7 @@ const KeyFields = ({ draft, set }) => {
             mono=${true}
             value=${draft.privateKey}
             onInput=${set('privateKey')}
-            hint="Stored encrypted. Jobs never see it: they ask the daemon for signatures."
+            hint="Stored encrypted. Jobs never see it. They ask the daemon for signatures."
           />`
     }`;
 };
@@ -143,7 +143,7 @@ const ProfileFields = ({ draft, set, errors, accounts }) =>
             value=${draft.githubUser}
             onInput=${set('githubUser')}
             placeholder="octocat"
-            hint="Optional: the GitHub user who holds the key, so Check finds it without an account. A GitHub noreply email names them already."
+            hint="Optional. The GitHub user who holds the key, so Check can find it without an account. Not needed with a GitHub noreply email."
             error=${errors.githubUser}
           />`
     }

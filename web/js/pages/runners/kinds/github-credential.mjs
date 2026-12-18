@@ -86,7 +86,7 @@ const AppInputs = ({ credential, setCredential, errors }) =>
         value=${credential.installationId ?? ''}
         onInput=${setCredential('installationId')}
         error=${errors.installationId}
-        hint="Looked up for the scope when empty."
+        hint="Leave empty to look it up from the scope."
       />
     </div>
     <${TextField}
@@ -97,7 +97,7 @@ const AppInputs = ({ credential, setCredential, errors }) =>
       onInput=${setCredential('appKey')}
       required=${true}
       error=${errors.privateKey ?? errors.secret}
-      hint="The App needs Self-hosted runners (organization) or Administration (repository): write. Stored encrypted, never shown again."
+      hint="The App needs write access to Self-hosted runners (organization) or Administration (repository). Stored encrypted and never shown again."
     />`;
 
 /**
@@ -138,17 +138,17 @@ const AccountSelect = ({ value, onChange, error, accounts, accountsError }) => {
       accounts.length || accountsError
         ? html`A github.com GitHub App or token account from
             <a href=${href('/integrations/git')}>Integrations → Git</a>.`
-        : html`No git account can register runners yet: add a GitHub App or a
-            token account for github.com under
+        : html`No git account can register runners yet. Add a GitHub App or
+            token account for github.com in
             <a href=${href('/integrations/git')}>Integrations → Git</a>, or give
-            the pool an App or token of its own.`
+            the pool its own App or token.`
     }
   />`;
 
   return accountsError
     ? html`<${ErrorNotice}
           error=${accountsError}
-          title="The git accounts did not load"
+          title="Couldn’t load the git accounts"
         />${select}`
     : select;
 };
@@ -197,7 +197,7 @@ export const SourceInputs = ({
         onInput=${setCredential('token')}
         required=${true}
         error=${errors.token ?? errors.secret}
-        hint="Fine-grained, with the same permission; a classic token also needs Accept a classic token. Stored encrypted, never shown again."
+        hint="A fine-grained token with write access to Self-hosted runners (organization) or Administration (repository). A classic token also needs Accept a classic token. Stored encrypted and never shown again."
       />`;
     default:
       return null;
@@ -223,9 +223,8 @@ export const GithubCredentialFields = props => {
       hint=${
         props.pool === null
           ? undefined
-          : html`Its card under CI on
-              <a href=${href('/integrations')}>Integrations → All</a> tests the
-              pool's credential and permissions.`
+          : html`Test the pool's credential and permissions from its card under
+              CI in <a href=${href('/integrations')}>Integrations → All</a>.`
       }
     />
     <${SourceInputs}

@@ -236,7 +236,7 @@ describe('IdentitiesField', () => {
     );
     assert.equal(
       fields[1].props.hint,
-      'Saving removes their WhatsApp ids; Cancel keeps them.'
+      'Saving removes their WhatsApp ids. Cancel keeps them.'
     );
   });
 

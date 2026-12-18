@@ -76,7 +76,7 @@ const ResultView = ({ jobId, finished }) => {
 
   if (!result.data) {
     return html`<p class="muted">
-      No result yet: the agent writes it when it finishes.
+      No result yet. The agent writes it when it finishes.
     </p>`;
   }
 

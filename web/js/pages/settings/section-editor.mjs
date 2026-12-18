@@ -30,7 +30,7 @@ const saveErrorText = (caught, section) => {
   }
 
   if (caught instanceof ApiError && caught.status === 409) {
-    return 'Someone changed these settings meanwhile. Reload to see their version, then apply your change again.';
+    return 'Someone else changed these settings since you opened them. Reload to see their version, then make your change again.';
   }
 
   if (caught instanceof ApiError && Array.isArray(caught.details)) {

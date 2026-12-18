@@ -175,8 +175,8 @@ const ListingNotes = ({ accounts, listings, query, retry }) =>
       >
         <p>${listing.searchError.message}</p>
         <p>
-          Meanwhile the list shows its ${listing.repos.length} most recently
-          changed repositories.
+          The list shows its ${listing.repos.length} most recently changed
+          repositories instead.
         </p>
         <button type="button" class="small" onClick=${() => retry(account)}>
           Search again
@@ -214,7 +214,7 @@ const NothingConnected = () =>
   html`<${Empty} title="No Git account or file remote yet">
     Connect a GitHub, GitLab, Gitea or Forgejo account, or add an SFTP, SCP or
     Samba remote, in <a href=${href('/integrations')}>Integrations</a>, then
-    import from it here. A Git URL or a local folder can be typed by hand.
+    import from it here. You can also type a Git URL or local folder.
   <//>`;
 
 /**
@@ -260,7 +260,7 @@ const Search = ({ sources, query, setQuery, chip, setChip, onPick }) => {
         onChange=${setChip}
         chips=${sourceChips({ accounts, remotes, listings, entries, query })}
       />
-      ${accounts.length === 0 ? html`<p class="muted small">No Git account is connected: <a href=${href(GIT_SECTION)}>connect one in Integrations</a> to search its repositories.</p>` : null}
+      ${accounts.length === 0 ? html`<p class="muted small">No Git account is connected. <a href=${href(GIT_SECTION)}>Connect one in Integrations</a> to search its repositories.</p>` : null}
       <${ListingNotes}
         accounts=${accounts}
         listings=${listings}

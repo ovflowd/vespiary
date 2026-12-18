@@ -108,7 +108,7 @@ const OrchestratorFields = ({ draft, set }) =>
       value=${draft.mode}
       onChange=${set('mode')}
       options=${MODE_OPTIONS}
-      hint="tmux (recommended) keeps one long-lived session you can attach to; headless runs one turn per event."
+      hint="tmux (recommended) keeps one long-lived session you can attach to. Headless runs one turn per event."
     />
   <//>`;
 
@@ -141,7 +141,7 @@ const SwarmFields = ({ draft, set }) =>
       required=${true}
       value=${draft.maxConcurrentJobs}
       onInput=${set('maxConcurrentJobs')}
-      hint="Each job is a full agent: budget about 1 CPU core and 1–2 GiB of memory per job. 0 pauses the swarm."
+      hint="Each job is a full agent, so budget about 1 CPU core and 1–2 GiB of memory per job. 0 pauses the swarm."
     />
   <//>`;
 
@@ -193,17 +193,18 @@ export const AgentsStep = () => {
 
   return html`<form class="form" onSubmit=${save}>
     <p>
-      Pick the agent that <strong>coordinates</strong> (talks to you, plans,
+      Pick the agent that <strong>coordinates</strong> (talks to you, plans and
       reviews) and the agents that <strong>do the work</strong> in parallel.
-      They can differ, e.g. Claude Code orchestrating a Codex swarm.
+      They can use different providers, like Claude Code orchestrating a Codex
+      swarm.
     </p>
     <${OrchestratorFields} draft=${draft} set=${set} />
     <${SwarmFields} draft=${draft} set=${set} />
     <${ProviderStatus} />
     <p class="muted small">
-      A provider that is not logged in yet: add a CLI-login account on the next
-      step and press Sign in. The node runs the provider's own login and shows
-      you its link and code here, so the server needs no browser.
+      If a provider is not logged in yet, add a CLI-login account in the next
+      step and press Sign in. The node runs the provider's login and shows its
+      link and code here, so the server needs no browser.
     </p>
     <${FormError} message=${error} />
     <${FormActions}>

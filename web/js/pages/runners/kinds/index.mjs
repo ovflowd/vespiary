@@ -128,7 +128,7 @@ export const unknownKind = id => ({
   restartForOptions: false,
   ending: '',
   secret: null,
-  removal: `Its MCP tokens are revoked. This Vespiary does not know the kind ${id}, so it cannot say what else its node does.`,
+  removal: `This revokes its MCP tokens. This node doesn’t know the kind ${id}, so it can’t tell what else removing the pool does.`,
   shrinkResets: null,
   unknown: true,
 });

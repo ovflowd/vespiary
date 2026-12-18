@@ -18,19 +18,19 @@ export const unreachable = (node, selfId, op = null, what = 'this') => {
   }
 
   if (node.role !== 'satellite') {
-    return `${node.name} is a member of the cluster: open its own dashboard, or use the CLI on it.`;
+    return `${node.name} is a member of the cluster. Open its own dashboard or use the CLI on it.`;
   }
 
   if (!node.tunnel) {
-    return `This node holds no tunnels: open the primary's dashboard to reach ${node.name}.`;
+    return `This node holds no tunnels. Open the primary's dashboard to reach ${node.name}.`;
   }
 
   if (!node.tunnel.connected) {
-    return `${node.name} is offline: its tunnel to this node is down. It is reachable again once it reconnects.`;
+    return `${node.name} is offline because its tunnel to this node is down. You can reach it again once it reconnects.`;
   }
 
   if (op && !node.tunnel.ops?.includes(op)) {
-    return `${node.name} runs Vespiary ${node.version}, too old for ${what} from here: update Vespiary on it.`;
+    return `${node.name} runs Vespiary ${node.version}, too old for ${what} from here. Update Vespiary on it.`;
   }
 
   return null;

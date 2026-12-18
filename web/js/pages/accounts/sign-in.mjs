@@ -104,7 +104,7 @@ const useFollow = (session, update, fail) => {
             state: 'failed',
             url: null,
             userCode: null,
-            detail: 'the node no longer knows this sign-in: start again',
+            detail: 'This sign-in is gone from the node. Start again.',
           });
         }
 
@@ -177,7 +177,7 @@ const StopRunning = ({ accountId, onStopped }) => {
 export const LoginSteps = ({ session, qr }) =>
   html`<div class="stack">
     <p>
-      Open this link in a browser, on any
+      Open this link in a browser on any
       device${qr ? ', or scan its QR code with a phone' : ''}:
     </p>
     <${CopyValue} value=${session.url} label="Copy link" link=${true} />
@@ -316,8 +316,8 @@ const StartForm = ({ info, onStart, busy }) => {
             ${info.unguided ?? 'This provider has no guided sign-in.'}
           </p>`
         : html`<p>
-            The node runs the provider's own sign-in and shows you a link to
-            open on any device. Nothing opens on the server.
+            The node runs the provider's sign-in and gives you a link to open on
+            any device. Nothing opens on the server.
           </p>`
     }
     <details>

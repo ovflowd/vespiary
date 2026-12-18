@@ -56,7 +56,7 @@ const ClaudeFields = ({
       error=${errors.secret}
       hint=${
         pool === null
-          ? 'From the claude.ai environment settings. Stored encrypted, never shown again; only the orchestrator gets it.'
+          ? 'From the claude.ai environment settings. Stored encrypted and never shown again. Only the orchestrator gets it.'
           : 'Leave empty to keep the stored secret.'
       }
     />
@@ -81,7 +81,7 @@ const ClaudeFields = ({
     />
     <${CheckField}
       label="Keep container images between sessions"
-      hint="Faster starts; images one session pulled are visible to the next."
+      hint="Faster starts, but images one session pulls are visible to the next."
       checked=${Boolean(draft.options.keepImages)}
       onChange=${setOption('keepImages')}
     />
@@ -148,7 +148,7 @@ const credential = () => ({ secret: '' });
  */
 export const claudeView = {
   label: 'Claude Code',
-  hint: 'claude.ai sessions of a self-hosted environment, one slot and one user each. Needs the environment secret from claude.ai.',
+  hint: 'Runs claude.ai sessions for a self-hosted environment, each in its own slot and user. Needs the environment secret from claude.ai.',
   usesLabel: true,
   facts,
   Units: SlotTable,

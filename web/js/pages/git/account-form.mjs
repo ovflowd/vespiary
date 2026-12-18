@@ -20,7 +20,7 @@ const HOST_TYPES = ['github', 'gitlab', 'gitea', 'generic'];
 const METHODS = [
   {
     value: 'github-app',
-    label: 'GitHub App (one-hour tokens per job; safest)',
+    label: 'GitHub App (one-hour token per job, safest)',
   },
   { value: 'token', label: 'Access token (fine-grained PAT, GitLab, Gitea)' },
   { value: 'ssh', label: 'SSH key (deploy key or user key)' },
@@ -29,10 +29,10 @@ const METHODS = [
 /** What each method needs, shown under the method. */
 const HINTS = /** @type {Record<string, string>} */ ({
   'github-app':
-    'Create a GitHub App with Contents (read and write), Metadata (read) and, for gh in jobs, Pull requests (read and write); install it on the repositories and paste its private key.',
+    'Create a GitHub App with Contents (read and write), Metadata (read) and, if jobs use gh, Pull requests (read and write). Install it on the repositories and paste its private key.',
   token:
     'GitHub: a fine-grained token with Contents (read and write) on the repositories. GitLab: write_repository, plus api to give jobs glab. Gitea: write:repository.',
-  ssh: 'Generate a key here and add its public half as a deploy key with write access, or import an existing key without a passphrase.',
+  ssh: 'Generate a key and add its public key as a deploy key with write access, or import an existing key that has no passphrase.',
 });
 
 /**
@@ -76,7 +76,7 @@ const CredentialFields = ({ draft, set }) => {
   const keyed = draft.method !== 'token';
 
   return html`${draft.method === 'github-app' ? html`<${TextField} label="App id" value=${draft.appId} onInput=${set('appId')} required=${true} />` : null}
-  ${draft.method === 'token' ? html`<${TextField} label="Username" value=${draft.username} onInput=${set('username')} placeholder="per host default" />` : null}
+  ${draft.method === 'token' ? html`<${TextField} label="Username" value=${draft.username} onInput=${set('username')} placeholder="host default" />` : null}
   ${draft.method === 'ssh' ? html`<${CheckField} label="Generate a new key" checked=${draft.generate} onChange=${set('generate')} />` : null}
   ${
     draft.generate && draft.method === 'ssh'
@@ -89,7 +89,7 @@ const CredentialFields = ({ draft, set }) => {
           value=${draft.secret}
           onInput=${set('secret')}
           required=${true}
-          hint="Stored encrypted; it is never shown again."
+          hint="Stored encrypted and never shown again."
         />`
   }`;
 };
@@ -182,7 +182,7 @@ export const AccountForm = ({
   if (created) {
     return html`<${PublicKey}
         value=${created.publicKey}
-        what="a deploy key with write access (or an SSH key of the user)"
+        what="a deploy key with write access (or a user SSH key)"
       />
       <${FormActions}>
         <button type="button" class="primary" onClick=${onDone}>Done</button>

@@ -32,9 +32,9 @@ const NEW_PERSON = '';
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner: 'Full control from chat.',
-  approver: 'May approve risky actions and steer the queue from chat.',
-  member: 'May ask questions and ask for work from chat.',
-  observer: 'May ask questions from chat.',
+  approver: 'Can approve or deny risky actions and steer the queue from chat.',
+  member: 'Can ask questions and request work from chat.',
+  observer: 'Can ask questions from chat.',
 });
 
 /**
@@ -98,7 +98,7 @@ export const InviteForm = ({ people, person, onCreated, onCancel }) => {
               onInput=${setName}
               required=${true}
               error=${form.errors['person.name'] ?? form.errors.person}
-              hint="They are added to People with these roles now; the link adds their passkey."
+              hint="They’re added to People with these roles now. The link adds their passkey."
             />
             <${RoleChecks}
               roles=${roles}
@@ -115,11 +115,11 @@ export const InviteForm = ({ people, person, onCreated, onCancel }) => {
     />
     <${Notice}
       tone="warn"
-      title="Whoever opens the link gets into the dashboard"
+      title="Anyone who opens the link gets into the dashboard"
     >
       <p>
-        It adds a passkey, once, that may do what the person’s roles allow: an
-        owner’s can do everything. Send it privately.
+        It works once and adds a passkey that can do what the person’s roles
+        allow. An owner’s passkey can do everything. Send it privately.
       </p>
     <//>
     <${FormFooter}
@@ -145,7 +145,7 @@ export const InviteLink = ({ invite, onClose }) =>
     </p>
     <${SecretOnce}
       value=${invite.url}
-      note=${`Works once, until ${dateTime(invite.expiresAt)}. It is not shown again.`}
+      note=${`Works once, until ${dateTime(invite.expiresAt)}. It won’t be shown again.`}
     />
     <${FormActions}>
       <button type="button" class="primary" onClick=${onClose}>Done</button>

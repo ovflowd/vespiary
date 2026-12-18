@@ -76,8 +76,8 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
     return pool.desired === 'stopped'
       ? html`<${RowActions}>${removeButton}<//>`
       : html`<p class="muted small">
-          Stop it from a member of the cluster that knows the kind ${pool.kind};
-          it can be removed here then.
+          This node doesn’t know the kind ${pool.kind}. Stop the pool from a
+          cluster member that does, then remove it here.
         </p>`;
   }
 

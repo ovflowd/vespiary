@@ -146,7 +146,7 @@ const Identities = ({ person, onUnlink }) => {
  */
 const removalText = (passkeys, me) => {
   const whose = me ? 'your' : 'their';
-  const chat = `Messages from ${whose} chat identities are ignored afterwards.`;
+  const chat = `Vespiary then ignores messages from ${whose} chat identities.`;
 
   if (passkeys === 0) {
     return chat;
@@ -155,13 +155,13 @@ const removalText = (passkeys, me) => {
   const possessive = me ? 'Your' : 'Their';
   const which =
     passkeys === 1
-      ? `${possessive} passkey goes`
-      : `${possessive} ${passkeys} passkeys go`;
+      ? `${possessive} passkey is removed`
+      : `${possessive} ${passkeys} passkeys are removed`;
   const after = me
-    ? 'you are signed out, and can no longer sign in to the dashboard'
+    ? 'you’re signed out and can no longer sign in to the dashboard'
     : 'they can no longer sign in to the dashboard';
 
-  return `${chat} ${which} too: ${after}.`;
+  return `${chat} ${which} too, so ${after}.`;
 };
 
 /**
@@ -293,12 +293,12 @@ const LinkCodeBody = ({ linkCode }) => {
   }
 
   return html`<p>
-      Ask ${linkCode.person.name} to send this message to the bot or the group,
-      from the account to link:
+      Ask ${linkCode.person.name} to send this message to the bot or the group
+      from the chat account to link:
     </p>
     <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />
     <p class="muted small">
-      Valid until <${Time} at=${linkCode.expiresAt} />, once.
+      Works once, until <${Time} at=${linkCode.expiresAt} />.
     </p>`;
 };
 
@@ -385,8 +385,8 @@ const cardActions = ({ reload, onEdit, onLinkCode, show }) => ({
 const PanelIntro = ({ onInvite, onAdd }) =>
   html`<div class="row between">
       <p class="muted">
-        Vespiary only listens to people listed here; unknown senders are ignored
-        (except <code>/link</code>).
+        Vespiary only listens to the people listed here. It ignores everyone
+        else, except for <code>/link</code>.
       </p>
       <div class="row">
         <button type="button" onClick=${onInvite}>
@@ -397,12 +397,11 @@ const PanelIntro = ({ onInvite, onAdd }) =>
         </button>
       </div>
     </div>
-    <${Notice} title="Roles decide what a passkey may do">
+    <${Notice} title="Roles set what each person can do">
       <p>
-        An owner’s passkey can do everything here. Anyone else’s reads this
-        dashboard and takes only the actions their roles or own permissions give
-        them in chat, such as steering the queue or deciding approvals. There is
-        always at least one owner.
+        Owners can do everything. Everyone else can read the dashboard and do
+        only what their roles or permissions allow in chat, like steering the
+        queue or deciding approvals. There is always at least one owner.
       </p>
     <//>`;
 

@@ -36,15 +36,15 @@ import { toast, toastError } from '../../lib/toast.mjs';
 const SECONDS_PER_HOUR = 3600;
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
-  admin: 'Everything, like a passkey session. Keep it on a password manager.',
+  admin: 'Full access, like a passkey session. Store it in a password manager.',
   orchestrator:
-    'What the orchestrator agent may do: queue, reply, board, approvals.',
+    'What the orchestrator agent can do: queue, reply, board, approvals.',
   agent:
-    'What a worker may do: post requests, ask for approvals, report progress.',
+    'What a worker can do: post requests, ask for approvals, report progress.',
   observer:
-    'Read-only: status, queue, usage, metrics. Good for dashboards and Prometheus.',
+    'Read-only: status, queue, usage, metrics. For dashboards and Prometheus.',
   operator:
-    "People's own MCP clients: steer the queue, answer requests, deny approvals, each destructive step confirmed. No settings, accounts or secrets.",
+    "For a person's own MCP client: steer the queue, answer requests and deny approvals. Each destructive step needs confirmation. No access to settings, accounts or secrets.",
   node: 'For satellite nodes joining this one (vespiary init --join).',
 });
 
@@ -250,7 +250,7 @@ export const TokensPanel = () => {
     <${Loaded}
       loading=${tokens.loading}
       empty=${list.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No API tokens">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No API tokens yet">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
     >
       <${DataTable}
         card=${true}

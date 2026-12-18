@@ -59,8 +59,8 @@ const disconnect = async (item, reload) => {
     title: `Disconnect ${item.name}?`,
     body:
       item.usedBy > 0
-        ? `It is used by ${usersText(item.users)}.`
-        : 'Its credential is deleted.',
+        ? `Still used by ${usersText(item.users)}.`
+        : 'This deletes its credential.',
     confirmLabel: 'Disconnect',
     danger: true,
   });
@@ -219,7 +219,7 @@ export const IntegrationItem = ({
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
     <p class="muted small">
-      ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not used by anything yet'}
+      ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
     <div class="row integration-actions">

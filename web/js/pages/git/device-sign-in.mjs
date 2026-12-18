@@ -83,7 +83,7 @@ const Waiting = ({ session, onDone }) => {
   };
   if (session.state !== 'waiting') {
     return html`<p>
-        ${session.state === 'done' ? 'Signed in: the account is saved.' : `${session.state}: ${session.detail ?? ''}`}
+        ${session.state === 'done' ? 'Signed in. The account is saved.' : `${session.state}: ${session.detail ?? ''}`}
       </p>
       <${FormActions}>
         <button type="button" class="primary" onClick=${onDone}>Done</button>
@@ -120,9 +120,9 @@ const Waiting = ({ session, onDone }) => {
  */
 const DeviceFields = ({ draft, set }) =>
   html`<p class="small">
-      Uses the client id of a GitHub App or OAuth app you registered with device
-      flow enabled (GitLab 17.3 or later: an OAuth application). GitHub App
-      tokens expire after eight hours.
+      Enter the client id of a GitHub App or OAuth app with device flow enabled.
+      On GitLab 17.3 or later, use an OAuth application. GitHub App tokens
+      expire after eight hours.
     </p>
     <${TextField}
       label="Label"

@@ -37,18 +37,18 @@ const AddedElsewhere = ({ kind, onDone }) =>
     ${
       kind.group === 'ci'
         ? html`<p>
-            Install the runner slots on a node as root, then add the pool with
+            Install the runner slots on a node as root, then use
             <strong>Add pool</strong> in the
             <a href=${href('/integrations/runners')} onClick=${onDone}
               >Runners</a
             >
-            section, where it picks a GitHub integration from the Git section or
-            takes an App or token of its own. Its slots, jobs and logs are there
-            too.
+            section. A pool uses a GitHub integration from the Git section or
+            its own App or token. The pool's slots, jobs and logs are in the
+            Runners section too.
           </p>`
         : html`<p>
-            ${kind.label} runs on each node. Set the model it serves, here or
-            under
+            ${kind.label} runs on each node. Set the model it serves with the
+            command below or in
             <a href=${href('/settings/providers')}>Settings → providers</a>.
           </p>`
     }

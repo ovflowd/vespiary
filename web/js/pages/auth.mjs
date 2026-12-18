@@ -103,7 +103,7 @@ export const LoginPage = () => {
 
   return html`<${AuthCard} title="Sign in">
     <p class="muted">
-      This dashboard uses passkeys only: no passwords. Use the passkey you
+      This dashboard uses passkeys, not passwords. Use the passkey you
       registered on this or another device.
     </p>
     <${SupportNotice} />
@@ -120,7 +120,7 @@ export const LoginPage = () => {
     <details>
       <summary>No passkey for this dashboard?</summary>
       <p class="small">
-        Ask an admin for an invite link (People → Invite), or create one on the
+        Ask an owner for an invite link (People → Invite), or create one on the
         server with <code>vespiary people invite "your name"</code>.
       </p>
     </details>
@@ -148,8 +148,8 @@ const InviteForm = ({ code, invite }) => {
   return html`<p>
       You were invited to add a passkey to this dashboard
       ${invite.person ? html`for <strong>${invite.person.name}</strong>` : null}.
-      What it may do follows that person’s roles. The invite is valid until
-      ${new Date(invite.expiresAt).toLocaleString()} and works once.
+      The passkey can do what the invited person’s roles allow. The invite works
+      once and expires on ${new Date(invite.expiresAt).toLocaleString()}.
     </p>
     <${SupportNotice} />
     <form class="form" onSubmit=${form.onSubmit}>

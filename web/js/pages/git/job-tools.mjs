@@ -15,11 +15,11 @@ const OPTIONS =
   /** @type {Record<string, { label: string, hint: string }>} */ ({
     gh: {
       label: 'Give jobs gh',
-      hint: 'With a token minted for this repository and the job only: it opens pull requests but cannot push.',
+      hint: 'Uses a token minted for this repository and the job only. It can open pull requests but can’t push.',
     },
     glab: {
       label: 'Give jobs glab',
-      hint: 'With a project access token created for the job and revoked when it ends. GitLab creates one only for a Maintainer.',
+      hint: 'Uses a project access token created for the job and revoked when it ends. GitLab creates these only for Maintainers.',
     },
   });
 

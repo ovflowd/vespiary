@@ -137,8 +137,8 @@ export const WritesPanel = () => {
       empty=${list.length === 0}
       fallback=${html`<${Card}
         ><${Empty} title="No writes back yet"
-          >When a job on a file project changes files, its changes wait here for
-          an approval, then show how they went.<//
+          >Changes that jobs make to file projects wait here for approval, then
+          show whether they were written back.<//
         ><//
       >`}
     >

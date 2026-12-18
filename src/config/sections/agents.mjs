@@ -30,7 +30,7 @@ export const orchestratorId = z
  */
 export const orchestratorInstanceSchema = z.strictObject({
   id: orchestratorId.refine(id => id !== MAIN_ORCHESTRATOR, {
-    message: `"${MAIN_ORCHESTRATOR}" is the section's own orchestrator`,
+    message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
   }),
   provider: providerId.default('claude'),
   model: z.string().min(1).nullable().default(null),

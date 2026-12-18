@@ -36,9 +36,8 @@ export const CodexNote = ({ pool }) =>
   html`<p class="muted small">
       <${Badge} tone="warn">experimental<//> Each instance is one Codex server
       signed in to one ChatGPT account, reachable from the devices paired with
-      it. Sessions are not spread across instances. Sessions can read the
-      instance's ChatGPT login, and jobs that follow their requests wait for
-      your approval.
+      it. Sessions aren't spread across instances. They can read the instance's
+      ChatGPT login, and jobs they request wait for your approval.
     </p>
     <${RemoteCodexNote} pool=${pool} />`;
 
@@ -94,7 +93,7 @@ const PairBody = ({ pool, slot }) => {
     </p>
     <${SecretOnce}
       value=${result.code}
-      note="It is not shown again, and Vespiary keeps no copy."
+      note="It won’t be shown again, and Vespiary keeps no copy."
     />
   </div>`;
 };
@@ -171,8 +170,8 @@ const LoginBody = ({ pool, slot, onDone }) => {
 
   if (view.state === 'done') {
     return html`<p>
-      Signed in. If the instance was running, restart the pool to use the login;
-      running turns are not cut short for it.
+      Signed in. If the instance was running, restart the pool to use the new
+      login. Running turns aren't cut short.
     </p>`;
   }
 
@@ -231,7 +230,7 @@ const SignedIn = ({ slot }) => {
   if (slot.status?.signedIn && slot.status.needsRestart) {
     return html`<${Badge}
       tone="warn"
-      detail="Signed in again while running: restart the pool to use it"
+      detail="Signed in again while running. Restart the pool to use the new login."
       >signed in, restart to use<//
     >`;
   }
@@ -259,11 +258,11 @@ const RemoteCodexNote = ({ pool }) =>
     ? null
     : html`<p class="muted small">
         Sign-in and pairing run as the instance's user on node ${pool.nodeId},
-        so its own daemon starts them: open this page, or run
-        <code>vespiary runners login</code> and
-        <code>vespiary runners pair</code>, on that node. Nodes that host pools
-        share the store, and no tunnel between them carries a sign-in or a
-        pairing code.
+        so only that node's daemon can start them. Open this page on that node,
+        or run <code>vespiary runners login</code> and
+        <code>vespiary runners pair</code> there. Nodes that host pools share
+        the store, but no tunnel between them carries a sign-in or a pairing
+        code.
       </p>`;
 
 /**

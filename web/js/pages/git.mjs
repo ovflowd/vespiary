@@ -48,9 +48,9 @@ export const GitPanel = () => {
 
   return html`<div class="stack">
     <p class="muted">
-      How agents reach your git hosts, who their commits are from and how they
-      are signed. Tokens and keys stay in the daemon: jobs get short-lived
-      tokens and signatures, never the secrets.
+      How agents reach your git hosts, who their commits are from and how
+      they're signed. Tokens and keys stay in the daemon. Jobs only get
+      short-lived tokens and signatures.
     </p>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${Tabs}

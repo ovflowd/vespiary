@@ -56,8 +56,8 @@ const TryCommand = () => {
 
   return html`<${Card} title="Try a command">
     <p class="muted small">
-      Shows what the gate would decide for an agent's shell command, with the
-      built-in rules and your
+      Enter a shell command to see what the gate decides if an agent runs it,
+      using the built-in rules and your
       <a href=${href('/settings/security')}>security.gate</a> patterns.
     </p>
     <form class="row" onSubmit=${check}>
@@ -157,7 +157,7 @@ const BuiltInRules = ({ rules }) => {
     <ul class="small">
       ${rules.deny.map(rule => html`<li>${rule.why}</li>`)}
     </ul>
-    <h3>Need a human approval</h3>
+    <h3>Need an approval</h3>
     <ul class="small">
       ${rules.ask.map(rule => html`<li>${rule.why}</li>`)}
     </ul>

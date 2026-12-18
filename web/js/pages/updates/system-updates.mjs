@@ -20,7 +20,7 @@ const requestSystemUpgrade = async node => {
   const packages = node.report.system.packages;
   const ok = await confirmAction({
     title: `Upgrade system packages on ${node.name}?`,
-    body: `Vespiary files an approval for ${packages.map(entry => entry.name).join(', ')}. Once someone approves it, ${node.name} stops taking new jobs, waits for its jobs to finish, upgrades them with apt and takes jobs again.`,
+    body: `This files an approval to upgrade ${packages.map(entry => entry.name).join(', ')}. Once it is approved, ${node.name} stops taking new jobs, waits for its running jobs to finish, upgrades the packages with apt and takes jobs again.`,
     confirmLabel: 'Ask for approval',
     danger: true,
     typed: SYSTEM_PACKAGES_TARGET,

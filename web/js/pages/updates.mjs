@@ -42,11 +42,12 @@ const checkAll = async (nodes, reload) => {
     queued += result.queued ? 1 : 0;
   }
 
-  const later = queued === 1 ? 'one node checks' : `${queued} nodes check`;
+  const later =
+    queued === 1 ? 'One other node checks' : `${queued} other nodes check`;
 
   toast(
     queued > 0
-      ? `Checked this node; ${later} on the next round.`
+      ? `Checked this node. ${later} on the next round.`
       : 'Checked for updates.',
     'ok'
   );
@@ -59,8 +60,8 @@ const checkAll = async (nodes, reload) => {
  * @returns {Markup} The words and link
  */
 const WhereWhy = () =>
-  html`each node's Info, on the <a href=${href('/nodes')}>Nodes</a> page, says
-    why`;
+  html`See each node's Info on the <a href=${href('/nodes')}>Nodes</a> page for
+    the reason`;
 
 /**
  * The nodes with nothing to update and nothing left unchecked, named in one
@@ -123,7 +124,7 @@ export const UpdatesPage = () => {
 
   return html`<${PageHeader}
       title="Updates"
-      description="What can be updated on each node: the agent CLIs Vespiary updates itself, and the commands to run for the rest."
+      description="Available updates on each node. Vespiary updates the agent CLIs itself and gives you the commands for the rest."
     >
       ${
         nodes.length > 0
@@ -138,7 +139,7 @@ export const UpdatesPage = () => {
     <${Loaded}
       loading=${updates.loading}
       empty=${nodes.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No nodes registered" /><//>`}
+      fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >
       ${
         due.length === 0

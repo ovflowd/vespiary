@@ -6,45 +6,44 @@ import { PROVIDERS } from './constants.mjs';
  */
 export const HINTS = /** @type {Record<string, string>} */ ({
   'instance.publicUrl':
-    "The dashboard's public address; used in invite links and chat messages.",
+    "The dashboard's public address, used in invite links and chat messages.",
   'instance.timezone':
-    'IANA time zone for the daily brief and dates in chat, e.g. Europe/Berlin.',
+    'IANA time zone for the daily brief and dates in chat, like Europe/Berlin.',
   'orchestrator.account':
-    'Account id to run the orchestrator with; empty picks one automatically.',
+    'Account id to run the orchestrator with. Leave empty to pick one automatically.',
   'orchestrator.promptAppend':
     'Your own instructions, appended to the built-in orchestrator prompt.',
   'orchestrator.statusLine':
-    "Vespiary's status line in the orchestrator's Claude Code session (records usage windows); off keeps your own.",
+    "Shows Vespiary's status line, which records usage windows, in the orchestrator's Claude Code session. Turn it off to keep your own.",
   'orchestrator.guard.nudgeAfterIdleSec':
-    'Idle this long with pending work → the orchestrator is nudged.',
+    'Nudge the orchestrator when it is idle this long with pending work.',
   'orchestrator.guard.restartAfterIdleSec':
-    'Still idle this long → it is restarted with --continue.',
+    'Restart the orchestrator with --continue when it stays idle this long.',
   'orchestrator.guard.heartbeatAfterMin':
-    'Minutes of silence after which humans get a heartbeat message.',
+    'Send people a heartbeat message after this many minutes of silence.',
   'swarm.maxConcurrentJobs':
-    'Per node; a node can override it with its own capacity.',
+    'Per node. A node can override it with its own capacity.',
   'swarm.review.provider':
-    'Provider for adversarial review jobs; empty uses the swarm provider.',
+    'Provider for adversarial review jobs. Leave empty to use the swarm provider.',
   'swarm.review.maxRounds':
     'Review rounds before the orchestrator must decide.',
   'dashboard.rpId':
     'Passkey relying-party id (a host name). Changing it invalidates existing passkeys.',
   'dashboard.origins':
-    'Every origin the dashboard is opened from, e.g. https://vespiary.example.com. Empty: loopback only.',
+    'Every origin the dashboard is opened from, like https://vespiary.example.com. Leave empty for loopback only.',
   'dashboard.sessionTtlHours': 'Sessions expire after this long without use.',
   'messaging.progress.dailyBrief':
-    'HH:MM in the instance time zone; empty turns the daily brief off.',
+    'HH:MM in the instance time zone. Leave empty to turn the daily brief off.',
   'messaging.approvals.inDm':
     'Also accept approval replies in direct messages, not only in the group.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
   'messaging.rateLimit.perHour': 'Outgoing messages per hour per channel.',
   'executor.launcher':
-    'systemd runs jobs as transient user units (cgroup accounting, survive restarts).',
-  'security.gate.extraAsk':
-    'Extra command patterns that need a human approval.',
+    'With systemd, jobs run as transient user units with cgroup accounting and survive restarts.',
+  'security.gate.extraAsk': 'Extra command patterns that need an approval.',
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',
   'janitor.worktreeIdleHours':
-    'Idle worktrees are removed after these many hours (normal, low disk, critical disk).',
+    'Hours before an idle worktree is removed, one value each for normal, low and critical disk space.',
   'runners.manifest':
     'The file `vespiary install runners` writes as root: slot users, uids and health ports.',
   'runners.approval.windowMin':
@@ -52,7 +51,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'runners.approval.timeoutSec':
     'An unanswered approval of a held job cancels the job after this long.',
   'runners.codex.enabled':
-    'Experimental Codex remote control: one ChatGPT login per instance, not a pool. Off stops every Codex instance.',
+    'Experimental Codex remote control. Each instance uses one ChatGPT login, not a pool. Turn it off to stop every Codex instance.',
   'runners.codex.manifest':
     'The file `vespiary install runners --kind codex` writes as root.',
 });

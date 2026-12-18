@@ -24,7 +24,7 @@ import { toast, toastError } from '../../lib/toast.mjs';
  */
 export const dropMessage = (node, landed) => {
   if (landed.queued) {
-    return `${node.name} is asleep: ${landed.name} goes to it when it is back.`;
+    return `${node.name} is asleep. ${landed.name} is sent when it is back.`;
   }
 
   if (landed.held) {
@@ -55,7 +55,7 @@ export const QueuedDrops = ({ node }) => {
   const failed = html`<${ErrorNotice}
     error=${queue.error}
     retry=${queue.reload}
-    title="The queued drops did not load"
+    title="Couldn’t load the queued drops"
   />`;
 
   if (drops.length === 0) {
@@ -163,7 +163,7 @@ export const HeldFiles = ({ node }) => {
   const failed = html`<${ErrorNotice}
     error=${held.error}
     retry=${held.reload}
-    title="The held drops and fetches did not load"
+    title="Couldn’t load the held drops and fetches"
   />`;
 
   if (holds.length === 0) {
@@ -195,9 +195,9 @@ export const HeldFiles = ({ node }) => {
     <h3>Waiting for you on ${node.name}</h3>
     ${failed}
     <p class="muted small">
-      ${node.name} asks before it lands a drop (and, if its config says so,
-      before it serves a fetch from a read root). Its primary can't answer this
-      for you.
+      ${node.name} asks before it lands a drop, and before it serves a fetch
+      from a read root if its config says so. Its primary can't answer these for
+      you.
     </p>
     <${DataTable}
       caption="Held drops and fetches"

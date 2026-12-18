@@ -42,8 +42,8 @@ export const CheckBadge = ({ check }) => {
 export const PublicKey = ({ value, what }) =>
   html`<div class="stack">
     <p class="small">
-      Add this as ${what} on the host, then run the check: commits only show as
-      verified once the host lists the key and the email is verified there.
+      Add this as ${what} on the host, then run the check. Commits show as
+      verified only once the host lists the key and has verified the email.
     </p>
     <${CopyValue} value=${value} label="Copy public key" />
   </div>`;

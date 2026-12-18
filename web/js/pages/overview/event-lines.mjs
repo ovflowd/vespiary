@@ -127,7 +127,7 @@ const jobNote = event => {
     case 'job.parked':
       return data.reason === 'held'
         ? undefined
-        : 'Out of attempts: it needs a human';
+        : 'Out of attempts, needs a person';
     case 'job.succeeded':
       return data.branchNotPushed ? 'Its branch was not pushed' : undefined;
     case 'job.cancelled':

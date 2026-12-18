@@ -60,7 +60,7 @@ export const IntegrationsPage = ({ section = 'all' }) => {
 
   return html`<${PageHeader}
       title="Integrations"
-      description="What Vespiary connects to, each with the credential it holds: agent providers, git hosts, file remotes, runners and chat."
+      description="Agent providers, git hosts, file remotes, runners and chat channels Vespiary connects to, and the credential it uses for each."
     >
       <button type="button" class="primary" onClick=${() => setAdding(true)}>
         <${Icon} name="plus" />Add integration

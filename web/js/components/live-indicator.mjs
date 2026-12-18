@@ -8,9 +8,9 @@ import { Tooltip } from './tooltip.mjs';
 const DETAILS = Object.freeze({
   open: 'New events appear as they happen.',
   connecting:
-    'Reconnecting to the event stream; new events appear once it is back.',
+    'Reconnecting to the event stream. New events appear once it’s back.',
   offline:
-    'The event stream dropped. Vespiary retries in a few seconds; until then nothing new appears.',
+    'The event stream dropped. Vespiary retries in a few seconds, and nothing new appears until then.',
 });
 
 /**

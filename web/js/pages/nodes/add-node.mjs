@@ -32,9 +32,17 @@ const EXPIRIES = [
 
 /** What a new node may do, with where each runs. */
 const CAPABILITIES = /** @type {const} */ ([
-  ['agents', 'Agents', 'Runs agent jobs. Linux; a Mac runs local models only.'],
+  [
+    'agents',
+    'Agents',
+    'Runs agent jobs on Linux. On a Mac, local models only.',
+  ],
   ['runners', 'Runners', 'Hosts runner pools. Linux only.'],
-  ['files', 'Files', 'Shares folders its own config names. Any platform.'],
+  [
+    'files',
+    'Files',
+    'Shares the folders named in its own config. Any platform.',
+  ],
 ]);
 
 /**
@@ -105,15 +113,15 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
     }}
   >
     <p class="muted small">
-      Another machine joins this one with a <code>node</code> token, over HTTPS,
-      and needs no open port: it connects out.
+      The new machine joins with a <code>node</code> token over HTTPS. It
+      connects out, so it needs no open port.
     </p>
     <${TextField}
       label="Name"
       value=${name}
       onInput=${setName}
       placeholder="gpu-box"
-      hint="The node's name and the token's label."
+      hint="Used as the node's name and the token's label."
       required=${true}
     />
     <${CapabilityChoice} value=${capabilities} onChange=${setCapabilities} />
@@ -143,28 +151,28 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
 const JoinCommand = ({ created, onDone }) =>
   html`<div class="stack">
     <${Notice} tone="warn" title="Shown once">
-      Copy the command now: the token in it is not shown again. If it is lost,
-      revoke it under Security and add the node again.
+      Copy the command now. Its token won’t be shown again. If you lose it,
+      revoke the token under Security and add the node again.
     <//>
-    <p>Run this on ${created.token.label}, where Vespiary is installed:</p>
+    <p>Install Vespiary on ${created.token.label}, then run this:</p>
     <${Snippet}
       text=${created.command}
       label="Copy command"
       caption="The join command"
     />
     <p class="muted small">
-      The token stays out of <code>ps</code>, but a shell keeps what you paste
-      in its history: start the command with a space where the shell skips those
+      The token stays out of <code>ps</code>, but your shell saves the command
+      in its history. Start it with a space if your shell skips such lines
       (bash's <code>ignorespace</code>, zsh's <code>HIST_IGNORE_SPACE</code>),
-      or clear it from the history after.
+      or delete it from the history afterwards.
     </p>
     ${created.warnings.map(
       (/** @type {string} */ warning) =>
         html`<${Notice} tone="warn">${warning}<//>`
     )}
     <p class="muted small">
-      It appears on this page once it joins, and binds the token to itself. For
-      failover of the orchestrator rather than more capacity, run members on a
+      Once it joins, the node appears on this page and the token works only for
+      it. For orchestrator failover rather than more capacity, run members on a
       shared PostgreSQL instead (<a
         href=${`${DOCS_URL}/cluster.md#members`}
         target="_blank"
