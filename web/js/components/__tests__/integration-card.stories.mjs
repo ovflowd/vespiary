@@ -133,7 +133,7 @@ export const EmptyGroup = {
     html`<div class="integration-grid">
       <${EmptyIntegrationCard}
         group="git"
-        text="No git accounts: jobs use the daemon user’s own git credentials."
+        text="No git accounts yet. Jobs use the daemon user’s own git credentials."
         label="Connect a git host"
         onConnect=${() => {}}
       />

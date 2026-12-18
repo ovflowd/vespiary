@@ -135,7 +135,7 @@ What a node does is a set of capabilities, each optional:
 | ---------- | --------------------------------------------------------------------------------------------------------- | --------------------- |
 | `agents`   | Leases and runs agent jobs                                                                                | Linux, macOS          |
 | `runners`  | Hosts Claude and GitHub Actions runners, and experimental Codex remote control ([runners.md](runners.md)) | Linux                 |
-| `files`    | Shares folders its own config names                                                                       | Linux, macOS, Windows |
+| `files`    | Shares the folders named in its own config                                                                | Linux, macOS, Windows |
 
 On macOS, `agents` runs local-model jobs only (`ollama` and `mlx`, through OpenCode): a Mac is there
 for its Apple-silicon GPU, and its executor starts jobs detached as the daemon's user, with no

@@ -7,7 +7,7 @@ export const providerId = z.enum(PROVIDER_IDS);
 /** A provider an account can belong to: local models need none. */
 export const accountProviderId = providerId.refine(
   id => !(/** @type {readonly string[]} */ (LOCAL_PROVIDER_IDS).includes(id)),
-  'a local model provider runs on the node itself and needs no account'
+  'local model providers need no account; pick another provider'
 );
 export const nonNegativeInt = z.number().int().min(0);
 export const positiveInt = z.number().int().min(1);
@@ -16,7 +16,7 @@ export const slug = z
   .string()
   .regex(
     /^[a-z0-9][a-z0-9_-]{0,62}$/,
-    'lower-case letters, digits, - and _ only'
+    'up to 63 lowercase letters, digits, - or _, starting with a letter or digit'
   );
 
 export const envMap = z

@@ -237,8 +237,8 @@ export const UsagePage = () => {
       title="Usage"
       description=${
         isProjectLimited()
-          ? "Tokens and cost of your projects' jobs by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
-          : "Tokens and cost by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
+          ? "Tokens your projects' jobs used, what they cost, and how much of each subscription's usage limits is left."
+          : "Tokens used, what they cost, and how much of each subscription's usage limits is left."
       }
     >
       <${UsagePickers} by=${by} since=${since} />

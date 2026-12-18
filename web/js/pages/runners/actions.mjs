@@ -126,7 +126,7 @@ const DeleteSecretChoice = ({ label, onChange }) => {
 
   return html`<${CheckField}
     label=${`Also delete the stored ${label}`}
-    hint="Otherwise it stays stored, encrypted and unused; nothing can reach it once the pool is gone."
+    hint="Otherwise it stays stored, encrypted and unused. Nothing can reach it once the pool is gone."
     checked=${checked}
     onChange=${(/** @type {boolean} */ value) => {
       setChecked(value);

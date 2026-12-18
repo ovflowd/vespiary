@@ -126,6 +126,10 @@ Each release's notes are its section of this file (see
   cell, and a kind with several cards takes the whole row.
 - A loading indicator that fills a card now sits in the middle of it, like the empty state.
 
+- The dashboard's hints, notices and confirmations say things in plain, shorter sentences, and
+  the same thing is worded the same way on every page: empty lists read "No … yet", a secret
+  shown once says it won't be shown again, and roles say what someone can do.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

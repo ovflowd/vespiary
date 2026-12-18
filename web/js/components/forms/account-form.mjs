@@ -46,7 +46,7 @@ const SecretField = ({ kind, value, onInput, error }) => {
     required=${true}
     autocomplete="new-password"
     mono=${true}
-    hint="Stored encrypted with the master key; it is never shown again."
+    hint="Stored encrypted with the master key and never shown again."
     error=${error}
   />`;
 };
@@ -67,7 +67,7 @@ const LabelAndWeight = ({ draft, set, errors }) =>
       label="Label"
       value=${draft.label}
       onInput=${set('label')}
-      placeholder="e.g. team key"
+      placeholder="team key"
       error=${errors.label}
     />
     <${TextField}

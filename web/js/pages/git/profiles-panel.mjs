@@ -64,7 +64,7 @@ const checkProfile = async profile => {
 const removeProfile = async profile => {
   const ok = await confirmAction({
     title: `Remove the git profile “${profile.name}”?`,
-    body: 'Its signing key is deleted. Projects mapped to it must be moved first.',
+    body: 'This deletes its signing key. Move any projects that use it to another profile first.',
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -139,7 +139,7 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
     <${Loaded}
       loading=${loading}
       empty=${profiles.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No profiles">Commits use executor.gitUser of each node. A default profile applies on every node, satellites included.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No profiles yet">Without one, commits use each node’s executor.gitUser. A default profile applies on every node, satellites included.<//><//>`}
     >
       <${DataTable}
         card=${true}

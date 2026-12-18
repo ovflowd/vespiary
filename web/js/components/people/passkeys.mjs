@@ -88,7 +88,7 @@ const removePasskey = async (passkey, reload) => {
   const ok = await confirmAction({
     title: `Remove passkey “${passkey.label}”?`,
     body: passkey.current
-      ? 'This is the passkey you signed in with: you are signed out.'
+      ? 'You signed in with this passkey, so removing it signs you out.'
       : `Its sessions end and it can no longer sign in as ${passkey.person?.name ?? 'anyone'}.`,
     confirmLabel: 'Remove passkey',
     danger: true,
@@ -169,7 +169,7 @@ const InviteItem = ({ invite, reload }) =>
   html`<li class="access-item">
     <${Icon} name="plus" />
     <span class="access-name">
-      <span>Invite link, waiting</span>
+      <span>Invite link, not used yet</span>
       <span class="muted small"
         >Expires <${Time} at=${invite.expiresAt}
       /></span>
@@ -212,7 +212,7 @@ export const PersonPasskeys = ({
     ${
       empty
         ? html`<p class="muted small">
-            None: ${person.name} cannot sign in to the dashboard.
+            No passkeys yet. ${person.name} can’t sign in to the dashboard.
           </p>`
         : html`<ul class="access-list">
             ${passkeys.map(passkey => html`<${PasskeyItem} passkey=${passkey} onEdit=${onEdit} reload=${reload} />`)}
@@ -262,7 +262,7 @@ const AddPasskeyHere = ({ onAdded }) => {
     class="small"
     disabled=${busy || Boolean(problem)}
     aria-busy=${busy ? 'true' : undefined}
-    title=${problem ?? 'Add a passkey on this device, for yourself'}
+    title=${problem ?? 'Add a passkey for yourself on this device'}
     onClick=${add}
   >
     <${Icon} name="key" />Add a passkey here
@@ -308,7 +308,7 @@ export const PasskeyForm = ({ passkey, people, onDone, onCancel }) => {
       onInput=${setLabel}
       required=${true}
       error=${form.errors.label}
-      hint="So you can tell passkeys apart, e.g. “work laptop” or “YubiKey”."
+      hint="Helps you tell passkeys apart, like “work laptop” or “YubiKey”."
     />
     <${SelectField}
       label="Belongs to"
@@ -316,7 +316,7 @@ export const PasskeyForm = ({ passkey, people, onDone, onCancel }) => {
       onChange=${setPerson}
       options=${people.map(item => ({ value: item.id, label: item.name }))}
       error=${form.errors.person}
-      hint="Moving a passkey changes whose it is, and so what it may do: that person’s roles decide."
+      hint="Changing this moves the passkey to that person, so it can do what their roles allow."
     />
     <${FormFooter}
       busy=${form.busy}

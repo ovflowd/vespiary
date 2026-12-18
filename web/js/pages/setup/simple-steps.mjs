@@ -73,8 +73,8 @@ export const AccountsStep = () => {
 
   return html`<div class="stack">
     <p>
-      Give the agents credentials. Add one per provider you picked; add several
-      to spread rate limits.
+      Add an account for each provider you picked. Add more than one account per
+      provider to spread the load across their rate limits.
     </p>
     ${list.length > 0 ? html`<${AddedAccounts} list=${list} onSignIn=${setSigningIn} />` : null}
     <${Card}
@@ -142,8 +142,8 @@ export const ProjectStep = () => {
  */
 export const LinkAdvice = ({ platforms }) =>
   platforms?.length === 0
-    ? html`With no chat channel yet, there is no chat account to link:
-        <a href=${href('/setup/messaging')}>add a chat channel</a> first, or
+    ? html`There is no chat channel yet, so there is no chat account to link.
+        <a href=${href('/setup/messaging')}>Add a chat channel</a> first, or
         link accounts later.`
     : html`Then press <em>Link code</em> and send <code>/link CODE</code> from
         the chat app to prove the chat account is yours.`;
@@ -192,11 +192,11 @@ export const DoneStep = () =>
           >Add a passkey on another device, or invite someone</a
         >
       </li>
-      <li><a href=${href('/settings')}>Fine-tune settings</a></li>
+      <li><a href=${href('/settings')}>Change settings</a></li>
     </ul>
     <p class="muted small">
-      Everything here is also scriptable:
-      <code>vespiary init --non-interactive …</code> sets up the same in one
+      You can also script all of this:
+      <code>vespiary init --non-interactive …</code> does the same setup in one
       command, and every page has a matching <code>vespiary</code> subcommand.
     </p>
   </div>`;

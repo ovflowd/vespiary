@@ -79,10 +79,8 @@ export const PinForm = ({ remote, onDone, onCancel }) => {
       fallback=${html`<p class="muted">The server offered no host key.</p>`}
     >
       <p class="muted">
-        Compare a fingerprint with the server's own (<code
-          >ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code
-        >
-        on it) before pinning.
+        Before pinning, compare the fingerprint with the server's own (run
+        <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> on it).
         ${scan.data?.pinned ? ` The key pinned now is ${scan.data.pinned.fingerprint}.` : ''}
       </p>
       <${KeyChoices}

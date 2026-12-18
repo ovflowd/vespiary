@@ -85,7 +85,7 @@ export const NodeUpdatesPanel = ({ node }) => {
     </div>
     <${AvailableUpdates} node=${row} reload=${reload} />
     <p class="muted small">
-      Installed versions are under Info; every node's updates are on the
+      Installed versions are under Info. Updates for every node are on the
       <a href=${href('/updates')}>Updates</a> page.
     </p>
     <${CliHint} cli=${`vespiary updates ls --node ${node.id}`} />

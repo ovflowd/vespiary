@@ -70,7 +70,7 @@ export const SecurityPage = () => {
 
   return html`<${PageHeader}
       title="Security"
-      description="Who is signed in and what agents may do: sessions, API tokens, the command gate and the audit trail. Passkeys and invites are on the People page, with the person each belongs to, and commit signing is under Integrations → Git."
+      description="Sessions, API tokens, the command gate and the audit log. Passkeys and invites are on the People page, and commit signing is under Integrations → Git."
     >
       <a class="button" href=${href('/people')}>Passkeys and invites</a>
     <//>

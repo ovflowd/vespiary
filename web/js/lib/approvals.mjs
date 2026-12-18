@@ -339,7 +339,7 @@ export const approvalEffect = (approval, context = {}) => {
       return clearEffect(detail);
     case 'runner.job':
       return {
-        text: 'The parked job is queued to run. Denied, withdrawn or expired, it is cancelled.',
+        text: 'The parked job is queued to run. If the approval is denied, withdrawn or expires, the job is cancelled.',
         tone: 'warn',
       };
     case 'node.files.fetch':
@@ -359,12 +359,12 @@ export const approvalEffect = (approval, context = {}) => {
       };
     case 'mcp.confirm':
       return {
-        text: `The MCP client may call ${detail.tool ?? 'the tool'} once more with the same arguments, and it runs.`,
+        text: `The MCP client can call ${detail.tool ?? 'the tool'} once more with the same arguments, and the call runs.`,
         tone: 'danger',
       };
     default:
       return {
-        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does: judge it by the summary.`,
+        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does, so judge it by the summary.`,
         tone: 'info',
       };
   }

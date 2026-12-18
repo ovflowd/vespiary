@@ -252,7 +252,7 @@ export const NodesPage = () => {
     <${Loaded}
       loading=${nodes.loading}
       empty=${list.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No nodes registered" /><//>`}
+      fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >
       <${NodeGrid}
         nodes=${list}

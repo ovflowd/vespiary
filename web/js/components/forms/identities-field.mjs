@@ -61,8 +61,8 @@ export const identityPlatforms = (configured, saved, draft) => {
  */
 const noChannelHint = (label, values) =>
   values.length > 0
-    ? `No ${label} channel is set up, so Vespiary neither hears nor reaches the ids here. Remove them, or set up a ${label} channel.`
-    : `Saving removes their ${label} ids; Cancel keeps them.`;
+    ? `No ${label} channel is set up, so Vespiary can’t hear from or reach these ids. Remove them, or set up a ${label} channel.`
+    : `Saving removes their ${label} ids. Cancel keeps them.`;
 
 /**
  * How to fill in the field: a link code when a channel is set up, otherwise
@@ -75,12 +75,12 @@ const noChannelHint = (label, values) =>
 const IdentitiesIntro = ({ anyChannel, chatSetup }) =>
   anyChannel
     ? html`<p class="muted small">
-        The platform user id of this person. Easier: save, then send them a link
-        code and they reply
+        Enter this person’s user id on each platform. It’s easier to save,
+        create a link code and have them send
         <code>/link CODE</code> from the chat app.
       </p>`
     : html`<p class="muted small">
-        No chat channel is set up yet, so there is no chat account to link.
+        No chat channel is set up yet.
         <a href=${href(chatSetup)}>Set up a chat channel</a>, then link their
         account here or with a link code.
       </p>`;

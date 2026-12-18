@@ -128,7 +128,7 @@ export const CopyButton = ({ text, label = 'Copy', name }) => {
     } catch {
       toastError(
         new Error(
-          'The browser blocked the clipboard: select the text and copy it by hand.'
+          'The browser blocked the clipboard. Select the text and copy it yourself.'
         )
       );
     }
@@ -185,7 +185,7 @@ export const CopyValue = ({ value, label = 'Copy', name, link }) => {
  */
 export const SecretOnce = ({
   value,
-  note = 'Copy it now: it is not shown again.',
+  note = 'Copy it now. It won’t be shown again.',
 }) =>
   html`<div class="stack">
     <${CopyValue} value=${value} />

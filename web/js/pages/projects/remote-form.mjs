@@ -43,7 +43,7 @@ const SambaFields = ({ draft, set, errors }) =>
       value=${draft.protection}
       onChange=${set('protection')}
       options=${PROTECTIONS}
-      hint="Lowering it to signing is recorded as a loosened default in the security docs."
+      hint="Signing alone does not hide the traffic. The security docs list it as a loosened default."
     />`;
 
 /**
@@ -66,7 +66,7 @@ const CredentialFields = ({ draft, set, errors }) =>
             mono=${true}
             spellcheck=${false}
             placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-            hint="Kept encrypted; Vespiary never shows it again. Leave it empty to use a password instead."
+            hint="Stored encrypted and never shown again. Leave it empty to use a password instead."
             error=${errors.privateKey}
           />`
     }
@@ -119,7 +119,7 @@ const ServerFields = ({ draft, set, errors }) =>
         onInput=${set('root')}
         mono=${true}
         placeholder=${draft.kind === 'smb' ? 'top of the share' : 'login folder'}
-        hint="Projects pick folders under it."
+        hint="Projects use folders under it."
         error=${errors.root}
       />
     </div>`;

@@ -177,7 +177,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
     <${Loaded}
       loading=${loading}
       empty=${rows.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No projects">Add a project first.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No projects yet">Add a project first.<//><//>`}
     >
       <${DataTable}
         card=${true}

@@ -299,7 +299,7 @@ const pullProject = async project => {
 const removeProject = async project => {
   const ok = await confirmAction({
     title: `Remove ${project.name}?`,
-    body: 'Vespiary forgets the project and its clone. Jobs still running for it must finish or be cancelled first.',
+    body: 'This removes the project and its clone. Jobs still running for it must finish or be cancelled first.',
     confirmLabel: 'Remove project',
     danger: true,
     typed: project.name,

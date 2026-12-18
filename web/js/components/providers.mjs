@@ -213,7 +213,7 @@ export const ProviderStatus = () => {
     ${
       unsupported
         ? html`<p class="muted small">
-            This daemon does not report CLI detection.
+            This daemon doesn’t report which CLIs are installed.
           </p>`
         : html`<${ErrorNotice}
             error=${providers.error}

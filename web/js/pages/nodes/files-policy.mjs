@@ -56,10 +56,10 @@ export const PolicyControls = ({ node, reload }) => {
   };
 
   return html`<section class="stack">
-    <h3>What the orchestrator may do</h3>
+    <h3>What the orchestrator can do</h3>
     <p class="muted small">
-      Admins act at once here and on the CLI; these narrow what the orchestrator
-      does without asking.
+      These limit what the orchestrator does without asking. What an owner does
+      here or in the CLI takes effect at once.
     </p>
     <div class="row">
       ${POLICY_CHOICES.map(

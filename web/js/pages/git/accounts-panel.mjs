@@ -66,7 +66,7 @@ const testAccount = async account => {
 const removeAccount = async account => {
   const ok = await confirmAction({
     title: `Remove the git account “${account.label}”?`,
-    body: 'Its token or key is deleted. Projects mapped to it must be moved first.',
+    body: 'This deletes its token or key. Move any projects that use it to another account first.',
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -138,7 +138,7 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     <${Loaded}
       loading=${loading}
       empty=${accounts.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No git accounts">Without one, jobs use the git credentials of the daemon's own user. A GitHub App gives each job a one-hour token for its repository only.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No git accounts yet">Without one, jobs use the daemon user's own git credentials. With a GitHub App, each job gets a one-hour token for its repository only.<//><//>`}
     >
       <${DataTable}
         card=${true}

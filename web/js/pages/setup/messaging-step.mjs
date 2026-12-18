@@ -132,8 +132,8 @@ const GroupCard = ({ channel, live, onPicked, onLater }) =>
  */
 const leftToDo = (channel, chat) =>
   channel?.enabled === false
-    ? html`It is disabled: enable it under ${chat} when it should connect.`
-    : html`Its card under ${chat} shows what is left, such as pairing it or
+    ? html`It is disabled. Enable it under ${chat} when you want it to connect.`
+    : html`Its card under ${chat} shows what is left to do, like pairing it or
       picking its group.`;
 
 /**
@@ -158,7 +158,7 @@ const ReadyNotice = ({ channel, ready, onAnother }) => {
     title=${ready ? `${name} is set up` : `${name} is added`}
   >
     <p>
-      ${ready ? html`Test it under ${chat} at any time.` : leftToDo(channel, chat)}
+      ${ready ? html`You can test it under ${chat}.` : leftToDo(channel, chat)}
     </p>
     <button type="button" class="small" onClick=${onAnother}>
       Add another channel
@@ -256,8 +256,8 @@ export const MessagingStep = () => {
 
   return html`<div class="stack">
     <p>
-      Chat is how Vespiary reaches you: progress, questions and approvals in a
-      group, and you can message it back.
+      Vespiary posts progress, questions and approvals to a chat group, and you
+      can reply there.
     </p>
     ${phase === 'form' ? html`<${ExistingChannels} channels=${existing} />` : null}
     <${PhaseView}

@@ -65,12 +65,12 @@ const LOOSENERS = /** @type {const} */ ([
   [
     'persistent',
     'Keep runners between jobs',
-    'No cleanup between jobs: one job can leave something for the next, and jobs can read the registration token.',
+    'No cleanup between jobs. One job can leave something behind for the next, and jobs can read the registration token.',
   ],
   [
     'allowClassicToken',
     'Accept a classic token',
-    'A classic token reaches every repository of its user; a GitHub App or a fine-grained token reaches only what it was given.',
+    'A classic token reaches every repository its user can. A GitHub App or fine-grained token reaches only what it was granted.',
   ],
 ]);
 
@@ -91,7 +91,7 @@ const PlacementFields = ({ draft, setOption, pool, errors }) =>
       hint=${
         pool === null
           ? undefined
-          : 'Changes only while the pool is stopped and no runner of it is left on GitHub.'
+          : 'You can change it only while the pool is stopped and none of its runners are left on GitHub.'
       }
     />
     <div class="row">
@@ -100,7 +100,7 @@ const PlacementFields = ({ draft, setOption, pool, errors }) =>
         value=${draft.options.group}
         onInput=${setOption('group')}
         error=${errors['options.group']}
-        hint="Organizations only; repositories use the default group."
+        hint="Organizations only. Repositories use the default group."
       />
       <${TextField}
         label="Work folder"
@@ -114,7 +114,7 @@ const PlacementFields = ({ draft, setOption, pool, errors }) =>
       values=${draft.options.labels}
       onChange=${setOption('labels')}
       placeholder="gpu"
-      hint="Besides self-hosted, the OS and the architecture, which GitHub adds."
+      hint="GitHub adds self-hosted, the OS and the architecture on its own."
     />`;
 
 /**
@@ -131,7 +131,7 @@ const LimitFields = ({ draft, setOption, errors }) =>
       onInput=${setOption('memory')}
       placeholder="the install's"
       error=${errors['options.memory']}
-      hint="Such as 8G; empty for the install's."
+      hint="For example 8G. Leave empty to use the install's limit."
     />
     <${TextField}
       label="CPU per runner"
@@ -139,7 +139,7 @@ const LimitFields = ({ draft, setOption, errors }) =>
       onInput=${setOption('cpu')}
       placeholder="the install's"
       error=${errors['options.cpu']}
-      hint="Such as 400%; empty for the install's."
+      hint="For example 400%. Leave empty to use the install's limit."
     />
     <${TextField}
       label="Free disk floor (GB)"
@@ -249,7 +249,7 @@ const toOptions = ({ options: given, ...draft }) => {
  */
 export const githubView = {
   label: 'GitHub Actions',
-  hint: 'Workflow jobs of an organization or a repository, one job per runner, each runner its own user and cleaned after every job. Experimental.',
+  hint: 'Experimental. Runs workflow jobs for an organization or repository, one job per runner. Each runner is its own user and is cleaned after every job.',
   usesLabel: false,
   // Vespiary's own error, from registering runners with GitHub.
   lastErrorTerm: 'Last error',

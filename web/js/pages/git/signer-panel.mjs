@@ -71,8 +71,8 @@ export const SignerPanel = () => {
   return html`<div class="stack">
     <${Card} title="Commit signer">
       <p class="muted">
-        Profiles that sign with the commit signer on each node use it. It holds
-        the signing key, so agents get signatures and never the key.
+        Profiles set to sign with the commit signer use it on each node. It
+        holds the signing key, so agents get signatures but never the key.
       </p>
       <${ErrorNotice} error=${signer.error} retry=${signer.reload} />
       ${state}

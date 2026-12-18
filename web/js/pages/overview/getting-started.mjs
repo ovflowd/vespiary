@@ -43,7 +43,7 @@ const loadChecks = async signal => {
     },
     {
       step: 'people',
-      label: 'Link the chat accounts of the people who talk to Vespiary',
+      label: 'Link people’s chat accounts',
       done: people.people.some((/** @type {any} */ person) =>
         Object.values(person.identities).some(
           ids => /** @type {string[]} */ (ids).length > 0

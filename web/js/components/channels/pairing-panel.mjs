@@ -152,8 +152,8 @@ const PairingCode = ({ info, error }) => {
         alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
       />
       <p class="muted small">
-        The code refreshes by itself. Scan it with the phone that should be
-        Vespiary's number.
+        Scan it with the phone whose number Vespiary should use. The code
+        refreshes on its own.
       </p>`;
   }
 

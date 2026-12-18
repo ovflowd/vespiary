@@ -214,7 +214,7 @@ const ChannelNaming = ({
             value=${id}
             onInput=${(/** @type {string} */ value) => onId(slugify(value))}
             placeholder=${suggestedId}
-            hint=${'Used by the CLI, e.g. vespiary messaging test <id>.'}
+            hint=${'The CLI uses it, for example in vespiary messaging test <id>.'}
             mono=${true}
           />`
     }

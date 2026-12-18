@@ -94,7 +94,7 @@ const UsageLimitBanner = ({ current }) => {
       ${
         limited.resetsAt
           ? html`It resets ${dateTime(limited.resetsAt)}.`
-          : 'Its provider gave no reset time; Vespiary retries in an hour.'
+          : 'Its provider gave no reset time, so Vespiary retries in an hour.'
       }
       Running jobs keep going, and chat messages are saved for when it resumes.
       Paused since <${Time} at=${limited.since} />.
@@ -269,7 +269,7 @@ const Hosts = ({ nodes, total }) => {
     <${Loaded}
       loading=${nodes.loading}
       empty=${list.length === 0}
-      fallback=${html`<${Empty} title="No nodes have registered yet" />`}
+      fallback=${html`<${Empty} title="No nodes yet" />`}
     >
       <div class="grid">
         ${list.map(node => html`<${NodeCard} node=${node} />`)}

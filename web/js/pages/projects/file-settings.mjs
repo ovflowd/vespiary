@@ -86,7 +86,7 @@ export const SnapshotSummary = ({ project }) => {
 
   if (!snapshot) {
     return html`<p class="muted small">
-      ${state.loading ? 'Loading the snapshot…' : 'Never pulled yet.'}
+      ${state.loading ? 'Loading the snapshot…' : 'Not pulled yet.'}
     </p>`;
   }
 

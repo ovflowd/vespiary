@@ -37,7 +37,7 @@ const STATE_LABELS = {
 
 /** @type {Record<string, string>} */
 const REQUEST_STATES = {
-  approval: 'waiting for its approval',
+  approval: 'waiting for approval',
   queued: 'queued',
   draining: 'waiting for the node to drain',
   waiting: 'waiting for jobs to finish',
@@ -201,7 +201,7 @@ const PendingRequest = ({ node, reload }) => {
     );
     toast(
       result?.cancelling
-        ? `Asked ${node.name} to cancel; it stays drained until it confirms.`
+        ? `Asked ${node.name} to cancel. It stays drained until it confirms.`
         : `Update on ${node.name} cancelled.`,
       'ok'
     );
@@ -301,7 +301,7 @@ export const checkNode = async node => {
  * and where to read why
  * @returns {Markup} The line, or nothing
  */
-export const UncheckedLine = ({ nodes, where = 'Info says why' }) => {
+export const UncheckedLine = ({ nodes, where = 'See Info for the reason' }) => {
   const names = nodes.flatMap(node =>
     uncheckedItems(node).map(item =>
       nodes.length > 1 ? `${item.label} on ${node.name}` : item.label
@@ -310,7 +310,7 @@ export const UncheckedLine = ({ nodes, where = 'Info says why' }) => {
 
   return names.length > 0
     ? html`<p class="muted small">
-        Could not check the latest version of ${names.join(', ')}: ${where}.
+        Could not check the latest version of ${names.join(', ')}. ${where}.
       </p>`
     : null;
 };
@@ -439,8 +439,8 @@ export const NodeUpdatesCard = ({ node, reload }) => {
       <${AvailableUpdates}
         node=${node}
         reload=${reload}
-        where=${html`its Info, on the <a href=${href('/nodes')}>Nodes</a> page,
-          says why`}
+        where=${html`See its Info on the
+          <a href=${href('/nodes')}>Nodes</a> page for the reason`}
       />
     </div>
   <//>`;

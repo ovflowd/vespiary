@@ -18,20 +18,20 @@ import { IdentitiesField } from './identities-field.mjs';
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
-    'Full control from chat and the dashboard; their messages reach the orchestrator immediately.',
+    'Full control from chat and the dashboard. Their messages reach the orchestrator right away.',
   approver:
-    'May approve or deny risky actions and steer the queue, from chat and the dashboard.',
-  member: 'May ask questions and ask for work; reads the dashboard.',
-  observer: 'May ask questions only; reads the dashboard.',
+    'Can approve or deny risky actions and steer the queue from chat and the dashboard.',
+  member: 'Can read the dashboard, ask questions and request work.',
+  observer: 'Can read the dashboard and ask questions.',
 });
 
 const ACTION_HINTS = /** @type {Record<string, string>} */ ({
-  ask: 'Their messages reach the orchestrator, as questions or information.',
+  ask: 'Their messages reach the orchestrator as questions or information.',
   request:
-    'The orchestrator may queue jobs they ask for, from chat or the dashboard.',
-  approve: 'May approve or deny risky actions, from chat and the dashboard.',
+    'The orchestrator can queue jobs they ask for in chat or the dashboard.',
+  approve: 'Can approve or deny risky actions from chat and the dashboard.',
   queue:
-    'May queue, cancel, park, resume and reprioritize jobs, from chat and the dashboard.',
+    'Can queue, cancel, park, resume and reprioritize jobs from chat and the dashboard.',
 });
 
 const CHAT_LABELS = /** @type {Record<string, string>} */ ({
@@ -99,7 +99,7 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
       label="Set permissions for this person"
       checked=${Boolean(permissions)}
       onChange=${(/** @type {boolean} */ on) => onChange(on ? fromRoles(roles) : null)}
-      hint=${owner ? 'Owners may always do everything, everywhere.' : 'Off: what their roles give, in every project and chat.'}
+      hint=${owner ? 'Owners can always do everything, in every project and chat.' : 'When off, their roles apply in every project and chat.'}
     />
     ${
       permissions && !owner
@@ -125,14 +125,14 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
               values=${permissions.projects ?? []}
               onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
               placeholder="project name"
-              hint="Empty: every project."
+              hint="Leave empty for every project."
             />
             <${ChipsField}
               label="Only these channels"
               values=${permissions.channels ?? []}
               onChange=${(/** @type {string[]} */ values) => patch({ channels: values.length ? values : null })}
               placeholder="channel id"
-              hint="Empty: every messaging channel."
+              hint="Leave empty for every messaging channel."
             />`
         : null
     }
@@ -195,7 +195,7 @@ const AboutFields = ({ draft, set, error }) =>
       rows=${3}
       spellcheck=${true}
       error=${error}
-      hint="Who they are and what they may ask for. The orchestrator reads it as trusted context."
+      hint="Who they are and what they can ask for. The orchestrator treats it as trusted context."
     />`;
 
 /**
@@ -332,7 +332,7 @@ export const PersonForm = ({
       label="Prefer direct messages"
       checked=${draft.preferDm}
       onChange=${set('preferDm')}
-      hint="Questions for this person go to a DM, with an informational copy in the group."
+      hint="Questions for this person go to a DM, with a copy in the group for reference."
     />
     <${FormFooter}
       busy=${form.busy}

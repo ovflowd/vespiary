@@ -36,10 +36,10 @@ export const focusPageTitle = () => {
  */
 const NothingPending = () =>
   html`<${Card}
-    ><${Empty} title="Nothing waits for a decision"
+    ><${Empty} title="Nothing is waiting for a decision"
       ><p class="muted">
-        When an agent, an MCP client or Vespiary itself asks before a risky
-        action, it waits here and in the chat group until someone answers or it
+        When an agent, an MCP client or Vespiary asks before a risky action, the
+        approval shows here and in the chat group until someone answers or it
         expires.
       </p><//
     ><//

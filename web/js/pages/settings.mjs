@@ -27,7 +27,7 @@ const DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events and samples.',
   runners:
-    'Remote runners: health polling, alerts and the approval of jobs their sessions lead to.',
+    'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
 });
 
 /**
@@ -64,7 +64,7 @@ const SectionCard = ({ sections, current }) => {
   if (!Object.hasOwn(sections, current)) {
     return html`<${Card}>
       <${Empty} title=${`There is no settings section named “${current}”`}>
-        <p>Pick one of the sections listed here.</p>
+        <p>Pick a section from the list.</p>
       <//>
     <//>`;
   }

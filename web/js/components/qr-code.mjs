@@ -6,7 +6,7 @@ import { html } from '../lib/html.mjs';
 
 /** What a sign-in's QR code holds, said to screen readers. */
 export const SIGN_IN_QR_ALT =
-  'QR code of the sign-in link: scan it with a phone to open the link there';
+  'QR code of the sign-in link. Scan it to open the link on a phone.';
 
 /**
  * A QR code the daemon drew as SVG, on white so a phone can read it in either

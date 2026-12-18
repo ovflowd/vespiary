@@ -265,6 +265,6 @@ export const ApprovalCard = ({
     </div>
     <${RawDetail} approval=${approval} />
     ${open && onDecide ? html`<${Decisions} approval=${approval} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />` : null}
-    ${pending && !open ? html`<p class="muted small">It ran out and counts as denied: Vespiary marks it expired shortly.</p>` : null}
+    ${pending && !open ? html`<p class="muted small">It timed out and counts as denied. It shows as expired shortly.</p>` : null}
   <//>`;
 };

@@ -10,11 +10,12 @@ import { noCredential, noSecret } from './defaults.mjs';
 const LAUNCHES = [
   {
     value: 'app-server',
-    label: 'app-server: pairing from Vespiary, turns finish on a stop',
+    label:
+      'app-server (pair devices from Vespiary, running turns finish when stopped)',
   },
   {
     value: 'foreground',
-    label: 'foreground: the documented mode, no pairing from Vespiary',
+    label: 'foreground (the documented mode, no pairing from Vespiary)',
   },
 ];
 

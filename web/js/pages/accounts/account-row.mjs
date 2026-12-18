@@ -32,7 +32,7 @@ import { toast } from '../../lib/toast.mjs';
 const removeAccount = async account => {
   const ok = await confirmAction({
     title: `Remove ${account.label}?`,
-    body: 'Its stored credential is deleted. Jobs already running keep their environment.',
+    body: 'This deletes its stored credential. Running jobs keep their environment.',
     confirmLabel: 'Remove account',
     danger: true,
   });

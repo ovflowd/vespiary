@@ -44,8 +44,8 @@ export const ChannelsPanel = () => {
   return html`<div class="stack">
     <div class="row between">
       <p class="muted">
-        WhatsApp, Telegram, Discord and Slack. Chat-wide options (progress
-        level, approvals, attachments, voice notes) are under
+        Connect WhatsApp, Telegram, Discord or Slack. Options for every channel,
+        like progress level, approvals, attachments and voice notes, are in
         <a href=${href('/settings/messaging')}>Settings → messaging</a>.
       </p>
       <button type="button" class="primary" onClick=${() => setAdding(true)}>
@@ -96,7 +96,7 @@ export const MessagingPage = () => {
 
   return html`<${PageHeader}
       title="People"
-      description="The humans Vespiary talks to: their roles, the chat identities that reach them, and the passkeys and invites that sign them in to this dashboard."
+      description="People who use Vespiary, with their roles, chat identities, and the passkeys and invites for signing in to this dashboard."
     >
       <a class="button" href=${href('/integrations/chat')}>Chat channels</a>
     <//>

@@ -43,7 +43,7 @@ const HealthBadge = ({ health }) => {
   if (health === 'asleep') {
     return html`<${Badge}
       tone="neutral"
-      detail="Silent, and runs nothing that needs it up"
+      detail="Not reporting, and runs nothing that needs it awake"
       >asleep<//
     >`;
   }

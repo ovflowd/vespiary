@@ -38,7 +38,7 @@ const EMPTY = /** @type {Record<string, { text: string, label: string }>} */ ({
     label: 'Connect an agent provider',
   },
   git: {
-    text: 'No git accounts: jobs use the daemon user’s own git credentials.',
+    text: 'No git accounts yet. Jobs use the daemon user’s own git credentials.',
     label: 'Connect a git host',
   },
   file: {
@@ -223,7 +223,7 @@ export const IntegrationsList = ({ group, onConnect }) => {
     <${Loaded}
       loading=${list.loading}
       empty=${false}
-      fallback=${html`<${Card}><${Empty} title="No integrations" /><//>`}
+      fallback=${html`<${Card}><${Empty} title="No integrations yet" /><//>`}
     >
       <div class=${group ? 'stack' : 'integration-groups'}>
         ${groups.map(

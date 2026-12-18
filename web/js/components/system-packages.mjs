@@ -33,8 +33,8 @@ const HelperNotice = ({ helper, install }) => {
 
   if (helper === 'unsupported') {
     return html`<p class="muted small">
-      Vespiary upgrades system packages itself only with apt, outside a
-      container: run the commands above.
+      Vespiary upgrades system packages itself only on apt systems outside a
+      container. Run the commands above instead.
     </p>`;
   }
 
@@ -44,7 +44,7 @@ const HelperNotice = ({ helper, install }) => {
     title=${mismatch ? 'The helper is installed for another user or data folder' : 'Vespiary can apply these itself'}
   >
     <p class="small">
-      ${mismatch ? 'Install it again for this daemon: once root runs this on the node, each upgrade is one approval away:' : 'Once root runs this on the node, each upgrade is one approval away:'}
+      ${mismatch ? 'Install it again for this daemon. Run this once as root on the node. After that, each upgrade only needs an approval:' : 'Run this once as root on the node. After that, each upgrade only needs an approval:'}
     </p>
     <div class="copy-command">
       <${CopyValue} value=${install ?? INSTALL_HELPER} label="Copy command" />
@@ -102,7 +102,7 @@ export const SystemPackages = ({ nodeName, system, pending, onApply }) => {
     ${
       packages.length > 0
         ? html`<${DataTable}
-              caption=${`System packages Vespiary may upgrade on ${nodeName}`}
+              caption=${`System packages Vespiary can upgrade on ${nodeName}`}
               class="table-wrap"
               columns=${['Package', 'Installed', 'Candidate']}
             >

@@ -24,7 +24,7 @@ const SOURCE_FIELD = {
   path: {
     label: 'Absolute path',
     placeholder: '/srv/projects/my-app',
-    hint: 'Jobs get their own git worktree when the folder is a git repository; otherwise only read-only jobs run.',
+    hint: 'If the folder is a git repository, each job gets its own worktree. Otherwise only read-only jobs run.',
   },
 };
 
@@ -153,7 +153,7 @@ export const ProjectForm = ({ onDone, onCancel }) => {
       label="Push job branches to the remote"
       checked=${pushBranches}
       onChange=${setPushBranches}
-      hint="Needed in a cluster so work done on one node is visible to the others."
+      hint="Needed in a cluster so the other nodes see work done on this one."
     />
     <${FormFooter}
       busy=${form.busy}

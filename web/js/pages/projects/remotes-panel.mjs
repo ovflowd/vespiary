@@ -76,7 +76,7 @@ const testRemote = async remote => {
 const removeRemote = async remote => {
   const ok = await confirmAction({
     title: `Remove ${remote.name}?`,
-    body: 'Vespiary forgets the server and deletes its stored credential. Projects using it must be removed first.',
+    body: 'This removes the remote and deletes its stored credential. Remove the projects that use it first.',
     confirmLabel: 'Remove remote',
     danger: true,
     typed: remote.name,
@@ -208,9 +208,9 @@ export const RemotesPanel = () => {
       loading=${remotes.loading}
       empty=${list.length === 0}
       fallback=${html`<${Card}
-        ><${Empty} title="No file remotes"
+        ><${Empty} title="No file remotes yet"
           >Add an SFTP server, SCP server or Samba share to import folders from
-          it. Jobs work on a snapshot, and changes go back only after an
+          it. Jobs work on a snapshot, and changes are written back only after
           approval.<//
         ><//
       >`}

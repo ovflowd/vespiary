@@ -204,7 +204,7 @@ export const HistoryView = ({ state }) => {
         type="search"
         value=${search}
         onInput=${setSearch}
-        placeholder="Ref, kind, words or who"
+        placeholder="Ref, kind, summary or person"
       />
     <//>
     <${ErrorNotice} error=${history.error} retry=${history.reload} />

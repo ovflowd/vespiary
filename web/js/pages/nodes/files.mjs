@@ -31,10 +31,10 @@ const MODE_TONES = { read: 'neutral', outbox: 'ok', inbox: 'warn' };
 
 /** What each mode lets the primary do, for the badges' titles. */
 const MODE_HINTS = {
-  read: 'List and fetch; the orchestrator asks a human before each fetch',
-  outbox: 'Files the node drops for Vespiary; fetched without asking',
+  read: 'List and fetch. The orchestrator asks for approval before each fetch',
+  outbox: 'Files the node leaves for Vespiary. Fetched without asking',
   inbox:
-    'New files from Vespiary only; every drop is approved, and the node may hold it for its own person',
+    'New files from Vespiary only. Every drop needs approval, and the node can hold it until someone there accepts it',
 };
 
 /**
@@ -319,7 +319,8 @@ const PendingFiles = ({ node }) => {
       )}
     <//>
     <p class="muted small">
-      Also on the <a href=${href('/approvals')}>Approvals</a> page.
+      You can also decide these on the
+      <a href=${href('/approvals')}>Approvals</a> page.
     </p>
   </section>`;
 };
@@ -353,15 +354,16 @@ const NodeShare = ({ node }) => {
 
   return html`<div class="card-flow">
     <p class="muted small">
-      ${node.name} (${manifest.platform}) shares what its own config names: the
-      primary can narrow it, never widen it. Today: ${bytes(manifest.usedToday)}
-      of ${bytes(manifest.limits.maxBytesPerDay)} moved, inbox quota
-      ${bytes(manifest.limits.inboxQuotaBytes)}.
+      ${node.name} (${manifest.platform}) shares the folders named in its own
+      config. The primary can narrow that, never widen it. Moved today:
+      ${bytes(manifest.usedToday)} of ${bytes(manifest.limits.maxBytesPerDay)}.
+      Inbox quota: ${bytes(manifest.limits.inboxQuotaBytes)}.
     </p>
     ${
       roots.length === 0
         ? html`<p class="muted small">
-            No roots: name some under <code>files.roots</code> in its config.
+            No shared roots. Add them under <code>files.roots</code> in its
+            config.
           </p>`
         : html`<${RootsTable} roots=${roots} open=${open} onOpen=${setOpen} />`
     }
@@ -397,8 +399,7 @@ const FilesOff = ({ node, reload }) => {
 
   if (!supported) {
     return html`<${Notice} tone="info"
-      >${node.name} runs on ${node.platform ?? 'a platform'} that cannot share
-      files.<//
+      >${node.name} can't share files on ${node.platform ?? 'its platform'}.<//
     >`;
   }
 

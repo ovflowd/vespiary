@@ -109,7 +109,7 @@ const ChatIdentity = ({
       onInput=${setId}
       placeholder=${ID_PLACEHOLDERS[platform]}
       error=${error}
-      hint="So Vespiary knows your messages. Or leave it, and send a link code from the People page later."
+      hint="Lets Vespiary recognize your messages. You can leave it empty and link your account from the People page later."
     />
   <//>`;
 };
@@ -221,8 +221,8 @@ const OwnerStep = ({ code, check, onBack }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <p>
-      The first passkey is the owner's: it signs in to this dashboard with full
-      admin rights, and the owner has full control from chat.
+      The first passkey belongs to an owner. Owners can do everything, here and
+      in chat.
     </p>
     <${OwnerFields}
       check=${check}
@@ -234,7 +234,7 @@ const OwnerStep = ({ code, check, onBack }) => {
       label="Name for this passkey"
       value=${draft.label}
       onInput=${set('label')}
-      hint="So you can tell your passkeys apart later, e.g. “work laptop”."
+      hint="Helps you tell your passkeys apart, like “work laptop”."
     />
     <${FormError} message=${form.error} />
     <${FormActions}>
@@ -261,9 +261,9 @@ export const FirstPasskeyPage = () => {
 
   return html`<${AuthCard} title="Welcome to Vespiary">
     <p>
-      Let's secure the dashboard first. You'll create a
-      <strong>passkey</strong> (Touch ID, Windows Hello, a phone or a security
-      key): it is the only way to sign in here.
+      First, create a <strong>passkey</strong> to secure the dashboard. It can
+      be Touch ID, Windows Hello, a phone or a security key, and it is the only
+      way to sign in here.
     </p>
     <${SupportNotice} />
     ${

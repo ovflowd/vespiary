@@ -71,7 +71,7 @@ const DoctorCard = () => {
  */
 const NoPools = ({ add }) =>
   html`<${Card}>
-    <${Empty} title="No runner pools">
+    <${Empty} title="No runner pools yet">
       <p>
         Switch on the runners capability of a node on the Nodes page, install
         the slots there as root, then add a pool. Each kind has its own slots
@@ -146,9 +146,8 @@ export const RunnersPanel = () => {
   return html`<div class="stack">
     <div class="row between">
       <p class="muted">
-        Self-hosted runner pools on your nodes, of every kind: each slot runs as
-        a user of its own. Jobs that follow a runner session's requests wait for
-        your approval.
+        Self-hosted runner pools on your nodes. Each slot runs as its own user.
+        Jobs that act on a runner session's requests wait for your approval.
       </p>
       <button
         type="button"

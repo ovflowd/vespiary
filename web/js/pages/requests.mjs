@@ -150,8 +150,8 @@ export const RequestsPage = ({ id }) => {
       title="Requests"
       description=${
         isProjectLimited()
-          ? 'Your messages for the orchestrator, and the answers. Others’ may be about any project, so you see only yours.'
-          : 'Messages for the orchestrator from people and agents, and the answers.'
+          ? 'Your messages to the orchestrator and its answers. You see only your own, since other people’s can be about any project.'
+          : 'Messages to the orchestrator from people and agents, and its answers.'
       }
     >
       <${ComposeButton} onClick=${() => setComposing(true)} />
@@ -173,7 +173,7 @@ export const RequestsPage = ({ id }) => {
         <${Loaded}
           loading=${list.loading}
           empty=${items.length === 0}
-          fallback=${html`<${Empty} title=${status === 'open' ? 'Nothing waiting' : 'No closed requests'} />`}
+          fallback=${html`<${Empty} title=${status === 'open' ? 'No open requests' : 'No closed requests'} />`}
         >
           <${RequestList} items=${items} status=${status} selected=${id} />
         <//>

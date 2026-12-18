@@ -60,7 +60,7 @@ const TypedRepo = ({ account, onPick, onBack }) => {
         required=${true}
         mono=${true}
         placeholder=${account.method === 'ssh' ? `git@${account.host}:org/repo.git` : `https://${account.host}/org/repo.git`}
-        hint=${`${account.label} reaches git only, so its repositories cannot be listed.`}
+        hint=${`${account.label} has git access only, with no API to list its repositories.`}
       />
       <div class="row"><button type="submit" class="primary">Next</button></div>
     </form>
