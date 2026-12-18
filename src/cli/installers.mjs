@@ -28,10 +28,10 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+[\w.-]*$/;
  * default everywhere because it needs no shell pipe and works the same on
  * every target; `native` runs the vendor's install script (downloaded to a
  * file, then run with bash). `nativeVersionFlag` is how that script takes a
- * version: null for a positional argument. `npmScripts` marks a package whose
- * own install script fetches its binary: npm 12 blocks install scripts unless
- * allowed, which leaves a placeholder that fails with ENOEXEC, so only that
- * package's scripts are allowed.
+ * version: null for a positional argument. The npm step allows the agent
+ * package's own install script and no other: npm 12 blocks install scripts
+ * unless allowed, and Claude Code, Grok and OpenCode fetch their native binary
+ * in theirs, leaving a placeholder that fails with ENOEXEC without it.
  */
 export const AGENTS = Object.freeze({
   claude: {
@@ -60,7 +60,6 @@ export const AGENTS = Object.freeze({
     label: 'OpenCode',
     binary: 'opencode',
     npm: '@opencode/cli',
-    npmScripts: true,
     tags: ['latest'],
     native: 'https://opencode.ai/v2/install',
     nativeBin: '.opencode/bin',
@@ -215,9 +214,7 @@ const npmStep = ({ name, version }, prefix) => ({
     prefix,
     '--no-fund',
     '--no-audit',
-    ...('npmScripts' in AGENTS[name]
-      ? [`--allow-scripts=${AGENTS[name].npm}`]
-      : []),
+    `--allow-scripts=${AGENTS[name].npm}`,
     `${AGENTS[name].npm}@${version}`,
   ],
   script: null,

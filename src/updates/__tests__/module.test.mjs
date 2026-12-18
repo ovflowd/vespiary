@@ -145,6 +145,7 @@ describe('updates module', () => {
       '/home/v/.local',
       '--no-fund',
       '--no-audit',
+      '--allow-scripts=@anthropic-ai/claude-code',
       '@anthropic-ai/claude-code@2.0.0',
     ]);
     const undrained = await daemon.services.nodes.get(nodeId);
