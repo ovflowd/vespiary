@@ -1,5 +1,11 @@
 {
-  "*.{mjs,js}": ["oxlint --deny-warnings --fix", "oxfmt"],
-  "*.{json,yml,yaml}": ["oxfmt"],
-  "*.md": ["oxfmt", "node scripts/lint-markdown.mjs"]
+  "*.{mjs,js}": [
+    "oxlint --deny-warnings --fix",
+    "oxfmt --no-error-on-unmatched-pattern"
+  ],
+  "*.{json,yml,yaml}": ["oxfmt --no-error-on-unmatched-pattern"],
+  "*.md": [
+    "oxfmt --no-error-on-unmatched-pattern",
+    "node scripts/lint-markdown.mjs"
+  ]
 }
