@@ -430,6 +430,21 @@ hr {
 .card.flush > header {
   padding: 0.9rem 1.1rem 0;
 }
+/* A card with a row of controls in its header, such as an orchestrator's
+   State: when they do not fit beside the title they move under it together,
+   instead of leaving the title centred beside two lines of buttons. */
+.card.controls-card > header {
+  flex-wrap: wrap;
+}
+/* On a phone they always go under it, and fill each line they take. */
+@media (max-width: 600px) {
+  .card.controls-card > header > .row {
+    flex: 1 1 100%;
+  }
+  .card.controls-card > header > .row > * {
+    flex: 1 1 auto;
+  }
+}
 
 .grid {
   display: grid;
@@ -975,10 +990,6 @@ tbody tr:hover {
   background: var(--surface-2);
 }
 
-/* The orchestrator whose details the page shows below the list. */
-tbody tr.selected {
-  background: var(--accent-soft);
-}
 td.num,
 th.num {
   text-align: right;
@@ -1344,6 +1355,82 @@ dialog header h2 {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
+}
+/* TabBar: tabs with an action at the end of their row (Add orchestrator).
+   The bar draws the line under both, and the tabs scroll on their own. */
+.tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+}
+/* A shadow at each end the tabs scroll past shows the row goes on. Each
+   shadow stays at its edge; a cover in the page colour scrolls with the
+   tabs and hides it while the row is scrolled to that end. The shadows sit
+   a pixel in from the edge, where a cover rounded to whole pixels still
+   hides them. */
+.tab-bar > .tabs {
+  min-width: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+  background:
+    linear-gradient(to right, var(--bg) 50%, transparent) left / 2rem 100%
+      no-repeat local,
+    linear-gradient(to left, var(--bg) 50%, transparent) right / 2rem 100%
+      no-repeat local,
+    radial-gradient(
+        farthest-side at 0 50%,
+        color-mix(in srgb, var(--text) 22%, transparent),
+        transparent
+      )
+      left 1px center / 0.75rem 100% no-repeat scroll,
+    radial-gradient(
+        farthest-side at 100% 50%,
+        color-mix(in srgb, var(--text) 22%, transparent),
+        transparent
+      )
+      right 1px center / 0.75rem 100% no-repeat scroll;
+}
+.tab-bar > button {
+  flex: none;
+}
+/* On a phone the action keeps its icon and leaves the room to the tabs; its
+   name stays for screen readers. */
+@media (max-width: 600px) {
+  .tab-bar-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+/* TabLabel: a tab's name with its state as a badge. */
+.tab-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.tab-label > .badge {
+  margin-inline-end: 0;
+}
+/* The badge of a tab not selected keeps its colour but not its fill, so the
+   selected tab is what draws the eye. */
+.tabs [role='tab'][aria-selected='false'] .tab-label > .badge {
+  background: transparent;
+}
+/* The comma screen readers hear between name and state. Inline and clipped,
+   not .sr-only's absolute box, which Chromium names with a space on both
+   sides ("main , working"). */
+.tab-label-sep {
+  clip-path: inset(50%);
+  font-size: 1px;
+  white-space: nowrap;
+}
+.routing-note {
+  margin: -0.25rem 0 1rem;
 }
 
 /* Wizard */

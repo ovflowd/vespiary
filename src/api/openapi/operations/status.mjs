@@ -35,7 +35,9 @@ export const STATUS_OPERATIONS = [
     path: `${V1}/board`,
     id: 'getBoard',
     tag: 'Status',
-    summary: "Read the orchestrator's status board",
+    summary: "Read the status board and each orchestrator's section",
+    description:
+      "The whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
     roles: READ,
   },
   {

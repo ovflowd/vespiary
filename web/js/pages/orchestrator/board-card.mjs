@@ -1,0 +1,88 @@
+import { Markdown } from '../../components/markdown.mjs';
+import { Card, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+
+/** @import { Markup, Resource } from '../../types.d.ts' */
+
+/**
+ * @typedef {object} BoardView
+ * @property {string} text - The Markdown to show
+ * @property {number | null} updatedAt - When it was written
+ * @property {string | null} updatedBy - Who wrote it, for a board written
+ * whole; an orchestrator's own section needs no name
+ */
+
+/**
+ * What an orchestrator's tab shows of the board: its own section, or the
+ * whole board when it was written whole (by a human, or before orchestrators
+ * kept sections).
+ *
+ * @param {any} data - GET /board
+ * @param {string} id - The orchestrator
+ * @returns {BoardView} The text and when it was written
+ */
+export const boardOf = (data, id) => {
+  /** @type {{ id: string, text: string, updatedAt: number | null }[]} */
+  const sections = data.sections ?? [];
+  if (sections.length === 0) {
+    return {
+      text: data.text ?? '',
+      updatedAt: data.updatedAt ?? null,
+      updatedBy: data.updatedBy ?? null,
+    };
+  }
+
+  const own = sections.find(section => section.id === id);
+
+  return {
+    text: own?.text ?? '',
+    updatedAt: own?.updatedAt ?? null,
+    updatedBy: null,
+  };
+};
+
+/**
+ * When the board shown was written, and by whom when that is not the
+ * orchestrator itself.
+ *
+ * @param {{ view: BoardView }} props - The board shown
+ * @returns {Markup} The note, or nothing before the first write
+ */
+const Written = ({ view }) => {
+  if (!view.updatedAt) {
+    return null;
+  }
+
+  return html`<span class="muted small"
+    >${view.updatedBy ? `by ${view.updatedBy} · ` : ''}<${Time}
+      at=${view.updatedAt}
+  /></span>`;
+};
+
+/**
+ * One orchestrator's part of the status board, as it published it.
+ *
+ * @param {{ id: string, board: Resource<any> }} props - The orchestrator,
+ * and the page's GET /board, which every tab shares
+ * @returns {Markup} The card
+ */
+export const BoardCard = ({ id, board }) => {
+  const view = board.data ? boardOf(board.data, id) : null;
+  /** @type {Markup} */
+  let body = html`<${Loading} />`;
+  if (view?.text) {
+    body = html`<${Markdown} text=${view.text} />`;
+  } else if (view) {
+    body = html`<p class="muted">${id} has not published a status yet.</p>`;
+  } else if (board.error) {
+    body = null;
+  }
+
+  return html`<${Card}
+    title="Board"
+    actions=${view ? html`<${Written} view=${view} />` : null}
+  >
+    <${ErrorNotice} error=${board.error} retry=${board.reload} />
+    ${body}
+  <//>`;
+};

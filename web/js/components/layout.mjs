@@ -238,14 +238,15 @@ const signOutOrToast = async () => {
 
 /**
  * Closes the mobile navigation on every page change, and moves focus to the new
- * page's title (not on first load).
+ * page's title: not on first load, nor when the path changed to another tab of
+ * the same page.
  *
  * @param {(open: boolean) => void} setNavOpen - Opens or closes the navigation
  * @returns {void}
  */
 const usePageFocus = setNavOpen => {
   const first = useRef(true);
-  const path = location.value.path;
+  const { path, keepFocus } = location.value;
   useEffect(() => {
     setNavOpen(false);
 
@@ -255,7 +256,21 @@ const usePageFocus = setNavOpen => {
       return;
     }
 
-    requestAnimationFrame(() => document.getElementById('page-title')?.focus());
+    // A click does not focus a button in every browser, so the page says
+    // when it stays.
+    if (keepFocus) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      // The arrow keys on a tab list whose page keeps the tab in the path
+      // (Integrations) must keep moving along the tabs.
+      if (document.activeElement?.getAttribute('role') === 'tab') {
+        return;
+      }
+
+      document.getElementById('page-title')?.focus();
+    });
   }, [path]);
 };
 

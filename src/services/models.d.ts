@@ -431,3 +431,12 @@ export interface Board {
   updatedAt: number | null;
   updatedBy: string | null;
 }
+
+/** One orchestrator's own part of the board. */
+export interface BoardSection {
+  /** The orchestrator that wrote it. */
+  id: string;
+  text: string;
+  /** When it last wrote it; null for a section written before this was kept. */
+  updatedAt: number | null;
+}

@@ -8,7 +8,7 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
-import { DASH, duration, plural } from '../../lib/format.mjs';
+import { compact, DASH, duration, plural, usd } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 
@@ -31,7 +31,8 @@ const SCREEN_HINTS = Object.freeze({
 const StateBadges = ({ data }) =>
   html`<div class="row">
     <${StateBadge} state=${data.state} />
-    ${data.busy ? html`<${Badge} tone="info" plain=${true}>working<//>` : null}
+    ${data.busy && data.state !== 'working' ? html`<${Badge} tone="info" plain=${true}>working<//>` : null}
+    ${data.usageLimited ? html`<${Badge} tone="warn" plain=${true}>paused on a usage limit<//>` : null}
     ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>waiting on a dialog<//>` : null}
     ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>disabled in settings<//>` : null}
   </div>`;
@@ -48,6 +49,23 @@ const nodeOf = data => {
     thisNode && data.node === thisNode.id ? thisNode.name : (data.node ?? DASH);
 
   return `${name}${data.leader ? ' (leader)' : ''}`;
+};
+
+/**
+ * Its tokens today, with their cost when the provider reports one.
+ *
+ * @param {any} data - GET /orchestrator/status
+ * @returns {string} e.g. `4.4M · $18.42`, or a dash before its first turn
+ */
+const tokensToday = data => {
+  const usage = data.usageToday;
+  if (!usage) {
+    return DASH;
+  }
+
+  const tokens = compact(usage.inputTokens + usage.outputTokens);
+
+  return usage.costUsd ? `${tokens} · ${usd(usage.costUsd)}` : tokens;
 };
 
 /**
@@ -95,20 +113,24 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Usage limits"
       ><${UsageWindows} windows=${data.usageWindows}
     /><//>
+    <${Entry} term="Holds"
+      >${plural(data.claims ?? 0, 'request or finished job', 'requests and finished jobs')}<//
+    >
+    <${Entry} term="Tokens today">${tokensToday(data)}<//>
     <${Entry} term="Node">${nodeOf(data)}<//>
     ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
     <${StateHistory} data=${data} />
   <//>`;
 
 /**
- * The orchestrator's state card.
+ * The orchestrator's state card, with its controls in the header.
  *
  * @param
- * {{ state: { data: any, error: Error | null, loading: boolean, reload: () => Promise<void> } }}
- * props - The status resource
+ * {{ state: { data: any, error: Error | null, loading: boolean, reload: () => Promise<void> }, actions?: Markup }}
+ * props - The status resource, and the buttons that act on the session
  * @returns {Markup} The card
  */
-export const StateCard = ({ state }) => {
+export const StateCard = ({ state, actions }) => {
   /** @type {Markup} */
   let body = null;
   if (state.data) {
@@ -117,7 +139,7 @@ export const StateCard = ({ state }) => {
     body = html`<${Loading} />`;
   }
 
-  return html`<${Card} title="State">
+  return html`<${Card} title="State" class="controls-card" actions=${actions}>
     <${ErrorNotice}
       error=${state.error}
       retry=${state.reload}

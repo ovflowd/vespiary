@@ -176,6 +176,10 @@ describe('API server', () => {
     });
     const boardBody = await expectJson(board, 200);
     assert.equal(boardBody.updatedBy, 'token:orch');
+    const read = await d.httpFetch('/api/v1/board', { token });
+    const readBody = await expectJson(read, 200);
+    assert.equal(readBody.text, 'busy');
+    assert.deepEqual(readBody.sections, [], 'a whole board has no sections');
   });
 
   it('drives the queue over REST', async () => {

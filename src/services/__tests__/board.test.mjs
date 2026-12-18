@@ -62,6 +62,46 @@ for (const driver of DRIVERS) {
       assert.equal(after.text, 'second back', "a human's write drops them");
     });
 
+    it('lists each section with when its orchestrator wrote it', async () => {
+      const none = await t.services.board.sections();
+      assert.deepEqual(none, []);
+      const first = t.clock.now();
+      await t.services.board.set(
+        'second here',
+        { by: 'token:orchestrator:second' },
+        { section: 'second' }
+      );
+      t.clock.advance(60_000);
+      await t.services.board.set(
+        'main here',
+        { by: 'token:orchestrator' },
+        { section: 'main' }
+      );
+      const both = await t.services.board.sections();
+      assert.deepEqual(both, [
+        { id: 'main', text: 'main here', updatedAt: first + 60_000 },
+        { id: 'second', text: 'second here', updatedAt: first },
+      ]);
+
+      await t.services.board.dropSection('second', { by: 'cli' });
+      const left = await t.services.board.sections();
+      assert.deepEqual(
+        left.map(section => section.id),
+        ['main']
+      );
+      const times = await t.store.get(
+        "SELECT value FROM kv WHERE namespace = 'board' AND key = 'sectionTimes'"
+      );
+      assert.deepEqual(
+        Object.keys(JSON.parse(String(times?.value))),
+        ['main'],
+        "a removed orchestrator's write time goes with its section"
+      );
+      await t.services.board.set('a human wrote this', { by: 'cli' });
+      const whole = await t.services.board.sections();
+      assert.deepEqual(whole, [], 'a whole board has no sections');
+    });
+
     it('gives each section a share, so a long one never refuses the others', async () => {
       const long = 'x'.repeat(90_000);
       await t.services.board.set(

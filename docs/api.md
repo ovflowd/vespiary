@@ -129,14 +129,14 @@ outside the reference.
 
 The instance at a glance, the orchestrator board, usage and the audit log.
 
-| Route               | Who          | What                                 |
-| ------------------- | ------------ | ------------------------------------ |
-| `GET /status`       | read         | Show the instance at a glance        |
-| `GET /board`        | read         | Read the orchestrator's status board |
-| `PUT /board`        | orchestrator | Replace the board's text             |
-| `GET /usage`        | read         | Report tokens and cost               |
-| `GET /usage/limits` | read         | List the usage windows last seen     |
-| `GET /audit`        | admin        | Read the audit log                   |
+| Route               | Who          | What                                                  |
+| ------------------- | ------------ | ----------------------------------------------------- |
+| `GET /status`       | read         | Show the instance at a glance                         |
+| `GET /board`        | read         | Read the status board and each orchestrator's section |
+| `PUT /board`        | orchestrator | Replace the board's text                              |
+| `GET /usage`        | read         | Report tokens and cost                                |
+| `GET /usage/limits` | read         | List the usage windows last seen                      |
+| `GET /audit`        | admin        | Read the audit log                                    |
 
 ### Events
 

@@ -217,6 +217,18 @@ Each release's notes are its section of this file (see
   it (`verification_uri_complete`, as GitLab does) gets that link drawn. The link and the code stay
   on screen as text.
 
+- The Orchestrators page has a tab per orchestrator instead of a table with a highlighted row. Each
+  tab names its orchestrator with the state in words (working, idle, usage limit, needs login or
+  disabled), and its panel holds all of it: state, holds, tokens today and usage limits, start,
+  restart, stop and nudge, provider and model, remove, its own part of the board and its pane.
+  "Add orchestrator" sits at the end of the tab row, and how work is shared is a note under it once
+  there are several. A row with more tabs than fit scrolls the open one into view and shades the
+  ends it scrolls past. The open tab is in the URL (`#/orchestrator/<id>`), so reloads and links
+  land on it, and the Overview's Open goes to `main`'s. Moving between tabs, by click or arrow key,
+  leaves focus on the tab instead of moving it to the page heading; the arrow keys on the
+  Integrations page's tabs do too. `GET /board` also returns each orchestrator's section of the
+  board with when it last wrote it (`sections`), empty when the board was written whole.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

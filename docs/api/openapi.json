@@ -223,8 +223,8 @@
         "tags": [
           "Status"
         ],
-        "summary": "Read the orchestrator's status board",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "summary": "Read the status board and each orchestrator's section",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
         "responses": {
           "200": {
             "description": "OK",

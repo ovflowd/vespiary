@@ -32,6 +32,7 @@ import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
 import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
+import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';
 import { GettingStarted } from './overview/getting-started.mjs';
 
@@ -187,7 +188,7 @@ const OrchestratorCard = ({ current, leader }) => {
 
   return html`<${Card}
     title="Orchestrator"
-    actions=${html`<a class="button small" href=${href('/orchestrator')}>Open</a>`}
+    actions=${html`<a class="button small" href=${href(orchestratorPath(MAIN))}>Open</a>`}
   >
     ${
       orchestrator
