@@ -32,6 +32,29 @@ const EXPIRED =
 const LIMITED =
   'Your permissions limit you to some projects, and an MCP client reads all of them: ask an owner to connect it.';
 
+/**
+ * What someone signed in with a passkey of no person is told: such a passkey,
+ * stored by a cluster member on an older version, reads only, and a grant
+ * must name who approved it so it can follow them.
+ */
+const NO_PERSON =
+  'This passkey belongs to nobody on People, so it cannot connect an MCP client: ask an owner to move it to you (vespiary auth move).';
+
+/**
+ * Why a dashboard session may not connect an MCP client, or null when it
+ * may.
+ *
+ * @param {Auth} auth - The signed-in session
+ * @returns {string | null} What to tell them
+ */
+const consentRefusal = auth => {
+  if (!auth.personId) {
+    return NO_PERSON;
+  }
+
+  return isProjectLimited(auth) ? LIMITED : null;
+};
+
 /** What each role may do, as the consent page says it. */
 const ROLE_TEXT = {
   observer:
@@ -311,8 +334,10 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     return signInPage(reply, { client, again: request.url });
   }
 
-  if (isProjectLimited(request.auth)) {
-    return sendError(reply, 403, LIMITED);
+  const refused = consentRefusal(request.auth);
+
+  if (refused) {
+    return sendError(reply, 403, refused);
   }
 
   const id = randomToken(18);
@@ -401,8 +426,10 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
     return sendError(reply, 400, EXPIRED);
   }
 
-  if (isProjectLimited(auth)) {
-    return sendError(reply, 403, LIMITED);
+  const refused = consentRefusal(auth);
+
+  if (refused) {
+    return sendError(reply, 403, refused);
   }
 
   const pending = await store.takeRequest(form.request ?? '');

@@ -181,6 +181,24 @@ const grantsOf = async (deps, clientId) => {
 };
 
 /**
+ * The live refresh tokens of the grants a person approved.
+ *
+ * @param {StoreDeps} deps - The services and clock
+ * @param {string} personId - The person, by id
+ * @returns {Promise<RefreshRecord[]>} Their records
+ */
+const grantsApprovedBy = async (deps, personId) => {
+  const now = deps.clock.now();
+  const found = await entries(deps, KV.refresh);
+
+  return found
+    .map(entry => /** @type {RefreshRecord} */ (entry.value))
+    .filter(
+      record => record.approvedById === personId && record.expiresAt > now
+    );
+};
+
+/**
  * A registered client.
  *
  * @param {StoreDeps} deps - The services
@@ -390,6 +408,7 @@ export const createOAuthStore = deps =>
     pruneClients,
     removeClient,
     grantsOf,
+    grantsApprovedBy,
     getClient,
     saveClient,
     touchClient,

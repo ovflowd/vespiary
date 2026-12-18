@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 import { requireRead } from '../auth/guard.mjs';
-import { eventScope } from '../auth/scope.mjs';
+import { accessHolds, eventScope } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
 import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
-import { openSse } from '../sse.mjs';
+import { closeWhenAccessEnds, openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -212,21 +212,19 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
 };
 
 /**
- * A sender of live events in their order, each as the caller may hear of it:
- * a caller limited to some projects is sent an event once its subject is
- * looked up, and the events after it wait for that. Once its permissions
+ * A sender of live events in their order, each as the caller may hear of it,
+ * once its access still holds (`accessHolds`): a caller limited to some
+ * projects is sent an event once its subject is looked up, and the events
+ * after it wait for that. Once the caller's session, token or permissions
  * change the stream ends, and the browser reconnects under the new ones.
  *
  * @param {SseStream} stream - The stream
- * @param {EventScope | null} scope - The caller's scope, null for all
+ * @param {{ scope: EventScope | null, holds: () => Promise<boolean> }} access
+ * - The caller's scope, null for all, and the check of its access
  * @param {(error: unknown) => void} onError - Called when a lookup fails
  * @returns {(event: VespiaryEvent) => void} The sender
  */
-const liveSender = (stream, scope, onError) => {
-  if (!scope) {
-    return event => stream.send(frame(event));
-  }
-
+const liveSender = (stream, { scope, holds }, onError) => {
   /** @type {Promise<void>} */
   let previous = Promise.resolve();
 
@@ -241,15 +239,15 @@ const liveSender = (stream, scope, onError) => {
     await before;
 
     try {
-      const holds = await scope.holds();
+      const holding = await holds();
 
-      if (!holds) {
+      if (!holding) {
         stream.close();
 
         return;
       }
 
-      const shown = await scope.filter(event);
+      const shown = await heard(scope?.filter ?? null, event);
 
       if (shown && !stream.closed()) {
         stream.send(frame(shown));
@@ -278,12 +276,23 @@ const liveSender = (stream, scope, onError) => {
 const streamEvents = async (ctx, request, reply) => {
   const query = validate(streamQuery, request.query, 'query');
   const since = resumeFrom(request, query.since);
-  const scope = await eventScope(ctx.services, authOf(request));
+  const auth = authOf(request);
+  const scope = await eventScope(ctx.services, auth);
+  const holds = await accessHolds(ctx.services, auth);
   const stream = openSse(request, reply, { streams: ctx.streams });
-  const send = liveSender(stream, scope, error => {
+  /**
+   * Ends the stream when a lookup of the caller's access or scope fails.
+   *
+   * @param {unknown} error - The failure
+   * @returns {void}
+   */
+  const fail = error => {
     request.log.warn({ err: error }, 'event scope lookup failed');
     stream.close();
-  });
+  };
+  const send = liveSender(stream, { scope, holds }, fail);
+
+  closeWhenAccessEnds(stream, holds, fail);
 
   /** @type {VespiaryEvent[] | null} */
   let buffer = [];

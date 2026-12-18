@@ -3,7 +3,7 @@ import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
-/** @import { PersonAction } from '#services/types.d.ts' */
+/** @import { PersonAction, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
 /** What each action lets a dashboard session do, for refusals. */
@@ -25,6 +25,24 @@ const ACTION_TEXT = /** @type {const} */ ({
  */
 export const sessionRole = roles =>
   roles.includes('owner') ? 'admin' : 'observer';
+
+/**
+ * A dashboard session as a caller.
+ *
+ * @param {WebSession} session - The session, with its passkey's person
+ * @returns {Auth} The caller, as its person's roles make it
+ */
+export const authOfSession = session => ({
+  role: sessionRole(session.personRoles),
+  actor: `passkey:${session.userLabel ?? session.credentialId ?? 'unknown'}`,
+  via: 'web',
+  sessionHash: session.idHash,
+  credentialId: session.credentialId,
+  personId: session.personId,
+  personName: session.personName,
+  personRoles: session.personRoles,
+  personPermissions: session.personPermissions,
+});
 
 /**
  * What a caller may do: an admin everything; a dashboard session of anyone

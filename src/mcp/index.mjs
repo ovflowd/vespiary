@@ -1,4 +1,5 @@
 import { OAUTH_SWEEP_MS } from '#api/auth/oauth/constants.mjs';
+import { followApprover } from '#api/auth/oauth/grants.mjs';
 import {
   registerOAuthAdminRoutes,
   registerOAuthRoutes,
@@ -29,6 +30,8 @@ export const createMcpModule = (options = {}) => {
   const sessions = options.sessions ?? createSessions();
   /** @type {NodeJS.Timeout[]} */
   let timers = [];
+  /** @type {(() => void) | null} */
+  let unfollow = null;
 
   return {
     name: 'mcp',
@@ -48,7 +51,8 @@ export const createMcpModule = (options = {}) => {
      * Ends idle sessions every minute, so a session whose client left or
      * whose token was revoked does not wait for the next one to open, and
      * drops expired OAuth state every hour, so it does not wait for the next
-     * token or registration.
+     * token or registration. Makes the grants a person approved follow
+     * their roles and permissions as soon as those change.
      *
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
@@ -56,6 +60,13 @@ export const createMcpModule = (options = {}) => {
     async start(ctx) {
       const log = ctx.log.child({ component: 'mcp' });
       const oauth = createOAuthStore(ctx);
+
+      unfollow = ctx.services.people.onAccessChange(personId =>
+        followApprover(
+          { services: ctx.services, store: oauth, clock: ctx.clock },
+          personId
+        )
+      );
 
       timers = [
         every(
@@ -72,11 +83,15 @@ export const createMcpModule = (options = {}) => {
       ];
     },
     /**
-     * Stops the sweeps and ends this node's sessions.
+     * Stops the sweeps and the grants following people, and ends this
+     * node's sessions.
      *
      * @returns {Promise<void>}
      */
     async stop() {
+      unfollow?.();
+      unfollow = null;
+
       for (const timer of timers) {
         clearInterval(timer);
       }
