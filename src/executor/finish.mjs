@@ -170,6 +170,8 @@ const commitAndPush = async (runtime, item, settings) => {
   try {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
+      project: grant.pushProject,
+      account: grant.transport,
       job,
       push,
       gitUser: grant.identity ?? settings.gitUser,
@@ -234,11 +236,19 @@ const saveBranch = async (runtime, item, metadata) => {
       error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
     };
   }
+  if (git.error) {
+    git.error = scrubText(git.error);
+  }
   Object.assign(metadata, {
+    repositoryIdentity: workspace.repositoryIdentity ?? null,
     commit: git.commit,
     commits: git.commits,
     committed: git.committed,
     pushed: git.pushed,
+    pushSkipped:
+      item.state.localBranches && !git.error && git.commits > 0
+        ? 'project-disabled'
+        : null,
     // Null, not absent: completing merges into the old metadata, so a clean
     // run must overwrite the error an earlier one left.
     gitError: git.error,

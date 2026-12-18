@@ -168,6 +168,7 @@ export const liveSnapshot = async call => {
       state: job.state,
       finishedAt: job.finishedAt,
       pushError: job.pushError,
+      pushSkipped: job.pushSkipped,
     })),
     approvals: parts.approvals.map(approval => ({
       ref: approval.ref,

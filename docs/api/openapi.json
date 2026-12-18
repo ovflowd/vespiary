@@ -1546,7 +1546,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1838,7 +1838,7 @@
           "Jobs"
         ],
         "summary": "Read a job's result report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1980,6 +1980,44 @@
           "agent"
         ],
         "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/jobs/{id}/push": {
+      "post": {
+        "operationId": "pushJob",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Push a finished job's branch",
+        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/jobs/delete": {
@@ -4676,7 +4714,7 @@
           "Projects"
         ],
         "summary": "Add a project",
-        "description": "Roles: `admin`.\n\nOn a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
+        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4698,6 +4736,19 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 2000
+                      },
+                      "autoPush": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        ]
                       },
                       "defaultBranch": {
                         "anyOf": [
@@ -6425,7 +6476,7 @@
           "Projects"
         ],
         "summary": "Import a project from a Git account",
-        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
         "requestBody": {
           "required": true,
           "content": {

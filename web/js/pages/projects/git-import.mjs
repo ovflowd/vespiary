@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
 
 import {
-  CheckField,
   ChipsField,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { PushSelect } from '../../components/forms/project-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
@@ -140,17 +140,12 @@ const ProfileField = ({ value, onChange }) => {
 /**
  * Whether jobs push their branches and get gh or glab, as the account allows.
  *
- * @param {{ account: any, repo: any, push: boolean, setPush: (value: boolean) => void, tools: boolean, setTools: (value: boolean) => void }}
- * props - The account, the repository and the two options with their setters
+ * @param {{ account: any, push: boolean | undefined, setPush: (value: boolean | undefined) => void, tools: boolean, setTools: (value: boolean) => void }}
+ * props - The account and the two options with their setters
  * @returns {Markup} The fields
  */
-const GitOptions = ({ account, repo, push, setPush, tools, setTools }) =>
-  html`<${CheckField}
-      label="Push job branches to the remote"
-      checked=${push}
-      onChange=${setPush}
-      hint=${repo.canPush === false ? 'This credential cannot push to the repository.' : undefined}
-    />
+const GitOptions = ({ account, push, setPush, tools, setTools }) =>
+  html`<${PushSelect} value=${push} onChange=${setPush} />
     <${JobToolsField}
       tools=${account.jobTools}
       checked=${tools}
@@ -193,7 +188,8 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
     profile: '',
   });
   const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
-  const [push, setPush] = useState(false);
+  const initial = /** @type {boolean | undefined} */ (undefined);
+  const [push, setPush] = useState(initial);
   const [tools, setTools] = useState(false);
   const form = useSubmit(async () => {
     const project = await api.post(
@@ -231,7 +227,6 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
     <${GitOptions}
       account=${account}
-      repo=${repo}
       push=${push}
       setPush=${setPush}
       tools=${tools}

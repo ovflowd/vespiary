@@ -54,6 +54,7 @@ export interface Job {
    * succeeded), or null.
    */
   pushError: string | null;
+  pushSkipped: 'project-disabled' | null;
   /** The 1-based place among queued jobs (queue listings only). */
   position?: number;
 }

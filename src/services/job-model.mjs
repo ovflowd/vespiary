@@ -6,32 +6,37 @@ import { fromJson, num } from './utils.mjs';
 /** @import { Job, JobState, LeasedJob } from './types.d.ts' */
 
 /**
- * Why a finished job's branch was not saved or pushed, from the `gitError` its
- * executor recorded. A satellite reports its metadata unchecked, so anything
- * but a non-empty string counts as no error.
+ * Older executors recorded only the commit, push flag and Git error. File
+ * snapshots also stay local, but have their own write approval instead.
  *
- * @param {Record<string, unknown>} metadata - The job's result metadata
- * @returns {string | null} The reason, or null when the branch is fine
+ * @param {Record<string,unknown>} metadata - Untrusted executor result
+ * @returns {Pick<Job,'metadata'|'pushError'|'pushSkipped'>} Branch outcome
  */
-export const pushErrorOf = metadata => {
+export const branchOutcome = metadata => {
   const error = metadata.gitError;
-
-  return typeof error === 'string' && error.trim()
-    ? scrubText(error.trim(), Infinity)
-    : null;
-};
-
-/**
- * Removes credentials from failures reported in satellite metadata.
- *
- * @param {Record<string,unknown>} metadata - Job metadata
- * @returns {Record<string,unknown>} Metadata for storage or delivery
- */
-export const cleanJobMetadata = metadata => {
-  const error = metadata.gitError;
-  return typeof error === 'string'
-    ? { ...metadata, gitError: scrubText(error, Infinity) }
-    : metadata;
+  const pushError =
+    typeof error === 'string' && error.trim()
+      ? scrubText(error.trim(), Infinity)
+      : null;
+  const local =
+    metadata.pushed === false &&
+    !pushError &&
+    typeof metadata.commit === 'string' &&
+    typeof metadata.commits === 'number' &&
+    metadata.commits > 0 &&
+    !('sourceWrite' in metadata) &&
+    !metadata.sourceWriteError;
+  const skipped =
+    metadata.pushSkipped === 'project-disabled' ||
+    metadata.pushSkipped === undefined;
+  return {
+    metadata:
+      typeof error === 'string'
+        ? { ...metadata, gitError: scrubText(error, Infinity) }
+        : metadata,
+    pushError,
+    pushSkipped: local && skipped ? 'project-disabled' : null,
+  };
 };
 
 /**
@@ -73,8 +78,7 @@ export const toJob = row => ({
   error: row.error ? scrubText(row.error, Infinity) : (row.error ?? null),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
-  metadata: cleanJobMetadata(fromJson(row.metadata, {})),
-  pushError: pushErrorOf(fromJson(row.metadata, {})),
+  ...branchOutcome(fromJson(row.metadata, {})),
 });
 
 /**

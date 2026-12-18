@@ -89,7 +89,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Import a project from a Git account',
     description:
-      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
     roles: ADMIN,
     body: importSchema,
     status: 201,

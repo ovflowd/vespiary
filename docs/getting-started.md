@@ -133,6 +133,13 @@ remaining step and return at `#/setup` to continue.
 
 ## 6. Give it work
 
+For new Git projects, `init --project` checks the host's default Git account. Without a default,
+it can map a matching account with push access or try a Git dry run with the daemon user's
+credentials. Local paths and sources without push access keep
+branches local. Review **Projects → Edit** before starting work. In a cluster, Git jobs still
+push branches so other nodes can fetch them. If pushing was off, use
+`vespiary jobs push <job-id>` to publish a saved commit later.
+
 ```sh
 vespiary queue add -p web "The date picker shows the wrong month on the 31st. Find out why, fix it, add a test."
 vespiary jobs logs <job-id> -f

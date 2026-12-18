@@ -1,0 +1,139 @@
+import { join } from 'node:path';
+
+import { conflict } from '#core/errors.mjs';
+import { pathExists } from '#core/fs.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
+import { buildGrant, releaseGrants } from '#git/grant.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
+import { prepareTransport } from '#git/transport.mjs';
+import { scrubText } from '#services/logs.mjs';
+import { isFileProject } from '#services/projects.mjs';
+
+import { HARDENED_GIT } from './constants.mjs';
+import { git, gitEnvironmentFrom } from './git.mjs';
+import { publish } from './publish.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
+
+/**
+ * Rejects jobs without a saved commit, including jobs from older nodes
+ * whose metadata cannot be trusted to have the expected types.
+ *
+ * @param {Job} job - Job to publish
+ * @returns {string} Full commit id
+ */
+const savedCommit = job => {
+  const { commit, commits, pushed } = job.metadata;
+  if (
+    job.state !== 'succeeded' ||
+    job.mode !== 'rw' ||
+    !job.branch ||
+    pushed !== false ||
+    !Number.isSafeInteger(commits) ||
+    commits < 1 ||
+    typeof commit !== 'string' ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)
+  ) {
+    throw conflict('job has no unpushed commit');
+  }
+  return commit;
+};
+
+/**
+ * Checks the local clone and branch before requesting a fresh credential.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {import('#services/types.d.ts').Project} project - Job's project
+ * @param {string} commit - Saved object
+ * @returns The verified target and git options
+ */
+const pushTarget = async (ctx, project, commit) => {
+  const cwd =
+    project.sourceKind === 'git'
+      ? ctx.paths.repo(project.name)
+      : project.source;
+  if (project.sourceKind === 'git') {
+    const cloned = await pathExists(join(cwd, '.git'));
+    const redirected = await pathExists(join(cwd, '.git', 'commondir'));
+    if (!cloned || redirected) {
+      throw conflict('the original project clone is unavailable');
+    }
+  }
+  const options = { cwd, env: gitEnvironmentFrom(ctx.env ?? process.env) };
+  await git([...HARDENED_GIT, 'cat-file', '-e', `${commit}^{commit}`], options);
+  return options;
+};
+
+/**
+ * Publishes the recorded object even after worktree cleanup. Never use HEAD
+ * here, since the clone or a later job can be on a different commit.
+ *
+ * @param {ModuleContext} ctx - The daemon handling the request
+ * @param {string} id - Finished job
+ * @returns {Promise<Job>} The job after a successful push
+ */
+const pushOnce = async (ctx, id) => {
+  const { services, paths, log } = ctx;
+  const job = await services.jobs.get(id);
+  if (job.state === 'succeeded' && job.metadata.pushed === true) {
+    return job;
+  }
+  const commit = savedCommit(job);
+  if (job.leaseNode !== ctx.nodeId) {
+    throw conflict(
+      `push this branch on the node that ran the job: ${job.leaseNode}`
+    );
+  }
+  const project = await services.projects.get(job.projectId);
+  if (isFileProject(project)) {
+    throw conflict('file projects use write approvals');
+  }
+  const deps = { services, host: hostDeps(ctx), log };
+  try {
+    const options = await pushTarget(ctx, project, commit);
+    const grant = await buildGrant(deps, {
+      jobId: id,
+      projectId: project.id,
+      purpose: 'push',
+      mode: job.mode,
+    });
+    const transport = await prepareTransport(paths.home, grant.transport);
+    try {
+      if (!grant.pushProject) {
+        throw conflict('missing project for push');
+      }
+      await publish({
+        project: grant.pushProject,
+        account: grant.transport,
+        identity: job.metadata.repositoryIdentity,
+        id,
+        recordedBranch: job.branch,
+        branch: job.branch,
+        commit,
+        options,
+        env: { ...options.env, ...transport.env },
+      });
+    } finally {
+      await transport.dispose();
+    }
+  } catch (error) {
+    const message = scrubText(/** @type {Error} */ (error).message);
+    await services.jobs.recordPush(job, message);
+    throw conflict(message);
+  } finally {
+    await releaseGrants(deps, id);
+  }
+  return services.jobs.recordPush(job, null);
+};
+
+const pushes = createKeyedLocks();
+
+/**
+ * Keep concurrent requests from publishing or releasing each other's grants.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Finished job
+ * @returns {Promise<Job>} Recorded result
+ */
+export const pushJob = (ctx, id) => pushes.run(id, () => pushOnce(ctx, id));

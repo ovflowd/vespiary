@@ -816,11 +816,14 @@ describe('MCP server', () => {
   });
 
   it('reports projects without embedded credentials, usage and nodes', async () => {
-    await d.services.projects.create({
-      name: 'secret-repo',
-      sourceKind: 'git',
-      source: 'https://user:hunter2@git.example.com/org/repo.git',
-    });
+    await assert.rejects(
+      d.services.projects.create({
+        name: 'secret-repo',
+        sourceKind: 'git',
+        source: 'https://user:hunter2@git.example.com/org/repo.git',
+      }),
+      /credential-free/
+    );
     const projects = await ok(clients.observer, 'list_projects');
     assert.doesNotMatch(projects.text, /hunter2/);
     assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);

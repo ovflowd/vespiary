@@ -200,6 +200,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `GET /jobs/:id/result`  | read, agent | Read a job's result report             |
 | `GET /jobs/:id/usage`   | read, agent | Report a job's token usage             |
 | `GET /jobs/:id/samples` | read, agent | Read a job's CPU and memory samples    |
+| `POST /jobs/:id/push`   | admin       | Push a finished job's branch           |
 | `DELETE /jobs/:id`      | admin       | Delete a finished job from the history |
 | `POST /jobs/delete`     | admin       | Delete finished jobs from the history  |
 

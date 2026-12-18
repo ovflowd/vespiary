@@ -391,8 +391,11 @@ export const queueTools = [
           ? `\n  result: ${job.resultSummary.replaceAll(/\s+/g, ' ').slice(0, 300)}`
           : '';
         const error = job.error ? `\n  error: ${job.error.slice(0, 300)}` : '';
-        const push = job.pushError
-          ? `\n  branch not pushed: ${job.pushError.replaceAll(/\s+/g, ' ').slice(0, 300)}`
+        const reason = job.pushSkipped
+          ? 'this project keeps branches local'
+          : job.pushError;
+        const push = reason
+          ? `\n  branch not pushed: ${reason.replaceAll(/\s+/g, ' ').slice(0, 300)}`
           : '';
 
         return `${jobLine(job, names)}${summary}${error}${push}`;

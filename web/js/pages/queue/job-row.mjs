@@ -61,7 +61,9 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     <td>${project}</td>
     <td>
       <${StateBadge} state=${job.state} />
-      <${PushBadge} reason=${job.pushError} />
+      <${PushBadge}
+        reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
+      />
     </td>
     <td class="small">
       ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}

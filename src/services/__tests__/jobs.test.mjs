@@ -5,7 +5,25 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { branchOutcome } from '../job-model.mjs';
+
 /** @import { JobQuery } from '../types.d.ts' */
+
+it('recognizes earlier local commits without flagging unchanged jobs or file snapshots', () => {
+  const old = {
+    commit: 'a'.repeat(40),
+    commits: 1,
+    pushed: false,
+    gitError: null,
+  };
+  assert.equal(branchOutcome(old).pushSkipped, 'project-disabled');
+  assert.equal(branchOutcome({ ...old, commits: 0 }).pushSkipped, null);
+  assert.equal(branchOutcome({ ...old, sourceWrite: null }).pushSkipped, null);
+  assert.equal(
+    branchOutcome({ ...old, gitError: 'rejected' }).pushSkipped,
+    null
+  );
+});
 
 for (const driver of DRIVERS) {
   describe(`jobs service (${driver})`, () => {

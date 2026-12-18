@@ -1,0 +1,42 @@
+import { conflict } from '#core/errors.mjs';
+
+import { toJob } from './job-model.mjs';
+import { lockJob, reload } from './queue/rows.mjs';
+import { toJson } from './utils.mjs';
+
+/** @import { Job, JobsDeps } from './types.d.ts' */
+
+/**
+ * Records a manual push without losing unrelated annotations or updating a
+ * different attempt.
+ *
+ * @param {JobsDeps} deps - Store and clock
+ * @param {Job} job - The attempt pushed
+ * @param {string | null} error - Remote rejection, or null on success
+ * @returns {Promise<Job>} Updated job
+ */
+export const recordPush = async (deps, job, error) => {
+  return deps.tx.run(async () => {
+    const row = await lockJob(deps, job.id);
+    const current = toJob(row);
+    if (
+      current.state !== job.state ||
+      current.attempts !== job.attempts ||
+      current.metadata.commit !== job.metadata.commit ||
+      current.metadata.pushed
+    ) {
+      throw conflict('job changed while pushing');
+    }
+    const metadata = {
+      ...current.metadata,
+      pushed: error === null,
+      gitError: error,
+      pushSkipped: null,
+    };
+    await deps.store.run(
+      'UPDATE jobs SET metadata = ?, updated_at = ? WHERE id = ?',
+      [toJson(metadata), deps.clock.now(), job.id]
+    );
+    return reload(deps, job.id);
+  });
+};

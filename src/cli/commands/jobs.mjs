@@ -54,7 +54,7 @@ const printLogs = async (ctx, id) => {
 };
 
 /**
- * Registers `jobs ls` and `jobs show`.
+ * Registers `jobs ls`, `jobs show` and `jobs push`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} jobs - The `jobs` command
@@ -103,6 +103,16 @@ const registerListing = (io, jobs) => {
       printJobTable(ctx.out, { jobs: data.jobs, names });
       printPageNote(ctx.out, data);
     });
+  });
+
+  const push = jobs
+    .command('push')
+    .argument('<id>', JOB_ID)
+    .description("push a finished job's existing commit");
+  bind(io, clientOptions(push), async (ctx, id) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/push`, {});
+    ctx.out.result(job, () => ctx.out.success(`Pushed ${job.branch}`));
   });
 
   const show = jobs

@@ -84,3 +84,26 @@ export const rewriteConfig = (host, transport) => {
  * @returns {string} `https://host/owner/repo`
  */
 export const repoWebUrl = repo => `https://${repo.host}/${repo.path}`;
+
+/**
+ * Only SSH may name a login. Query strings can carry signed credentials.
+ *
+ * @param {string} source - Git URL or local path
+ * @returns {boolean} Whether it can safely appear in Git arguments
+ */
+export const safeSource = source => {
+  if (/[\s\0?#\\]/.test(source) || source.startsWith('-')) {
+    return false;
+  }
+  if (!source.includes('://')) {
+    return source.startsWith('/') || SCP_LIKE.test(source);
+  }
+  const url = URL.parse(source);
+  return (
+    !!url &&
+    ['https:', 'http:', 'git:', 'ssh:', 'file:'].includes(url.protocol) &&
+    !url.password &&
+    (!url.username ||
+      (url.protocol === 'ssh:' && /^[\w.-]+$/.test(url.username)))
+  );
+};

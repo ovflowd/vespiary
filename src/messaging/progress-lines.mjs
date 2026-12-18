@@ -59,6 +59,12 @@ const jobLine = (type, data, job) => {
         `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${truncate(String(data.text ?? ''), PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
+      if (data.pushSkipped === 'project-disabled') {
+        return [
+          1,
+          `✅ Done ${job} (branch not pushed: this project keeps branches local)`,
+        ];
+      }
       return [
         1,
         `\u2705 Done ${job}${data.branchNotPushed ? ' (branch not pushed)' : ''}`,

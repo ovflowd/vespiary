@@ -11,8 +11,9 @@ import {
   mintInstallationToken,
   revokeInstallationToken,
 } from '#git/minting.mjs';
-import { parseRemote } from '#git/remote.mjs';
+import { parseRemote, safeSource } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { scrubText } from '#services/logs.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -239,12 +240,12 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
 /**
  * The credential the account gives git, for `git ls-remote`.
  *
- * @param {GitImportDeps} deps - Services and host access
+ * @param {import('#git/credentials.mjs').CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {{ host: string, path: string }} repo - The repository
  * @returns {Promise<Transport>} The credential
  */
-const transportFor = async (deps, account, repo) => {
+export const transportFor = async (deps, account, repo) => {
   if (account.method === 'ssh') {
     const privateKey = await accountSecret(deps.services, account);
 
@@ -273,6 +274,9 @@ const transportFor = async (deps, account, repo) => {
  * @returns {Promise<BranchList>} The branches and the default
  */
 const lsRemoteBranches = async (deps, account, url) => {
+  if (!safeSource(url)) {
+    throw invalid('use a credential-free Git URL');
+  }
   const repo = parseRemote(url);
 
   if (!repo) {
@@ -302,7 +306,7 @@ const lsRemoteBranches = async (deps, account, url) => {
 
     if (result.code !== 0) {
       throw invalid(
-        `git could not read ${url} with ${account.label}: ${(result.error ?? result.stderr).trim().slice(0, 300)}`
+        `git could not read ${url} with ${account.label}: ${scrubText((result.error ?? result.stderr).trim(), 300)}`
       );
     }
 
@@ -318,10 +322,11 @@ const lsRemoteBranches = async (deps, account, url) => {
  * @param {GitImportDeps} deps - Services and host access
  * @param {string} account - The account
  * @param {string} repo - `owner/repo` or GitLab's id
+ * @param {boolean} [refresh] - Query the host before choosing push defaults
  * @returns {Promise<HostRepo>} The repository
  */
-const findRepo = async (deps, account, repo) => {
-  const { repos } = await accountRepos(deps, account);
+const findRepo = async (deps, account, repo, refresh = false) => {
+  const { repos } = await accountRepos(deps, account, { refresh });
   const found = repos.find(item => item.path === repo || item.id === repo);
 
   if (!found) {
@@ -411,20 +416,20 @@ export const importSchema = z.strictObject({
  * @param {GitImportDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {string} repo - `owner/repo`, GitLab's id, or a URL
- * @returns {Promise<string>} The URL
+ * @returns {Promise<{source:string, push:boolean | null}>} Clone URL and push permission
  */
 const cloneUrl = async (deps, account, repo) => {
   if (repo.includes(':')) {
-    return repo;
+    return { source: repo, push: null };
   }
 
-  const found = await findRepo(deps, account.id, repo);
+  const found = await findRepo(deps, account.id, repo, true);
   const url =
     account.method === 'ssh'
       ? (found.sshUrl ?? `git@${account.host}:${found.path}.git`)
       : (found.cloneUrl ?? `https://${account.host}/${found.path}.git`);
 
-  return url;
+  return { source: url, push: found.canPush };
 };
 
 /**
@@ -442,7 +447,7 @@ const cloneUrl = async (deps, account, repo) => {
 export const importGitProject = async (deps, input) => {
   const data = parseInput(importSchema, input, 'import');
   const account = await deps.services.git.getAccount(data.account);
-  const source = await cloneUrl(deps, account, data.repo);
+  const { source, push } = await cloneUrl(deps, account, data.repo);
   if (data.tools) {
     assertJobTools({ account, repo: parseRemote(source) });
   }
@@ -454,7 +459,9 @@ export const importGitProject = async (deps, input) => {
     defaultBranch: data.branch ?? null,
     setupCommand: data.setupCommand ?? null,
     labels: data.labels ?? [],
-    pushBranches: data.pushBranches ?? false,
+    ...(push !== false && data.pushBranches === undefined
+      ? { autoPush: account.id }
+      : { pushBranches: data.pushBranches ?? false }),
   });
 
   try {

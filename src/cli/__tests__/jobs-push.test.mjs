@@ -77,6 +77,16 @@ describe('jobs whose branch was not pushed', () => {
     assert.match(listed.text(), /succeeded, not pushed/);
   });
 
+  it('distinguishes keeping a branch local from a rejection', () => {
+    const shown = capture();
+    printJob(
+      shown.out,
+      { ...job(null), pushSkipped: 'project-disabled' },
+      new Map()
+    );
+    assert.match(shown.text(), /this project keeps branches local/);
+  });
+
   it('print no push line for a branch that is fine', () => {
     const shown = capture();
     printJob(shown.out, job(null), new Map());

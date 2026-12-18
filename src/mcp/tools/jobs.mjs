@@ -67,7 +67,9 @@ export const jobTools = [
         lines.push(`error: ${clip(job.error, 1000)}`);
       }
 
-      if (job.pushError) {
+      if (job.pushSkipped) {
+        lines.push('branch not pushed: this project keeps branches local');
+      } else if (job.pushError) {
         lines.push(`branch not pushed: ${clip(job.pushError, 1000)}`);
       }
 

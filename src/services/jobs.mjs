@@ -17,6 +17,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { recordPush } from './job-push.mjs';
 import { checkJobs, jobDigest } from './job-set.mjs';
 import {
   bindOperations,
@@ -267,12 +268,15 @@ const readFile = async (deps, id, kind, options = {}) => {
  * @returns {Promise<string | null>} The result, or null when there is none
  */
 const readResult = async (deps, id) => {
-  await get(deps, id);
+  const job = await get(deps, id);
+  const note = job.pushSkipped
+    ? "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n"
+    : '';
 
   const text = await readTextFile(deps.paths.job(id).result);
 
   if (text !== null) {
-    return text;
+    return note + text;
   }
 
   const row = await deps.store.get(
@@ -280,7 +284,7 @@ const readResult = async (deps, id) => {
     [id]
   );
 
-  return row?.text ?? null;
+  return row ? note + row.text : note.trim() || null;
 };
 
 /**
@@ -595,5 +599,6 @@ export const createJobsService = (deps, { projects }) =>
       preview,
       remove,
       removeOne,
+      recordPush,
     }
   );

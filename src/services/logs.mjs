@@ -52,6 +52,8 @@ const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
 /** A URL's `user:password@`, and its query and fragment. */
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#]+@/gi;
 const URL_QUERY = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s?#]+)[?#]\S*/gi;
+const SECRET_HEADER =
+  /\b((?:[\w-]+-)?(?:token|api-key|auth-key))\s*:\s*[^\r\n]+/gi;
 const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 
 /** `token <value>`, as GitHub's authorization header has it. */
@@ -87,6 +89,7 @@ export const scrubText = (text, max = MAX_LOG_TEXT) => {
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
     .replaceAll(KNOWN_TOKENS, '[redacted]')
+    .replaceAll(SECRET_HEADER, '$1: [redacted]')
     .replaceAll(BEARER, '$1 [redacted]')
     .replaceAll(TOKEN_HEADER, '$1 [redacted]')
     .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');

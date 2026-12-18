@@ -50,6 +50,11 @@ describe('progress reporter', () => {
       title: 'Signed change',
       branchNotPushed: true,
     });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAE5',
+      title: 'Local change',
+      pushSkipped: 'project-disabled',
+    });
     await emit(h, 'job.failed', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAC3',
       title: 'Broken',
@@ -65,6 +70,7 @@ describe('progress reporter', () => {
       batch.text,
       /Done `AAAAD4` Signed change \(branch not pushed\)/
     );
+    assert.match(batch.text, /Local change .*keeps branches local/);
     assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
     assert.doesNotMatch(batch.text, /Queued thing|dummy123/);
     assert.equal(groups(h).length, 1);

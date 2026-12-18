@@ -105,7 +105,7 @@ export const withPosition = async (client, job) => {
  * @returns {string} The styled state
  */
 const stateText = (out, job) => {
-  if (job.pushError) {
+  if (job.pushError || job.pushSkipped) {
     return out.style('yellow', `${job.state}, not pushed`);
   }
 
@@ -157,6 +157,21 @@ export const printPageNote = (out, { jobs, total, offset = 0 }) => {
 };
 
 /**
+ * Explains why a branch stayed local.
+ *
+ * @param {any} job - The job
+ * @returns {[string, unknown][]} Push details
+ */
+const pushDetails = job => {
+  const reason =
+    job.pushError ??
+    (job.pushSkipped
+      ? "this project keeps branches local. Turn on pushing in the project's settings."
+      : null);
+  return reason ? [['push', `branch not pushed: ${reason}`]] : [];
+};
+
+/**
  * Prints one job in detail.
  *
  * @param {Output} out - The output
@@ -188,15 +203,6 @@ export const printJob = (out, job, names) => {
     job.state === 'queued'
       ? [/** @type {[string, unknown]} */ (['position', job.position])]
       : [];
-  const push = job.pushError
-    ? [
-        /** @type {[string, unknown]} */ ([
-          'push',
-          `branch not pushed: ${job.pushError}`,
-        ]),
-      ]
-    : [];
-
   out.pairs([
     ['id', job.id],
     ['title', job.title],
@@ -218,7 +224,7 @@ export const printJob = (out, job, names) => {
     ['finished', formatTime(job.finishedAt)],
     ['exit code', job.exitCode],
     ['error', job.error],
-    ...push,
+    ...pushDetails(job),
     ['summary', job.resultSummary],
     ...(job.metadata?.rerunOf
       ? [/** @type {[string, unknown]} */ (['rerun of', job.metadata.rerunOf])]

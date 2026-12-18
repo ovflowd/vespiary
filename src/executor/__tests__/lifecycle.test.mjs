@@ -13,6 +13,7 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { pushJob } from '../push-job.mjs';
 import { stateFile } from '../state.mjs';
 
 describe('executor lifecycle', () => {
@@ -170,6 +171,51 @@ describe('executor lifecycle', () => {
     );
   });
 
+  it('explains a local commit and pushes it later without rerunning the job', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const project = await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      autoPush: true,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    assert.equal(project.pushBranches, false);
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
+      { by: 'test' }
+    );
+    await assert.rejects(pushJob(h.ctx, job.id), /no unpushed commit/);
+    await executor.start();
+    const done = await waitForState(h.services, job.id, ['succeeded']);
+    assert.equal(done.pushSkipped, 'project-disabled');
+    assert.equal(done.pushError, null);
+    const result = await h.services.jobs.readResult(job.id);
+    assert.match(result ?? '', /keeps branches local/);
+    // The remote accepted the object but the database write failed.
+    const record = t.mock.method(h.services.jobs, 'recordPush', () => {
+      throw new Error('recording failed');
+    });
+    await assert.rejects(pushJob(h.ctx, job.id), /recording failed/);
+    record.mock.restore();
+    assert.equal(
+      git(source, ['rev-parse', `vespiary/${job.id}`]),
+      done.metadata.commit
+    );
+    const sent = await pushJob(h.ctx, job.id);
+    assert.equal(sent.metadata.pushed, true);
+    assert.equal(sent.pushSkipped, null);
+    const repeated = await pushJob(h.ctx, job.id);
+    assert.deepEqual(repeated.metadata, sent.metadata);
+  });
+
   it('a job whose push is rejected still succeeds, with the reason as its pushError', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
@@ -177,7 +223,7 @@ describe('executor lifecycle', () => {
     const hook = join(source, '.git', 'hooks', 'pre-receive');
     await writeFile(
       hook,
-      '#!/bin/sh\necho "GH013: Commits must have verified signatures." >&2\nexit 1\n'
+      '#!/bin/sh\necho "GH013: Commits must have verified signatures. https://user:leaked@example.org ghp_leaked PRIVATE-TOKEN: leaked Bearer leaked arbitrary-leaked" >&2\nexit 1\n'
     );
     await chmod(hook, 0o755);
     const executor = h.executor();
@@ -210,12 +256,21 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.committed, true);
     assert.equal(done.metadata.pushed, false);
-    assert.match(done.pushError ?? '', /GH013/);
+    assert.equal(done.pushError, 'git transport failed: rejected (GH013)');
+    assert.doesNotMatch(JSON.stringify(done.metadata), /leaked/);
     assert.equal(
       git(source, ['branch', '--list', `vespiary/${job.id}`]),
       '',
       'the branch never reached the remote'
     );
+    assert.equal(done.pushSkipped, null);
+    await assert.rejects(pushJob(h.ctx, job.id), /GH013/);
+    const rejected = await h.services.jobs.get(job.id);
+    assert.doesNotMatch(JSON.stringify(rejected.metadata), /leaked/);
+    await chmod(hook, 0o644);
+    const sent = await pushJob(h.ctx, job.id);
+    assert.equal(sent.pushError, null);
+    assert.equal(sent.metadata.pushed, true);
   });
 
   it('a clean push clears the push error an earlier run left', async t => {

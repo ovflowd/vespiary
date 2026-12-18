@@ -1,7 +1,9 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
+import { safeSource } from '#git/remote.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
@@ -44,6 +46,9 @@ const mkdirShared = async (context, dir) => {
  * @returns {Promise<string>} The shared clone's directory
  */
 export const syncClone = async (context, project, auth = {}) => {
+  if (!safeSource(project.source)) {
+    throw invalid('use a credential-free Git URL');
+  }
   const { isolated, env } = context;
   const repoDir = context.paths.repo(project.name);
   const commonDir = join(repoDir, '.git');

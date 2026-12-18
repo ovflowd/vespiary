@@ -58,7 +58,7 @@ describe('vespiary init (non-interactive)', () => {
       '--max-jobs',
       '2',
       '--project',
-      'web=https://example.com/web.git@main',
+      'web=git://example.com/web.git@main',
       '--project',
       'local=./repo',
       '--owner',
@@ -279,6 +279,7 @@ describe('vespiary init (non-interactive)', () => {
       );
       const web = await run(['projects', 'show', 'web', '--json']);
       assert.equal(web.json().defaultBranch, 'main');
+      assert.equal(web.json().pushBranches, false);
       const accounts = await run(['accounts', 'ls', '--json']);
       assert.doesNotMatch(accounts.stdout, /sk-init-openai/);
       assert.equal(accounts.json().accounts.length, 2);
@@ -311,8 +312,27 @@ describe('vespiary init (non-interactive)', () => {
       assert.equal(channel.json().value.group, '-1001234567890');
       assert.match(channel.json().value.secrets.botToken, /^secret:/);
 
+      const { git } = daemon.ctx.services;
+      const account = await git.createAccount({
+        label: 'docs',
+        host: 'example.com',
+        hostType: 'github',
+        method: 'token',
+        secret: 'test',
+      });
+      await git.recordAccountCheck(account.id, {
+        check: {
+          status: 'ok',
+          at: Date.now(),
+          detail: 'can push',
+          missing: [],
+          repos: [
+            { repo: 'team/docs', ok: true, canWrite: true, detail: 'can push' },
+          ],
+        },
+      });
       const again = await cli(
-        [...args, '--project', 'docs=https://example.com/docs.git'],
+        [...args, '--project', 'docs=https://example.com/team/docs.git'],
         { env, cwd: temp.dir }
       );
       assert.equal(again.code, 0, again.stderr);
@@ -320,6 +340,10 @@ describe('vespiary init (non-interactive)', () => {
       assert.equal(report.via, 'daemon');
       assert.equal(report.daemonRunning, true);
       assert.deepEqual(report.seeded.projects, ['docs']);
+      const docs = await daemon.ctx.services.projects.get('docs');
+      assert.equal(docs.pushBranches, true);
+      const mapping = await git.getMapping(docs.id);
+      assert.equal(mapping?.accountId, account.id);
       assert.deepEqual(report.settings, []);
       assert.deepEqual(report.warnings, []);
       assert.match(report.setupCode.code, /^\w{4}-\w{4}$/);
@@ -335,8 +359,8 @@ describe('vespiary init (non-interactive)', () => {
 
   it('overwrites existing entries only with --force', async () => {
     const changed = args.map(arg =>
-      arg === 'web=https://example.com/web.git@main'
-        ? 'web=https://example.com/web.git@develop'
+      arg === 'web=git://example.com/web.git@main'
+        ? 'web=git://example.com/web.git@develop'
         : arg
     );
     const plain = await cli(changed, { env, cwd: temp.dir });
