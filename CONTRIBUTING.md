@@ -82,6 +82,15 @@ shared components in `web/js/components/` (`ui.mjs`, `notice.mjs`, `fields.mjs`,
 again, and a new pattern goes there as a component, in a module of its own. Give every control a
 visible label or a `label` prop, and every icon-only button a `label`.
 
+An integration kind's icon (`IntegrationIcon`, set in `web/js/lib/integration-kinds.mjs`) is its
+brand mark from Simple Icons when its data names no license for that mark but the project's own
+CC0, else one of the dashboard's own icons; no two kinds share one. That data is not complete, and
+a mark remains its owner's trademark: read the brand guidelines `vendor.json` links next to each
+mark's source before adding one. The marks are vendored, not the package: list a new one in
+`scripts/vendor-simple-icons.mjs` and run `node scripts/vendor-simple-icons.mjs <version>`, which
+refuses a brand Simple Icons removed or one its data lists under another license, and copies its
+license and disclaimer. Never draw a logo by hand.
+
 Each shared component has a story in `web/js/components/__tests__/<name>.stories.mjs` that shows
 its states; a test fails when one is missing. Storybook is a development tool only:
 

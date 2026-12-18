@@ -150,6 +150,16 @@ Each release's notes are its section of this file (see
   digest with its provenance and SBOM, then joined into the one tagged, attested multi-platform
   image as before.
 
+- The Integrations page shows each integration as a box with its kind's icon on top, its name, what
+  it is, and its status and category as tags; statuses read **Connected**, **Error**, **Not tested**
+  and **Disabled**, a failing one's whole reason shows, and the actions stay on the box. Add
+  integration offers every kind as the same box, with how many of it are connected. The icons are
+  brand marks from Simple Icons 16.41.0 whose data names no license for them but its own CC0 (they
+  remain their owners' trademarks), vendored as a few paths with `scripts/vendor-simple-icons.mjs`
+  along with each mark's source and brand guidelines; the other kinds (OpenAI Codex, Grok, MLX,
+  Slack, SFTP, SCP, Samba and other git hosts) get the dashboard's own icons, a different one each
+  ([dashboard](docs/dashboard.md#integrations)).
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

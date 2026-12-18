@@ -15,7 +15,7 @@ import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
-import { IntegrationCard } from './card.mjs';
+import { IntegrationItem } from './card.mjs';
 import { GROUP_TITLES, sectionOf, sectionPath } from './sections.mjs';
 
 /** @import { Markup, UsageWindow } from '../../types.d.ts' */
@@ -79,8 +79,8 @@ const GroupCards = ({ group, items, windows, reload, onSignIn }) =>
           >Connect one</a
         >
       </p>`
-    : html`<div class="grid wide">
-        ${items.map(item => html`<${IntegrationCard} item=${item} windows=${windows?.get(item.ref)} reload=${reload} onSignIn=${onSignIn} />`)}
+    : html`<div class="integration-grid">
+        ${items.map(item => html`<${IntegrationItem} item=${item} windows=${windows?.get(item.ref)} reload=${reload} onSignIn=${onSignIn} />`)}
       </div>`;
 
 /**

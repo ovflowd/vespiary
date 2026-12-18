@@ -36,18 +36,30 @@ dark theme unless you pick one. Everything it does, the CLI does too
 The Integrations page (`#/integrations`) lists everything Vespiary connects to, each a connection
 with a credential: provider accounts and the local model runtimes in use (Agents), git accounts
 (Git), SFTP, SCP and Samba remotes (File remotes), GitHub Actions runner pools (CI) and chat
-channels (Chat). The All section shows each one as a card with its status (`ok`, `failing`,
-`untested` or `disabled`), what uses it, an agent account's usage windows, and **Test**, **Sign
-in** (an agent's login, or a device sign-in git account's code, its host and client id filled
-in), **Manage** and **Disconnect**. A local model runtime has no record to disconnect: its card
-links to Settings → Providers, where it is turned off. Each other section is that group's own
-management, with the forms and sign-ins it had on its own page; Add integration picks a kind and
-opens that form.
+channels (Chat). The All section shows each one as a box: its kind's icon, its name, what it is
+(the kind, then its credential, host or group), its status (**Connected**, **Error**, **Not
+tested** or **Disabled**, which the API and `integrations ls` call `ok`, `failing`, `untested` and
+`disabled`) and category as tags, what uses it, an agent account's usage windows, and **Test**,
+**Sign in** (an agent's login, or a device sign-in git account's code, its host and client id
+filled in), **Manage** and **Disconnect**. A local model runtime has no record to disconnect: its
+card links to Settings → Providers, where it is turned off. Each other section is that group's own
+management, with the forms and sign-ins it had on its own page. Add integration shows every kind
+as the same kind of box, with how many of it are connected, and picking one opens its form.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for agents, git, file remotes, CI and chat, and the agent accounts with their sign-in, status, usage limits and what uses them, and sign in, test, manage and disconnect">
+  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes for a Claude Code, an OpenAI Codex and a Perplexity account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-add-dark.png">
+  <img src="assets/screenshots/integrations-add-light.png" alt="The Add an integration dialog scrolled to its file remotes, CI and chat: each kind as a box with its icon, its name, a line on what it connects, and tags for how many are connected and its category, for SFTP, SCP and Samba, GitHub Actions runners, and WhatsApp, Telegram, Discord and Slack">
+</picture>
+
+The icons are brand marks from [Simple Icons](https://simpleicons.org), whose data names no license
+for them but the project's own CC0; the marks remain trademarks of their owners. A kind with no
+such mark (OpenAI Codex, Grok, MLX, Slack, SFTP, SCP, Samba and other git hosts) gets one of the
+dashboard's own icons, in the same tile, and no two kinds share an icon.
 
 A test runs the group's own check (the provider's account test, the git host, a listing of the
 remote's root, the GitHub runner pool's credential and permissions, a test message to the chat
@@ -184,7 +196,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: agent accounts with their status, usage limits, what uses them and their actions">
+        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes for a Claude Code, an OpenAI Codex and a Perplexity account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
       </picture>
       <p align="center">Integrations</p>
     </td>
@@ -193,7 +205,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-add-dark.png">
-        <img src="assets/screenshots/integrations-add-light.png" alt="The Add an integration picker: agents, Git hosts, file remotes, CI and chat">
+        <img src="assets/screenshots/integrations-add-light.png" alt="The Add an integration dialog scrolled to its file remotes, CI and chat: each kind as a box with its icon, its name, a line on what it connects, and tags for how many are connected and its category, for SFTP, SCP and Samba, GitHub Actions runners, and WhatsApp, Telegram, Discord and Slack">
       </picture>
       <p align="center">Add an integration</p>
     </td>

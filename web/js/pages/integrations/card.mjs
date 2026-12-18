@@ -1,21 +1,16 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { Badge, Time } from '../../components/ui.mjs';
+import { IntegrationCard } from '../../components/integration-card.mjs';
+import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { sectionOf, sectionPath, usersText } from './sections.mjs';
 
-/** @import { Markup, Tone, UsageWindow } from '../../types.d.ts' */
-
-const STATUS_TONES = /** @type {Record<string, Tone>} */ ({
-  ok: 'ok',
-  failing: 'danger',
-  untested: 'warn',
-  disabled: 'neutral',
-});
+/** @import { Markup, UsageWindow } from '../../types.d.ts' */
 
 /**
  * Runs an integration's own test and says how it went.
@@ -124,7 +119,26 @@ const RemoveAction = ({ item, reload }) =>
       >`;
 
 /**
- * @typedef {object} CardProps
+ * What an integration is: its kind, then its detail, which an agent account's
+ * starts with its provider already.
+ *
+ * @param {any} item - The integration
+ * @returns {string} `GitHub · github.com · token · default`
+ */
+export const describeIntegration = item => {
+  const { label } = kindInfo(item.kind, item.group);
+
+  if (!item.detail) {
+    return label;
+  }
+
+  return item.detail.startsWith(label)
+    ? item.detail
+    : `${label} · ${item.detail}`;
+};
+
+/**
+ * @typedef {object} ItemProps
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
@@ -132,33 +146,30 @@ const RemoveAction = ({ item, reload }) =>
  */
 
 /**
- * One integration: its kind, status, what uses it, and its actions.
+ * One integration as a card: its kind, status, what uses it, and its
+ * actions.
  *
- * @param {CardProps} props - The integration, its usage, a reload and the
+ * @param {ItemProps} props - The integration, its usage, a reload and the
  * sign-in
  * @returns {Markup} The card
  */
-export const IntegrationCard = ({ item, windows, reload, onSignIn }) => {
-  const headingId = `integration-${item.id.replaceAll(/[^\w-]/g, '-')}`;
+export const IntegrationItem = ({ item, windows, reload, onSignIn }) => {
   const manage = sectionPath(sectionOf(item.group));
 
-  return html`<article class="card stack" aria-labelledby=${headingId}>
-    <div class="row between">
-      <div>
-        <h3 id=${headingId}>${item.name}</h3>
-        <span class="muted small">${item.kind} · <code>${item.id}</code></span>
-      </div>
-      <${Badge} tone=${STATUS_TONES[item.status] ?? 'neutral'}
-        >${item.status}<//
-      >
-    </div>
-    ${item.detail ? html`<p class="muted small">${item.detail}</p>` : null}
+  return html`<${IntegrationCard}
+    kind=${item.kind}
+    group=${item.group}
+    name=${item.name}
+    description=${describeIntegration(item)}
+    tags=${[kindInfo(item.kind, item.group).tag]}
+    status=${integrationStatus(item.status)}
+  >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
-    <p class="small">
+    <p class="muted small">
       ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not used by anything yet'}
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
-    <div class="row">
+    <div class="row integration-actions">
       ${
         item.signIn
           ? html`<button
@@ -176,5 +187,5 @@ export const IntegrationCard = ({ item, windows, reload, onSignIn }) => {
       <a class="button small" href=${href(manage)}>Manage</a>
       <${RemoveAction} item=${item} reload=${reload} />
     </div>
-  </article>`;
+  <//>`;
 };

@@ -115,7 +115,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/integrations-dark.png">
-        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for agents, git, file remotes, CI and chat, and the agent accounts with their sign-in, status, usage limits and what uses them, and sign in, test, manage and disconnect">
+        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes for a Claude Code, an OpenAI Codex and a Perplexity account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
       </picture>
     </td>
     <td width="50%">

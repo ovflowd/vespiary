@@ -7,7 +7,7 @@ import { html } from '../lib/html.mjs';
 import { href, navigate } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
-import { IntegrationsList, useIntegrations } from './integrations/overview.mjs';
+import { IntegrationsList } from './integrations/overview.mjs';
 import { AddIntegration } from './integrations/picker.mjs';
 import { SECTIONS, sectionPath } from './integrations/sections.mjs';
 import { ChannelsPanel } from './messaging.mjs';
@@ -67,11 +67,6 @@ export const IntegrationsPage = ({ section = 'all' }) => {
   // Bumped when the add dialog closes: the panel mounts again and reloads,
   // since adding an account raises no live event.
   const [version, setVersion] = useState(0);
-  const chat = useIntegrations('chat');
-  /** @type {string[]} */
-  const channelIds = (chat.data?.integrations ?? []).map(
-    (/** @type {any} */ item) => item.ref
-  );
   const Panel = PANELS[current] ?? AllPanel;
 
   return html`<${PageHeader}
@@ -91,11 +86,9 @@ export const IntegrationsPage = ({ section = 'all' }) => {
     <${TabPanel} id=${current}><${Panel} key=${version} /><//>
     <${AddIntegration}
       open=${adding}
-      channelIds=${channelIds}
       onClose=${() => {
         setAdding(false);
         setVersion(version + 1);
-        void chat.reload();
       }}
     />`;
 };
