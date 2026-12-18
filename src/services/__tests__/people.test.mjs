@@ -220,7 +220,8 @@ describe('trusted people', () => {
       name: 'Cy',
       permissions: { actions: ['request'], projects: ['web', 'api'] },
     });
-    await t.services.projects.remove('api');
+    const api = await t.services.projects.get('api');
+    await t.services.projects.remove(api.id);
     const edited = await t.services.people.update(cy.id, {
       description: 'Backend',
       permissions: { actions: ['ask', 'request'], projects: ['web', 'api'] },
@@ -285,7 +286,7 @@ describe('people service', () => {
       preferDm: true,
     });
     assert.equal(renamed.preferDm, true);
-    await t.services.people.remove('Robert');
+    await t.services.people.remove(bob.id);
     const people = await t.services.people.list();
     assert.equal(people.length, 1);
   });

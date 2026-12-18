@@ -53,7 +53,7 @@ describe('git grants', () => {
       secret: 't',
       isDefault: true,
     });
-    await git.createProfile({
+    const meProfile = await git.createProfile({
       name: 'me',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -70,7 +70,7 @@ describe('git grants', () => {
     assert.equal(defaults.profile?.name, 'gh');
     assert.equal(defaults.profileFrom, 'host-default');
 
-    await git.setMapping(project.id, { profileId: 'me' });
+    await git.setMapping(project.id, { profileId: meProfile.id });
     const mapped = await resolveProject(t.services, project);
     assert.equal(mapped.profile?.name, 'me');
     assert.equal(mapped.profileFrom, 'mapping');
@@ -104,7 +104,7 @@ describe('git grants', () => {
       appId: '12345',
       secret: APP_KEY,
     });
-    await git.createProfile({
+    const botProfile = await git.createProfile({
       name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
@@ -112,7 +112,7 @@ describe('git grants', () => {
     });
     await git.setMapping(t.projectId, {
       accountId: app.id,
-      profileId: 'bot',
+      profileId: botProfile.id,
       tools: true,
     });
     const deps = {

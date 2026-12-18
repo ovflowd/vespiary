@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
-import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
   GPG_SIG_CREATED,
@@ -40,7 +40,7 @@ export const keyTools = (deps = {}) => ({
 });
 
 /**
- * Runs a key tool, failing with its stderr.
+ * Runs a key tool, discarding failure diagnostics that may echo key bytes.
  *
  * @param {string} command - The binary
  * @param {string[]} args - Its arguments
@@ -59,7 +59,7 @@ const run = async (command, args, options = {}) => {
     }
 
     throw invalid(
-      `${command} ${args[0] ?? ''} failed: ${commandFailure(result).slice(0, 500)}`
+      'Key operation failed. Check the key format and that it has no passphrase.'
     );
   }
 

@@ -9,6 +9,7 @@ import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { createTunnelClient } from '#cluster/tunnel-client.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { findByIdOrName } from '#core/ids.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { drawQr } from '#core/qr.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -68,6 +69,7 @@ const host = createFakeHost({
 
 /** @type {TestDaemon} */
 let d;
+let logs = '';
 
 /**
  * Calls the API over the unix socket (admin) and parses the answer.
@@ -85,6 +87,13 @@ const call = async (path, init = {}) => {
 
 before(async () => {
   d = await startTestDaemon({
+    log: createLogger({
+      destination: {
+        write(line) {
+          logs += line;
+        },
+      },
+    }),
     modules: [
       createClusterModule(),
       createGitModule({ fetch: host.fetch, gh: FAKE_CLI }),
@@ -102,6 +111,157 @@ after(async () => {
 });
 
 describe('git routes', () => {
+  for (const { action, method, suffix, payload } of [
+    { action: 'rm', method: 'DELETE', suffix: '' },
+    { action: 'check', method: 'POST', suffix: '/check', payload: {} },
+    {
+      action: 'set',
+      method: 'PATCH',
+      suffix: '',
+      payload: { userName: 'Changed' },
+    },
+  ]) {
+    it(`returns 404 for ${action} when the resolved profile disappears`, async () => {
+      const { git, secrets } = d.services;
+      const identity = { userName: 'Bot', userEmail: 'bot@example.com' };
+      const a = await git.createProfile({
+        ...identity,
+        name: `gone-${action}`,
+      });
+      const b = await git.createProfile({
+        ...identity,
+        name: `kept-${action}`,
+        signing: 'ssh',
+        publicKey: 'ssh-ed25519 test',
+        secret: 'second',
+      });
+      const kept = await git.updateProfile(b.id, { name: a.id });
+      const { body } = await call('/git/profiles');
+      const resolved = findByIdOrName(body.profiles, a.name, 'git profile');
+      assert.equal(resolved?.id, a.id);
+      await git.removeProfile(a.id);
+
+      const result = await call(`/git/profiles/${resolved?.id}${suffix}`, {
+        method,
+        body: payload,
+      });
+      assert.equal(result.status, 404);
+      const surviving = await git.getProfile(b.id);
+      assert.deepEqual(surviving, kept);
+      const secret = await secrets.resolve(surviving.secretRef);
+      assert.equal(secret, 'second');
+    });
+  }
+
+  it('keeps malformed key bytes out of create and edit responses, logs and events', async () => {
+    const identity = {
+      name: 'broken',
+      userName: 'Bot',
+      userEmail: 'broken@example.com',
+    };
+    const added = await call('/git/profiles', {
+      method: 'POST',
+      body: identity,
+    });
+    const path = `/git/profiles/${added.body.id}`;
+    let events = '';
+    const off = d.daemon.ctx.events.on('*', event => {
+      events += JSON.stringify(event);
+    });
+    for (const signing of ['ssh', 'gpg']) {
+      const key = {
+        signing,
+        privateKey:
+          '-----BEGIN PGP PRIVATE KEY BLOCK-----\nSENSITIVEKEYBYTES\n\ninvalid\n-----END PGP PRIVATE KEY BLOCK-----\n',
+      };
+      const created = await call('/git/profiles', {
+        method: 'POST',
+        body: { ...identity, name: 'import', ...key },
+      });
+      const edited = await call(path, { method: 'PATCH', body: key });
+      for (const response of [created, edited]) {
+        assert.equal(response.status, 400);
+        assert.doesNotMatch(JSON.stringify(response.body), /SENSITIVEKEYBYTES/);
+      }
+    }
+    off();
+    assert.doesNotMatch(logs + events, /SENSITIVEKEYBYTES/);
+    await call(path, { method: 'DELETE' });
+  });
+
+  it('checks unsigned rows and replaces signing keys in place', async () => {
+    const added = await call('/git/profiles', {
+      method: 'POST',
+      body: { name: 'row', userName: 'Bot', userEmail: 'row@example.com' },
+    });
+    const path = `/git/profiles/${added.body.id}`;
+    const checked = await call(`${path}/check`, { method: 'POST' });
+    assert.equal(checked.body.status, 'ok');
+    const renamed = await call(path, {
+      method: 'PATCH',
+      body: { name: 'edited', hosts: [] },
+    });
+    assert.equal(renamed.body.lastCheck.status, 'ok');
+    const signed = await call(path, {
+      method: 'PATCH',
+      body: { signing: 'ssh', hosts: ['GitHub.COM'], userName: 'Other' },
+    });
+    assert.equal(signed.status, 200);
+    assert.equal(signed.body.id, added.body.id);
+    assert.equal(signed.body.lastCheck, null);
+    assert.deepEqual(signed.body.hosts, ['github.com']);
+    assert.equal(signed.body.hasKey, true);
+    assert.equal(signed.body.secretRef, undefined);
+    const stored = await d.services.git.getProfile(added.body.id);
+    const stale = await call(path, {
+      method: 'PATCH',
+      body: {
+        expectedUpdatedAt: renamed.body.updatedAt,
+        signing: 'none',
+        userName: 'Stale',
+      },
+    });
+    assert.equal(stale.status, 409);
+    assert.match(JSON.stringify(stale.body), /Reload/);
+    await d.services.git.recordProfileCheck(
+      stored.id,
+      renamed.body.updatedAt,
+      checked.body
+    );
+    const latest = await d.services.git.getProfile(stored.id);
+    assert.equal(latest.secretRef, stored.secretRef);
+    assert.equal(latest.lastCheck, null);
+    const kept = await call(path, {
+      method: 'PATCH',
+      body: {
+        expectedUpdatedAt: stored.updatedAt,
+        userEmail: 'new@example.com',
+      },
+    });
+    assert.equal(kept.body.publicKey, signed.body.publicKey);
+    const invalid = await call(path, {
+      method: 'PATCH',
+      body: { signing: 'signer', publicKey: 'bad' },
+    });
+    assert.equal(invalid.status, 400);
+    const rotated = await call(path, {
+      method: 'PATCH',
+      body: { generate: true },
+    });
+    assert.equal(rotated.status, 200);
+    assert.notEqual(rotated.body.publicKey, signed.body.publicKey);
+    await assert.rejects(d.services.secrets.resolve(stored.secretRef), {
+      code: 'E_NOT_FOUND',
+    });
+    const unsigned = await call(path, {
+      method: 'PATCH',
+      body: { signing: 'none' },
+    });
+    assert.equal(unsigned.body.hasKey, false);
+    assert.equal(unsigned.body.publicKey, null);
+    await call(path, { method: 'DELETE' });
+  });
+
   it('adds accounts and profiles without ever answering with a secret', async () => {
     const token = await call('/git/accounts', {
       method: 'POST',
@@ -276,6 +436,10 @@ describe('git routes', () => {
       none.body.error.message,
       /no account is mapped, and github\.com has no default account/
     );
+    for (const path of ['/git/accounts/pat', '/git/mappings/web']) {
+      const byName = await call(path, { method: 'DELETE' });
+      assert.equal(byName.status, 404);
+    }
     const pat = await call('/git/accounts/pat', {
       method: 'PATCH',
       body: { isDefault: true },
@@ -302,9 +466,15 @@ describe('git routes', () => {
       },
     });
     assert.equal(app.status, 201);
+    const bot = await d.services.git.defaultProfile('github.com');
+    assert.equal(bot?.profile.name, 'bot');
     const mapped = await call('/git/mappings/web', {
       method: 'PUT',
-      body: { account: 'app', profile: 'bot', tools: true },
+      body: {
+        account: 'app',
+        profile: bot?.profile.id,
+        tools: true,
+      },
     });
     assert.equal(mapped.status, 200);
     assert.equal(mapped.body.tools, true);

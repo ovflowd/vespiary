@@ -225,6 +225,72 @@ describe('MCP confirmations through elicitation', () => {
     assert.equal(pending.length, 0);
   });
 
+  for (const role of ['admin', 'orchestrator']) {
+    it(`clears only the confirmed project when its name is another id (${role})`, async () => {
+      const client = await person(role);
+      const a = await createProject(d.services, role);
+      const b = await createProject(d.services, a.id);
+      const actor = { by: 'test' };
+      for (const project of [a.id, a.id, b.id]) {
+        await d.services.queue.enqueue(
+          { project, title: 'collision', prompt: 'p' },
+          actor
+        );
+      }
+      const args = { project: b.id };
+      const first = await ok(client, 'queue_clear', args);
+      if (role === 'admin') {
+        assert.match(asked.at(-1) ?? '', /cancel 1 queued/);
+        assert.ok(asked.at(-1)?.includes(b.id));
+        assert.equal(first.data.cancelled, 1);
+      } else {
+        const ref = first.data.ref;
+        const approval = await d.services.approvals.get(ref);
+        assert.equal(approval.detail.projectId, b.id);
+        assert.equal(approval.detail.count, 1);
+        await d.services.approvals.decide(ref, {
+          approve: true,
+          by: 'owner',
+          via: 'test',
+          roles: ['owner'],
+        });
+        const cleared = await ok(client, 'queue_clear', {
+          ...args,
+          approval_ref: ref,
+        });
+        assert.equal(cleared.data.cancelled, 1);
+      }
+      const untouched = await d.services.queue.list({ project: a.id });
+      const cleared = await d.services.queue.list({ project: b.id });
+      assert.equal(untouched.length, 2);
+      assert.equal(cleared.length, 0);
+      await d.services.queue.clear({ project: a.id }, actor);
+    });
+  }
+
+  it('refuses a replacement job even when the approved count is unchanged', async () => {
+    const client = await person('orchestrator');
+    const id = await queued('original');
+    const args = { project: 'demo' };
+    const { data } = await ok(client, 'queue_clear', args);
+    await d.services.approvals.decide(data.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    await d.services.queue.cancel(id, { by: 'test' });
+    const replacement = await queued('replacement');
+    const refused = await call(client, 'queue_clear', {
+      ...args,
+      approval_ref: data.ref,
+    });
+    assert.match(refused.text, /E_CONFLICT/);
+    const kept = await d.services.jobs.get(replacement);
+    assert.equal(kept.state, 'queued');
+    await d.services.queue.clear(args, { by: 'test' });
+  });
+
   it("keeps Vespiary's agents and observers stateless, and the orchestrator's cancel immediate", async () => {
     const orchestrator = await person('orchestrator');
     const observer = await person('observer');

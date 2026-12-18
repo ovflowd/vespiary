@@ -63,8 +63,12 @@ describe('git service', () => {
 
     const profile = { userName: 'Me', userEmail: 'me@example.com' };
     await git.createProfile({ ...profile, name: 'one', isDefault: true });
-    await git.createProfile({ ...profile, name: 'two', hosts: ['gitlab.com'] });
-    await git.updateProfile('two', { isDefault: true });
+    const two = await git.createProfile({
+      ...profile,
+      name: 'two',
+      hosts: ['gitlab.com'],
+    });
+    await git.updateProfile(two.id, { isDefault: true });
     const listed = await git.listProfiles();
     assert.deepEqual(
       listed.filter(item => item.isDefault).map(item => item.name),
@@ -74,6 +78,39 @@ describe('git service', () => {
     assert.equal(fallbackProfile?.from, 'host-default');
     const fallbackProfile2 = await git.defaultProfile('github.com');
     assert.equal(fallbackProfile2?.profile.name, 'two');
+  });
+
+  it('rejects a stale signing replacement even within the same clock tick', async () => {
+    await using t = await createTestServices();
+    const { git, secrets } = t.services;
+    const identity = {
+      name: 'race',
+      userName: 'Me',
+      userEmail: 'me@example.com',
+    };
+    const original = await git.createProfile(identity);
+    const signed = await git.updateProfile(original.id, {
+      expectedUpdatedAt: original.updatedAt,
+      replacement: {
+        ...identity,
+        signing: 'ssh',
+        publicKey: SSH_KEY,
+        secret: 'held',
+      },
+    });
+    assert.ok(signed.updatedAt > original.updatedAt);
+    await assert.rejects(
+      git.updateProfile(original.id, {
+        expectedUpdatedAt: original.updatedAt,
+        replacement: { ...identity, signing: 'none' },
+      }),
+      { code: 'E_CONFLICT' }
+    );
+    const latest = await git.getProfile(original.id);
+    assert.deepEqual(latest, signed);
+    const held = await secrets.resolve(latest.secretRef);
+    assert.equal(held, 'held');
+    assert.equal(t.eventsOf('git.updated').length, 2);
   });
 
   it('validates profiles and refuses removals still in use', async () => {
@@ -118,7 +155,7 @@ describe('git service', () => {
     });
     await git.setMapping(project.id, {
       accountId: 'deploy',
-      profileId: 'signer',
+      profileId: signer.id,
       tools: false,
     });
     await assert.rejects(git.removeAccount(account.id), { code: 'E_CONFLICT' });

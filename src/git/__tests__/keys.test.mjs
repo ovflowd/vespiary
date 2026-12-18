@@ -116,7 +116,7 @@ describe('git signing keys', () => {
       ),
       /no git profile/
     );
-    await t.services.git.createProfile({
+    const botProfile = await t.services.git.createProfile({
       name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
@@ -124,7 +124,7 @@ describe('git signing keys', () => {
       secret: pair.privateKey,
       publicKey: pair.publicKey,
     });
-    await t.services.git.setMapping(project.id, { profileId: 'bot' });
+    await t.services.git.setMapping(project.id, { profileId: botProfile.id });
     const signed = await signForJob(
       { services: t.services },
       { jobId: job.id, format: 'ssh', data: Buffer.from('tree 0\n') }

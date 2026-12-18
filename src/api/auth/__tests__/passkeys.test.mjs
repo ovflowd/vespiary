@@ -558,9 +558,12 @@ describe('more passkeys', () => {
       body: { person: { name: 'Ana' } },
     });
     assert.equal(created.status, 201);
-    const removed = await ownerBrowser.fetch('/api/v1/people/Ana', {
-      method: 'DELETE',
-    });
+    const removed = await ownerBrowser.fetch(
+      `/api/v1/people/${created.body.person.id}`,
+      {
+        method: 'DELETE',
+      }
+    );
     assert.equal(removed.status, 204);
     const invites = await d.services.webSessions.listInvites();
     assert.equal(invites.length, 0);
@@ -708,7 +711,8 @@ describe('more passkeys', () => {
     });
     assert.equal(second.status, 201);
 
-    const self = await ownerBrowser.json('/api/v1/people/Claudio', {
+    const claudio = await d.services.people.get('Claudio');
+    const self = await ownerBrowser.json(`/api/v1/people/${claudio.id}`, {
       method: 'DELETE',
     });
     assert.equal(self.status, 204, JSON.stringify(self.body));
@@ -723,20 +727,21 @@ describe('more passkeys', () => {
     const audit = await d.services.audit.list({ action: 'person.delete' });
     assert.equal(audit[0]?.data.passkeys, 1);
 
-    const lastOwner = await anaBrowser.json('/api/v1/people/Ana', {
+    const anaPath = `/api/v1/people/${invite.body.person.id}`;
+    const lastOwner = await anaBrowser.json(anaPath, {
       method: 'DELETE',
     });
     assert.equal(lastOwner.status, 409);
     assert.match(lastOwner.body.error.message, /Ana is the last owner/);
     await d.services.people.create({ name: 'Bea', roles: ['owner'] });
-    const refused = await anaBrowser.json('/api/v1/people/Ana', {
+    const refused = await anaBrowser.json(anaPath, {
       method: 'DELETE',
     });
     assert.equal(refused.status, 409);
     assert.match(refused.body.error.message, /removing Ana .*last passkey/);
     const stillThere = await d.services.people.get('Ana');
     assert.equal(stillThere.name, 'Ana');
-    const fromCli = await d.adminFetch('/api/v1/people/Ana', {
+    const fromCli = await d.adminFetch(anaPath, {
       method: 'DELETE',
     });
     assert.equal(fromCli.status, 204);
@@ -747,8 +752,8 @@ describe('more passkeys', () => {
   });
 
   it('removes a person with no passkeys from the web', async () => {
-    await d.services.people.create({ name: 'Bob' });
-    const removed = await ownerBrowser.fetch('/api/v1/people/Bob', {
+    const bob = await d.services.people.create({ name: 'Bob' });
+    const removed = await ownerBrowser.fetch(`/api/v1/people/${bob.id}`, {
       method: 'DELETE',
     });
     assert.equal(removed.status, 204);

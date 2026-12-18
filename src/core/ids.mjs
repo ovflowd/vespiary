@@ -6,6 +6,7 @@ import {
   ID_TIME_LENGTH,
   REF_ALPHABET,
 } from './constants.mjs';
+import { invalid } from './errors.mjs';
 
 let lastTime = -1;
 
@@ -123,3 +124,26 @@ export const randomToken = (bytes = 32) =>
  * @returns {string} The upper-case code
  */
 export const newShortCode = (length = 8) => randomString(REF_ALPHABET, length);
+
+/**
+ * Prefer stable ids even when another item's name shadows one.
+ *
+ * @template {{ id: string, name: string }} T
+ * @param {T[]} items - Available records
+ * @param {string} ref - Id or name
+ * @param {string} kind - Entity in the error message
+ * @returns {T | undefined} The unique match, if any
+ */
+export const findByIdOrName = (items, ref, kind) => {
+  const exact = items.find(item => item.id === ref);
+  if (exact) {
+    return exact;
+  }
+
+  const named = items.filter(item => item.name === ref);
+  if (named.length > 1) {
+    throw invalid(`ambiguous ${kind} name ${JSON.stringify(ref)}, use an id`);
+  }
+
+  return named[0];
+};

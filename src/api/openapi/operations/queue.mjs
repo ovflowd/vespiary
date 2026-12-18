@@ -73,7 +73,8 @@ export const QUEUE_OPERATIONS = [
     id: 'clearQueue',
     tag: 'Queue',
     summary: 'Cancel every queued or parked job',
-    description: 'Of one project, or of one of the two states, when asked.',
+    description:
+      'The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
     roles: ADMIN,
     body: clearBody,
   },

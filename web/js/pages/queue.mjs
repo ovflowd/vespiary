@@ -66,16 +66,16 @@ const SEARCH_BLOCKS_CLEAR =
  * Cancels every queued (or parked) job, of one project or all, after a typed
  * confirmation.
  *
- * @param {{ project: string, state: string, count: number }} options - Project
- * filter, which state to clear, and how many jobs that is
+ * @param {{ project: string, name: string, state: string }} options - Project
+ * filter, its name and which state to clear
  * @returns {Promise<boolean>} False when the user backed out
  */
-const clearQueue = async ({ project, state, count }) => {
+const clearQueue = async ({ project, name, state }) => {
+  const filter = { state, ...(project ? { project } : {}) };
+  const data = await api.post('/queue/clear', { ...filter, preview: true });
   const ok = await confirmAction({
-    title: project
-      ? `Clear the queue of ${project}?`
-      : 'Clear the whole queue?',
-    body: `${plural(count, `${state} job`)} will be cancelled. Running jobs keep running.`,
+    title: project ? `Clear the queue of ${name}?` : 'Clear the whole queue?',
+    body: `${project ? `Project ID: ${project}. ` : ''}${plural(data.count, `${state} job`)} will be cancelled. Running jobs keep running.`,
     confirmLabel: 'Clear queue',
     danger: true,
     typed: 'clear',
@@ -85,8 +85,8 @@ const clearQueue = async ({ project, state, count }) => {
   }
 
   const result = await api.post('/queue/clear', {
-    state,
-    ...(project ? { project } : {}),
+    ...filter,
+    expected: data.expected,
   });
   toast(`Cancelled ${plural(result?.cancelled ?? 0, 'job')}.`, 'ok');
 
@@ -176,20 +176,16 @@ const JobsTable = ({ active, list, projects, reload, selection }) => {
  * when that filter is on. Off while a search narrows the list.
  *
  * @param
- * {{ list: any[], project: string, state: string, searching: boolean, reload: () => Promise<void> }}
+ * {{ list: any[], project: string, name:string, state: string, searching: boolean, reload: () => Promise<void> }}
  * props - The jobs shown, the filters, whether a search is on, and a reload
  * @returns {Markup} The button
  */
-const ClearButton = ({ list, project, state, searching, reload }) => {
+const ClearButton = ({ list, project, name, state, searching, reload }) => {
   const clearState = state === 'parked' ? 'parked' : 'queued';
-  const clearable = list.filter(job => job.state === clearState).length;
+  const clearable = list.some(job => job.state === clearState);
   /** Clears the queue, then reloads. */
   const clear = async () => {
-    const cleared = await clearQueue({
-      project,
-      state: clearState,
-      count: clearable,
-    });
+    const cleared = await clearQueue({ project, state: clearState, name });
     if (cleared) {
       void reload();
     }
@@ -198,7 +194,7 @@ const ClearButton = ({ list, project, state, searching, reload }) => {
   return html`<${ActionButton}
     class="danger"
     onClick=${clear}
-    disabled=${clearable === 0}
+    disabled=${!clearable}
     denied=${searching ? SEARCH_BLOCKS_CLEAR : null}
   >
     <${Icon}
@@ -426,21 +422,28 @@ const switchView = next =>
  * deleting finished jobs in the history. Both are an owner's.
  *
  * @param
- * {{ query: QueueQuery, jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
+ * {{ query: QueueQuery, projects:any[], jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
  * props - The view and filters, the jobs resource and the selection
  * @returns {Markup} The buttons
  */
-const HeaderActions = ({ query, jobs, selection }) => {
-  const { view, project, state, q } = query;
+const HeaderActions = ({ query, projects, jobs, selection }) => {
+  const { view, state, q } = query;
   if (!isAdmin()) {
     return null;
   }
 
   /** @type {any[]} */
   const list = jobs.data?.jobs ?? [];
+  // The jobs shown for a project filter carry its resolved id.
+  const project = query.project ? list[0]?.projectId : '';
+  const name = projects.find(item => item.id === project)?.name ?? project;
+  if (query.project && !project) {
+    return null;
+  }
   if (view === 'active') {
     return html`<${ClearButton}
       list=${list}
+      name=${name}
       project=${project}
       state=${state}
       searching=${Boolean(q)}
@@ -461,6 +464,7 @@ const HeaderActions = ({ query, jobs, selection }) => {
 
   return html`<${DeleteButtons}
     selected=${selected}
+    name=${name}
     total=${jobs.data?.total ?? 0}
     project=${project}
     state=${state}
@@ -503,7 +507,9 @@ export const QueuePage = () => {
           : 'Jobs for the swarm, in the order they will run.'
       }
     >
-      <${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />
+      <${HeaderActions}
+        ...${{ projects: projectList, query, jobs, selection }}
+      />
       <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}

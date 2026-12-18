@@ -227,7 +227,7 @@ for (const driver of DRIVERS) {
       }
       const results = await Promise.allSettled([
         t.services.webSessions.removeCredential('a', { keepLast: true }),
-        t.services.people.remove('Bob', { keepLastPasskey: true }),
+        t.services.people.remove(bob.id, { keepLastPasskey: true }),
       ]);
       assert.deepEqual(results.map(result => result.status).toSorted(), [
         'fulfilled',

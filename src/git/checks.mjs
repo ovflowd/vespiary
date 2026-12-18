@@ -352,11 +352,11 @@ export const testAccount = async (deps, idOrLabel) => {
  * that cannot be reached leaves the check undecided, not failed.
  *
  * @param {CheckDeps} deps - Services and host access
- * @param {string} idOrName - The profile
+ * @param {string} id - The profile
  * @returns {Promise<GitCheck>} The result
  */
-export const checkProfile = async (deps, idOrName) => {
-  const profile = await deps.services.git.getProfile(idOrName);
+export const checkProfile = async (deps, id) => {
+  const profile = await deps.services.git.getProfile(id);
   const now = deps.host.now();
   /** @type {GitCheck} */
   let check;
@@ -377,7 +377,11 @@ export const checkProfile = async (deps, idOrName) => {
     }
   }
 
-  await deps.services.git.recordProfileCheck(profile.id, check);
+  await deps.services.git.recordProfileCheck(
+    profile.id,
+    profile.updatedAt,
+    check
+  );
 
   return check;
 };

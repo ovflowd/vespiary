@@ -1,5 +1,7 @@
+import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
 
+import { enc } from './arguments.mjs';
 import { formatBytes, formatProvider, formatTime } from './format.mjs';
 import { onInterrupt } from './interrupt.mjs';
 
@@ -40,6 +42,26 @@ const QUEUE_COLUMNS = [
   { key: 'position', label: '#', align: 'right' },
   ...JOB_COLUMNS,
 ];
+
+/**
+ * Pins a destructive job filter to one project before counting and confirming.
+ *
+ * @param {Client} client - API client
+ * @param {string} [ref] - Project id or name
+ * @returns {Promise<{project?: string}>} The project filter
+ */
+export const projectFilter = async (client, ref) => {
+  if (!ref) {
+    return {};
+  }
+  const project = await client.get(`/projects/${enc(ref)}`);
+
+  if (!project.id) {
+    throw invalid(`project ${ref} not found`);
+  }
+
+  return { project: project.id };
+};
 
 /**
  * Project names by id from the daemon, for showing jobs.

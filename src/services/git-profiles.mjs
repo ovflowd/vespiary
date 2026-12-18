@@ -9,7 +9,6 @@ import {
   profileUpdate,
   toProfile,
   changed,
-  findRow,
   clearDefaults,
 } from './git-records.mjs';
 import { refToId } from './secrets.mjs';
@@ -39,16 +38,18 @@ export const listProfiles = async ({ store }) => {
 };
 
 /**
- * Reads a profile by id or name.
+ * Reads a profile by id.
  *
  * @param {ServiceDeps} deps - The store
- * @param {string} idOrName - Its id or name
+ * @param {string} id - Its id
  * @returns {Promise<GitProfileRecord>} The profile
  */
-export const getProfile = async (deps, idOrName) => {
-  const row = await findRow(deps, 'git_profiles', idOrName);
+export const getProfile = async (deps, id) => {
+  const row = await deps.store.get('SELECT * FROM git_profiles WHERE id = ?', [
+    id,
+  ]);
   if (!row) {
-    throw notFound(`git profile ${idOrName} not found`);
+    throw notFound(`git profile ${id} not found`);
   }
 
   return toProfile(row);
@@ -94,6 +95,27 @@ export const accountRef = async (deps, accountId) => {
 };
 
 /**
+ * Stores a held key inside the profile transaction.
+ *
+ * @param {SecretsService} secrets - The secret store
+ * @param {import('zod').output<typeof profileCreate>} data - Validated profile
+ * @returns {Promise<string | null>} The encrypted key reference
+ */
+const storeKey = async (secrets, data) => {
+  let secretRef = null;
+  if (data.secret && (data.signing === 'ssh' || data.signing === 'gpg')) {
+    const secret = await secrets.create({
+      kind: `git-${data.signing}-key`,
+      label: `git profile ${data.name}`,
+      value: data.secret,
+    });
+    secretRef = secret.ref;
+  }
+
+  return secretRef;
+};
+
+/**
  * Adds a profile; a private key goes to the secrets table.
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
@@ -103,7 +125,10 @@ export const accountRef = async (deps, accountId) => {
  */
 export const createProfile = async (deps, input) => {
   const data = parseInput(profileCreate, input, 'git profile');
-  const existing = await findRow(deps, 'git_profiles', data.name);
+  const existing = await deps.store.get(
+    'SELECT id FROM git_profiles WHERE name = ? OR id = ?',
+    [data.name, data.name]
+  );
   if (existing) {
     throw conflict(`git profile ${data.name} already exists`);
   }
@@ -116,16 +141,7 @@ export const createProfile = async (deps, input) => {
   const id = newId(ID_PREFIX.gitProfile);
   const now = deps.clock.now();
   await deps.tx.run(async () => {
-    let secretRef = null;
-    if (data.secret && (data.signing === 'ssh' || data.signing === 'gpg')) {
-      const secret = await deps.secretsService.create({
-        kind: `git-${data.signing}-key`,
-        label: `git profile ${data.name}`,
-        value: data.secret,
-      });
-      secretRef = secret.ref;
-    }
-
+    const secretRef = await storeKey(deps.secretsService, data);
     await deps.store.run(
       `INSERT INTO git_profiles (id, name, user_name, user_email, signing, public_key, key_id, secret_ref,
          signer_socket, account_id, github_user, hosts, is_default, created_at, updated_at)
@@ -159,25 +175,15 @@ export const createProfile = async (deps, input) => {
 };
 
 /**
- * Changes a profile's identity, defaults or the account or GitHub user it is
- * checked with.
- * Its key does not change: make a new profile for a new key.
+ * Keeps the last check until one of its inputs changes.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {string} idOrName - The profile
- * @param {import('zod').input<typeof profileUpdate>} patch - What changes
- * @returns {Promise<GitProfileRecord>} The profile
+ * @param {GitProfileRecord} profile - Existing profile
+ * @param {import('zod').output<typeof profileUpdate>} data - Validated changes
+ * @param {string | null | undefined} accountId - Resolved account
+ * @returns {Record<string, SqlValue | undefined>} Columns to update
  */
-export const updateProfile = async (deps, idOrName, patch) => {
-  const data = parseInput(profileUpdate, patch, 'git profile change');
-  const profile = await getProfile(deps, idOrName);
-  const accountId = await accountRef(deps, data.accountId);
-  if (data.signerSocket !== undefined && profile.signing !== 'signer') {
-    throw invalid('only signer profiles have a signer socket');
-  }
-
-  /** @type {Record<string, SqlValue | undefined>} */
-  const columns = {
+const profileColumns = (profile, data, accountId) => {
+  return {
     name: data.name,
     user_name: data.userName,
     user_email: data.userEmail,
@@ -187,30 +193,71 @@ export const updateProfile = async (deps, idOrName, patch) => {
     hosts: data.hosts === undefined ? undefined : toJson(data.hosts),
     is_default:
       data.isDefault === undefined ? undefined : toFlag(data.isDefault),
-    // Another email, account or GitHub user makes the last check stale.
     last_check:
-      data.userEmail === undefined &&
-      data.accountId === undefined &&
-      data.githubUser === undefined
-        ? undefined
-        : null,
+      data.replacement ||
+      (data.userEmail !== undefined && data.userEmail !== profile.userEmail) ||
+      (accountId !== undefined && accountId !== profile.accountId) ||
+      (data.githubUser !== undefined &&
+        data.githubUser !== profile.githubUser) ||
+      (data.hosts && toJson(data.hosts) !== toJson(profile.hosts))
+        ? null
+        : undefined,
   };
-  const set = Object.entries(columns).filter(
-    ([, value]) => value !== undefined
-  );
+};
+
+/**
+ * Replaces key material only when new signing options were prepared.
+ *
+ * @param {ServiceDeps & { secretsService: SecretsService }} deps - Store and secrets
+ * @param {string} id - The profile
+ * @param {import('zod').input<typeof profileUpdate>} patch - What changes
+ * @returns {Promise<GitProfileRecord>} The profile
+ */
+export const updateProfile = async (deps, id, patch) => {
+  const data = parseInput(profileUpdate, patch, 'git profile change');
+  const profile = await getProfile(deps, id);
+  const accountId = await accountRef(deps, data.accountId);
+  const key = data.replacement;
+  if (key && (key.signing === 'ssh' || key.signing === 'signer')) {
+    parseInput(sshPublicKey, key.publicKey, 'public key');
+  }
+  if (!key && data.signerSocket !== undefined && profile.signing !== 'signer') {
+    throw invalid('only signer profiles have a signer socket');
+  }
+
+  const columns = profileColumns(profile, data, accountId);
   await deps.tx.run(async () => {
-    await deps.store.run(
-      `UPDATE git_profiles SET ${[...set.map(([key]) => `${key} = ?`), 'updated_at = ?'].join(', ')} WHERE id = ?`,
+    if (key) {
+      columns.signing = key.signing;
+      columns.public_key = key.signing === 'none' ? null : key.publicKey;
+      columns.key_id = key.signing === 'gpg' ? key.keyId?.toUpperCase() : null;
+      columns.signer_socket =
+        key.signing === 'signer' ? key.signerSocket : null;
+      columns.secret_ref = await storeKey(deps.secretsService, key);
+    }
+    const set = Object.entries(columns).filter(
+      ([, value]) => value !== undefined
+    );
+    const result = await deps.store.run(
+      `UPDATE git_profiles SET ${[...set.map(([column]) => `${column} = ?`), 'updated_at = ?'].join(', ')} WHERE id = ? AND updated_at = ?`,
       [
         ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
-        deps.clock.now(),
+        Math.max(deps.clock.now(), profile.updatedAt + 1),
         profile.id,
+        data.expectedUpdatedAt ?? profile.updatedAt,
       ]
     );
+    if (!result.changes) {
+      await getProfile(deps, id);
+      throw conflict('Git profile changed. Reload it and retry your edit.');
+    }
     if (data.isDefault) {
       await clearDefaults(deps, 'git_profiles', profile);
     }
 
+    if (key && profile.secretRef) {
+      await deps.secretsService.remove(refToId(profile.secretRef));
+    }
     await changed(deps, 'profile', profile.id);
   });
 
@@ -222,16 +269,21 @@ export const updateProfile = async (deps, idOrName, patch) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The profile
+ * @param {number} updatedAt - Version checked
  * @param {GitCheck} check - The check
  * @returns {Promise<void>}
  */
-export const recordProfileCheck = async (deps, id, check) => {
+export const recordProfileCheck = async (deps, id, updatedAt, check) => {
   await deps.tx.run(async () => {
-    await deps.store.run(
-      'UPDATE git_profiles SET last_check = ? WHERE id = ?',
-      [toJson(check), id]
+    const result = await deps.store.run(
+      'UPDATE git_profiles SET last_check = ? WHERE id = ? AND updated_at = ?',
+      [toJson(check), id, updatedAt]
     );
-    await changed(deps, 'profile', id);
+    if (result.changes) {
+      await changed(deps, 'profile', id);
+    } else {
+      await getProfile(deps, id);
+    }
   });
 };
 
@@ -240,11 +292,11 @@ export const recordProfileCheck = async (deps, id, check) => {
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
  * transactor and secrets
- * @param {string} idOrName - The profile
+ * @param {string} id - The profile
  * @returns {Promise<void>}
  */
-export const removeProfile = async (deps, idOrName) => {
-  const profile = await getProfile(deps, idOrName);
+export const removeProfile = async (deps, id) => {
+  const profile = await getProfile(deps, id);
   const used = await deps.store.get(
     'SELECT COUNT(*) AS n FROM git_mappings WHERE profile_id = ?',
     [profile.id]
@@ -256,7 +308,13 @@ export const removeProfile = async (deps, idOrName) => {
   }
 
   await deps.tx.run(async () => {
-    await deps.store.run('DELETE FROM git_profiles WHERE id = ?', [profile.id]);
+    const result = await deps.store.run(
+      'DELETE FROM git_profiles WHERE id = ?',
+      [id]
+    );
+    if (!result.changes) {
+      throw notFound(`git profile ${id} not found`);
+    }
     await changed(deps, 'profile', profile.id);
   });
   if (profile.secretRef) {

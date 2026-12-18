@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { findByIdOrName } from '#core/ids.mjs';
 
 import { choice, collect, enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -31,11 +32,23 @@ export const PROFILE_COLUMNS = [
  * The key of a new profile: imported from a flag, else generated.
  *
  * @param {CommandContext} ctx - The command context
+ * @param {string} [signing] - Effective signing mode
  * @returns {Promise<Record<string, unknown>>} `generate` or `privateKey`
  */
-const profileKey = async ctx => {
+const profileKey = async (ctx, signing = ctx.opts.signing) => {
+  if (
+    ctx.opts.key &&
+    (ctx.opts.generate ||
+      ctx.opts.publicKey !== undefined ||
+      ctx.opts.signerSocket !== undefined ||
+      (signing !== 'ssh' && signing !== 'gpg'))
+  ) {
+    throw invalid(
+      '--key requires ssh or gpg signing and cannot be combined with other key options'
+    );
+  }
   const { opts } = ctx;
-  if (opts.signing !== 'ssh' && opts.signing !== 'gpg') {
+  if (!opts.key && opts.signing !== 'ssh' && opts.signing !== 'gpg') {
     return {};
   }
 
@@ -133,6 +146,74 @@ const registerAdd = (io, profiles) => {
 };
 
 /**
+ * Resolves a profile and its current version before acting on it.
+ *
+ * @param {Awaited<ReturnType<CommandContext['client']>>} client - API client
+ * @param {string} id - Profile name or id
+ * @returns {Promise<any>} Public profile
+ */
+const findProfile = async (client, id) => {
+  const body = await client.get('/git/profiles');
+  const profile = findByIdOrName(body.profiles, id, 'git profile');
+  if (!profile) {
+    throw invalid(`git profile ${id} not found`);
+  }
+
+  return profile;
+};
+
+/**
+ * Resolves the optional profile for a project mapping or import.
+ *
+ * @param {Awaited<ReturnType<CommandContext['client']>>} client - API client
+ * @param {string} [ref] - Profile name or id
+ * @returns {Promise<string | null>} The selected id
+ */
+export const profileOption = async (client, ref) => {
+  if (ref === undefined) {
+    return null;
+  }
+  const profile = await findProfile(client, ref);
+
+  return profile.id;
+};
+
+/**
+ * Sends only explicitly requested profile changes.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} id - Profile name or id
+ * @returns {Promise<void>}
+ */
+const setProfile = async (ctx, id) => {
+  const { opts } = ctx;
+  const client = await ctx.client();
+  const current = await findProfile(client, id);
+  let key = {};
+  if (opts.key) {
+    key = await profileKey(ctx, opts.signing ?? current.signing);
+  }
+  const profile = await client.patch(`/git/profiles/${enc(current.id)}`, {
+    expectedUpdatedAt: current.updatedAt,
+    ...(opts.name ? { name: opts.name } : {}),
+    ...(opts.userName ? { userName: opts.userName } : {}),
+    ...(opts.email ? { userEmail: opts.email } : {}),
+    ...key,
+    signing: opts.signing,
+    generate: opts.generate,
+    publicKey: opts.publicKey === false ? null : opts.publicKey,
+    signerSocket: opts.signerSocket,
+    accountId: opts.account === false ? null : opts.account,
+    ...(opts.githubUser === undefined
+      ? {}
+      : { githubUser: opts.githubUser || null }),
+    hosts: opts.host === false ? [] : opts.host,
+    isDefault: opts.default,
+  });
+  ctx.out.result(profile, data => ctx.out.success(`updated ${data.name}`));
+};
+
+/**
  * Registers `git profiles set` and `key`.
  *
  * @param {Io} io - The process streams and environment
@@ -146,7 +227,21 @@ const registerChanges = (io, profiles) => {
     .option('--name <name>', 'rename it')
     .option('--user-name <name>', 'git user.name')
     .option('--email <email>', 'git user.email')
+    .option(
+      '--signing <kind>',
+      'none, signer, ssh or gpg',
+      choice(['none', 'signer', 'ssh', 'gpg'], 'signing')
+    )
+    .option(
+      '--key <value>',
+      'replace the private key from -, @file or env:NAME'
+    )
+    .option('--generate', 'replace the held key with a generated key')
+    .option('--public-key <key>', "signer: the signer's public key")
+    .option('--no-public-key', "use the node's signer public key")
+    .option('--signer-socket <path>', "signer: the signer's socket")
     .option('--account <account>', 'the account to check the key with')
+    .option('--no-account', 'use the default account')
     .option(
       '--github-user <login>',
       'the GitHub user who holds the key, to check it without such an account'
@@ -157,26 +252,13 @@ const registerChanges = (io, profiles) => {
       'the hosts it is the default for (replaces)',
       collect
     )
+    .option('--no-host', 'clear host defaults')
     .option('--default', 'make it the default')
+    .option('--no-default', 'remove the global default')
     .description(
-      'change a profile (its key stays: add a profile for a new key)'
+      'change a profile, keeping its key unless replaced or signing changes'
     );
-  bind(io, clientOptions(set), async (ctx, id) => {
-    const { opts } = ctx;
-    const client = await ctx.client();
-    const profile = await client.patch(`/git/profiles/${enc(id)}`, {
-      ...(opts.name ? { name: opts.name } : {}),
-      ...(opts.userName ? { userName: opts.userName } : {}),
-      ...(opts.email ? { userEmail: opts.email } : {}),
-      ...(opts.account ? { accountId: opts.account } : {}),
-      ...(opts.githubUser === undefined
-        ? {}
-        : { githubUser: opts.githubUser || null }),
-      ...(opts.host ? { hosts: opts.host } : {}),
-      ...(opts.default ? { isDefault: true } : {}),
-    });
-    ctx.out.result(profile, data => ctx.out.success(`updated ${data.name}`));
-  });
+  bind(io, clientOptions(set), setProfile);
 
   const key = profiles
     .command('key')
@@ -184,14 +266,7 @@ const registerChanges = (io, profiles) => {
     .description('print the public key to register on the host');
   bind(io, clientOptions(key), async (ctx, id) => {
     const client = await ctx.client();
-    const body = await client.get('/git/profiles');
-    const profile = body.profiles.find(
-      (/** @type {any} */ item) => item.id === id || item.name === id
-    );
-    if (!profile) {
-      throw invalid(`git profile ${id} not found`);
-    }
-
+    const profile = await findProfile(client, id);
     ctx.out.result(
       { publicKey: profile.publicKey, keyId: profile.keyId },
       data =>
@@ -216,9 +291,12 @@ const registerRemoval = (io, profiles) => {
     .argument('<profile>', 'id or name')
     .description('remove a profile and its key');
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
-    await ctx.confirm(`Remove git profile ${id} and its key?`);
     const client = await ctx.client();
-    await client.delete(`/git/profiles/${enc(id)}`);
+    const profile = await findProfile(client, id);
+    await ctx.confirm(
+      `Remove git profile ${profile.name} (${profile.id}) and its key?`
+    );
+    await client.delete(`/git/profiles/${enc(profile.id)}`);
     ctx.out.result({ id, deleted: true }, () =>
       ctx.out.success(`removed ${id}`)
     );
@@ -232,7 +310,11 @@ const registerRemoval = (io, profiles) => {
     );
   bind(io, clientOptions(check), async (ctx, id) => {
     const client = await ctx.client();
-    const result = await client.post(`/git/profiles/${enc(id)}/check`, {});
+    const profile = await findProfile(client, id);
+    const result = await client.post(
+      `/git/profiles/${enc(profile.id)}/check`,
+      {}
+    );
     reportCheck(ctx, result);
   });
 };

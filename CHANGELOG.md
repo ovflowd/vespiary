@@ -426,6 +426,17 @@ Each release's notes are its section of this file (see
   checks and Node.js downloads, refuse redirects. The executor skips signals when it cannot verify
   a recorded process identity.
 
+- Edit or check a Git commit profile from its row. Changing signing methods also works
+  through `vespiary git profiles set`. Stale dashboard edits are rejected, and clearing the
+  signer public key (`--no-public-key`) restores the node’s key. Key errors omit tool output
+  that could expose private key data.
+  **HTTP compatibility change.** Project and person deletion, identity unlinking and the
+  project filters for queue clearing and bulk job deletion now require IDs. The same applies
+  to deleting Git accounts, profiles and mappings and checking Git profiles. Resolve names
+  and labels first. See [destructive operations](docs/api.md#destructive-operations).
+  Bulk confirmations now reject changes to the matching jobs. In chat, send `/clear [project]`
+  and copy the confirmation command from the reply.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

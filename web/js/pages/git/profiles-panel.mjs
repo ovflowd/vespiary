@@ -5,6 +5,7 @@ import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -87,10 +88,10 @@ const Defaults = ({ profile }) =>
 /**
  * One profile row.
  *
- * @param {{ profile: any }} props - The profile
+ * @param {{ profile: any, edit: () => void, reload: () => Promise<void> }} props - Profile and actions
  * @returns {Markup} The row
  */
-const ProfileRow = ({ profile }) =>
+const ProfileRow = ({ profile, edit, reload }) =>
   html`<tr>
     <th scope="row">${profile.name} <${Defaults} profile=${profile} /></th>
     <td>
@@ -104,7 +105,25 @@ const ProfileRow = ({ profile }) =>
     <td><${CheckBadge} check=${profile.lastCheck} /></td>
     <${ActionsCell}>
       ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}
-      ${profile.signing === 'none' ? null : html`<${ActionButton} class="small" onClick=${() => checkProfile(profile)}>Check<//>`}
+      <${Tooltip} content="Edit">
+        <${ActionButton}
+          class="small icon"
+          label=${`Edit ${profile.name}`}
+          onClick=${edit}
+          ><${Icon} name="edit"
+        /><//>
+      <//>
+      <${Tooltip} content="Check">
+        <${ActionButton}
+          class="small icon"
+          label=${`Check ${profile.name}`}
+          onClick=${async () => {
+            await checkProfile(profile);
+            await reload();
+          }}
+          ><${Icon} name="check"
+        /><//>
+      <//>
       <${ActionButton}
         class="small danger"
         onClick=${() => removeProfile(profile)}
@@ -121,12 +140,12 @@ const ProfileRow = ({ profile }) =>
  * @returns {Markup} The panel
  */
 export const ProfilesPanel = ({ data, loading, reload }) => {
-  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const profiles = data?.profiles ?? [];
   /** Closes the dialog and reloads. */
   const close = () => {
-    setOpen(false);
+    setEditing(null);
     void reload();
   };
 
@@ -135,7 +154,7 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
       <${CliCommands}
         commands=${["vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default"]}
       />
-      <button type="button" class="primary" onClick=${() => setOpen(true)}>
+      <button type="button" class="primary" onClick=${() => setEditing({})}>
         <${Icon} name="plus" />Add profile
       </button>
     </div>
@@ -149,16 +168,16 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
         caption="Git profiles"
         columns=${['Profile', 'Commits as', 'Signing', 'Last check', ACTIONS_COLUMN]}
       >
-        ${profiles.map(profile => html`<${ProfileRow} profile=${profile} />`)}
+        ${profiles.map(profile => html`<${ProfileRow} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
       <//>
     <//>
     <${Modal}
-      open=${open}
-      title="Add a git profile"
+      open=${Boolean(editing)}
+      title=${editing?.id ? 'Edit a git profile' : 'Add a git profile'}
       onClose=${close}
       wide=${true}
     >
-      ${open ? html`<${ProfileForm} accounts=${data?.accounts ?? []} onDone=${close} />` : null}
+      ${editing ? html`<${ProfileForm} profile=${editing} accounts=${data?.accounts ?? []} onDone=${close} />` : null}
     <//>
   </div>`;
 };

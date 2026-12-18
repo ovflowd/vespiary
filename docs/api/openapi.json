@@ -1016,7 +1016,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`.\n\nOf one project, or of one of the two states, when asked.",
+        "description": "Roles: `admin`.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -1024,6 +1024,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "preview": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
                   "project": {
                     "type": "string",
                     "minLength": 1
@@ -1981,7 +1989,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1991,6 +1999,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "ids": {
                         "minItems": 1,
                         "maxItems": 1000,
@@ -2010,6 +2026,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "all": {
                         "type": "boolean",
                         "const": true
@@ -5324,7 +5348,7 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Remove a project",
+        "summary": "Remove a project by ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -5799,7 +5823,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nWith their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -5900,7 +5924,7 @@
         "tags": [
           "People"
         ],
-        "summary": "Unlink a chat identity",
+        "summary": "Unlink a chat identity by person ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -10919,7 +10943,7 @@
           "Git"
         ],
         "summary": "Remove a git account",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the account ID.",
         "parameters": [
           {
             "name": "id",
@@ -11386,7 +11410,7 @@
           "Git"
         ],
         "summary": "Change a commit profile",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nKeeps the existing key unless signing changes or a replacement is requested. Switching to ssh or gpg generates a key unless privateKey is supplied. Pass expectedUpdatedAt from the profile to reject stale edits with 409. Set publicKey to null to use the node’s signer key.",
         "parameters": [
           {
             "name": "id",
@@ -11421,6 +11445,35 @@
                     "maxLength": 254,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "signing": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "signer",
+                      "ssh",
+                      "gpg"
+                    ]
+                  },
+                  "generate": {
+                    "type": "boolean"
+                  },
+                  "privateKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "publicKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16384
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "signerSocket": {
                     "anyOf": [
@@ -11462,12 +11515,16 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 255
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -11498,7 +11555,7 @@
           "Git"
         ],
         "summary": "Remove a commit profile and its key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11531,7 +11588,7 @@
           "Git"
         ],
         "summary": "Check that the host lists a profile's key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11678,7 +11735,7 @@
           "Git"
         ],
         "summary": "Put a project back on the defaults",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the project ID.",
         "parameters": [
           {
             "name": "project",

@@ -7,7 +7,7 @@ import {
   accountUpdate,
   toAccount,
   changed,
-  findRow,
+  findAccountRow,
   clearDefaults,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
@@ -42,10 +42,13 @@ export const listAccounts = async ({ store }) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrLabel - Its id or label
+ * @param {{idOnly?:boolean}} [options] - Require an account ID
  * @returns {Promise<GitAccountRecord>} The account
  */
-export const getAccount = async (deps, idOrLabel) => {
-  const row = await findRow(deps, 'git_accounts', idOrLabel);
+export const getAccount = async (deps, idOrLabel, options) => {
+  const row = await (options?.idOnly
+    ? deps.store.get('SELECT * FROM git_accounts WHERE id = ?', [idOrLabel])
+    : findAccountRow(deps, idOrLabel));
   if (!row) {
     throw notFound(`git account ${idOrLabel} not found`);
   }
@@ -81,7 +84,7 @@ export const createAccount = async (deps, input) => {
   const data = parseInput(accountCreate, input, 'git account');
   const id = newId(ID_PREFIX.gitAccount);
   const now = deps.clock.now();
-  const existing = await findRow(deps, 'git_accounts', data.label);
+  const existing = await findAccountRow(deps, data.label);
   if (existing) {
     throw conflict(`git account ${data.label} already exists`);
   }
@@ -216,10 +219,11 @@ export const recordAccountCheck = async (deps, id, { check, expiresAt }) => {
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
  * transactor and secrets
  * @param {string} idOrLabel - The account
+ * @param {{idOnly?:boolean}} [options] - Require an account ID
  * @returns {Promise<void>}
  */
-export const removeAccount = async (deps, idOrLabel) => {
-  const account = await getAccount(deps, idOrLabel);
+export const removeAccount = async (deps, idOrLabel, options) => {
+  const account = await getAccount(deps, idOrLabel, options);
   const used = await deps.store.get(
     `SELECT (SELECT COUNT(*) FROM git_mappings WHERE account_id = ?) AS mappings,
        (SELECT COUNT(*) FROM git_profiles WHERE account_id = ?) AS profiles`,
