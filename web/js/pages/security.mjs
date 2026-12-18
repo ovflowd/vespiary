@@ -70,10 +70,7 @@ export const SecurityPage = () => {
     return html`<${Loading} />`;
   }
 
-  return html`<${PageHeader}
-      title="Security"
-      description="Sessions, API tokens, the command gate and the audit log. Passkeys and invites are on the People page, and commit signing is under Integrations → Git."
-    >
+  return html`<${PageHeader} title="Security">
       <${CliCommands} commands=${['vespiary audit --limit 200']} />
       <a class="button" href=${href('/people')}
         ><${Icon} name="key" />Passkeys and invites</a

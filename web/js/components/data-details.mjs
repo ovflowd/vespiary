@@ -15,10 +15,7 @@ import { Badge } from './ui.mjs';
 const REDACTED = '[redacted]';
 
 /** The most fields a summary shows. */
-const SUMMARY_FIELDS = 3;
-
-/** The longest value a summary shows, in characters, so a row stays one line. */
-const SUMMARY_VALUE_MAX = 24;
+const SUMMARY_FIELDS = 2;
 
 /** The longest key a summary shows, in characters. */
 const SUMMARY_KEY_MAX = 16;
@@ -91,10 +88,10 @@ export const withoutRedacted = value => {
 /**
  * The few short top-level fields of a record worth showing inline: the
  * telling keys first, then the others in order, only those whose value is a
- * short string, a number or a boolean.
+ * string, a number or a boolean.
  *
  * @param {unknown} data - The record's data
- * @returns {[string, string][]} Up to three keys and their values as text
+ * @returns {[string, string][]} Up to two keys and their values as text
  */
 export const dataSummary = data => {
   if (!isRecord(data)) {
@@ -118,7 +115,6 @@ export const dataSummary = data => {
         typeof shown !== 'string' ||
         shown === '' ||
         shown === REDACTED ||
-        shown.length > SUMMARY_VALUE_MAX ||
         key.length > SUMMARY_KEY_MAX ||
         /\s{2,}|\n/.test(shown)
       ) {
@@ -191,17 +187,24 @@ export const DataTree = ({ data, depth = 0 }) => {
 /**
  * The data of a table row, compact: a few short fields as badges and a button
  * that opens every field in a modal, after the row's own facts, with the JSON
- * to copy. A row without data shows a dash. The cell stays one line, so the
+ * to copy. A row without data or record shows a dash. The cell stays one line, so the
  * table keeps one line per row.
  *
  * @param
- * {{ data: unknown, title: string, name: string, facts?: Markup }}
+ * {{ data: unknown, title: string, name: string, facts?: Markup, summaryLabel?: (key:string,value:string)=>string|undefined, record?: Record<string,unknown> }}
  * props - The data, the modal's title, the button's accessible name (which
  * row it opens, such as "Details of job.cancel"), and what the modal shows
  * about the row before its data
  * @returns {Markup} The summary and its modal
  */
-export const DataCell = ({ data, title, name, facts }) => {
+export const DataCell = ({
+  data,
+  title,
+  name,
+  facts,
+  summaryLabel,
+  record,
+}) => {
   const [open, setOpen] = useState(false);
   const shown = withoutRedacted(data);
   const empty =
@@ -209,12 +212,12 @@ export const DataCell = ({ data, title, name, facts }) => {
     shown.value === undefined ||
     (isRecord(shown.value) && Object.keys(shown.value).length === 0);
 
-  if (empty && shown.hidden === 0) {
+  if (!record && empty && shown.hidden === 0) {
     return DASH;
   }
 
   return html`<span class="data-cell">
-    ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true}>${key}=${value}<//>`)}
+    ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${`${key}=${value}`}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
     <${Tooltip} content="Details">
       <button
         type="button"
@@ -245,7 +248,7 @@ export const DataCell = ({ data, title, name, facts }) => {
       </section>
       <div class="row">
         <${CopyButton}
-          text=${JSON.stringify(shown.value, null, 2)}
+          text=${open ? JSON.stringify(record ? { ...record, data: shown.value } : shown.value, null, 2) : ''}
           label="Copy JSON"
         />
       </div>

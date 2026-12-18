@@ -31,6 +31,7 @@ import { TOKEN_ROLES } from '../../lib/constants.mjs';
 import { useDraft, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { scopeId, Reference, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -52,31 +53,35 @@ const ROLE_HINTS = /** @type {Record<string, string>} */ ({
 /**
  * One token row, with a revoke button unless it is revoked.
  *
- * @param {{ token: any, onRevoke: (token: any) => Promise<void> }} props - The
+ * @param {{ token: any, names: Map<string,string>, onRevoke: (token: any) => Promise<void> }} props - The
  * token and the revoke action
  * @returns {Markup} The table row
  */
-const TokenRow = ({ token, onRevoke }) =>
-  html`<tr>
-    <th scope="row">
-      <${TokenLabel} token=${token} />
+const TokenRow = ({ token, names, onRevoke }) => {
+  const id = token.job ? null : scopeId(token.scope);
+  return html`<tr>
+    <th data-label="Label" scope="row">
+      <${TokenLabel} token=${id ? { ...token, scope: null } : token} />
+      <div class="muted small">${token.id}</div>
+      ${id && html`<div class="small"><${Reference} id=${id} value=${token.scope} names=${names} /></div>`}
     </th>
-    <td>
+    <td data-label="Role">
       <${Badge}
         plain=${true}
         tone=${token.role === 'admin' ? 'warn' : 'neutral'}
         >${token.role}<//
       >
     </td>
-    <td><${Time} at=${token.createdAt} /></td>
-    <td><${Time} at=${token.lastUsedAt} /></td>
-    <td>
+    <td data-label="Created"><${Time} at=${token.createdAt} /></td>
+    <td data-label="Last used"><${Time} at=${token.lastUsedAt} /></td>
+    <td data-label="Expires">
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
-    <${ActionsCell}>
+    <${ActionsCell} label="Actions">
       ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}><${Icon} name="trash" />Revoke<//>`}
     <//>
   </tr>`;
+};
 
 /**
  * A just created token, with how to use it.
@@ -227,6 +232,9 @@ export const TokensPanel = () => {
   const [open, setOpen] = useState(false);
   /** @type {any[]} */
   const list = tokens.data?.tokens ?? [];
+  const names = useNames(
+    list.map(token => (token.job ? null : scopeId(token.scope)))
+  );
 
   /** @param {any} token - The token to revoke after a confirmation */
   const revoke = async token => {
@@ -259,11 +267,11 @@ export const TokensPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No API tokens yet">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
     >
       <${DataTable}
-        card=${true}
+        class="card flush table-wrap security-table tokens-table"
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
       >
-        ${list.map(token => html`<${TokenRow} token=${token} onRevoke=${revoke} />`)}
+        ${list.map(token => html`<${TokenRow} token=${token} names=${names} onRevoke=${revoke} />`)}
       <//>
     <//>
     <${CreateTokenDialog}

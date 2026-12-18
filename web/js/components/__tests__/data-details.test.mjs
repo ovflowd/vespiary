@@ -4,18 +4,17 @@ import { describe, it } from 'node:test';
 import { dataSummary, withoutRedacted } from '../data-details.mjs';
 
 describe('dataSummary', () => {
-  it('puts the telling keys first and keeps at most three', () => {
+  it('puts the telling keys first and keeps at most two', () => {
     assert.deepEqual(
       dataSummary({ note: 'x', size: 4, kind: 'merge', project: 'api' }),
       [
         ['project', 'api'],
         ['kind', 'merge'],
-        ['note', 'x'],
       ]
     );
   });
 
-  it('skips long, nested, empty and redacted values', () => {
+  it('keeps full tooltip values and skips nested, empty and redacted values', () => {
     assert.deepEqual(
       dataSummary({
         title: 'a'.repeat(40),
@@ -25,7 +24,10 @@ describe('dataSummary', () => {
         token: '[redacted]',
         ok: false,
       }),
-      [['ok', 'false']]
+      [
+        ['ok', 'false'],
+        ['title', 'a'.repeat(40)],
+      ]
     );
   });
 

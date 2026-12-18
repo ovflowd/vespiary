@@ -412,6 +412,8 @@ Each release's notes are its section of this file (see
   you can preview, remove or edit in the message.
 - API tokens now link to job titles, show job states and omit repeated labels and scopes.
 - Dashboard disclosures now use compact buttons with rotating chevrons and a keyboard focus ring.
+- Security tables now stack on phones. Audit actions stay on one line, data badges show
+  full values on hover, and known jobs, Git accounts, projects, people and tokens show names.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

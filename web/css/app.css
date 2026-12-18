@@ -1451,10 +1451,81 @@ dialog header h2 {
   margin: 0;
 }
 
-/* The data of a table row: a few fields and a button on one line, the rest
-   in a modal, where nested objects indent under their key. */
+.security-table {
+  container-type: inline-size;
+  min-width: 0;
+}
+.security-table table {
+  table-layout: fixed;
+}
+.security-table tbody :is(td, th) {
+  overflow-wrap: anywhere;
+}
+.audit-table thead th:first-child {
+  width: 7rem;
+}
+.audit-table thead th:nth-child(3) {
+  width: max(14rem, 24%);
+}
+.audit-table thead th:last-child {
+  width: 32%;
+}
+.audit-table code.truncate {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+@container (width < 54rem) {
+  .security-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  .security-table tbody,
+  .security-table table {
+    display: block;
+  }
+  .security-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.6rem 1rem;
+    padding: 0.85rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .security-table tbody :is(th, td) {
+    min-width: 0;
+    width: auto;
+    border: 0;
+    padding: 0;
+  }
+  .security-table [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .security-table td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .data-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   white-space: nowrap;
+}
+.data-cell > .badge {
+  display: block;
+  min-width: 0;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.data-cell > button {
+  flex: none;
 }
 /* Keys may be long (snake_case, sentences): cap their column and wrap them. */
 .kv.data-tree {

@@ -16,6 +16,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { actorId, scopeId, Reference, useNames } from './names.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 
@@ -89,21 +90,29 @@ const TryCommand = () => {
 /**
  * One gated tool call.
  *
- * @param {{ entry: any }} props - An entry of the gate's audit log
+ * @param {{ entry: any, names: Map<string,string> }} props - An entry of the gate's audit log
  * @returns {Markup} The table row
  */
-const DecisionRow = ({ entry }) =>
+const DecisionRow = ({ entry, names }) =>
   html`<tr>
-    <td class="small nowrap"><${Time} at=${Date.parse(entry.t)} /></td>
-    <td class="small">${entry.scope}</td>
-    <td>
+    <td data-label="When" class="small nowrap">
+      <${Time} at=${Date.parse(entry.t)} />
+    </td>
+    <td data-label="Scope" class="small">
+      <${Reference}
+        id=${scopeId(entry.scope)}
+        value=${entry.scope}
+        names=${names}
+      />
+    </td>
+    <td data-label="Decision">
       <${Badge} tone=${DECISION_TONES[entry.decision] ?? 'neutral'}
         >${entry.decision}<//
       >
-      ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? ` by ${entry.by}` : ''}</div>` : null}
+      ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? html` by <${Reference} id=${actorId(entry.by)} value=${entry.by} names=${names} />` : null}</div>` : null}
     </td>
-    <td class="small"><code>${entry.cmd}</code></td>
-    <td class="small">${entry.why}</td>
+    <td data-label="Call" class="small"><code>${entry.cmd}</code></td>
+    <td data-label="Why" class="small">${entry.why}</td>
   </tr>`;
 
 /**
@@ -111,13 +120,16 @@ const DecisionRow = ({ entry }) =>
  *
  * @returns {Markup} The card
  */
-const RecentDecisions = () => {
+export const RecentDecisions = () => {
   const audit = useResource(
     signal => api.get('/security/gate/audit?tail=200', { signal }),
     []
   );
   /** @type {any[]} */
   const entries = (audit.data?.entries ?? []).toReversed();
+  const names = useNames(
+    entries.flatMap(entry => [scopeId(entry.scope), actorId(entry.by)])
+  );
 
   return html`<${Card} title="Recent decisions" flush=${true}>
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
@@ -127,10 +139,11 @@ const RecentDecisions = () => {
       fallback=${html`<${Empty} title="No gated tool calls yet" />`}
     >
       <${DataTable}
+        class="table-wrap security-table"
         caption="Command gate decisions"
         columns=${['When', 'Scope', 'Decision', 'Call', 'Why']}
       >
-        ${entries.map(entry => html`<${DecisionRow} entry=${entry} />`)}
+        ${entries.map(entry => html`<${DecisionRow} entry=${entry} names=${names} />`)}
       <//>
     <//>
   <//>`;
