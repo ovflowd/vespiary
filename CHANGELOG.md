@@ -458,6 +458,10 @@ Each release's notes are its section of this file (see
 - Git accounts signed in with gh or glab now refresh across cluster members. If the shared token
   expires, Vespiary tells you which member holds the login and when it last refreshed.
 
+- Git now trusts only the job's own worktree when Vespiary launches an agent under another user.
+  Jobs can run the full test suite even when the sandbox exposes host process IDs through
+  `/proc`, without Vespiary incorrectly reporting them as dead.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

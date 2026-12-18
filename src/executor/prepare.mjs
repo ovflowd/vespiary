@@ -334,6 +334,7 @@ export const prepare = async (runtime, item) => {
     jobTimeoutMin: all.swarm.jobTimeoutMin,
   });
   const env = await agentEnv(runtime, {
+    workspace,
     jobId: job.id,
     project,
     endpoint,

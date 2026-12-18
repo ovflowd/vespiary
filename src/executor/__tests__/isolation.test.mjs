@@ -14,6 +14,7 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
+import { useFixtureUmask } from '#test/host.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -72,6 +73,7 @@ async function enqueueJob(h, agentEnv) {
 }
 
 describe('isolated executor (executor.agentUser)', () => {
+  useFixtureUmask();
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
 
   it('runs a job through the agent launcher and shares only what the agent needs', async t => {

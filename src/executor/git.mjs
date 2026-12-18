@@ -35,21 +35,22 @@ export const gitEnv = env => {
  * process we do not control the arguments of.
  *
  * @param {GitConfigPair[]} pairs - Config keys and values, in order
+ * @param {number} [offset] - Number of entries already in the job environment
  * @returns {Record<string, string>} The variables that carry them, or none for
  * no pairs
  */
-export const gitConfigEnv = pairs => {
+export const gitConfigEnv = (pairs, offset = 0) => {
   if (pairs.length === 0) {
     return {};
   }
 
   const entries = pairs.flatMap(([key, value], index) => [
-    [`GIT_CONFIG_KEY_${index}`, key],
-    [`GIT_CONFIG_VALUE_${index}`, value],
+    [`GIT_CONFIG_KEY_${offset + index}`, key],
+    [`GIT_CONFIG_VALUE_${offset + index}`, value],
   ]);
 
   return {
-    GIT_CONFIG_COUNT: String(pairs.length),
+    GIT_CONFIG_COUNT: String(offset + pairs.length),
     ...Object.fromEntries(entries),
   };
 };

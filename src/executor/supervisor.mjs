@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { pathExists } from '#core/fs.mjs';
 
 import { STOP_POLL_MS } from './constants.mjs';
-import { signalGroup } from './proc.mjs';
 
 /** @import { ChildProcess, SpawnOptions } from 'node:child_process' */
 /** @import { ChildExit, Supervisor } from './types.d.ts' */
@@ -73,10 +72,39 @@ const runLeader = async (leader, command, args, env) => {
   let result;
   leader.once('message', message => {
     result = /** @type {ChildExit} */ (message);
+    // File descriptors and ignored streams have no pipe to drain.
+    let pending = 0;
+    /** Releases the leader once both output pipes have closed. */
+    const release = () => {
+      if (pending === 0 && leader.connected) {
+        leader.send('release', () => {});
+      }
+    };
+    for (const stream of [leader.stdout, leader.stderr]) {
+      if (stream && !stream.closed) {
+        pending++;
+        stream.once('close', () => {
+          pending--;
+          release();
+        });
+      }
+    }
+    release();
   });
   leader.send({ command, args, env }, () => {});
   const exit = await waitForExit(leader);
   return result ?? exit;
+};
+
+/**
+ * Use the private channel to tell the leader to kill its own group.
+ *
+ * @param {ChildProcess | null} leader - The current group leader
+ */
+const killLeader = leader => {
+  if (leader?.connected) {
+    leader.send('SIGKILL', () => {});
+  }
 };
 
 /**
@@ -108,13 +136,13 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
     }
 
     reason = why;
-    const pid = current?.pid;
-    if (!pid) {
+    const leader = current;
+    if (!leader?.connected) {
       return;
     }
 
-    signalGroup(pid, 'SIGTERM');
-    killTimer = setTimeout(() => signalGroup(pid, 'SIGKILL'), cancelGraceMs);
+    leader.send('SIGTERM', () => {});
+    killTimer = setTimeout(() => killLeader(leader), cancelGraceMs);
   };
 
   /** Cancels the job: the wrapper was signalled. */
@@ -146,7 +174,7 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
 
     /** SIGKILLs the current child's group at once. */
     kill() {
-      signalGroup(current?.pid, 'SIGKILL');
+      killLeader(current);
     },
 
     /**
@@ -162,13 +190,12 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
      */
     async run(command, args, spawnOptions, onStart) {
       try {
+        if (reason !== 'exit') {
+          return { code: null, signal: 'SIGTERM', spawnError: null };
+        }
         current = startLeader(spawnOptions);
       } catch (error) {
         return spawnFailure(error);
-      }
-
-      if (reason !== 'exit') {
-        signalGroup(current.pid, 'SIGTERM');
       }
 
       onStart?.(current);

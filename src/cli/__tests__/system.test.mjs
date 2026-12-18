@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
+import { useFixtureUmask } from '#test/host.mjs';
 
 import { commandTree, completionScript } from '../completion.mjs';
 import { buildProgram } from '../index.mjs';
@@ -168,6 +169,7 @@ describe('systemd unit', () => {
 });
 
 describe('install service', () => {
+  useFixtureUmask();
   /** @type {{ dir: string, cleanup: () => Promise<void> }} */
   let temp;
   /** @type {Record<string, string>} */

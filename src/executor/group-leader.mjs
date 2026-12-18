@@ -1,6 +1,11 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { closeSync } from 'node:fs';
+import { readlink } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
-import { signalGroup } from './proc.mjs';
+import { REAP_POLL_MS } from './constants.mjs';
+import { listProcesses, signalGroup } from './proc.mjs';
 
 /** @import { ChildExit } from './types.d.ts' */
 
@@ -11,21 +16,80 @@ if (!process.send || process.pid <= 1) {
 }
 
 /**
- * Passes the real command's status back before closing the channel.
+ * @returns {Promise<boolean>} Whether another live process shares our group.
+ */
+const hasMembers = async () => {
+  // A detached leader's PID is its PGID. Compare both in the mount's
+  // namespace, which can differ from the one used for signalling.
+  const self = await readlink('/proc/self').catch(() => null);
+  if (self) {
+    const leader = Number(self);
+    const processes = await listProcesses();
+    return (
+      !processes.some(p => p.pid === leader) ||
+      processes.some(
+        p =>
+          p.pgrp === leader &&
+          p.pid !== leader &&
+          p.state !== 'Z' &&
+          p.state !== 'X'
+      )
+    );
+  }
+
+  // On systems without proc, exclude the probe itself from our group.
+  const probe = promisify(execFile)('/bin/ps', [
+    '-A',
+    '-o',
+    'pid=,pgid=,stat=',
+  ]);
+  const { stdout } = await probe;
+  return stdout
+    .trim()
+    .split('\n')
+    .some(line => {
+      const [pid, group, state] = line.trim().split(/\s+/);
+      return (
+        Number(group) === process.pid &&
+        Number(pid) !== process.pid &&
+        Number(pid) !== probe.child.pid &&
+        !state?.startsWith('Z')
+      );
+    });
+};
+
+const release = Promise.withResolvers();
+let cancelling = false;
+let finished = false;
+
+/**
+ * Report status immediately, then keep escalation available until output drains.
  *
  * @param {ChildExit} result - How the command ended
  */
-const finish = result => {
+const finish = async result => {
   if (process.connected) {
-    process.send?.(result, () => {
-      if (process.connected) {
-        process.disconnect();
+    process.send?.(result, () => {});
+  }
+  // Drop our copies so only descendants can delay EOF.
+  closeSync(1);
+  closeSync(2);
+  await release.promise;
+  if (cancelling) {
+    for (;;) {
+      const running = await hasMembers().catch(() => true);
+      if (!running) {
+        break;
       }
-    });
+      await delay(REAP_POLL_MS);
+    }
+  }
+  finished = true;
+  if (process.connected) {
+    process.disconnect();
   }
 };
 
-let finished = false;
 process.on('SIGTERM', () => {});
 process.on('disconnect', () => {
   if (!finished) {
@@ -38,13 +102,21 @@ process.once('message', message => {
     /** @type {{command:string,args:string[],env:NodeJS.ProcessEnv}} */ (
       message
     );
+  process.on('message', signal => {
+    if (signal === 'release') {
+      release.resolve(undefined);
+    }
+    if ((signal === 'SIGTERM' || signal === 'SIGKILL') && !finished) {
+      cancelling = true;
+      release.resolve(undefined);
+      signalGroup(process.pid, signal);
+    }
+  });
   const child = spawn(command, args, { env, stdio: 'inherit' });
   child.once('error', error => {
-    finished = true;
-    finish({ code: null, signal: null, spawnError: error.message });
+    void finish({ code: null, signal: null, spawnError: error.message });
   });
   child.once('exit', (code, signal) => {
-    finished = true;
-    finish({ code, signal, spawnError: null });
+    void finish({ code, signal, spawnError: null });
   });
 });

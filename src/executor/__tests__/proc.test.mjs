@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { requiresProc } from '#test/host.mjs';
+
 import {
-  verifiedProcess,
   isProcessAlive,
   parseProcStat,
   processStartTime,
   processTree,
+  verifiedProcess,
 } from '../proc.mjs';
 
 /**
@@ -68,14 +70,30 @@ describe('processTree', () => {
 });
 
 describe('isProcessAlive', () => {
-  it('never verifies a persisted pid with a missing start time', async () => {
-    for (const start of [null, undefined]) {
-      const verified = await verifiedProcess(process.pid, start);
-      assert.equal(verified, false);
+  it('never authorizes a signal based on existence alone', async () => {
+    const exists = await isProcessAlive(process.pid, null);
+    assert.ok(exists);
+    const start = await processStartTime(process.pid);
+    const verified = await verifiedProcess(process.pid, start);
+    assert.equal(verified, start !== null);
+    for (const unknown of [null, undefined, (start ?? 0) + 1]) {
+      const match = await verifiedProcess(process.pid, unknown);
+      assert.equal(match, false);
     }
   });
+
   it('tells a live process from a recycled pid', async () => {
+    const skip = await requiresProc();
     const start = await processStartTime(process.pid);
+    if (skip) {
+      assert.equal(start, null);
+      const unverified = await isProcessAlive(process.pid, 1);
+      assert.equal(unverified, false);
+      const exists = await isProcessAlive(process.pid, null);
+      assert.equal(exists, true);
+      return;
+    }
+    assert.ok(start !== null);
     const self = await isProcessAlive(process.pid, start);
     assert.equal(self, true);
     const reused = await isProcessAlive(process.pid, (start ?? 0) + 1);

@@ -6,6 +6,7 @@ import {
   isProcessAlive,
   listProcesses,
   processTree,
+  procSupported,
   systemConstants,
 } from '#executor/proc.mjs';
 import { readJobSummary, stateDir } from '#executor/state.mjs';
@@ -215,6 +216,10 @@ export const createProcessSampler = ({
      * @returns {Promise<ProcessSnapshot>} The samples
      */
     async sample(extra = {}) {
+      const supported = await procSupported();
+      if (!supported) {
+        return { jobs: [], orchestrator: null };
+      }
       const deps = { processes: lazyProcessList(), rates, disks };
       /** @type {ProcessSample[]} */
       const jobs = [];

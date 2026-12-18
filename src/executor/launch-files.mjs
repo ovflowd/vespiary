@@ -146,6 +146,44 @@ export const writeLaunchSpec = async (runtime, item, input) => {
 };
 
 /**
+ * Reject malformed provider entries before appending protected Git settings.
+ * GIT_CONFIG_PARAMETERS would be processed after the indexed settings.
+ *
+ * @param {Record<string, string>} env - Provider environment
+ * @returns {number} Number of complete inherited pairs
+ */
+const providerConfigCount = env => {
+  const { GIT_CONFIG_COUNT: raw = '0' } = env;
+  const count = Number(raw);
+  const indexed = Object.keys(env).filter(key =>
+    /^GIT_CONFIG_(KEY|VALUE)_/.test(key)
+  );
+  if (
+    env.GIT_CONFIG_PARAMETERS !== undefined ||
+    typeof raw !== 'string' ||
+    !/^(0|[1-9]\d*)$/.test(raw) ||
+    !Number.isSafeInteger(count) ||
+    indexed.length !== count * 2
+  ) {
+    throw new Error('Invalid provider Git configuration');
+  }
+  for (let i = 0; i < count; i++) {
+    const key = env[`GIT_CONFIG_KEY_${i}`];
+    const value = env[`GIT_CONFIG_VALUE_${i}`];
+    if (
+      typeof key !== 'string' ||
+      key.includes('\0') ||
+      !/^[a-zA-Z0-9-]+\.(?:.*\.)?[a-zA-Z][a-zA-Z0-9-]*$/.test(key) ||
+      typeof value !== 'string' ||
+      value.includes('\0')
+    ) {
+      throw new Error(`Invalid provider Git configuration at index ${i}`);
+    }
+  }
+  return count;
+};
+
+/**
  * The environment the wrapper and the agent run with: the minimal one
  * (isolated: with the scratch directory as home), scratch as the temp
  * directory, the job's identity and API access, the signing config, and the
@@ -168,16 +206,14 @@ export const agentEnv = async (runtime, input) => {
     base = await withUserRuntimeDir(minimal);
   }
 
-  // The agent's user does not own the worktree: git refuses it without
-  // safe.directory.
   /** @type {GitConfigPair[]} */
-  const gitConfig = [
-    ...input.identity,
-    ...(input.signing ?? []),
-    ...(runtime.isolated
-      ? [/** @type {GitConfigPair} */ (['safe.directory', '*'])]
-      : []),
-  ];
+  const gitConfig = [...input.identity, ...(input.signing ?? [])];
+  if (input.workspace.isGit) {
+    gitConfig.push(
+      ['safe.directory', ''],
+      ['safe.directory', input.workspace.root]
+    );
+  }
   /** @type {Record<string, string>} */
   const access = input.endpoint
     ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
@@ -192,8 +228,8 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
-    ...gitConfigEnv(gitConfig),
     ...input.tools,
     ...input.invocation.env,
+    ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
   };
 };

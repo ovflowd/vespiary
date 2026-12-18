@@ -81,7 +81,7 @@ let procAvailable;
  *
  * @returns {Promise<boolean>} True when proc uses this PID namespace
  */
-const procSupported = () => {
+export const procSupported = () => {
   procAvailable ??= (async () => {
     const self = await readlink('/proc/self').catch(() => null);
     return self === String(process.pid);
