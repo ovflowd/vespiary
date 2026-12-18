@@ -1,0 +1,10 @@
+› summarize the failing job
+
+• Reading the job's log first.
+
+• Working (8s • esc to interrupt)
+
+› 
+
+  ⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit
+  97% context left

@@ -7609,7 +7609,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane.",
+        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "lines",
@@ -7620,6 +7620,19 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10000
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "raw",
+              "type": "string",
+              "enum": [
+                "raw",
+                "chat"
+              ]
             }
           }
         ],
@@ -8063,7 +8076,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of an orchestrator",
-        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane.",
+        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "id",
@@ -8083,6 +8096,19 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10000
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "raw",
+              "type": "string",
+              "enum": [
+                "raw",
+                "chat"
+              ]
             }
           }
         ],

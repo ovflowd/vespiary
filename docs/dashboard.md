@@ -71,6 +71,16 @@ A job's page has its live log, stderr and result, its timeline, tokens and cost,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with
 Rerun and Delete.
 
+## Orchestrator
+
+Each orchestrator's tab shows its state, usage limits and controls, its part of the board, and a
+read-only snapshot of its pane that refreshes every 5 seconds. The snapshot shows the conversation
+only: for Claude Code and Codex it leaves out the input box at the bottom, the status line and
+hints under it, and the spinner or "done" line above it with the todo list under the spinner. **Show the full screen** shows the pane as
+the terminal draws it, and a dialog or a sign-in or first-run screen always shows in full, so you
+can see what it asks. The same choice is `view=chat` or `view=raw` on the pane route
+([api.md](api.md)).
+
 ## Approvals
 
 Pending approvals come soonest to expire first, each with what is asked and who wrote it, what

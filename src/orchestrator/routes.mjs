@@ -42,6 +42,7 @@ export const nudgeBody = z.strictObject({
 });
 export const paneQuery = z.object({
   lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
+  view: z.enum(['raw', 'chat']).default('raw'),
 });
 export const orchestratorIdParams = z.object({ id: orchestratorId });
 export const addBody = orchestratorInstanceSchema;
@@ -204,9 +205,9 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
   );
 
   app.get(`${prefix}/pane`, { preHandler: requireAdmin() }, async request => {
-    const { lines } = validate(paneQuery, request.query, 'query');
+    const { lines, view } = validate(paneQuery, request.query, 'query');
 
-    return runningOf(fleet, idOf(request)).pane({ lines });
+    return runningOf(fleet, idOf(request)).pane({ lines, view });
   });
 
   for (const action of SESSION_ACTIONS) {

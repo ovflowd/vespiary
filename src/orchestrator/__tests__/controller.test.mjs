@@ -1299,6 +1299,34 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.match(pane.text, /Invalid API key/);
   });
 
+  it("reads the chat view of an ended session with that session's provider", async () => {
+    await open({}, 'tmux');
+    await h.orchestrator.tick();
+    const rule = '─'.repeat(40);
+    Object.assign(h.tmux.state, {
+      dead: true,
+      exitStatus: 1,
+      pane: `⏺ Bye.\n\n${rule}\n❯ \n${rule}\n  ? for shortcuts\n`,
+    });
+    h.clock.advance(5000);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.alive, false);
+    const chat = await h.orchestrator.pane({ view: 'chat' });
+    assert.equal(chat.text, '⏺ Bye.');
+
+    const { runtime } = h.orchestrator;
+    const getProvider = runtime.getProvider;
+    runtime.getProvider = () => {
+      throw new Error('unknown provider');
+    };
+    try {
+      const unknown = await h.orchestrator.pane({ view: 'chat' });
+      assert.match(unknown.text, /\? for shortcuts/, 'kept unfiltered');
+    } finally {
+      runtime.getProvider = getProvider;
+    }
+  });
+
   it("records a tmux session's tokens from its transcripts, once per message and not from before it started", async () => {
     await using config = await mkdtempDisposable(
       join(tmpdir(), 'vsp-transcripts-')

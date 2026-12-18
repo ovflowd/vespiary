@@ -6,6 +6,7 @@ import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
 import { getProvider as defaultGetProvider } from '#providers/registry.mjs';
 
+import { chatViewOf } from './chat-view.mjs';
 import {
   DISABLED,
   NOT_HERE,
@@ -510,9 +511,11 @@ export class Orchestrator {
 
   /**
    * The session's terminal (tmux) or the last turn's text (headless); once a
-   * tmux session has ended, what it showed when it exited.
+   * tmux session has ended, what it showed when it exited. The chat view
+   * leaves out the CLI's input box and what it shows around it.
    *
-   * @param {{ lines?: number }} [options] - How many lines of the terminal
+   * @param {{ lines?: number, view?: 'raw' | 'chat' }} [options] - How many
+   * lines of the terminal, and whether to keep only the conversation
    * @returns {Promise<{ text: string, mode: 'tmux' | 'headless' }>} The text
    */
   async pane(options = {}) {
@@ -523,15 +526,20 @@ export class Orchestrator {
     }
 
     const state = await this.tmux.paneState();
-    if (!state) {
-      return { text: this.tmuxDriver.exitText(), mode: 'tmux' };
+    let { text, provider } = this.tmuxDriver.exitSnapshot();
+    if (state) {
+      const captured = await this.tmux.capture({
+        lines: options.lines ?? PANE_VIEW_LINES,
+      });
+      text = viewableCapture(captured);
+      provider = this.runtime.session?.provider ?? null;
     }
 
-    const text = await this.tmux.capture({
-      lines: options.lines ?? PANE_VIEW_LINES,
-    });
+    if (options.view === 'chat') {
+      text = chatViewOf(text, provider, this.runtime.getProvider);
+    }
 
-    return { text: viewableCapture(text), mode: 'tmux' };
+    return { text, mode: 'tmux' };
   }
 }
 

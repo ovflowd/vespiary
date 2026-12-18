@@ -1,0 +1,13 @@
+> Heartbeat from Vespiary: the release job is queued.
+
+⏺ Working through the release checklist.
+
+✶ Running the release checks… (12s · ↓ 1.2k tokens · esc to interrupt · ctrl+t to hide todos)
+  ⎿  ☒ Read the changelog
+     ☐ Run the release checks
+     ☐ Tag the release
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

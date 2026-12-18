@@ -1,0 +1,15 @@
+> [WhatsApp] Claudio: anything waiting on me?
+
+⏺ vespiary - get_live_status (MCP)(format: "markdown")
+  ⎿  # Vespiary live status (2026-12-18 12:25 UTC)
+     … +12 lines (ctrl+o to expand)
+
+⏺ Nothing waits on you: the docs job finished and its PR is open for review.
+
+✻ Sautéed for 7s · done 12:25 PM
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  5h 5% · week 26%
+  ⏵⏵ auto mode on (shift+tab to cycle)

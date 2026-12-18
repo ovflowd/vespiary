@@ -48,7 +48,7 @@ const controls = named => {
       tag: 'Orchestrators',
       summary: `Read the tmux pane of ${which}`,
       description:
-        'Its last `lines` lines, from the node that runs it. A headless orchestrator has no pane.',
+        "Its last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
       roles: ADMIN,
       ...params,
       query: paneQuery,
