@@ -3,6 +3,7 @@ import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { TunnelBadge } from './tunnel-status.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
 
 /** @import { Markup, NodeMetrics } from '../types.d.ts' */
@@ -54,17 +55,18 @@ const HealthBadge = ({ health }) => {
 /**
  * A satellite's tunnel to the primary, when the primary reports one.
  *
- * @param {{ tunnel: any }} props - The node's tunnel info
+ * @param {{ tunnel: any, health: string }} props - The node's tunnel info
+ * and health
  * @returns {Markup} The entry, or nothing for nodes without tunnels
  */
-const TunnelEntry = ({ tunnel }) => {
+const TunnelEntry = ({ tunnel, health }) => {
   if (!tunnel) {
     return null;
   }
 
   return html`<${Entry} term="Tunnel"
-    >${tunnel.connected ? html`connected <${Time} at=${tunnel.since} />` : 'down, using HTTPS'}<//
-  >`;
+    ><${TunnelBadge} tunnel=${tunnel} health=${health}
+  /><//>`;
 };
 
 /**
@@ -108,7 +110,7 @@ const NodeFacts = ({ node, metrics, running }) => {
     >
     <${Entry} term="Running">${running}<//>
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
-    <${TunnelEntry} tunnel=${node.tunnel} />
+    <${TunnelEntry} tunnel=${node.tunnel} health=${node.health} />
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
   <//>`;
 };

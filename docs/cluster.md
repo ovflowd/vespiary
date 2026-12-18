@@ -310,9 +310,69 @@ primary closes a tunnel on a hello with a field it does not know; it asks before
 tunnel that comes back after the primary was upgraded names them at once. The primary drops a name
 it does not know instead of refusing the hello.
 
-The primary pings every tunnel every 15 seconds and drops one that misses a pong. The satellite
-reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds. `vespiary nodes ls`
-and the Nodes page show each satellite's tunnel as up or down.
+By default the primary pings every tunnel every 15 seconds and drops one that misses a pong, and
+the satellite reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds
+([tunnel settings](#tunnel-settings)). `vespiary nodes ls` and the Nodes page show each
+satellite's tunnel as `connected` with its last round trip, `reconnecting` or `down`.
+
+#### Tunnel status
+
+Both ends keep what they see of the tunnel in memory, from their daemon's start: never a payload, a
+token or a frame's body. The primary keeps, for each satellite:
+
+- its state: `connected`, `reconnecting` while calls wait for it within the grace period, or
+  `down`, with since when, the address it connects from, its version and the calls it announced;
+- the round trip of its pings, the last one, the average and the 95th percentile of the last 40
+  (10 minutes at the default interval), and when the last pong came;
+- its reconnects and its last 10 disconnects, each with when, how long it had been up and why:
+  `closed`, `going-away` (the satellite shut down), `dropped` (no goodbye: a network drop or a
+  crash), `missed-pong`, `replaced` (a newer tunnel took over), `revoked` (its token or the node),
+  `bad-frame` or `shutdown` (the primary's own);
+- the calls in flight, and the calls both ways by op or by path, each with how many got an error
+  answer (a 404 or a conflict included) or timed out. An answer too large for the tunnel, which
+  the satellite repeats over HTTPS, is no error;
+- the frames and bytes each way.
+
+The node card on the Nodes page shows the state and the last round trip as a badge, and the
+satellite's **Tunnel** dialog shows the rest. `down` is a warning only for a tunnel the primary saw
+since it started: a satellite with `cluster.transport: https`, or one whose tunnel another member
+holds, never opens one here, and its badge stays neutral. From the CLI, on the primary:
+
+```sh
+vespiary nodes tunnel <node-id>          # or --json
+```
+
+On a satellite, `vespiary nodes tunnel` with no id shows its own end: the primary's URL, its state
+(`waiting` until the satellite first joins the primary, then `connecting`, `connected`,
+`reconnecting`, and `stopped` once it stops), the primary's last ping, the reconnect
+backoff (failures in a row and when the next try is), the last connection error, and the same
+disconnects, calls and traffic. The API is `GET /api/v1/nodes/:id/tunnel` on the primary and
+`GET /api/v1/cluster/tunnel` on the satellite, both for owners only. `nodes_list` and `node_get`
+over MCP add each satellite's state and last round trip to its line. A satellite's own dashboard
+shows none of this yet: use the CLI or the API there.
+
+#### Tunnel settings
+
+The timings are settings, under `cluster.tunnel` ([configuration.md](configuration.md#cluster)).
+The primary and its members share theirs through the store, and a satellite reads its own, so a
+satellite's backoff is set on the satellite. A change applies at the next ping, call or connection:
+
+| Setting          | Read by   | What it does                                                       |
+| ---------------- | --------- | ------------------------------------------------------------------ |
+| `pingSec`        | primary   | How often it pings each tunnel; one that misses a pong is dropped  |
+| `callTimeoutSec` | primary   | How long a call to a satellite waits, unless the call sets its own |
+| `graceSec`       | primary   | How long a call waits for a dropped tunnel to come back            |
+| `silenceSec`     | satellite | How long without a ping before it reconnects                       |
+| `retryMinSec`    | satellite | The first wait before reconnecting, doubled after each failure     |
+| `retryMaxSec`    | satellite | The longest wait between reconnects                                |
+
+The ping interval goes up to 20 seconds: satellites from before these settings (`0.3.0-rc.3` and
+older) always reconnect after 45 seconds without a ping. A newer satellite never waits less than
+three of the ping intervals the primary told it when the tunnel opened, so a lower `silenceSec`
+only counts with faster pings. A shorter interval applies at the next ping; a longer one reaches
+each satellite when its tunnel next reconnects, since the primary keeps pinging an open tunnel at
+least as often as it told it to. The limits on what a peer may send stay fixed: the largest frame
+each way, the calls in flight and the time a new tunnel has to say hello.
 
 A reverse proxy in front of the primary must pass WebSocket upgrades on `/api/v1/cluster/tunnel`
 and keep idle connections open for more than 30 seconds. With Caddy and Traefik that works as is;

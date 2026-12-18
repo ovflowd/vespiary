@@ -3,9 +3,20 @@ import { unavailable } from '#core/errors.mjs';
 import { TUNNEL_CALL_TIMEOUT_MS, TUNNEL_MAX_IN_FLIGHT } from './constants.mjs';
 import { OP_RESULTS, responseError } from './tunnel-protocol.mjs';
 
-/** @import { CallBook, PendingCall, TunnelOp } from './types.d.ts' */
+/**
+ * @import {
+ *   CallBook,
+ *   CallOutcome,
+ *   PendingCall,
+ *   TunnelOp,
+ * } from './types.d.ts'
+ */
 
 /** @typedef {(nodeId: string, frame: unknown) => boolean} SendToNode */
+/** @typedef {(nodeId: string, op: TunnelOp, outcome: CallOutcome) => void} ObserveCall */
+
+/** Counts nothing, for a book nobody keeps stats of. */
+const IGNORE = () => {};
 
 /**
  * Settles a call with a node's answer. What a node answers is untrusted:
@@ -14,12 +25,14 @@ import { OP_RESULTS, responseError } from './tunnel-protocol.mjs';
  * @param {string} nodeId - The node
  * @param {PendingCall} call - The call
  * @param {any} frame - The response frame
+ * @param {ObserveCall} observe - Counts how it ended
  * @returns {void}
  */
-const settleCall = (nodeId, call, frame) => {
+const settleCall = (nodeId, call, frame, observe) => {
   clearTimeout(call.timer);
 
   if (!frame.ok) {
+    observe(nodeId, call.op, 'failed');
     call.reject(responseError(frame.error));
 
     return;
@@ -28,8 +41,10 @@ const settleCall = (nodeId, call, frame) => {
   const parsed = OP_RESULTS[call.op].safeParse(frame.result);
 
   if (parsed.success) {
+    observe(nodeId, call.op, 'ok');
     call.resolve(parsed.data);
   } else {
+    observe(nodeId, call.op, 'failed');
     call.reject(unavailable(`node ${nodeId} gave a malformed answer`));
   }
 };
@@ -38,17 +53,18 @@ const settleCall = (nodeId, call, frame) => {
  * Registers a call and sends it when the node's tunnel is open; otherwise it
  * waits for the next one.
  *
- * @param {{ pending: Map<number, PendingCall>, send: SendToNode }} book - The
- * node's calls and the sender
+ * @param {{ pending: Map<number, PendingCall>, send: SendToNode, observe: ObserveCall }}
+ * book - The node's calls, the sender and what counts how calls end
  * @param {{ nodeId: string, id: number, op: TunnelOp, params: Record<string, unknown>, timeoutMs: number }}
  * call - The call
  * @returns {Promise<any>} The node's answer
  */
-const startCall = ({ pending, send }, call) =>
+const startCall = ({ pending, send, observe }, call) =>
   new Promise((resolve, reject) => {
     const { nodeId, id, op, params } = call;
     const timer = setTimeout(() => {
       pending.delete(id);
+      observe(nodeId, op, 'timeout');
       reject(unavailable(`node ${nodeId} did not answer in time`));
     }, call.timeoutMs);
 
@@ -63,9 +79,10 @@ const startCall = ({ pending, send }, call) =>
  * its own timeout.
  *
  * @param {SendToNode} send - Sends a frame on a node's current tunnel
+ * @param {ObserveCall} [observe] - Counts how each call ended
  * @returns {CallBook} The book
  */
-export const createCallBook = send => {
+export const createCallBook = (send, observe = IGNORE) => {
   /** @type {Map<string, Map<number, PendingCall>>} */
   const calls = new Map();
   let nextId = 1;
@@ -95,7 +112,7 @@ export const createCallBook = send => {
       calls.set(nodeId, pending);
 
       return startCall(
-        { pending, send },
+        { pending, send, observe },
         { nodeId, id, op, params, timeoutMs }
       );
     },
@@ -113,7 +130,7 @@ export const createCallBook = send => {
 
       if (pending && call) {
         pending.delete(frame.id);
-        settleCall(nodeId, call, frame);
+        settleCall(nodeId, call, frame, observe);
       }
     },
 
@@ -136,14 +153,23 @@ export const createCallBook = send => {
      * @returns {void}
      */
     rejectAll(error) {
-      for (const pending of calls.values()) {
+      for (const [nodeId, pending] of calls) {
         for (const call of pending.values()) {
           clearTimeout(call.timer);
+          observe(nodeId, call.op, 'failed');
           call.reject(error);
         }
       }
 
       calls.clear();
     },
+
+    /**
+     * The node's calls waiting for an answer.
+     *
+     * @param {string} nodeId - The node
+     * @returns {number} How many
+     */
+    inFlight: nodeId => calls.get(nodeId)?.size ?? 0,
   };
 };

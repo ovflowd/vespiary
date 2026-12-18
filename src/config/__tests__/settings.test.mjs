@@ -9,6 +9,15 @@ import {
 } from '../settings.mjs';
 import { mergePatch } from '../utils.mjs';
 
+/**
+ * Whether the cluster section takes these tunnel timings.
+ *
+ * @param {Record<string, unknown>} value - The `tunnel` value
+ * @returns {boolean} True when it parses
+ */
+const tunnel = value =>
+  SECTION_SCHEMAS.cluster.safeParse({ tunnel: value }).success;
+
 describe('settings schema', () => {
   it('has the documented defaults', () => {
     const settings = defaultSettings();
@@ -24,6 +33,7 @@ describe('settings schema', () => {
       'janitor',
       'runners',
       'updates',
+      'cluster',
     ]);
     assert.deepEqual(settings.updates, { advisories: true });
     assert.deepEqual(settings.instance, {
@@ -121,6 +131,35 @@ describe('settings schema', () => {
       codex: { enabled: false, manifest: '/etc/vespiary/runners-codex.json' },
       alerts: { downAfterSec: 180, repeatMin: 30 },
     });
+    assert.deepEqual(settings.cluster, {
+      tunnel: {
+        pingSec: 15,
+        callTimeoutSec: 15,
+        graceSec: 60,
+        silenceSec: 45,
+        retryMinSec: 2,
+        retryMaxSec: 60,
+      },
+    });
+  });
+
+  it('bounds the tunnel timings and keeps the backoff in order', () => {
+    assert.equal(tunnel({ pingSec: 20, retryMaxSec: 600 }), true);
+    assert.equal(tunnel({ pingSec: 4 }), false, 'pings flood the primary');
+    assert.equal(
+      tunnel({ pingSec: 21 }),
+      false,
+      'older satellites drop a tunnel after 45 s without a ping'
+    );
+    assert.equal(tunnel({ silenceSec: 10 }), false);
+    assert.equal(tunnel({ callTimeoutSec: 1.5 }), false, 'whole seconds');
+    assert.equal(tunnel({ graceSec: 0 }), true, 'no waiting for a reconnect');
+    assert.equal(tunnel({ retryMinSec: 30, retryMaxSec: 20 }), false);
+    assert.equal(
+      tunnel({ maxFrameBytes: 1 }),
+      false,
+      'frame limits stay fixed'
+    );
   });
 
   it('wants an absolute runners manifest path', () => {

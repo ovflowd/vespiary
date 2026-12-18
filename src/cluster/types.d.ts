@@ -17,6 +17,13 @@ import type {
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { TUNNEL_OPS } from './tunnel-protocol.mjs';
+import type {
+  ClientTimings,
+  ClientTunnelView,
+  HubTunnelView,
+  LinkStats,
+  TunnelInfo,
+} from './tunnel-types.d.ts';
 
 export type ChangeListener = (isLeader: boolean) => void;
 
@@ -272,6 +279,11 @@ export interface TunnelStart {
   retryMaxMs?: number;
   /** Reconnect after this long without a ping from the primary. */
   silenceMs?: number;
+  /**
+   * This node's own `cluster.tunnel` timings, read before every connection;
+   * the fixed ones above win, for tests.
+   */
+  timings?: () => Promise<ClientTimings>;
 }
 
 export interface TunnelClient {
@@ -290,6 +302,8 @@ export interface TunnelClient {
     body?: unknown,
     options?: { timeoutMs?: number }
   ): Promise<any>;
+  /** What this node saw of its tunnel since it started. */
+  stats(): ClientTunnelView;
 }
 
 export interface TunnelHubOptions {
@@ -304,6 +318,8 @@ export interface TunnelHubOptions {
   helloMs?: number;
   /** How long calls wait for a node whose tunnel dropped to reconnect. */
   graceMs?: number;
+  /** The default timeout of the primary's calls to nodes. */
+  callTimeoutMs?: number;
 }
 
 export interface TunnelPeer {
@@ -323,8 +339,19 @@ export interface NodeTunnel {
   /** What it announced beyond the base ops; null for an older node. */
   ops: TunnelOp[] | null;
   since: number;
+  /**
+   * The ping interval its welcome named: the node's silence limit comes from
+   * it, so the hub never pings it less often until it reconnects.
+   */
+  pingMs: number;
   alive: boolean;
   requests: number;
+  /** When the hub sent the ping still waiting for its pong (monotonic). */
+  pingAt: number | null;
+  lastPongAt: number | null;
+  /** Why the hub is closing it, when it knows better than the close code. */
+  closing: string | null;
+  stats: LinkStats;
 }
 
 export interface PendingCall {
@@ -347,18 +374,22 @@ export interface CallBook {
   /** Sends a node's waiting calls again, on its new tunnel. */
   resend(nodeId: string): void;
   rejectAll(error: unknown): void;
+  /** The node's calls waiting for an answer. */
+  inFlight(nodeId: string): number;
 }
 
-export interface TunnelInfo {
-  connected: boolean;
-  since: number | null;
-  version: string | null;
-  /**
-   * The ops it answers beyond the base ones (`janitor.run`...), from its
-   * current or last tunnel; null for a node that announces none (older).
-   */
-  ops: TunnelOp[] | null;
-}
+export type {
+  CallOutcome,
+  CallCounts,
+  LinkStatsView,
+  LinkStats,
+  TunnelState,
+  TunnelInfo,
+  HubTimings,
+  ClientTimings,
+  HubTunnelView,
+  ClientTunnelView,
+} from './tunnel-types.d.ts';
 
 export interface TunnelHub {
   path: string;
@@ -369,6 +400,8 @@ export interface TunnelHub {
   ): Promise<void>;
   connected(nodeId: string): boolean;
   info(nodeId: string): TunnelInfo;
+  /** Everything the hub saw of a node's tunnel since this daemon started. */
+  stats(nodeId: string): Promise<HubTunnelView>;
   /**
    * Asks a node something over its tunnel; waits for a dropped tunnel to come
    * back within the grace period, else fails with E_UNAVAILABLE.

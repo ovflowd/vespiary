@@ -7,6 +7,7 @@ import { SAMPLE_COLUMNS } from '../columns.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseDurationSec } from '../values.mjs';
 import { registerNodeFileCommands } from './node-files.mjs';
+import { registerNodeTunnel } from './node-tunnel.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
@@ -31,14 +32,19 @@ const leaderCell = row => (row.leader ? '*' : '');
  * without one.
  *
  * @param {any} row - The node
- * @returns {string} `up`, `down` or empty
+ * @returns {string} `connected (12 ms)`, `reconnecting`, `down` or empty
  */
 const tunnelCell = row => {
-  if (!row.tunnel) {
+  const { tunnel } = row;
+
+  if (!tunnel) {
     return '';
   }
 
-  return row.tunnel.connected ? 'up' : 'down';
+  const state = tunnel.state ?? (tunnel.connected ? 'connected' : 'down');
+  const latency = tunnel.latencyMs ? ` (${tunnel.latencyMs} ms)` : '';
+
+  return `${state}${latency}`;
 };
 
 /**
@@ -303,6 +309,7 @@ export const registerNodeCommands = (io, program) => {
   registerListing(io, nodes);
   registerAdd(io, nodes);
   registerCapabilities(io, nodes);
+  registerNodeTunnel(io, nodes);
   registerNodeFileCommands(io, nodes);
 
   for (const [name, description] of DRAINING) {

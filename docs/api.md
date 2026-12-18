@@ -420,6 +420,7 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `GET /nodes/:id`                | read  | Read a node                                          |
 | `GET /nodes/:id/samples`        | read  | Read a node's resource samples                       |
 | `GET /nodes/:id/live`           | read  | Ask a node how it is                                 |
+| `GET /nodes/:id/tunnel`         | admin | Read a satellite's tunnel                            |
 | `POST /nodes/:id/drain`         | admin | Drain a node                                         |
 | `POST /nodes/:id/undrain`       | admin | Undrain a node                                       |
 | `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off               |
@@ -460,6 +461,7 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/git/release` | node       | Revoke the tokens minted for a satellite's job |
 | `GET /cluster/status`       | read       | Read the cluster                               |
 | `GET /cluster/info`         | read, node | Read this instance                             |
+| `GET /cluster/tunnel`       | admin      | Read a satellite's own tunnel                  |
 | `POST /cluster/join`        | node       | Join as a satellite                            |
 | `POST /cluster/node`        | node       | Report a satellite's stats                     |
 | `POST /cluster/lease`       | node       | Lease a job                                    |

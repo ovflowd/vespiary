@@ -220,6 +220,16 @@ Each release's notes are its section of this file (see
   Grok and OpenCode under npm 12, which blocks install scripts. It now allows each agent package's own
   install script, and no dependency's.
 
+- Satellite tunnels show their status. The Nodes page puts each satellite's tunnel state and last
+  round trip on its card, and a Tunnel dialog lists its round trips, last pong, reconnects, recent
+  disconnects with their reasons, traffic and calls by op. The same is in
+  `vespiary nodes tunnel <id>` and `GET /api/v1/nodes/:id/tunnel` on the primary, and a
+  satellite's own end in `vespiary nodes tunnel` and `GET /api/v1/cluster/tunnel` on it. Both ends
+  keep this in memory only ([cluster.md](docs/cluster.md#tunnel-status)).
+- The tunnel's timings are settings, under `cluster.tunnel`: the primary's ping interval, call
+  timeout and grace period, and a satellite's silence limit and reconnect backoff, with today's
+  values as defaults ([configuration.md](docs/configuration.md#cluster)).
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

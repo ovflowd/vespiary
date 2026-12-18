@@ -120,6 +120,10 @@ and which one leads. Each node has:
 - **Files:** its shared folders ([cluster.md](cluster.md#file-sharing)): browse, download and drop,
   the approvals they wait on, drops queued while it sleeps and the orchestrator's access. On the
   node's own dashboard, the drops and fetches that wait for you to accept them.
+- **Tunnel**, for a satellite: its tunnel's state, round trips, last pong, reconnects, recent
+  disconnects with why each happened, traffic, and the calls both ways by op or path
+  ([cluster.md](cluster.md#tunnel-status)). Its card shows the state and the last round trip as a
+  badge. A satellite's own dashboard does not show its end yet: `vespiary nodes tunnel` there does.
 - **Drain** and, for a satellite, **Remove**. A satellite's pages go through its tunnel.
 
 **Add node** creates a node token and shows, once, the command that joins a machine.

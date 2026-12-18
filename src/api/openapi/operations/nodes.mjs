@@ -77,6 +77,17 @@ const NODES = [
     roles: READ,
     params: idParams,
   },
+  {
+    method: 'GET',
+    path: `${V1}/nodes/:id/tunnel`,
+    id: 'getNodeTunnel',
+    tag: 'Nodes',
+    summary: "Read a satellite's tunnel",
+    description:
+      "What this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, and the `cluster.tunnel` `timings` in force. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
+    roles: ADMIN,
+    params: idParams,
+  },
   drain(
     'drain',
     'Drain a node',

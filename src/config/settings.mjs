@@ -5,6 +5,7 @@ import {
   providersSchema,
   swarmSchema,
 } from './sections/agents.mjs';
+import { clusterSchema } from './sections/cluster.mjs';
 import { messagingSchema } from './sections/messaging.mjs';
 import { runnersSchema } from './sections/runners.mjs';
 import {
@@ -30,6 +31,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   janitor: janitorSchema,
   runners: runnersSchema,
   updates: updatesSchema,
+  cluster: clusterSchema,
 });
 
 export const SETTINGS_SECTIONS = /** @type {SettingsSection[]} */ (

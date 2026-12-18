@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { WebSocket } from 'ws';
@@ -13,11 +12,16 @@ import {
   TUNNEL_NODE_FRAME_MAX,
   TUNNEL_PATH,
   TUNNEL_PRIMARY_FRAME_MAX,
-  TUNNEL_RETRY_MAX_MS,
-  TUNNEL_RETRY_MIN_MS,
-  TUNNEL_SILENCE_MS,
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
+import {
+  clientState,
+  clientView,
+  failureOf,
+  handshakeStatus,
+  silenceOf,
+  timingsOf,
+} from './tunnel-client-state.mjs';
 import {
   errorResponse,
   OP_PARAMS,
@@ -25,25 +29,16 @@ import {
   primaryFrame,
   responseError,
 } from './tunnel-protocol.mjs';
+import { closeReason, messageSize } from './tunnel-stats.mjs';
 
+/** @import { ClientState } from './tunnel-client-state.mjs' */
 /**
  * @import {
+ *   ClientTunnelView,
  *   TunnelClient,
  *   TunnelClientOptions,
  *   TunnelStart,
  * } from './types.d.ts'
- */
-
-/**
- * @typedef {object} ClientState
- * @property {string} url - The tunnel URL
- * @property {string} token - The node token
- * @property {string} session - This process's session id
- * @property {WebSocket | null} socket - The current connection
- * @property {boolean} welcomed - Whether the primary welcomed it
- * @property {number} answering - The primary's calls being answered
- * @property {Map<number, { resolve: (value: any) => void, reject: (error: unknown) => void, timer: NodeJS.Timeout }>}
- * pending - This node's calls waiting for an answer
  */
 
 /**
@@ -74,20 +69,6 @@ export const tunnelUrl = primaryUrl => {
 };
 
 /**
- * The HTTP status a failed handshake got, from ws's error message.
- *
- * @param {unknown} error - The handshake error
- * @returns {number | null} The status, or null for a transport failure
- */
-const handshakeStatus = error => {
-  const match = /Unexpected server response: (\d{3})/.exec(
-    String(/** @type {Error} */ (error)?.message)
-  );
-
-  return match ? Number(match[1]) : null;
-};
-
-/**
  * Fails every call in flight: the primary may or may not have run them, as
  * with a dropped HTTPS connection, and their callers retry.
  *
@@ -97,10 +78,26 @@ const handshakeStatus = error => {
 const failPending = state => {
   for (const call of state.pending.values()) {
     clearTimeout(call.timer);
+    state.stats.count('requests', call.key, 'failed');
     call.reject(unavailable('the tunnel to the primary closed'));
   }
 
   state.pending.clear();
+};
+
+/**
+ * Sends a frame when the connection is still open, counting it.
+ *
+ * @param {ClientState} state - The client
+ * @param {WebSocket} ws - The tunnel
+ * @param {string} text - The encoded frame
+ * @returns {void}
+ */
+const sendText = (state, ws, text) => {
+  if (ws.readyState === ws.OPEN) {
+    ws.send(text);
+    state.stats.frame('out', Buffer.byteLength(text));
+  }
 };
 
 /**
@@ -118,6 +115,7 @@ const answer = async (state, ws, node, frame) => {
   state.answering += 1;
 
   let reply;
+  let ok = false;
 
   try {
     const parsed = OP_PARAMS[frame.op].safeParse(frame.params);
@@ -144,15 +142,16 @@ const answer = async (state, ws, node, frame) => {
     if (Buffer.byteLength(reply) > TUNNEL_NODE_FRAME_MAX) {
       throw invalid(`the ${frame.op} answer is too large`);
     }
+
+    ok = true;
   } catch (error) {
     reply = JSON.stringify(errorResponse(frame.id, error));
   } finally {
     state.answering -= 1;
   }
 
-  if (ws.readyState === ws.OPEN) {
-    ws.send(reply);
-  }
+  state.stats.count('calls', frame.op, ok ? 'ok' : 'failed');
+  sendText(state, ws, reply);
 };
 
 /**
@@ -171,6 +170,11 @@ const settle = (state, frame) => {
 
   state.pending.delete(frame.id);
   clearTimeout(call.timer);
+  state.stats.count(
+    'requests',
+    call.key,
+    frame.ok || frame.retryHttps ? 'ok' : 'failed'
+  );
 
   if (frame.ok) {
     call.resolve(frame.result);
@@ -193,21 +197,72 @@ const settle = (state, frame) => {
 const onFrame = (state, ws, node, frame) => {
   if (frame.type === 'welcome') {
     state.welcomed = true;
+    state.phase = 'connected';
+    state.since = Date.now();
+    state.pingMs = frame.pingMs;
+    state.stats.connected();
     node.log.info({ resumed: frame.resumed }, 'tunnel to the primary up');
   } else if (frame.type === 'response') {
     settle(state, frame);
   } else if (state.answering >= TUNNEL_MAX_IN_FLIGHT) {
     const busy = unavailable('too many calls in flight');
 
-    ws.send(JSON.stringify(errorResponse(frame.id, busy)));
+    state.stats.count('calls', frame.op, 'failed');
+    sendText(state, ws, JSON.stringify(errorResponse(frame.id, busy)));
   } else {
     void answer(state, ws, node, frame);
   }
 };
 
 /**
+ * The hello that opens a connection.
+ *
+ * @param {ClientState} state - The client
+ * @param {TunnelStart} node - This node
+ * @param {boolean} announce - Whether to name its ops
+ * @returns {string} The encoded frame
+ */
+const helloFrame = (state, node, announce) =>
+  JSON.stringify({
+    type: 'hello',
+    session: state.session,
+    version: VERSION,
+    ...(announce ? { ops: Object.keys(node.handlers) } : {}),
+  });
+
+/**
+ * Cleans up after a connection closed: fails the calls in flight and, for a
+ * connection the primary had welcomed, notes why it ended.
+ *
+ * @param {ClientState} state - The client
+ * @param {TunnelStart} node - This node
+ * @param {{ welcomed: boolean, code: number, reason: Buffer }} close - Whether
+ * it was welcomed, its close code and the primary's close text
+ * @returns {void}
+ */
+const closed = (state, node, { welcomed, code, reason }) => {
+  state.welcomed = false;
+  state.socket = null;
+  failPending(state);
+
+  if (welcomed) {
+    state.stats.disconnected({
+      reason: state.closing ?? closeReason(code),
+      code,
+      since: state.since,
+    });
+    node.log.info(
+      { code, reason: reason.toString() },
+      'tunnel to the primary closed'
+    );
+  }
+
+  state.since = null;
+};
+
+/**
  * Opens one connection and resolves when it closes. The primary pings every
- * 15 s; a connection silent for longer than `silenceMs` is dropped, so a
+ * `pingMs`; a connection silent for longer than `silenceOf` is dropped, so a
  * half-open one behind NAT does not linger.
  *
  * @param {ClientState} state - The client
@@ -240,29 +295,29 @@ const connectOnce = (state, node, announce) =>
      */
     const armSilence = () => {
       clearTimeout(silence);
-      silence = setTimeout(
-        () => ws.terminate(),
-        node.silenceMs ?? TUNNEL_SILENCE_MS
-      );
+      silence = setTimeout(() => {
+        state.closing = 'silence';
+        ws.terminate();
+      }, silenceOf(state));
     };
 
     state.socket = ws;
+    state.closing = null;
     ws.on('open', () => {
       armSilence();
-      ws.send(
-        JSON.stringify({
-          type: 'hello',
-          session: state.session,
-          version: VERSION,
-          ...(announce ? { ops: Object.keys(node.handlers) } : {}),
-        })
-      );
+      sendText(state, ws, helloFrame(state, node, announce));
     });
-    ws.on('ping', armSilence);
+    ws.on('ping', () => {
+      state.lastPingAt = Date.now();
+      armSilence();
+    });
     ws.on('message', (data, isBinary) => {
       const frame = parseFrame(primaryFrame, data, isBinary);
 
+      state.stats.frame('in', messageSize(data));
+
       if (!frame) {
+        state.closing = 'bad-frame';
         ws.close(4002, 'bad frame');
 
         return;
@@ -276,17 +331,7 @@ const connectOnce = (state, node, announce) =>
     });
     ws.on('close', (code, reason) => {
       clearTimeout(silence);
-      state.welcomed = false;
-      state.socket = null;
-      failPending(state);
-
-      if (outcome.welcomed) {
-        node.log.info(
-          { code, reason: reason.toString() },
-          'tunnel to the primary closed'
-        );
-      }
-
+      closed(state, node, { welcomed: outcome.welcomed, code, reason });
       resolve(outcome);
     });
   });
@@ -330,7 +375,7 @@ const whetherToAnnounce = async node => {
 
 /**
  * Connects until stopped, backing off from `retryMinMs` to `retryMaxMs`
- * after failures.
+ * after failures. The timings are read again before every connection.
  *
  * @param {ClientState} state - The client
  * @param {TunnelStart} node - This node, its log and the timings
@@ -338,11 +383,15 @@ const whetherToAnnounce = async node => {
  * @returns {Promise<void>}
  */
 const loop = async (state, node, signal) => {
-  const retryMinMs = node.retryMinMs ?? TUNNEL_RETRY_MIN_MS;
-  const retryMaxMs = node.retryMaxMs ?? TUNNEL_RETRY_MAX_MS;
   let failures = 0;
+  let first = true;
 
   while (!signal.aborted) {
+    state.timings = await timingsOf(node);
+    state.phase = first ? 'connecting' : 'reconnecting';
+    first = false;
+    state.retry = { failures, delayMs: null, nextAt: null };
+
     // Asked before every hello: the primary may have been upgraded or
     // downgraded while the tunnel was down.
     const announce = await whetherToAnnounce(node);
@@ -351,16 +400,19 @@ const loop = async (state, node, signal) => {
     failures = outcome.welcomed ? 0 : failures + 1;
 
     if (failures > 0 && !signal.aborted) {
+      state.lastError = failureOf(outcome.error) ?? state.lastError;
       logFailure(node, { error: outcome.error, failures });
     }
 
+    const { retryMinMs, retryMaxMs } = state.timings;
     const steps = Math.min(Math.max(failures - 1, 0), MAX_BACKOFF_STEPS);
+    const delayMs = Math.min(retryMaxMs, retryMinMs * 2 ** steps);
+
+    state.phase = 'reconnecting';
+    state.retry = { failures, delayMs, nextAt: Date.now() + delayMs };
 
     try {
-      await sleep(Math.min(retryMaxMs, retryMinMs * 2 ** steps), undefined, {
-        signal,
-        ref: false,
-      });
+      await sleep(delayMs, undefined, { signal, ref: false });
     } catch {
       return;
     }
@@ -372,43 +424,34 @@ const loop = async (state, node, signal) => {
  *
  * @param {ClientState} state - The client
  * @param {WebSocket} ws - The tunnel
- * @param {{ frame: string, id: number, timeoutMs: number }} call - The
- * encoded request, its id and its timeout
+ * @param {{ frame: string, id: number, key: string, timeoutMs: number }}
+ * call - The encoded request, its id, its `METHOD /path` and its timeout
  * @returns {Promise<any>} The primary's answer, or `TUNNEL_FALLBACK`
  */
-const sendRequest = (state, ws, { frame, id, timeoutMs }) =>
+const sendRequest = (state, ws, { frame, id, key, timeoutMs }) =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       state.pending.delete(id);
+      state.stats.count('requests', key, 'timeout');
       reject(unavailable('the primary did not answer over the tunnel'));
     }, timeoutMs);
 
-    state.pending.set(id, { resolve, reject, timer });
-    ws.send(frame);
+    state.pending.set(id, { resolve, reject, timer, key });
+    sendText(state, ws, frame);
   });
 
 /**
  * A node's end of the tunnel: one outbound WebSocket to the primary,
- * authenticated with the node token, reconnecting with a backoff from 2 to
- * 60 s. It carries the node's satellite API calls (`request`) and answers the
- * primary's calls with the handlers `start` gets. Nothing listens
- * on the node.
+ * authenticated with the node token, reconnecting with a backoff (2 to 60 s
+ * unless `cluster.tunnel` says otherwise). It carries the node's satellite
+ * API calls (`request`) and answers the primary's calls with the handlers
+ * `start` gets. Nothing listens on the node.
  *
  * @param {TunnelClientOptions} options - The primary and the token
  * @returns {TunnelClient} The client
  */
 export const createTunnelClient = options => {
-  /** @type {ClientState} */
-  const state = {
-    url: tunnelUrl(options.primaryUrl),
-    token: options.token,
-    // One session per process: the primary tells a reconnect from a restart.
-    session: randomUUID(),
-    socket: null,
-    welcomed: false,
-    answering: 0,
-    pending: new Map(),
-  };
+  const state = clientState(tunnelUrl(options.primaryUrl), options.token);
   let nextId = 1;
 
   /** @type {{ controller: AbortController, done: Promise<void> } | null} */
@@ -428,6 +471,7 @@ export const createTunnelClient = options => {
 
       const controller = new AbortController();
 
+      state.phase = 'connecting';
       running = { controller, done: loop(state, node, controller.signal) };
     },
 
@@ -441,8 +485,11 @@ export const createTunnelClient = options => {
 
       running = null;
       current?.controller.abort();
+      state.closing = 'stopped';
       state.socket?.close(1000, 'node stopping');
       await current?.done;
+      state.phase = 'stopped';
+      state.retry = { ...state.retry, delayMs: null, nextAt: null };
     },
 
     /**
@@ -478,8 +525,16 @@ export const createTunnelClient = options => {
       return sendRequest(state, ws, {
         frame,
         id,
+        key: `${method} ${path}`,
         timeoutMs: requestOptions.timeoutMs ?? PRIMARY_TIMEOUT_MS,
       });
     },
+
+    /**
+     * What this node saw of its tunnel since it started.
+     *
+     * @returns {ClientTunnelView} The view
+     */
+    stats: () => clientView(state),
   };
 };

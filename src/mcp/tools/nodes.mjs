@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { clusterView } from '#cluster/health.mjs';
+import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
@@ -27,6 +28,27 @@ const nodeLine = (node, now) =>
   `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, does ` +
   `${node.capabilities.join(', ') || 'nothing'}, capacity ${jobCapacityText(node.jobCapacity)}, ` +
   `${node.running} running, v${node.version}, seen ${ago(node.lastSeenAt, now)}`;
+
+/**
+ * A satellite's tunnel as this node holds it, for the end of its line.
+ *
+ * @param {ToolCall} call - The caller and its context
+ * @param {NodeView} node - The node
+ * @returns {string} `, tunnel connected (12 ms)`, or nothing for other nodes
+ * and where no tunnels are held
+ */
+const tunnelNote = (call, node) => {
+  const hub = getTunnelHub(call.ctx);
+
+  if (!hub || node.role !== 'satellite') {
+    return '';
+  }
+
+  const tunnel = hub.info(node.id);
+  const latency = tunnel.latencyMs === null ? '' : ` (${tunnel.latencyMs} ms)`;
+
+  return `, tunnel ${tunnel.state}${latency}`;
+};
 
 /**
  * A node of the cluster view, by id or name.
@@ -122,7 +144,7 @@ export const nodeTools = [
     name: 'nodes_list',
     title: 'Cluster nodes',
     description:
-      "List the cluster's nodes with role, health (online/stale/draining), capabilities (agents/runners/files; a node without agents runs no jobs), capacity and which one leads.",
+      "List the cluster's nodes with role, health (online/stale/draining), capabilities (agents/runners/files; a node without agents runs no jobs), capacity, which one leads and each satellite's tunnel (connected/reconnecting/down, with its last round trip).",
     access: 'read',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -136,7 +158,9 @@ export const nodeTools = [
     async run(_args, call) {
       const view = await clusterView(call.ctx);
       const now = call.ctx.clock.now();
-      const lines = view.nodes.map(node => nodeLine(node, now));
+      const lines = view.nodes.map(
+        node => `${nodeLine(node, now)}${tunnelNote(call, node)}`
+      );
 
       return result(lines.join('\n') || 'No nodes registered.', view);
     },
@@ -147,7 +171,7 @@ export const nodeTools = [
     title: 'One node',
     description:
       'One node in full: health, capabilities, platform, capacity, labels, jobs running, version, when it was last ' +
-      'seen, and an update pending on it.',
+      "seen, a satellite's tunnel, and an update pending on it.",
     access: 'observe',
     input: z.strictObject({ node: nodeRef }),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -164,7 +188,9 @@ export const nodeTools = [
       const now = call.ctx.clock.now();
       const pending = update ? `\nupdate pending: ${update.target}` : '';
 
-      return result(`${nodeLine(node, now).slice(2)}${pending}`, {
+      const tunnel = tunnelNote(call, node);
+
+      return result(`${nodeLine(node, now).slice(2)}${tunnel}${pending}`, {
         node,
         update,
       });

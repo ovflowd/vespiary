@@ -1,12 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
-import {
-  Badge,
-  CliHint,
-  ErrorNotice,
-  Loading,
-  Time,
-} from '../../components/ui.mjs';
+import { TunnelBadge } from '../../components/tunnel-status.mjs';
+import { CliHint, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -116,8 +111,8 @@ const NodeFacts = ({ node }) =>
     ${
       node.tunnel
         ? html`<${Entry} term="Tunnel"
-            >${node.tunnel.connected ? html`<${Badge} tone="ok">up<//> since <${Time} at=${node.tunnel.since} />` : html`<${Badge} tone="neutral">down<//>`}<//
-          >`
+            ><${TunnelBadge} tunnel=${node.tunnel} health=${node.health}
+          /><//>`
         : null
     }
   <//>`;

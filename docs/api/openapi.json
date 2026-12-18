@@ -4173,6 +4173,57 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  {
+                    "title": "cluster",
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "tunnel": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "pingSec": {
+                            "default": 15,
+                            "type": "integer",
+                            "minimum": 5,
+                            "maximum": 20
+                          },
+                          "callTimeoutSec": {
+                            "default": 15,
+                            "type": "integer",
+                            "minimum": 5,
+                            "maximum": 300
+                          },
+                          "graceSec": {
+                            "default": 60,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 600
+                          },
+                          "silenceSec": {
+                            "default": 45,
+                            "type": "integer",
+                            "minimum": 20,
+                            "maximum": 600
+                          },
+                          "retryMinSec": {
+                            "default": 2,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 60
+                          },
+                          "retryMaxSec": {
+                            "default": 60,
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 3600
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -11226,6 +11277,44 @@
         ]
       }
     },
+    "/api/v1/nodes/{id}/tunnel": {
+      "get": {
+        "operationId": "getNodeTunnel",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Read a satellite's tunnel",
+        "description": "Roles: `admin`.\n\nWhat this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, and the `cluster.tunnel` `timings` in force. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/nodes/{id}/drain": {
       "post": {
         "operationId": "drainNode",
@@ -12294,6 +12383,32 @@
           "orchestrator",
           "observer",
           "operator"
+        ]
+      }
+    },
+    "/api/v1/cluster/tunnel": {
+      "get": {
+        "operationId": "getOwnTunnel",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Read a satellite's own tunnel",
+        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, a 409. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
         ]
       }
     },

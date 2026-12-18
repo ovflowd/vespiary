@@ -1,0 +1,300 @@
+import { bytes, DASH, duration, num } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { Entry, KeyValues } from './key-values.mjs';
+import { Badge, DataTable, Time } from './ui.mjs';
+
+/** @import { Markup, Tone } from '../types.d.ts' */
+
+/**
+ * Why a tunnel closed, as the hub and the satellite name it: the tone of its
+ * badge and what it means.
+ *
+ * @type {Record<string, { tone: Tone, detail: string }>}
+ */
+const REASONS = {
+  closed: {
+    tone: 'neutral',
+    detail: 'Closed cleanly by one end, as on a restart.',
+  },
+  'going-away': {
+    tone: 'neutral',
+    detail: 'The other end said it was shutting down.',
+  },
+  stopped: { tone: 'neutral', detail: 'This node stopped.' },
+  shutdown: { tone: 'neutral', detail: 'The primary shut down.' },
+  replaced: {
+    tone: 'neutral',
+    detail: 'The node opened a newer tunnel, which took over.',
+  },
+  dropped: {
+    tone: 'warn',
+    detail: 'Ended without a goodbye: a network drop or a crash.',
+  },
+  'missed-pong': {
+    tone: 'warn',
+    detail: 'The node missed a ping, so the primary dropped the connection.',
+  },
+  silence: {
+    tone: 'warn',
+    detail: 'No ping from the primary in time, so the node reconnected.',
+  },
+  revoked: {
+    tone: 'danger',
+    detail: 'The node token was revoked or the node removed.',
+  },
+  'bad-frame': {
+    tone: 'danger',
+    detail: 'A frame the tunnel does not allow, so it was closed.',
+  },
+};
+
+/** Why a down tunnel is down, by whether the primary saw it since it started. */
+const DOWN = {
+  seen: "Dropped, and not back yet: the node's calls go over HTTPS meanwhile, and the primary can't reach it.",
+  unseen:
+    "No tunnel since the primary started: the node polls over HTTPS (or its tunnel is held by another member), and the primary can't call it.",
+};
+
+/**
+ * A satellite's tunnel state in a word, with how the dashboard reads it.
+ *
+ * @param {any} tunnel - The node's `tunnel` from /cluster/status
+ * @returns {'connected' | 'reconnecting' | 'down'} The state
+ */
+const stateOf = tunnel =>
+  tunnel.state ?? (tunnel.connected ? 'connected' : 'down');
+
+/**
+ * A satellite's tunnel on its card: connected with its last round trip,
+ * reconnecting while calls wait for it, or down. Down is a warning only for
+ * a tunnel the primary saw since it started (`version` is set) on a node
+ * that is not asleep: one never seen may poll over HTTPS on purpose.
+ *
+ * @param {{ tunnel: any, health?: string }} props - The node's `tunnel` from
+ * /cluster/status, and its health
+ * @returns {Markup} The badge
+ */
+export const TunnelBadge = ({ tunnel, health }) => {
+  const state = stateOf(tunnel);
+
+  if (state === 'connected') {
+    const ms = tunnel.latencyMs ?? null;
+
+    return html`<${Badge}
+      tone="ok"
+      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` ${ms} ms is the last ping's round trip.`}`}
+      >connected${
+        ms === null
+          ? null
+          : html` ·
+              <span class="sr-only">round trip</span> ${ms} ms`
+      }<//
+    >`;
+  }
+
+  if (state === 'reconnecting') {
+    return html`<${Badge}
+      tone="warn"
+      detail="Dropped a moment ago. Calls to the node wait for it to come back."
+      >reconnecting<//
+    >`;
+  }
+
+  const seen = Boolean(tunnel.version);
+
+  return html`<${Badge}
+    tone=${seen && health !== 'asleep' ? 'warn' : 'neutral'}
+    detail=${seen ? DOWN.seen : DOWN.unseen}
+    >down<//
+  >`;
+};
+
+/**
+ * A disconnect's reason as a badge whose tooltip says what it means.
+ *
+ * @param {{ reason: string }} props - The reason
+ * @returns {Markup} The badge
+ */
+export const ReasonBadge = ({ reason }) => {
+  const known = REASONS[reason];
+
+  return html`<${Badge}
+    tone=${known?.tone ?? 'neutral'}
+    detail=${known?.detail ?? 'Closed with a code this dashboard does not name.'}
+    >${reason.replaceAll('-', ' ')}<//
+  >`;
+};
+
+/**
+ * Round trips as one line.
+ *
+ * @param {any} latency - The view's `latency`
+ * @returns {string} Such as `12 ms · avg 10 ms · p95 20 ms`
+ */
+const latencyText = latency =>
+  latency.samples
+    ? `${latency.lastMs} ms · avg ${latency.avgMs} ms · p95 ${latency.p95Ms} ms`
+    : DASH;
+
+/**
+ * The ops a satellite announced beyond the base ones.
+ *
+ * @param {{ version: string | null, ops: string[] | null }} view - The
+ * tunnel's view
+ * @returns {string} The ops, or why there are none
+ */
+const opsText = ({ version, ops }) => {
+  if (version === null) {
+    return `${DASH} (not seen since the primary started)`;
+  }
+
+  if (ops === null) {
+    return 'none (an older node)';
+  }
+
+  return ops.join(', ') || 'none';
+};
+
+/**
+ * Frames and bytes one way.
+ *
+ * @param {number} frames - The frames
+ * @param {number} size - Their bytes
+ * @returns {string} Such as `120 frames, 1.2 MiB`
+ */
+const trafficText = (frames, size) => `${num(frames)} frames, ${bytes(size)}`;
+
+/**
+ * The disconnects a tunnel keeps, newest first.
+ *
+ * @param {{ disconnects: any[] }} props - The view's `disconnects`
+ * @returns {Markup} The table, or a note when there were none
+ */
+const Disconnects = ({ disconnects }) => {
+  if (disconnects.length === 0) {
+    return html`<p class="muted small">No disconnects since it started.</p>`;
+  }
+
+  return html`<${DataTable}
+    caption="Recent disconnects"
+    columns=${['When', 'Reason', 'Up for']}
+  >
+    ${disconnects.map(
+      entry =>
+        html`<tr>
+          <td class="nowrap"><${Time} at=${entry.at} /></td>
+          <td><${ReasonBadge} reason=${entry.reason} /></td>
+          <td class="nowrap">${duration(entry.upMs)}</td>
+        </tr>`
+    )}
+  <//>`;
+};
+
+/**
+ * One row per op or path and direction.
+ *
+ * @param {any} view - The tunnel's view
+ * @returns {{ direction: string, key: string, total: number, failed: number, timedOut: number }[]}
+ * The rows
+ */
+const callRows = view => [
+  ...Object.entries(view.calls).map(([key, counts]) => ({
+    direction: 'to the node',
+    key,
+    ...counts,
+  })),
+  ...Object.entries(view.requests).map(([key, counts]) => ({
+    direction: 'from the node',
+    key,
+    ...counts,
+  })),
+];
+
+/**
+ * The calls over a tunnel by op or path, both ways.
+ *
+ * @param {{ view: any }} props - The tunnel's view
+ * @returns {Markup} The table, or a note when there were none
+ */
+const Calls = ({ view }) => {
+  const rows = callRows(view);
+  if (rows.length === 0) {
+    return html`<p class="muted small">No calls since it started.</p>`;
+  }
+
+  return html`<${DataTable}
+    caption="Calls by op or path"
+    columns=${['Call', 'Way', 'Total', 'Errors', 'Timed out']}
+  >
+    ${rows.map(
+      row =>
+        html`<tr>
+          <td><code class="small">${row.key}</code></td>
+          <td class="small nowrap">${row.direction}</td>
+          <td class="num">${num(row.total)}</td>
+          <td class="num">
+            ${row.failed ? html`<${Badge} tone="warn">${num(row.failed)}<//>` : 0}
+          </td>
+          <td class="num">
+            ${row.timedOut ? html`<${Badge} tone="warn">${num(row.timedOut)}<//>` : 0}
+          </td>
+        </tr>`
+    )}
+  <//>`;
+};
+
+/**
+ * What the primary saw of a satellite's tunnel since it started: its state,
+ * where the node connects from, round trips, heartbeat, reconnects and
+ * traffic, then the recent disconnects and the calls both ways.
+ *
+ * @param {{ view: any }} props - GET /nodes/:id/tunnel
+ * @returns {Markup} The details
+ */
+export const TunnelDetails = ({ view }) => {
+  const changedAt = view.state === 'connected' ? view.since : view.downSince;
+  const { timings } = view;
+
+  return html`<div class="card-flow">
+    <${KeyValues} small=${true}>
+      <${Entry} term="State"
+        ><${TunnelBadge}
+          tunnel=${{ state: view.state, since: view.since, version: view.version, latencyMs: view.latency.lastMs }}
+        />
+        ${changedAt ? html` since <${Time} at=${changedAt} />` : null}<//
+      >
+      <${Entry} term="Address">${view.remoteAddress ?? DASH}<//>
+      <${Entry} term="Vespiary">${view.version ?? DASH}<//>
+      <${Entry} term="Announced ops">${opsText(view)}<//>
+      <${Entry} term="Round trip">${latencyText(view.latency)}<//>
+      <${Entry} term="Last pong"
+        >${view.heartbeat.lastPongAt ? html`<${Time} at=${view.heartbeat.lastPongAt} />` : DASH},
+        a ping every ${duration(view.heartbeat.pingMs)}<//
+      >
+      <${Entry} term="Reconnects">${num(view.reconnects)}<//>
+      <${Entry} term="In flight"
+        >${num(view.inFlight.calls)} to the node, ${num(view.inFlight.requests)}
+        from it<//
+      >
+      <${Entry} term="Received"
+        >${trafficText(view.traffic.messagesIn, view.traffic.bytesIn)}<//
+      >
+      <${Entry} term="Sent"
+        >${trafficText(view.traffic.messagesOut, view.traffic.bytesOut)}<//
+      >
+      <${Entry} term="Counted since"><${Time} at=${view.trackedSince} /><//>
+    <//>
+    <h3>Recent disconnects</h3>
+    <${Disconnects} disconnects=${view.disconnects} />
+    <h3>Calls</h3>
+    <${Calls} view=${view} />
+    <p class="muted small">
+      Kept in memory since the primary started. Errors are error answers, a 404
+      or a conflict included; an answer too large for the tunnel is repeated
+      over HTTPS and counts as answered. Calls wait ${duration(timings.graceMs)}
+      for a dropped tunnel and time out after
+      ${duration(timings.callTimeoutMs)}; change both, and the ping interval,
+      under Settings → Cluster.
+    </p>
+  </div>`;
+};

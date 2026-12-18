@@ -216,6 +216,14 @@ describe('node tunnel', () => {
     assert.equal(body.status.name, 'behind-nat');
     assert.deepEqual(body.status.capabilities, ['agents']);
 
+    const own = await satellite.adminFetch('/api/v1/cluster/tunnel');
+    assert.equal(own.status, 200);
+    const ownView = await own.json();
+    assert.equal(ownView.transport, 'tunnel');
+    assert.equal(ownView.state, 'connected');
+    const held = await satellite.adminFetch(`/api/v1/nodes/${nodeId}/tunnel`);
+    assert.equal(held.status, 503, 'a satellite holds no tunnels');
+
     const queue = /** @type {any} */ (getQueue(satellite.daemon.ctx));
     assert.equal(queue.tunnel.connected(), true);
     const queued = await primary.services.queue.enqueue(

@@ -25,6 +25,7 @@ import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { NodeFiles } from './nodes/files.mjs';
 import { Housekeeping } from './nodes/housekeeping.mjs';
 import { NodeActions } from './nodes/node-actions.mjs';
+import { NodeTunnel } from './nodes/tunnel.mjs';
 import { NodeInfo, NodeUpdatesPanel } from './nodes/versions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -109,6 +110,7 @@ const DIALOG_TITLES = {
   housekeeping: 'Housekeeping on',
   update: 'Updates on',
   files: 'Files on',
+  tunnel: 'Tunnel of',
   info: '',
 };
 
@@ -127,6 +129,8 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
       return html`<${Housekeeping} node=${node} selfId=${selfId} />`;
     case 'update':
       return html`<${NodeUpdatesPanel} node=${node} />`;
+    case 'tunnel':
+      return html`<${NodeTunnel} node=${node} />`;
     case 'files':
       return html`<${NodeFiles}
         node=${node}
@@ -139,8 +143,8 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
 };
 
 /**
- * The open dialog of one node: its housekeeping, updates, shared files or
- * info.
+ * The open dialog of one node: its housekeeping, updates, shared files,
+ * tunnel or info.
  *
  * @param
  * {{ dialog: { kind: NodeDialogKind, node: any } | null, selfId: string | undefined, onClose: () => void, reload: () => Promise<void> }}
