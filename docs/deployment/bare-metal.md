@@ -196,9 +196,10 @@ Add `--print` to see the unit first, and `--print socket` for its socket. It run
   yourself doesn't get the unit's environment: `vespiary doctor` asks the running daemon for its
   agent user and `PATH`, and anything else reads `executor.agentUser` in `config.yaml`, so set it
   there too if you run the CLI without the daemon.
-- The daemon's unit leaves out `RestrictSUIDSGID=yes`, which the agent unit keeps: the daemon sets
-  the setgid bit on the directories it shares with `vespiary-agent`, so new entries keep its group,
-  and that setting makes every isolated job fail with `EPERM` on `fchmod`.
+- Neither unit sets `RestrictSUIDSGID=yes`. In the daemon's it makes every isolated job fail with
+  `EPERM` on `fchmod` (the daemon sets the setgid bit on the directories it shares with
+  `vespiary-agent`), and in the agent's it makes bubblewrap, Codex's and Claude Code's sandbox, fail
+  with `Function not implemented` ([security.md](../security.md#agent-user)).
 - `KillMode=process` keeps jobs and the orchestrator's tmux session running when the daemon stops
   or restarts. The daemon finds them again when it starts.
 - `NoNewPrivileges=yes` also keeps tmux's utmp helper (`utempter`, which Debian's and Ubuntu's tmux

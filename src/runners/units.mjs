@@ -40,7 +40,6 @@ export const METADATA_DENY =
 export const hardening = manifest => [
   'NoNewPrivileges=yes',
   'PrivateTmp=yes',
-  'RestrictSUIDSGID=yes',
   'ProtectKernelModules=yes',
   'ProtectControlGroups=yes',
   'LockPersonality=yes',

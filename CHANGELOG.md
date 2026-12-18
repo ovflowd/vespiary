@@ -272,6 +272,11 @@ Each release's notes are its section of this file (see
   remove, refresh and check again, sign in and out, approve and deny, start, stop, drain and
   restart, back, filter, send, pull, update, pair and link. The same action has the same icon on
   every page; dialog buttons such as Save, Done and Cancel stay text only.
+- Fixed: Codex jobs failed `vespiary doctor`'s sandbox check and could not sandbox commands on hosts
+  with bubblewrap 0.13 (`bwrap: Can't open source /: Function not implemented`). The agent, Claude
+  runner and Codex units no longer set `RestrictSUIDSGID=yes`, whose seccomp filter refused
+  bubblewrap's mount calls. Run `sudo vespiary install service` (and `install runners` on runner
+  hosts) again to rewrite the units.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

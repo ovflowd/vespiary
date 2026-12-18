@@ -267,18 +267,13 @@ const SANDBOX = Object.freeze([
 ]);
 
 /**
- * Only the agent unit restricts setuid and setgid bits. The daemon sets the
- * setgid bit on what it shares with the agent user (a job's account home,
- * shared clones), so new entries keep its group. Under `RestrictSUIDSGID=yes`
- * that chmod fails with EPERM, and no isolated job can start.
+ * The agent unit's sandbox: the daemon's, without `RestrictSUIDSGID=yes`
+ * either. Its seccomp filter makes bubblewrap 0.13's mount calls fail with
+ * ENOSYS ("Can't open source /: Function not implemented"), and Codex and
+ * Claude Code sandbox their commands with bubblewrap. `NoNewPrivileges=yes`
+ * already keeps a setuid file from granting anything.
  */
-export const AGENT_SANDBOX = Object.freeze(
-  SANDBOX.toSpliced(
-    SANDBOX.indexOf('RestrictRealtime=yes'),
-    0,
-    'RestrictSUIDSGID=yes'
-  )
-);
+export const AGENT_SANDBOX = SANDBOX;
 
 /**
  * Sandboxing for the system unit, which deploy/systemd/vespiary.service
