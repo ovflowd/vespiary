@@ -115,6 +115,7 @@ export interface Resolution {
 }
 
 export type Transport =
+  | { kind: 'legacy'; source: string; login: string }
   | {
       kind: 'https';
       host: string;

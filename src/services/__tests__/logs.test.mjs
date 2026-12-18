@@ -11,10 +11,12 @@ import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
 
 it('strips through the last authority @, including malformed URLs', () => {
   const notice = 'https://host failed, contact ops@example.org';
-  assert.equal(scrubText(notice), notice);
+  assert.equal(scrubText(notice), 'https://example.org');
   for (const info of [
     'test@example.org:dummy @secret',
     'user:two words',
+    'user:one two three',
+    'user:one\u00a0two\tthree',
     'test@example.org:dummysecret',
     'test@example.org:dummy@secret',
   ]) {

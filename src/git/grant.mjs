@@ -344,6 +344,12 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     notes: [],
   };
   if (!account) {
+    if (purpose === 'job' && project.sourceKind === 'git') {
+      const login = await deps.services.git.legacyLogin(project);
+      if (login) {
+        grant.transport = { kind: 'legacy', source: project.source, login };
+      }
+    }
     return grant;
   }
 

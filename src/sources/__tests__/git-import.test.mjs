@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { redactUrl } from '#core/url.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -231,6 +232,17 @@ describe('importing from Git accounts', () => {
       repoBranches(depsWith(host), 'forge', 'https://elsewhere.example/r.git'),
       /not on git\.example/
     );
+    for (const password of ['one two three', 'one\u00a0two\tthree']) {
+      const url = `https://user:${password}@host`;
+      assert.equal(redactUrl(`${url}/x`), 'https://host/x');
+      assert.equal(redactUrl(`${url}:bad/x`), 'https://host:bad/x');
+      await assert.rejects(
+        repoBranches(depsWith(host), 'forge', `${url}:bad/x`),
+        {
+          message: 'https://host:bad/x is not a git URL Vespiary can reach',
+        }
+      );
+    }
     const prefix = 'https://user@example.org:dummy @secret@primary.example.com';
     await assert.rejects(repoBranches(depsWith(host), 'forge', `${prefix}/x`), {
       message:

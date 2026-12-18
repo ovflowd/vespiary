@@ -124,6 +124,16 @@ const checkedOutBranch = async (context, request, gitDir) => {
 };
 
 /**
+ * A blobless clone may fetch missing files during worktree creation.
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {WorktreeRequest} request - The worktree and its fetch credential
+ */
+const checkoutOptions = (context, { repoDir, auth }) => {
+  const at = context.at(repoDir, GIT_TIMEOUTS.worktreeAdd);
+  return { ...at, env: { ...at.env, ...auth } };
+};
+
+/**
  * Adds a read-write worktree on the job's branch: the existing local branch,
  * else a new one from the remote branch of that name or from the base commit.
  *
@@ -149,7 +159,7 @@ const addBranchWorktree = async (context, request, baseCommit) => {
   const args = local
     ? ['worktree', 'add', worktree, branch]
     : ['worktree', 'add', '-b', branch, worktree, start];
-  await context.run(args, context.at(repoDir, GIT_TIMEOUTS.worktreeAdd));
+  await context.run(args, checkoutOptions(context, request));
 
   return branch;
 };
@@ -184,7 +194,7 @@ export const addWorktree = async (context, request) => {
   if (job.mode === 'ro') {
     await context.run(
       ['worktree', 'add', '--detach', worktree, baseCommit],
-      context.at(repoDir, GIT_TIMEOUTS.worktreeAdd)
+      checkoutOptions(context, request)
     );
 
     return { branch: null, baseCommit, created: true, gitDir };

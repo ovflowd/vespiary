@@ -36,6 +36,7 @@ export interface AddedWorktree {
 }
 
 export interface WorktreeRequest {
+  auth?: Record<string, string>;
   job: Job;
   repoDir: string;
   worktree: string;

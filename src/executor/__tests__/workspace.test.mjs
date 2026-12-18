@@ -7,7 +7,10 @@ import { describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { buildGrant } from '#git/grant.mjs';
+import { prepareTransport } from '#git/transport.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { createTestServices } from '#test/services.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
@@ -65,6 +68,67 @@ const project = source =>
     sourceKind: 'path',
     source,
   });
+
+it('uses legacy credentials for clone and fetch but keeps origin clean', async t => {
+  await using test = await createTestServices();
+  const { source, deps } = await setup(t);
+  const url = 'https://host.invalid/repo.git';
+  const legacy = await test.services.projects.create({
+    name: 'legacy',
+    sourceKind: 'git',
+    source: url,
+  });
+  const stored = 'https://user:token@host.invalid/repo.git';
+  await test.store.run('UPDATE projects SET source = ? WHERE id = ?', [
+    stored,
+    legacy.id,
+  ]);
+  const grant = await buildGrant(
+    {
+      services: test.services,
+      host: { fetch, now: Date.now },
+      log: { warn() {} },
+    },
+    { jobId: 'j_test', projectId: legacy.id, purpose: 'job', mode: 'rw' }
+  );
+  const transport = await prepareTransport(deps.paths.home, grant.transport);
+  // Only serve the local repository when Git supplied the stored login.
+  await writeFile(
+    join(deps.paths.home, 'git-remote-https'),
+    `#!/bin/sh
+test "$2" = "$EXPECTED" || exit 1
+read -r command
+echo connect
+echo
+read -r command
+echo
+exec git -c uploadpack.allowFilter=true -c uploadpack.allowAnySHA1InWant=true upload-pack "$REPO"
+`,
+    { mode: 0o700 }
+  );
+  const manager = createWorkspaceManager({
+    ...deps,
+    env: {
+      ...deps.env,
+      GIT_EXEC_PATH: deps.paths.home,
+      EXPECTED: stored,
+      REPO: source,
+    },
+  });
+  const current = await test.services.projects.get(legacy.id);
+  assert.doesNotMatch(JSON.stringify(current), /user:token/);
+  const repo = deps.paths.repo(current.name);
+  await manager.prepare(job('j_first'), current, transport.env);
+  assert.equal(git(repo, ['remote', 'get-url', 'origin']), url);
+  await writeFile(join(source, 'README.md'), 'updated');
+  git(source, ['commit', '-am', 'next']);
+  await manager.prepare(job('j_next', { mode: 'ro' }), current, transport.env);
+  assert.equal(
+    git(repo, ['rev-parse', 'origin/main']),
+    git(source, ['rev-parse', 'HEAD'])
+  );
+  assert.equal(git(repo, ['remote', 'get-url', 'origin']), url);
+});
 
 describe('job workspaces', () => {
   it('runs a project that is a folder inside a repository in that folder of the worktree', async t => {

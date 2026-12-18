@@ -1,4 +1,5 @@
 import { notFound } from '#core/errors.mjs';
+import { redactUrl } from '#core/url.mjs';
 
 import {
   createAccount,
@@ -25,7 +26,29 @@ import { bindOperations, parseInput, toFlag } from './utils.mjs';
 export { githubUser, hostName, publicView } from './git-records.mjs';
 
 /** @import { GitMapping } from '#git/types.d.ts' */
-/** @import { SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { Project, SecretsService, ServiceDeps } from './types.d.ts' */
+
+/**
+ * Read the legacy login only for a job grant. Never apply it to a different
+ * source if the project changed since the grant started resolving.
+ * @param {ServiceDeps} deps - The store
+ * @param {Project} project - The job's git project
+ * @returns {Promise<string | undefined>} The original encoded login, if any
+ */
+const legacyLogin = async ({ store }, project) => {
+  const row = await store.get(
+    "SELECT source FROM projects WHERE id = ? AND source_kind = 'git'",
+    [project.id]
+  );
+  if (
+    !row ||
+    row.source === project.source ||
+    redactUrl(row.source) !== project.source
+  ) {
+    return undefined;
+  }
+  return /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)@/i.exec(row.source)?.[1];
+};
 
 /**
  * Lists every project's mapping.
@@ -128,6 +151,7 @@ export const createGitService = (deps, { secrets }) =>
   bindOperations(
     { ...deps, secretsService: secrets },
     {
+      legacyLogin,
       listAccounts,
       getAccount,
       defaultAccount,

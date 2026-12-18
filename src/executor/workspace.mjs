@@ -68,6 +68,9 @@ const gitWorkspace = async (context, job, project, auth) => {
   const worktree = context.paths.worktree(project.name, job.id);
   const commonDir = join(repoDir, '.git');
   const added = await addWorktree(context, {
+    // Only the legacy rewrite targets this exact URL. Keep account credentials
+    // out of checkout hooks.
+    auth: auth.GIT_CONFIG_VALUE_0 === project.source ? auth : undefined,
     job,
     repoDir,
     worktree,

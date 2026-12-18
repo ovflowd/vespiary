@@ -156,7 +156,7 @@ export const doctorChecks = async (services, now) => {
       label: `git project ${name}`,
       status: 'warn',
       detail:
-        'Remove embedded credentials from the project URL and rotate the exposed credentials.',
+        'Move the token to a Git account, link it to this project, remove credentials from the project URL and rotate the token.',
     });
   }
 

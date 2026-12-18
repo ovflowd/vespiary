@@ -408,6 +408,10 @@ Each release's notes are its section of this file (see
 - Jobs can supply a commit message and projects can append provider and model trailers.
 - Executor pushes reject protected branches. Experimental Land is disabled.
 
+- Upgrade note for Git projects with credentials in the URL. Existing projects still use those
+  credentials to clone and fetch. Before upgrading, move the token to a Git account, link the
+  account to the project and remove the credentials from the URL. Doctor flags affected projects.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

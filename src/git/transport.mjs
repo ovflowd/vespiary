@@ -66,6 +66,16 @@ export const prepareTransport = async (home, transport) => {
     return { env: {}, dispose: disposeNothing };
   }
 
+  if (transport.kind === 'legacy') {
+    // Rewrite only in the network command so origin and argv stay clean.
+    const { source, login } = transport;
+    const url = source.replace('://', () => `://${login}@`);
+    return {
+      env: gitConfigEnv([[`url.${url}.insteadOf`, source]]),
+      dispose: disposeNothing,
+    };
+  }
+
   const dir = await helperDir(home);
   if (transport.kind === 'https') {
     const helper = join(dir, 'credential');
