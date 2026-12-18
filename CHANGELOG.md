@@ -471,6 +471,7 @@ Each release's notes are its section of this file (see
 
 - Job output now shows a live transcript for Codex and Claude Code. Switch to Raw to see the
   original stream, or use `vespiary jobs logs <id> --pretty` in the terminal.
+- Device sign-in and WhatsApp pairing now fit in a narrow dialog with a centred QR code.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

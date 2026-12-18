@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { CopyValue } from '../../components/buttons.mjs';
+import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import {
   FormActions,
@@ -9,18 +9,8 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
-import {
-  DeviceCode,
-  QrCode,
-  SIGN_IN_QR_ALT,
-  useQrCode,
-} from '../../components/qr-code.mjs';
-import {
-  Badge,
-  ErrorNotice,
-  FormError,
-  Loading,
-} from '../../components/ui.mjs';
+import { useQrCode } from '../../components/qr-code.mjs';
+import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
@@ -172,31 +162,6 @@ const StopRunning = ({ accountId, onStopped }) => {
 };
 
 /**
- * The link to open, and the device code when the flow has one, each with a
- * copy button, and the link's QR code once the daemon drew it, for a phone.
- * The link opens in a new tab without a referrer.
- *
- * @param {{ session: any, qr?: string | null }} props - The waiting sign-in,
- * and its link's QR code as SVG
- * @returns {Markup} The steps
- */
-export const LoginSteps = ({ session, qr }) =>
-  html`<div class="stack">
-    <p>
-      Open this link in a browser on any
-      device${qr ? ', or scan its QR code with a phone' : ''}:
-    </p>
-    <${CopyValue} value=${session.url} label="Copy link" link=${true} />
-    ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
-    ${
-      session.userCode
-        ? html`<p>Then enter this code:</p>
-            <${DeviceCode} code=${session.userCode} />`
-        : null
-    }
-  </div>`;
-
-/**
  * The field to paste the code the sign-in page shows.
  *
  * @param {{ session: any, onSent: (session: any) => void }} props - The
@@ -243,50 +208,74 @@ const PasteCode = ({ session, onSent }) => {
 };
 
 /**
- * A guided sign-in's steps, with its link's QR code once the daemon drew it
- * from the sign-in's own route.
- *
- * @param {{ session: any }} props - The waiting sign-in
- * @returns {Markup} The steps
+ * @param {any} session - The current provider session
+ * @returns {boolean} Whether the provider is waiting for the user
  */
-const SessionSteps = ({ session }) => {
-  const qr = useQrCode(session.url, signal =>
-    api.get(`/login-sessions/${encodeURIComponent(session.id)}/qr?format=svg`, {
-      signal,
-    })
-  );
-
-  return html`<${LoginSteps} session=${session} qr=${qr} />`;
-};
+const isWaiting = session =>
+  session.state === 'waiting_for_user' || session.state === 'waiting_for_code';
 
 /**
  * Where a sign-in is: its status, then the steps for the person while it
  * waits for them.
  *
- * @param {{ session: any, update: (session: any) => void }} props - The
+ * @param {{ session: any, update: (session: any) => void, command?: string, qr?: string | null }} props - The
  * sign-in and its updater
  * @returns {Markup} The state
  */
-export const LoginProgress = ({ session, update }) => {
+export const LoginProgress = ({ session, update, command, qr }) => {
   const status = loginStatus(session);
-  const waiting =
-    session.state === 'waiting_for_user' ||
-    session.state === 'waiting_for_code';
+  const waiting = isWaiting(session);
+  const url = waiting ? session.url : null;
 
-  return html`<div class="stack" aria-live="polite">
-    <p>
-      <${Badge} tone=${status.tone}>${session.state.replaceAll('_', ' ')}<//>
-      ${' '}${status.text}
-    </p>
-    ${waiting && session.url ? html`<${SessionSteps} session=${session} />` : null}
+  return html`<${DeviceSignInLayout}
+    status=${{ ...status, label: waiting ? 'waiting' : session.state }}
+    url=${url}
+    qr=${url ? qr : null}
+    code=${url ? session.userCode : null}
+  >
     ${
       session.state === 'waiting_for_code'
         ? html`<${PasteCode} session=${session} onSent=${update} />`
         : null
     }
     ${session.detail ? html`<p class="muted small">${session.detail}</p>` : null}
-  </div>`;
+    ${waiting && command ? html`<${ManualCommand} command=${command} />` : null}
+  <//>`;
 };
+
+/**
+ * Loads the QR code only while the provider has a link to show.
+ *
+ * @param {{ session: any, update: (session: any) => void, info: any }} props - The session, updater and login options
+ * @returns {Markup} The live sign-in
+ */
+const SessionProgress = ({ session, update, info }) => {
+  const qr = useQrCode(isWaiting(session) ? session.url : null, signal =>
+    api.get(`/login-sessions/${encodeURIComponent(session.id)}/qr?format=svg`, {
+      signal,
+    })
+  );
+
+  return html`<${LoginProgress}
+    session=${session}
+    update=${update}
+    command=${info?.command}
+    qr=${qr}
+  />`;
+};
+
+/**
+ * The provider's alternative to guided sign-in.
+ *
+ * @param {{ command: string }} props - The login command
+ * @returns {Markup} The disclosure
+ */
+const ManualCommand = ({ command }) =>
+  html`<${Disclosure}
+    icon="terminal"
+    label="Run the login command by hand instead"
+    command=${command}
+  />`;
 
 /**
  * The method picker and the start button, with the hand-run command as a
@@ -326,11 +315,7 @@ const StartForm = ({ info, onStart, busy }) => {
             any device. Nothing opens on the server.
           </p>`
     }
-    <${Disclosure}
-      icon="terminal"
-      label="Run the login command by hand instead"
-      command=${info.command}
-    />
+    <${ManualCommand} command=${info.command} />
     ${
       flows.length > 0
         ? html`<${FormActions}>
@@ -390,7 +375,9 @@ export const SignIn = ({ account, onClose, onDone }) => {
   const ended = loginEnded(session);
   let body = html`<${Loading} />`;
   if (session) {
-    body = html`<${LoginProgress} session=${session} update=${update} />`;
+    body = html`<${SessionProgress}
+      ...${{ session, update, info: info.data }}
+    />`;
   } else if (info.data) {
     body = html`<${LoginTool} id=${account.provider}
       ><${StartForm} info=${info.data} onStart=${start} busy=${busy}
@@ -399,7 +386,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
 
   const running = !session && isRunningConflict(error);
 
-  return html`<div class="stack">
+  return html`<div class="stack device-dialog">
     <${ErrorNotice} error=${info.error ?? error} retry=${info.reload} />
     ${
       running

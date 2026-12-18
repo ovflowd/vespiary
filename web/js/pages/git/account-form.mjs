@@ -267,7 +267,10 @@ export const AccountForm = ({
       <//>`;
   }
 
-  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+  return html`<form
+    class=${signIn ? 'stack device-dialog' : 'stack'}
+    onSubmit=${submit.onSubmit}
+  >
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
     <${FormActions}>

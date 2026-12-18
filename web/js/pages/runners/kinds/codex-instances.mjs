@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { ActionButton, SecretOnce } from '../../../components/buttons.mjs';
+import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mjs';
 import { Modal } from '../../../components/dialog.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
@@ -17,7 +18,6 @@ import { api } from '../../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
 import { usePoll } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
-import { LoginSteps } from '../../accounts/sign-in.mjs';
 import { DrainButton } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
@@ -182,7 +182,7 @@ const LoginBody = ({ pool, slot, onDone }) => {
     />`;
   }
 
-  return html`<${LoginSteps} session=${view} />`;
+  return html`<${DeviceSignInLayout} url=${view.url} code=${view.userCode} />`;
 };
 
 /**

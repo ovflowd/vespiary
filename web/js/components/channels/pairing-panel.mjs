@@ -4,9 +4,10 @@ import { api } from '../../lib/api.mjs';
 import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
-import { TextField } from '../fields.mjs';
+import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
+import { FormActions, TextField } from '../fields.mjs';
 import { Notice } from '../notice.mjs';
-import { DeviceCode, QrCode } from '../qr-code.mjs';
+import { DeviceCode } from '../qr-code.mjs';
 import { ErrorNotice, Loading } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -147,14 +148,16 @@ const PairingCode = ({ info, error }) => {
   }
 
   if (info?.svg) {
-    return html`<${QrCode}
-        svg=${info.svg}
-        alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
-      />
+    return html`<${DeviceSignInLayout}
+      status=${{ label: 'waiting', text: 'Scan with WhatsApp.', tone: 'info' }}
+      qr=${info.svg}
+      alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
+    >
       <p class="muted small">
-        Scan it with the phone whose number Vespiary should use. The code
-        refreshes on its own.
-      </p>`;
+        On the phone you want to link, open Linked devices → Link a device. The
+        QR code refreshes automatically.
+      </p>
+    <//>`;
   }
 
   return error ? null : html`<${Loading} label="Waiting for a QR code…" />`;
@@ -197,7 +200,7 @@ const PhoneLink = ({ channelId, onCode, onError }) => {
     </button>`;
   }
 
-  return html`<form class="row" onSubmit=${requestCode}>
+  return html`<form class="stack" onSubmit=${requestCode}>
     <${TextField}
       label="Phone number, with country code"
       value=${phone}
@@ -205,7 +208,9 @@ const PhoneLink = ({ channelId, onCode, onError }) => {
       placeholder="+49 151 2345678"
       type="tel"
     />
-    <button type="submit" disabled=${!phone.trim()}>Get a code</button>
+    <${FormActions}>
+      <button type="submit" disabled=${!phone.trim()}>Get a code</button>
+    <//>
   </form>`;
 };
 
@@ -225,8 +230,10 @@ export const PairingPanel = ({ channelId, onPaired }) => {
   );
 
   if (paired) {
-    return html`<${Notice} tone="ok" role="status" title="Paired">
-      <p>WhatsApp is linked. Pick the group next.</p>
+    return html`<${DeviceSignInLayout}
+      status=${{ label: 'Paired', text: 'WhatsApp is linked.', tone: 'ok' }}
+    >
+      <p>Pick the group next.</p>
     <//>`;
   }
 
@@ -236,7 +243,7 @@ export const PairingPanel = ({ channelId, onPaired }) => {
     setError(null);
   };
 
-  return html`<div class="stack" aria-live="polite">
+  return html`<div class="stack device-dialog" aria-live="polite">
     <${ErrorNotice} error=${error} title="Pairing is not available" />
     <${PairingCode} info=${info} error=${error} />
     <${PhoneLink}

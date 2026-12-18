@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
+import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
 import {
   CheckField,
   FormActions,
@@ -8,17 +9,12 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
-import {
-  DeviceCode,
-  QrCode,
-  SIGN_IN_QR_ALT,
-  useQrCode,
-} from '../../components/qr-code.mjs';
+import { useQrCode } from '../../components/qr-code.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, usePoll, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { safeHref } from '../../lib/markdown/inline.mjs';
+import { loginStatus } from '../../lib/login.mjs';
 import { toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -89,34 +85,21 @@ const Waiting = ({ session, onDone }) => {
 
     onDone();
   };
-  if (session.state !== 'waiting') {
-    return html`<p>
-        ${session.state === 'done' ? 'Signed in. The account is saved.' : `${session.state}: ${session.detail ?? ''}`}
-      </p>
-      <${FormActions}>
-        <button type="button" class="primary" onClick=${onDone}>Done</button>
-      <//>`;
-  }
+  const waiting = session.state === 'waiting';
+  const status = loginStatus(session);
 
-  const link = safeHref(session.verificationUri ?? '');
-
-  return html`<p>
-      Open
-      ${
-        link
-          ? html`<a href=${link} target="_blank" rel="noopener noreferrer"
-              >${session.verificationUri}</a
-            >`
-          : html`<code>${session.verificationUri}</code>`
-      }${qr ? ', or scan its QR code with a phone' : ''}:
-    </p>
-    ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
-    <p>Then enter this code:</p>
-    <${DeviceCode} code=${session.userCode} />
-    <p class="muted small">Waiting for the host to confirm…</p>
+  return html`<${DeviceSignInLayout}
+    status=${{ ...status, label: session.state, text: waiting ? 'Confirm sign-in on the host.' : status.text }}
+    url=${waiting ? session.verificationUri : null}
+    qr=${qr}
+    code=${waiting ? session.userCode : null}
+  >
+    ${session.state === 'done' ? html`<p>The account is saved.</p>` : null}
+    ${session.detail ? html`<p class="muted small">${session.detail}</p>` : null}
     <${FormActions}>
-      <button type="button" onClick=${cancel}>Cancel</button>
-    <//>`;
+      ${waiting ? html`<button type="button" onClick=${cancel}>Cancel</button>` : html`<button type="button" class="primary" onClick=${onDone}>Done</button>`}
+    <//>
+  <//>`;
 };
 
 /** What each way of signing in needs, in a line. */
@@ -301,7 +284,7 @@ export const DeviceSignIn = ({ account, onDone }) => {
     return html`<${DeviceProgress} session=${session} onDone=${onDone} />`;
   }
 
-  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+  return html`<form class="stack device-dialog" onSubmit=${submit.onSubmit}>
     <${DeviceFields} draft=${draft} set=${set} again=${Boolean(account)} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
