@@ -124,6 +124,7 @@ Each release's notes are its section of this file (see
   of its card.
 - Integrations → All lays its kinds out side by side: a kind with one card or none takes one
   cell, and a kind with several cards takes the whole row.
+- A loading indicator that fills a card now sits in the middle of it, like the empty state.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
