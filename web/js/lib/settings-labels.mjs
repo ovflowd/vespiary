@@ -92,7 +92,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   updates:
     "Security advisory lookups for this node's installed versions. Each satellite has its own setting.",
   cluster:
-    "Satellite tunnels: how often the primary pings, how long calls wait, and a satellite's reconnects. Members share the primary's; a satellite reads its own.",
+    'Set satellite tunnel timings for pings, call timeouts and reconnects. Members use the primary’s settings. Each satellite uses its own.',
 });
 
 /** Fields edited on their own pages rather than in the generic form. */
