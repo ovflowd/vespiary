@@ -100,6 +100,11 @@ Each release's notes are its section of this file (see
   one. It reads each of its own descriptors' locks from `/proc/self/fdinfo` now, which a lost lock
   still fails.
 
+- Commit signing moved from the Security page to Integrations → Git, as a Commit signing tab beside
+  the commit profiles that sign with the signer. Links to the old tab (`#/security?tab=signer`)
+  open it there. The LIVE label beside the Overview's live activity is no longer underlined, so it
+  no longer reads as a link; its tooltip is still there.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

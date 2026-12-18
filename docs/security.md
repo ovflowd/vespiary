@@ -789,7 +789,8 @@ keep the key away from the agents: a separate system user holds the SSH key and 
 over a socket, and the gate denies reading its folder. Read-write jobs also get the signing
 configuration for their own commits.
 
-`vespiary signer status` shows whether the daemon reaches the signer.
+`vespiary signer status` shows whether the daemon reaches the signer, as does the dashboard under
+Integrations → Git → Commit signing, beside the commit profiles that use it.
 [deployment/bare-metal.md](deployment/bare-metal.md#commit-signing) has the setup.
 
 ## Supply chain

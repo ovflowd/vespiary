@@ -1897,9 +1897,10 @@ ol.guide {
 .activity-card > header {
   justify-content: flex-start;
 }
-/* A button only so a tap and the keyboard reach its tooltip, as a badge with
-   a detail: it keeps the look of a label, and the dotted underline says there
-   is more. The colours are the sidebar's for the same states. */
+/* A button only so a tap and the keyboard reach its tooltip: it looks like
+   the plain label it is, with no underline, which next to a heading reads as
+   a link. The help cursor says there is more. The colours are the sidebar's
+   for the same states. */
 button.live-indicator,
 button.live-indicator:hover {
   min-height: 0;
@@ -1910,8 +1911,7 @@ button.live-indicator:hover {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.05em;
-  text-decoration: underline dotted;
-  text-underline-offset: 0.2em;
+  text-decoration: none;
   text-transform: uppercase;
 }
 .live-indicator.connecting {

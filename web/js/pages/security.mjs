@@ -7,7 +7,6 @@ import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { AuditPanel } from './security/audit-panel.mjs';
 import { GatePanel } from './security/gate-panel.mjs';
 import { SessionsPanel } from './security/sessions-panel.mjs';
-import { SignerPanel } from './security/signer-panel.mjs';
 import { TokensPanel } from './security/tokens-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -16,7 +15,6 @@ const TABS = [
   { id: 'sessions', label: 'Sessions' },
   { id: 'tokens', label: 'API tokens' },
   { id: 'gate', label: 'Command gate' },
-  { id: 'signer', label: 'Commit signing' },
   { id: 'audit', label: 'Audit log' },
 ];
 
@@ -25,29 +23,44 @@ const PANELS = /** @type {Record<string, () => Markup>} */ ({
   sessions: SessionsPanel,
   tokens: TokensPanel,
   gate: GatePanel,
-  signer: SignerPanel,
   audit: AuditPanel,
 });
 
-/** Tabs that moved to the People page, where each person has theirs. */
-const MOVED_TO_PEOPLE = new Set(['passkeys', 'invites']);
+/**
+ * Where the tabs that left this page went: passkeys and invites to People,
+ * where each person has theirs, and commit signing to Integrations → Git,
+ * beside the commit profiles that use the signer.
+ */
+const MOVED = /** @type {Record<string, string>} */ ({
+  passkeys: '/people',
+  invites: '/people',
+  signer: '/integrations/git?tab=signing',
+});
 
 /**
- * Who is signed in and what agents may do, one tab per concern. Passkeys and
- * invites belong to people, so they are on the People page; links to their
- * old tabs go there.
+ * Where an old tab of this page is now.
+ *
+ * @param {string} tab - The `?tab=` of a Security link
+ * @returns {string | null} The path it opens now, or null when the tab is
+ * still here or never was
+ */
+export const movedTab = tab => (Object.hasOwn(MOVED, tab) ? MOVED[tab] : null);
+
+/**
+ * Who is signed in and what agents may do, one tab per concern. Links to the
+ * tabs that moved elsewhere go there.
  *
  * @returns {Markup} The page
  */
 export const SecurityPage = () => {
   const requested = location.value.query.get('tab') ?? 'sessions';
-  const moved = MOVED_TO_PEOPLE.has(requested);
+  const moved = movedTab(requested);
   const tab = Object.hasOwn(PANELS, requested) ? requested : 'sessions';
   const Panel = PANELS[tab] ?? SessionsPanel;
 
   useEffect(() => {
     if (moved) {
-      navigate('/people', { replace: true });
+      navigate(moved, { replace: true });
     }
   }, [moved]);
 
@@ -57,9 +70,12 @@ export const SecurityPage = () => {
 
   return html`<${PageHeader}
       title="Security"
-      description="Who is signed in and what agents may do: sessions, API tokens, the command gate, commit signing and the audit trail. Passkeys and invites are on the People page, with the person each belongs to."
+      description="Who is signed in and what agents may do: sessions, API tokens, the command gate and the audit trail. Passkeys and invites are on the People page, with the person each belongs to, and commit signing is under Integrations → Git."
     >
       <a class="button" href=${href('/people')}>Passkeys and invites</a>
+      <a class="button" href=${href('/integrations/git?tab=signing')}
+        >Commit signing</a
+      >
     <//>
     <${Tabs}
       label="Security"
