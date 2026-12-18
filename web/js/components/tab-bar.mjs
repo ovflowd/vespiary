@@ -28,11 +28,14 @@ const revealSelected = list => {
 
   const shown = list.getBoundingClientRect();
   const box = tab.getBoundingClientRect();
-  // Whole pixels, so a fraction of the tab's edge is never left out.
+  // Whole pixels, so a fraction of the tab's edge is never left out. A tab
+  // wider than the row keeps its start in view: its name is what matters.
   if (box.left < shown.left) {
     list.scrollLeft -= Math.ceil(shown.left - box.left);
   } else if (box.right > shown.right) {
-    list.scrollLeft += Math.ceil(box.right - shown.right);
+    list.scrollLeft += Math.floor(
+      Math.min(box.right - shown.right, box.left - shown.left)
+    );
   }
 };
 

@@ -86,7 +86,10 @@ export const SelectedOutOfView = {
       const shown = list.getBoundingClientRect();
       const tab = selected.getBoundingClientRect();
       expect(tab.left).toBeGreaterThanOrEqual(shown.left - 1);
-      expect(tab.right).toBeLessThanOrEqual(shown.right + 1);
+      // Whole when it fits; a tab wider than the row shows from its start.
+      if (tab.width <= shown.width) {
+        expect(tab.right).toBeLessThanOrEqual(shown.right + 1);
+      }
     });
   },
 };
