@@ -413,6 +413,26 @@ describe('doctor runtime checks', () => {
     }
   });
 
+  it('skips the orchestrator on a satellite, which never runs one', () => {
+    const checks = runtimeChecks(
+      {
+        node: { mode: 'satellite' },
+        orchestrator: { state: 'unknown' },
+        orchestrators: [{ id: 'second', enabled: true, state: 'failed' }],
+      },
+      healthy,
+      { channels: null, accounts: [], executor: null }
+    );
+    const orchestrators = checks.filter(check =>
+      check.id.startsWith('orchestrator')
+    );
+    assert.deepEqual(
+      orchestrators.map(check => [check.id, check.status]),
+      [['orchestrator', 'skip']]
+    );
+    assert.match(orchestrators[0]?.detail ?? '', /satellite never runs/);
+  });
+
   it('fails an executor that leases no jobs, with the reason', () => {
     const checks = runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
       channels: null,
@@ -557,6 +577,83 @@ describe('doctor runtime checks', () => {
     );
     const skipped = mac.find(check => check.id === 'agent:codex');
     assert.equal(skipped?.status, 'skip');
+  });
+
+  it('holds a node only to the roles it fills: no orchestrator on a satellite, no jobs at capacity 0', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-doctor-'));
+    const claude = join(temp.path, 'claude');
+    await writeFile(
+      claude,
+      [
+        '#!/bin/sh',
+        'if [ "$1" = "--version" ]; then echo "2.1.352 (Claude Code)"; exit 0; fi',
+        'exit 1',
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+    const missing = join(temp.path, 'missing');
+    const off = { enabled: false };
+    /** @param {Record<string, any>} providers */
+    const withProviders = providers => ({
+      providers: {
+        opencode: off,
+        grok: off,
+        perplexity: off,
+        ollama: off,
+        mlx: off,
+        ...providers,
+      },
+      orchestrator: { enabled: true, provider: 'claude' },
+      swarm: { provider: 'codex', review: { enabled: false } },
+    });
+    const env = { PATH: process.env.PATH };
+    /**
+     * @param {Record<string, any>} providers
+     * @param {{ mode: string, capacity: number }} node
+     */
+    const byId = async (providers, node) => {
+      const checks = await agentChecks(withProviders(providers), env, {
+        ...node,
+        platform: 'linux',
+      });
+      return Object.fromEntries(checks.map(check => [check.id, check]));
+    };
+
+    // The field report: a satellite that runs jobs, with the orchestrator's
+    // Claude Code installed and logged out.
+    const satellite = await byId(
+      { claude: { command: claude }, codex: { command: missing } },
+      { mode: 'satellite', capacity: 2 }
+    );
+    const loggedOut = satellite['agent:claude'];
+    assert.doesNotMatch(loggedOut?.detail ?? '', /orchestrator/);
+    assert.equal(loggedOut?.status, 'ok', 'it runs no claude role here');
+    assert.match(
+      loggedOut?.detail ?? '',
+      /not logged in, not needed on this node/
+    );
+    assert.equal(satellite['agent:codex']?.status, 'fail', 'it runs jobs');
+
+    const noClaude = await byId(
+      { claude: { command: missing }, codex: { command: missing } },
+      { mode: 'satellite', capacity: 2 }
+    );
+    assert.equal(noClaude['agent:claude']?.status, 'skip');
+    const disabled = await byId(
+      { claude: off, codex: { command: missing } },
+      { mode: 'satellite', capacity: 2 }
+    );
+    assert.equal(disabled['agent:claude']?.status, 'skip');
+
+    // A primary whose jobs all run on satellites needs no swarm CLI.
+    const primary = await byId(
+      { claude: { command: claude }, codex: { command: missing } },
+      { mode: 'standalone', capacity: 0 }
+    );
+    assert.equal(primary['agent:codex']?.status, 'skip');
+    assert.match(primary['agent:claude']?.detail ?? '', /orchestrator/);
+    assert.equal(primary['agent:claude']?.status, 'warn');
   });
 
   it('reports an agent CLI that is not executable instead of telling to install it', () => {

@@ -365,6 +365,15 @@ Each release's notes are its section of this file (see
   says until when, and a host that does not answer is a warning instead of a failure
   ([cli](docs/cli.md#git)).
 
+- `vespiary doctor` holds a node only to the roles it fills there: a satellite never runs the
+  orchestrator, and a node with capacity 0 runs no jobs. On a satellite the orchestrator check is
+  skipped, and the orchestrator's CLI no longer fails when it is missing or disabled there. A
+  logged-out CLI warns only where it is the orchestrator, swarm or reviewer provider on that node,
+  and otherwise reads "not needed on this node", as on a primary with capacity 0: a satellite whose
+  jobs run Codex no longer warns about a logged-out Claude Code as "the orchestrator provider". A
+  primary that runs no jobs no longer fails without the swarm's or reviewer's CLI, and the Codex
+  sandbox check counts Codex only where it fills a role.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

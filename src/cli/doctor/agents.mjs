@@ -10,12 +10,20 @@ import { AGENTS } from '../installers.mjs';
  * @typedef {object} AgentContext
  * @property {Record<string, any>} providers - The `providers` settings
  * section
- * @property {string[]} usedAs - The roles it fills
+ * @property {string[]} usedAs - The roles it fills on this node
  * @property {NodeJS.ProcessEnv} env - The environment detection runs in
  * @property {string | null} home - VESPIARY_HOME, where login accounts keep
  * their homes, or null when unknown
  * @property {any[]} accounts - The daemon's accounts
  * @property {boolean} needed - This node needs the provider signed in
+ */
+
+/**
+ * @typedef {object} NodeRoleContext
+ * @property {string} mode - `cluster.mode`
+ * @property {number | null} capacity - How many jobs it runs at once, or null
+ * when unknown (then it counts as running jobs)
+ * @property {string} platform - `process.platform`
  */
 
 /**
@@ -53,6 +61,48 @@ export const providerRoles = settings => {
 
   return roles;
 };
+
+/**
+ * Which roles each provider fills on one node, by the rule `loginNeeded`
+ * applies to logins: the orchestrator only where the node can lead (a
+ * satellite never does), the swarm and the reviewer only where it runs the
+ * provider's jobs (not at capacity 0, and on a Mac only local models').
+ *
+ * @param {any} settings - Every settings section
+ * @param {NodeRoleContext} node - What the node does
+ * @returns {Map<string, string[]>} Provider id → roles, only those with any
+ */
+export const nodeRoles = (settings, node) => {
+  const canLead = node.mode !== 'satellite';
+  const runsJobs = node.capacity !== 0;
+  /** @type {Map<string, string[]>} */
+  const roles = new Map();
+
+  for (const [provider, list] of providerRoles(settings)) {
+    const filled = list.filter(role =>
+      role === 'orchestrator'
+        ? canLead
+        : runsJobs && runsProviderJobs(node.platform, provider)
+    );
+
+    if (filled.length > 0) {
+      roles.set(provider, filled);
+    }
+  }
+
+  return roles;
+};
+
+/**
+ * Whether this node needs a provider signed in: only where it fills a role
+ * here. A satellite that runs jobs could still lease one that names another
+ * provider, but its doctor holds it to the roles the settings give it, as the
+ * primary's does, and says the rest are not needed on this node.
+ *
+ * @param {string[]} usedAs - The roles it fills on this node
+ * @returns {boolean} True when a missing login here is a problem
+ */
+const neededForRoles = usedAs => usedAs.length > 0;
 
 /**
  * How a detected login state reads.
@@ -100,7 +150,7 @@ const loginText = (authenticated, context) => {
  * a server that does not answer is what fails its runs.
  *
  * @param {DetectResult} result - What detection found
- * @param {string[]} usedAs - Roles the settings give this provider
+ * @param {string[]} usedAs - Roles it fills on this node
  * @returns {boolean} True when the runtime is used and down
  */
 const serverDown = (result, usedAs) =>
@@ -112,7 +162,7 @@ const serverDown = (result, usedAs) =>
  * @param {string} id - The provider id
  * @param {DetectResult} result - What detection found; `authenticated`
  * counts the enabled accounts
- * @param {string[]} [usedAs] - Roles the settings give this provider; a
+ * @param {string[]} [usedAs] - Roles this provider fills on this node; a
  * missing one then fails
  * @param {LoginContext} [context] - Where the login comes from, and whether
  * this node runs jobs
@@ -225,32 +275,33 @@ const detectAgent = async (adapter, context) => {
 export const agentChecks = async (settings, env, node = {}) => {
   const { listProviders } = await import('#providers/registry.mjs');
   const providers = settings?.providers ?? {};
-  const roles = settings ? providerRoles(settings) : new Map();
   const platform = node.platform ?? process.platform;
+  const mode = node.mode ?? 'standalone';
+  const capacity = node.capacity ?? null;
+  const roles = settings
+    ? nodeRoles(settings, { mode, capacity, platform })
+    : new Map();
   /** @type {Check[]} */
   const checks = [];
 
   for (const adapter of listProviders()) {
-    // A job role counts only where this platform runs the provider's jobs: a
-    // Mac runs local models only.
     /** @type {string[]} */
-    const roleList = roles.get(adapter.id) ?? [];
-    const usedAs = roleList.filter(
-      role => role === 'orchestrator' || runsProviderJobs(platform, adapter.id)
-    );
+    const usedAs = roles.get(adapter.id) ?? [];
     const check = await detectAgent(adapter, {
       providers,
       usedAs,
       env,
       home: node.home ?? null,
       accounts: node.accounts ?? [],
-      needed: loginNeeded({
-        mode: node.mode ?? 'standalone',
-        capacity: node.capacity ?? null,
-        provider: adapter.id,
-        platform,
-        orchestrates: usedAs.includes('orchestrator'),
-      }),
+      needed: settings
+        ? neededForRoles(usedAs)
+        : loginNeeded({
+            mode,
+            capacity,
+            provider: adapter.id,
+            platform,
+            orchestrates: false,
+          }),
     });
 
     checks.push(check);
