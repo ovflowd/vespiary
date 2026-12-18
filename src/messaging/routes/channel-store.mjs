@@ -1,6 +1,10 @@
 import { hasErrorCode, notFound } from '#core/errors.mjs';
 
-import { CHANNEL_KV_PREFIX, CHANNEL_UPDATE_RETRIES } from '../constants.mjs';
+import {
+  CHANNEL_KV_PREFIX,
+  CHANNEL_UPDATE_RETRIES,
+  STATUS_REASONS,
+} from '../constants.mjs';
 
 /**
  * @import {
@@ -113,6 +117,21 @@ export const removeChannel = async (ctx, id, by) => {
 };
 
 /**
+ * The status fields of the leader's last report, each kept only when it has
+ * the shape the API gives it.
+ *
+ * @param {Record<string, unknown> | undefined} data - The event's data
+ * @returns {Pick<ChannelView, 'detail' | 'reason' | 'linked' | 'account'>}
+ * The fields, null when missing
+ */
+const reportedStatus = data => ({
+  detail: typeof data?.detail === 'string' ? data.detail : null,
+  reason: STATUS_REASONS.find(reason => reason === data?.reason) ?? null,
+  linked: typeof data?.linked === 'boolean' ? data.linked : null,
+  account: typeof data?.account === 'string' ? data.account : null,
+});
+
+/**
  * A channel's status as last reported by the leader (from the events table),
  * for nodes that are not the leader.
  *
@@ -129,8 +148,7 @@ const reportedView = async ({ services }, config) => {
   return {
     ...configView(config),
     status: config.enabled ? String(data?.status ?? 'stopped') : 'disabled',
-    detail: typeof data?.detail === 'string' ? data.detail : null,
-    account: typeof data?.account === 'string' ? data.account : null,
+    ...reportedStatus(data),
     since: event?.at ?? null,
     manualDown: false,
     capabilities: null,
@@ -165,6 +183,8 @@ export const describeChannel = async (ctx, config) => {
       ...configView(config),
       status: 'disabled',
       detail: null,
+      reason: null,
+      linked: null,
       account: null,
       since: null,
       manualDown: false,

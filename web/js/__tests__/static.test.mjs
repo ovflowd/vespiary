@@ -354,21 +354,21 @@ describe('dashboard constants mirror the server', () => {
     );
   });
 
-  it('platform secret keys match what the messaging adapters require', async () => {
+  it('platform secret keys, group hints and pairing match the messaging adapters', async () => {
     const web = await webConstants();
     const { PLATFORM_SPECS } = await import('#messaging/platforms/index.mjs');
     for (const platform of web.PLATFORMS) {
+      const spec =
+        PLATFORM_SPECS[
+          /** @type {keyof typeof PLATFORM_SPECS} */ (platform.id)
+        ];
       assert.deepEqual(
         platform.secrets.map(secret => secret.key),
-        PLATFORM_SPECS[/** @type {keyof typeof PLATFORM_SPECS} */ (platform.id)]
-          .secrets,
+        spec.secrets,
         platform.id
       );
-      assert.equal(
-        platform.groupHint,
-        PLATFORM_SPECS[/** @type {keyof typeof PLATFORM_SPECS} */ (platform.id)]
-          .groupHint
-      );
+      assert.equal(platform.groupHint, spec.groupHint);
+      assert.equal(platform.pairs, spec.pairs, platform.id);
     }
   });
 });

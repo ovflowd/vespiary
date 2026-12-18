@@ -348,10 +348,19 @@ else it gets only the transcript, and the file is deleted.
 ## Troubleshooting
 
 `vespiary messaging ls` shows each channel's status: `connecting`, `connected`, `needs_pairing`,
-`stopped`, or `error` with the reason. `groups`, `members` and `test` need a connected channel.
+`stopped`, or `error` with the reason. `groups`, `members` and `test` need a connected channel, and
+`test` a group. `pair` needs a WhatsApp channel with no phone linked, and `logout` one with a phone
+linked. When a command is refused, the message says what to do first, and the dashboard shows only
+the actions that apply, with the next step as its main button.
+
+`vespiary messaging status <id> --json` also has `linked`, whether a phone is linked (WhatsApp
+only), and a `reason` for programs: `pairing` while a pairing window is open, `logged_out` once
+the linked session ended, and `credentials` when the platform refused the token or one is missing.
 
 - **`error`:** the channel retries after 30 seconds, then twice as long each time, up to 15 minutes.
-  `vespiary messaging connect <id>` retries now.
+  `vespiary messaging connect <id>` retries now. With `reason: "credentials"`, retrying does not
+  help: replace the token with `vespiary messaging set <id> secret.botToken -`, or with **Edit
+  token** on the channel's card in the dashboard, and the channel reconnects with the new one.
 - **`stopped`:** after `vespiary messaging disconnect <id>`, it stays down until `connect` or a
   daemon restart.
 - **Nothing arrives from a group:** the sender must be a known person (`vespiary people ls`), and

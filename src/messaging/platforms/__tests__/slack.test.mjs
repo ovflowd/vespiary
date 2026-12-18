@@ -154,8 +154,12 @@ describe('slack platform', () => {
       }),
     });
     assert.deepEqual(
-      [platform.status().status, platform.status().detail],
-      ['error', 'invalid bot or app token']
+      [
+        platform.status().status,
+        platform.status().detail,
+        platform.status().reason,
+      ],
+      ['error', 'invalid bot or app token', 'credentials']
     );
   });
 

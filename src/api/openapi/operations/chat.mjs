@@ -19,20 +19,24 @@ const CHANNELS = `${V1}/messaging/channels`;
 const LIVE =
   'Runs on the cluster leader, which holds the connections; another node answers 503.';
 
+const CONNECTED =
+  'Refused, with what to do first, unless the channel is connected: 409 when it is disabled, not paired or disconnected, 503 while it connects or after an error.';
+
 /**
  * Connecting, disconnecting and logging out share their shape.
  *
  * @param {'connect' | 'disconnect' | 'logout'} action - The action
  * @param {string} summary - What it does
+ * @param {string} [refusals] - When it is refused, if it can be
  * @returns {Operation} The operation
  */
-const connection = (action, summary) => ({
+const connection = (action, summary, refusals) => ({
   method: 'POST',
   path: `${CHANNELS}/:id/${action}`,
   id: `${action}Channel`,
   tag: 'Chat',
   summary,
-  description: LIVE,
+  description: refusals ? `${refusals} ${LIVE}` : LIVE,
   roles: ADMIN,
   params: channelParams,
   body: 'none',
@@ -127,7 +131,7 @@ export const CHAT_OPERATIONS = [
     id: 'testChannel',
     tag: 'Chat',
     summary: "Send a test message to a channel's group",
-    description: LIVE,
+    description: `${CONNECTED} A channel without a group is refused with 409 too. ${LIVE}`,
     roles: ADMIN,
     params: channelParams,
     body: testBody,
@@ -138,7 +142,7 @@ export const CHAT_OPERATIONS = [
     id: 'pairChannel',
     tag: 'Chat',
     summary: 'Open a pairing window',
-    description: `A QR code, or with \`phone\` a code for that number (WhatsApp). ${LIVE}`,
+    description: `A QR code, or with \`phone\` a code for that number (WhatsApp). Refused with 400 for a platform that connects with a token, and with 409 for a channel that is disabled, disconnected, or paired already (unlink it first). ${LIVE}`,
     roles: ADMIN,
     params: channelParams,
     body: pairBody,
@@ -160,7 +164,7 @@ export const CHAT_OPERATIONS = [
     id: 'listChannelGroups',
     tag: 'Chat',
     summary: 'List the groups the bot can post in',
-    description: LIVE,
+    description: `${CONNECTED} ${LIVE}`,
     roles: ADMIN,
     params: channelParams,
   },
@@ -170,13 +174,17 @@ export const CHAT_OPERATIONS = [
     id: 'listChannelMembers',
     tag: 'Chat',
     summary: "List the members of a channel's group",
-    description: LIVE,
+    description: `${CONNECTED} ${LIVE}`,
     roles: ADMIN,
     params: channelParams,
   },
   connection('connect', 'Connect a channel'),
   connection('disconnect', 'Disconnect a channel'),
-  connection('logout', 'Log a channel out'),
+  connection(
+    'logout',
+    'Log a channel out',
+    'Forgets the linked WhatsApp session. Refused with 400 for a platform that connects with a token, and with 409 for a channel that is disabled, disconnected or has no phone linked.'
+  ),
   {
     method: 'POST',
     path: `${V1}/messaging/notify`,

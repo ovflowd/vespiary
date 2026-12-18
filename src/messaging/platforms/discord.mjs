@@ -38,12 +38,13 @@ import { normalizeMessage, normalizeReaction } from './discord-events.mjs';
 
 const INTENT_HELP =
   'enable the Message Content intent for the bot in the Discord Developer Portal';
+const INVALID_TOKEN = 'invalid bot token';
 /**
  * Gateway close codes after which discord.js gives up for good (it emits
  * ShardDisconnect only for these).
  */
 const CLOSE_DETAILS = new Map([
-  [4004, 'invalid bot token'],
+  [4004, INVALID_TOKEN],
   [4014, INTENT_HELP],
 ]);
 const DISALLOWED_INTENTS = /disallowed intents/i;
@@ -62,7 +63,7 @@ const loginFailure = error => {
     return INTENT_HELP;
   }
 
-  return TOKEN_ERROR.test(message) ? 'invalid bot token' : message;
+  return TOKEN_ERROR.test(message) ? INVALID_TOKEN : message;
 };
 
 /**
@@ -119,7 +120,7 @@ export class DiscordPlatform extends PlatformBase {
     try {
       await client.login(this.#token);
     } catch (error) {
-      this.setStatus('error', loginFailure(error));
+      this.#fail(loginFailure(error));
       this.#client = null;
     }
   }
@@ -272,6 +273,21 @@ export class DiscordPlatform extends PlatformBase {
   }
 
   /**
+   * Records a failed login or a gateway that gave up. A refused token gets a
+   * reason, since only a new one helps, which the dashboard offers first.
+   *
+   * @param {string} detail - Why, for people
+   * @returns {void}
+   */
+  #fail(detail) {
+    this.setStatus(
+      'error',
+      detail,
+      detail === INVALID_TOKEN ? 'credentials' : null
+    );
+  }
+
+  /**
    * Creates the client and wires its events.
    *
    * @param {typeof import('discord.js')} library - discord.js
@@ -305,8 +321,7 @@ export class DiscordPlatform extends PlatformBase {
       (/** @type {{ code?: number }} */ event) => {
         const code = Number(event?.code ?? 0);
 
-        this.setStatus(
-          'error',
+        this.#fail(
           CLOSE_DETAILS.get(code) ??
             `disconnected by Discord (close code ${code})`
         );

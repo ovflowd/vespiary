@@ -287,12 +287,14 @@ export class TelegramPlatform extends PlatformBase {
       // 401 is a well-formed token Telegram does not know; a malformed one
       // answers 404.
       const code = errorCode(error);
+      const refused = code === 401 || code === 404;
 
       this.setStatus(
         'error',
-        code === 401 || code === 404
+        refused
           ? 'invalid bot token (check it with @BotFather)'
-          : String(error)
+          : String(error),
+        refused ? 'credentials' : null
       );
       this.#bot = null;
 

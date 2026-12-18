@@ -82,7 +82,8 @@ const channelSecrets = async (ctx, platform) => {
 };
 
 /**
- * Prints the added channel and what to do next.
+ * Prints the added channel and what to do next, which the daemon would not
+ * refuse: a disabled channel is enabled before it pairs or lists groups.
  *
  * @param {Output} out - The output
  * @param {string} platform - The platform
@@ -92,7 +93,9 @@ const channelSecrets = async (ctx, platform) => {
 const printAdded = (out, platform, channel) => {
   out.success(`added ${platform} channel ${channel.id}`);
 
-  if (platform === 'whatsapp') {
+  if (!channel.enabled) {
+    out.info(`next: vespiary messaging enable ${channel.id}`);
+  } else if (platform === 'whatsapp') {
     out.info(`next: vespiary messaging pair ${channel.id}`);
   } else if (!channel.group) {
     out.info(

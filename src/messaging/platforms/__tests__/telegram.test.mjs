@@ -136,8 +136,12 @@ describe('telegram platform', () => {
       initError: Object.assign(new Error('Unauthorized'), { error_code: 401 }),
     });
     assert.deepEqual(
-      [bad.platform.status().status, bad.platform.status().detail],
-      ['error', 'invalid bot token (check it with @BotFather)']
+      [
+        bad.platform.status().status,
+        bad.platform.status().detail,
+        bad.platform.status().reason,
+      ],
+      ['error', 'invalid bot token (check it with @BotFather)', 'credentials']
     );
     const malformed = await setup({
       initError: Object.assign(new Error('Not Found'), { error_code: 404 }),
@@ -146,6 +150,7 @@ describe('telegram platform', () => {
       malformed.platform.status().detail,
       'invalid bot token (check it with @BotFather)'
     );
+    assert.equal(malformed.platform.status().reason, 'credentials');
     const twice = await setup({
       pollError: Object.assign(new Error('Conflict'), { error_code: 409 }),
     });

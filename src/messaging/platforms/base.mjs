@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events';
 
 import { PLATFORM_IDS_REMEMBERED } from '../constants.mjs';
-import { trimOldest } from '../utils.mjs';
+import { sameStatus, trimOldest } from '../utils.mjs';
 
-/** @import { ChannelStatus, StatusInfo } from '../types.d.ts' */
+/** @import { ChannelStatus, StatusInfo, StatusReason } from '../types.d.ts' */
 
 /**
  * Status tracking, event fan-out and a memory of recently sent message ids,
@@ -64,19 +64,22 @@ export class PlatformBase {
   }
 
   /**
-   * Records and announces a status change (repeats of the same status and
-   * detail are not announced).
+   * Records and announces a status change (repeats of the same status, detail
+   * and reason are not announced).
    *
    * @param {ChannelStatus} status - The new status
    * @param {string | null} [detail] - Why, for people
+   * @param {StatusReason | null} [reason] - Why, for programs
    * @returns {void}
    */
-  setStatus(status, detail = null) {
-    if (this.#info.status === status && this.#info.detail === detail) {
+  setStatus(status, detail = null, reason = null) {
+    const next = { ...this.#info, status, detail, reason };
+
+    if (sameStatus(this.#info, next)) {
       return;
     }
 
-    this.#info = { ...this.#info, status, detail, since: this.#now() };
+    this.#info = { ...next, since: this.#now() };
     this.#emitter.emit('status', { ...this.#info });
   }
 
@@ -88,6 +91,17 @@ export class PlatformBase {
    */
   setAccount(account) {
     this.#info = { ...this.#info, account };
+  }
+
+  /**
+   * Records whether a device is linked, on a platform that pairs one. Like
+   * the account, it is announced with the status change that follows.
+   *
+   * @param {boolean} linked - True once a device is linked
+   * @returns {void}
+   */
+  setLinked(linked) {
+    this.#info = { ...this.#info, linked };
   }
 
   /**

@@ -11,6 +11,8 @@ import { runAfter } from './utils.mjs';
  *   ChannelRuntime,
  *   ChannelStats,
  *   ChannelView,
+ *   PairingPlatform,
+ *   Platform,
  *   StatusInfo,
  * } from './types.d.ts'
  */
@@ -55,6 +57,26 @@ export const fingerprintOf = channel =>
  */
 export const statusOf = runtime =>
   runtime.platform ? runtime.platform.status() : runtime.status;
+
+/**
+ * Whether a phone is linked to a channel that pairs one: as its adapter says,
+ * or else as its status implies (one that needs pairing has none).
+ *
+ * @param {StatusInfo} info - The channel's status
+ * @returns {boolean} True when a phone is linked
+ */
+export const isLinked = info => info.linked ?? info.status !== 'needs_pairing';
+
+/**
+ * Whether an adapter pairs a device: it opens pairing windows, shows their
+ * QR code and unlinks.
+ *
+ * @param {Platform} platform - The adapter
+ * @returns {platform is PairingPlatform} True for WhatsApp's, and the memory
+ * one
+ */
+export const canPair = platform =>
+  Boolean(platform.pairing && platform.pairingState && platform.logout);
 
 /**
  * Creates the runtime record of a channel that is not started yet.
@@ -118,6 +140,8 @@ const liveFields = runtime => {
     return {
       state: null,
       detail: null,
+      reason: null,
+      linked: null,
       account: null,
       since: null,
       manualDown: false,
@@ -131,6 +155,8 @@ const liveFields = runtime => {
   return {
     state: status.status,
     detail: status.detail ?? null,
+    reason: status.reason ?? null,
+    linked: status.linked ?? null,
     account: status.account ?? null,
     since: status.since ?? null,
     manualDown: runtime.manualDown,

@@ -6,10 +6,11 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createMessagingModule } from '../index.mjs';
 import { createPlatform as createMemoryPlatform } from '../platforms/memory.mjs';
+import { describeChannel } from '../routes/channel-store.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { MemoryPlatform } from '../platforms/memory.mjs' */
-/** @import { PlatformOptions } from '../types.d.ts' */
+/** @import { PlatformOptions, ReportedChannelView } from '../types.d.ts' */
 
 const API = '/api/v1/messaging';
 
@@ -222,6 +223,86 @@ describe('messaging routes', () => {
     assert.equal(test.status, 409);
   });
 
+  it('refuses what a channel cannot do in its state, saying what to do first', async () => {
+    const view = await call('/channels/wa/status');
+    assert.equal(view.body.status, 'needs_pairing');
+    assert.equal(view.body.reason, 'logged_out');
+    assert.equal(view.body.linked, false);
+    for (const [method, path] of [
+      ['GET', '/channels/wa/groups'],
+      ['GET', '/channels/wa/members'],
+      ['POST', '/channels/wa/test'],
+    ]) {
+      const refused = await call(path, {
+        method,
+        body: method === 'POST' ? {} : undefined,
+      });
+      assert.equal(refused.status, 409, path);
+      assert.equal(
+        refused.body.error.message,
+        'messaging channel wa is not paired: pair it first (`vespiary messaging pair wa`)'
+      );
+    }
+    const unlink = await call('/channels/wa/logout', { method: 'POST' });
+    assert.equal(unlink.status, 409);
+    const tokenPair = await call('/channels/telegram/pair', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(tokenPair.status, 400);
+    assert.match(tokenPair.body.error.message, /connect with a token/);
+
+    await call('/channels/wa/pair', { method: 'POST', body: {} });
+    platforms.get('wa')?.memory.completePairing();
+    await statusIs('wa', 'connected');
+    const linked = await call('/channels/wa/status');
+    assert.equal(linked.body.linked, true);
+    const again = await call('/channels/wa/pair', { method: 'POST', body: {} });
+    assert.equal(again.status, 409);
+    assert.match(again.body.error.message, /wa is already paired/);
+    const noGroup = await call('/channels/wa/test', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(noGroup.status, 409);
+    assert.match(noGroup.body.error.message, /wa has no group yet/);
+
+    await call('/channels/telegram/disconnect', { method: 'POST' });
+    const down = await call('/channels/telegram/test', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(down.status, 409);
+    assert.match(down.body.error.message, /disconnected: connect it first/);
+    await call('/channels/telegram/connect', { method: 'POST' });
+    await statusIs('telegram', 'connected');
+  });
+
+  it('answers 503 while a channel connects or after an error, since waiting helps', async () => {
+    const telegram = platforms.get('telegram')?.memory;
+    telegram?.setStatus('connecting');
+    await statusIs('telegram', 'connecting');
+    const connecting = await call('/channels/telegram/groups');
+    assert.equal(connecting.status, 503);
+    assert.match(
+      connecting.body.error.message,
+      /telegram is still connecting: try again in a moment/
+    );
+    telegram?.setStatus('error', 'getMe: 502 Bad Gateway');
+    await statusIs('telegram', 'error');
+    const failed = await call('/channels/telegram/test', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(failed.status, 503);
+    assert.match(
+      failed.body.error.message,
+      /telegram is in error \(getMe: 502 Bad Gateway\): reconnect it/
+    );
+    telegram?.setStatus('connected');
+    await statusIs('telegram', 'connected');
+  });
+
   it('deletes a channel and its stored session', async () => {
     await d.services.kv.set('messaging:wa', 'wa:creds', 'x');
     const removed = await call('/channels/wa', { method: 'DELETE' });
@@ -284,5 +365,51 @@ describe('messaging routes', () => {
     const sent = await call('/brief', { method: 'POST' });
     assert.equal(sent.status, 202);
     assert.match(sent.body.id, /^mo_/);
+  });
+});
+
+/**
+ * A route context on a node that does not lead, whose leader last reported
+ * `data`.
+ *
+ * @param {Record<string, unknown>} data
+ */
+const reported = data =>
+  /** @type {any} */ ({
+    currentHub: () => null,
+    services: {
+      eventsLog: { latest: async () => ({ at: 5, nodeId: 'n1', data }) },
+    },
+  });
+
+describe('a channel as a node that does not lead sees it', () => {
+  const config = {
+    id: 'wa',
+    platform: /** @type {const} */ ('whatsapp'),
+    label: 'Team',
+    enabled: true,
+    group: null,
+    progress: true,
+    commands: true,
+    dm: true,
+    secrets: {},
+    options: {},
+  };
+
+  it("takes the reason and the linked device from the leader's last report", async () => {
+    const described = await describeChannel(
+      reported({ status: 'error', reason: 'credentials', linked: true }),
+      config
+    );
+    const view = /** @type {ReportedChannelView} */ (described);
+    assert.deepEqual(
+      [view.status, view.reason, view.linked, view.reportedBy],
+      ['error', 'credentials', true, 'n1']
+    );
+    const odd = await describeChannel(
+      reported({ status: 'connecting', reason: 'bored', linked: 'yes' }),
+      config
+    );
+    assert.deepEqual([odd.reason, odd.linked], [null, null]);
   });
 });

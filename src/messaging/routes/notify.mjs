@@ -94,7 +94,7 @@ const listPlatforms = () => ({
     platform,
     secrets: PLATFORM_SPECS[platform].secrets,
     groupHint: PLATFORM_SPECS[platform].groupHint,
-    pairing: platform === 'whatsapp',
+    pairing: PLATFORM_SPECS[platform].pairs,
   })),
 });
 

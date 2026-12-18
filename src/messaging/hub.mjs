@@ -1,9 +1,10 @@
-import { invalid, notFound } from '#core/errors.mjs';
+import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { recordApprovalMessage } from './approval-notices.mjs';
 import { sendDueBrief } from './brief.mjs';
+import { channelWithoutGroup } from './channel-refusals.mjs';
 import { ChannelSet } from './channels.mjs';
 import {
   APPROVAL_MESSAGES_NAMESPACE,
@@ -498,9 +499,7 @@ export class Hub {
     const { runtime, platform } = this.#channels.requireConnected(id);
 
     if (!runtime.config.group) {
-      throw invalid(
-        `channel ${id} has no group yet: list them with \`vespiary messaging groups ${id}\``
-      );
+      throw channelWithoutGroup(id);
     }
 
     const body = this.format(runtime, {

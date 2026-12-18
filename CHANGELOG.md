@@ -229,6 +229,23 @@ Each release's notes are its section of this file (see
   Integrations page's tabs do too. `GET /board` also returns each orchestrator's section of the
   board with when it last wrote it (`sections`), empty when the board was written whole.
 
+- Chat channel cards show only the actions that apply to the channel's platform and state, with the
+  next step as the main button and a line on what it does: **Pair** for a WhatsApp number that is
+  not linked (it stays while a pairing window moves on to a new QR code), **Re-pair** once WhatsApp
+  or an admin logged it out, **Pick group** once it is connected, **Edit token** when the platform
+  refused the token or one is missing, and **Connect**, **Reconnect** or **Enable** when it is
+  down. **Unlink** needs a phone linked, Telegram, Discord and Slack never offer pairing or
+  **Unlink**, and **Test message** needs a connected channel with a group. The API refuses the same
+  actions and says what to do first, which the CLI prints: `groups`, `members` and `test` answer 409
+  for a channel that is disabled, not paired or disconnected and 503 while it connects or after an
+  error, `test` without a group 409 (it was 400), `pair` on a channel with a phone linked 409,
+  `logout` on one without 409, and `pair` or `logout` on a token platform 400, even when it is
+  disabled. A channel's status has `linked` (WhatsApp) and a `reason`: `pairing`, `logged_out` or
+  `credentials`. A WhatsApp number that is logged out no longer shows its old account. The setup
+  wizard lists groups only once a new channel connects, says when one it is waiting for stays
+  stopped, skips pairing and the group for a channel saved disabled or when pairing is put off,
+  and says a channel is set up only once its group is picked.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

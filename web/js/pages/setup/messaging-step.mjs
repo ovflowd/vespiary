@@ -15,7 +15,12 @@ import { StepFooter } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-/** @typedef {'form' | 'pair' | 'group' | 'ready'} Phase */
+/**
+ * Where adding a channel is: its form, pairing, its group, then set up
+ * (`ready`) or added with something left to do (`added`).
+ *
+ * @typedef {'form' | 'pair' | 'group' | 'ready' | 'added'} Phase
+ */
 
 /** Pause after pairing before moving on, so the success message can be read. */
 const AFTER_PAIRING_MS = 1500;
@@ -42,67 +47,133 @@ const ExistingChannels = ({ channels }) => {
 /**
  * Pairing of a new WhatsApp channel, which can be put off.
  *
- * @param {{ channel: any, onNext: () => void }} props - The channel, and what
- * to do once paired or skipped
+ * @param
+ * {{ channel: any, onPaired: () => void, onLater: () => void }}
+ * props - The channel, and what to do once paired or put off
  * @returns {Markup} The card
  */
-const PairCard = ({ channel, onNext }) =>
+const PairCard = ({ channel, onPaired, onLater }) =>
   html`<${Card} title="Pair WhatsApp">
     <${PairingPanel}
       channelId=${channel.id}
-      onPaired=${() => setTimeout(onNext, AFTER_PAIRING_MS)}
+      onPaired=${() => setTimeout(onPaired, AFTER_PAIRING_MS)}
     />
     <${FormActions}>
-      <button type="button" onClick=${onNext}>I'll pair later</button>
+      <button type="button" onClick=${onLater}>I'll pair later</button>
     <//>
   <//>`;
 
+/** Statuses that waiting does not fix: someone has to act on the card. */
+const STUCK = new Set(['error', 'needs_pairing']);
+
 /**
- * Picks the group of a new channel, which can be put off.
+ * Why the groups cannot be listed yet: the channel is still starting or
+ * connecting, or it cannot until someone acts on its card.
  *
- * @param {{ channel: any, onNext: () => void }} props - The channel, and what
- * to do once picked or skipped
+ * @param {{ live: any }} props - The channel as listed, with its status
+ * @returns {Markup} A waiting line, or what is wrong
+ */
+const NotConnected = ({ live }) => {
+  const chat = html`<a href=${href('/integrations/chat')}
+    >Integrations → Chat</a
+  >`;
+
+  if (live?.status === 'disabled') {
+    return html`<${Notice} tone="warn" title="The channel is disabled">
+      <p>Enable it under ${chat}, then pick the group there.</p>
+    <//>`;
+  }
+
+  // An admin's disconnect says so in the detail; a new channel that is only
+  // stopped is waiting for the hub to start it.
+  if (STUCK.has(live?.status) || (live?.status === 'stopped' && live.detail)) {
+    return html`<${Notice} tone="warn" title="The channel is not connected">
+      <p>${live.detail ?? live.status.replaceAll('_', ' ')}</p>
+      <p>Fix it under ${chat}, then pick the group there.</p>
+    <//>`;
+  }
+
+  if (live?.status === 'stopped') {
+    return html`<${Loading} label="Waiting for the channel to start…" />
+      <p class="muted small">
+        The node that runs the chat connections starts it. If it stays stopped,
+        connect it under ${chat}.
+      </p>`;
+  }
+
+  return html`<${Loading} label="Waiting for the channel to connect…" />`;
+};
+
+/**
+ * Picks the group of a new channel once it is connected, which can be put off.
+ *
+ * @param
+ * {{ channel: any, live: any, onPicked: () => void, onLater: () => void }}
+ * props - The channel as saved, as listed now with its status, and what to do
+ * once picked or put off
  * @returns {Markup} The card
  */
-const GroupCard = ({ channel, onNext }) =>
+const GroupCard = ({ channel, live, onPicked, onLater }) =>
   html`<${Card} title="Pick the group">
-    <${GroupPicker} channel=${channel} onDone=${onNext} />
+    ${live?.status === 'connected' ? html`<${GroupPicker} channel=${channel} onDone=${onPicked} />` : html`<${NotConnected} live=${live} />`}
     <${FormActions}>
-      <button type="button" class="ghost" onClick=${onNext}>
+      <button type="button" class="ghost" onClick=${onLater}>
         Pick it later
       </button>
     <//>
   <//>`;
 
 /**
- * Says the channel is set up.
+ * What is left to do on a channel that is only added, under `chat`.
  *
- * @param {{ channel: any, onAnother: () => void }} props - The channel, and how
- * to add another
+ * @param {any} channel - The channel as saved
+ * @param {Markup} chat - A link to its card
+ * @returns {Markup} The sentence
+ */
+const leftToDo = (channel, chat) =>
+  channel?.enabled === false
+    ? html`It is disabled: enable it under ${chat} when it should connect.`
+    : html`Its card under ${chat} shows what is left, such as pairing it or
+      picking its group.`;
+
+/**
+ * Says the channel is set up once its group is picked, or what is left when
+ * it was saved disabled or pairing or the group was put off. The phase says
+ * which, so the notice does not change while the channel reconnects with its
+ * new group.
+ *
+ * @param {{ channel: any, ready: boolean, onAnother: () => void }} props - The
+ * channel as saved, whether its group was picked, and how to add another
  * @returns {Markup} The notice
  */
-const ReadyNotice = ({ channel, onAnother }) =>
-  html`<${Notice}
+const ReadyNotice = ({ channel, ready, onAnother }) => {
+  const name = channel?.label || channel?.id;
+  const chat = html`<a href=${href('/integrations/chat')}
+    >Integrations → Chat</a
+  >`;
+
+  return html`<${Notice}
     tone="ok"
     role="status"
-    title=${`${channel?.label || channel?.id} is set up`}
+    title=${ready ? `${name} is set up` : `${name} is added`}
   >
     <p>
-      Test it under
-      <a href=${href('/integrations/chat')}>Integrations → Chat</a> at any time.
+      ${ready ? html`Test it under ${chat} at any time.` : leftToDo(channel, chat)}
     </p>
     <button type="button" class="small" onClick=${onAnother}>
       Add another channel
     </button>
   <//>`;
+};
 
 /**
- * The card of the current phase: add, pair, pick a group, or done.
+ * The card of the current phase: add, pair, pick a group, or done. Pairing
+ * put off skips the group, which only a paired channel can list.
  *
  * @param
  * {{ phase: Phase, channel: any, existing: any[], setPhase: (phase: Phase) => void, onSaved: (channel: any) => void }}
- * props - The phase, the new channel, the existing ones, a phase setter, and
- * what to do after a save
+ * props - The phase, the new channel, the channels as listed now, a phase
+ * setter, and what to do after a save
  * @returns {Markup} The card
  */
 const PhaseView = ({ phase, channel, existing, setPhase, onSaved }) => {
@@ -118,22 +189,42 @@ const PhaseView = ({ phase, channel, existing, setPhase, onSaved }) => {
       return channel
         ? html`<${PairCard}
             channel=${channel}
-            onNext=${() => setPhase('group')}
+            onPaired=${() => setPhase('group')}
+            onLater=${() => setPhase('added')}
           />`
         : null;
     case 'group':
       return channel
         ? html`<${GroupCard}
             channel=${channel}
-            onNext=${() => setPhase('ready')}
+            live=${existing.find(item => item.id === channel.id)}
+            onPicked=${() => setPhase('ready')}
+            onLater=${() => setPhase('added')}
           />`
         : null;
     default:
       return html`<${ReadyNotice}
         channel=${channel}
+        ready=${phase === 'ready'}
         onAnother=${() => setPhase('form')}
       />`;
   }
+};
+
+/**
+ * The phase after a channel is saved: a disabled one cannot pair or list
+ * groups, so it is only added; WhatsApp pairs first, the others pick their
+ * group.
+ *
+ * @param {any} saved - The channel just added
+ * @returns {Phase} The next phase
+ */
+const afterSave = saved => {
+  if (!saved.enabled) {
+    return 'added';
+  }
+
+  return saved.platform === 'whatsapp' ? 'pair' : 'group';
 };
 
 /**
@@ -144,7 +235,8 @@ const PhaseView = ({ phase, channel, existing, setPhase, onSaved }) => {
 export const MessagingStep = () => {
   const messaging = useResource(
     signal => api.get('/messaging/channels', { signal }),
-    []
+    [],
+    { events: ['messaging.status', 'settings.changed'] }
   );
   const [channel, setChannel] = useState(/** @type {any} */ (null));
   const [phase, setPhase] = useState(/** @type {Phase} */ ('form'));
@@ -154,7 +246,7 @@ export const MessagingStep = () => {
   /** @param {any} saved - The channel just added */
   const onSaved = saved => {
     setChannel(saved);
-    setPhase(saved.platform === 'whatsapp' ? 'pair' : 'group');
+    setPhase(afterSave(saved));
     void messaging.reload();
   };
 

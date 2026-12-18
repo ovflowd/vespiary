@@ -627,7 +627,7 @@ describe('channel supervision', () => {
     ]) {
       await assert.rejects(call(), {
         code: 'E_UNAVAILABLE',
-        message: /wa is error: getaddrinfo EAI_AGAIN/,
+        message: /wa is in error \(getaddrinfo EAI_AGAIN\): reconnect it/,
       });
     }
   });

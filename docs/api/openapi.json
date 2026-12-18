@@ -8625,7 +8625,7 @@
           "Chat"
         ],
         "summary": "Send a test message to a channel's group",
-        "description": "Roles: `admin`.\n\nRuns on the cluster leader, which holds the connections; another node answers 503.",
+        "description": "Roles: `admin`.\n\nRefused, with what to do first, unless the channel is connected: 409 when it is disabled, not paired or disconnected, 503 while it connects or after an error. A channel without a group is refused with 409 too. Runs on the cluster leader, which holds the connections; another node answers 503.",
         "parameters": [
           {
             "name": "id",
@@ -8681,7 +8681,7 @@
           "Chat"
         ],
         "summary": "Open a pairing window",
-        "description": "Roles: `admin`.\n\nA QR code, or with `phone` a code for that number (WhatsApp). Runs on the cluster leader, which holds the connections; another node answers 503.",
+        "description": "Roles: `admin`.\n\nA QR code, or with `phone` a code for that number (WhatsApp). Refused with 400 for a platform that connects with a token, and with 409 for a channel that is disabled, disconnected, or paired already (unlink it first). Runs on the cluster leader, which holds the connections; another node answers 503.",
         "parameters": [
           {
             "name": "id",
@@ -8804,7 +8804,7 @@
           "Chat"
         ],
         "summary": "List the groups the bot can post in",
-        "description": "Roles: `admin`.\n\nRuns on the cluster leader, which holds the connections; another node answers 503.",
+        "description": "Roles: `admin`.\n\nRefused, with what to do first, unless the channel is connected: 409 when it is disabled, not paired or disconnected, 503 while it connects or after an error. Runs on the cluster leader, which holds the connections; another node answers 503.",
         "parameters": [
           {
             "name": "id",
@@ -8842,7 +8842,7 @@
           "Chat"
         ],
         "summary": "List the members of a channel's group",
-        "description": "Roles: `admin`.\n\nRuns on the cluster leader, which holds the connections; another node answers 503.",
+        "description": "Roles: `admin`.\n\nRefused, with what to do first, unless the channel is connected: 409 when it is disabled, not paired or disconnected, 503 while it connects or after an error. Runs on the cluster leader, which holds the connections; another node answers 503.",
         "parameters": [
           {
             "name": "id",
@@ -8956,7 +8956,7 @@
           "Chat"
         ],
         "summary": "Log a channel out",
-        "description": "Roles: `admin`.\n\nRuns on the cluster leader, which holds the connections; another node answers 503.",
+        "description": "Roles: `admin`.\n\nForgets the linked WhatsApp session. Refused with 400 for a platform that connects with a token, and with 409 for a channel that is disabled, disconnected or has no phone linked. Runs on the cluster leader, which holds the connections; another node answers 503.",
         "parameters": [
           {
             "name": "id",

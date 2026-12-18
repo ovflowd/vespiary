@@ -234,8 +234,35 @@ describe('whatsapp platform', () => {
     assert.equal(platform.status().account, BOT);
     assert.equal(platform.pairingState?.().qr, null);
     assert.deepEqual(
-      seen.statuses.map(status => status.status),
-      ['connecting', 'needs_pairing', 'connected']
+      seen.statuses.map(info => [info.status, info.reason, info.linked]),
+      [
+        ['connecting', 'pairing', false],
+        ['needs_pairing', 'pairing', false],
+        ['connected', null, true],
+      ]
+    );
+    await platform.stop();
+  });
+
+  it('stays pairing while its window moves from one QR socket to the next', async () => {
+    const { platform, fake, seen, sock } = await setup();
+    await platform.start();
+    sock().ev.emit('connection.update', { qr: '2@qr-one' });
+    await waitUntil(() => platform.status().status === 'needs_pairing');
+    sock().ev.emit('connection.update', closed(408));
+    await waitUntil(() => fake.sockets.length === 2);
+    assert.deepEqual(
+      seen.statuses.map(info => [info.status, info.detail, info.reason]),
+      [
+        ['connecting', 'preparing a QR code', 'pairing'],
+        [
+          'needs_pairing',
+          'scan the QR code with WhatsApp > Linked devices',
+          'pairing',
+        ],
+        ['needs_pairing', 'waiting for a new QR code', 'pairing'],
+        ['connecting', 'preparing a QR code', 'pairing'],
+      ]
     );
     await platform.stop();
   });
@@ -253,6 +280,12 @@ describe('whatsapp platform', () => {
   it('restarts after 515 and backs off on transient drops', async () => {
     const { platform, fake, sock } = await setup({ linked: true });
     await platform.start();
+    assert.deepEqual(
+      [platform.status().status, platform.status().reason],
+      ['connecting', null],
+      'a linked session reconnects without pairing'
+    );
+    assert.equal(platform.status().linked, true);
     sock().open();
     sock().ev.emit('connection.update', closed(515));
     await waitUntil(() => fake.sockets.length === 2);
@@ -281,7 +314,10 @@ describe('whatsapp platform', () => {
       'connection.update',
       closed(baileys.DisconnectReason.loggedOut)
     );
-    await pairingNeeded;
+    const info = /** @type {any} */ (await pairingNeeded);
+    assert.equal(info.reason, 'logged_out');
+    assert.equal(info.linked, false);
+    assert.equal(info.account, null, 'the number is no longer linked');
     t.mock.timers.runAll();
     await tick();
     assert.equal(fake.sockets.length, 1, 'no reconnect');
@@ -309,6 +345,7 @@ describe('whatsapp platform', () => {
     await tick();
     assert.equal(platform.status().status, 'needs_pairing');
     assert.match(platform.status().detail ?? '', /pair from the dashboard/);
+    assert.equal(platform.status().reason, null, 'no window is open');
     await platform.stop();
   });
 
@@ -602,6 +639,9 @@ describe('whatsapp platform', () => {
     await platform.logout?.();
     assert.equal(first.loggedOut, true);
     assert.equal(platform.status().status, 'needs_pairing');
+    assert.equal(platform.status().reason, 'logged_out');
+    assert.equal(platform.status().linked, false);
+    assert.equal(platform.status().account, null);
     const auth = await useKvAuthState(kv, baileys);
     assert.equal(auth.isLinked(), false);
     await platform.stop();

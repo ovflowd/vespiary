@@ -72,11 +72,15 @@ export class WhatsAppPlatform extends PlatformBase {
        */
       onMessage: msg => this.#queueInbound(msg),
       /**
-       * Forgets the members of a wiped session.
+       * Forgets the phone, account and members of a wiped session.
        *
        * @returns {void}
        */
-      onReset: () => this.#directory.reset(),
+      onReset: () => {
+        this.setLinked(false);
+        this.setAccount(null);
+        this.#directory.reset();
+      },
     });
     this.#directory = new WhatsAppDirectory({
       /**
@@ -140,7 +144,7 @@ export class WhatsAppPlatform extends PlatformBase {
    */
   async logout() {
     await this.#session.logout();
-    this.setStatus('needs_pairing', 'logged out; pair again');
+    this.setStatus('needs_pairing', 'logged out; pair again', 'logged_out');
   }
 
   /**

@@ -123,10 +123,39 @@ export interface PlatformInfo {
   label: string;
   /** What a group id looks like on this platform. */
   groupHint: string;
+  /** Links by pairing a phone (WhatsApp) instead of with a token. */
+  pairs: boolean;
   /** Values stored as encrypted secrets. */
   secrets: { key: string; label: string; placeholder: string }[];
   /** Guided setup, in order. */
   steps: string[];
+}
+
+/** Something a chat channel's card can do. */
+export type ChannelAction =
+  | 'enable'
+  | 'connect'
+  | 'pair'
+  | 'groups'
+  | 'test'
+  | 'edit'
+  | 'disconnect'
+  | 'unlink';
+
+/** A button on a chat channel's card. */
+export interface ChannelButton {
+  action: ChannelAction;
+  label: string;
+}
+
+/** What a chat channel's card offers in the channel's current state. */
+export interface ChannelActions {
+  /** The one step that gets the channel working, as the primary button. */
+  next: ChannelButton | null;
+  /** What that step does, shown instead of the channel's status detail. */
+  hint: string | null;
+  /** The other actions that apply. */
+  more: ChannelButton[];
 }
 
 /** A toast notification. */

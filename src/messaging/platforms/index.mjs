@@ -12,6 +12,7 @@ export const PLATFORM_SPECS = {
     secrets: [],
     group: /^[\d-]+@g\.us$/,
     groupHint: 'a WhatsApp group JID such as 120363000000000000@g.us',
+    pairs: true,
   },
   telegram: {
     secrets: ['botToken'],
@@ -19,18 +20,21 @@ export const PLATFORM_SPECS = {
     // would never match an inbound message.
     group: /^-?\d{1,20}$/,
     groupHint: 'a Telegram chat id such as -1001234567890',
+    pairs: false,
   },
   discord: {
     secrets: ['botToken'],
     group: /^\d{15,25}$/,
     groupHint: 'a Discord channel id (a long number)',
+    pairs: false,
   },
   slack: {
     secrets: ['botToken', 'appToken'],
     group: /^[CG][A-Z0-9]{6,}$/,
     groupHint: 'a Slack channel id such as C0123456789',
+    pairs: false,
   },
-  memory: { secrets: [], group: null, groupHint: 'any id' },
+  memory: { secrets: [], group: null, groupHint: 'any id', pairs: true },
 };
 
 /**
