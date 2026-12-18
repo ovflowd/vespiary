@@ -70,7 +70,7 @@ describe('queue push badge', () => {
     ).find(node => node?.type === Badge);
     assert.equal(found?.props.tone, 'warn');
     assert.equal(found?.props.plain, true);
-    assert.match(found?.props.title ?? '', /GH013: unverified signature/);
+    assert.match(found?.props.detail ?? '', /GH013: unverified signature/);
     assert.equal(found?.props.children, 'not pushed');
     assert.ok(
       nodes(PushBadge({ reason: 'x' })).includes(' '),

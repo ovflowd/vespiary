@@ -4,6 +4,7 @@ import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Notice } from './notice.mjs';
+import { Tooltip } from './tooltip.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
 
@@ -193,16 +194,27 @@ export const Loaded = ({ loading, empty, fallback, children }) => {
 };
 
 /**
- * A short label with a tone.
+ * A short label with a tone. With a `detail`, the badge is a button that shows
+ * the detail in a tooltip on hover, keyboard focus or a tap, and screen readers
+ * read it as the badge's description: use it for what explains the state but
+ * would make a table cell tall. `title` is the browser's own tooltip, which
+ * only a mouse reaches.
  *
- * @param {{ tone?: Tone, plain?: boolean, children: Markup, title?: string }}
- * props - Tone, `plain` for an outline, text and tooltip
+ * @param
+ * {{ tone?: Tone, plain?: boolean, children: Markup, detail?: Markup, title?: string }}
+ * props - Tone, `plain` for an outline, text, the detail and a native tooltip
  * @returns {Markup} The badge
  */
-export const Badge = ({ tone = 'neutral', plain, children, title }) =>
-  html`<span class=${classes('badge', tone, plain && 'plain')} title=${title}
-    >${children}</span
-  >`;
+export const Badge = ({ tone = 'neutral', plain, children, detail, title }) => {
+  const names = classes('badge', tone, plain && 'plain');
+  if (detail) {
+    return html`<${Tooltip} content=${detail}>
+      <button type="button" class=${names}>${children}</button>
+    <//>`;
+  }
+
+  return html`<span class=${names} title=${title}>${children}</span>`;
+};
 
 /**
  * A state as a badge in the tone that state has everywhere.

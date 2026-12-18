@@ -3,7 +3,8 @@
 The dashboard is served by the daemon at `/`, on the same port as the API. Sign-in is by passkey
 only. It updates live over server-sent events, works on a phone, and follows the system's light or
 dark theme unless you pick one. Everything it does, the CLI does too
-([cli.md](cli.md#the-dashboard-in-commands)).
+([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
+say: hover, focus or tap it to read it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">

@@ -15,9 +15,9 @@ export const PushBadge = ({ reason }) => {
     return null;
   }
 
-  const title = `Branch not pushed: ${reason}`;
+  const detail = `Branch not pushed: ${reason}`;
 
-  return html` <${Badge} tone="warn" plain=${true} title=${title}
+  return html` <${Badge} tone="warn" plain=${true} detail=${detail}
     >not pushed<//
   >`;
 };

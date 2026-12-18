@@ -1,5 +1,7 @@
+import { expect, userEvent, waitFor } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
-import { Badge, StateBadge } from '../ui.mjs';
+import { Badge, DataTable, StateBadge } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -51,4 +53,85 @@ export const States = {
     html`<div class="row">
       ${STATES.map(state => html`<${StateBadge} state=${state} />`)}
     </div>`,
+};
+
+/** @type {StoryObj<typeof Badge>} */
+export const WithDetail = {
+  render: () =>
+    html`<div class="row">
+      <${Badge}
+        tone="warn"
+        detail="no account on a known host to check the key against (set the profile account)"
+        >warn<//
+      >
+      <${Badge} tone="danger" detail="the token has expired">fail<//>
+      <${Badge} tone="warn" plain=${true} detail="Branch not pushed: GH013"
+        >not pushed<//
+      >
+      <${Badge} detail="Silent, and runs nothing that needs it up">asleep<//>
+      <${Badge} tone="ok">ok<//>
+    </div>`,
+};
+
+const PROFILES = [
+  {
+    name: 'bot',
+    email: 'bot@example.com',
+    status: 'warn',
+    detail:
+      'no account on a known host to check the key against (set the profile account)',
+  },
+  {
+    name: 'release',
+    email: 'release@example.com',
+    status: 'ok',
+    detail:
+      'key registered on github.com; release@example.com must be a verified email there',
+  },
+];
+
+/**
+ * A row of a profiles table, its check's detail in the badge's tooltip.
+ *
+ * @param {(typeof PROFILES)[number]} profile - The profile
+ * @returns {any} The row
+ */
+const ProfileRow = profile =>
+  html`<tr>
+    <th scope="row">${profile.name}</th>
+    <td>${profile.email}</td>
+    <td>
+      <${Badge}
+        tone=${profile.status === 'ok' ? 'ok' : 'warn'}
+        detail=${profile.detail}
+        >${profile.status}<//
+      >
+    </td>
+  </tr>`;
+
+/** @type {StoryObj<typeof Badge>} */
+export const DetailInATable = {
+  render: () =>
+    html`<${DataTable}
+      caption="Git profiles"
+      columns=${['Profile', 'Commits as', 'Last check']}
+      >${PROFILES.map(ProfileRow)}<//
+    >`,
+  play: async ({ canvasElement }) => {
+    const row = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('tbody tr')
+    );
+    const height = row.getBoundingClientRect().height;
+    const badge = /** @type {HTMLElement} */ (
+      row.querySelector('button.badge')
+    );
+    const tip = /** @type {HTMLElement} */ (
+      document.getElementById(badge.getAttribute('aria-describedby') ?? '')
+    );
+    await expect(tip).toHaveTextContent(PROFILES[0]?.detail ?? '');
+    await userEvent.tab();
+    await expect(badge).toHaveFocus();
+    await waitFor(() => expect(tip).toBeVisible());
+    await expect(row.getBoundingClientRect().height).toBe(height);
+  },
 };
