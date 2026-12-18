@@ -970,7 +970,7 @@ describe('orchestrator controller (headless mode)', () => {
     await settle();
     h.clock.advance(60 * MIN);
     await h.orchestrator.tick();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await settle();
     assert.equal(h.provider.turns.length, 1);
   });
 

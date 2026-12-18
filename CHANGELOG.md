@@ -5,6 +5,30 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- MLX jobs can run now: a Mac can have the `agents` capability, which was Linux-only, so no node
+  could take an `mlx` job. It is off unless the Mac's config or an admin turns it on
+  (`init --join ... --capabilities agents`, `vespiary nodes capabilities <id> --enable agents`). A
+  Mac leases local-model jobs only (`ollama` and `mlx`), which the primary enforces by the platform
+  the node's token first joined with, whatever the node asks for later: a join through that token
+  that reports another platform is refused and audited (`cluster.join.refused`), even after
+  `nodes rm`. It runs them detached as the daemon's user, with no agent user, systemd unit or cgroup
+  accounting, so such a job can act as the node ([security](docs/security.md#agent-user)).
+  `init --join` on a Mac offers `agents` without preselecting it, and only OpenCode among the agent
+  CLIs; doctor and `GET /providers` don't ask a Mac for other providers' logins. No MLX job has run
+  on a real Mac yet ([local models](docs/providers.md#local-models-ollama-and-mlx)).
+- Grok: a run that ran out of turns, was blocked or stopped by a hook, or ended with a stop reason
+  Vespiary doesn't know now fails the job instead of passing, and a failed run's spend counts. Older
+  builds' PascalCase stop reasons (`EndTurn`) read as their snake_case names. Checked against the
+  npm build 1.0.112's own guide; Grok Build 2 (2.x), which `--method native` installs, is
+  unverified.
+- Guided sign-in: a Claude code pasted before Claude Code drew its input field could be lost. The
+  link still shows at once, but the code box, and `accounts login`'s paste prompt, wait until the
+  CLI asks for the code. Sign-ins and orchestrators now each paste through a tmux buffer of their
+  own, so two pasting at the same time can't swap texts.
+- `orchestrator.statusLine` (default `true`): set it to `false` to keep your own Claude Code status
+  line in the orchestrator's session; its usage windows then come from jobs and headless turns
+  only.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
@@ -67,29 +91,6 @@ Known issue: writing a job's changes back to a Samba project can still follow a 
 - Each shared dashboard component has a story in a Storybook catalog (`node --run storybook`, for
   development only: the dashboard still has no build step). CI renders every story in light and
   dark, at a phone and a desktop width, and fails on an axe violation.
-- MLX jobs can run now: a Mac can have the `agents` capability, which was Linux-only, so no node
-  could take an `mlx` job. It is off unless the Mac's config or an admin turns it on
-  (`init --join ... --capabilities agents`, `vespiary nodes capabilities <id> --enable agents`). A
-  Mac leases local-model jobs only (`ollama` and `mlx`), which the primary enforces by the platform
-  the node's token first joined with, whatever the node asks for later: a join through that token
-  that reports another platform is refused and audited (`cluster.join.refused`), even after
-  `nodes rm`. It runs them detached as the daemon's user, with no agent user, systemd unit or cgroup
-  accounting, so such a job can act as the node ([security](docs/security.md#agent-user)).
-  `init --join` on a Mac offers `agents` without preselecting it, and only OpenCode among the agent
-  CLIs; doctor and `GET /providers` don't ask a Mac for other providers' logins. No MLX job has run
-  on a real Mac yet ([local models](docs/providers.md#local-models-ollama-and-mlx)).
-- Grok: a run that ran out of turns, was blocked or stopped by a hook, or ended with a stop reason
-  Vespiary doesn't know now fails the job instead of passing, and a failed run's spend counts. Older
-  builds' PascalCase stop reasons (`EndTurn`) read as their snake_case names. Checked against the
-  npm build 1.0.112's own guide; Grok Build 2 (2.x), which `--method native` installs, is
-  unverified.
-- Guided sign-in: a Claude code pasted before Claude Code drew its input field could be lost. The
-  link still shows at once, but the code box, and `accounts login`'s paste prompt, wait until the
-  CLI asks for the code. Sign-ins and orchestrators now each paste through a tmux buffer of their
-  own, so two pasting at the same time can't swap texts.
-- `orchestrator.statusLine` (default `true`): set it to `false` to keep your own Claude Code status
-  line in the orchestrator's session; its usage windows then come from jobs and headless turns
-  only.
 
 ## 0.2.0 (2026-12-17)
 

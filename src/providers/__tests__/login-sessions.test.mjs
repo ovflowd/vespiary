@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { hasErrorCode } from '#core/errors.mjs';
@@ -570,7 +571,9 @@ describe('guided sign-in edge cases', () => {
     await waitUntil(() => logins.get(started.id, OWNER).state === 'verifying');
     await logins.cancel(started.id, OWNER);
     terminals.stopGate.resolve();
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // What the sign-in does once its CLI stopped are promise callbacks: one
+    // event-loop turn runs them all.
+    await setImmediate();
     assert.equal(logins.get(started.id, OWNER).state, 'cancelled');
     assert.deepEqual(updates, []);
   });
