@@ -7,7 +7,8 @@ import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
 import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { Person } from '#services/models.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const identityBody = z.strictObject({
   platform: z.enum(PLATFORMS),
@@ -25,15 +26,36 @@ export const linkCodeBody = z.strictObject({
 });
 
 /**
- * Everyone Vespiary knows, with roles and chat identities.
+ * A person as a caller may see them. Chat identities are phone numbers and
+ * account ids, so, as over MCP, only an admin sees them; anyone else sees
+ * which platforms reach the person.
+ *
+ * @param {Auth} auth - The caller
+ * @param {Person} person - The person
+ * @returns {unknown} The person, or the person without `identities`
+ */
+const personView = (auth, person) => {
+  if (auth.role === 'admin') {
+    return person;
+  }
+
+  const { identities, ...rest } = person;
+
+  return { ...rest, platforms: Object.keys(identities) };
+};
+
+/**
+ * Everyone Vespiary knows, with roles and, for an admin, chat identities.
  *
  * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<{ people: unknown[] }>} The people
  */
-const listPeople = async ctx => {
+const listPeople = async (ctx, request) => {
+  const auth = authOf(request);
   const people = await ctx.services.people.list();
 
-  return { people };
+  return { people: people.map(person => personView(auth, person)) };
 };
 
 /**
@@ -43,10 +65,11 @@ const listPeople = async ctx => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The person
  */
-const getPerson = (ctx, request) => {
+const getPerson = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const person = await ctx.services.people.get(id);
 
-  return ctx.services.people.get(id);
+  return personView(authOf(request), person);
 };
 
 /**
@@ -74,7 +97,8 @@ const createPerson = async (ctx, request, reply) => {
 };
 
 /**
- * Updates a person; the service validates the body.
+ * Updates a person; the service validates the body. The last owner stays one,
+ * and from the dashboard the last owner with a passkey too.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -84,7 +108,8 @@ const updatePerson = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const person = await ctx.services.people.update(
     id,
-    /** @type {any} */ (request.body ?? {})
+    /** @type {any} */ (request.body ?? {}),
+    { keepLastPasskey: authOf(request).via === 'web' }
   );
 
   await audit(ctx.services, request, {

@@ -16,7 +16,9 @@ import {
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { AddButton } from './add-button.mjs';
 import { PinForm } from './pin-form.mjs';
 import { RemoteForm } from './remote-form.mjs';
 import { kindLabel } from './sources.mjs';
@@ -127,6 +129,36 @@ const PinAction = ({ remote, reload }) => {
 };
 
 /**
+ * An owner's actions on a file remote: pinning its host key, testing and
+ * removing it.
+ *
+ * @param {{ remote: any, reload: () => Promise<void> }} props - The remote,
+ * and a reload
+ * @returns {Markup} The buttons
+ */
+const RemoteActions = ({ remote, reload }) =>
+  html`<div class="row-actions">
+    ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
+    <${ActionButton}
+      class="small"
+      label=${`Test ${remote.name}`}
+      onClick=${() => testRemote(remote)}
+      >Test<//
+    >
+    <${ActionButton}
+      class="small icon danger"
+      label=${`Remove ${remote.name}`}
+      onClick=${async () => {
+        const removed = await removeRemote(remote);
+        if (removed) {
+          await reload();
+        }
+      }}
+      ><${Icon} name="trash"
+    /><//>
+  </div>`;
+
+/**
  * One remote in the table.
  *
  * @param {{ remote: any, reload: () => Promise<void> }} props - The remote and
@@ -150,26 +182,7 @@ const RemoteRow = ({ remote, reload }) =>
       ${remote.usedBy.length ? remote.usedBy.join(', ') : html`<span class="muted">none</span>`}
     </td>
     <td class="actions-cell">
-      <div class="row-actions">
-        ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
-        <${ActionButton}
-          class="small"
-          label=${`Test ${remote.name}`}
-          onClick=${() => testRemote(remote)}
-          >Test<//
-        >
-        <${ActionButton}
-          class="small icon danger"
-          label=${`Remove ${remote.name}`}
-          onClick=${async () => {
-            const removed = await removeRemote(remote);
-            if (removed) {
-              await reload();
-            }
-          }}
-          ><${Icon} name="trash"
-        /><//>
-      </div>
+      ${isAdmin() ? html`<${RemoteActions} remote=${remote} reload=${reload} />` : null}
     </td>
   </tr>`;
 
@@ -189,11 +202,7 @@ export const RemotesPanel = () => {
   const list = remotes.data?.remotes ?? [];
 
   return html`<div class="stack">
-    <div class="row">
-      <button type="button" class="primary" onClick=${() => setAdding(true)}>
-        <${Icon} name="plus" />Add remote
-      </button>
-    </div>
+    <${AddButton} label="Add remote" onClick=${() => setAdding(true)} />
     <${ErrorNotice} error=${remotes.error} retry=${remotes.reload} />
     <${Loaded}
       loading=${remotes.loading}

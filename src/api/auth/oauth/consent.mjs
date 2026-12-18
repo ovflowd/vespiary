@@ -55,6 +55,18 @@ const requestedRole = scope => {
 };
 
 /**
+ * The roles a dashboard session may give a client: any for an admin (an
+ * owner's passkey), only `observer` for anyone else, who reads on the
+ * dashboard too. A client's role does not follow its person's permissions:
+ * MCP's `operator` reaches more than any of them gives.
+ *
+ * @param {Auth} auth - The signed-in person
+ * @returns {readonly OAuthRole[]} The roles the page offers
+ */
+const grantableRoles = auth =>
+  auth.role === 'admin' ? OAUTH_ROLES : ['observer'];
+
+/**
  * Whether a redirect URI is one the client registered. A loopback `http:`
  * URI matches on any port, since a native client listens on a port of its
  * choosing each time it signs in (RFC 8252 §7.3).
@@ -153,17 +165,20 @@ dashboard can allow that.</p>
  * The consent form: who asks, where the answer goes, and which role to give.
  *
  * @param {FastifyReply} reply - The reply
- * @param {{ client: OAuthClient, id: string, pending: PendingRequest }} page
- * - The client, the request id and the request
+ * @param
+ * {{ client: OAuthClient, id: string, pending: PendingRequest, grantable: readonly OAuthRole[] }}
+ * page - The client, the request id, the request and the roles offered
  * @returns {FastifyReply} The sent reply
  */
-const consentPage = (reply, { client, id, pending }) => {
+const consentPage = (reply, { client, id, pending, grantable }) => {
   const target = URL.parse(pending.redirectUri);
   const destination = target?.host || target?.protocol || pending.redirectUri;
-  const roles = OAUTH_ROLES.map(
-    role => `<label><input type="radio" name="role" value="${role}"${role === pending.role ? ' checked' : ''} />
+  const roles = grantable
+    .map(
+      role => `<label><input type="radio" name="role" value="${role}"${role === pending.role ? ' checked' : ''} />
     ${escapeHtml(ROLE_TEXT[role])}</label>`
-  ).join('\n');
+    )
+    .join('\n');
 
   return sendPage(reply, {
     status: 200,
@@ -288,6 +303,8 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
   }
 
   const id = randomToken(18);
+  const grantable = grantableRoles(request.auth);
+  const asked = requestedRole(query.scope);
   /** @type {PendingRequest} */
   const pending = {
     clientId: client.id,
@@ -295,18 +312,19 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     state,
     codeChallenge,
     resource,
-    role: requestedRole(query.scope),
+    role: grantable.includes(asked) ? asked : 'observer',
     sessionHash: request.auth.sessionHash,
     expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
   };
 
   await store.putRequest(id, pending);
 
-  return consentPage(reply, { client, id, pending });
+  return consentPage(reply, { client, id, pending, grantable });
 };
 
 /**
- * Keeps a code for the role the person chose, and audits the approval.
+ * Keeps a code for the role the person chose, of those they may give, and
+ * audits the approval.
  *
  * @param {ConsentDeps} deps - The module context and the store
  * @param {{ auth: Auth, client: OAuthClient, pending: PendingRequest,
@@ -315,7 +333,10 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
  * @returns {Promise<string>} The code
  */
 const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
-  const role = OAUTH_ROLES.find(item => item === chosen) ?? pending.role;
+  const grantable = grantableRoles(auth);
+  const role =
+    grantable.find(item => item === chosen) ??
+    (grantable.includes(pending.role) ? pending.role : 'observer');
   const code = randomToken(32);
   const now = ctx.clock.now();
 
@@ -324,6 +345,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
     role,
     resource: pending.resource,
     approvedBy: auth.actor,
+    approvedById: auth.personId ?? null,
     redirectUri: pending.redirectUri,
     codeChallenge: pending.codeChallenge,
     createdAt: now,

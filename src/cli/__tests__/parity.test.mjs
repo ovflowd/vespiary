@@ -579,7 +579,9 @@ describe('CLI parity with the dashboard', () => {
       await run(['accounts', 'login', login.id, '--print'], { check: true });
       await signInRoutes();
 
-      await run(['people', 'add', 'alice', '--role', 'owner'], { check: true });
+      await run(['people', 'add', 'alice', '--role', 'approver'], {
+        check: true,
+      });
       await run(['people', 'ls'], { check: true });
       await run(['people', 'set', 'alice', 'prefer-dm', 'on'], { check: true });
       await run(['people', 'link', 'alice', 'telegram', '12345'], {

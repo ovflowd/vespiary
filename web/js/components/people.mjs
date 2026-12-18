@@ -375,8 +375,8 @@ const cardActions = ({ reload, onEdit, onLinkCode, show }) => ({
 });
 
 /**
- * What the people panel says first, its invite and add buttons, and that
- * every passkey is an admin.
+ * What the people panel says first, its invite and add buttons, and what
+ * roles let a passkey do.
  *
  * @param {{ onInvite: () => void, onAdd: () => void }} props - Opens the
  * invite dialog, and the add dialog
@@ -397,11 +397,12 @@ const PanelIntro = ({ onInvite, onAdd }) =>
         </button>
       </div>
     </div>
-    <${Notice} title="Every passkey is an admin">
+    <${Notice} title="Roles decide what a passkey may do">
       <p>
-        A passkey signs in to this dashboard with full admin rights, whatever
-        the person's roles: roles only apply to chat for now. Invite only people
-        you would give a shell to.
+        An owner’s passkey can do everything here. Anyone else’s reads this
+        dashboard and takes only the actions their roles or own permissions give
+        them in chat, such as steering the queue or deciding approvals. There is
+        always at least one owner.
       </p>
     <//>`;
 
@@ -469,10 +470,14 @@ export const PeoplePanel = ({ compact, platforms, chatSetup }) => {
     setLinkCode(null);
     setDialog(null);
   };
-  /** Closes the dialogs and reloads. */
+  /**
+   * Closes the dialogs and reloads, and the session too: the signed-in
+   * person's own roles may have changed what they may do.
+   */
   const saved = () => {
     close();
     void reload();
+    void refreshAuth();
   };
   const actions = cardActions({
     reload,

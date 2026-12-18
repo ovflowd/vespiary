@@ -97,6 +97,22 @@ export interface CheckItem {
 }
 
 /** GET /auth/state. */
+/** What the signed-in caller may do, as `GET /auth/state` tells it. */
+export interface Rights {
+  /** Everything: an owner's passkey. */
+  admin: boolean;
+  /** The person actions they may take, as in chat. */
+  actions: ('ask' | 'request' | 'approve' | 'queue')[];
+  /**
+   * The projects those actions are limited to, by id or name; null for all.
+   * `GET /auth/state` names each project by both.
+   */
+  projects: string[] | null;
+}
+
+/** What a control needs: an admin, or a person action. */
+export type Right = 'admin' | 'request' | 'approve' | 'queue';
+
 export interface AuthState {
   setup: { completed: boolean; codeActive: boolean };
   authenticated: boolean;
@@ -107,6 +123,8 @@ export interface AuthState {
     credentialId: string | null;
     /** The person a web session's passkey belongs to. */
     person: { id: string; name: string } | null;
+    /** What the dashboard lets them do: their person's roles decide. */
+    rights: Rights;
   } | null;
   session: { expiresAt: number } | null;
   instance: { name: string; rpName: string };

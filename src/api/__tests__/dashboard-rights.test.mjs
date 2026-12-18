@@ -1,0 +1,360 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { createDefaultModules } from '#src/modules.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+
+import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+/** @type {TestDaemon} */
+let d;
+
+/** The last caller's host, one per request so no rate limit is shared. */
+let host = 0;
+
+before(async () => {
+  d = await startTestDaemon({
+    modules: createDefaultModules().map(module => ({
+      name: module.name,
+      ...(module.routes && { routes: module.routes.bind(module) }),
+      ...(module.rootRoutes && { rootRoutes: module.rootRoutes.bind(module) }),
+    })),
+  });
+  await d.services.settings.update('dashboard', {
+    origins: ['https://hive.example'],
+  });
+
+  for (const name of ['site', 'api']) {
+    await d.services.projects.create({
+      name,
+      sourceKind: 'path',
+      source: `/srv/${name}`,
+    });
+  }
+});
+
+after(() => d.stop());
+
+/**
+ * Adds a person with a passkey, and starts a session for it.
+ *
+ * @param {string} name - The person's name
+ * @param {any} [person] - Their roles and permissions
+ * @returns {Promise<{ id: string, credentialId: string, headers: Record<string, string> }>}
+ * The person's id, the passkey and the session's headers
+ */
+const signIn = async (name, person = {}) => {
+  const existing = await d.services.people.list();
+  const created =
+    existing.find(item => item.name === name) ??
+    d.services.people.create({ name, ...person });
+  const { id } = await created;
+  const credentialId = `cred-${name}-${++host}`;
+  await d.services.webSessions.addCredential({
+    id: credentialId,
+    userLabel: `${name}'s laptop`,
+    personId: id,
+    publicKey: new Uint8Array([1]),
+  });
+  const session = await d.services.webSessions.create({
+    credentialId,
+    ttlMs: 3_600_000,
+  });
+
+  return {
+    id,
+    credentialId,
+    headers: {
+      cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+      origin: 'https://hive.example',
+    },
+  };
+};
+
+/**
+ * Sends a request as a session.
+ *
+ * @param {Record<string, string>} headers - The session's headers
+ * @param {string} method - The method
+ * @param {string} url - The path
+ * @param {unknown} [body] - A JSON body
+ * @returns {Promise<{ status: number, body: any }>} The answer
+ */
+const send = async (headers, method, url, body) => {
+  const response = await d.daemon.server.app.inject({
+    method: /** @type {any} */ (method),
+    url,
+    remoteAddress: `198.51.100.${++host % 250}`,
+    headers:
+      body === undefined
+        ? headers
+        : { ...headers, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+  });
+  const text = response.body;
+
+  return { status: response.statusCode, body: text ? JSON.parse(text) : null };
+};
+
+describe('dashboard rights', () => {
+  it('tells the dashboard what the signed-in person may do', async () => {
+    const owner = await signIn('Olga', { roles: ['owner'] });
+    const member = await signIn('Max', { roles: ['member'] });
+    const scoped = await signIn('Sam', {
+      roles: ['member'],
+      permissions: { actions: ['queue'], projects: ['site'] },
+    });
+    const anonymous = await send({}, 'GET', '/api/v1/auth/state');
+    assert.equal(anonymous.body.user, null);
+    const asOwner = await send(owner.headers, 'GET', '/api/v1/auth/state');
+    assert.deepEqual(asOwner.body.user.rights, {
+      admin: true,
+      actions: ['ask', 'request', 'approve', 'queue'],
+      projects: null,
+    });
+    assert.equal(asOwner.body.user.role, 'admin');
+    const asMember = await send(member.headers, 'GET', '/api/v1/auth/state');
+    assert.deepEqual(asMember.body.user.rights, {
+      admin: false,
+      actions: ['ask', 'request'],
+      projects: null,
+    });
+    assert.equal(asMember.body.user.role, 'observer');
+    const asScoped = await send(scoped.headers, 'GET', '/api/v1/auth/state');
+    const site = await d.services.projects.get('site');
+    assert.deepEqual(asScoped.body.user.rights, {
+      admin: false,
+      actions: ['queue'],
+      projects: [site.id, 'site'],
+    });
+  });
+
+  it('shows chat identities to an owner only', async () => {
+    const owner = await signIn('Olga');
+    const member = await signIn('Max');
+    const linked = await d.services.people.create({
+      name: 'Lena',
+      roles: ['member'],
+      identities: { telegram: ['4915112345678'] },
+    });
+    const asOwner = await send(owner.headers, 'GET', '/api/v1/people');
+    const lena = asOwner.body.people.find(
+      (/** @type {any} */ item) => item.id === linked.id
+    );
+    assert.deepEqual(lena.identities, { telegram: ['4915112345678'] });
+    const asMember = await send(member.headers, 'GET', '/api/v1/people');
+    const seen = asMember.body.people.find(
+      (/** @type {any} */ item) => item.id === linked.id
+    );
+    assert.equal(seen.identities, undefined);
+    assert.deepEqual(seen.platforms, ['telegram']);
+    assert.doesNotMatch(JSON.stringify(asMember.body), /4915112345678/);
+    const one = await send(
+      member.headers,
+      'GET',
+      `/api/v1/people/${linked.id}`
+    );
+    assert.equal(one.status, 200);
+    assert.equal(one.body.identities, undefined);
+    assert.deepEqual(one.body.platforms, ['telegram']);
+    await d.services.people.remove(linked.id);
+  });
+
+  it('keeps a person who may steer the queue to their projects', async () => {
+    const { headers } = await signIn('Sam');
+    const job = { title: 'Fix it', prompt: 'p' };
+    const mine = await send(headers, 'POST', '/api/v1/queue', {
+      ...job,
+      project: 'site',
+    });
+    assert.equal(mine.status, 201, JSON.stringify(mine.body));
+    const theirs = await send(headers, 'POST', '/api/v1/queue', {
+      ...job,
+      project: 'api',
+    });
+    assert.equal(theirs.status, 403);
+    assert.match(
+      theirs.body.error.message,
+      /Sam may not change the queue in api/
+    );
+    const other = await d.services.queue.enqueue(
+      { ...job, project: 'api' },
+      { by: 'cli' }
+    );
+    const cancelOther = await send(
+      headers,
+      'POST',
+      `/api/v1/jobs/${other.id}/cancel`,
+      {}
+    );
+    assert.equal(cancelOther.status, 403);
+    const parked = await send(
+      headers,
+      'POST',
+      `/api/v1/jobs/${mine.body.id}/park`
+    );
+    assert.equal(parked.status, 200, JSON.stringify(parked.body));
+    const cancelled = await send(
+      headers,
+      'POST',
+      `/api/v1/jobs/${mine.body.id}/cancel`,
+      {}
+    );
+    assert.equal(cancelled.status, 200);
+    const cleared = await send(headers, 'POST', '/api/v1/queue/clear', {});
+    assert.equal(cleared.status, 403);
+    assert.match(cleared.body.error.message, /Sam is not an owner/);
+  });
+
+  it("leaves a job's account, node, parent and metadata to an owner", async () => {
+    const sam = await signIn('Sam');
+    const olga = await signIn('Olga');
+    const job = { title: 'Pin it', prompt: 'p', project: 'site' };
+
+    for (const extra of [
+      { accountId: 'acc_someone_else' },
+      { nodeAffinity: 'gpu-box' },
+      { parentId: 'job_parent' },
+      { metadata: { rerunOf: 'job_x' } },
+    ]) {
+      const refused = await send(sam.headers, 'POST', '/api/v1/queue', {
+        ...job,
+        ...extra,
+      });
+      assert.equal(refused.status, 403, JSON.stringify(extra));
+      assert.match(refused.body.error.message, /only an owner can set/);
+    }
+
+    const plain = await send(sam.headers, 'POST', '/api/v1/queue', {
+      ...job,
+      metadata: {},
+      accountId: null,
+    });
+    assert.equal(plain.status, 201, JSON.stringify(plain.body));
+    const owners = await send(olga.headers, 'POST', '/api/v1/queue', {
+      ...job,
+      metadata: { note: 'mine' },
+    });
+    assert.equal(owners.status, 201, JSON.stringify(owners.body));
+  });
+
+  it("caps the priority of a person's request, and files it under nobody's MCP session", async () => {
+    const max = await signIn('Max');
+    const olga = await signIn('Olga');
+    const asked = await send(max.headers, 'POST', '/api/v1/requests', {
+      text: 'Can someone look at the build?',
+      priority: 5,
+      sessionId: 'mcp-session-of-someone',
+    });
+    assert.equal(asked.status, 201, JSON.stringify(asked.body));
+    assert.equal(asked.body.priority, 0);
+    assert.equal(asked.body.sessionId, null);
+    const owners = await send(olga.headers, 'POST', '/api/v1/requests', {
+      text: 'Ship it',
+      priority: 5,
+    });
+    assert.equal(owners.body.priority, 5);
+  });
+
+  it("takes effect at once when a person's roles change", async () => {
+    const { headers, id } = await signIn('Rita', { roles: ['observer'] });
+    const refused = await send(headers, 'POST', '/api/v1/requests', {
+      text: 'Please look at the flaky test',
+    });
+    assert.equal(refused.status, 403);
+    await d.services.people.update(id, { roles: ['member'] });
+    const posted = await send(headers, 'POST', '/api/v1/requests', {
+      text: 'Please look at the flaky test',
+    });
+    assert.equal(posted.status, 201, JSON.stringify(posted.body));
+    await d.services.people.update(id, { roles: ['owner'] });
+    const tokens = await send(headers, 'GET', '/api/v1/tokens');
+    assert.equal(tokens.status, 200);
+    await d.services.people.update(id, { roles: ['member'] });
+  });
+});
+
+describe('lockout guards', () => {
+  it('never takes the owner role from the last owner', async () => {
+    const people = await d.services.people.list();
+    for (const person of people.filter(item => item.roles.includes('owner'))) {
+      if (person.name !== 'Olga') {
+        await d.services.people.update(person.id, { roles: ['member'] });
+      }
+    }
+
+    const olga = await signIn('Olga');
+    const demoted = await send(
+      olga.headers,
+      'PATCH',
+      `/api/v1/people/${olga.id}`,
+      {
+        roles: ['member'],
+      }
+    );
+    assert.equal(demoted.status, 409);
+    assert.match(demoted.body.error.message, /Olga is the last owner/);
+    const removed = await send(
+      olga.headers,
+      'DELETE',
+      `/api/v1/people/${olga.id}`
+    );
+    assert.equal(removed.status, 409);
+    const fromCli = await d.adminFetch(`/api/v1/people/${olga.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(fromCli.status, 409);
+    await fromCli.body?.cancel();
+  });
+
+  it('never leaves no owner with a passkey from the dashboard', async () => {
+    const olga = await signIn('Olga');
+    const passkeys = await d.services.webSessions.listCredentials({
+      personId: olga.id,
+    });
+    const nobody = await d.services.people.create({
+      name: 'Nora',
+      roles: ['owner'],
+    });
+    const demoted = await send(
+      olga.headers,
+      'PATCH',
+      `/api/v1/people/${olga.id}`,
+      {
+        roles: ['approver'],
+      }
+    );
+    assert.equal(demoted.status, 409);
+    assert.match(demoted.body.error.message, /no owner with a passkey/);
+    const max = await d.services.people.get('Max');
+
+    for (const passkey of passkeys) {
+      if (passkey.id === olga.credentialId) {
+        continue;
+      }
+
+      await d.services.webSessions.removeCredential(passkey.id);
+    }
+
+    const moved = await send(
+      olga.headers,
+      'PATCH',
+      `/api/v1/auth/passkeys/${encodeURIComponent(olga.credentialId)}`,
+      { person: max.id }
+    );
+    assert.equal(moved.status, 409);
+    const fromCli = await d.adminFetch(`/api/v1/people/${olga.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ roles: ['approver'] }),
+    });
+    assert.equal(fromCli.status, 200);
+    await fromCli.body?.cancel();
+    const nowObserver = await send(olga.headers, 'GET', '/api/v1/tokens');
+    assert.equal(nowObserver.status, 403);
+    await d.services.people.update(olga.id, { roles: ['owner'] });
+    await d.services.people.remove(nobody.id);
+  });
+});

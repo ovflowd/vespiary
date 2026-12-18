@@ -12,10 +12,12 @@ import {
   OAUTH_SCOPE_PREFIX,
   PATHS,
 } from './oauth/constants.mjs';
+import { hasAction, refusal, sessionRole } from './rights.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
+/** @import { PersonAction } from '#services/types.d.ts' */
 /** @import { Auth, Role } from '../types.d.ts' */
 
 /** @typedef {(request: FastifyRequest) => Promise<void>} PreHandler */
@@ -93,8 +95,8 @@ const bearerAuth = async (header, services) => {
  * @param {string} sessionId - The session id from the cookie
  * @param {{ services: Services, sessionTtlMs: () => Promise<number> }} deps
  * - The service layer and the session lifetime
- * @returns {Promise<Auth | null>} The admin caller, or null for an unknown or
- * expired session
+ * @returns {Promise<Auth | null>} The caller, as its person's roles make it,
+ * or null for an unknown or expired session
  */
 const sessionAuth = async (sessionId, deps) => {
   const ttlMs = await deps.sessionTtlMs();
@@ -107,13 +109,15 @@ const sessionAuth = async (sessionId, deps) => {
   const who = session.userLabel ?? session.credentialId ?? 'unknown';
 
   return {
-    role: 'admin',
+    role: sessionRole(session.personRoles),
     actor: `passkey:${who}`,
     via: 'web',
     sessionHash: session.idHash,
     credentialId: session.credentialId,
     personId: session.personId,
     personName: session.personName,
+    personRoles: session.personRoles,
+    personPermissions: session.personPermissions,
   };
 };
 
@@ -121,7 +125,8 @@ const sessionAuth = async (sessionId, deps) => {
  * Resolves who is calling. Unix socket → admin. `Authorization: Bearer` →
  * that token's role (an invalid bearer is rejected outright, never downgraded
  * to anonymous; a token OAuth issued works on `/mcp` only). Session cookie →
- * admin (passkey). Otherwise null.
+ * admin for an owner's passkey, else an observer with its person's actions
+ * (`rights.mjs`). Otherwise null.
  *
  * @param {FastifyRequest} request - The request
  * @param {AuthDeps} deps - The service layer, whether the request came over
@@ -212,6 +217,17 @@ export const assertSameOrigin = (request, allowedOrigins) => {
 };
 
 /**
+ * Why a caller's role was refused, for the 403.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {string} The message
+ */
+const roleRefusal = auth =>
+  auth.via === 'web'
+    ? `${auth.personName ?? 'this person'} is not an owner, and only owners can do this from the dashboard`
+    : `role ${auth.role} cannot do this`;
+
+/**
  * Fastify preHandler allowing the listed roles. `admin` is always allowed.
  *
  * @param {...Role} roles - The roles to allow besides admin
@@ -228,7 +244,33 @@ export const requireRole = (...roles) => {
     }
 
     if (!allowed.has(auth.role)) {
-      throw forbidden(`role ${auth.role} cannot do this`);
+      throw forbidden(roleRefusal(auth));
+    }
+  };
+};
+
+/**
+ * Fastify preHandler allowing the listed roles, as `requireRole` does, and a
+ * dashboard session whose person may take `action`: what their roles or own
+ * permissions allow in chat, they may do on the dashboard. A route that
+ * changes something of one project checks that project with `assertMayIn`.
+ *
+ * @param {PersonAction} action - The person action that lets a session in
+ * @param {...Role} roles - The roles to allow besides admin
+ * @returns {PreHandler} The preHandler
+ */
+export const requireAction = (action, ...roles) => {
+  const allowed = new Set([...roles, 'admin']);
+
+  return async request => {
+    const auth = request.auth;
+
+    if (!auth) {
+      throw unauthenticated('authentication required');
+    }
+
+    if (!allowed.has(auth.role) && !hasAction(auth, action)) {
+      throw forbidden(refusal(auth, action));
     }
   };
 };

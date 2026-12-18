@@ -4,6 +4,7 @@ import { createApprovalSchema } from '#services/approvals.mjs';
 
 import {
   jobFor,
+  requireAction,
   requireAdmin,
   requireRead,
   requireRole,
@@ -12,7 +13,8 @@ import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { PersonPermissions } from '#services/types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
@@ -98,7 +100,25 @@ const requestApproval = async (ctx, request, reply) => {
 };
 
 /**
- * A handler that approves or denies an approval as its owner.
+ * Who decides, as the approvals service checks it: an admin as an owner, a
+ * dashboard session as its person, whose permissions may leave out the
+ * approval's project.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {{ roles: string[], permissions: PersonPermissions | null }} The
+ * roles and own permissions to decide with
+ */
+const deciderOf = auth =>
+  auth.role === 'admin'
+    ? { roles: ['owner'], permissions: null }
+    : {
+        roles: [...(auth.personRoles ?? [])],
+        permissions: auth.personPermissions ?? null,
+      };
+
+/**
+ * A handler that approves or denies an approval, as an owner or as the
+ * signed-in person.
  *
  * @param {'approve' | 'deny'} action - The decision
  * @returns {RouteSpec['handler']} The handler
@@ -111,7 +131,7 @@ const decide = action =>
       approve: action === 'approve',
       by: auth.actor,
       via: auth.via,
-      roles: ['owner'],
+      ...deciderOf(auth),
     });
 
     await audit(ctx.services, request, {
@@ -167,13 +187,13 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/approvals/:ref/approve',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('approve'),
     handler: decide('approve'),
   },
   {
     method: 'POST',
     url: '/approvals/:ref/deny',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('approve'),
     handler: decide('deny'),
   },
   {

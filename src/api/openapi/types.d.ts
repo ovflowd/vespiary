@@ -1,5 +1,7 @@
 import type { z } from 'zod';
 
+import type { PersonAction } from '#services/models.d.ts';
+
 import type { Role } from '../types.d.ts';
 
 export type HttpMethod =
@@ -39,6 +41,11 @@ export interface Operation {
   description?: string;
   /** Who may call it; empty when no sign-in is needed. */
   roles: readonly Role[];
+  /**
+   * The person action that also lets a dashboard session in whose role is
+   * not listed (`requireAction`): its person may take it in chat.
+   */
+  action?: PersonAction;
   /** Also open without a token to a client on this host (`/metrics`). */
   loopback?: boolean;
   /**

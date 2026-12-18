@@ -116,6 +116,49 @@ Each release's notes are its section of this file (see
   the other entries. The Requests list, the Settings sections and the Setup wizard's steps mark
   theirs the same way, with the bar under the current one where they sit in a row on a phone.
 
+- **Behaviour change: a passkey may do what its person's roles allow, no longer everything.** An
+  owner's passkey is still an admin. Anyone else's reads what an `observer` token reads and takes
+  only the actions their roles, or their own permissions, give them in chat, in the projects those
+  name: `queue` queues jobs and moves, reprioritizes, parks, resumes, retries, reruns and cancels
+  them, `approve` approves and denies approvals, and `request` messages the orchestrator.
+  Everything else, from people, tokens, settings and integrations to nodes, runners, projects,
+  signing and the audit log, is an owner's, and is refused with 403. The server decides on every
+  request from the person's roles as they are now, so a role change applies to sessions already
+  signed in. Existing installs stay as they were: upgrading gave every passkey to the owner. A
+  passkey of an `approver`, `member` or `observer` you invited is now limited: make them an owner
+  to give them everything back. In a cluster, upgrade every member before you invite anyone who is
+  not an owner: a member still on an older version treats every passkey session as an admin.
+- Where the dashboard and chat differ: reads are not limited to a person's projects, so someone
+  limited to one project still sees every job, approval and request (chat hides the others), and
+  `queue` also queues new jobs directly, where chat sends new work through the orchestrator. Such a
+  job may not pin an account, a node, a parent job or metadata, which only an owner sets (403). A
+  request someone who is not an owner posts has a priority of at most 0 and no MCP session, as in
+  chat. They can't manage their own passkeys or sessions, or add a passkey for a new device, without
+  an owner's invite.
+- `GET /api/v1/people` and `GET /api/v1/people/:id` give chat identities (phone numbers and account
+  ids) to an admin only, as MCP's `list_people` does; anyone else, an `observer` token included, gets
+  `platforms` instead of `identities`.
+- The dashboard follows: the sidebar leaves out Runners, Updates, Integrations, People, Settings,
+  Security and the setup wizard for anyone but an owner, and a link to one of them shows that they
+  have no access. Queue, approval and request buttons they may not use are disabled, with the reason
+  in a tooltip; an owner's actions on the pages they do see (clearing the queue, deleting jobs,
+  editing projects, draining nodes, the orchestrators' controls and pane) are not shown.
+  `GET /api/v1/auth/state` returns the signed-in person's `user.rights` (`admin`, `actions`,
+  `projects`), and the API reference marks the routes a session may call with an action
+  (**may queue**, **may approve**, **may request**). The People page's "Every passkey is an admin"
+  notice now says what roles let a passkey do. The Queue job dialog offers only the projects the
+  person may queue in.
+- There is always an owner: Vespiary refuses to take the role from the last one, or to remove them,
+  from the dashboard, chat and the CLI. The dashboard also refuses any change that would leave no
+  owner with a passkey (removing or moving their last one, or taking the role from the only owner
+  who has one); chat, an admin MCP client, `vespiary auth` and `vespiary people` still may.
+- An MCP client signed in through OAuth by someone who is not an owner gets the `observer` role
+  only; the consent page offers nothing else. A client keeps more than `observer` only while whoever
+  authorized it is an owner: at its next refresh, within the hour, it drops to `observer` once they
+  no longer are, and is signed out once they are removed from People. Clients authorized before this
+  version keep their role until removed. A passkey a cluster member on an older version stored without a person signs in read
+  only until a member's next start gives it to the owner.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

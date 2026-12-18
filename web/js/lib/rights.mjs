@@ -1,0 +1,104 @@
+import { computed } from '@preact/signals';
+
+import { authState } from './session.mjs';
+
+/** @import { Right, Rights } from '../types.d.ts' */
+
+/** What a caller with no rights may do: read, at most. */
+const NONE = /** @type {Rights} */ ({
+  admin: false,
+  actions: [],
+  projects: null,
+});
+
+/**
+ * Why a right is missing, as a disabled control's tooltip says it. The
+ * person actions come from People: what someone may do in chat, they may do
+ * here.
+ */
+export const DENIED = /** @type {Record<Right, string>} */ ({
+  admin: 'Only an owner can do this.',
+  queue:
+    'Your roles don’t let you change the queue. An owner can give you the queue permission on the People page.',
+  approve:
+    'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
+  request:
+    'Your roles don’t let you post requests. An owner can give you the request permission on the People page.',
+});
+
+/**
+ * The pages only an owner opens: each manages runners, updates, people,
+ * credentials, settings or security, and nothing on them is day-to-day work.
+ * Pages that moved keep their old paths here too.
+ */
+const ADMIN_PAGES = [
+  '/runners',
+  '/updates',
+  '/integrations',
+  '/accounts',
+  '/git',
+  '/people',
+  '/messaging',
+  '/settings',
+  '/security',
+  '/setup',
+];
+
+/** What the signed-in caller may do, from `GET /auth/state`. */
+export const rights = computed(() => authState.value?.user?.rights ?? NONE);
+
+/**
+ * Whether the signed-in caller may do everything: an owner's passkey, or the
+ * CLI.
+ *
+ * @returns {boolean} True for an admin
+ */
+export const isAdmin = () => rights.value.admin;
+
+/**
+ * Whether a page is open to the signed-in caller.
+ *
+ * @param {string} path - The page's path, such as `/settings/dashboard`
+ * @param {Rights} [current] - The rights to check, the caller's by default
+ * @returns {boolean} False for an owner's page and anyone else
+ */
+export const pageAllowed = (path, current = rights.value) =>
+  current.admin ||
+  !ADMIN_PAGES.some(page => path === page || path.startsWith(`${page}/`));
+
+/**
+ * Whether a project is among those a caller's actions are limited to.
+ *
+ * @param {Rights} current - The rights
+ * @param {{ id?: string, name?: string }} project - The project
+ * @returns {boolean} True when it is, or when they are not limited
+ */
+const inProjects = (current, project) =>
+  current.projects === null ||
+  current.projects.some(item => item === project.id || item === project.name);
+
+/**
+ * Why the signed-in caller may not do something, or null when they may: the
+ * tooltip of a disabled control.
+ *
+ * @param {Right} right - What it needs: `admin`, or a person action
+ * @param {{ id?: string, name?: string }} [project] - The project it changes,
+ * when the person's permissions may leave it out
+ * @param {Rights} [current] - The rights to check, the caller's by default
+ * @returns {string | null} The reason, or null
+ */
+export const deniedReason = (right, project, current = rights.value) => {
+  if (current.admin) {
+    return null;
+  }
+
+  if (right === 'admin' || !current.actions.includes(right)) {
+    return DENIED[right];
+  }
+
+  if (project && !inProjects(current, project)) {
+    return `Your permissions don’t cover ${project.name ?? project.id ?? 'this project'}. An owner can change them on the People page.`;
+  }
+
+  return null;
+};

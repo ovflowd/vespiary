@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { confirmAction } from '../../components/dialog.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { DENIED, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 
@@ -40,8 +41,21 @@ const RunnersNote = () =>
   </p>`;
 
 /**
+ * What a capability's box says on hover: what it does, or why the node can't
+ * serve it.
+ *
+ * @param {any} node - The node
+ * @param {boolean} available - Whether the node supports it
+ * @param {string} hint - What it does
+ * @returns {string} The title
+ */
+const capabilityTitle = (node, available, hint) =>
+  available ? hint : `Not available on ${node.platform}`;
+
+/**
  * The capability checkboxes of a node. Ones its platform cannot serve are
- * shown but disabled, so the reason is visible instead of the option missing.
+ * shown but disabled, so the reason is visible instead of the option missing;
+ * all are, with why, for anyone but an owner.
  *
  * @param {{ node: any, reload: () => Promise<void> }} props - The node and a
  * reload
@@ -53,6 +67,7 @@ export const NodeCapabilities = ({ node, reload }) => {
   const current = node.capabilities ?? [];
   /** @type {string[]} */
   const supported = node.supported ?? [];
+  const admin = isAdmin();
 
   /**
    * Switches one capability on or off, as its checkbox now says.
@@ -100,12 +115,12 @@ export const NodeCapabilities = ({ node, reload }) => {
 
         return html`<label
           class="check"
-          title=${available ? hint : `Not available on ${node.platform}`}
+          title=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
         >
           <input
             type="checkbox"
             checked=${current.includes(capability)}
-            disabled=${busy || (!available && !current.includes(capability))}
+            disabled=${!admin || busy || (!available && !current.includes(capability))}
             onChange=${(/** @type {Event} */ event) =>
               void change(
                 capability,

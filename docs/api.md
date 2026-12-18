@@ -23,11 +23,11 @@ The [MCP server](mcp.md) at `/mcp` has its own reference: its tools are listed t
 
 ## Authentication
 
-| Via             | How                                           | Role             |
-| --------------- | --------------------------------------------- | ---------------- |
-| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | admin            |
-| Token           | `Authorization: Bearer vsp_...`               | The token's role |
-| Passkey session | The dashboard's cookie                        | admin            |
+| Via             | How                                           | Role                                                          |
+| --------------- | --------------------------------------------- | ------------------------------------------------------------- |
+| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | admin                                                         |
+| Token           | `Authorization: Bearer vsp_...`               | The token's role                                              |
+| Passkey session | The dashboard's cookie                        | admin for an owner's passkey, else observer and their actions |
 
 ```sh
 curl --unix-socket ~/.local/share/vespiary/run/vespiary.sock http://localhost/api/v1/status
@@ -47,15 +47,21 @@ Each route says who may call it. In the [routes](#routes) below, **read** means 
 `admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
 protocol's.
 
-| Role           | Who holds it                                       | What it may do                                                                                      |
-| -------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `admin`        | The unix socket, a passkey session, an admin token | Everything but the cluster protocol                                                                 |
-| `orchestrator` | The orchestrator agents                            | Read, queue and rerun jobs, answer requests, ask for approvals, write the board, send chat messages |
-| `operator`     | A person's own [MCP client](mcp.md#roles)          | Read; its control of the day-to-day work goes through MCP                                           |
-| `observer`     | Dashboards and scripts that only look              | Read                                                                                                |
-| `agent`        | One job, for as long as it runs                    | Read its own job, ask requests and approvals, report gate decisions, sign its commits               |
-| `node`         | A [satellite](cluster.md#satellites)               | The cluster protocol only                                                                           |
-| `runner`       | A [remote runner](runners.md) session              | The MCP server only                                                                                 |
+A passkey session acts as its person ([security.md](security.md#the-dashboard)): an owner's as
+`admin`, anyone else's as `observer`, which also calls the routes marked **may queue**,
+**may approve** or **may request** when the person's roles or own permissions give that action,
+in their projects only. Refused, a session gets 403; without one, a route answers 401.
+`GET /auth/state` returns what the signed-in person may do as `user.rights`.
+
+| Role           | Who holds it                                        | What it may do                                                                                      |
+| -------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `admin`        | The unix socket, an owner's passkey, an admin token | Everything but the cluster protocol                                                                 |
+| `orchestrator` | The orchestrator agents                             | Read, queue and rerun jobs, answer requests, ask for approvals, write the board, send chat messages |
+| `operator`     | A person's own [MCP client](mcp.md#roles)           | Read; its control of the day-to-day work goes through MCP                                           |
+| `observer`     | Dashboards and scripts that only look               | Read                                                                                                |
+| `agent`        | One job, for as long as it runs                     | Read its own job, ask requests and approvals, report gate decisions, sign its commits               |
+| `node`         | A [satellite](cluster.md#satellites)                | The cluster protocol only                                                                           |
+| `runner`       | A [remote runner](runners.md) session               | The MCP server only                                                                                 |
 
 ## Conventions
 
@@ -152,18 +158,18 @@ Every state change, as a server-sent event stream that replays from an id.
 
 The queue in the order it runs, and the controls that queue, move, park and cancel jobs.
 
-| Route                     | Who          | What                                    |
-| ------------------------- | ------------ | --------------------------------------- |
-| `GET /queue`              | read         | List the queue                          |
-| `POST /queue`             | orchestrator | Queue a job                             |
-| `POST /queue/clear`       | admin        | Cancel every queued or parked job       |
-| `POST /jobs/:id/cancel`   | admin        | Cancel a job                            |
-| `POST /jobs/:id/park`     | admin        | Park a job                              |
-| `POST /jobs/:id/resume`   | admin        | Resume a parked or cancelled job        |
-| `POST /jobs/:id/retry`    | admin        | Retry a job                             |
-| `POST /jobs/:id/rerun`    | orchestrator | Queue a finished job again as a new job |
-| `POST /jobs/:id/move`     | admin        | Move a job up or down the queue         |
-| `POST /jobs/:id/priority` | admin        | Set a job's priority                    |
+| Route                     | Who                     | What                                    |
+| ------------------------- | ----------------------- | --------------------------------------- |
+| `GET /queue`              | read                    | List the queue                          |
+| `POST /queue`             | orchestrator, may queue | Queue a job                             |
+| `POST /queue/clear`       | admin                   | Cancel every queued or parked job       |
+| `POST /jobs/:id/cancel`   | may queue               | Cancel a job                            |
+| `POST /jobs/:id/park`     | may queue               | Park a job                              |
+| `POST /jobs/:id/resume`   | may queue               | Resume a parked or cancelled job        |
+| `POST /jobs/:id/retry`    | may queue               | Retry a job                             |
+| `POST /jobs/:id/rerun`    | orchestrator, may queue | Queue a finished job again as a new job |
+| `POST /jobs/:id/move`     | may queue               | Move a job up or down the queue         |
+| `POST /jobs/:id/priority` | may queue               | Set a job's priority                    |
 
 ### Jobs
 
@@ -185,13 +191,13 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 Requests for the orchestrator, from people, agents and remote runners, with their replies.
 
-| Route                      | Who                 | What                           |
-| -------------------------- | ------------------- | ------------------------------ |
-| `GET /requests`            | read                | List requests                  |
-| `GET /requests/:id`        | read                | Read a request and its replies |
-| `POST /requests`           | orchestrator, agent | Ask the orchestrator           |
-| `POST /requests/:id/reply` | orchestrator        | Answer a request               |
-| `POST /requests/:id/close` | orchestrator        | Close a request                |
+| Route                      | Who                              | What                           |
+| -------------------------- | -------------------------------- | ------------------------------ |
+| `GET /requests`            | read                             | List requests                  |
+| `GET /requests/:id`        | read                             | Read a request and its replies |
+| `POST /requests`           | orchestrator, agent, may request | Ask the orchestrator           |
+| `POST /requests/:id/reply` | orchestrator                     | Answer a request               |
+| `POST /requests/:id/close` | orchestrator                     | Close a request                |
 
 ### Approvals
 
@@ -202,8 +208,8 @@ Decisions people take for agents and the orchestrator: asked for here, decided b
 | `GET /approvals`               | read                | List approvals            |
 | `GET /approvals/:ref`          | read                | Read an approval          |
 | `POST /approvals`              | orchestrator, agent | Ask for an approval       |
-| `POST /approvals/:ref/approve` | admin               | Approve                   |
-| `POST /approvals/:ref/deny`    | admin               | Deny                      |
+| `POST /approvals/:ref/approve` | may approve         | Approve                   |
+| `POST /approvals/:ref/deny`    | may approve         | Deny                      |
 | `POST /approvals/:ref/cancel`  | admin               | Cancel a pending approval |
 
 ### Settings

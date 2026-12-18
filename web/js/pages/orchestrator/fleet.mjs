@@ -78,8 +78,9 @@ export const FleetState = ({ item }) => {
  * another at the end of the row.
  *
  * @param
- * {{ items: any[], selected: string, onSelect: (id: string) => void, onAdd: () => void }}
- * props - GET /orchestrators' list, the shown orchestrator and the handlers
+ * {{ items: any[], selected: string, onSelect: (id: string) => void, onAdd?: (() => void) | null }}
+ * props - GET /orchestrators' list, the shown orchestrator and the handlers;
+ * no add button without `onAdd`
  * @returns {Markup} The tab row
  */
 export const FleetTabs = ({ items, selected, onSelect, onAdd }) =>
@@ -93,7 +94,7 @@ export const FleetTabs = ({ items, selected, onSelect, onAdd }) =>
     }))}
     value=${selected}
     onChange=${onSelect}
-    action=${{ label: 'Add orchestrator', icon: 'plus', onClick: onAdd }}
+    action=${onAdd ? { label: 'Add orchestrator', icon: 'plus', onClick: onAdd } : null}
   />`;
 
 /**

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
-import { requireAdmin, requireRead, requireRole } from '../auth/guard.mjs';
+import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
+import { assertMayIn } from '../auth/rights.mjs';
 import {
   actorOf,
   audit,
@@ -15,7 +17,8 @@ import {
 } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
@@ -40,6 +43,28 @@ export const moveBody = z.strictObject({
 export const priorityBody = z.strictObject({ priority: prioritySchema });
 
 /**
+ * Throws unless the caller may change the queue in a job's project: a
+ * dashboard session's person may be limited to some projects.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {string} id - The job id
+ * @returns {Promise<void>}
+ */
+const assertMayChangeJob = async (ctx, request, id) => {
+  const auth = authOf(request);
+
+  if (auth.via !== 'web' || auth.role === 'admin') {
+    return;
+  }
+
+  const job = await ctx.services.jobs.get(id);
+  const project = await ctx.services.projects.get(job.projectId);
+
+  assertMayIn(auth, 'queue', project);
+};
+
+/**
  * The queue in scheduling order, each job with its position.
  *
  * @param {RouteContext} ctx - The route context
@@ -54,6 +79,64 @@ const listQueue = async (ctx, request) => {
 };
 
 /**
+ * The fields of a new job only an owner sets from the dashboard: whose paid
+ * account it spends, the node it must run on, which job it belongs to, and
+ * free metadata other parts of Vespiary read.
+ */
+const OWNER_FIELDS = /** @type {const} */ ([
+  'accountId',
+  'nodeAffinity',
+  'parentId',
+  'metadata',
+]);
+
+/**
+ * Throws unless a dashboard session that is not an owner's may queue this
+ * job: in one of its person's projects, and with none of `OWNER_FIELDS`.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller, a dashboard session that is not an admin
+ * @param {Record<string, unknown>} body - The job
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_FORBIDDEN` when it may not
+ */
+const assertPersonMayEnqueue = async (ctx, auth, body) => {
+  const owners = OWNER_FIELDS.filter(field => {
+    const value = body[field];
+
+    return (
+      value !== undefined &&
+      value !== null &&
+      !(field === 'metadata' && isEmptyObject(value))
+    );
+  });
+
+  if (owners.length > 0) {
+    throw forbidden(
+      `only an owner can set ${owners.join(', ')} when queueing from the dashboard`
+    );
+  }
+
+  if (typeof body.project === 'string') {
+    const target = await ctx.services.projects.get(body.project);
+
+    assertMayIn(auth, 'queue', target);
+  }
+};
+
+/**
+ * Whether a value is an object with no keys.
+ *
+ * @param {unknown} value - The value
+ * @returns {boolean} True for `{}`
+ */
+const isEmptyObject = value =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).length === 0;
+
+/**
  * Enqueues a job; the service validates the body.
  *
  * @param {RouteContext} ctx - The route context
@@ -62,10 +145,17 @@ const listQueue = async (ctx, request) => {
  * @returns {Promise<unknown>} The job (201)
  */
 const enqueue = async (ctx, request, reply) => {
+  const auth = authOf(request);
+  const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
+
+  if (auth.via === 'web' && auth.role !== 'admin') {
+    await assertPersonMayEnqueue(ctx, auth, body);
+  }
+
   const { job, approvalRef } = await enqueueFor(
     ctx.services,
-    authOf(request),
-    /** @type {any} */ (request.body ?? {}),
+    auth,
+    /** @type {any} */ (body),
     actorOf(request)
   );
 
@@ -115,6 +205,9 @@ const clearQueue = async (ctx, request) => {
 const cancelJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(cancelBody, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
   const job = await ctx.services.queue.cancel(id, {
     ...actorOf(request),
     reason: body.reason,
@@ -138,12 +231,15 @@ const cancelJob = async (ctx, request) => {
 const control = action =>
   async function controlHandler(ctx, request) {
     const { id } = validate(idParams, request.params, 'params');
-    // Only an admin reaches this route, so it may release a job held for a
-    // remote runner's approval.
+
+    await assertMayChangeJob(ctx, request, id);
+
+    // Only an admin may release a job held for a remote runner's approval.
+    const release = authOf(request).role === 'admin';
     const pending =
       action === 'park'
         ? ctx.services.queue.park(id, actorOf(request))
-        : ctx.services.queue[action](id, actorOf(request), { release: true });
+        : ctx.services.queue[action](id, actorOf(request), { release });
     const job = await pending;
 
     await audit(ctx.services, request, { action: `job.${action}`, target: id });
@@ -165,6 +261,7 @@ const rerunJob = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
   validate(rerunBody, request.body, 'body');
+  await assertMayChangeJob(ctx, request, id);
 
   const auth = authOf(request);
   const input = await ctx.services.queue.rerunInput(id, {
@@ -203,6 +300,9 @@ const rerunJob = async (ctx, request, reply) => {
 const moveJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { to } = validate(moveBody, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
   const job = await ctx.services.queue.move(id, to, actorOf(request));
 
   await audit(ctx.services, request, {
@@ -224,6 +324,9 @@ const moveJob = async (ctx, request) => {
 const setPriority = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { priority } = validate(priorityBody, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
   const job = await ctx.services.queue.setPriority(
     id,
     priority,
@@ -250,7 +353,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/queue',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireAction('queue', 'orchestrator'),
     handler: enqueue,
   },
   {
@@ -262,31 +365,31 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/cancel',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('queue'),
     handler: cancelJob,
   },
   .../** @type {const} */ (['park', 'resume', 'retry']).map(action => ({
     method: /** @type {const} */ ('POST'),
     url: `/jobs/:id/${action}`,
-    preHandler: requireAdmin(),
+    preHandler: requireAction('queue'),
     handler: control(action),
   })),
   {
     method: 'POST',
     url: '/jobs/:id/rerun',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireAction('queue', 'orchestrator'),
     handler: rerunJob,
   },
   {
     method: 'POST',
     url: '/jobs/:id/move',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('queue'),
     handler: moveJob,
   },
   {
     method: 'POST',
     url: '/jobs/:id/priority',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('queue'),
     handler: setPriority,
   },
 ];

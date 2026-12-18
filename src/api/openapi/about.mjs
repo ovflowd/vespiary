@@ -12,15 +12,15 @@ export const INFO_DESCRIPTION = `Anything the dashboard or the CLI does, a scrip
 
 ## Signing in
 
-| Via             | How                                             | Role             |
-| --------------- | ----------------------------------------------- | ---------------- |
-| Unix socket     | Connect to \`$VESPIARY_HOME/run/vespiary.sock\` | \`admin\`        |
-| Token           | \`Authorization: Bearer vsp_...\`               | The token's role |
-| Passkey session | The dashboard's cookie                          | \`admin\`        |
+| Via             | How                                             | Role                                                                    |
+| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| Unix socket     | Connect to \`$VESPIARY_HOME/run/vespiary.sock\` | \`admin\`                                                               |
+| Token           | \`Authorization: Bearer vsp_...\`               | The token's role                                                        |
+| Passkey session | The dashboard's cookie                          | \`admin\` for an owner's passkey, else \`observer\` and the person's actions |
 
 Create a token with \`vespiary tokens create --role <role> --label <label> [--ttl 30d]\`. It is shown once. A passkey session must also send an \`Origin\` from \`dashboard.origins\` on every change; with none set, changes are accepted only from loopback, with the page's own origin.
 
-Each route says which roles may call it. The read roles are \`admin\`, \`operator\`, \`orchestrator\` and \`observer\`; an \`operator\` is a person's own MCP client, which reads here and steers the work through MCP. An \`agent\` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A \`node\` token reaches only the cluster routes, and a \`runner\` token only the MCP server, as does a token an MCP client got by signing in with OAuth.
+Each route says which roles may call it. A passkey session of someone who is not an owner reads what an \`observer\` reads, and may call a route that names a person action (\`queue\`, \`approve\` or \`request\`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are \`admin\`, \`operator\`, \`orchestrator\` and \`observer\`; an \`operator\` is a person's own MCP client, which reads here and steers the work through MCP. An \`agent\` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A \`node\` token reaches only the cluster routes, and a \`runner\` token only the MCP server, as does a token an MCP client got by signing in with OAuth.
 
 ## Errors
 

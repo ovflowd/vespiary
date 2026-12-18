@@ -29,8 +29,9 @@ export const renderDocument = () =>
 
 /**
  * Who may call an operation, as the route index's column says it: `read`
- * for the read roles, then any other role; `admin` is left out where it
- * goes without saying.
+ * for the read roles, then any other role, then `may <action>` when a
+ * dashboard session whose person may take that action may call it too;
+ * `admin` is left out where it goes without saying.
  *
  * @param {Operation} op - The operation
  * @returns {string} The label
@@ -57,6 +58,10 @@ export const whoLabel = op => {
 
   if (op.loopback) {
     parts.push('loopback');
+  }
+
+  if (op.action) {
+    parts.push(`may ${op.action}`);
   }
 
   return parts.length > 0 ? parts.join(', ') : 'admin';

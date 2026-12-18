@@ -47,6 +47,10 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
  * @property {ApprovalFacts} [facts] - What else is known about it
  * @property {(decision: Decision) => Promise<unknown>} [onDecide] - Decides
  * it; without it the card has no buttons
+ * @property {string | null} [denied] - Why the signed-in person may not
+ * approve or deny it, which those buttons then say
+ * @property {boolean} [withdraw] - Whether they may withdraw it, an owner's
+ * step; true when left out
  */
 
 /**
@@ -158,31 +162,40 @@ const Facts = ({ approval, facts }) => {
 };
 
 /**
- * Withdraw, then deny and approve, for a pending approval.
+ * Withdraw, then deny and approve, for a pending approval: withdrawing only
+ * when the person may, and the other two saying why when they may not.
  *
- * @param {{ approval: any, onDecide: (decision: Decision) => Promise<unknown> }}
- * props - The approval and what decides it
+ * @param
+ * {{ approval: any, onDecide: (decision: Decision) => Promise<unknown>, denied?: string | null, withdraw?: boolean }}
+ * props - The approval, what decides it, why the person may not decide it,
+ * and whether they may withdraw it
  * @returns {Markup} The button row
  */
-const Decisions = ({ approval, onDecide }) =>
+const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
   html`<div class="row between approval-actions">
-    <${ActionButton}
-      class="small ghost"
-      label=${`Withdraw ${approval.ref}`}
-      onClick=${() => onDecide('cancel')}
-      >Withdraw<//
-    >
+    ${
+      withdraw
+        ? html`<${ActionButton}
+            class="small ghost"
+            label=${`Withdraw ${approval.ref}`}
+            onClick=${() => onDecide('cancel')}
+            >Withdraw<//
+          >`
+        : html`<span></span>`
+    }
     <div class="row">
       <${ActionButton}
         class="danger"
         label=${`Deny ${approval.ref}`}
         onClick=${() => onDecide('deny')}
+        denied=${denied}
         ><${Icon} name="close" />Deny<//
       >
       <${ActionButton}
         class="primary"
         label=${`Approve ${approval.ref}`}
         onClick=${() => onDecide('approve')}
+        denied=${denied}
         ><${Icon} name="check" />Approve<//
       >
     </div>
@@ -216,7 +229,13 @@ const RawDetail = ({ approval }) =>
  * what decides it
  * @returns {Markup} The card
  */
-export const ApprovalCard = ({ approval, facts = {}, onDecide }) => {
+export const ApprovalCard = ({
+  approval,
+  facts = {},
+  onDecide,
+  denied,
+  withdraw,
+}) => {
   useTick(DEADLINE_TICK_MS);
   const pending = approval.state === 'pending';
   const open = pending && approval.expiresAt > Date.now();
@@ -245,7 +264,7 @@ export const ApprovalCard = ({ approval, facts = {}, onDecide }) => {
       </div>
     </div>
     <${RawDetail} approval=${approval} />
-    ${open && onDecide ? html`<${Decisions} approval=${approval} onDecide=${onDecide} />` : null}
+    ${open && onDecide ? html`<${Decisions} approval=${approval} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />` : null}
     ${pending && !open ? html`<p class="muted small">It ran out and counts as denied: Vespiary marks it expired shortly.</p>` : null}
   <//>`;
 };

@@ -14,7 +14,9 @@ import {
 } from './constants.mjs';
 import {
   assertAliasesFree,
+  assertOwnerLeft,
   assertProjectsKnown,
+  keepingOwnerAccess,
   lockPeople,
   nameKey,
   projectRef,
@@ -323,56 +325,80 @@ const create = async (deps, input) => {
 };
 
 /**
+ * Writes a person's changes, inside `update`'s transaction.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Person} person - The person as they are
+ * @param {z.output<typeof updateSchema>} data - The fields to change
+ * @returns {Promise<void>}
+ */
+const writeUpdate = async (deps, person, data) => {
+  if (data.name !== undefined && data.name !== person.name) {
+    await assertNameFree(deps, data.name);
+  }
+
+  if (data.identities !== undefined) {
+    await assertIdentitiesFree(deps, dedupe(data.identities), person.id);
+  }
+
+  const name = data.name ?? person.name;
+  const aliases = uniqueAliases(data.aliases ?? person.aliases);
+  const permissions =
+    data.permissions === undefined ? person.permissions : data.permissions;
+
+  await assertAliasesFree(deps, [name, ...aliases], person.id, [
+    person.name,
+    ...person.aliases,
+  ]);
+
+  if (data.permissions !== undefined) {
+    await assertProjectsKnown(deps, permissions, person.permissions);
+  }
+
+  await deps.store.run(
+    `UPDATE people SET name = ?, roles = ?, aliases = ?, description = ?, permissions = ?, identities = ?,
+         prefer_dm = ? WHERE id = ?`,
+    [
+      name,
+      toJson(data.roles ? [...new Set(data.roles)] : person.roles),
+      toJson(aliases),
+      data.description ?? person.description,
+      permissions ? toJson(permissions) : null,
+      toJson(data.identities ? dedupe(data.identities) : person.identities),
+      toFlag(data.preferDm ?? person.preferDm),
+      person.id,
+    ]
+  );
+};
+
+/**
  * Changes a person. `identities` and `aliases` replace the whole list; `link`
  * and `unlink` change single identities. `permissions: null` gives the person
- * back what their roles give.
+ * back what their roles give. The last owner keeps the role; with
+ * `keepLastPasskey`, so does the last owner holding a passkey.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
+ * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to leave no owner
+ * who can sign in to the dashboard
  * @returns {Promise<Person>} The updated person
  */
-const update = async (deps, idOrName, patch) => {
+const update = async (deps, idOrName, patch, options = {}) => {
   const data = parseInput(updateSchema, patch, 'person update');
   const id = await deps.tx.run(async () => {
     await lockPeople(deps);
     const person = await get(deps, idOrName, { lock: true });
 
-    if (data.name !== undefined && data.name !== person.name) {
-      await assertNameFree(deps, data.name);
-    }
+    await assertOwnerLeft(deps, person, data.roles ?? person.roles);
 
-    if (data.identities !== undefined) {
-      await assertIdentitiesFree(deps, dedupe(data.identities), person.id);
-    }
+    const guarded =
+      options.keepLastPasskey && data.roles
+        ? `changing ${person.name}'s roles`
+        : null;
 
-    const name = data.name ?? person.name;
-    const aliases = uniqueAliases(data.aliases ?? person.aliases);
-    const permissions =
-      data.permissions === undefined ? person.permissions : data.permissions;
-
-    await assertAliasesFree(deps, [name, ...aliases], person.id, [
-      person.name,
-      ...person.aliases,
-    ]);
-
-    if (data.permissions !== undefined) {
-      await assertProjectsKnown(deps, permissions, person.permissions);
-    }
-
-    await deps.store.run(
-      `UPDATE people SET name = ?, roles = ?, aliases = ?, description = ?, permissions = ?, identities = ?,
-         prefer_dm = ? WHERE id = ?`,
-      [
-        name,
-        toJson(data.roles ? [...new Set(data.roles)] : person.roles),
-        toJson(aliases),
-        data.description ?? person.description,
-        permissions ? toJson(permissions) : null,
-        toJson(data.identities ? dedupe(data.identities) : person.identities),
-        toFlag(data.preferDm ?? person.preferDm),
-        person.id,
-      ]
+    await keepingOwnerAccess(deps, guarded, () =>
+      writeUpdate(deps, person, data)
     );
 
     return person.id;
@@ -384,9 +410,8 @@ const update = async (deps, idOrName, patch) => {
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
  * sessions those started and their open invites: whoever is gone from People
- * can no longer sign in. With `keepLastPasskey`, a person holding every
- * passkey left stays, since removing them would lock everybody out of the
- * dashboard.
+ * can no longer sign in. The last owner stays; with `keepLastPasskey`, so
+ * does whoever holds every passkey left, or the owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
@@ -400,9 +425,13 @@ const remove = (deps, idOrName, options = {}) =>
     await lockPeople(deps);
 
     const person = await get(deps, idOrName, { lock: true });
-    const passkeys = await removeAccessOf(deps, person, {
-      keepLast: options.keepLastPasskey,
-    });
+
+    await assertOwnerLeft(deps, person, []);
+
+    const guarded = options.keepLastPasskey ? `removing ${person.name}` : null;
+    const passkeys = await keepingOwnerAccess(deps, guarded, () =>
+      removeAccessOf(deps, person, { keepLast: options.keepLastPasskey })
+    );
 
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 

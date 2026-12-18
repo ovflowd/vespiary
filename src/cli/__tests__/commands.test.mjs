@@ -502,6 +502,11 @@ describe('projects, people and accounts', () => {
     assert.match(badAction, /permission/);
     await ok(['people', 'rm', 'Bob', '--yes']);
     await ok(['projects', 'rm', 'site', '--yes']);
+    const lastOwner = await fails(['people', 'rm', 'Alice', '--yes']);
+    assert.match(lastOwner, /Alice is the last owner/);
+    const demoted = await fails(['people', 'set', 'Alice', 'roles', 'member']);
+    assert.match(demoted, /last owner/);
+    await ok(['people', 'add', 'Carol', '--role', 'owner']);
     await ok(['people', 'rm', 'Alice', '--yes']);
   });
 
@@ -1063,7 +1068,10 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.deepEqual(zed.roles, ['approver']);
     const text = await ok(['auth', 'invite', '--person', 'zed']);
     assert.match(text.stdout, /#\/invite\//);
-    assert.match(text.stdout, /adds a passkey for Zed, with full admin rights/);
+    assert.match(
+      text.stdout,
+      /adds a passkey for Zed, who may do on the dashboard what their roles allow/
+    );
     const badRole = await fails(['people', 'invite', 'Yan', '--role', 'boss']);
     assert.match(badRole, /role/);
     const access = await json(['people', 'passkeys', 'Zed']);

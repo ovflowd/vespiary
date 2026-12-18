@@ -129,3 +129,90 @@ export const projectRef = async ({ store }, idOrName) => {
 
   return { id: row.id, name: row.name };
 };
+
+/**
+ * How many people have the owner role, the given one left out.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} exceptId - The person not to count
+ * @returns {Promise<number>} The other owners
+ */
+const otherOwners = async ({ store }, exceptId) => {
+  const rows = await store.all('SELECT id, roles FROM people WHERE id <> ?', [
+    exceptId,
+  ]);
+
+  return rows.filter(row => fromJson(row.roles, []).includes('owner')).length;
+};
+
+/**
+ * Refuses to take the owner role from the last person who has it, by a role
+ * change or by removing them: owners are the dashboard's admins and the only
+ * people who manage people from chat. Call it after `lockPeople`.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Person} person - The person as they are
+ * @param {readonly string[]} roles - Their new roles, none when they are
+ * removed
+ * @returns {Promise<void>}
+ */
+export const assertOwnerLeft = async (deps, person, roles) => {
+  const losing = person.roles.includes('owner') && !roles.includes('owner');
+
+  if (!losing) {
+    return;
+  }
+
+  const others = await otherOwners(deps, person.id);
+
+  if (others === 0) {
+    throw conflict(
+      `${person.name} is the last owner, and nobody could manage people or the dashboard without one: make someone else an owner first`
+    );
+  }
+};
+
+/**
+ * How many passkeys belong to owners: the ones that sign in as an admin.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<number>} The owners' passkeys
+ */
+const ownerPasskeys = async ({ store }) => {
+  const rows = await store.all(
+    'SELECT p.roles FROM webauthn_credentials c JOIN people p ON p.id = c.person_id'
+  );
+
+  return rows.filter(row => fromJson(row.roles, []).includes('owner')).length;
+};
+
+/**
+ * Runs a change and refuses it, inside its transaction, when it leaves no
+ * owner with a passkey where one had one: nobody could then manage the
+ * dashboard from it. The dashboard's changes use it; the CLI's socket need
+ * not, since it can always make a new invite, so a change without a `what`
+ * just runs.
+ *
+ * @template T
+ * @param {ServiceDeps} deps - The store
+ * @param {string | null} what - The change, for the error; null for none
+ * @param {() => Promise<T>} change - The change
+ * @returns {Promise<T>} What the change returned
+ */
+export const keepingOwnerAccess = async (deps, what, change) => {
+  if (!what) {
+    return change();
+  }
+
+  const before = await ownerPasskeys(deps);
+  const result = await change();
+  const after = await ownerPasskeys(deps);
+
+  if (before > 0 && after === 0) {
+    throw conflict(
+      `${what} would leave no owner with a passkey, and nobody could manage the dashboard: give an owner a passkey first, or do it on the server with the CLI`
+    );
+  }
+
+  return result;
+};

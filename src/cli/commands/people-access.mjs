@@ -93,7 +93,7 @@ export const createInvite = async (ctx, name) => {
     ctx.out.line(
       ctx.out.style(
         'dim',
-        `adds a passkey for ${data.person.name}, with full admin rights on the dashboard; expires ${formatTime(data.expiresAt)}; usable once`
+        `adds a passkey for ${data.person.name}, who may do on the dashboard what their roles allow; expires ${formatTime(data.expiresAt)}; usable once`
       )
     );
   });

@@ -52,3 +52,18 @@ export const Busy = {
     canvasElement.querySelector('button')?.click();
   },
 };
+
+/**
+ * An action the signed-in person's roles don't allow: it stays focusable, and
+ * its tooltip says why.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const Denied = {
+  args: {
+    class: 'primary',
+    children: 'Approve',
+    denied:
+      'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
+  },
+};

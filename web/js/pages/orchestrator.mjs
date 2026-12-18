@@ -5,6 +5,7 @@ import { ErrorNotice, Loading, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { AddDialog } from './orchestrator/add-dialog.mjs';
 import {
   FleetTabs,
@@ -60,7 +61,7 @@ export const OrchestratorPage = ({ id = MAIN }) => {
         items=${items}
         selected=${current.id}
         onSelect=${showTab}
-        onAdd=${() => setAdding(true)}
+        onAdd=${isAdmin() ? () => setAdding(true) : null}
       />
       <${RoutingNote} routing=${fleet.data?.routing} count=${items.length} />
       ${current.id === id ? null : html`<${MissingNotice} id=${id} shown=${current.id} />`}

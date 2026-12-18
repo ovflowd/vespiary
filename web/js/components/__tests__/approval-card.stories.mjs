@@ -152,3 +152,18 @@ export const InAGrid = {
       <${ApprovalCard} approval=${approval({})} onDecide=${async () => {}} />
     </div>`,
 };
+
+/**
+ * As someone whose roles don't let them decide: the decisions say why, and
+ * withdrawing, an owner's step, is not offered.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const DecidingDenied = {
+  args: {
+    approval: approval({}),
+    denied:
+      'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
+    withdraw: false,
+  },
+};

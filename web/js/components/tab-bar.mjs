@@ -42,10 +42,11 @@ const revealSelected = list => {
 /**
  * Tabs with an action at the end of their row, such as adding another of
  * what the tabs show. Tabs that do not fit scroll sideways, the selected one
- * kept in view, and the action stays put.
+ * kept in view, and the action stays put. Without an action, such as for
+ * someone who may not take it, the row has the tabs only.
  *
  * @param
- * {{ label: string, tabs: { id: string, label: Markup }[], value: string, onChange: (id: string) => void, action: TabBarAction }}
+ * {{ label: string, tabs: { id: string, label: Markup }[], value: string, onChange: (id: string) => void, action?: TabBarAction | null }}
  * props - The tab list's accessible name, the tabs, the selected id, the
  * change handler and the action
  * @returns {Markup} The tab row
@@ -81,11 +82,19 @@ export const TabBar = ({ label, tabs, value, onChange, action }) => {
 
   return html`<div class="tab-bar" ref=${bar}>
     <${Tabs} label=${label} tabs=${tabs} value=${value} onChange=${onChange} />
-    <button type="button" class="ghost small" onClick=${action.onClick}>
-      <${Icon} name=${action.icon} /><span class="tab-bar-text"
-        >${action.label}</span
-      >
-    </button>
+    ${
+      action
+        ? html`<button
+            type="button"
+            class="ghost small"
+            onClick=${action.onClick}
+          >
+            <${Icon} name=${action.icon} /><span class="tab-bar-text"
+              >${action.label}</span
+            >
+          </button>`
+        : null
+    }
   </div>`;
 };
 

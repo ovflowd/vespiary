@@ -18,17 +18,20 @@ import { IdentitiesField } from './identities-field.mjs';
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
-    'Full control from chat; their messages reach the orchestrator immediately.',
-  approver: 'May approve or deny risky actions and steer the queue.',
-  member: 'May ask questions and ask for work.',
-  observer: 'May ask questions only.',
+    'Full control from chat and the dashboard; their messages reach the orchestrator immediately.',
+  approver:
+    'May approve or deny risky actions and steer the queue, from chat and the dashboard.',
+  member: 'May ask questions and ask for work; reads the dashboard.',
+  observer: 'May ask questions only; reads the dashboard.',
 });
 
 const ACTION_HINTS = /** @type {Record<string, string>} */ ({
   ask: 'Their messages reach the orchestrator, as questions or information.',
-  request: 'The orchestrator may queue jobs they ask for.',
-  approve: 'May approve or deny risky actions.',
-  queue: 'May cancel, park, resume and reprioritize jobs from chat.',
+  request:
+    'The orchestrator may queue jobs they ask for, from chat or the dashboard.',
+  approve: 'May approve or deny risky actions, from chat and the dashboard.',
+  queue:
+    'May queue, cancel, park, resume and reprioritize jobs, from chat and the dashboard.',
 });
 
 const CHAT_LABELS = /** @type {Record<string, string>} */ ({

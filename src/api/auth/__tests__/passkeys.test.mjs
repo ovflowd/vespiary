@@ -683,7 +683,7 @@ describe('more passkeys', () => {
 
   it('removes a person with their passkeys and sessions, but never the last passkeys from the web', async () => {
     const invite = await ownerBrowser.json('/api/v1/auth/invites', {
-      body: { person: { name: 'Ana' } },
+      body: { person: { name: 'Ana', roles: ['owner'] } },
     });
     const anaKey = createAuthenticator();
     const anaBrowser = createBrowser(d.url);
@@ -708,6 +708,12 @@ describe('more passkeys', () => {
     const audit = await d.services.audit.list({ action: 'person.delete' });
     assert.equal(audit[0]?.data.passkeys, 1);
 
+    const lastOwner = await anaBrowser.json('/api/v1/people/Ana', {
+      method: 'DELETE',
+    });
+    assert.equal(lastOwner.status, 409);
+    assert.match(lastOwner.body.error.message, /Ana is the last owner/);
+    await d.services.people.create({ name: 'Bea', roles: ['owner'] });
     const refused = await anaBrowser.json('/api/v1/people/Ana', {
       method: 'DELETE',
     });

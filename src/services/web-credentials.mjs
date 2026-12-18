@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { conflict, notFound } from '#core/errors.mjs';
 
-import { lockPeople } from './people-checks.mjs';
+import { keepingOwnerAccess, lockPeople } from './people-checks.mjs';
 import { fromJson, num, parseInput, toBuffer, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -131,21 +131,25 @@ export const addCredential = async (deps, input) => {
 };
 
 /**
- * Renames a passkey, or gives it to another person. Neither changes what it
- * may do: every passkey signs in as an admin.
+ * Renames a passkey, or gives it to another person, whose roles then decide
+ * what it may do. With `keepLast`, the last owner's passkey stays an owner's.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} id - The credential id
  * @param {z.input<typeof credentialUpdateSchema>} patch - The new name, the
  * new person, or both
+ * @param {{ keepLast?: boolean }} [options] - Refuse to leave no owner with a
+ * passkey
  * @returns
  * {Promise<{ before: WebAuthnCredential, after: WebAuthnCredential }>} The
  * credential as it was, for the audit log, and as it is now
  */
-export const updateCredential = (deps, id, patch) => {
+export const updateCredential = (deps, id, patch, options = {}) => {
   const data = parseInput(credentialUpdateSchema, patch, 'passkey update');
 
   return deps.tx.run(async () => {
+    await lockPeople(deps);
+
     const current = await getCredential(deps, id);
 
     if (!current) {
@@ -156,13 +160,18 @@ export const updateCredential = (deps, id, patch) => {
       await assertPerson(deps, data.personId);
     }
 
-    await deps.store.run(
-      'UPDATE webauthn_credentials SET user_label = ?, person_id = ? WHERE id = ?',
-      [
-        data.userLabel ?? current.userLabel,
-        data.personId ?? current.personId,
-        id,
-      ]
+    await keepingOwnerAccess(
+      deps,
+      options.keepLast ? `moving passkey ${current.userLabel}` : null,
+      () =>
+        deps.store.run(
+          'UPDATE webauthn_credentials SET user_label = ?, person_id = ? WHERE id = ?',
+          [
+            data.userLabel ?? current.userLabel,
+            data.personId ?? current.personId,
+            id,
+          ]
+        )
     );
 
     const after = await getCredential(deps, id);
@@ -255,7 +264,8 @@ export const removeAccessOf = async (deps, person, options) => {
 
 /**
  * Removes a passkey and ends its sessions. With `keepLast`, the last passkey
- * stays: that would lock everybody out of the dashboard.
+ * stays, and so does the last one an owner holds: that would lock everybody
+ * out of the dashboard, or out of managing it.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} id - The credential id
@@ -279,10 +289,19 @@ export const removeCredential = (deps, id, options = {}) =>
       });
     }
 
-    await deps.store.run('DELETE FROM web_sessions WHERE credential_id = ?', [
-      id,
-    ]);
-    await deps.store.run('DELETE FROM webauthn_credentials WHERE id = ?', [id]);
+    await keepingOwnerAccess(
+      deps,
+      options.keepLast ? `removing passkey ${credential.userLabel}` : null,
+      async () => {
+        await deps.store.run(
+          'DELETE FROM web_sessions WHERE credential_id = ?',
+          [id]
+        );
+        await deps.store.run('DELETE FROM webauthn_credentials WHERE id = ?', [
+          id,
+        ]);
+      }
+    );
 
     return credential;
   });

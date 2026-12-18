@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../components/buttons.mjs';
 import { DialogActions, Modal } from '../components/dialog.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -16,6 +17,7 @@ import { api } from '../lib/api.mjs';
 import { truncate } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { deniedReason } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { RequestDetail } from './requests/request-detail.mjs';
@@ -111,6 +113,22 @@ const ComposeDialog = ({ open, onClose }) => {
 };
 
 /**
+ * The button that opens the dialog for a new request, saying why when the
+ * signed-in person may not post one.
+ *
+ * @param {{ onClick: () => void }} props - Opens the dialog
+ * @returns {Markup} The button
+ */
+const ComposeButton = ({ onClick }) =>
+  html`<${ActionButton}
+    class="primary"
+    onClick=${onClick}
+    denied=${deniedReason('request')}
+  >
+    <${Icon} name="plus" />Message the orchestrator
+  <//>`;
+
+/**
  * Messages for the orchestrator from people and agents, and the answers.
  *
  * @param {{ id?: string }} props - The open request, from `/requests/:id`
@@ -132,9 +150,7 @@ export const RequestsPage = ({ id }) => {
       title="Requests"
       description="Messages for the orchestrator from people and agents, and the answers."
     >
-      <button type="button" class="primary" onClick=${() => setComposing(true)}>
-        <${Icon} name="plus" />Message the orchestrator
-      </button>
+      <${ComposeButton} onClick=${() => setComposing(true)} />
     <//>
     <${Tabs}
       label="Request status"

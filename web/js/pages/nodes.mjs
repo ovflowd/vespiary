@@ -17,6 +17,7 @@ import { pct } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { status } from '../lib/status.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
@@ -236,7 +237,7 @@ export const NodesPage = () => {
       }
     >
       ${
-        mode && mode !== 'satellite'
+        mode && mode !== 'satellite' && isAdmin()
           ? html`<button
               type="button"
               class="primary"
