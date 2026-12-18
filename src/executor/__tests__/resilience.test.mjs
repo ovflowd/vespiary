@@ -125,7 +125,6 @@ describe('executor resilience', () => {
       const before = beats;
       await waitUntil(async () => beats > before, {
         what: 'a heartbeat while finishing',
-        timeoutMs: 3000,
       });
       beatsWhileFinishing = beats - before;
       return complete(id, token, result);
@@ -416,7 +415,6 @@ describe('executor resilience', () => {
     process.kill(info.pid, 'SIGKILL');
     await waitUntil(async () => !isAlive(info.agentPid), {
       what: 'the agent to be stopped',
-      timeoutMs: 5000,
     });
     const done = await waitForState(h.services, job.id, ['failed', 'parked']);
     assert.match(done.error ?? '', /without writing a status/);

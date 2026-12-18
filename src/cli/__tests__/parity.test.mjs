@@ -196,6 +196,26 @@ const signInAccount = async behaviour => {
 };
 
 /**
+ * Resolves once a command listens for Ctrl-C, which a following command does
+ * only once its sign-in started: a SIGINT or `--cancel` sent before then
+ * would find nothing to stop. Call it before starting the command.
+ *
+ * @returns {Promise<void>}
+ */
+const listeningForCtrlC = () =>
+  new Promise(resolve => {
+    /** @param {string | symbol} event - The event a listener is added for */
+    const added = event => {
+      if (event === 'SIGINT') {
+        process.off('newListener', added);
+        resolve();
+      }
+    };
+
+    process.on('newListener', added);
+  });
+
+/**
  * Reaches the sign-in routes the dashboard calls: a pasted code the fake CLI
  * refuses, a sign-in cancelled with Ctrl-C while it starts, and one stopped
  * by account while another command follows it.
@@ -210,14 +230,16 @@ async function signInRoutes() {
   assert.equal(failed.code, 1, failed.stderr);
 
   const slow = await signInAccount({ delayMs: 30_000 });
+  const started = listeningForCtrlC();
   const pending = run(['accounts', 'login', slow]);
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  await started;
   process.emit('SIGINT');
   const cancelled = await pending;
   assert.equal(cancelled.code, 130, cancelled.stderr);
 
+  const following = listeningForCtrlC();
   const followed = run(['accounts', 'login', slow]);
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  await following;
   const stopped = await run(['accounts', 'login', slow, '--cancel']);
   assert.equal(stopped.code, 0, stopped.stderr);
   const ended = await followed;
@@ -291,6 +313,7 @@ async function gitRoutes() {
       check: true,
     }
   );
+  const polling = listeningForCtrlC();
   const waiting = run([
     'git',
     'accounts',
@@ -303,7 +326,7 @@ async function gitRoutes() {
     '--client-id',
     'slow',
   ]);
-  await new Promise(resolve => setTimeout(resolve, 3000));
+  await polling;
   process.emit('SIGINT');
   const cancelled = await waiting;
   assert.equal(cancelled.code, 130, cancelled.stderr);

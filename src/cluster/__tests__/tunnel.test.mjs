@@ -408,13 +408,22 @@ describe('node tunnel', () => {
       primaryUrl: old.url,
       token: 'vsp_node_x_aaaaaaaaaaaaaaaaaaaaaaaa',
     });
+    /** @type {string[]} */
+    const lines = [];
     tunnel.start({
       nodeId: 'n_old',
-      log: silent,
+      log: createLogger({
+        level: 'warn',
+        destination: {
+          write: (/** @type {string} */ line) => lines.push(line),
+        },
+      }),
       retryMinMs: 20,
       handlers: /** @type {any} */ ({}),
     });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await waitUntil(() => lines.some(line => /calls use HTTPS/.test(line)), {
+      what: 'the failed upgrade',
+    });
     assert.equal(tunnel.connected(), false);
     await tunnel.stop();
   });
