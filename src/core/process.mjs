@@ -91,6 +91,8 @@ export const runCommand = (command, args, options = {}) => {
   /** @type {PromiseWithResolvers<CommandResult>} */
   const { promise, resolve } = Promise.withResolvers();
 
+  /** @type {ExecFailure | undefined} */
+  let inputError;
   const child = execFile(
     command,
     args,
@@ -102,16 +104,25 @@ export const runCommand = (command, args, options = {}) => {
       windowsHide: true,
       signal: options.signal,
     },
-    (error, stdout, stderr) =>
+    (error, stdout, stderr) => {
+      // Keep spawn and timeout diagnostics even if stdin also broke.
+      const failure =
+        error && (error.killed || typeof error.code !== 'number')
+          ? error
+          : (inputError ?? error);
       resolve(
-        toResult(/** @type {ExecFailure | null} */ (error), {
+        toResult(/** @type {ExecFailure | null} */ (failure), {
           stdout: String(stdout ?? ''),
           stderr: String(stderr ?? ''),
           timeoutMs,
         })
-      )
+      );
+    }
   );
   if (options.input !== undefined) {
+    child.stdin?.on('error', error => {
+      inputError = error;
+    });
     child.stdin?.end(options.input);
   }
 

@@ -7,15 +7,11 @@
 // the keys its README lists as active are taken, retired ones never: a
 // current release is signed by an active releaser. Each key must be the one
 // its file is named after, which gpg checks.
-import { execFile } from 'node:child_process';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
-import { minimalEnv } from '#core/process.mjs';
-
-const run = promisify(execFile);
+import { commandFailure, runCommand } from '#core/process.mjs';
 
 const REPO = 'nodejs/release-keys';
 const TIMEOUT_MS = 60_000;
@@ -123,16 +119,17 @@ const newestCommit = async () => {
  * @returns {Promise<string[]>} The fingerprints
  */
 const fingerprintsOf = async (armor, home) => {
-  const child = run(
+  const result = await runCommand(
     'gpg',
     ['--homedir', home, '--batch', '--with-colons', '--show-keys'],
-    { env: minimalEnv(process.env), timeout: TIMEOUT_MS }
+    { input: armor, timeoutMs: TIMEOUT_MS }
   );
 
-  child.child.stdin?.end(armor);
+  if (result.code !== 0) {
+    throw new Error(commandFailure(result));
+  }
 
-  const { stdout } = await child;
-  const lines = stdout.split('\n');
+  const lines = result.stdout.split('\n');
 
   return lines.flatMap((line, index) =>
     line.startsWith('pub:') && lines[index + 1]?.startsWith('fpr:')

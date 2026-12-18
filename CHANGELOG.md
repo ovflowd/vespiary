@@ -454,6 +454,8 @@ Each release's notes are its section of this file (see
   Preferred models appear first and set the default for new jobs. Set a fallback order for
   unavailable accounts or rejected models. The queue shows why a job switched, and reruns
   keep the original model.
+- A CLI that exits before reading its input can no longer crash the daemon during sign-in
+  or credential lookup.
 
 - Git accounts signed in with gh or glab now refresh across cluster members. If the shared token
   expires, Vespiary tells you which member holds the login and when it last refreshed.
