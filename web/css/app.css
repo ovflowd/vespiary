@@ -4761,6 +4761,13 @@ button.chat-thumb {
   align-items: flex-end;
   gap: 0.35rem;
 }
+.chat-input > button.icon {
+  flex: none;
+  box-sizing: border-box;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
 .chat-input textarea {
   flex: 1;
   min-width: 0;

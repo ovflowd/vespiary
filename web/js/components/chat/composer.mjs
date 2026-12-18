@@ -466,7 +466,7 @@ const InputRow = ({
       canAttach
         ? html`<button
               type="button"
-              class="ghost icon"
+              class="icon"
               aria-label="Attach files"
               onClick=${() => fileInput.current?.click()}
             >
