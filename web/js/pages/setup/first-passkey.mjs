@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
 import {
@@ -16,12 +16,14 @@ import { html } from '../../lib/html.mjs';
 import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
 import { navigate } from '../../lib/router.mjs';
 import {
+  authState,
   describePasskeyError,
   deviceLabel,
   passkeySupportProblem,
   registerPasskey,
 } from '../../lib/session.mjs';
-import { AuthCard, keyIcon, SupportNotice } from '../auth.mjs';
+import { keyIcon, SupportNotice } from '../auth.mjs';
+import { SetupFrame } from './frame.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -38,12 +40,12 @@ const NEW_OWNER = '';
  * Asks for the setup code and checks it.
  *
  * @param
- * {{ code: string, setCode: (code: string) => void, onChecked: (check: SetupCheck) => void }}
- * props - The code typed, its setter, and what to do with a right code's
- * answer
+ * {{ code: string, setCode: (code: string) => void, onChecked: (check: SetupCheck) => void, onBack: () => void }}
+ * props - The code typed, its setter, what to do with a right code's answer,
+ * and the way back
  * @returns {Markup} The form
  */
-const CodeStep = ({ code, setCode, onChecked }) => {
+const CodeStep = ({ code, setCode, onChecked, onBack }) => {
   const form = useSubmit(async () => {
     const check = await api.post('/auth/setup/check', { code });
     onChecked(check);
@@ -61,7 +63,14 @@ const CodeStep = ({ code, setCode, onChecked }) => {
       hint=${html`Printed once in the daemon log at startup. Get a fresh one with <code>vespiary setup-code</code>. It is valid for 30 minutes.`}
     />
     <${FormError} message=${form.error} />
-    <${SubmitButton} busy=${form.busy} disabled=${!code.trim()}>Continue<//>
+    <div class="setup-footer">
+      <${FormActions}>
+        <button type="button" class="ghost setup-back" onClick=${onBack}>
+          <${Icon} name="back" />Back
+        </button>
+        <${SubmitButton} busy=${form.busy}>Continue<//>
+      <//>
+    </div>
   </form>`;
 };
 
@@ -215,8 +224,8 @@ const OwnerStep = ({ code, check, onBack }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <p>
-      The first passkey belongs to an owner. Owners can do everything, here and
-      in chat.
+      A passkey can be Touch ID, Windows Hello, a phone or a security key. The
+      first one belongs to an owner, who can do everything, here and in chat.
     </p>
     <${OwnerFields}
       check=${check}
@@ -231,49 +240,177 @@ const OwnerStep = ({ code, check, onBack }) => {
       hint="Helps you tell your passkeys apart, like “work laptop”."
     />
     <${FormError} message=${form.error} />
-    <${FormActions}>
-      <button type="button" onClick=${onBack}>
-        <${Icon} name="back" />Back
-      </button>
-      <${SubmitButton}
-        busy=${form.busy}
-        disabled=${unsupported || (draft.who === NEW_OWNER && !draft.name.trim())}
-        icon=${keyIcon()}
-        >Create passkey and continue<//
-      >
-    <//>
+    <div class="setup-footer">
+      <${FormActions}>
+        <button type="button" class="ghost setup-back" onClick=${onBack}>
+          <${Icon} name="back" />Back
+        </button>
+        <${SubmitButton}
+          busy=${form.busy}
+          disabled=${unsupported}
+          icon=${keyIcon()}
+          >Create passkey and continue<//
+        >
+      <//>
+    </div>
   </form>`;
 };
 
-/**
- * First run: proves possession of the setup code, then registers the first
- * passkey for the owner, an existing one or one added now, which closes setup.
- *
- * @returns {Markup} The page
- */
-export const FirstPasskeyPage = () => {
-  const [code, setCode] = useState('');
-  const [check, setCheck] = useState(/** @type {SetupCheck | null} */ (null));
+/** @typedef {'welcome' | 'code' | 'owner'} Phase - A part of the first step */
 
-  return html`<${AuthCard} title="Welcome to Vespiary">
+/** Heading, line and drawing of each part of the first step. */
+const PHASE_TEXT =
+  /** @type {Record<Phase, { title: string, why: string, scene: string }>} */ ({
+    welcome: {
+      title: 'Welcome to Vespiary',
+      why: 'Set up your hive: a few short steps, most of them optional.',
+      scene: 'welcome',
+    },
+    code: {
+      title: 'Enter the setup code',
+      why: 'It proves you run this server.',
+      scene: 'code',
+    },
+    owner: {
+      title: 'Create your passkey',
+      why: 'It is how you sign in here. There are no passwords.',
+      scene: 'passkey',
+    },
+  });
+
+/** The steps the welcome screen lists, after the passkey. */
+const COVERS = /** @type {[string, string, string][]} */ ([
+  ['orchestrator', 'Agents', 'which agent coordinates, and which do the work'],
+  ['accounts', 'Accounts', 'a login or key for each provider'],
+  ['projects', 'A project', 'the repository jobs run in'],
+  ['messaging', 'Chat', 'progress and questions in your chat app'],
+  ['people', 'People', 'who may talk to Vespiary'],
+]);
+
+/**
+ * What Vespiary is and what setup covers, before the setup code.
+ *
+ * @param {{ onStart: () => void }} props - Starts setup
+ * @returns {Markup} The screen
+ */
+export const Welcome = ({ onStart }) =>
+  html`<div class="stack">
     <p>
-      First, create a <strong>passkey</strong> to secure the dashboard. It can
-      be Touch ID, Windows Hello, a phone or a security key, and it is the only
-      way to sign in here.
+      Vespiary runs coding agents on your own machines. One orchestrator talks
+      to you and plans; a swarm of agents does the work in parallel.
+    </p>
+    <p>
+      First you create a passkey to secure the dashboard. Then you can set up:
+    </p>
+    <ul class="setup-covers">
+      ${COVERS.map(
+        ([icon, name, what]) =>
+          html`<li>
+            <${Icon} name=${icon} /><span
+              ><strong>${name}</strong>: ${what}</span
+            >
+          </li>`
+      )}
+    </ul>
+    <p class="muted small">
+      About 10 minutes. You need the setup code from the daemon log, or from
+      <code>vespiary setup-code</code>. Everything after the passkey can be
+      skipped and done later.
     </p>
     <${SupportNotice} />
-    ${
-      check
-        ? html`<${OwnerStep}
-            code=${code}
-            check=${check}
-            onBack=${() => setCheck(null)}
-          />`
-        : html`<${CodeStep}
-            code=${code}
-            setCode=${setCode}
-            onChecked=${setCheck}
-          />`
+    <div class="setup-footer">
+      <${FormActions}>
+        <button type="button" class="primary" onClick=${onStart}>
+          Get started
+        </button>
+      <//>
+    </div>
+  </div>`;
+
+/**
+ * Moves focus to the heading when the part of the step changes, as the shell
+ * does between pages, but not on first load.
+ *
+ * @param {string} key - Changes with the part shown
+ * @returns {void}
+ */
+const useHeadingFocus = key => {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+
+      return;
     }
-  <//>`;
+
+    document.getElementById('page-title')?.focus();
+  }, [key]);
+};
+
+/**
+ * First run: says what setup covers, proves possession of the setup code,
+ * then registers the first passkey for the owner, an existing one or one
+ * added now, which closes setup. It has the wizard's layout, before the
+ * dashboard's shell exists.
+ *
+ * @param {{ start?: Phase }} props - The part to open on, for the stories
+ * @returns {Markup} The page
+ */
+export const FirstPasskeyPage = ({ start = 'welcome' }) => {
+  const [phase, setPhase] = useState(/** @type {Phase} */ (start));
+  const [code, setCode] = useState('');
+  const [check, setCheck] = useState(/** @type {SetupCheck | null} */ (null));
+  const shown = phase === 'owner' && !check ? 'code' : phase;
+  const text = PHASE_TEXT[shown];
+  const instance = authState.value?.instance.name;
+  useHeadingFocus(shown);
+  useEffect(() => {
+    document.title = `${text.title} · Vespiary`;
+  }, [text.title]);
+
+  /** @param {SetupCheck} checked - What checking the code told */
+  const onChecked = checked => {
+    setCheck(checked);
+    setPhase('owner');
+  };
+
+  return html`<main class="setup-page" id="main">
+    <span class="brand"
+      ><img
+        src="/ui/favicon.svg"
+        alt=""
+      />Vespiary${instance && instance !== 'vespiary' ? html` <small>${instance}</small>` : null}</span
+    >
+    <${SetupFrame}
+      current="passkey"
+      states=${{ passkey: 'current' }}
+      scene=${text.scene}
+      title=${text.title}
+      why=${text.why}
+      eyebrow=${shown === 'welcome' ? 'First run' : undefined}
+      linked=${false}
+    >
+      ${shown === 'welcome' ? html`<${Welcome} onStart=${() => setPhase('code')} />` : null}
+      ${
+        shown === 'code'
+          ? html`<${CodeStep}
+              code=${code}
+              setCode=${setCode}
+              onChecked=${onChecked}
+              onBack=${() => setPhase('welcome')}
+            />`
+          : null
+      }
+      ${
+        shown === 'owner' && check
+          ? html`<${SupportNotice} />
+              <${OwnerStep}
+                code=${code}
+                check=${check}
+                onBack=${() => setPhase('code')}
+              />`
+          : null
+      }
+    <//>
+  </main>`;
 };

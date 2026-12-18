@@ -4,9 +4,7 @@ import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { Notice } from '../../components/notice.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
-import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
@@ -15,7 +13,7 @@ import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
-import { StepFooter } from './steps.mjs';
+import { StepFooter, StepSection } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -57,9 +55,10 @@ const AddedAccounts = ({ list, onSignIn }) =>
  * Adds provider accounts, listing the ones added so far. A new CLI-login
  * account opens the sign-in right away, so a headless server needs no shell.
  *
+ * @param {{ onChange?: () => void }} props - Rechecks the steps after an add
  * @returns {Markup} The step
  */
-export const AccountsStep = () => {
+export const AccountsStep = ({ onChange }) => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
   const [signingIn, setSigningIn] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
@@ -67,6 +66,7 @@ export const AccountsStep = () => {
   /** @param {any} account - The account just added */
   const added = account => {
     void accounts.reload();
+    onChange?.();
     if (account?.authKind === 'cli_login' && canSignIn(account)) {
       setSigningIn(account);
     }
@@ -78,7 +78,7 @@ export const AccountsStep = () => {
       provider to spread the load across their rate limits.
     </p>
     ${list.length > 0 ? html`<${AddedAccounts} list=${list} onSignIn=${setSigningIn} />` : null}
-    <${Card}
+    <${StepSection}
       title=${list.length > 0 ? 'Add another account' : 'Add an account'}
     >
       <${AccountForm} onDone=${added} />
@@ -92,8 +92,8 @@ export const AccountsStep = () => {
     <//>
     <${StepFooter}
       step="accounts"
-      canContinue=${list.length > 0}
-      skippable=${true}
+      missing=${list.length > 0 ? null : 'Add an account first, or skip for now and add one later under Integrations → Agents.'}
+      skippable=${list.length === 0}
     />
   </div>`;
 };
@@ -101,9 +101,10 @@ export const AccountsStep = () => {
 /**
  * Registers projects, listing the ones added so far.
  *
+ * @param {{ onChange?: () => void }} props - Rechecks the steps after an add
  * @returns {Markup} The step
  */
-export const ProjectStep = () => {
+export const ProjectStep = ({ onChange }) => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const list = projects.data?.projects ?? [];
@@ -120,15 +121,20 @@ export const ProjectStep = () => {
           </ul>`
         : null
     }
-    <${Card}
+    <${StepSection}
       title=${list.length > 0 ? 'Add another project' : 'Add your first project'}
     >
-      <${ProjectForm} onDone=${() => void projects.reload()} />
+      <${ProjectForm}
+        onDone=${() => {
+          void projects.reload();
+          onChange?.();
+        }}
+      />
     <//>
     <${StepFooter}
       step="project"
-      canContinue=${list.length > 0}
-      skippable=${true}
+      missing=${list.length > 0 ? null : 'Register a project first, or skip for now and add one later on the Projects page.'}
+      skippable=${list.length === 0}
     />
   </div>`;
 };
@@ -163,41 +169,13 @@ export const PeopleStep = () => {
       should talk to Vespiary, or invite them to the dashboard.
       <${LinkAdvice} platforms=${platforms} />
     </p>
-    <${PeoplePanel}
-      compact=${true}
-      platforms=${platforms}
-      chatSetup="/setup/messaging"
-    />
+    <${StepSection} title="Everyone so far">
+      <${PeoplePanel}
+        compact=${true}
+        platforms=${platforms}
+        chatSetup="/setup/messaging"
+      />
+    <//>
     <${StepFooter} step="people" nextLabel="Finish" />
   </div>`;
 };
-
-/**
- * Where to go once setup is done.
- *
- * @returns {Markup} The step
- */
-export const DoneStep = () =>
-  html`<div class="stack">
-    <${Notice} tone="ok" title="Vespiary is ready">
-      <p>
-        The orchestrator picks up messages from chat and from the Requests page.
-        Queue work yourself from the Queue page.
-      </p>
-    <//>
-    <ul class="nav">
-      <li><a href=${href('/')}>Overview</a></li>
-      <li><a href=${href('/queue')}>Queue a job</a></li>
-      <li>
-        <a href=${href('/people')}
-          >Add a passkey on another device, or invite someone</a
-        >
-      </li>
-      <li><a href=${href('/settings')}>Change settings</a></li>
-    </ul>
-    <p class="muted small">
-      You can also script all of this:
-      <code>vespiary init --non-interactive …</code> does the same setup in one
-      command, and every page has a matching <code>vespiary</code> subcommand.
-    </p>
-  </div>`;

@@ -6,13 +6,13 @@ import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { FormActions } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { Card, Loading } from '../../components/ui.mjs';
+import { Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { StepFooter } from './steps.mjs';
+import { StepFooter, StepSection } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -51,10 +51,10 @@ const ExistingChannels = ({ channels }) => {
  * @param
  * {{ channel: any, onPaired: () => void, onLater: () => void }}
  * props - The channel, and what to do once paired or put off
- * @returns {Markup} The card
+ * @returns {Markup} The section
  */
 const PairCard = ({ channel, onPaired, onLater }) =>
-  html`<${Card} title="Pair WhatsApp">
+  html`<${StepSection} title="Pair WhatsApp">
     <${PairingPanel}
       channelId=${channel.id}
       onPaired=${() => setTimeout(onPaired, AFTER_PAIRING_MS)}
@@ -115,7 +115,7 @@ const NotConnected = ({ live }) => {
  * @returns {Markup} The card
  */
 const GroupCard = ({ channel, live, onPicked, onLater }) =>
-  html`<${Card} title="Pick the group">
+  html`<${StepSection} title="Pick the group">
     ${live?.status === 'connected' ? html`<${GroupPicker} channel=${channel} onDone=${onPicked} />` : html`<${NotConnected} live=${live} />`}
     <${FormActions}>
       <button type="button" class="ghost" onClick=${onLater}>
@@ -180,7 +180,7 @@ const ReadyNotice = ({ channel, ready, onAnother }) => {
 const PhaseView = ({ phase, channel, existing, setPhase, onSaved }) => {
   switch (phase) {
     case 'form':
-      return html`<${Card} title="Add a channel">
+      return html`<${StepSection} title="Add a channel">
         <${ChannelForm}
           existingIds=${existing.map(item => item.id)}
           onDone=${onSaved}
@@ -231,9 +231,10 @@ const afterSave = saved => {
 /**
  * Adds a chat channel, pairs it if it is WhatsApp, and picks its group.
  *
+ * @param {{ onChange?: () => void }} props - Rechecks the steps after an add
  * @returns {Markup} The step
  */
-export const MessagingStep = () => {
+export const MessagingStep = ({ onChange }) => {
   const messaging = useResource(
     signal => api.get('/messaging/channels', { signal }),
     [],
@@ -249,6 +250,7 @@ export const MessagingStep = () => {
     setChannel(saved);
     setPhase(afterSave(saved));
     void messaging.reload();
+    onChange?.();
   };
 
   if (messaging.loading) {

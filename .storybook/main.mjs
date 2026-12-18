@@ -34,12 +34,13 @@ export const core = {
  * The stylesheets as files, unbundled, so the stories get exactly the CSS the
  * dashboard does: app.css at the path the daemon serves it from, and uPlot's
  * from its package folder, the same file the daemon serves as
- * `/vendor/uplot.css`.
+ * `/vendor/uplot.css`. The logo is at its path too, for the pages that show it.
  *
  * @type {StorybookConfig['staticDirs']}
  */
 export const staticDirs = [
   { from: '../web/css', to: '/ui/css' },
+  { from: '../web/favicon.svg', to: '/ui/favicon.svg' },
   { from: '../node_modules/uplot/dist', to: '/vendor' },
 ];
 

@@ -378,11 +378,21 @@ Every page, with fictional demo data. The pictures follow your light or dark the
 
 Once the daemon runs, `vespiary setup-code` prints a setup code (valid 30 minutes). The daemon also
 logs one when it starts, and `vespiary init` prints one when it starts the daemon itself. Open the
-dashboard and enter the code. The first passkey is the owner's, so the wizard asks who you are: the
-owner `vespiary init` added, or your name, and your chat account on a platform that already has a
-channel, which adds you to People as the owner. Name the passkey and confirm with your device. The
-setup wizard then walks through the rest: agents, accounts (with Sign in for CLI-login accounts),
-the first project, a chat channel and people. Every step can be skipped and done later.
+dashboard: a welcome screen says what setup covers. Enter the code. The first passkey is the
+owner's, so the wizard asks who you are: the owner `vespiary init` added, or your name, and your
+chat account on a platform that already has a channel, which adds you to People as the owner. Name
+the passkey and confirm with your device.
+
+The setup wizard then walks through the rest: agents, accounts (with Sign in for CLI-login
+accounts), the first project, a chat channel and people, and ends on a summary with what is still
+open and where to go next. Every step after the passkey can be skipped and done later; the step
+says where. The step list beside the form marks a step done only once what it makes exists (the
+same checks as the Overview's checklist), and a skipped one as skipped. `#/setup` opens the first
+step that is neither, so you can leave and come back. Each step has its own address, so the
+browser's back button moves between steps, and focus moves to the step's heading.
+
+The drawings and their motion are decoration: they move for a few seconds when a step opens, then
+stop. With reduced motion turned on in the system, they stay still.
 
 ## People and passkeys
 

@@ -278,6 +278,16 @@ Each release's notes are its section of this file (see
   bubblewrap's mount calls. Run `sudo vespiary install service` (and `install runners` on runner
   hosts) again to rewrite the units.
 
+- The setup wizard has one layout from the first screen to the last: a welcome screen that says
+  what setup covers, then each step with one line on what it is for, a drawing, and Back, Skip
+  for now and Continue at the bottom. A honeycomb beside the steps fills in as steps get done. A
+  step counts as done only once what it makes exists, and as skipped when you skipped it, rather
+  than by its place in the list. `#/setup` resumes at the first open step. Continue without what a
+  step needs says so instead of being greyed out. The last step sums up what is set up and links
+  to what is still open, with tiles to queue a first job, open the Queue, invite people and read
+  the docs; it says "Almost there" until there is a provider account and a project. The drawings
+  move for a few seconds when a step opens, then stop, and stay still with reduced motion on.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
