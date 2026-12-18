@@ -78,6 +78,7 @@ export const TOKEN_ROLES = /** @type {const} */ ([
   'observer',
   'node',
   'runner',
+  'operator',
 ]);
 
 export const AUTH_KINDS = /** @type {const} */ ([
@@ -166,6 +167,11 @@ export const NODE_FILES_PUT_KIND = 'node.files.put';
  * every such write needs one, whoever queued the job.
  */
 export const SOURCE_WRITE_KIND = 'source.write';
+/**
+ * An approval an MCP client's destructive tool call files when the client
+ * cannot ask its user (no elicitation); the call is repeated once approved.
+ */
+export const MCP_CONFIRM_KIND = 'mcp.confirm';
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   QUEUE_CLEAR_KIND,
@@ -173,6 +179,7 @@ export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   NODE_FILES_FETCH_KIND,
   NODE_FILES_PUT_KIND,
   SOURCE_WRITE_KIND,
+  MCP_CONFIRM_KIND,
 ]);
 
 /** How long an account that failed stays behind its healthy peers. */
