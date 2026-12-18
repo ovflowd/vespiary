@@ -309,6 +309,15 @@ Each release's notes are its section of this file (see
   or else from the vendor's checksummed release into `~/.local/bin`. The store migrates to
   `014_git_cli_accounts`.
 
+- Integrations → Models browses local models like a marketplace: a curated catalogue of about 40
+  popular Ollama and MLX models with each size's download, the memory it needs, its license and
+  capabilities, and whether it fits each node's GPU, from the GPUs and memory nodes now report in
+  their host stats. Each node lists the models it has, with size and last use. Owners install and
+  remove models on any node (a satellite through its tunnel), with progress polled from that node,
+  audited and approval-free, and can make one the swarm's model. Host stats read AMD cards' memory
+  from the amdgpu driver. The same is `vespiary models ls|search|pull|rm`, the `/models` API and
+  the `search_models` MCP tool; the catalogue refreshes with `scripts/refresh-model-catalogue.mjs`.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

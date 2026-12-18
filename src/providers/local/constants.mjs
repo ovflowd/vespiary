@@ -32,3 +32,29 @@ export const MLX_DEFAULT_URL = 'http://127.0.0.1:8080';
 
 /** MLX runs on Apple silicon only. */
 export const MLX_PLATFORMS = Object.freeze(['darwin-arm64']);
+
+/** The capabilities the model catalogue tags models with. */
+export const CATALOGUE_TAGS = /** @type {const} */ ([
+  'tools',
+  'thinking',
+  'vision',
+  'embedding',
+]);
+
+/**
+ * A model needs about this much more memory than its download at its default
+ * context: the context cache and the runtime's own share.
+ */
+export const MEMORY_OVERHEAD = 1.2;
+
+/** The share of unified memory macOS lets the GPU wire, up to 36 GB. */
+export const UNIFIED_GPU_SHARE = 2 / 3;
+
+/** How long a pull may take before it is given up. */
+export const PULL_TIMEOUT_MS = 6 * 60 * 60_000;
+
+/** How long a remove call to a runtime may take. */
+export const REMOVE_TIMEOUT_MS = 30_000;
+
+/** How many finished pulls a node keeps showing. */
+export const FINISHED_PULLS_KEPT = 20;

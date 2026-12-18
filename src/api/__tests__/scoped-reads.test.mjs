@@ -40,6 +40,7 @@ const GLOBAL = {
   'GET /api/v1/messaging/channels/:id': 'a chat channel',
   'GET /api/v1/messaging/channels/:id/status': "a chat channel's connection",
   'GET /api/v1/messaging/platforms': 'the chat platforms',
+  'GET /api/v1/models/catalogue': 'the local model catalogue',
   'GET /api/v1/nodes': 'the nodes and how busy each is',
   'GET /api/v1/nodes/:id': 'a node',
   'GET /api/v1/nodes/:id/live': "a node's health",

@@ -2,6 +2,7 @@ import type {
   cpuTemperature,
   currentLoad,
   fsSize,
+  graphics,
   mem,
   networkStats,
 } from 'systeminformation';
@@ -44,6 +45,16 @@ export interface HostStats {
   temperature: { main: number | null; max: number | null };
   network: NetworkStats[];
   uptimeSec: number;
+  /** `os.arch()`, which with the node's platform says whether MLX runs */
+  arch: string;
+  /** GPUs with memory of their own, for what models fit */
+  gpus: GpuStats[];
+}
+
+/** A GPU with memory of its own. */
+export interface GpuStats {
+  model: string;
+  vramBytes: number;
 }
 
 /** The systeminformation calls `collectHostStats` makes. */
@@ -53,6 +64,9 @@ export interface SystemInfo {
   fsSize: typeof fsSize;
   cpuTemperature: typeof cpuTemperature;
   networkStats: typeof networkStats;
+  graphics: typeof graphics;
+  /** AMD cards' video memory by PCI address, from the amdgpu driver */
+  amdVram?: () => Promise<Map<string, number>>;
 }
 
 /** CPU and memory of a job's or the orchestrator's processes. */

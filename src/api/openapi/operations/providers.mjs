@@ -2,6 +2,11 @@ import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import {
+  catalogueQuery,
+  modelActionBody,
+  modelsQuery,
+} from '#providers/local/model-routes.mjs';
+import {
   detectQuery,
   loginCodeBody,
   loginStartBody,
@@ -57,6 +62,51 @@ export const PROVIDER_OPERATIONS = [
     roles: READ,
     params: idParams,
     query: detectQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/models/catalogue`,
+    id: 'searchModelCatalogue',
+    tag: 'Providers',
+    summary: 'Search the local model catalogue',
+    description:
+      "Popular Ollama and MLX models Vespiary ships a list of, with each size's download, the memory it needs (`requiredBytes`, an estimate at the default context) and how it fits each node that runs agents (`fits`: `gpu`, `partial`, `cpu`, `none` or `unknown`), from the memory and GPUs the nodes report. MLX sizes fit only Apple-silicon nodes. `q` matches names, families, descriptions and tags; `tag` is one of `tools`, `thinking`, `vision` or `embedding`.",
+    roles: READ,
+    query: catalogueQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/models`,
+    id: 'listNodeModels',
+    tag: 'Providers',
+    summary: "List the nodes' local models",
+    description:
+      'Each node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.',
+    roles: READ,
+    projects: 'whole',
+    query: modelsQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/models/pull`,
+    id: 'pullModel',
+    tag: 'Providers',
+    summary: 'Pull a local model onto a node',
+    description:
+      'Starts the pull in the background on this node, or on `node` (a satellite, over its tunnel) and answers 202 with it and the node; `GET /models` shows its progress. Pulling a model that is already being pulled answers with that pull. MLX models download into the Hugging Face cache through `mlx_lm.generate`. Audited as `models.pull`.',
+    roles: ADMIN,
+    body: modelActionBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/models/remove`,
+    id: 'removeModel',
+    tag: 'Providers',
+    summary: 'Remove a local model from a node',
+    description:
+      'Deletes an Ollama model; `removed` is false when it was not there. mlx-lm cannot remove a model, so MLX is refused with the command to run on the node. Audited as `models.remove`.',
+    roles: ADMIN,
+    body: modelActionBody,
   },
   {
     method: 'GET',

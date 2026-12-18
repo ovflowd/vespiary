@@ -3694,6 +3694,14 @@ button.filter-chip.danger {
   gap: var(--gap);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
 }
+/* Integrations → Models: a catalogue card holds a table of sizes, so it
+   needs room for the size, its figures and the fit badges. */
+.model-grid {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 36rem), 1fr));
+  align-items: start;
+}
 /* The All section: each kind is a cell, so kinds with one card or none sit
    side by side; a kind with several cards takes the whole row. */
 .integration-groups {

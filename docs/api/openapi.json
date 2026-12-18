@@ -7412,6 +7412,236 @@
         ]
       }
     },
+    "/api/v1/models/catalogue": {
+      "get": {
+        "operationId": "searchModelCatalogue",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Search the local model catalogue",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nPopular Ollama and MLX models Vespiary ships a list of, with each size's download, the memory it needs (`requiredBytes`, an estimate at the default context) and how it fits each node that runs agents (`fits`: `gpu`, `partial`, `cpu`, `none` or `unknown`), from the memory and GPUs the nodes report. MLX sizes fit only Apple-silicon nodes. `q` matches names, families, descriptions and tags; `tag` is one of `tools`, `thinking`, `vision` or `embedding`.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ollama",
+                "mlx"
+              ]
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tools",
+                "thinking",
+                "vision",
+                "embedding"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/models": {
+      "get": {
+        "operationId": "listNodeModels",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "List the nodes' local models",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "whole"
+      }
+    },
+    "/api/v1/models/pull": {
+      "post": {
+        "operationId": "pullModel",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Pull a local model onto a node",
+        "description": "Roles: `admin`.\n\nStarts the pull in the background on this node, or on `node` (a satellite, over its tunnel) and answers 202 with it and the node; `GET /models` shows its progress. Pulling a model that is already being pulled answers with that pull. MLX models download into the Hugging Face cache through `mlx_lm.generate`. Audited as `models.pull`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "runtime": {
+                    "type": "string",
+                    "enum": [
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z\\d][\\w.-]*(?:\\/[A-Za-z\\d][\\w.-]*)?(?::[\\w.-]+)?$"
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "runtime",
+                  "model"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/models/remove": {
+      "post": {
+        "operationId": "removeModel",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Remove a local model from a node",
+        "description": "Roles: `admin`.\n\nDeletes an Ollama model; `removed` is false when it was not there. mlx-lm cannot remove a model, so MLX is refused with the command to run on the node. Audited as `models.remove`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "runtime": {
+                    "type": "string",
+                    "enum": [
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z\\d][\\w.-]*(?:\\/[A-Za-z\\d][\\w.-]*)?(?::[\\w.-]+)?$"
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "runtime",
+                  "model"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/accounts": {
       "get": {
         "operationId": "listAccounts",

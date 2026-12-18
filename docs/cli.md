@@ -161,6 +161,9 @@ The rest are groups of subcommands:
   `--persistent`, `--allow-public`, `--allow-internal`, `--job-timeout`, `--memory`,
   `--cpu`, `--disk-floor`, `--work-folder`; `--node` may name a satellite
   ([runners.md](runners.md#on-satellites))
+- `models`, local models ([providers.md](providers.md#local-models-ollama-and-mlx)): `search` the
+  catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
+  node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, API tokens: `ls`, `create`, `revoke`
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,

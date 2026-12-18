@@ -70,6 +70,7 @@ const READ = [
   'list_projects',
   'list_people',
   'list_integrations',
+  'search_models',
   'approvals_pending',
   'usage_summary',
   'nodes_list',

@@ -249,6 +249,10 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 | `GET /providers`                | read  | List the providers                  |
 | `GET /providers/:id`            | read  | Read a provider                     |
 | `GET /providers/:id/models`     | read  | List a local runtime's models       |
+| `GET /models/catalogue`         | read  | Search the local model catalogue    |
+| `GET /models`                   | read  | List the nodes' local models        |
+| `POST /models/pull`             | admin | Pull a local model onto a node      |
+| `POST /models/remove`           | admin | Remove a local model from a node    |
 | `GET /accounts`                 | read  | List provider accounts              |
 | `GET /accounts/:id`             | read  | Read a provider account             |
 | `POST /accounts`                | admin | Add a provider account              |

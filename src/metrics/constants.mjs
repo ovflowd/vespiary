@@ -15,6 +15,12 @@ export const MAX_WALK_ENTRIES = 500_000;
 /** `st_blocks` counts 512-byte units whatever the filesystem block size. */
 export const STAT_BLOCK_BYTES = 512;
 
+/** How often the GPUs are probed again: the probe is slow, cards rarely change. */
+export const GPU_PROBE_EVERY_MS = 60 * MINUTE_MS;
+
+/** Less video memory than this is an integrated GPU's share of RAM. */
+export const MIN_VRAM_MB = 1024;
+
 /** Filesystems that hold no data of their own. */
 export const PSEUDO_FS =
   /^(tmpfs|devtmpfs|overlay|squashfs|ramfs|proc|sysfs|nsfs|efivarfs|fuse\..*)$/;
