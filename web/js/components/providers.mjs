@@ -113,12 +113,16 @@ export const LoginBadge = ({ provider }) => {
 const ProviderRow = ({ provider }) => {
   const detect = provider.detected ?? {};
   const { roles, problems } = rolesOf(provider);
+  // An installed CLI's detail says what is wrong with it, and a local
+  // runtime's what it still needs; only why a CLI is missing can wait in a
+  // tooltip, since the install hint under the table gives the fix.
+  const inline = Boolean(detect.installed || detect.local);
 
   return html`<tr>
     <th scope="row">${provider.label ?? providerLabel(provider.id)}</th>
     <td>
-      ${detect.installed ? html`<${Badge} tone="ok">${detect.version ?? 'yes'}<//>` : html`<${Badge} tone="warn">not found<//>`}
-      ${detect.detail ? html`<div class="muted small">${detect.detail}</div>` : null}
+      ${detect.installed ? html`<${Badge} tone="ok">${detect.version ?? 'yes'}<//>` : html`<${Badge} tone="warn" detail=${inline ? undefined : detect.detail}>not found<//>`}
+      ${inline && detect.detail ? html`<div class="muted small">${detect.detail}</div>` : null}
       <${LocalModels} local=${detect.local} />
     </td>
     <td><${LoginBadge} provider=${provider} /></td>

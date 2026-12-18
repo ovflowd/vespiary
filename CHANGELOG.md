@@ -184,6 +184,14 @@ Each release's notes are its section of this file (see
 - A toast's message sits centered beside its close button, with even padding, and a long path wraps
   instead of running out of the box. Chip lists (identities, labels) lost the browser's list indent.
 
+- Status badges show their detail in a tooltip instead of a line under them, so table cells stay
+  one line: a git profile's or account's last check, why an agent CLI wasn't found, why a branch
+  wasn't pushed, a Codex instance's sign-in error and why a node is asleep. Such a badge has a
+  dotted underline and opens its tooltip on hover, keyboard focus or a tap; Escape or a tap
+  elsewhere closes it, and screen readers read the detail as the badge's description. Details that
+  are the point stay under their badge: the Git checks list, an update's note on how to update, and
+  what is wrong with an installed agent CLI or a local runtime.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

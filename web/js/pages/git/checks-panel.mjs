@@ -29,7 +29,7 @@ export const ChecksPanel = () => {
         ${checks.map(
           check =>
             html`<dt>${check.label}</dt>
-              <dd><${CheckBadge} check=${check} /></dd>`
+              <dd><${CheckBadge} check=${check} inline=${true} /></dd>`
         )}
       <//>
       <div class="row end">

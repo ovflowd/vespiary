@@ -43,7 +43,7 @@ const HealthBadge = ({ health }) => {
   if (health === 'asleep') {
     return html`<${Badge}
       tone="neutral"
-      title="Silent, and runs nothing that needs it up"
+      detail="Silent, and runs nothing that needs it up"
       >asleep<//
     >`;
   }
@@ -77,7 +77,7 @@ const NodeBadges = ({ node }) =>
   html`<div class="row node-badges">
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
-    ${runsNoJobs(node) ? html`<${Badge} plain=${true} title="No agents capability">no jobs<//>` : null}
+    ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="No agents capability">no jobs<//>` : null}
     <${HealthBadge} health=${node.health} />
   </div>`;
 

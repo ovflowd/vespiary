@@ -682,6 +682,57 @@ td.num > .badge {
   background: var(--info-soft);
   color: var(--info);
 }
+/* A badge with a detail is a button, so the keyboard and a tap reach its
+   tooltip. It keeps the badge's look; the dotted underline says there is
+   more. */
+button.badge {
+  min-height: 0;
+  margin-block: 0;
+  border: 0;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+button.badge.neutral:hover {
+  background: var(--neutral-soft);
+}
+
+/* Tooltips. They sit in the top layer where the browser has popovers, and
+   fixed above the page otherwise; tooltip.mjs sets the position. The colors
+   are the page's text and background swapped, so a tooltip stands apart
+   from the cards under it in both themes. They inherit nothing from the cell
+   they are written in. */
+.tooltip {
+  position: fixed;
+  inset: auto;
+  top: var(--tooltip-top, 0);
+  left: var(--tooltip-left, 0);
+  z-index: 300;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: visible;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: 0.8rem;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .tooltip {
+    border: 1px solid CanvasText;
+  }
+}
 .count {
   display: inline-block;
   min-width: 1.4rem;

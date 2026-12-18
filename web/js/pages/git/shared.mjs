@@ -2,10 +2,10 @@ import { CopyValue } from '../../components/buttons.mjs';
 import { Badge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup, Tone } from '../../types.d.ts' */
 
 /** The tone of each check status. */
-const TONES = /** @type {Record<string, string>} */ ({
+const TONES = /** @type {Record<string, Tone>} */ ({
   ok: 'ok',
   warn: 'warn',
   fail: 'danger',
@@ -13,20 +13,26 @@ const TONES = /** @type {Record<string, string>} */ ({
 });
 
 /**
- * The last test or check of an account or profile.
+ * The last test or check of an account or profile, its detail in the badge's
+ * tooltip so a table cell stays one line, or under the badge in a list of
+ * checks, where the detail is the point.
  *
- * @param {{ check: any }} props - The stored check, or null
+ * @param {{ check: any, inline?: boolean }} props - The stored check, or
+ * null, and `inline` to show the detail under the badge
  * @returns {Markup} The status and its detail
  */
-export const CheckBadge = ({ check }) =>
-  check
-    ? html`<${Badge}
-          tone=${TONES[check.status] ?? 'neutral'}
-          title=${check.detail}
-          >${check.status}<//
-        >
+export const CheckBadge = ({ check, inline }) => {
+  if (!check) {
+    return html`<${Badge} tone="neutral">not checked<//>`;
+  }
+
+  const tone = TONES[check.status] ?? 'neutral';
+
+  return inline
+    ? html`<${Badge} tone=${tone}>${check.status}<//>
         <div class="muted small">${check.detail}</div>`
-    : html`<${Badge} tone="neutral">not checked<//>`;
+    : html`<${Badge} tone=${tone} detail=${check.detail}>${check.status}<//>`;
+};
 
 /**
  * A public key to register on the host, with a copy button.
