@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { RELEASES_URL } from '../lib/constants.mjs';
 import { actorLabel } from '../lib/format.mjs';
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
 import { pageAllowed } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
@@ -10,9 +11,9 @@ import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
-import { Badge } from './ui.mjs';
+import { Tooltip } from './tooltip.mjs';
 
-/** @import { Markup, NavItem, Rights, Status, Tone } from '../types.d.ts' */
+/** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
 
 /**
  * Jobs that are queued or held by a node.
@@ -122,13 +123,12 @@ export const navGroups = current =>
     )
   ).map(([group, items = []]) => [group, items]);
 
-/** @type {Record<string, Tone>} */
-const CONNECTION_TONES = { connecting: 'warn', open: 'ok', offline: 'danger' };
 const THEME_TEXT = {
   system: 'Theme: system',
   light: 'Theme: light',
   dark: 'Theme: dark',
 };
+const THEME_ICONS = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 /**
  * Whether a navigation entry is the page shown (job pages belong to the queue).
@@ -188,51 +188,131 @@ export const Navigation = () =>
   </nav>`;
 
 /**
- * Connection state, this node, who is signed in, and the theme and sign-out
- * buttons.
+ * Up to two letters for an avatar: the first and last word's initials.
+ *
+ * @param {string} name - A person's name, or a passkey's label
+ * @returns {string} e.g. `CW` for Claudio Wunder, `?` for nothing
+ */
+export const initials = name => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters =
+    words.length > 1
+      ? [words[0]?.[0], words.at(-1)?.[0]]
+      : [...(words[0] ?? '')].slice(0, 2);
+
+  return letters.join('').toUpperCase() || '?';
+};
+
+/**
+ * This node: the event stream's state as a dot, its name and version, and
+ * its mode and role. The state's word leads the second line unless the
+ * stream is live, so the name keeps its room; screen readers always hear it.
+ *
+ * @returns {Markup} The node block
+ */
+const NodeBlock = () => {
+  const current = status.value;
+  const state = connection.value;
+  const node = current?.node;
+  const tags = node
+    ? [...new Set([node.mode, node.leader ? 'leader' : null])].filter(Boolean)
+    : [];
+
+  return html`<div class="footer-node">
+    <div class="footer-node-line">
+      <span role="status" class=${classes('live-indicator', state)}>
+        <span class="live-dot" aria-hidden="true"></span>
+        <span class="sr-only">${CONNECTION_TEXT[state]}</span>
+      </span>
+      ${node ? html`<strong class="truncate">${node.name}</strong>` : null}
+      ${
+        node
+          ? html`<a
+              class="footer-version"
+              href=${`${RELEASES_URL}/tag/v${node.version}`}
+              target="_blank"
+              rel="noopener"
+              aria-label=${`v${node.version} release notes`}
+              >v${node.version}</a
+            >`
+          : null
+      }
+    </div>
+    ${
+      tags.length > 0 || state !== 'open'
+        ? html`<div class="footer-tags">
+            ${
+              state === 'open'
+                ? null
+                : html`<span
+                    class=${classes('live-indicator', state)}
+                    aria-hidden="true"
+                    >${CONNECTION_TEXT[state]}</span
+                  >`
+            }
+            ${tags.map(tag => html`<span>${tag}</span>`)}
+          </div>`
+        : null
+    }
+  </div>`;
+};
+
+/**
+ * Who is signed in, with the passkey in a tooltip, and the theme and
+ * sign-out buttons.
+ *
+ * @returns {Markup} The user row
+ */
+const UserRow = () => {
+  const user = authState.value?.user;
+  const passkey = actorLabel(user?.actor);
+  const name = user?.person?.name ?? passkey;
+  const who = html`<span class="avatar" aria-hidden="true"
+      >${initials(name)}</span
+    ><span class="truncate">${name}</span>`;
+
+  return html`<div class="footer-user">
+    ${
+      user?.person && passkey
+        ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
+            <button type="button" class="footer-who">${who}</button>
+          <//>`
+        : html`<span class="footer-who" title=${name}>${who}</span>`
+    }
+    <${Tooltip} content=${THEME_TEXT[theme.value]}>
+      <button
+        type="button"
+        class="ghost icon small"
+        onClick=${cycleTheme}
+        aria-label="Change theme"
+      >
+        <${Icon} name=${THEME_ICONS[theme.value]} />
+      </button>
+    <//>
+    <${Tooltip} content="Sign out">
+      <button
+        type="button"
+        class="ghost icon small"
+        onClick=${signOutOrToast}
+        aria-label="Sign out"
+      >
+        <${Icon} name="logout" />
+      </button>
+    <//>
+  </div>`;
+};
+
+/**
+ * Connection state and this node, then who is signed in with the theme and
+ * sign-out buttons.
  *
  * @returns {Markup} The sidebar footer
  */
-const SidebarFooter = () => {
-  const current = status.value;
-  const user = authState.value?.user;
-  const actor = user?.actor;
-  const passkey = actorLabel(actor);
-  const signedIn = user?.person ? `${user.person.name} · ${passkey}` : passkey;
-
-  return html`<div class="sidebar-footer">
-    <span role="status">
-      <${Badge} tone=${CONNECTION_TONES[connection.value]}>
-        ${CONNECTION_TEXT[connection.value]}
-      <//>
-    </span>
-    ${
-      current
-        ? html`<span
-              >${current.node.name} ·
-              ${current.node.mode}${current.node.leader ? ' · leader' : ''}</span
-            >
-            <span>v${current.node.version}</span>`
-        : null
-    }
-    <span class="truncate" title=${actor}>${signedIn}</span>
-    <div class="row">
-      <button
-        type="button"
-        class="small"
-        onClick=${cycleTheme}
-        aria-label=${`${THEME_TEXT[theme.value]}. Change theme`}
-      >
-        <${Icon}
-          name=${theme.value === 'dark' ? 'moon' : 'sun'}
-        />${THEME_TEXT[theme.value]}
-      </button>
-      <button type="button" class="small" onClick=${signOutOrToast}>
-        <${Icon} name="logout" />Sign out
-      </button>
-    </div>
+export const SidebarFooter = () =>
+  html`<div class="sidebar-footer">
+    <${NodeBlock} />
+    <${UserRow} />
   </div>`;
-};
 
 /**
  * Signs out; a failure becomes a toast.

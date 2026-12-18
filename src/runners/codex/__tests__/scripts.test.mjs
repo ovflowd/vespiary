@@ -272,6 +272,13 @@ describe('codex doctor', () => {
     const manifest = codexInstallManifest(options);
     const path = join(dir, 'runners-codex.json');
     const unit = join(dir, 'vespiary-codex@.service');
+    const runningPool = /** @type {any} */ ({
+      name: 'codex',
+      kind: 'codex',
+      desired: 'running',
+      instances: 0,
+      options: {},
+    });
 
     await writeFile(path, JSON.stringify(manifest));
     await writeFile(
@@ -285,10 +292,11 @@ describe('codex doctor', () => {
      * @returns {Promise<any>} The check
      */
     const serverCheck = async () => {
-      const checks = await codexDoctor({ enabled: true, manifest: path }, [], {
-        systemdDir: dir,
-        polkitRule: join(dir, 'missing.rules'),
-      });
+      const checks = await codexDoctor(
+        { enabled: true, manifest: path },
+        [{ pool: runningPool, slots: [] }],
+        { systemdDir: dir, polkitRule: join(dir, 'missing.rules') }
+      );
 
       return checks.find(
         check => check.name === 'unit vespiary-codex@.service'
@@ -302,5 +310,78 @@ describe('codex doctor', () => {
     await writeFile(unit, renderCodexUnit(manifest, options));
     const current = await serverCheck();
     assert.equal(current?.ok, true);
+  });
+
+  it('keeps a stale server unit a warning when no Codex pool needs it', async () => {
+    const options = codexInstallOptions({ instances: 1 });
+    const manifest = codexInstallManifest(options);
+    const path = join(dir, 'runners-codex-stale.json');
+    const units = join(dir, 'stale-units');
+
+    await mkdir(units, { recursive: true });
+    await writeFile(path, JSON.stringify(manifest));
+    await writeFile(
+      join(units, 'vespiary-codex@.service'),
+      '[Service]\nEnvironmentFile=/var/lib/vespiary-codex/config/%i/codex.env\n'
+    );
+
+    const checks = await codexDoctor({ enabled: true, manifest: path }, [], {
+      systemdDir: units,
+      polkitRule: join(units, 'missing.rules'),
+    });
+    const unit = checks.find(
+      check => check.name === 'unit vespiary-codex@.service'
+    );
+
+    assert.equal(unit?.status, 'warn');
+    assert.doesNotMatch(unit?.detail ?? '', /only needed/);
+  });
+});
+
+describe('codex doctor by its pools', () => {
+  it('notes a missing install when no Codex pool targets this node', async () => {
+    const checks = await codexDoctor(
+      { enabled: true, manifest: join(dir, 'none.json') },
+      []
+    );
+    const install = checks.find(check => check.name === 'codex install');
+
+    assert.equal(install?.status, 'info');
+    assert.equal(install?.ok, true);
+    assert.equal(
+      install?.detail,
+      'not installed: only needed to run pools on this node'
+    );
+  });
+
+  it('warns while the Codex pool is stopped, and fails once it should run', async () => {
+    const pool = /** @type {any} */ ({
+      name: 'codex',
+      kind: 'codex',
+      desired: 'stopped',
+      instances: 0,
+      options: {},
+    });
+    /**
+     * The install check with the pool in one state.
+     *
+     * @param {string} desired - The pool's desired state
+     * @returns {Promise<any>} The check
+     */
+    const installWith = async desired => {
+      const checks = await codexDoctor(
+        { enabled: true, manifest: join(dir, 'none.json') },
+        [{ pool: { ...pool, desired }, slots: [] }]
+      );
+
+      return checks.find(check => check.name === 'codex install');
+    };
+
+    const stopped = await installWith('stopped');
+    assert.equal(stopped?.status, 'warn');
+    assert.equal(stopped?.ok, true);
+
+    const running = await installWith('running');
+    assert.equal(running?.ok, false);
   });
 });

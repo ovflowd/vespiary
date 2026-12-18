@@ -84,7 +84,12 @@ describe('GitHub runner doctor', () => {
     return Object.fromEntries(result.checks.map(item => [item.name, item]));
   };
 
-  it('checks permissions, visibility, outbound access, disk and the cached runner', async () => {
+  /**
+   * Adds a GitHub pool on this node that should run.
+   *
+   * @returns {Promise<void>}
+   */
+  const runningPool = async () => {
     await t.services.runners.addPool({
       node: TEST_NODE_ID,
       kind: 'github',
@@ -93,6 +98,11 @@ describe('GitHub runner doctor', () => {
       secret: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA',
       options: { scope: 'repo:acme/api' },
     });
+    await t.services.runners.setDesired('ci', { desired: 'running' });
+  };
+
+  it('checks permissions, visibility, outbound access, disk and the cached runner', async () => {
+    await runningPool();
 
     let checks = await doctor();
     assert.equal(checks['pool ci permissions']?.ok, true);
@@ -137,6 +147,8 @@ describe('GitHub runner doctor', () => {
       null
     );
     const script = join(runnerLayout(manifest).ciBin, 'slot-credential');
+
+    await runningPool();
 
     let checks = await doctor();
     assert.equal(checks['github slot-credential']?.ok, false);

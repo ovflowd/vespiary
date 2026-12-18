@@ -1,3 +1,5 @@
+/** @import { Check, StyleFormat } from './types.d.ts' */
+
 /**
  * Read-modify-write attempts of a settings section before a version conflict is
  * reported.
@@ -297,6 +299,19 @@ export const JUST_NOW_MS = 45_000;
 export const CANCELLED_EXIT_CODE = 130;
 
 export const STATUS_LABEL_WIDTH = 16;
+
+/**
+ * The colour and mark a check's status prints with.
+ *
+ * @type {Readonly<Record<Check['status'], [StyleFormat, string]>>}
+ */
+export const CHECK_MARKS = Object.freeze({
+  ok: ['green', '✓'],
+  warn: ['yellow', '!'],
+  fail: ['red', '✗'],
+  info: ['cyan', 'i'],
+  skip: ['dim', '-'],
+});
 
 /** `vespiary backup` writes an owner-only file: it holds every secret, encrypted. */
 export const BACKUP_FILE_MODE = 0o600;

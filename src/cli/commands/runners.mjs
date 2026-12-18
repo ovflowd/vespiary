@@ -2,6 +2,7 @@ import { invalid } from '#core/errors.mjs';
 import { findKind, removalText, RUNNER_KIND_IDS } from '#runners/kinds.mjs';
 
 import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
+import { CHECK_MARKS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
 import { registerCodexRunnerCommands } from './runners-codex.mjs';
@@ -125,11 +126,14 @@ const registerDiagnostics = (io, runners) => {
 
     ctx.out.result(body, data => {
       for (const check of data.checks) {
-        if (check.ok) {
-          ctx.out.success(`${check.name}: ${check.detail}`);
-        } else {
-          ctx.out.error(`${check.name}: ${check.detail}`);
-        }
+        const state = /** @type {keyof typeof CHECK_MARKS} */ (
+          check.status ?? (check.ok ? 'ok' : 'fail')
+        );
+        const [color, mark] = CHECK_MARKS[state];
+
+        ctx.out.line(
+          `${ctx.out.style(color, mark)} ${check.name}: ${check.detail}`
+        );
       }
 
       ctx.out.line(

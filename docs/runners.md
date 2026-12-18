@@ -90,6 +90,11 @@ vespiary runners start claude-<node name>
 vespiary runners doctor
 ```
 
+`runners doctor` grades what is missing by the pools on the node: a note when no pool targets it,
+a warning while its pools are stopped, and a failure once one should run and cannot start. An
+outdated or unsafe install, such as a unit from before root handed out its credentials, is at least
+a warning whatever the pools.
+
 A pool starts `stopped`. `--label` names the runners on claude.ai (default: the pool name), one
 word of letters, digits and `._/:@%+=,-`; `--no-mcp` keeps sessions off Vespiary's MCP server;
 `--option key=value` sets a kind option, and `--option key=` puts one back to its default:

@@ -313,11 +313,25 @@ export interface ReconcilerDeps {
   tunnel?: (ctx: ModuleContext) => RunnerTunnel | null;
 }
 
+/**
+ * How a check of `vespiary runners doctor` went. `info`: a part no pool on
+ * this node needs is missing; `warn`: a stopped pool needs it.
+ */
+export type DoctorStatus = 'ok' | 'info' | 'warn' | 'fail';
+
 /** One line of `vespiary runners doctor`. */
 export interface DoctorCheck {
   name: string;
+  /** False only for a failure. */
   ok: boolean;
   detail: string;
+  /** Set by the doctor's answer; without it, `ok` says pass or fail. */
+  status?: DoctorStatus;
+  /**
+   * Found outdated or unsafe, not missing: at least a warning whatever the
+   * pools. Grading drops it.
+   */
+  stale?: boolean;
 }
 
 export interface DoctorOptions {

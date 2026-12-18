@@ -11,6 +11,7 @@ import {
   ErrorNotice,
   Loaded,
   PageHeader,
+  SectionHeader,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -42,16 +43,13 @@ export const ChannelsPanel = () => {
   };
 
   return html`<div class="stack">
-    <div class="row between">
-      <p class="muted">
-        Connect WhatsApp, Telegram, Discord or Slack. Options for every channel,
-        like progress level, approvals, attachments and voice notes, are in
-        <a href=${href('/settings/messaging')}>Settings → messaging</a>.
-      </p>
+    <${SectionHeader}
+      description=${html`Connect WhatsApp, Telegram, Discord or Slack. Options for every channel, like progress level, approvals, attachments and voice notes, are in <a href=${href('/settings/messaging')}>Settings → messaging</a>.`}
+    >
       <button type="button" class="primary" onClick=${() => setAdding(true)}>
         <${Icon} name="plus" />Add channel
       </button>
-    </div>
+    <//>
     <${ErrorNotice} error=${messaging.error} retry=${messaging.reload} />
     <${Loaded}
       loading=${messaging.loading}

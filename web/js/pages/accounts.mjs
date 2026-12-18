@@ -11,6 +11,7 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
+  SectionHeader,
 } from '../components/ui.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
@@ -114,12 +115,9 @@ export const AccountsPanel = () => {
   );
 
   return html`<div class="stack">
-    <div class="row between">
-      <p class="muted">
-        Credentials the agents run with. When a provider has several, they
-        rotate by weight and the one with the most usage left goes first.
-        Accounts that are rate-limited or out of usage are skipped.
-      </p>
+    <${SectionHeader}
+      description="Credentials the agents run with. When a provider has several, they rotate by weight and the one with the most usage left goes first. Accounts that are rate-limited or out of usage are skipped."
+    >
       <button
         type="button"
         class="primary"
@@ -127,7 +125,7 @@ export const AccountsPanel = () => {
       >
         <${Icon} name="plus" />Add account
       </button>
-    </div>
+    <//>
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
     <${Loaded}
       loading=${accounts.loading}

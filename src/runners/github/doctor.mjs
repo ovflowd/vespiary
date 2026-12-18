@@ -37,6 +37,18 @@ const REACH_TIMEOUT_MS = 5000;
 const check = (name, ok, detail) => ({ name, ok, detail });
 
 /**
+ * A failed check that found something outdated or unsafe, not missing.
+ *
+ * @param {string} name - What was checked
+ * @param {string} detail - What was found
+ * @returns {DoctorCheck} The check
+ */
+const staleCheck = (name, detail) => ({
+  ...check(name, false, detail),
+  stale: true,
+});
+
+/**
  * Whether a URL answers at all: any HTTP status means the network path is
  * open.
  *
@@ -81,9 +93,8 @@ const dockerCheck = async () => {
   }
 
   if (rootful) {
-    return check(
+    return staleCheck(
       'github docker',
-      false,
       'rootful Docker is installed too: container jobs and Docker actions bind /var/run/docker.sock, so check that slot users cannot open it (untested)'
     );
   }
@@ -111,14 +122,13 @@ const credentialScriptCheck = text => {
     );
   }
 
-  const current = text.includes(CREDENTIAL_MARK);
+  if (text.includes(CREDENTIAL_MARK)) {
+    return check(name, true, 'current');
+  }
 
-  return check(
+  return staleCheck(
     name,
-    current,
-    current
-      ? 'current'
-      : 'written before it checked the daemon user named at install: run sudo vespiary install runners --kind github again'
+    'written before it checked the daemon user named at install: run sudo vespiary install runners --kind github again'
   );
 };
 
@@ -167,9 +177,8 @@ export const githubInstallChecks = async (manifest, options) => {
 
   if (unitText !== null && !unitText.includes('.register')) {
     checks.push(
-      check(
+      staleCheck(
         'github registration token',
-        false,
         "a persistent runner's job can read its registration token: run sudo vespiary install runners --kind github again"
       )
     );

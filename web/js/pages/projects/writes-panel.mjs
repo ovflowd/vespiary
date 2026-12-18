@@ -8,6 +8,7 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
+  SectionHeader,
   StateBadge,
   Time,
 } from '../../components/ui.mjs';
@@ -134,6 +135,9 @@ export const WritesPanel = () => {
   );
 
   return html`<div class="stack">
+    <${SectionHeader}
+      description="Changes jobs make to file projects, waiting for approval or written back."
+    />
     <${ErrorNotice} error=${writes.error} retry=${writes.reload} />
     <${Loaded}
       loading=${writes.loading}

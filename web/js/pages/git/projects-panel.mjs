@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton, SubmitButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { FormActions, SelectField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -12,10 +13,13 @@ import {
   Empty,
   FormError,
   Loaded,
+  SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import {
   accountFor,
@@ -157,6 +161,19 @@ const ProjectRow = ({ row, data, onEdit }) =>
   </tr>`;
 
 /**
+ * Opens the import dialog on the Projects page, where repositories are
+ * added. Only an owner may import.
+ *
+ * @returns {Markup} The link, or nothing
+ */
+const ImportLink = () =>
+  isAdmin()
+    ? html`<a class="button primary" href=${href('/projects?import=1')}
+        ><${Icon} name="plus" />Import a project</a
+      >`
+    : null;
+
+/**
  * Which account and profile each project's repository uses.
  *
  * @param {{ data: any, loading: boolean, reload: () => Promise<void> }} props
@@ -174,10 +191,22 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
   };
 
   return html`<div class="stack">
+    <${SectionHeader}
+      description="Which account and profile each project's repository uses."
+    >
+      <${ImportLink} />
+    <//>
     <${Loaded}
       loading=${loading}
       empty=${rows.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No projects yet">Add a project first.<//><//>`}
+      fallback=${html`<${Card}
+        ><${Empty} title="No projects yet"
+          ><p>
+            Import a repository on the Projects page, then pick its account and
+            profile here.
+          </p>
+          <div class="row"><${ImportLink} /></div><//
+      ><//>`}
     >
       <${DataTable}
         card=${true}

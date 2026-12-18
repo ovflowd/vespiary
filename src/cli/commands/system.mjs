@@ -1,6 +1,6 @@
 import { VERSION } from '#core/version.mjs';
 
-import { STATUS_LABEL_WIDTH } from '../constants.mjs';
+import { CHECK_MARKS, STATUS_LABEL_WIDTH } from '../constants.mjs';
 import { bind, clientOptions, optionPath } from '../context.mjs';
 import { runDoctor } from '../doctor/index.mjs';
 import { formatTime } from '../format.mjs';
@@ -10,17 +10,8 @@ import { registerInstallCommands } from './install.mjs';
 import { registerInternalCommands } from './internal.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Check, Io, Output, StyleFormat } from '../types.d.ts' */
+/** @import { Check, Io, Output } from '../types.d.ts' */
 /** @import { SetupCodeResult } from '../init/types.d.ts' */
-
-/** @type {Record<Check['status'], [StyleFormat, string]>} */
-const CHECK_MARKS = {
-  ok: ['green', '✓'],
-  warn: ['yellow', '!'],
-  fail: ['red', '✗'],
-  info: ['cyan', 'i'],
-  skip: ['dim', '-'],
-};
 
 /**
  * Describes the node line of `vespiary status`.
