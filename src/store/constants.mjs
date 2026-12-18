@@ -8,6 +8,18 @@ export const STATEMENT_CACHE_SIZE = 200;
 /** How long SQLite waits on a lock held by another connection. */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000;
 
+/** The mode of the database and its -wal and -shm: the daemon's alone. */
+export const SQLITE_FILE_MODE = 0o600;
+
+/** This process's open descriptors, as links to what each one holds. */
+export const PROC_FD_DIR = '/proc/self/fd';
+
+/** Every file lock on the host, with the pid that holds it. */
+export const PROC_LOCKS_FILE = '/proc/locks';
+
+/** How Linux ends the link of a descriptor whose file was deleted. */
+export const DELETED_LINK_SUFFIX = ' (deleted)';
+
 export const SQLITE_CONSTRAINT_UNIQUE = 2067;
 export const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
 

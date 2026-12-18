@@ -3,7 +3,12 @@ import type { Logger } from 'pino';
 import type { Settings, SettingsSection } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Clock, Paths, Secrets, VespiaryEvent } from '#core/types.d.ts';
-import type { SqlValue, Store, TxOptions } from '#store/types.d.ts';
+import type {
+  SqlValue,
+  Store,
+  StoreFileHealth,
+  TxOptions,
+} from '#store/types.d.ts';
 
 import type { createAccountsService } from './accounts.mjs';
 import type { createApprovalsService } from './approvals.mjs';
@@ -253,7 +258,11 @@ export interface Services {
   webSessions: WebSessionsService;
   kv: KvService;
   leases: LeasesService;
-  health: { ping(): Promise<void> };
+  health: {
+    ping(): Promise<void>;
+    /** Which of a SQLite store's files the daemon holds unlocked or deleted; null where it cannot tell. */
+    files(): Promise<StoreFileHealth | null>;
+  };
 }
 
 export interface SettingsEntry {

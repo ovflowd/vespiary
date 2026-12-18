@@ -33,12 +33,14 @@ export const DRIVERS = /** @type {StoreDriver[]} */ (
  * declare it with `await using`.
  *
  * @param {TestStore['store']} store - The opened store
+ * @param {string | null} path - The SQLite file, null for postgres
  * @param {() => Promise<void>} cleanup - Closes the store and removes what
  * backs it
  * @returns {TestStore} The disposable test store
  */
-const disposableStore = (store, cleanup) => ({
+const disposableStore = (store, path, cleanup) => ({
   store,
+  path,
   cleanup,
   [Symbol.asyncDispose]: cleanup,
 });
@@ -52,16 +54,14 @@ const disposableStore = (store, cleanup) => ({
  */
 const createSqliteStore = async options => {
   const dir = await mkdtempDisposable(join(tmpdir(), 'vespiary-store-'));
-  const store = openStore({
-    driver: 'sqlite',
-    path: join(dir.path, 'test.db'),
-  });
+  const path = join(dir.path, 'test.db');
+  const store = openStore({ driver: 'sqlite', path });
 
   if (options.migrate ?? true) {
     await migrate(store);
   }
 
-  return disposableStore(store, async () => {
+  return disposableStore(store, path, async () => {
     await store.close();
     await dir.remove();
   });
@@ -85,7 +85,7 @@ const createPostgresStore = async (url, options) => {
     await migrate(store);
   }
 
-  return disposableStore(store, async () => {
+  return disposableStore(store, null, async () => {
     await store.close();
     await admin.exec(`DROP SCHEMA ${schema} CASCADE`);
     await admin.close();

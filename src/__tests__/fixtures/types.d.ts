@@ -26,6 +26,8 @@ export type StoreDriver = 'sqlite' | 'postgres';
 
 export interface TestStore extends AsyncDisposable {
   store: Store;
+  /** The SQLite database file, null for postgres. */
+  path: string | null;
   /** Closes the store and drops its file or schema; the same as disposing. */
   cleanup(): Promise<void>;
 }
@@ -45,6 +47,8 @@ export interface TestServicesOptions {
 export interface TestServices extends AsyncDisposable {
   services: Services;
   store: Store;
+  /** The SQLite database file, null for postgres. */
+  storePath: string | null;
   clock: ManualClock;
   events: ReturnType<typeof createEventBus>;
   /** Every event published so far, oldest first. */

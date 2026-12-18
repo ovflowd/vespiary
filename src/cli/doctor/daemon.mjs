@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { hasErrorCode } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { storeFilesProblem } from '#store/files-watch.mjs';
 import { openStore, pingStore } from '#store/index.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
@@ -84,6 +85,32 @@ const readyCheck = async (client, config) => {
 };
 
 /**
+ * Whether the daemon holds SQLite's locks on its database files and none of
+ * them was deleted under it, as its status reports. No check where it cannot
+ * tell: PostgreSQL, a platform without `/proc`, or an older daemon.
+ *
+ * @param {any} status - `GET /status`
+ * @returns {Check | null} The check, or null
+ */
+export const storeFilesCheck = status => {
+  const files = status?.store?.files;
+
+  if (!files) {
+    return null;
+  }
+
+  const problem = storeFilesProblem(files);
+
+  return {
+    id: 'store-files',
+    label: 'store files',
+    status: problem?.level ?? 'ok',
+    detail:
+      problem?.text ?? "the daemon holds SQLite's locks on its database files",
+  };
+};
+
+/**
  * Every settings section's value.
  *
  * @param {Client} client - The daemon
@@ -101,8 +128,10 @@ const readSettings = async client => {
 };
 
 /**
- * Store check without a daemon: opens it (sqlite only if the file exists, so
- * doctor never creates one).
+ * Store check without a daemon. Nothing but the daemon may open a SQLite
+ * store, and a daemon that does not answer may still be running (its event
+ * loop busy with a large backup, say), so doctor only says whether the file
+ * exists. PostgreSQL is checked over its own connection.
  *
  * @param {BootstrapConfig} config - The bootstrap config
  * @returns {Promise<Check>} The store check
@@ -120,6 +149,12 @@ const directStoreCheck = async config => {
         detail: `${config.store.url} does not exist yet (run vespiary init)`,
       };
     }
+
+    return {
+      ...check,
+      status: 'skip',
+      detail: `${config.store.url} is checked only through the daemon, the one program that may open it`,
+    };
   }
 
   const store = openStore({
@@ -181,14 +216,15 @@ const readDaemon = async (client, config, state) => {
   );
 
   const store = await readyCheck(client, config);
+  const files = storeFilesCheck(state.status);
 
-  state.checks.push(store);
+  state.checks.push(store, ...(files ? [files] : []));
 };
 
 /**
  * Checks the daemon and its store, and reads what the later checks need. An
  * unreachable daemon fails (nothing runs jobs or answers chat without it) and
- * the store is then checked directly.
+ * the store is then checked without it, as far as that is safe.
  *
  * @param {() => Promise<Client>} connect - Connects to the daemon
  * @param {BootstrapConfig | null} config - The bootstrap config

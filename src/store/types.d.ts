@@ -27,10 +27,20 @@ export interface TxOptions {
   retries?: number;
 }
 
+/** What is wrong with this process's hold on a SQLite store's files, by file name. */
+export interface StoreFileHealth {
+  /** Files it has open that were deleted: what it writes there is lost. */
+  deleted: string[];
+  /** The database or -shm open without SQLite's lock: other programs think it is not in use. */
+  unlocked: string[];
+}
+
 export interface Store extends Queryable {
   driver: StoreDriver;
   tx<T>(fn: (db: Queryable) => Promise<T>, options?: TxOptions): Promise<T>;
   inTx(): boolean;
+  /** SQLite on Linux: the files this process holds unlocked or deleted. Null elsewhere. */
+  inspectFiles(): Promise<StoreFileHealth | null>;
   close(): Promise<void>;
 }
 

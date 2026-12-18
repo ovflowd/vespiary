@@ -64,6 +64,7 @@ export const createTestServices = async (options = {}) => {
   return {
     services,
     store,
+    storePath: testStore.path,
     clock,
     events,
     recorded,

@@ -47,6 +47,17 @@ The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL wh
 share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
 action does the same thing wherever you start it.
 
+SQLite runs it in WAL mode and locks
+it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon
+opened and closed a descriptor of its own on `vespiary.db` or `vespiary.db-shm`, it would drop
+every lock SQLite holds there, and another program would take the database for unused, rebuild
+`-shm` under the daemon (`SIGBUS`) or delete `-wal` and `-shm` on exit while the daemon still
+writes to them. So only SQLite opens these files; the store makes them owner-only by path when it
+opens them. On Linux the daemon checks at start and every minute, from `/proc/self/fd` and
+`/proc/locks`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the three
+files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports it
+under `store.files`, and `vespiary doctor` as `store files`.
+
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Everything else refers to them as `secret:<id>`, and the API never returns
 their values ([Secrets](security.md#secrets)).

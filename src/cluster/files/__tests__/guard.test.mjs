@@ -11,6 +11,7 @@ import {
   relativeSegments,
   rootProblem,
 } from '../guard.mjs';
+import { protectedPathsOf } from '../node.mjs';
 
 /**
  * The error code a call throws.
@@ -182,6 +183,34 @@ describe('rootProblem', () => {
       /own files/
     );
     assert.match(String(rootProblem('/etc/vespiary', where)), /own files/);
+  });
+
+  it("counts a SQLite store outside the home among Vespiary's own files", () => {
+    const own = protectedPathsOf(
+      /** @type {any} */ ({
+        config: {
+          configFile: '/etc/vespiary/config.yaml',
+          store: { driver: 'sqlite', url: '/srv/data/vespiary.db' },
+        },
+        paths: { home: '/home/me/.vespiary' },
+      })
+    );
+    const shared = protectedPathsOf(
+      /** @type {any} */ ({
+        config: {
+          configFile: null,
+          store: { driver: 'postgres', url: 'postgres://db/vespiary' },
+        },
+        paths: { home: '/home/me/.vespiary' },
+      })
+    );
+
+    assert.match(
+      String(rootProblem('/srv/data', { ...where, protectedPaths: own })),
+      /own files/
+    );
+    assert.ok(own.includes('/srv/data/vespiary.db-shm'));
+    assert.deepEqual(shared, ['/home/me/.vespiary']);
   });
 
   it('refuses a Windows drive root and the profile folder', () => {

@@ -285,6 +285,13 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
     },
 
     /**
+     * Nothing to check: the database server keeps the files.
+     *
+     * @returns {Promise<null>} Always null
+     */
+    inspectFiles: async () => null,
+
+    /**
      * Ends the pool; later calls are no-ops.
      *
      * @returns {Promise<void>}

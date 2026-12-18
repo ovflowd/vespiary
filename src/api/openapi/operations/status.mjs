@@ -27,7 +27,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Show the instance at a glance',
     description:
-      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with.",
+      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell.",
     roles: READ,
   },
   {

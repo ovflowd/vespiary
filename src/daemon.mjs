@@ -17,6 +17,7 @@ import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createServices } from '#services/index.mjs';
+import { createStoreFilesWatch } from '#store/files-watch.mjs';
 import { openStore, readStoreTime } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 
@@ -155,15 +156,18 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
 
 /**
  * Starts the core periodic tasks: lease reclaim, approval expiry, the node
- * heartbeat, housekeeping, clock sync and the remote event tail.
+ * heartbeat, housekeeping, the check of the store's files, clock sync and the
+ * remote event tail.
  *
  * @param {ModuleContext} ctx - The module context
  * @param
- * {{ store: Store, storeClock: StoreClock | null, intervals: typeof DEFAULT_INTERVALS, shutdown: Shutdown }}
- * core - The store, its clock, the intervals and the teardown
+ * {{ store: Store, storeClock: StoreClock | null, intervals: typeof DEFAULT_INTERVALS, shutdown: Shutdown, checkFiles: () => Promise<void> }}
+ * core - The store, its clock, the intervals, the teardown and the check of
+ * the store's files
  * @returns {void}
  */
-const startTimers = (ctx, { store, storeClock, intervals, shutdown }) => {
+const startTimers = (ctx, core) => {
+  const { store, storeClock, intervals, shutdown } = core;
   const { services, log } = ctx;
 
   /**
@@ -199,6 +203,7 @@ const startTimers = (ctx, { store, storeClock, intervals, shutdown }) => {
     await services.webSessions.pruneExpired();
     await services.tokens.prune();
   });
+  periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 
   if (storeClock) {
     periodic('clock-sync', intervals.clockSyncMs, () => storeClock.sync());
@@ -459,9 +464,11 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   shutdown.defer(() => rm(paths.pidfile, { force: true }));
 
   const intervals = { ...DEFAULT_INTERVALS, ...options.intervals };
+  const checkFiles = createStoreFilesWatch(store, log);
 
-  startTimers(ctx, { store, storeClock, intervals, shutdown });
+  startTimers(ctx, { store, storeClock, intervals, shutdown, checkFiles });
   await startLeadership(elector, registry, { log, shutdown });
+  await checkFiles();
 
   if (options.handleSignals ?? true) {
     handleSignals(log, shutdown, options.exit);

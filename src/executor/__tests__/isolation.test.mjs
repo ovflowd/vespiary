@@ -14,6 +14,7 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
+import { runSqlitePeer } from '#test/sqlite-peer.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
@@ -299,4 +300,54 @@ describe('isolated executor (executor.agentUser)', () => {
     const after = await h.services.jobs.get(job.id);
     assert.equal(after.state, 'queued');
   });
+
+  it(
+    "closes the home without opening the store's files, so SQLite keeps its locks",
+    { skip: process.platform !== 'linux' },
+    async t => {
+      const h = await createExecutorHarness();
+      const socket = join(h.paths.home, 'launch.sock');
+      const server = await startAgentLauncher(socket, h.paths.home);
+      const store = String(h.storePath);
+      const umask = process.umask(0o007);
+      const executor = h.executor({ isolation: { socket, uid } });
+      t.after(async () => {
+        await executor.stop();
+        server.close();
+        process.umask(umask);
+        await h.cleanup();
+      });
+      await h.services.kv.set('test', 'before', 1);
+      await executor.start();
+      const status = await executor.status();
+      assert.equal(status.ready, true, String(status.notReady));
+      const files = await h.store.inspectFiles();
+      assert.deepEqual(
+        files,
+        { deleted: [], unlocked: [] },
+        'the daemon still holds its locks once ready'
+      );
+      const mode = await stat(store);
+      assert.equal(mode.mode & 0o777, 0o600, 'the store tightened them');
+
+      // What an upgrade runbook's sqlite3 did: another program opens the
+      // database, reads, and closes it when it exits.
+      const read = await runSqlitePeer(
+        store,
+        'read',
+        "SELECT count(*) AS n FROM kv WHERE namespace = 'test'"
+      );
+      assert.equal(read.rows?.[0]?.n, 1);
+      const wal = await pathExists(`${store}-wal`);
+      const shm = await pathExists(`${store}-shm`);
+      assert.deepEqual([wal, shm], [true, true], 'its exit deletes neither');
+      await h.services.kv.set('test', 'after', 2);
+      const seen = await runSqlitePeer(
+        store,
+        'read',
+        "SELECT count(*) AS n FROM kv WHERE namespace = 'test'"
+      );
+      assert.equal(seen.rows?.[0]?.n, 2, 'later writes reach the database');
+    }
+  );
 });

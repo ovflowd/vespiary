@@ -118,9 +118,17 @@ export const claudeStream = result =>
  * @returns {Promise<ModuleContext>} The context
  */
 const createExecutorContext = async test => {
-  const config = await loadBootstrapConfig({
+  const loaded = await loadBootstrapConfig({
     env: { VESPIARY_HOME: test.paths.home, VESPIARY_LISTEN_PORT: '0' },
   });
+  // The store the services use, as a daemon's config names its own: what the
+  // executor does to the home must find the real database there.
+  const config = test.storePath
+    ? {
+        ...loaded,
+        store: { driver: /** @type {const} */ ('sqlite'), url: test.storePath },
+      }
+    : loaded;
 
   return {
     config,

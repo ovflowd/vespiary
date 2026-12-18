@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtempDisposable,
+  readdir,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -7,6 +13,7 @@ import { after, before, describe, it } from 'node:test';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { agentCheck, agentChecks, providerRoles } from '../doctor/agents.mjs';
+import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
 import { nodeVersionOk } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
@@ -85,6 +92,63 @@ describe('doctor checks', () => {
   });
 });
 
+describe("the store's files in doctor", () => {
+  it('is ok while the daemon holds its locks, and says what to do otherwise', () => {
+    const held = storeFilesCheck({
+      store: { driver: 'sqlite', files: { deleted: [], unlocked: [] } },
+    });
+    const unlocked = storeFilesCheck({
+      store: {
+        driver: 'sqlite',
+        files: { deleted: [], unlocked: ['vespiary.db-shm'] },
+      },
+    });
+    const deleted = storeFilesCheck({
+      store: {
+        driver: 'sqlite',
+        files: { deleted: ['vespiary.db-wal'], unlocked: [] },
+      },
+    });
+
+    assert.equal(held?.status, 'ok');
+    assert.equal(unlocked?.status, 'warn');
+    assert.match(String(unlocked?.detail), /Restart the daemon/);
+    assert.equal(deleted?.status, 'fail');
+    assert.match(String(deleted?.detail), /lost unless it stops cleanly/);
+  });
+
+  it('has no check where the daemon cannot tell', () => {
+    assert.equal(
+      storeFilesCheck({ store: { driver: 'postgres', files: null } }),
+      null
+    );
+    assert.equal(storeFilesCheck({ node: {} }), null, 'an older daemon');
+  });
+
+  it('never opens a SQLite store when the daemon does not answer', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
+    const url = join(dir.path, 'vespiary.db');
+    const bytes = Buffer.from('not a database, so opening it would fail');
+
+    await writeFile(url, bytes);
+
+    const state = await daemonChecks(
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      /** @type {any} */ ({ store: { driver: 'sqlite', url } })
+    );
+    const store = state.checks.find(check => check.id === 'store');
+    const content = await readFile(url);
+    const files = await readdir(dir.path);
+
+    assert.equal(store?.status, 'skip');
+    assert.match(String(store?.detail), /only through the daemon/);
+    assert.deepEqual(content, bytes);
+    assert.deepEqual(files, ['vespiary.db']);
+  });
+});
+
 describe('vespiary doctor', () => {
   /** @type {TestDaemon} */
   let d;
@@ -132,7 +196,7 @@ describe('vespiary doctor', () => {
     assert.equal(result.code, report.ok ? 0 : 1);
   });
 
-  it('checks the store directly when the daemon is down and reports missing agents', async () => {
+  it('fails without the daemon and reports missing agents', async () => {
     const empty = await fakeBin(`${temp.dir}/none`, {});
     const result = await cli(['doctor', '--json'], {
       env: {
