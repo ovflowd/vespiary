@@ -135,10 +135,15 @@ const checkCredential = async (deps, account, repo, source) => {
   try {
     const services = { git: deps.git, secrets: deps.secretsService };
     const host = hostDeps(deps);
-    const transport = await transportFor({ services, host }, account, repo);
+    const { transport, checkCurrent } = await transportFor(
+      { services, host },
+      account,
+      repo
+    );
     try {
       const prepared = await prepareTransport(deps.paths.home, transport);
       try {
+        await checkCurrent?.();
         const enabled = await probePush(source, prepared.env);
         return enabled;
       } finally {

@@ -1062,7 +1062,17 @@ Who sees what:
   instead of the desktop keyring, and never reads or changes the daemon user's own logins. Only
   the link and the code are taken from its output; the token is read with `gh auth token` or
   glab's credential helper, never logged, and kept encrypted as the account's secret for nodes that
-  do not hold the login. Anyone who can read `$VESPIARY_HOME` can read the token, as with the
+  do not hold the login. The master key protects the shared access token, its expiry, the owner
+  node ID and the last refresh time. Only the owner runs the CLI and holds its refresh credentials.
+  Members require more than 60 seconds of remaining lifetime after refresh, at grant dispatch
+  and at transport preparation to allow for residual clock skew and satellite delivery. This margin
+  cannot cover an arbitrarily delayed git operation. A satellite refuses a grant too close to
+  expiry at preparation. If the token expires later, the host can reject git authentication
+  and the operation fails. The satellite cannot refresh the login locally. A missed
+  30-minute refresh raises a warning after five minutes of grace.
+  When GitHub gives no expiry, a verified identity from its user endpoint allows
+  sharing for one hour. Repeating sign-in moves ownership and replaces the shared record. The
+  old member removes its unused local login on restart. Anyone who can read `$VESPIARY_HOME` can read the token, as with the
   master key. A gh token carries gh's default scopes (`repo`, `read:org`, `gist`), so like other
   GitHub sign-ins it is never handed to jobs. Logins that no account uses are removed when the
   daemon starts and when their account is removed; while any `cli` account's record cannot be

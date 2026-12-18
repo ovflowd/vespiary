@@ -150,6 +150,9 @@ export const CLI_LOGINS_DIR = 'cli-logins';
 export const CLI_LOGIN_CODE_WAIT_MS = 30_000;
 export const CLI_LOGIN_TIMEOUT_MS = 15 * MINUTE_MS;
 export const CLI_LOGIN_POLL_MS = 2000;
+
+/** Remaining lifetime reserved for satellite delivery and residual clock skew. */
+export const CLI_MARGIN_MS = MINUTE_MS;
 export const CLI_TOKEN_TIMEOUT_MS = 20_000;
 
 /** The OpenPGP status line git looks for. */

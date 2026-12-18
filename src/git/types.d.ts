@@ -128,6 +128,7 @@ export type Transport =
       username: string;
       password: string;
       expiresAt: number | null;
+      refreshDetail?: string;
     }
   | { kind: 'ssh'; host: string; privateKey: string };
 
@@ -176,6 +177,7 @@ export type FetchLike = (
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    redirect?: RequestRedirect;
   }
 ) => Promise<Response>;
 
@@ -205,6 +207,7 @@ export interface KeyListing {
 /** What the host clients and checks need. */
 export interface HostDeps {
   node?: string;
+  nodeId?: string;
   fetch: FetchLike;
   now: () => number;
   /** Reuses public key listings across checks; none in most tests. */

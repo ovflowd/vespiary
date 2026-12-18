@@ -27,6 +27,7 @@ const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .toString();
 
 const host = createFakeHost({
+  'GET https://api.github.com/user': { body: { login: 'octocat' } },
   'GET https://api.github.com/repos/acme/web/installation': { body: { id: 3 } },
   'POST https://api.github.com/app/installations/3/access_tokens': call => ({
     status: 201,

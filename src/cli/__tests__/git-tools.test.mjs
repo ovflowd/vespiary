@@ -43,7 +43,9 @@ const run = async (args, options = {}) => {
 };
 
 before(async () => {
-  const host = createFakeHost({});
+  const host = createFakeHost({
+    'GET https://api.github.com/user': { body: { login: 'octocat' } },
+  });
   d = await startTestDaemon({
     modules: [
       createGitModule({ fetch: host.fetch, gh: FAKE_CLI }),

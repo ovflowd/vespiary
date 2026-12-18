@@ -455,6 +455,9 @@ Each release's notes are its section of this file (see
   unavailable accounts or rejected models. The queue shows why a job switched, and reruns
   keep the original model.
 
+- Git accounts signed in with gh or glab now refresh across cluster members. If the shared token
+  expires, Vespiary tells you which member holds the login and when it last refreshed.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

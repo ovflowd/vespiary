@@ -492,10 +492,16 @@ vespiary git map ls
 `--cli-login` needs gh or glab on the node that holds the store (`vespiary install tools gh,glab`).
 The daemon runs `gh auth login --web` or `glab auth login --device` there with a home of its own,
 `$VESPIARY_HOME/git/cli-logins/<name>/` (0700), so the daemon user's own gh and glab logins and
-the desktop keyring are never read or changed. The account (method `cli`) reads its token from that
-login each time it is used, which has the CLI refresh an expiring one, and keeps a copy for the
-nodes that do not hold the login. Signing the same label in again replaces the login; removing the
-account deletes it. A `cli` account cannot take a token with `git accounts set --secret`: sign it in
+the desktop keyring are never read or changed.
+
+The member that completed sign-in owns the login. It reads the token from gh or glab on every
+use, at startup and every 30 minutes. Other members, including a satellite's primary, can use
+the encrypted copy until its expiry. If the owner misses a refresh, `vespiary doctor` and
+`git accounts test` report the problem. After expiry, the error names the owner and its last
+successful refresh. Restart that member or sign the same label in again on another member to
+move ownership. Removing the account deletes its local login.
+
+A `cli` account cannot take a token with `git accounts set --secret`: sign it in
 again instead, and `--cli-login` refuses `--secret`, `--from-gh`, `--from-glab`, `--method` and the
 other secret flags. glab signs in to a self-managed GitLab only with glab's own OAuth application
 registered there or the client id of one the instance has (`--client-id`), and with `--api-url`

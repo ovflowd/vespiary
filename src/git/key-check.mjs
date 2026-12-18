@@ -1,4 +1,4 @@
-import { accountSecret, httpsToken, parseOauthSecret } from './credentials.mjs';
+import { apiCredential } from './credentials.mjs';
 import { whoami } from './hosts.mjs';
 import { findGithubLogin, findSigningKey } from './key-listing.mjs';
 import { gpgFingerprints, keyTools, sshKeyBody } from './keys.mjs';
@@ -220,27 +220,6 @@ export const keySource = async (services, profile) => {
 };
 
 /**
- * The token an account asks its host who it is with.
- *
- * @param {KeyCheckDeps} deps - Services and host access
- * @param {GitAccountRecord} account - A `token`, `oauth` or `cli` account
- * @returns {Promise<string>} The token
- */
-const bearerToken = async (deps, account) => {
-  if (account.method === 'cli') {
-    const { token } = await httpsToken(deps, account);
-
-    return token;
-  }
-
-  const secret = await accountSecret(deps.services, account);
-
-  return account.method === 'oauth'
-    ? parseOauthSecret(secret).accessToken
-    : secret;
-};
-
-/**
  * Who signs for a profile on its host: the login a noreply email's id has
  * now, the user the profile names, or who its account's token is.
  *
@@ -267,8 +246,8 @@ const signerOf = async (deps, source) => {
   }
 
   const account = /** @type {GitAccountRecord} */ (source.account);
-  const token = await bearerToken(deps, account);
-  const user = await whoami(deps.host, account, token);
+  const { token, apiHost } = await apiCredential(deps, account);
+  const user = await whoami(apiHost, account, token);
 
   return { login: user.login, userId: user.userId };
 };
