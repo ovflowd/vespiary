@@ -24,7 +24,7 @@ const CHAT_PREFIX = 'web:';
  * carries it: it is never written to the events log, and the stream sends it
  * to that person's sessions alone.
  */
-export const WEB_CHAT_EVENT = 'webchat.message';
+const WEB_CHAT_EVENT = 'webchat.message';
 
 /**
  * The private chat of one person on the dashboard.

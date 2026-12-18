@@ -25,7 +25,7 @@ const METHODS = /** @type {Record<string, string>} */ ({
  * @param {any} account - The account
  * @returns {string | null} The login, without `@`
  */
-export const accountLogin = account =>
+const accountLogin = account =>
   account.username ?? account.lastCheck?.login ?? null;
 
 /**

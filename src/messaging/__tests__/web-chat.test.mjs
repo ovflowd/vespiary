@@ -670,7 +670,10 @@ describe('dashboard chat', () => {
     );
     await send(other.headers, 'POST', '/messages', { json: { text: 'hi' } });
     await waitUntil(() => otherStream.text().includes('webchat.message'));
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // The owner sees the inbound activity after the private chat notification.
+    await waitUntil(() =>
+      ownerStream.text().includes('event: messaging.inbound')
+    );
 
     ownerStream.close();
     otherStream.close();

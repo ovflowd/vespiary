@@ -1198,9 +1198,15 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     });
     const bus = d.daemon.ctx.events;
     const listening = bus.listenerCount('*');
+    let output = '';
     const pending = cli(
       ['logs', '--follow', '--json', '--category', 'alerts', '--limit', '1'],
-      { env }
+      {
+        env,
+        onStdout(text) {
+          output += text;
+        },
+      }
     );
 
     await waitUntil(() => bus.listenerCount('*') > listening);
@@ -1208,8 +1214,13 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     await d.services.eventsLog.append('alert', {
       data: { level: 'warn', kind: 'test', text: 'while following' },
     });
-    await new Promise(resolve => setTimeout(resolve, 500));
-    process.emit('SIGINT');
+    try {
+      await waitUntil(() => output.includes('while following'), {
+        what: 'the live alert on stdout',
+      });
+    } finally {
+      process.emit('SIGINT');
+    }
 
     const result = await pending;
     const lines = result.stdout

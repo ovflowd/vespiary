@@ -19,7 +19,7 @@ import { UsageAndLoad } from './job/usage-and-load.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-export const FILE_TABS = [
+const FILE_TABS = [
   { id: 'output', label: 'Output' },
   { id: 'log', label: 'Stderr' },
   { id: 'setup', label: 'Setup' },

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes as elements } from '../../../__tests__/nodes.mjs';
+
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
   location: { hash: '#/integrations/git?tab=signing' },
@@ -8,24 +10,6 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const { SignerState, signerDetail } = await import('../signer-panel.mjs');
-
-/**
- * Every element of a rendered tree, depth first.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any[]} The elements
- */
-const elements = node => {
-  if (node === null || typeof node !== 'object') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(elements);
-  }
-
-  return [node, ...[node.props?.children].flat().flatMap(elements)];
-};
 
 describe('signerDetail', () => {
   it('hides the bare "ok" of a reachable signer', () => {

@@ -17,7 +17,7 @@ export const HISTORY_PAGE = 50;
 export const HISTORY_STATES = ['succeeded', 'failed', 'cancelled'];
 
 /** Why deleting all matching jobs is off while a search narrows the list. */
-export const SEARCH_BLOCKS_DELETE =
+const SEARCH_BLOCKS_DELETE =
   'Clear the search first: this deletes every finished job of the project and state, not only the ones found.';
 
 /**

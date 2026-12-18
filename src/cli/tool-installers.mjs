@@ -138,7 +138,7 @@ const step = (command, args) => ({
  * @param {NodeJS.ProcessEnv} env - The environment
  * @returns {string} The directory
  */
-export const userBinDir = env =>
+const userBinDir = env =>
   env.XDG_BIN_HOME || join(env.HOME || homedir(), '.local', 'bin');
 
 /**

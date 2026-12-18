@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { waitingForMemory } from '#executor/limits.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -12,16 +12,6 @@ before(async () => {
   d = await startTestDaemon();
 });
 after(() => d.stop());
-
-/**
- * @param {Response} response
- * @param {number} status
- */
-async function expectJson(response, status) {
-  const text = await response.text();
-  assert.equal(response.status, status, text);
-  return text ? JSON.parse(text) : null;
-}
 
 describe('API server', () => {
   it('serves health and readiness without auth', async () => {

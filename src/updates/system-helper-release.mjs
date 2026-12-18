@@ -24,7 +24,7 @@ const MAX_SIGNATURE_BYTES = 16 * 1024;
 const MAX_KEYRING_BYTES = 1024 * 1024;
 
 /** How long one download, and unpacking the tarball, may take. */
-export const NODE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+const NODE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const NODE_UNPACK_TIMEOUT_MS = 10 * 60_000;
 
 const GPGV = '/usr/bin/gpgv';
@@ -226,7 +226,7 @@ export const sha256File = async path => {
  * output
  * @returns {boolean} True when the signature is good
  */
-export const signatureGood = ({ code, output }) => {
+const signatureGood = ({ code, output }) => {
   const status = new Set(
     output
       .split('\n')

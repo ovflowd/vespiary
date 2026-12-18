@@ -86,8 +86,7 @@ export const requiredBytes = sizeBytes =>
  * @param {number} bytes - Bytes
  * @returns {string} `16 GB`
  */
-export const gigabytes = bytes =>
-  `${Math.max(1, Math.round(bytes / 2 ** 30))} GB`;
+const gigabytes = bytes => `${Math.max(1, Math.round(bytes / 2 ** 30))} GB`;
 
 /**
  * How much memory the node's GPU can use for a model: Apple silicon shares

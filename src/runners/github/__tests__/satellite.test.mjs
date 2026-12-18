@@ -669,23 +669,31 @@ describe('GitHub Actions pools on a satellite', () => {
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
   });
 
-  it('reconciles this node while a satellite does not answer, and other satellites side by side', async () => {
-    await addRunning();
-    hooks = { before: () => new Promise(() => {}) };
+  it(
+    'reconciles this node while a satellite does not answer',
+    { timeout: 5000 },
+    async () => {
+      await addRunning();
+      const asked = Promise.withResolvers();
+      const reply = Promise.withResolvers();
+      hooks = {
+        before() {
+          asked.resolve(undefined);
+          return reply.promise;
+        },
+      };
 
-    const hung = reconciler.satellites();
-
-    await waitUntil(() => calls.length === 1, { what: 'the satellite asked' });
-
-    const settled = await Promise.race([
-      reconciler.tick().then(() => 'ticked'),
-      new Promise(resolve => setTimeout(resolve, 2000, 'stuck')),
-    ]);
-
-    assert.equal(settled, 'ticked', 'the local tick never waits on it');
-    assert.equal(calls.length, 1, 'the tick asked the satellite nothing');
-    void hung;
-  });
+      const pending = reconciler.satellites();
+      await asked.promise;
+      try {
+        await reconciler.tick();
+        assert.equal(calls.length, 1, 'the tick asked the satellite nothing');
+      } finally {
+        reply.resolve(undefined);
+        await pending;
+      }
+    }
+  );
 
   it('records the pass when a start fails, backs the slot off and starts it later', async () => {
     const pool = await addRunning();

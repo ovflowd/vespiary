@@ -10,7 +10,7 @@ import { KV_NAMESPACE } from '../constants.mjs';
  * @param {string} nodeId - The node
  * @returns {string} The key
  */
-export const advisoryAlertKey = nodeId => `advisory-alert:${nodeId}`;
+const advisoryAlertKey = nodeId => `advisory-alert:${nodeId}`;
 
 /**
  * The advisories of a report that a newer version fixes, as
@@ -37,7 +37,7 @@ export const fixableIds = report =>
  * @param {string[]} previous - The ids named before
  * @returns {string[]} The ids still unknown
  */
-export const heldIds = (report, previous) =>
+const heldIds = (report, previous) =>
   report.advisories?.error
     ? previous.filter(id =>
         report.items.some(

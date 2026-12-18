@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,4 +102,34 @@ export const startTestDaemon = async (options = {}) => {
     stop,
     [Symbol.asyncDispose]: stop,
   };
+};
+
+/**
+ * Reads a JSON response, checking its status.
+ *
+ * @param {Response} response - The response
+ * @param {number} status - The status it must have
+ * @returns {Promise<any>} The body
+ */
+export const expectJson = async (response, status) => {
+  const text = await response.text();
+  assert.equal(response.status, status, text);
+
+  return text ? JSON.parse(text) : null;
+};
+
+/**
+ * Approves an approval as an owner.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} ref - The approval
+ * @returns {Promise<void>}
+ */
+export const approve = async (d, ref) => {
+  await d.services.approvals.decide(ref, {
+    approve: true,
+    by: 'owner',
+    via: 'test',
+    roles: ['owner'],
+  });
 };

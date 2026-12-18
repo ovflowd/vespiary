@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import {
@@ -44,20 +44,6 @@ const host = createFakeHost({
     body: { models: [{ name: 'qwen3-coder:30b' }] },
   },
 });
-
-/**
- * Reads a JSON response, checking its status.
- *
- * @param {Response} response - The response
- * @param {number} status - The status it must have
- * @returns {Promise<any>} The body
- */
-const expectJson = async (response, status) => {
-  const text = await response.text();
-  assert.equal(response.status, status, text);
-
-  return text ? JSON.parse(text) : null;
-};
 
 /**
  * Lists the integrations of a group, by id.

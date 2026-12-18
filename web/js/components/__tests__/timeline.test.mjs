@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes as elements, renderer } from '../../__tests__/nodes.mjs';
 import { LiveIndicator } from '../live-indicator.mjs';
 import { Timeline } from '../timeline.mjs';
 import { Tooltip } from '../tooltip.mjs';
@@ -19,49 +20,7 @@ import { Time } from '../ui.mjs';
 const needsRenderer = type =>
   type === Time || type === Tooltip || type.name === 'EntryDetails';
 
-/**
- * A rendered tree with its function components called, except those whose
- * hooks need a renderer.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any} The same tree, with elements only
- */
-const expand = node => {
-  if (Array.isArray(node)) {
-    return node.map(expand);
-  }
-
-  if (!node || typeof node !== 'object') {
-    return node;
-  }
-
-  if (typeof node.type === 'function' && !needsRenderer(node.type)) {
-    return expand(node.type(node.props));
-  }
-
-  return {
-    ...node,
-    props: { ...node.props, children: expand(node.props?.children) },
-  };
-};
-
-/**
- * Every element of a tree, depth first.
- *
- * @param {any} node - An expanded tree
- * @returns {any[]} The elements
- */
-const elements = node => {
-  if (Array.isArray(node)) {
-    return node.flatMap(elements);
-  }
-
-  if (!node || typeof node !== 'object') {
-    return [];
-  }
-
-  return [node, ...elements(node.props?.children)];
-};
+const expand = renderer(type => !needsRenderer(type));
 
 /**
  * The text of a tree as assistive tech reads it: in order, without what is

@@ -21,9 +21,14 @@ import { toastError } from '../../lib/toast.mjs';
 
 const POLL_MS = 3000;
 
-/** How a sign-in runs: gh or glab on the node, or an app's device flow. */
-const SIGN_IN_METHODS = [
-  { value: 'cli', label: 'Device code' },
+/**
+ * Lists device flows for both new accounts and reauthorization.
+ *
+ * @param {string} [cliLabel] - Label for the node's CLI flow
+ * @returns {{value: string, label: string}[]} The choices
+ */
+export const signInMethods = (cliLabel = 'Device code') => [
+  { value: 'cli', label: cliLabel },
   { value: 'oauth', label: 'Device code with your own app (client ID)' },
 ];
 
@@ -162,7 +167,7 @@ const DeviceFields = ({ draft, set, again }) =>
             label="Sign in with"
             value=${draft.method}
             onChange=${set('method')}
-            options=${SIGN_IN_METHODS}
+            options=${signInMethods()}
           />`
     }
     <p class="small">${SIGN_IN_HINTS[draft.method]}</p>

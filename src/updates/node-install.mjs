@@ -93,7 +93,7 @@ const realOrNull = async (deps, path) => {
  * @param {string} real - The binary, links resolved
  * @returns {string | null} The folder
  */
-export const releaseFolderOf = real => {
+const releaseFolderOf = real => {
   const dir = dirname(dirname(real));
 
   return basename(dirname(real)) === 'bin' &&

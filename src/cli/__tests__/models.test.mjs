@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { followPull } from '../commands/models.mjs';
 import { cli } from './fixtures/cli.mjs';
@@ -77,7 +78,7 @@ const streamPull = async (model, response) => {
     response.write(
       `${JSON.stringify({ status: 'pulling aa11', digest: 'sha256:aa11', total: 1000, completed })}\n`
     );
-    await sleep(20);
+    await setImmediate();
   }
 
   installed.set(model, {
@@ -130,22 +131,22 @@ const fakeOllama = async (request, response) => {
  * @returns {Promise<any>} The pull
  */
 const pulled = async model => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const response = await d.adminFetch(`/api/v1/models?node=${nodeId}`);
-    /** @type {any} */
-    const body = await response.json();
-    const pull = body.nodes[0].pulls.find(
-      (/** @type {any} */ item) => item.model === model
-    );
+  let pull;
+  await waitUntil(
+    async () => {
+      const response = await d.adminFetch(`/api/v1/models?node=${nodeId}`);
+      /** @type {any} */
+      const body = await response.json();
+      pull = body.nodes[0].pulls.find(
+        (/** @type {any} */ item) => item.model === model
+      );
 
-    if (pull && pull.state !== 'running') {
-      return pull;
-    }
+      return pull && pull.state !== 'running';
+    },
+    { what: `${model} to finish` }
+  );
 
-    await sleep(20);
-  }
-
-  throw new Error(`${model} never finished`);
+  return pull;
 };
 
 before(async () => {

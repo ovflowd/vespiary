@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { testAccount } from '#git/checks.mjs';
@@ -24,13 +23,14 @@ import {
 } from '#git/cli-login.mjs';
 import { checkCliLogin } from '#git/cli-sessions.mjs';
 import { refreshCliAccounts } from '#git/cli-tokens.mjs';
-import { httpsToken } from '#git/credentials.mjs';
+import { apiCredential, httpsToken } from '#git/credentials.mjs';
 import { createDeviceFlows } from '#git/device.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { accountInput } from '#git/inputs.mjs';
 import { jobTools } from '#git/job-tools.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 const NOW = Date.parse('2026-12-18T12:00:00Z');
@@ -118,16 +118,16 @@ const flows = (services, home, nodeId = 'alpha') =>
  * @returns {Promise<any>} The final view
  */
 const settle = async (devices, id) => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const view = await devices.pollNow(id, 'admin');
-    if (view.state !== 'waiting') {
-      return view;
-    }
+  let view;
+  await waitUntil(
+    async () => {
+      view = await devices.pollNow(id, 'admin');
+      return view.state !== 'waiting';
+    },
+    { what: 'the sign-in to end', intervalMs: 50 }
+  );
 
-    await sleep(50);
-  }
-
-  throw new Error('the sign-in never ended');
+  return view;
 };
 
 /**
@@ -135,21 +135,15 @@ const settle = async (devices, id) => {
  * ends.
  *
  * @param {string} home - The home
- * @returns {Promise<string[]>} The directories left
  */
 const cleaned = async home => {
-  for (let tries = 0; tries < 50; tries += 1) {
-    const left = await logins(home);
-    if (left.length === 0) {
-      return left;
-    }
-
-    await sleep(20);
-  }
-
-  const left = await logins(home);
-
-  return left;
+  await waitUntil(
+    async () => {
+      const left = await logins(home);
+      return left.length === 0;
+    },
+    { what: 'sign-in directory cleanup' }
+  );
 };
 
 /**
@@ -266,6 +260,8 @@ describe('git sign-in with gh or glab', () => {
         },
       };
 
+      const { token } = await apiCredential(deps, account);
+      assert.equal(token, 'gho_refreshed_token');
       const fresh = await httpsToken(deps, account);
       assert.equal(fresh.token, 'gho_refreshed_token');
       const after = await t.services.git.getAccount('me');
@@ -516,14 +512,12 @@ describe('git sign-in with gh or glab', () => {
         ended.detail,
         'gh exited with code 1 before the sign-in finished'
       );
-      const afterFailure = await cleaned(home);
-      assert.deepEqual(afterFailure, []);
+      await cleaned(home);
 
       await behave(home, { mode: 'hang' });
       const waiting = await devices.start('admin', input);
       assert.equal(devices.cancel(waiting.id, 'admin').state, 'cancelled');
-      const afterCancel = await cleaned(home);
-      assert.deepEqual(afterCancel, []);
+      await cleaned(home);
 
       await behave(home, { mode: 'silent' });
       const slow = createDeviceFlows({
@@ -542,8 +536,7 @@ describe('git sign-in with gh or glab', () => {
         code: 'E_UNAVAILABLE',
         message: 'gh showed no sign-in code in time',
       });
-      const afterSilence = await cleaned(home);
-      assert.deepEqual(afterSilence, []);
+      await cleaned(home);
 
       const missing = createDeviceFlows({
         services: t.services,
@@ -559,8 +552,7 @@ describe('git sign-in with gh or glab', () => {
         code: 'E_UNAVAILABLE',
         message: /gh isn't installed on .*vespiary install tools gh/,
       });
-      const afterMissing = await cleaned(home);
-      assert.deepEqual(afterMissing, []);
+      await cleaned(home);
       const accounts = await t.services.git.listAccounts();
       assert.deepEqual(accounts, []);
     } finally {
@@ -729,16 +721,9 @@ describe('git sign-in with gh or glab', () => {
      */
     const signedInRun = async () => {
       const { run } = await startCliLogin(host, input, { waitMs: 5000 });
-      for (let tries = 0; tries < 100; tries += 1) {
-        const exit = await run.terminal.exit();
-        if (exit) {
-          return run;
-        }
+      await waitUntil(() => run.terminal.exit(), { what: 'gh to exit' });
 
-        await sleep(20);
-      }
-
-      throw new Error('gh never exited');
+      return run;
     };
 
     const cancelled = await signedInRun();
@@ -950,17 +935,10 @@ for (const action of ['cancel', 'timeout', 'shutdown']) {
     });
     try {
       ({ id } = await devices.start('admin', signIn));
-      for (let i = 0; i < 100; i += 1) {
-        const view = await devices.pollNow(id, 'admin');
-        if (view.state !== 'waiting') {
-          break;
-        }
-        await sleep(20);
-      }
+      await settle(devices, id);
       const accounts = await t.services.git.listAccounts();
       assert.deepEqual(accounts, []);
-      const remaining = await cleaned(home);
-      assert.deepEqual(remaining, []);
+      await cleaned(home);
     } finally {
       devices.stop();
       await rm(home, { recursive: true, force: true });
@@ -987,8 +965,7 @@ for (const existing of [false, true]) {
       const loser = await settle(second, b.id);
       assert.equal(loser.state, 'failed');
       assert.match(loser.detail, /changed|already exists/);
-      const left = await cleaned(other);
-      assert.deepEqual(left, []);
+      await cleaned(other);
       const account = await t.services.git.getAccount('race');
       const secret = await secretOf(t.services, account);
       assert.equal(secret.owner, 'alpha');
