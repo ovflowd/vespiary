@@ -434,8 +434,16 @@ describe('tmux control', () => {
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
       ['send-keys', '-t', '=orch:', 'C-u'],
       ['send-keys', '-t', '=orch:', '-l', 'hello; Enter'],
-      ['load-buffer', '-b', 'vespiary-message', '-'],
-      ['paste-buffer', '-p', '-d', '-b', 'vespiary-message', '-t', '=orch:'],
+      ['load-buffer', '-b', 'vespiary-message-orch', '-'],
+      [
+        'paste-buffer',
+        '-p',
+        '-d',
+        '-b',
+        'vespiary-message-orch',
+        '-t',
+        '=orch:',
+      ],
       status,
       status,
       status,
@@ -446,6 +454,26 @@ describe('tmux control', () => {
       ['line one\nline two'],
       'the buffer comes on stdin'
     );
+  });
+
+  it('pastes each session through a buffer of its own', async () => {
+    /** @type {string[]} */
+    const buffers = [];
+    /** @param {string[]} args - The tmux arguments */
+    const run = async args => {
+      if (args[0] === 'load-buffer') {
+        buffers.push(args[2]);
+      }
+
+      return '';
+    };
+    const first = createTmux({ session: 'vespiary-login-acc_1', run });
+    const second = createTmux({ session: 'vespiary-login-acc_2', run });
+    await Promise.all([first.pasteText('one'), second.pasteText('two')]);
+    assert.deepEqual(buffers.toSorted(), [
+      'vespiary-message-vespiary-login-acc_1',
+      'vespiary-message-vespiary-login-acc_2',
+    ]);
   });
 });
 

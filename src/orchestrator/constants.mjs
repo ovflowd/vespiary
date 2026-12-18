@@ -148,7 +148,10 @@ export const RESUME_REASONS = new Set(['start', 'restart']);
 export const TMUX_SOCKET = 'vespiary';
 export const TMUX_SESSION = 'vespiary-orchestrator';
 
-/** The tmux paste buffer messages go through; deleted after each paste. */
+/**
+ * The prefix of the tmux paste buffer each session's messages go through
+ * (`vespiary-message-<session>`); deleted after each paste.
+ */
 export const TMUX_PASTE_BUFFER = 'vespiary-message';
 export const TMUX_TIMEOUT_MS = 10_000;
 

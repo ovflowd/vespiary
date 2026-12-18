@@ -4,7 +4,9 @@
 // home ($CLAUDE_CONFIG_DIR, $CODEX_HOME or $GROK_HOME):
 //   { "mode": "ok" | "fail" | "hang" | "refuse", "code": "<the code to paste>",
 //     "autoApproveMs": <the device flow approves itself after this long>,
-//     "delayMs": <the paste flow waits this long before it prints anything> }
+//     "delayMs": <the paste flow waits this long before it prints anything>,
+//     "holdPrompt": <the paste flow prints its link, then its prompt only
+//                    once `show-prompt` appears in the home> }
 // Commands, shaped like the real CLIs' output:
 //   --version                       prints a version
 //   auth status | login status      exit 0 when the home holds a login
@@ -117,9 +119,14 @@ const pasteFlow = async token => {
   await sleep(config.delayMs ?? 0);
   print(
     "Browser didn't open? Use the URL below to sign in\n\n" +
-      `${blue('https://claude.com/cai/oauth/authorize?code=true&client_id=abc&state=xyz')}\n\n` +
-      'Paste code here if prompted > '
+      `${blue('https://claude.com/cai/oauth/authorize?code=true&client_id=abc&state=xyz')}\n\n`
   );
+
+  while (config.holdPrompt && !existsSync(join(home, 'show-prompt'))) {
+    await sleep(50);
+  }
+
+  print('Paste code here if prompted > ');
 
   if (mode === 'hang') {
     await hang();

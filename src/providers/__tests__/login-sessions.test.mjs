@@ -245,6 +245,28 @@ describe('guided sign-in', () => {
     assert.ok(files.includes('.credentials.json'));
   });
 
+  it('asks for the code only once the CLI prompts for it', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'claude', authKind: 'cli_login' },
+      { holdPrompt: true }
+    );
+    const started = await t.start(account);
+    const linked = await t.until(started.id, ['waiting_for_user']);
+    assert.match(linked.url ?? '', /^https:\/\/claude\.com\//);
+    await assert.rejects(
+      t.logins.submitCode(started.id, OWNER, 'good-code#state'),
+      error => hasErrorCode(error, 'E_CONFLICT'),
+      'a code pasted before the prompt would be lost'
+    );
+
+    await writeFile(join(accountHome(home, account.id), 'show-prompt'), '');
+    await t.until(started.id, ['waiting_for_code']);
+    await t.logins.submitCode(started.id, OWNER, 'good-code#state');
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+  });
+
   it('fails on a code the provider refuses', async () => {
     const t = setup();
     const account = await makeAccount({
@@ -551,6 +573,40 @@ describe('guided sign-in edge cases', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal(logins.get(started.id, OWNER).state, 'cancelled');
     assert.deepEqual(updates, []);
+  });
+
+  it('keeps waiting for the code when a redraw hides the prompt', async () => {
+    const link =
+      'https://claude.com/cai/oauth/authorize?code=true&client_id=abc&state=xyz\n';
+    let screen = `${link}Paste code here if prompted > `;
+    let reads = 0;
+    const terminals = scriptedTerminals({
+      get output() {
+        reads += 1;
+
+        return screen;
+      },
+    });
+    const { logins } = scripted(terminals);
+    terminals.stopGate.resolve();
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'cli_login',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(
+      () => logins.get(started.id, OWNER).state === 'waiting_for_code'
+    );
+
+    screen = link;
+    const seen = reads;
+    // A tick reads only after the one before it finished, so a second read
+    // means a tick that saw the redrawn screen has run.
+    await waitUntil(() => reads > seen + 1);
+    assert.equal(logins.get(started.id, OWNER).state, 'waiting_for_code');
+    const sent = await logins.submitCode(started.id, OWNER, 'good-code#state');
+    assert.equal(sent.state, 'verifying');
+    await logins.stopAll();
   });
 
   it('shows a device link even when no code could be read', async () => {
