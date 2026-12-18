@@ -4,23 +4,82 @@ import { fileURLToPath } from 'node:url';
 
 import { probeHealth } from '#runners/driver.mjs';
 
-import { waitUntil } from './wait.mjs';
+import { WAIT_TIMEOUT_MS } from './constants.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
-/** @import { UnitDriver, UnitState } from '#runners/types.d.ts' */
+/** @import { Probe, UnitDriver, UnitState } from '#runners/types.d.ts' */
 
 export const FAKE_RUNNER = fileURLToPath(
   import.meta.resolve('#test/fake-runner.mjs')
 );
 
 /**
- * A `UnitDriver` that runs the fake runner as a detached process per unit,
- * so the reconciler's probes reach a real `/healthz`. It records every call.
+ * Waits for a fake runner to say which port it listens on, and fails at once
+ * with its error output when it exits first.
+ *
+ * @param {ChildProcess} child - The fake runner, with an IPC channel
+ * @param {string} unit - The unit, for the error
+ * @returns {Promise<number>} The port
+ */
+const listeningPort = (child, unit) => {
+  /** @type {PromiseWithResolvers<number>} */
+  const { promise, resolve, reject } = Promise.withResolvers();
+  let output = '';
+
+  /**
+   * Stops waiting and settles with the outcome.
+   *
+   * @param {number | Error} outcome - The port, or why the runner did not
+   * listen
+   * @returns {void}
+   */
+  const finish = outcome => {
+    clearTimeout(timer);
+
+    if (outcome instanceof Error) {
+      reject(outcome);
+    } else {
+      resolve(outcome);
+    }
+  };
+
+  const timer = setTimeout(
+    finish,
+    WAIT_TIMEOUT_MS,
+    new Error(`${unit} did not listen in ${WAIT_TIMEOUT_MS} ms`)
+  );
+
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', chunk => {
+    output += chunk;
+  });
+  child.once('error', finish);
+  child.once('message', (/** @type {{ port: number }} */ message) =>
+    finish(message.port)
+  );
+  child.once('close', code =>
+    finish(
+      new Error(`${unit} exited with ${code} before it listened: ${output}`)
+    )
+  );
+
+  return promise;
+};
+
+/**
+ * A `UnitDriver` that runs the fake runner as a process per unit, so the
+ * reconciler's probes reach a real `/healthz`. Each runner listens on a port
+ * the kernel picks, which `probe` maps the unit's port in the manifest to:
+ * binding the manifest's port itself fails whenever another socket on the
+ * machine holds it, such as a client connection's ephemeral port. It records
+ * every call.
  *
  * @param {{ ports: Record<string, number>, env?: Record<string, string> }}
- * options - The health port of each unit, and the fake runner's environment
+ * options - The health port of each unit in the manifest, and the fake
+ * runner's environment
  * @returns {UnitDriver & { calls: string[], failed: Set<string>,
- * fail(unit: string): Promise<void>, stopAll(): Promise<void> }} The driver
+ * fail(unit: string): Promise<void>, stopAll(): Promise<void>,
+ * probe(port: number, timeoutMs: number): Promise<Probe> }} The driver
  */
 export const createFakeDriver = options => {
   /** @type {Map<string, ChildProcess>} */
@@ -29,6 +88,8 @@ export const createFakeDriver = options => {
   const calls = [];
   /** @type {Set<string>} */
   const failed = new Set();
+  /** @type {Map<number, number>} */
+  const listening = new Map();
 
   /**
    * Ends a unit's process and waits for it.
@@ -40,6 +101,7 @@ export const createFakeDriver = options => {
     const child = running.get(unit);
 
     running.delete(unit);
+    listening.delete(options.ports[unit] ?? 0);
 
     if (child && child.exitCode === null) {
       const exited = once(child, 'exit');
@@ -50,7 +112,7 @@ export const createFakeDriver = options => {
   };
 
   /**
-   * Starts a unit's fake runner and waits until it answers.
+   * Starts a unit's fake runner and waits until it listens.
    *
    * @param {string} unit - The unit
    * @returns {Promise<void>}
@@ -62,21 +124,17 @@ export const createFakeDriver = options => {
       throw new Error(`no port for ${unit}`);
     }
 
-    const child = spawn(
-      process.execPath,
-      [FAKE_RUNNER, '--health-port', String(port)],
-      { env: { PATH: process.env.PATH ?? '', ...options.env }, stdio: 'ignore' }
-    );
+    const child = spawn(process.execPath, [FAKE_RUNNER, '--health-port', '0'], {
+      env: { PATH: process.env.PATH ?? '', ...options.env },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
 
     running.set(unit, child);
-    await waitUntil(
-      async () => {
-        const probe = await probeHealth(port, 200);
 
-        return probe.ok;
-      },
-      { what: `${unit} to answer` }
-    );
+    const served = await listeningPort(child, unit);
+
+    child.disconnect();
+    listening.set(port, served);
   };
 
   return {
@@ -134,6 +192,17 @@ export const createFakeDriver = options => {
       for (const unit of running.keys()) {
         await kill(unit);
       }
+    },
+    async probe(port, timeoutMs) {
+      const served = listening.get(port);
+
+      if (served === undefined) {
+        return { ok: false, body: null, error: 'not running' };
+      }
+
+      const probe = await probeHealth(served, timeoutMs);
+
+      return probe;
     },
   };
 };

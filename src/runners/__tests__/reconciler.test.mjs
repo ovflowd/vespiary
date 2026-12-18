@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -10,7 +9,6 @@ import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createFakeDriver } from '#test/runner-driver.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { probeHealth } from '../driver.mjs';
 import { createRunnerFiles } from '../files.mjs';
 import { createGithubHost } from '../github/host.mjs';
 import { installManifest, installOptions } from '../install.mjs';
@@ -19,26 +17,6 @@ import { createReconciler, poolState } from '../reconciler.mjs';
 import { watchRunners } from '../watch.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
-
-/**
- * A TCP port nothing listens on right now.
- *
- * @returns {Promise<number>} The port
- */
-const freePort = async () => {
-  const server = createServer();
-
-  await new Promise(resolve =>
-    server.listen(0, '127.0.0.1', () => resolve(null))
-  );
-
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-
-  await new Promise(resolve => server.close(() => resolve(null)));
-
-  return port;
-};
 
 describe('runner reconciler', () => {
   /** @type {TestServices} */
@@ -67,13 +45,13 @@ describe('runner reconciler', () => {
       role: 'standalone',
       version: '0.0.0',
     });
-    const base = await freePort();
+    // The fake driver serves each unit on a port the kernel picks and probes
+    // it for the unit's port here, so nothing binds these.
     manifest = installManifest(
       installOptions({
         instances: 2,
         root: join(dir, 'root'),
         vespiaryHome: join(dir, 'home'),
-        healthPort: base,
       })
     );
     installed = manifest;
@@ -108,7 +86,7 @@ describe('runner reconciler', () => {
   const reconciler = () =>
     createReconciler(ctx, {
       driver,
-      probe: port => probeHealth(port, 500),
+      probe: port => driver.probe(port, 500),
       files: createRunnerFiles(),
       readManifest: async () => installed,
       readCodexManifest: async () => null,
