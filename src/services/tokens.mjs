@@ -59,6 +59,9 @@ const toToken = row => ({
   lastUsedAt: num(row.last_used_at),
   expiresAt: num(row.expires_at),
   revoked: fromFlag(row.revoked),
+  ...(row.job_id
+    ? { job: { id: row.job_id, title: row.job_title, state: row.job_state } }
+    : {}),
 });
 
 /**
@@ -158,9 +161,13 @@ const verify = async ({ store, clock }, token) => {
  */
 const list = async ({ store }, query = {}) => {
   const rows = await store.all(
-    query.includeRevoked
-      ? 'SELECT * FROM api_tokens ORDER BY created_at DESC'
-      : 'SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY created_at DESC'
+    `SELECT t.id, t.label, t.role, t.scope, t.created_at, t.last_used_at,
+            t.expires_at, t.revoked, j.id AS job_id, j.title AS job_title,
+            j.state AS job_state
+       FROM api_tokens t
+       LEFT JOIN jobs j ON j.id = substr(t.scope, 5) AND t.scope = 'job:' || j.id
+       ${query.includeRevoked ? '' : 'WHERE t.revoked = 0'}
+       ORDER BY t.created_at DESC`
   );
 
   return rows.map(toToken);

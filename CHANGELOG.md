@@ -410,6 +410,7 @@ Each release's notes are its section of this file (see
   other self-hosted agent orchestrators.
 - Web chat handles pasted screenshots and files, and turns long pastes into text attachments
   you can preview, remove or edit in the message.
+- API tokens now link to job titles, show job states and omit repeated labels and scopes.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

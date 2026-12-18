@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 
 import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '../constants.mjs';
 
@@ -37,6 +37,37 @@ describe('tokens service', () => {
       JSON.stringify(listed).includes(created.token.slice(-43)),
       false
     );
+  });
+
+  it('lists the job identified by scope even after revocation', async () => {
+    const project = await createProject(t.services);
+    const { id, title, state } = await t.services.queue.enqueue(
+      { project: project.name, title: 'Build', prompt: 'private' },
+      { by: 'a' }
+    );
+    const token = await t.services.tokens.create({
+      label: 'custom',
+      role: 'agent',
+      scope: `job:${id}`,
+    });
+    await t.services.tokens.revoke(token.id);
+    const listed = await t.services.tokens.list({ includeRevoked: true });
+    assert.deepEqual(listed[0].job, { id, title, state });
+  });
+
+  it('does not attach a job when the scope has a NUL and a suffix', async () => {
+    const project = await createProject(t.services);
+    const { id } = await t.services.queue.enqueue(
+      { project: project.name, title: 'Build', prompt: 'private' },
+      { by: 'a' }
+    );
+    await t.services.tokens.create({
+      label: 'custom',
+      role: 'agent',
+      scope: `job:${id}\0suffix`,
+    });
+    const [listed] = await t.services.tokens.list();
+    assert.equal(listed.job, undefined);
   });
 
   it('rejects tampered, unknown, revoked and expired tokens', async () => {
