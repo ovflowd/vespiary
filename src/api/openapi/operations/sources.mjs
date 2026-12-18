@@ -63,7 +63,7 @@ const PROJECTS = [
     id: 'listGitSourceRepos',
     tag: 'Projects',
     summary: 'List the repositories a Git account reaches',
-    description: `Filtered by \`search\`, and cached for ten minutes unless \`refresh=true\`. ${ADMINS_ONLY}`,
+    description: `Filtered by \`search\`, every word in the path or description, and cached for ten minutes unless \`refresh=true\`. \`sort=recent\` puts the most recently changed first instead of ordering by path, and \`limit\` returns at most that many matches; \`matched\` says how many there are and \`total\` how many the account reaches. ${ADMINS_ONLY}`,
     roles: ADMIN,
     params: accountParams,
     query: reposQuery,

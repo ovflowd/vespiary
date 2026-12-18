@@ -136,6 +136,53 @@ describe('repository listing', () => {
     assert.equal(repos.length, 107);
   });
 
+  it('reads when each repository last changed, where the host says', async () => {
+    const fake = fakeFetch({
+      '/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1':
+        [
+          {
+            full_name: 'org/pushed',
+            pushed_at: '2026-12-01T10:00:00Z',
+            updated_at: '2026-12-10T10:00:00Z',
+          },
+          { full_name: 'org/starred', updated_at: '2026-11-02T08:30:00Z' },
+          { full_name: 'org/odd', pushed_at: 'yesterday' },
+          { full_name: 'org/silent', pushed_at: null },
+        ],
+      '/projects?membership=true&min_access_level=30&order_by=path&sort=asc&per_page=100&page=1':
+        [
+          {
+            id: 9,
+            path_with_namespace: 'group/app',
+            last_activity_at: '2026-12-17T09:15:00.000Z',
+          },
+        ],
+    });
+    const hub = await listRepos(
+      { fetch: fake.fetch, base: 'https://api.github.com', auth: 'Bearer t' },
+      'github'
+    );
+    assert.deepEqual(
+      hub.map(repo => [repo.path, repo.updatedAt]),
+      [
+        ['org/odd', null],
+        ['org/pushed', Date.UTC(2026, 11, 1, 10)],
+        ['org/silent', null],
+        ['org/starred', Date.UTC(2026, 10, 2, 8, 30)],
+      ],
+      'the last push first, a bad time as none'
+    );
+    const lab = await listRepos(
+      {
+        fetch: fake.fetch,
+        base: 'https://gitlab.com/api/v4',
+        auth: 'Bearer g',
+      },
+      'gitlab'
+    );
+    assert.equal(lab[0]?.updatedAt, Date.UTC(2026, 11, 17, 9, 15));
+  });
+
   it('turns host errors and unreadable answers into VespiaryErrors', async () => {
     const fake = fakeFetch({
       '/user/repos?limit=100&page=1': { not: 'a list' },
@@ -151,7 +198,15 @@ describe('repository listing', () => {
     });
     await assert.rejects(listRepos(tea, 'github'), {
       code: 'E_INVALID',
-      message: /HTTP 404/,
+      message: 'git.example answered HTTP 404: Not Found',
+    });
+    const refused = {
+      fetch: async () => new Response('token is expired', { status: 401 }),
+      base: 'https://git.example/api/v1',
+      auth: null,
+    };
+    await assert.rejects(listRepos(refused, 'gitea'), {
+      message: 'git.example answered HTTP 401: token is expired',
     });
     const down = {
       fetch: async () => {

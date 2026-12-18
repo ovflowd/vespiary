@@ -4,6 +4,7 @@ import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
 
+import { MAX_REPOS } from './constants.mjs';
 import {
   accountRepos,
   gitSources,
@@ -24,6 +25,8 @@ export const accountParams = z.strictObject({
 export const reposQuery = z.object({
   search: z.string().max(200).default(''),
   refresh: queryFlag,
+  limit: z.coerce.number().int().min(1).max(MAX_REPOS).optional(),
+  sort: z.enum(['path', 'recent']).default('path'),
 });
 export const branchesQuery = z.object({ repo: z.string().min(1).max(2000) });
 
@@ -53,6 +56,8 @@ const listRepos = async (ctx, request) => {
   return accountRepos(ctx.gitImport(), account, {
     search: query.search,
     refresh: query.refresh ?? false,
+    limit: query.limit,
+    sort: query.sort,
   });
 };
 

@@ -24,6 +24,8 @@ const githubRepo = z.object({
   html_url: z.string().max(2000).optional(),
   description: z.string().max(2000).nullable().optional(),
   permissions: z.object({ push: z.boolean().optional() }).optional(),
+  pushed_at: z.string().max(64).nullable().optional(),
+  updated_at: z.string().max(64).nullable().optional(),
 });
 
 const gitlabProject = z.object({
@@ -35,9 +37,31 @@ const gitlabProject = z.object({
   ssh_url_to_repo: z.string().max(2000).optional(),
   web_url: z.string().max(2000).optional(),
   description: z.string().max(2000).nullable().optional(),
+  last_activity_at: z.string().max(64).nullable().optional(),
 });
 
 const branch = z.object({ name: z.string().min(1).max(255) });
+
+/**
+ * Why a host refused a request: the message of its JSON error body, as
+ * GitHub, GitLab and Gitea send it, else the body as it came.
+ *
+ * @param {string} text - The response body
+ * @returns {string} The reason
+ */
+const hostReason = text => {
+  let body;
+
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return text;
+  }
+
+  const reason = body?.message ?? body?.error_description ?? body?.error;
+
+  return typeof reason === 'string' && reason ? reason : text;
+};
 
 /**
  * One GET against a host's API: an Authorization header, a timeout and a
@@ -72,7 +96,7 @@ const getJson = async (api, path) => {
   if (!response.ok) {
     throw new VespiaryError(
       response.status >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
-      `${new URL(api.base).host} answered HTTP ${response.status}: ${text.slice(0, ERROR_CHARS)}`
+      `${new URL(api.base).host} answered HTTP ${response.status}: ${hostReason(text).slice(0, ERROR_CHARS)}`
     );
   }
 
@@ -129,7 +153,21 @@ const allPages = async (api, listing) => {
 };
 
 /**
- * A GitHub or Gitea repository in the shape the import dialog shows.
+ * A host's timestamp as milliseconds since the epoch.
+ *
+ * @param {string | null | undefined} text - An ISO 8601 time
+ * @returns {number | null} The time, or null when missing or unreadable
+ */
+const timeOf = text => {
+  const at = Date.parse(text ?? '');
+
+  return Number.isFinite(at) ? at : null;
+};
+
+/**
+ * A GitHub or Gitea repository in the shape the import dialog shows. GitHub's
+ * last push is when its code last changed; `updated_at` also moves with a
+ * star or a new description, and is all Gitea has.
  *
  * @param {z.output<typeof githubRepo>} repo - The host's record
  * @returns {HostRepo} The repository
@@ -144,6 +182,7 @@ const fromGithub = repo => ({
   sshUrl: repo.ssh_url ?? null,
   webUrl: repo.html_url ?? null,
   description: repo.description ?? null,
+  updatedAt: timeOf(repo.pushed_at ?? repo.updated_at),
 });
 
 /**
@@ -164,6 +203,7 @@ const fromGitlab = project => ({
   sshUrl: project.ssh_url_to_repo ?? null,
   webUrl: project.web_url ?? null,
   description: project.description ?? null,
+  updatedAt: timeOf(project.last_activity_at),
 });
 
 /**

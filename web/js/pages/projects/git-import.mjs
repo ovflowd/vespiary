@@ -7,136 +7,63 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
-import { Badge, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { JobToolsField } from '../git/job-tools.mjs';
-import { gitImportBody, projectNameFrom } from './sources.mjs';
+import {
+  accountIcon,
+  gitImportBody,
+  kindLabel,
+  projectNameFrom,
+} from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * One repository in the list: its path, default branch and access.
- *
- * @param {{ repo: any, onPick: (repo: any) => void }} props - The repository
- * and what picking it does
- * @returns {Markup} The item
- */
-const RepoChoice = ({ repo, onPick }) =>
-  html`<li>
-    <button type="button" class="choice" onClick=${() => onPick(repo)}>
-      <strong
-        >${repo.path}
-        ${repo.private ? html` <${Badge} plain=${true}>private<//>` : null}
-        ${repo.canPush === false ? html` <${Badge} plain=${true} tone="warn">read only<//>` : null}</strong
-      >
-      <span class="muted small"
-        >${repo.defaultBranch ?? 'no default branch'}${repo.description ? ` · ${repo.description}` : ''}</span
-      >
-    </button>
-  </li>`;
-
-/**
  * A repository URL typed by hand, for SSH keys and hosts without an API.
  *
- * @param {{ account: any, onPick: (repo: any) => void }} props - The account
- * and what picking does
+ * @param {{ account: any, onPick: (repo: any) => void, onBack: () => void }}
+ * props - The account, what picking does, and going back to the search
  * @returns {Markup} The form
  */
-const TypedRepo = ({ account, onPick }) => {
+const TypedRepo = ({ account, onPick, onBack }) => {
   const [url, setUrl] = useState('');
-
-  return html`<form
-    class="form"
-    onSubmit=${(/** @type {SubmitEvent} */ event) => {
-      event.preventDefault();
-      onPick({
-        path: url.trim(),
-        url: url.trim(),
-        defaultBranch: null,
-        canPush: null,
-      });
-    }}
-  >
-    <${TextField}
-      label="Repository URL"
-      value=${url}
-      onInput=${setUrl}
-      required=${true}
-      mono=${true}
-      placeholder=${account.method === 'ssh' ? `git@${account.host}:org/repo.git` : `https://${account.host}/org/repo.git`}
-      hint=${`${account.label} reaches git only, so its repositories cannot be listed.`}
-    />
-    <div class="row"><button type="submit" class="primary">Next</button></div>
-  </form>`;
-};
-
-/**
- * Step 2 for a Git account: search its repositories and pick one, or type a
- * URL when it cannot list them.
- *
- * @param {{ account: any, onPick: (repo: any) => void, onBack: () => void }}
- * props - The account, what picking a repository does, and going back
- * @returns {Markup} The step
- */
-const BrowseRepos = ({ account, onPick, onBack }) => {
-  const [search, setSearch] = useState('');
-  const [refresh, setRefresh] = useState(0);
-  const repos = useResource(
-    signal =>
-      account.lists
-        ? api.get(
-            `/sources/git/${encodeURIComponent(account.id)}/repos?search=${encodeURIComponent(search)}${refresh ? '&refresh=1' : ''}`,
-            { signal }
-          )
-        : Promise.resolve({ repos: [], total: 0 }),
-    [account.id, search, refresh]
-  );
-  /** @type {any[]} */
-  const list = repos.data?.repos ?? [];
 
   return html`<div class="stack">
     <div class="row">
       <button type="button" class="small" onClick=${onBack}>Back</button>
-      <strong>${account.label}</strong>
+      <span class="with-icon">
+        <${IntegrationIcon} kind=${accountIcon(account)} size="small" />
+        <strong>${account.label}</strong>
+      </span>
       <span class="muted small">${account.host}</span>
-      ${
-        account.lists
-          ? html`<button
-              type="button"
-              class="small"
-              onClick=${() => setRefresh(refresh + 1)}
-            >
-              Refresh
-            </button>`
-          : null
-      }
     </div>
-    ${
-      account.lists
-        ? html`<${TextField}
-              label="Search"
-              value=${search}
-              onInput=${setSearch}
-              placeholder="owner or name"
-            />
-            <${ErrorNotice} error=${repos.error} retry=${repos.reload} />
-            <${Loaded}
-              loading=${repos.loading}
-              empty=${list.length === 0}
-              fallback=${html`<${Empty} title="No repositories"
-                >Missing one? Grant the token or the App's installation access
-                to it, then refresh.<//
-              >`}
-            >
-              <ul class="choice-list">
-                ${list.map(repo => html`<${RepoChoice} repo=${repo} onPick=${onPick} />`)}
-              </ul>
-            <//>`
-        : html`<${TypedRepo} account=${account} onPick=${onPick} />`
-    }
+    <form
+      class="form"
+      onSubmit=${(/** @type {SubmitEvent} */ event) => {
+        event.preventDefault();
+        onPick({
+          path: url.trim(),
+          url: url.trim(),
+          defaultBranch: null,
+          canPush: null,
+        });
+      }}
+    >
+      <${TextField}
+        label="Repository URL"
+        value=${url}
+        onInput=${setUrl}
+        required=${true}
+        mono=${true}
+        placeholder=${account.method === 'ssh' ? `git@${account.host}:org/repo.git` : `https://${account.host}/org/repo.git`}
+        hint=${`${account.label} reaches git only, so its repositories cannot be listed.`}
+      />
+      <div class="row"><button type="submit" class="primary">Next</button></div>
+    </form>
   </div>`;
 };
 
@@ -275,8 +202,12 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <p class="muted small">
-      From <code>${repo.path}</code> with ${account.label}
+    <p class="with-icon muted small">
+      <${IntegrationIcon} kind=${accountIcon(account)} size="small" />
+      <span
+        >From <code>${repo.path}</code> with ${account.label}
+        (${kindLabel(accountIcon(account))})</span
+      >
     </p>
     <div class="form-grid">
       <${TextField}
@@ -307,32 +238,38 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
       busy=${form.busy}
       label="Import project"
       onCancel=${onBack}
+      cancelLabel="Back"
       error=${form.error}
     />
   </form>`;
 };
 
 /**
- * The Git part of the import: browse or type a repository, then its
- * settings.
+ * The Git part of the import: a repository picked from the search goes
+ * straight to its settings; an account that cannot list asks for a URL
+ * first.
  *
- * @param {{ account: any, onDone: (project: any) => void, onBack: () => void }}
- * props - The account, what to do once created, and going back
+ * @param {{ account: any, repo: any, onDone: (project: any) => void, onBack: () => void }}
+ * props - The account, the repository picked (null to type one), what to do
+ * once created, and going back to the search
  * @returns {Markup} The current step
  */
-export const GitFlow = ({ account, onDone, onBack }) => {
-  const [repo, setRepo] = useState(/** @type {any} */ (null));
+export const GitFlow = ({ account, repo: picked, onDone, onBack }) => {
+  const [typed, setTyped] = useState(/** @type {any} */ (null));
+  const repo = picked ?? typed;
 
-  return repo
-    ? html`<${GitSettings}
-        account=${account}
-        repo=${repo}
-        onDone=${onDone}
-        onBack=${() => setRepo(null)}
-      />`
-    : html`<${BrowseRepos}
-        account=${account}
-        onPick=${setRepo}
-        onBack=${onBack}
-      />`;
+  if (!repo) {
+    return html`<${TypedRepo}
+      account=${account}
+      onPick=${setTyped}
+      onBack=${onBack}
+    />`;
+  }
+
+  return html`<${GitSettings}
+    account=${account}
+    repo=${repo}
+    onDone=${onDone}
+    onBack=${picked ? onBack : () => setTyped(null)}
+  />`;
 };

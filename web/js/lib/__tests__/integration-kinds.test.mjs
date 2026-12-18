@@ -15,6 +15,7 @@ import {
   INTEGRATION_STATUSES,
   integrationStatus,
   kindInfo,
+  LOCAL_KINDS,
 } from '../integration-kinds.mjs';
 
 const VENDORED = join(import.meta.dirname, '../../vendor/simple-icons');
@@ -32,7 +33,9 @@ describe('integration kinds', () => {
   });
 
   it('gives each kind a line, a tag and exactly one icon that exists', () => {
-    for (const [kind, info] of Object.entries(INTEGRATION_KINDS)) {
+    const kinds = { ...INTEGRATION_KINDS, ...LOCAL_KINDS };
+
+    for (const [kind, info] of Object.entries(kinds)) {
       assert.ok(info.description, `${kind}: description`);
       assert.ok(info.tag, `${kind}: tag`);
       assert.ok(Boolean(info.brand) !== Boolean(info.icon), `${kind}: icon`);
@@ -48,9 +51,10 @@ describe('integration kinds', () => {
   });
 
   it('gives no two kinds the same icon, and none a sidebar page’s', async () => {
-    const icons = Object.values(INTEGRATION_KINDS).map(
-      info => info.brand ?? info.icon ?? ''
-    );
+    const icons = [
+      ...Object.values(INTEGRATION_KINDS),
+      ...Object.values(LOCAL_KINDS),
+    ].map(info => info.brand ?? info.icon ?? '');
     const layout = await readFile(
       join(import.meta.dirname, '../../components/layout.mjs'),
       'utf8'
@@ -84,6 +88,11 @@ describe('integration kinds', () => {
       icon: 'messaging',
     });
     assert.equal(kindInfo('thing').icon, 'integrations');
+  });
+
+  it('shows a project’s local folder, which is no integration', () => {
+    assert.equal(kindInfo('path').icon, 'folder-open');
+    assert.ok(!Object.hasOwn(INTEGRATION_KINDS, 'path'));
   });
 });
 
