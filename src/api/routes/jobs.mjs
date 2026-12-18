@@ -6,6 +6,7 @@ import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { control, controls, lanes } from '#git/merge.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
@@ -424,6 +425,33 @@ const ownJob = requireReadOrOwnJob();
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'GET',
+    url: '/merge-queue',
+    preHandler: requireAdmin(),
+    /**
+     * Lists queues.
+     * @param ctx - Daemon
+     */
+    handler: ctx => lanes(ctx),
+  },
+  {
+    method: 'POST',
+    url: '/merge-queue',
+    preHandler: requireAdmin(),
+    /**
+     * Changes the queue.
+     * @param ctx - Daemon
+     * @param request - Queue command
+     */
+    handler: async (ctx, request) => {
+      const auth = authOf(request);
+      const input = validate(controls, request.body, 'body');
+      await control(ctx, input, auth.actor, auth.via !== 'token');
+      return { ok: true };
+    },
+  },
+
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',

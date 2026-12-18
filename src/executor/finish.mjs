@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+
 import { isVespiaryError } from '#core/errors.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
@@ -5,6 +8,7 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
@@ -171,6 +175,10 @@ const commitAndPush = async (runtime, item, settings) => {
       workspace: /** @type {Workspace} */ (workspace),
       job,
       push,
+      branchRules: grant.branchRules,
+      messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
+      trailers: job.project?.providerOverrides.commitTrailers,
+      model: item.state.model,
       gitUser: grant.identity ?? settings.gitUser,
       signing,
       commitEnv: access.env,
@@ -230,11 +238,12 @@ const saveBranch = async (runtime, item, metadata) => {
       commits: 0,
       committed: false,
       pushed: false,
-      error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
+      error: `no git credentials for this job: ${scrubText(/** @type {Error} */ (error).message)}`,
     };
   }
   Object.assign(metadata, {
     commit: git.commit,
+    subjectBody: git.subjectBody,
     commits: git.commits,
     committed: git.committed,
     pushed: git.pushed,
@@ -263,6 +272,14 @@ const saveBranch = async (runtime, item, metadata) => {
  * start does it)
  */
 const succeed = async (runtime, item, { status, metadata }) => {
+  item.state.model = status.usage.at(-1)?.model ?? item.state.model;
+  metadata.model = item.state.model;
+  metadata.baseCommit = item.state.workspace?.baseCommit;
+  metadata.mergeBranch = item.state.workspace?.branch;
+  metadata.mergeSource = createHash('sha256')
+    .update(item.state.job.project?.source ?? '')
+    .digest('hex');
+  metadata.mergeReport = status.mergeReport;
   await saveBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);

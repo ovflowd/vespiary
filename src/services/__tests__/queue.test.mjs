@@ -67,6 +67,27 @@ for (const driver of DRIVERS) {
       assert.equal(queued?.data.title, 'first');
     });
 
+    it('rejects protected job branches independently of baseRef', async () => {
+      await t.services.projects.update(project.id, {
+        defaultBranch: 'trunk',
+        providerOverrides: { protectedBranches: ['prod', 'stable/*'] },
+      });
+      for (const branch of [
+        'main',
+        'MASTER',
+        'release/v1',
+        'trunk',
+        'refs/heads/trunk',
+        'prod',
+        'stable/v2',
+      ]) {
+        await assert.rejects(
+          enqueue('x', { branch, baseRef: 'topic' }),
+          /protected/
+        );
+      }
+    });
+
     it('validates input and the project', async () => {
       await assert.rejects(enqueue(''), { code: 'E_INVALID' });
       await assert.rejects(

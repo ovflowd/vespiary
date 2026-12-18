@@ -142,6 +142,25 @@ A project's worktrees share one repository, so one job can break the next, for e
 repository's protected config keys and shallow state before each job. Afterwards it restores both,
 saves what the job changed in the job's folder and reports it with the result.
 
+### Commit messages and Land
+
+For uncommitted changes, write a subject of 1–100 characters and an optional body to
+`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
+Vespiary appends `Vespiary-Job` and the project's `providerOverrides.commitTrailers`. For example,
+to set the overrides on a new project (include any existing overrides you want to keep), run
+
+```sh
+vespiary projects set demo providerOverrides '{"commitTrailers":{"Assisted-by":"{provider}/{model}"}}'
+```
+
+The model comes from reported usage, then the selected model, then `default`.
+
+The executor rejects forged approval, sign-off and attribution trailers in agent input.
+An unsafe title falls back to `Job changes`. The final message including trailers is limited
+to 65,536 bytes. Invalid trailer expansions or an oversized result stop the commit.
+
+See the [merge queue](merge-queue.md) for owner-approved landing of reviewed work.
+
 ## The orchestrator
 
 The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its own socket

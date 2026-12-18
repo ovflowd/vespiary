@@ -9,7 +9,9 @@ import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
+import { finalizeWorkspace } from '../finalize.mjs';
 import { gitEnv } from '../git.mjs';
+import { createWorkspaceContext } from '../workspace-context.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -25,7 +27,7 @@ async function setup(t) {
     await rm(source, { recursive: true, force: true });
     await rm(home, { recursive: true, force: true });
   });
-  const manager = createWorkspaceManager({
+  const deps = {
     paths: createPaths(home),
     env: gitEnv({
       PATH: process.env.PATH ?? '',
@@ -33,8 +35,8 @@ async function setup(t) {
       GIT_CONFIG_NOSYSTEM: '1',
     }),
     log: createLogger({ level: 'silent' }),
-  });
-  return { source, manager };
+  };
+  return { source, manager: createWorkspaceManager(deps), deps };
 }
 
 /**
@@ -138,5 +140,92 @@ describe('job workspaces', () => {
       ),
       PermanentJobError
     );
+  });
+
+  it('refuses a remote topic alias to main without advancing main', async t => {
+    const { source, manager } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(bare, ['symbolic-ref', 'refs/heads/topic', 'refs/heads/main']);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const old = git(bare, ['rev-parse', 'main']);
+    const task = job('j_alias', { branch: 'topic', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    const result = await manager.finalize({
+      workspace,
+      job: task,
+      branchRules: [],
+      push: true,
+      gitUser: { name: 'Bot', email: null },
+      signing: null,
+      pushEnv: gitEnv(process.env),
+    });
+    assert.equal(result.pushed, false);
+    assert.match(result.error ?? '', /symbolic/);
+    assert.equal(git(bare, ['rev-parse', 'main']), old);
+  });
+
+  it('leases a missing destination against an alias created after inspection', async t => {
+    const { source, manager, deps } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const old = git(bare, ['rev-parse', 'main']);
+    const task = job('j_race', { branch: 'topic', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    const context = createWorkspaceContext(deps);
+    const { run } = context;
+    context.run = async (args, options) => {
+      if (args[0] === 'push') {
+        git(bare, ['symbolic-ref', 'refs/heads/topic', 'refs/heads/main']);
+      }
+      return run(args, options);
+    };
+    const result = await finalizeWorkspace(context, {
+      workspace,
+      job: task,
+      branchRules: [],
+      push: true,
+      gitUser: { name: 'Bot', email: null },
+      signing: null,
+      pushEnv: deps.env,
+    });
+    assert.equal(result.pushed, false);
+    assert.match(result.error ?? '', /stale info/);
+    assert.equal(git(bare, ['rev-parse', 'main']), old);
+  });
+
+  it('rechecks protected branches and the live remote default before pushing', async t => {
+    const { source, manager } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['branch', 'trunk']);
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const task = job('j_push', { branch: 'trunk', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    const old = git(bare, ['rev-parse', 'trunk']);
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    for (const [branch, branchRules] of /** @type {[string,string[]][]} */ ([
+      ['trunk', []],
+      ['main', []],
+      ['prod', ['prod']],
+      ['release/1', []],
+    ])) {
+      const result = await manager.finalize({
+        workspace: { ...workspace, branch },
+        job: task,
+        branchRules,
+        push: true,
+        gitUser: { name: 'Bot', email: null },
+        signing: null,
+        pushEnv: gitEnv(process.env),
+      });
+      assert.equal(result.pushed, false);
+      assert.match(result.error ?? '', /protected/);
+    }
+    assert.equal(git(bare, ['rev-parse', 'trunk']), old);
   });
 });

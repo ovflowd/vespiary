@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../components/buttons.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -9,6 +10,7 @@ import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, navigate } from '../lib/router.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
@@ -141,6 +143,19 @@ const JobFiles = ({ job, tab, setTab }) => {
  */
 const JobView = ({ job, reload, tab, setTab }) =>
   html`<${JobHeader} job=${job}>
+      ${
+        isAdmin() &&
+        job.kind === 'agent' &&
+        job.state === 'succeeded' &&
+        job.metadata?.pushed &&
+        html`<${ActionButton}
+          onClick=${async () => {
+            await api.post('/merge-queue', { action: 'add', id: job.id });
+            navigate('/queue?view=merge');
+          }}
+          >Add to merge queue<//
+        >`
+      }
       <${JobActions}
         job=${job}
         reload=${reload}

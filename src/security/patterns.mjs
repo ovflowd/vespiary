@@ -90,6 +90,7 @@ export const DENY = [
     /\/api\/v1\/approvals\/[^/\s]+\/(?:approve|deny)\b/,
     'deciding an approval (only a human may)',
   ],
+  [/\bland-grants?\b/i, 'managing experimental Land grants'],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.
   [/\bvespiary\b[^|;&]*\bmcp\s+serve\b/, REASONS.adminSocket],

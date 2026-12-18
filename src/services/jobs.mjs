@@ -16,6 +16,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { latestReview, latestRound } from './merge-policy.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -533,6 +534,8 @@ export const createJobsService = (deps, { projects }) =>
     { ...deps, projects },
     {
       get,
+      latestReview,
+      latestRound,
       list,
       count,
       page,

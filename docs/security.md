@@ -440,6 +440,31 @@ it an MCP session on the admin socket. Text that only looks like an approval, in
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 
+### Job pushes and experimental Land
+
+The [merge queue](merge-queue.md) accepts landing decisions from owner web sessions and the
+local admin socket. Keep the socket and daemon credentials out of agent sandboxes. Bearer
+tokens and MCP calls cannot grant approval. The older experimental `land` approval kind stays
+disabled. A review result alone never authorizes a push.
+
+A standing grant delegates conflict resolution to integration agents for reviews completed during
+its lifetime. Trust the project, its checks and executor nodes before granting one. A passing test
+cannot establish that an agent preserved the intent of a change. Use per-commit approval when
+you need to inspect the integrated diff. The leader uses a private repository and fresh credentials,
+checks the sole parent and signature policy, and checks the grant again before a normal push.
+Revocation cannot recall a push already sent to the server.
+
+For executor pushes, `main`, `master`, `release/*`, the configured default and the remote's
+advertised default are protected. Add names or trailing-star prefixes in the project's
+`providerOverrides.protectedBranches` array. Matching ignores case. Configure the default
+before requesting a named branch on a git project or a project with pushing enabled.
+The executor skips pushes without a current push policy or an identifiable remote default.
+Before each push the executor rejects advertised symbolic destinations and leases the
+full branch ref against its advertised commit (or absence). A lease checks the commit ID,
+so it cannot detect an alias pointing to the same commit. **Enable server-side branch
+protection** for all protected branches. Hosts that hide aliases require this protection,
+as do aliases introduced after inspection and pushes made with separate credentials.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with

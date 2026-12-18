@@ -45,7 +45,12 @@ const ORCHESTRATOR_ONLY = [
   'node_fetch',
   'node_put',
 ];
-const AGENT_PLUS = ['post_request', 'request_approval', 'report_progress'];
+const AGENT_PLUS = [
+  'merge_queue_add',
+  'post_request',
+  'request_approval',
+  'report_progress',
+];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */
 const RUNNER_ONLY = new Set([
   'runner_status',
@@ -811,12 +816,20 @@ describe('MCP server', () => {
     await d.services.people.remove(asker.id);
   });
 
-  it('reports projects without embedded credentials, usage and nodes', async () => {
-    await d.services.projects.create({
+  it('reports projects without embedded credentials, usage and nodes', async t => {
+    const legacy = await d.services.projects.create({
       name: 'secret-repo',
       sourceKind: 'git',
-      source: 'https://user:hunter2@git.example.com/org/repo.git',
+      source: 'https://git.example.com/org/repo.git',
     });
+    // New writes reject credentials. Older records still need redaction.
+    t.mock.method(d.services.projects, 'list', async () => [
+      {
+        ...legacy,
+        source:
+          'https://user@example.org:dummy@hunter2@git.example.com/org/repo.git',
+      },
+    ]);
     const projects = await ok(clients.observer, 'list_projects');
     assert.doesNotMatch(projects.text, /hunter2/);
     assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);

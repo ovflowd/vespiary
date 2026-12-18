@@ -8,6 +8,15 @@ Vespiary has two kinds of configuration:
 - [Settings](#settings) cover everything else. They live in the store, apply without a restart and
   are shared by every node of a cluster. Edit them in the dashboard, the CLI or the REST API.
 
+## Project merge queues
+
+For a Git project, set `defaultBranch`, enable `pushBranches` and configure
+`providerOverrides.land` with `projects set`. The [merge queue guide](merge-queue.md) shows a
+complete example. The policy defaults to `queueReviewedWork: true`, `requireSignature: true`
+and an empty `checks` list. Without a land policy, adding work is manual. The Queue tab can
+override automatic enrollment for that queue. Each check is an argument array with the program
+first. Up to 64 commands run in order, with up to 100 arguments including the program.
+
 ## Bootstrap config
 
 `vespiary init` writes `$VESPIARY_HOME/config.yaml` with mode 0600. Every key is optional:

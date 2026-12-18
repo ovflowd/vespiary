@@ -37,6 +37,7 @@ export type StatusReason =
   | 'setup-error';
 
 export interface JobStatus {
+  mergeReport?: string[];
   resourceError?: string;
   /** The launch this status belongs to. */
   attempt?: string;
@@ -164,6 +165,7 @@ export type JobFiles = ReturnType<Paths['job']>;
 
 /** One exec wrapper run, from the launch the daemon wrote. */
 export interface WrapperRun {
+  mergeReport?: string[];
   spec: LaunchSpec;
   files: JobFiles;
   /** What the wrapper's files get: group-readable when it runs as the agent user. */

@@ -1,5 +1,6 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
+import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -39,6 +40,27 @@ const jobFile = (file, summary, what = '') => ({
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/merge-queue`,
+    id: 'listMergeQueue',
+    tag: 'Jobs',
+    summary: 'List merge queues and standing approvals',
+    description: 'One queue per project default branch.',
+    roles: ADMIN,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/merge-queue`,
+    id: 'changeMergeQueue',
+    tag: 'Jobs',
+    summary: 'Manage reviewed work and landing grants',
+    description:
+      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only owner sessions and the local socket can approve or manage policy.',
+    roles: ADMIN,
+    body: controls,
+  },
+
   {
     method: 'GET',
     path: `${V1}/jobs`,

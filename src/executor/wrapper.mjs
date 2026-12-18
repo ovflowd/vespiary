@@ -18,6 +18,7 @@ import {
 } from '#providers/usage-windows.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
+import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
@@ -215,6 +216,56 @@ const runAgent = async (run, supervisor, io) => {
   return exit;
 };
 
+/** Runs checks with setup privileges and without a provider process.
+ * @param {WrapperRun} run - Launch
+ * @param {Supervisor} supervisor - Child controls
+ * @param {AgentIo['output']} output - Job log */
+async function runChecks(run, supervisor, output) {
+  const { spec } = run;
+  /** @type {ChildExit} */
+  let exit = { code: null, signal: null, spawnError: null };
+  run.mergeReport = [];
+  const timer = setTimeout(() => supervisor.stop('timeout'), spec.timeoutMs);
+  try {
+    for (const [command, ...args] of spec.checks ?? []) {
+      const report = checkOutput();
+      output.write(`${JSON.stringify([command, ...args])}\n`);
+      exit = await supervisor.run(
+        command,
+        args,
+        {
+          cwd: spec.cwd,
+          env: Object.fromEntries(
+            Object.entries(run.env).filter(([name]) =>
+              spec.checksEnv?.includes(name)
+            )
+          ),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+        child => {
+          for (const stream of [child.stdout, child.stderr]) {
+            stream?.on('data', (/** @type {Buffer} */ chunk) => {
+              if (stream === child.stdout) {
+                report.output(chunk);
+              } else {
+                report.error(chunk);
+              }
+              output.write(chunk);
+            });
+          }
+        }
+      );
+      if (exit.code === null || supervisor.reason !== 'exit') {
+        break;
+      }
+      run.mergeReport.push(report.result(exit.code));
+      exit = { ...exit, code: 0 };
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return exit;
+}
 /**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
@@ -259,12 +310,16 @@ const runChildren = async (run, collector) => {
   /** @type {ChildExit} */
   let exit = { code: null, signal: null, spawnError: null };
   if (setupError === null && supervisor.reason === 'exit') {
-    exit = await runAgent(run, supervisor, {
-      stdin,
-      stderr,
-      output,
-      collector,
-    });
+    if (spec.checks) {
+      exit = await runChecks(run, supervisor, output);
+    } else {
+      exit = await runAgent(run, supervisor, {
+        stdin,
+        stderr,
+        output,
+        collector,
+      });
+    }
   }
 
   return { exit, setupError, reason: supervisor.reason };
@@ -376,6 +431,7 @@ export const runExecWrapper = async options => {
   /** @type {JobStatus} */
   const status = {
     ...describeExit(run, ended, output),
+    ...(run.mergeReport && { mergeReport: run.mergeReport }),
     ...(resourceError && { resourceError }),
     resultText: (resultFile.trim() || output.finalText).slice(
       0,

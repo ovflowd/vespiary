@@ -153,6 +153,12 @@ const NEW_CASES = [
   ['Bash', { command: 'sqlite3 /var/lib/vespiary/vespiary.db .dump' }, 'deny'],
   ['Bash', { command: 'ls -la /var/lib/vespiary/master.key' }, null],
   ['Bash', { command: 'git credential-store get' }, 'deny'],
+  ['Bash', { command: 'vespiary jobs land-grants demo --hours 1' }, 'deny'],
+  [
+    'Bash',
+    { command: 'curl -X DELETE http://localhost/api/v1/land-grants' },
+    'deny',
+  ],
   ['Bash', { command: 'vespiary approvals approve K7Q2' }, 'deny'],
   [
     'Bash',

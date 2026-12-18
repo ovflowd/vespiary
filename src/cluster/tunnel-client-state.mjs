@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { redactUrl } from '#core/url.mjs';
+
 import {
   TUNNEL_RETRY_MAX_MS,
   TUNNEL_RETRY_MIN_MS,
@@ -84,14 +86,7 @@ export const clientState = (url, token) => ({
  * @param {string} url - The URL
  * @returns {string} The URL, bare
  */
-export const bareUrl = url => {
-  const parsed = new URL(url);
-
-  parsed.username = '';
-  parsed.password = '';
-
-  return parsed.href;
-};
+export const bareUrl = url => redactUrl(url);
 
 /**
  * The HTTP status a failed handshake got, from ws's error message.

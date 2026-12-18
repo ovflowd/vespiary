@@ -11,7 +11,7 @@ import {
   RESULT_SUMMARY_MAX,
   RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { pushErrorOf, toLeasedJob } from '../job-model.mjs';
+import { completionMetadata, pushErrorOf, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
@@ -465,8 +465,18 @@ export const complete = async (deps, id, token, result = {}) => {
     assertHolder(row, token);
 
     const now = clock.now();
-    const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
-
+    const metadata = completionMetadata(row, result);
+    if (
+      row.kind === 'review' &&
+      row.parent_id &&
+      result.resultSummary?.startsWith('APPROVED')
+    ) {
+      await setValue(deps, {
+        namespace: 'merge.reviews',
+        key: `${now}-${id}`,
+        value: { project: row.project_id, id: row.parent_id },
+      });
+    }
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?

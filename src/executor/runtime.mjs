@@ -99,7 +99,7 @@ const defaultWrapperArgv = (jobId, home) => [
  * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
  * @returns {Record<string, string>} The git environment
  */
-const gitEnvironmentFrom = baseEnv =>
+export const gitEnvironmentFrom = baseEnv =>
   gitEnv({
     ...minimalEnv(baseEnv),
     ...Object.fromEntries(

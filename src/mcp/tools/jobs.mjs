@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
+import { controls, control } from '#git/merge.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
 import {
@@ -17,6 +18,38 @@ import {
 const jobId = z.string().min(1).max(100);
 
 export const jobTools = [
+  defineTool({
+    name: 'merge_queue_add',
+    title: 'Queue reviewed work',
+    description:
+      'Add reviewed work to the merge queue or adjust its position. Job agents are limited to their project. Cannot approve.',
+    access: 'agent',
+    annotations: { destructiveHint: false, openWorldHint: false },
+    input: controls.pick({ id: true, depends: true, priority: true }).extend({
+      action: z.enum(['add', 'up', 'down', 'priority']).default('add'),
+    }),
+    /**
+     * Edits reviewed work without granting permission to land.
+     * @param args - Queue command
+     * @param call - Authenticated caller
+     */
+    async run(args, call) {
+      if (call.auth.role === 'agent') {
+        const own = jobFor(call.auth, undefined);
+        if (!own) {
+          throw invalid('Job token required');
+        }
+        const job = await call.services.jobs.get(own);
+        const target = await call.services.jobs.get(args.id);
+        if (job.projectId !== target.projectId) {
+          throw invalid('Wrong project');
+        }
+      }
+      await control(call.ctx, args, call.actor.by, false);
+      return result('Merge queue updated');
+    },
+  }),
+
   defineTool({
     name: 'job_get',
     title: 'Job details',

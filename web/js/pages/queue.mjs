@@ -19,8 +19,9 @@ import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
-import { setQuery } from '../lib/router.mjs';
+import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
+import { MergePanel } from './merge-queue.mjs';
 import {
   DeleteButtons,
   HISTORY_STATES,
@@ -487,6 +488,7 @@ export const QueuePage = () => {
     [view, project, state, q, before, after],
     { events: ['job.*', 'queue.*'] }
   );
+  const merging = isAdmin() && location.value.query.get('view') === 'merge';
   const selection = useSelection([view, project, state, q, before, after]);
   useEmptyPageReset(query, jobs.data);
   /** Closes the dialog and reloads. */
@@ -503,7 +505,7 @@ export const QueuePage = () => {
           : 'Jobs for the swarm, in the order they will run.'
       }
     >
-      <${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />
+      ${!merging && html`<${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />`}
       <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}
@@ -515,16 +517,20 @@ export const QueuePage = () => {
     <//>
     <${Tabs}
       label="Queue views"
-      value=${view}
+      value=${merging ? 'merge' : view}
       onChange=${switchView}
-      tabs=${VIEW_TABS}
+      tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
     />
-    <${JobsPanel}
-      query=${query}
-      jobs=${jobs}
-      projects=${projectList}
-      selection=${selection}
-    />
+    ${
+      merging
+        ? html`<${MergePanel} />`
+        : html`<${JobsPanel}
+            query=${query}
+            jobs=${jobs}
+            projects=${projectList}
+            selection=${selection}
+          />`
+    }
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}

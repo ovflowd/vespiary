@@ -1,4 +1,5 @@
 import { notFound } from '#core/errors.mjs';
+import { branchRules } from '#services/job-branch.mjs';
 
 import { APP_TOOLS_PERMISSIONS, MINTED_NAMESPACE } from './constants.mjs';
 import {
@@ -337,6 +338,7 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   /** @type {GitGrant} */
   const grant = {
     ...profileGrant(profile),
+    ...(purpose === 'push' ? { branchRules: branchRules(project) } : {}),
     transport: null,
     tools: null,
     notes: [],

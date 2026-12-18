@@ -57,6 +57,10 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  branchRules?: string[];
+  messagePath?: string;
+  trailers?: unknown;
+  model?: string | null;
   workspace: Workspace;
   job: Job;
   push: boolean;
@@ -69,6 +73,7 @@ export interface FinalizeInput {
 }
 
 export interface FinalizeResult {
+  subjectBody?: string;
   commit: string | null;
   commits: number;
   committed: boolean;

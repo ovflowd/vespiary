@@ -298,6 +298,7 @@ export const SYSTEM_APPROVAL_KINDS = [
   'runner.job',
   'node.files.fetch',
   'node.files.put',
+  'land',
   'source.write',
   'mcp.confirm',
   'updates.system',

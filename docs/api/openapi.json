@@ -1408,6 +1408,120 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/merge-queue": {
+      "get": {
+        "operationId": "listMergeQueue",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List merge queues and standing approvals",
+        "description": "Roles: `admin`.\n\nOne queue per project default branch.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "changeMergeQueue",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Manage reviewed work and landing grants",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only owner sessions and the local socket can approve or manage policy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "up",
+                      "down",
+                      "priority",
+                      "approve",
+                      "remove",
+                      "retry",
+                      "pause",
+                      "resume",
+                      "grant",
+                      "revoke",
+                      "automatic",
+                      "manual",
+                      "fix"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  },
+                  "depends": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 168
+                  },
+                  "candidate": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  }
+                },
+                "required": [
+                  "action",
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "operationId": "listJobs",

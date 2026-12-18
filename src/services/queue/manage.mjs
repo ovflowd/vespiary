@@ -14,6 +14,7 @@ import {
   QUEUE_LIST_LIMIT,
   QUEUE_STATES,
 } from '../constants.mjs';
+import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import {
   forUpdate,
@@ -105,6 +106,23 @@ const jobLabels = (data, projectLabels) => [
   ]),
 ];
 
+/** @param {QueueDeps['store']} store - Job store
+ * @param {z.output<typeof enqueueSchema>} data - Validated job */
+async function pinReview(store, data) {
+  if (data.kind === 'review' && data.parentId) {
+    data.mode ??= 'ro';
+  }
+  if (data.kind === 'review' && data.parentId && !data.baseRef) {
+    const parent = await store.get(
+      "SELECT metadata FROM jobs WHERE id = ? AND state = 'succeeded'",
+      [data.parentId]
+    );
+    const head = fromJson(parent?.metadata, {}).commit;
+    if (typeof head === 'string' && /^[a-f0-9]{40}$/.test(head)) {
+      data.baseRef = head;
+    }
+  }
+}
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
@@ -117,7 +135,9 @@ const jobLabels = (data, projectLabels) => [
 export const enqueue = async (deps, input, actor) => {
   const { store, tx, clock } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
+  await pinReview(store, data);
   const project = await deps.projects.get(data.project);
+  checkRequestedBranch(project, data.branch);
   const swarm = await deps.settings.get('swarm');
   const id = newId(ID_PREFIX.job);
   const kindProvider =

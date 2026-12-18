@@ -333,6 +333,72 @@ const registerResources = (io, jobs) => {
 };
 
 /**
+ * Registers `vespiary merge-queue`: jobs in every state.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} program - The root command
+ * @returns {void}
+ */
+const registerMerge = (io, program) => {
+  const merge = program
+    .command('merge-queue')
+    .description('manage reviewed work and owner approvals');
+  for (const action of [
+    'ls',
+    'add',
+    'up',
+    'down',
+    'priority',
+    'approve',
+    'remove',
+    'retry',
+    'pause',
+    'resume',
+    'grant',
+    'revoke',
+    'automatic',
+    'manual',
+    'fix',
+  ]) {
+    const cmd = merge.command(action).description(`${action} merge queue`);
+    if (action !== 'ls') {
+      cmd.argument('<id>', 'job or project ID');
+    }
+    cmd
+      .option('--candidate <sha>', 'commit to approve')
+      .option(
+        '--hours <hours>',
+        'standing approval lifetime',
+        intArg({ min: 1, max: 168 })
+      )
+      .option(
+        '--priority <number>',
+        'higher goes first',
+        intArg({ min: -1000, max: 1000 })
+      )
+      .option('--depends <ids>', 'comma-separated job IDs');
+    bind(io, clientOptions(cmd), async (ctx, id) => {
+      const client = await ctx.client();
+      let response;
+      if (action === 'ls') {
+        response = await client.get('/merge-queue');
+      } else {
+        response = await client.post('/merge-queue', {
+          id,
+          action,
+          priority: ctx.opts.priority,
+          depends: ctx.opts.depends?.split(','),
+          hours: ctx.opts.hours,
+          candidate: ctx.opts.candidate,
+        });
+      }
+      ctx.out.result(response, data =>
+        ctx.out.line(JSON.stringify(data, null, 2))
+      );
+    });
+  }
+};
+/**
  * Registers `vespiary jobs`: jobs in every state.
  *
  * @param {Io} io - The process streams and environment
@@ -340,6 +406,7 @@ const registerResources = (io, jobs) => {
  * @returns {void}
  */
 export const registerJobCommands = (io, program) => {
+  registerMerge(io, program);
   const jobs = program
     .command('jobs')
     .description('jobs in every state: history, logs, results, usage');

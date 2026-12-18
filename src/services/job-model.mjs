@@ -70,3 +70,28 @@ export const toLeasedJob = row => ({
   ...toJob(row),
   leaseToken: row.lease_token,
 });
+/** Never accept evidence supplied as enqueue metadata.
+ * @param {Row} row - Leased job
+ * @param {import('./types.d.ts').JobResult} result - Executor outcome */
+export function completionMetadata(row, result) {
+  const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+  for (const key of [
+    'commit',
+    'pushed',
+    'committed',
+    'baseCommit',
+    'mergeSource',
+    'mergeBranch',
+    'mergeReport',
+    'subjectBody',
+  ]) {
+    metadata[key] = result.metadata?.[key];
+  }
+
+  if (row.kind === 'review') {
+    metadata.reviewBlocked = /^BLOCKER\b/im.test(
+      result.resultText ?? result.resultSummary ?? ''
+    );
+  }
+  return metadata;
+}

@@ -5,10 +5,12 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { redactUrl } from '#core/url.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
+import { overrides } from './merge-policy.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -49,7 +51,22 @@ const gitSource = z
       /^(https?|ssh|git|file):\/\//.test(value) ||
       /^[\w.-]+@[\w.-]+:[\w./~-]+$/.test(value),
     'git source must be an https/ssh/git/file URL or user@host:path'
-  );
+  )
+  .refine(value => {
+    if (!value.includes('://')) {
+      return true;
+    }
+    try {
+      const url = new URL(value);
+      return (
+        !url.password &&
+        (!url.username || url.protocol === 'ssh:') &&
+        !/[?#\\]/.test(value)
+      );
+    } catch {
+      return false;
+    }
+  }, 'git source must be a valid URL without credentials, query or fragment');
 
 const NO_BRANCH =
   'a file project has no default branch: its jobs start from the snapshot of its remote';
@@ -83,7 +100,7 @@ const fields = {
   setupCommand: z.string().min(1).max(4000).nullable().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: z.record(z.string(), z.unknown()).optional(),
+  providerOverrides: overrides,
 };
 
 export const createSchema = z.discriminatedUnion('sourceKind', [
@@ -122,6 +139,28 @@ export const updateSchema = z.strictObject({
 });
 
 /**
+ * Preserve the SSH login used by git, but remove legacy embedded credentials.
+ * @param {string} source - Stored git source
+ */
+const cleanSource = source => {
+  const url = URL.parse(source);
+  return url?.protocol === 'ssh:' && !url.password ? source : redactUrl(source);
+};
+
+/**
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<string[]>} Project names for doctor, never raw URLs
+ */
+const credentialProjects = async ({ store }) => {
+  const rows = await store.all(
+    "SELECT name, source FROM projects WHERE source_kind = 'git'"
+  );
+  return rows
+    .filter(row => cleanSource(row.source) !== row.source)
+    .map(row => row.name);
+};
+
+/**
  * Maps a `projects` row.
  *
  * @param {Row} row - The row
@@ -131,7 +170,7 @@ const toProject = row => ({
   id: row.id,
   name: row.name,
   sourceKind: row.source_kind,
-  source: row.source,
+  source: row.source_kind === 'git' ? cleanSource(row.source) : row.source,
   defaultBranch: row.default_branch ?? null,
   setupCommand: row.setup_command ?? null,
   pushBranches: fromFlag(row.push_branches),
@@ -458,4 +497,12 @@ const remove = (deps, idOrName) =>
  * @returns The projects service
  */
 export const createProjectsService = deps =>
-  bindOperations(deps, { list, get, find, create, update, remove });
+  bindOperations(deps, {
+    credentialProjects,
+    list,
+    get,
+    find,
+    create,
+    update,
+    remove,
+  });
