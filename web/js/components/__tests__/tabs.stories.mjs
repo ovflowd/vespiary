@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { expect, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
@@ -54,5 +55,26 @@ export const KeyboardMoves = {
     selected?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
     );
+  },
+};
+
+/**
+ * The selected tab, focused from the keyboard: its ring is drawn inside it,
+ * whole, where the sideways-scrolling list cannot clip it to two bars.
+ *
+ * @type {StoryObj<typeof Tabs>}
+ */
+export const FocusedFromKeyboard = {
+  args: { value: 'stderr' },
+  play: async ({ canvasElement }) => {
+    await userEvent.tab();
+    const selected = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tab"][aria-selected="true"]')
+    );
+    await expect(selected).toHaveFocus();
+    await expect(selected.matches(':focus-visible')).toBe(true);
+    const style = getComputedStyle(selected);
+    await expect(style.boxShadow).toMatch(/inset/);
+    await expect(Number.parseFloat(style.outlineOffset)).toBeLessThan(0);
   },
 };

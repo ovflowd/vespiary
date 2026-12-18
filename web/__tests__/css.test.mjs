@@ -168,6 +168,29 @@ describe('dashboard stylesheet layout', () => {
 });
 
 describe('dashboard stylesheet: toggles and terminal views', () => {
+  it("draws a tab's focus ring inside it, where the scrolling tab list cannot clip it", () => {
+    const list = rules.find(rule => rule.selector === '.tabs');
+    assert.ok(list, 'a rule for the tab list');
+    assert.match(declared(list.body, 'overflow-x').join(), /auto|scroll/);
+    const focused = rules.find(
+      rule => rule.selector === ".tabs [role='tab']:focus-visible"
+    );
+    assert.ok(focused, 'a focus rule for tabs');
+    const [offset = ''] = declared(focused.body, 'outline-offset');
+    assert.match(offset, /^-\d/, 'the outline is drawn inside the tab');
+    const [shadow = ''] = declared(focused.body, 'box-shadow');
+    assert.match(shadow, /^inset\b.*var\(--focus\)$/);
+    const [ring = ''] = declared(focused.body, 'outline');
+    assert.match(ring, /transparent/, 'forced colours still get an outline');
+    const page = rules.find(rule => rule.selector === ':focus-visible');
+    const [width = ''] = declared(page?.body ?? '', 'outline');
+    assert.equal(
+      ring.split(' ')[0],
+      width.split(' ')[0],
+      'as thick as the ring everywhere else'
+    );
+  });
+
   it('a checkbox label reads as body text, not as a bold field heading', () => {
     const heading = rules.find(rule =>
       rule.selector.split(',').some(part => part.trim() === '.field > label')

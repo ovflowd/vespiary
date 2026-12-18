@@ -257,6 +257,10 @@ Each release's notes are its section of this file (see
   Reconnecting… or Offline, as the sidebar does, when it isn't. The job page's Timeline card uses
   the same timeline.
 
+- The focused tab of the Security page, and of every tab list, showed its focus ring as two bars at
+  its sides, since the scrolling list cut the rest off. The ring is now drawn inside the tab, whole,
+  in each theme's focus colour.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
