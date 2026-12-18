@@ -10,7 +10,11 @@ import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { aheadOfRelease, SYSTEM_NODE_TARGET } from '../../lib/updates.mjs';
+import {
+  aheadOfRelease,
+  INSTALL_HELPER,
+  SYSTEM_NODE_TARGET,
+} from '../../lib/updates.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 
@@ -72,9 +76,6 @@ const requestUpdate = async (node, item) => {
   return true;
 };
 
-/** What runs the update helper's install, as a node reports it. */
-const INSTALL_HELPER = 'sudo vespiary install system-updates';
-
 /**
  * How to update a component that Vespiary does not update itself, as a short
  * badge with the whole sentence in its tooltip, and its command to copy.
@@ -83,7 +84,7 @@ const INSTALL_HELPER = 'sudo vespiary install system-updates';
  * @returns {{ text: string, tone: Tone, detail: string } | null} The badge,
  * or null when there is nothing to do
  */
-export const manualStep = item => {
+const manualStep = item => {
   const pending = pendingFixNote(item);
   if (pending) {
     return { text: 'check again', tone: 'info', detail: pending };

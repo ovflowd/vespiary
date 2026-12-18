@@ -268,6 +268,7 @@ describe('job workspaces', () => {
     const { source, manager } = await setup(t);
     /** @type {string[]} */
     const order = [];
+    const started = Promise.withResolvers();
     const { promise: held, resolve: release } = Promise.withResolvers();
     const first = manager.prepare(
       job('j_lock1', { mode: 'ro' }),
@@ -275,6 +276,7 @@ describe('job workspaces', () => {
       {},
       async () => {
         order.push('first before');
+        started.resolve(undefined);
         await held;
         order.push('first done');
       }
@@ -288,7 +290,8 @@ describe('job workspaces', () => {
       }
     );
 
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await started.promise;
+    assert.deepEqual(order, ['first before']);
     release(undefined);
     await Promise.all([first, second]);
     assert.deepEqual(order, ['first before', 'first done', 'second before']);

@@ -35,7 +35,7 @@ const OPEN = /** @type {Record<string, string>} */ ({
  * steps are done, and which were skipped
  * @returns {Markup} The list
  */
-export const SetupSummary = ({ checks, skipped }) =>
+const SetupSummary = ({ checks, skipped }) =>
   html`<ul class="setup-summary">
     ${STEPS.filter(item => Object.hasOwn(MADE, item.id)).map(item => {
       const done = Boolean(checks[item.id]);

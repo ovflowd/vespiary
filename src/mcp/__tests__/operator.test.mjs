@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { addRequest } from '#updates/state.mjs';
 
@@ -11,22 +11,6 @@ import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
-
-/**
- * Approves an approval as an owner would in chat.
- *
- * @param {TestDaemon} d - The daemon
- * @param {string} ref - The approval
- * @returns {Promise<void>}
- */
-const approve = async (d, ref) => {
-  await d.services.approvals.decide(ref, {
-    approve: true,
-    by: 'owner',
-    via: 'test',
-    roles: ['owner'],
-  });
-};
 
 describe('MCP for people: the operator role and its tools', () => {
   /** @type {TestDaemon} */

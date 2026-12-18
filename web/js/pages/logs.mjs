@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
-import { SelectField, TextField } from '../components/fields.mjs';
+import {
+  SEARCH_DELAY_MS,
+  SelectField,
+  TextField,
+} from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
@@ -33,9 +37,6 @@ import {
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { LogEntry, LogFilters } from './logs/rows.mjs' */
-
-/** How long the search waits for typing to pause. */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /** How far down the page counts as reading older entries. */
 const TOP_PX = 120;
@@ -78,7 +79,7 @@ const filtersOf = query => ({
  */
 const SearchField = ({ value }) => {
   const [text, setText] = useState(value);
-  const settled = useDebounced(text, SEARCH_DEBOUNCE_MS);
+  const settled = useDebounced(text, SEARCH_DELAY_MS);
 
   useEffect(() => {
     if (settled.trim() !== value) {

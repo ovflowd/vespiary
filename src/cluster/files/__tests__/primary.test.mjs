@@ -13,7 +13,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
@@ -112,22 +112,6 @@ const expectRun = async (d, name, args, expected) => {
   for (const [key, value] of Object.entries(expected)) {
     assert.equal(answer[key], value, `${name} ${key}`);
   }
-};
-
-/**
- * Approves an approval as an owner.
- *
- * @param {TestDaemon} d - The daemon
- * @param {string} ref - The approval
- * @returns {Promise<void>}
- */
-const approve = async (d, ref) => {
-  await d.services.approvals.decide(ref, {
-    approve: true,
-    by: 'owner',
-    via: 'test',
-    roles: ['owner'],
-  });
 };
 
 describe('node files on the primary', () => {

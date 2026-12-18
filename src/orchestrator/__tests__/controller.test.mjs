@@ -1080,6 +1080,11 @@ describe('orchestrator controller (headless mode)', () => {
       what: 'the wake turn',
     });
     await idle(h);
+    const pane = await h.orchestrator.pane();
+    assert.match(
+      pane.text,
+      /^prompt: Vespiary woke you because something changed:/
+    );
   });
 
   it('reports a failing turn and records the error on the status', async () => {

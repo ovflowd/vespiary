@@ -257,7 +257,7 @@ const prune = async ({ store }, olderThan) => {
  * status, an orchestrator's state, a host key alert): `trim` neither counts
  * nor deletes them, only their age prunes them.
  */
-export const STATE_EVENT_TYPES = Object.freeze([
+const STATE_EVENT_TYPES = Object.freeze([
   'alert',
   'messaging.notify',
   'messaging.status',

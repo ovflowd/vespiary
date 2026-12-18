@@ -473,6 +473,9 @@ Each release's notes are its section of this file (see
   original stream, or use `vespiary jobs logs <id> --pretty` in the terminal.
 - Device sign-in and WhatsApp pairing now fit in a narrow dialog with a centred QR code.
 
+- Git account setup and reauthorization now share the same device sign-in options. This cleanup
+  also removes unused exports and consolidates test helpers.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

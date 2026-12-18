@@ -17,6 +17,7 @@ import {
   DeviceProgress,
   ready,
   SIGN_IN_HINTS,
+  signInMethods,
   startBody,
 } from './device-sign-in.mjs';
 import { PublicKey } from './shared.mjs';
@@ -25,11 +26,7 @@ import { PublicKey } from './shared.mjs';
 
 const HOST_TYPES = ['github', 'gitlab', 'gitea', 'generic'];
 
-/** Ways to sign in with a code, on GitHub and GitLab only. */
-const SIGN_IN_METHODS = [
-  { value: 'cli', label: 'Sign in with device code' },
-  { value: 'oauth', label: 'Device code with your own app (client ID)' },
-];
+const SIGN_IN_METHODS = signInMethods('Sign in with device code');
 
 /** Methods that sign in with a code instead of taking a secret. */
 const SIGN_IN = new Set(SIGN_IN_METHODS.map(method => method.value));

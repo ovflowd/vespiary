@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes, renderer } from '../../../__tests__/nodes.mjs';
+
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
   location: { hash: '#/people' },
@@ -14,49 +16,7 @@ const { loadPhoneNumbers } = await import('../../../lib/identities.mjs');
 
 await loadPhoneNumbers();
 
-/**
- * Calls every function component down to elements, except the chips fields,
- * which keep state and are read by their props.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any} The node with its function components called
- */
-const expand = node => {
-  if (node === null || typeof node !== 'object') {
-    return node;
-  }
-
-  if (Array.isArray(node)) {
-    return node.map(expand);
-  }
-
-  if (typeof node.type === 'function' && node.type !== ChipsField) {
-    return expand(node.type(node.props));
-  }
-
-  return {
-    ...node,
-    props: { ...node.props, children: expand(node.props?.children) },
-  };
-};
-
-/**
- * Every node of a tree, depth first.
- *
- * @param {any} node - An expanded node
- * @returns {any[]} The nodes
- */
-const nodes = node => {
-  if (node === null || typeof node !== 'object') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(nodes);
-  }
-
-  return [node, ...nodes(node.props?.children)];
-};
+const expand = renderer(type => type !== ChipsField);
 
 /**
  * The text of a tree, pieces joined by spaces.

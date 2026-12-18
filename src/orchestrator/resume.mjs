@@ -149,7 +149,7 @@ const approvalsSection = approvals => {
  * @param {VespiaryEvent[]} recent - The events, newest first
  * @returns {VespiaryEvent[]} The events that say something, newest first
  */
-export const withoutLeaderRepeats = recent => {
+const withoutLeaderRepeats = recent => {
   /** @type {unknown} */
   let leading;
   const kept = recent.toReversed().filter(event => {

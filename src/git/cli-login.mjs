@@ -112,7 +112,7 @@ const CLIS = Object.freeze({
  * @param {'github' | 'gitlab'} hostType - The host type
  * @returns {GitCli} gh or glab
  */
-export const cliFor = hostType => CLIS[hostType].cli;
+const cliFor = hostType => CLIS[hostType].cli;
 
 /**
  * How the sign-in's output is read: the link on the host, the code after
@@ -312,7 +312,7 @@ export const readCliToken = async ({ cli, host, dir, bin, env }) => {
  * @param {string} home - VESPIARY_HOME
  * @returns {Promise<{ name: string, dir: string }>} Its name and path
  */
-export const makeCliLoginDir = async home => {
+const makeCliLoginDir = async home => {
   const name = randomBytes(16).toString('hex');
   const dir = cliLoginDir(home, name);
   await mkdir(join(home, GIT_DIR, CLI_LOGINS_DIR), {
