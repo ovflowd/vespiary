@@ -1,3 +1,6 @@
+import { useState } from 'preact/hooks';
+
+import { AdvisoryCheckFailed } from '../components/advisories.mjs';
 import { ActionButton } from '../components/buttons.mjs';
 import {
   Card,
@@ -8,12 +11,14 @@ import {
   PageHeader,
   Time,
 } from '../components/ui.mjs';
+import { advisoryError } from '../lib/advisories.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
+import { SecurityFilter, SecurityView } from './updates/advisories.mjs';
 import {
   NodeUpdatesCard,
   requestCheck,
@@ -64,6 +69,35 @@ const WhereWhy = () =>
     the reason`;
 
 /**
+ * Whether a node with nothing to update may be called up to date: every
+ * latest version and its security advisories could be checked.
+ *
+ * @param {any} node - A row of GET /updates
+ * @returns {boolean} True when it may
+ */
+const certain = node =>
+  uncheckedItems(node).length === 0 && !advisoryError(node);
+
+/**
+ * The nodes with nothing to update whose advisory lookup failed, one line
+ * each.
+ *
+ * @param {{ nodes: any[] }} props - The nodes with nothing to update
+ * @returns {Markup} The lines
+ */
+const AdvisoryFailedLines = ({ nodes }) =>
+  html`${nodes
+    .filter(node => advisoryError(node))
+    .map(
+      node =>
+        html`<${AdvisoryCheckFailed}
+          key=${node.id}
+          name=${node.name}
+          error=${advisoryError(node)}
+        />`
+    )}`;
+
+/**
  * The nodes with nothing to update and nothing left unchecked, named in one
  * line under the ones that have something.
  *
@@ -71,7 +105,7 @@ const WhereWhy = () =>
  * @returns {Markup} The line, or nothing
  */
 const UpToDateLine = ({ nodes }) => {
-  const sure = nodes.filter(node => uncheckedItems(node).length === 0);
+  const sure = nodes.filter(certain);
 
   return sure.length > 0
     ? html`<p class="muted small">
@@ -90,7 +124,7 @@ const UpToDateLine = ({ nodes }) => {
  */
 const AllCurrent = ({ nodes }) => {
   const oldest = Math.min(...nodes.map(node => node.report.checkedAt));
-  const sure = nodes.every(node => uncheckedItems(node).length === 0);
+  const sure = nodes.every(certain);
 
   return html`<${Card}>
     <${Empty} title=${sure ? 'Everything is up to date' : 'Nothing to update'}>
@@ -101,9 +135,34 @@ const AllCurrent = ({ nodes }) => {
         <a href=${href('/nodes')}>Nodes</a> page.
       </p>
       <${UncheckedLine} nodes=${nodes} where=${html`<${WhereWhy} />`} />
+      <${AdvisoryFailedLines} nodes=${nodes} />
     <//>
   <//>`;
 };
+
+/**
+ * Every node with something to update, then the nodes that are up to date
+ * and what could not be checked; or, when none has anything, since when all
+ * are.
+ *
+ * @param {{ due: any[], current: any[], nodes: any[], reload: () => Promise<void> }}
+ * props - The nodes with and without something to update, all of them, and
+ * a reload
+ * @returns {Markup} The cards
+ */
+const AllUpdates = ({ due, current, nodes, reload }) =>
+  due.length === 0
+    ? html`<${AllCurrent} nodes=${nodes} />`
+    : html`${due.map(
+          node =>
+            html`<${NodeUpdatesCard}
+              key=${node.id}
+              node=${node}
+              reload=${reload}
+            />`
+        )} <${UpToDateLine} nodes=${current} />
+        <${UncheckedLine} nodes=${current} where=${html`<${WhereWhy} />`} />
+        <${AdvisoryFailedLines} nodes=${current} />`;
 
 /**
  * The updates available across every node, grouped by node, with the ones
@@ -121,6 +180,7 @@ export const UpdatesPage = () => {
   const nodes = updates.data?.nodes ?? [];
   const due = nodes.filter(needsUpdate);
   const current = nodes.filter(node => !needsUpdate(node));
+  const [show, setShow] = useState('all');
 
   return html`<${PageHeader}
       title="Updates"
@@ -141,21 +201,16 @@ export const UpdatesPage = () => {
       empty=${nodes.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >
+      <${SecurityFilter} nodes=${nodes} value=${show} onChange=${setShow} />
       ${
-        due.length === 0
-          ? html`<${AllCurrent} nodes=${nodes} />`
-          : html`${due.map(
-                node =>
-                  html`<${NodeUpdatesCard}
-                    key=${node.id}
-                    node=${node}
-                    reload=${updates.reload}
-                  />`
-              )} <${UpToDateLine} nodes=${current} />
-              <${UncheckedLine}
-                nodes=${current}
-                where=${html`<${WhereWhy} />`}
-              />`
+        show === 'security'
+          ? html`<${SecurityView} nodes=${nodes} reload=${updates.reload} />`
+          : html`<${AllUpdates}
+              due=${due}
+              current=${current}
+              nodes=${nodes}
+              reload=${updates.reload}
+            />`
       }
     <//>
     <${CliHint} cli="vespiary updates ls" />`;

@@ -1,5 +1,6 @@
 /** @import { InstallStep } from '#cli/types.d.ts' */
 /** @import { JsonResponse, UpdatesDeps } from '../types.d.ts' */
+/** @typedef {{ url: string, body: any }} Posted */
 
 /**
  * @typedef {object} FakeSystem
@@ -10,6 +11,8 @@
  * @property {Record<string, unknown>} [registry] - URL → JSON body
  * @property {Record<string, JsonResponse>} [responses] - URL → a whole
  * answer, status and headers included, for `fetchResponse`
+ * @property {Record<string, (body: any) => unknown>} [posts] - URL → what a
+ * POST of a body answers (it may throw)
  * @property {string[]} [readOnly] - Prefixes the daemon may not write
  * @property {string[]} [existing] - Paths that exist
  * @property {Record<string, string>} [env] - The daemon's environment
@@ -32,15 +35,17 @@
  * no file is read and nothing reaches the network.
  *
  * @param {FakeSystem} [fake] - The system
- * @returns {UpdatesDeps & { installs: InstallStep[], fetched: string[], written: Map<string, string>, started: string[][] }}
- * The dependencies, with the installs run, the URLs fetched, the private
- * files written and the commands run
+ * @returns {UpdatesDeps & { installs: InstallStep[], fetched: string[], posted: Posted[], written: Map<string, string>, started: string[][] }}
+ * The dependencies, with the installs run, the URLs fetched, the bodies
+ * posted, the private files written and the commands run
  */
 export const fakeSystem = (fake = {}) => {
   /** @type {InstallStep[]} */
   const installs = [];
   /** @type {string[]} */
   const fetched = [];
+  /** @type {Posted[]} */
+  const posted = [];
   /** @type {Map<string, string>} */
   const written = new Map();
   /** @type {string[][]} */
@@ -50,6 +55,7 @@ export const fakeSystem = (fake = {}) => {
   return {
     installs,
     fetched,
+    posted,
     written,
     started,
     uid: fake.uid ?? 1000,
@@ -79,6 +85,17 @@ export const fakeSystem = (fake = {}) => {
       }
 
       return { status: 200, headers: {}, body: fake.registry[url] };
+    },
+    postJson: async (url, body) => {
+      posted.push({ url, body });
+
+      const answer = fake.posts?.[url];
+
+      if (!answer) {
+        throw new Error(`offline: ${url}`);
+      }
+
+      return answer(body);
     },
     run: async (command, args) => {
       if (command === 'systemctl' && args[0] === 'start') {

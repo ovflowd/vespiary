@@ -1,5 +1,7 @@
 import { getRemoteQueue } from '#cluster/queue.mjs';
 
+import { alertAdvisories } from './advisories/alerts.mjs';
+import { scanAdvisories } from './advisories/scan.mjs';
 import { runPendingRequest } from './apply.mjs';
 import { inspectNode } from './inspect.mjs';
 import {
@@ -175,21 +177,33 @@ export class UpdatesRunner {
       now,
       force,
     };
-    const items = await inspectNode(scan);
+    const inspected = await inspectNode(scan);
     const system = await inspectSystemUpdates(scan);
+    const advisories = await scanAdvisories(ctx, {
+      deps: this.#deps,
+      items: inspected,
+      now,
+      force,
+    });
     const lookups = Object.values(latest).map(entry => entry.at);
     /** @type {NodeReport} */
     const report = {
       nodeId: ctx.nodeId,
       checkedAt: now,
       latestCheckedAt: lookups.length ? Math.min(...lookups) : null,
-      items,
+      items: advisories.items,
       last: previous?.last ?? null,
       system,
+      advisories: advisories.status,
     };
 
     await saveLatestCache(ctx.services, ctx.nodeId, latest);
     await saveReport(ctx.services, report);
+
+    // A satellite's alerts are the primary's to raise, from its sync.
+    if (!getRemoteQueue(ctx)) {
+      await alertAdvisories(ctx, report);
+    }
 
     return report;
   }

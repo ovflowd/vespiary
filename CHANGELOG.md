@@ -172,6 +172,19 @@ Each release's notes are its section of this file (see
   asked for approval made it reject every request; Vespiary's own approvals and the sandbox gate
   jobs.
 
+- Each node now checks the versions it has installed for known security advisories: its agent
+  CLIs on OSV.dev (npm), its apt packages against Debian's or Ubuntu's advisories for its release
+  (OSV.dev), and Node.js against the Node.js security working group's database. The Updates page
+  gives each affected component a **security** badge and its list of advisories (id, severity,
+  summary, the version that fixes it, a link), lists those first, even when otherwise up to date,
+  and has a **Security only** filter; node Info shows them too. `vespiary updates ls` has a
+  `SECURITY` column and `--security`, `GET /updates` and the MCP `updates_status` tool carry them,
+  doctor warns while one with a fix is installed, and the Overview alerts once per node when new
+  ones with a fix appear and when they are resolved. Answers are kept for 12 hours (**Check now**
+  asks again, at most every 5 minutes); a lookup that fails never holds the updates check up. It
+  sends package names, versions and the OS release to `api.osv.dev`: set `updates.advisories` to
+  `false` to turn it off ([updates.md](docs/updates.md#security-advisories)).
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

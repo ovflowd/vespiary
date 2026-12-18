@@ -111,6 +111,16 @@ const KINDS = /** @type {[TimelineKind, string, string, string?][]} */ ([
   ],
   ['paused', 'Orchestrator paused', 'It waits for its usage limit to reset.'],
   ['resumed', 'Orchestrator resumed', 'It is working again after 42 min.'],
+  [
+    'security',
+    'Security advisories',
+    'build-1 has 2 security advisories fixed in a newer version: Claude Code (2). Updates lists them.',
+  ],
+  [
+    'security-resolved',
+    'Advisories resolved',
+    'build-1 has no security advisories with a fix left.',
+  ],
   ['other', 'Alert', 'codex/backup hit a rate limit; it cools down.'],
 ]);
 

@@ -1,11 +1,22 @@
-import { InvalidArgumentError } from 'commander';
+import { InvalidArgumentError, Option } from 'commander';
 
+import {
+  advisoryCount,
+  hasFixableAdvisories,
+  pendingFixNote,
+} from '#updates/advisories/view.mjs';
 import { SYSTEM_PACKAGES_TARGET, SYSTEM_TOOLS } from '#updates/constants.mjs';
-import { aheadOfRelease, listedUpdate, unchecked } from '#updates/versions.mjs';
+import { aheadOfRelease, unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
+import {
+  listed,
+  printAdvisories,
+  securityOnly,
+  shownItems,
+} from './updates-security.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
@@ -28,7 +39,17 @@ const SYSTEM_SHORTHANDS = new Set(SYSTEM_TOOLS.map(tool => tool.id));
  * @returns {string} The action
  */
 export const actionCell = (row, node) => {
-  if (row.state === 'current' && !row.restartPending) {
+  const pending = pendingFixNote(row);
+
+  if (pending) {
+    return pending;
+  }
+
+  if (
+    row.state === 'current' &&
+    !row.restartPending &&
+    !hasFixableAdvisories(row)
+  ) {
     return aheadOfRelease(row) ? (row.note ?? '') : '';
   }
 
@@ -61,6 +82,7 @@ const itemColumns = node => {
     { key: 'installed' },
     { key: 'latest' },
     { key: 'state', get: stateCell },
+    { key: 'security', get: advisoryCount },
     { key: 'install', label: 'how' },
     { key: 'action', get: action, max: 90 },
   ];
@@ -133,14 +155,16 @@ const printUpdateState = ({ out }, node) => {
 
 /**
  * Prints one node's report and its pending request: every component with
- * `all`, else only those with an update.
+ * `all`, those with security advisories with `security`, else only those
+ * with an update or an advisory a newer version fixes.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} node - A row of `GET /updates`
- * @param {{ all: boolean }} [options] - Whether to list every component
+ * @param {{ all: boolean, security?: boolean }} [options] - Which components
+ * to list
  * @returns {void}
  */
-const printNode = (ctx, node, { all } = { all: true }) => {
+const printNode = (ctx, node, { all, security } = { all: true }) => {
   const { out } = ctx;
   const checked = node.report
     ? `checked ${formatTime(node.report.checkedAt)}`
@@ -155,9 +179,20 @@ const printNode = (ctx, node, { all } = { all: true }) => {
   /** @type {any[]} */
   const items = node.report?.items ?? [];
 
-  out.table(all ? items : items.filter(listedUpdate), itemColumns(node), {
-    empty: node.report ? 'nothing to update' : 'run vespiary updates check',
-  });
+  const shown = shownItems(items, { all, security });
+
+  let empty = 'run vespiary updates check';
+
+  if (node.report) {
+    empty = security ? 'no known security advisories' : 'nothing to update';
+  }
+
+  out.table(shown, itemColumns(node), { empty });
+  printAdvisories(
+    ctx,
+    node,
+    security ? shown : shown.filter(hasFixableAdvisories)
+  );
   printSystem(ctx, node);
   out.line();
 };
@@ -219,9 +254,39 @@ export const uncheckedNames = nodes =>
   );
 
 /**
+ * What keeps a listing from calling the nodes up to date: components whose
+ * latest version could not be told, and nodes not listed whose advisory
+ * lookup failed (a listed node warns of its own).
+ *
+ * @param {any[]} nodes - The rows of `GET /updates`
+ * @param {any[]} due - Those listed
+ * @returns {string[]} The doubts, one sentence each
+ */
+const doubtsOf = (nodes, due) => {
+  const unknown = uncheckedNames(nodes);
+  const failed = nodes
+    .filter(node => !due.includes(node) && node.report?.advisories?.error)
+    .map(node => node.name);
+
+  return [
+    ...(unknown.length > 0
+      ? [
+          `could not check the latest version of ${unknown.join(', ')} (vespiary updates ls --all says why)`,
+        ]
+      : []),
+    ...(failed.length > 0
+      ? [
+          `could not check security advisories on ${failed.join(', ')} (vespiary updates ls --security says why)`,
+        ]
+      : []),
+  ];
+};
+
+/**
  * Prints the nodes with something to update, or that everything is up to
- * date and since when. A component whose latest version could not be told
- * is named instead, since it may be out of date.
+ * date and since when. A component whose latest version could not be told,
+ * or a node whose advisories could not be checked, is named instead, since
+ * it may need an update.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any[]} nodes - The rows of `GET /updates`
@@ -233,18 +298,17 @@ const printAvailable = (ctx, nodes) => {
       !node.report ||
       node.request ||
       hasSystemPackages(node) ||
-      node.report.items.some((/** @type {any} */ item) => listedUpdate(item))
+      node.report.items.some((/** @type {any} */ item) => listed(item))
   );
-  const unknown = uncheckedNames(nodes);
-  const why = `could not check the latest version of ${unknown.join(', ')} (vespiary updates ls --all says why)`;
+  const doubts = doubtsOf(nodes, due);
 
   for (const node of due) {
     printNode(ctx, node, { all: false });
   }
 
   if (due.length > 0) {
-    if (unknown.length > 0) {
-      ctx.out.warn(why);
+    for (const doubt of doubts) {
+      ctx.out.warn(doubt);
     }
 
     return;
@@ -254,8 +318,10 @@ const printAvailable = (ctx, nodes) => {
     Math.min(...nodes.map(node => node.report.checkedAt))
   );
 
-  if (unknown.length > 0) {
-    ctx.out.warn(`nothing to update (checked ${checked}), but ${why}`);
+  if (doubts.length > 0) {
+    ctx.out.warn(
+      `nothing to update (checked ${checked}), but ${doubts.join('; ')}`
+    );
 
     return;
   }
@@ -298,13 +364,28 @@ const registerReading = (io, updates) => {
     .alias('list')
     .option('--node <id>', NODE)
     .option('--all', 'every component with its version, not only updates')
-    .description('the updates available on every node');
+    .addOption(
+      new Option(
+        '--security',
+        'only components with known security advisories, each one listed (--json too)'
+      ).conflicts('all')
+    )
+    .description('the updates and security advisories on every node');
 
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();
-    const nodes = await loadNodes(client, ctx.opts.node);
+    const loaded = await loadNodes(client, ctx.opts.node);
+    const nodes = ctx.opts.security ? loaded.map(securityOnly) : loaded;
 
     ctx.out.result({ nodes }, data => {
+      if (ctx.opts.security) {
+        for (const node of data.nodes) {
+          printNode(ctx, node, { all: false, security: true });
+        }
+
+        return;
+      }
+
       if (!ctx.opts.all) {
         printAvailable(ctx, data.nodes);
 

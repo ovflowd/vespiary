@@ -1,3 +1,5 @@
+import { hasFixableAdvisories } from './advisories.mjs';
+
 /**
  * Whether a component has something to do: a newer version, or one already
  * on disk that waits for a restart. `hasUpdate` in `src/updates/versions.mjs`
@@ -10,7 +12,7 @@ export const hasUpdate = item =>
   item.state === 'outdated' || item.restartPending === true;
 
 /**
- * Whether the updates views list a component: something to update, or a tool
+ * Whether a component counts as an update: something to update, or a tool
  * Vespiary needs that is not installed. A missing agent CLI is a choice and
  * stays in the node's Info. `listedUpdate` in `src/updates/versions.mjs` says
  * the same for the CLI.
@@ -52,13 +54,26 @@ export const aheadOfRelease = item =>
   /^v?\d+(?:\.\d+)*-/.test(item.installed ?? '');
 
 /**
- * The components of a node the updates views list.
+ * The updates of a node, as the Nodes page counts them.
  *
  * @param {any} node - A row of GET /updates
  * @returns {any[]} The components, empty before its first check
  */
 export const availableUpdates = node =>
   (node?.report?.items ?? []).filter(listedUpdate);
+
+/**
+ * The components of a node the Updates page lists: its updates, and those
+ * with a security advisory a newer version fixes even when up to date.
+ *
+ * @param {any} node - A row of GET /updates
+ * @returns {any[]} The components, empty before its first check
+ */
+export const listedItems = node =>
+  (node?.report?.items ?? []).filter(
+    (/** @type {any} */ item) =>
+      listedUpdate(item) || hasFixableAdvisories(item)
+  );
 
 /**
  * The components of a node whose latest version could not be told.
@@ -92,5 +107,5 @@ export const hasSystemPackages = node =>
 export const needsUpdate = node =>
   !node.report ||
   Boolean(node.request) ||
-  availableUpdates(node).length > 0 ||
+  listedItems(node).length > 0 ||
   hasSystemPackages(node);

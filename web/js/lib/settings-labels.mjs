@@ -54,6 +54,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Experimental Codex remote control. Each instance uses one ChatGPT login, not a pool. Turn it off to stop every Codex instance.',
   'runners.codex.manifest':
     'The file `vespiary install runners --kind codex` writes as root.',
+  'updates.advisories':
+    'This node only: it sends its installed package names and versions, and its OS release, to api.osv.dev, and reads Node.js advisories from GitHub. Each satellite has its own setting (`vespiary config set updates.advisories false` on it). Updates → Security only names the nodes that do not look up.',
 });
 
 /** What each settings section holds, under its title. */
@@ -71,6 +73,8 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   janitor: 'Cleanup of worktrees, logs, events and samples.',
   runners:
     'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
+  updates:
+    "Security advisory lookups for this node's installed versions. Each satellite has its own setting.",
 });
 
 /** Fields edited on their own pages rather than in the generic form. */

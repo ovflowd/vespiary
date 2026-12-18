@@ -37,6 +37,8 @@ const TIMELINE_KINDS = Object.freeze({
   request: { icon: 'requests', tone: 'violet' },
   paused: { icon: 'pause', tone: 'warn' },
   resumed: { icon: 'play', tone: 'ok' },
+  security: { icon: 'security', tone: 'warn' },
+  'security-resolved': { icon: 'security', tone: 'ok' },
   other: { icon: null, tone: 'neutral' },
 });
 

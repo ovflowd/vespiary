@@ -670,6 +670,29 @@ it only shows the command for those, and never runs `sudo` or a package manager'
 root installed the system package helper below. The request and its outcome are audited
 (`updates.apply`, `updates.applied`, `updates.cancel.request`, `updates.cancel`).
 
+### Security advisory lookups
+
+Each node looks up the [security advisories](updates.md#security-advisories) of what it has
+installed, which means telling outside services what it runs. Unless `updates.advisories` is off,
+a node sends, with no credentials and a `vespiary/<version>` user agent:
+
+- to `api.osv.dev` (Google's OSV), in one `POST /v1/querybatch`: the npm package names and versions
+  of its agent CLIs (`@anthropic-ai/claude-code`, `@openai/codex`), and on Debian or Ubuntu the
+  source package names and versions of the apt packages it reports (git, tmux, bubblewrap, the
+  OpenSSH client, Docker, Node.js) with the release from `/etc/os-release` (`Ubuntu:24.04:LTS`,
+  `Debian:12`); then `GET /v1/vulns/<id>` for each advisory it has not read yet;
+- to `raw.githubusercontent.com`, a `GET` of the Node.js security working group's
+  `vuln/core/index.json`, which sends nothing about the node: the Node.js version is matched
+  locally.
+
+Nothing else goes out: no host name, path, user, job or project. OSV and GitHub do see the node's
+IP address and when it asks: at most every 12 hours, and at most every 5 minutes with **Check
+now**. Turn it off with `vespiary config set updates.advisories false`, on
+each satellite too, since the dashboard's setting is the primary's: off, a node asks nothing and
+forgets what it had. An advisory's link is held to an advisory page on `osv.dev`, a security
+release post on `nodejs.org` and a file of the security working group's database, matched whole
+so no `..` leads elsewhere, even in a satellite's report.
+
 ### System package upgrades
 
 `sudo vespiary install system-updates` is the one way the daemon reaches root, and it is off until

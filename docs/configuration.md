@@ -360,3 +360,12 @@ and change them with `vespiary runners` or under Integrations → Runners on the
 | `runners.codex.manifest`      | `/etc/vespiary/runners-codex.json` | The file `vespiary install runners --kind codex` writes as root. Without it a node has no Codex instances                                                                                                                                   |
 | `runners.alerts.downAfterSec` | `180`                              | A pool that should run raises `runner.down` once it is down this long                                                                                                                                                                       |
 | `runners.alerts.repeatMin`    | `30`                               | How often `runner.down` repeats while the pool stays down. Codex pools alert once, then on recovery                                                                                                                                         |
+
+### updates
+
+| Key                  | Default | Meaning                                                                                                                                                                                                                                         |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updates.advisories` | `true`  | Look up the [security advisories](updates.md#security-advisories) of each node's installed versions. Each node sends its package names, versions and OS release to `api.osv.dev` and reads Node.js's database from GitHub. `false` asks nothing |
+
+Each node reads its own store's settings, so a satellite has its own `updates.advisories`: turn it
+off there too (`vespiary config set updates.advisories false` against the satellite).

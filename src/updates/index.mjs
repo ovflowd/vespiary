@@ -110,6 +110,31 @@ const fetchResponse = async url => {
 };
 
 /**
+ * Posts a JSON document and decodes the JSON answer, with a timeout and no
+ * credentials.
+ *
+ * @param {string} url - The URL
+ * @param {unknown} body - The document
+ * @returns {Promise<unknown>} The decoded answer
+ */
+const postJson = async (url, body) => {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...LOOKUP_HEADERS, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw unavailable(`${url} answered ${response.status}`);
+  }
+
+  const answer = await response.json();
+
+  return answer;
+};
+
+/**
  * Whether this process may write a path.
  *
  * @param {string} path - The path
@@ -182,6 +207,7 @@ const defaultUpdatesDeps = () => ({
   user: currentUserName(),
   fetchJson,
   fetchResponse,
+  postJson,
   run: runCommand,
   which,
   realpath,

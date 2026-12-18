@@ -1,7 +1,19 @@
+import {
+  AdvisoryCheckFailed,
+  AdvisoryList,
+  SecurityBadge,
+} from '../../components/advisories.mjs';
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
+import {
+  advisoryError,
+  hasFixableAdvisories,
+  pendingFixNote,
+  securityFirst,
+  securityItems,
+} from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
 import { approvalPath } from '../../lib/approvals.mjs';
 import { DASH } from '../../lib/format.mjs';
@@ -10,8 +22,8 @@ import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
   aheadOfRelease,
-  availableUpdates,
   hasSystemPackages,
+  listedItems,
   SYSTEM_PACKAGES_TARGET,
   uncheckedItems,
 } from '../../lib/updates.mjs';
@@ -87,7 +99,19 @@ const requestUpdate = async (node, item) => {
  * @returns {Markup} The cell's content
  */
 const ItemAction = ({ node, item, busy, reload }) => {
-  if (item.state === 'current' && !item.restartPending) {
+  const pending = pendingFixNote(item);
+
+  if (pending) {
+    return html`<div class="muted small">${pending}</div>`;
+  }
+
+  // A current system package with a fixable advisory still shows its
+  // command: apt's lists may only be stale.
+  if (
+    item.state === 'current' &&
+    !item.restartPending &&
+    !hasFixableAdvisories(item)
+  ) {
     return null;
   }
 
@@ -136,7 +160,9 @@ const ItemStatus = ({ item }) => {
       >${ahead ? 'pre-release' : (STATE_LABELS[item.state] ?? item.state)}<//
     >
     ${item.restartPending ? html` <${Badge} tone="info">restart pending<//>` : null}
-    ${item.note ? html`<div class="muted small">${item.note}</div>` : null}`;
+    <${SecurityBadge} item=${item} />
+    ${item.note ? html`<div class="muted small">${item.note}</div>` : null}
+    <${AdvisoryList} item=${item} />`;
 };
 
 /**
@@ -150,7 +176,7 @@ const ItemStatus = ({ item }) => {
 const UpdateRow = ({ node, item, busy, reload }) =>
   html`<tr>
     <th scope="row">
-      ${item.label}
+      ${item.label} <${SecurityBadge} item=${item} />
       ${item.source ? html`<div class="muted small">${item.source}</div>` : null}
     </th>
     <td class="nowrap">
@@ -160,6 +186,7 @@ const UpdateRow = ({ node, item, busy, reload }) =>
     <td>
       <${ItemAction} node=${node} item=${item} busy=${busy} reload=${reload} />
       ${item.note ? html`<div class="muted small">${item.note}</div>` : null}
+      <${AdvisoryList} item=${item} />
     </td>
   </tr>`;
 
@@ -329,23 +356,28 @@ export const CheckedLine = ({ node }) =>
 
 /**
  * What can be updated on one node: its pending and last update, and each
- * component with a newer version, with the update Vespiary applies itself or
- * the command to run, then what could not be checked.
+ * component with a newer version or a security advisory, those with an
+ * advisory first, with the update Vespiary applies itself or the command to
+ * run, then what could not be checked. With `security`, only the components
+ * with an advisory.
  *
- * @param {{ node: any, reload: () => Promise<void>, where?: Markup }} props
- * - The node row of GET /updates, a reload, and where to read why a check
- * failed
+ * @param {{ node: any, reload: () => Promise<void>, where?: Markup, security?: boolean }}
+ * props - The node row of GET /updates, a reload, where to read why a check
+ * failed, and whether to list only security advisories
  * @returns {Markup} The notices and the table
  */
-export const AvailableUpdates = ({ node, reload, where }) => {
-  const items = availableUpdates(node);
-  const nothing = items.length === 0 && !hasSystemPackages(node);
+export const AvailableUpdates = ({ node, reload, where, security = false }) => {
+  const items = securityFirst(
+    security ? securityItems(node) : listedItems(node)
+  );
+  const nothing = items.length === 0 && (security || !hasSystemPackages(node));
 
   return html`<${PendingRequest} node=${node} reload=${reload} />
     <${LastResult} last=${node.report?.last ?? null} />
     ${items.length > 0 ? html`<${UpdatesTable} node=${node} items=${items} reload=${reload} />` : null}
-    ${nothing ? html`<p>${upToDate(node)}</p>` : null}
-    <${SystemSection} node=${node} reload=${reload} />
+    ${nothing ? html`<p>${security ? 'No known security advisories.' : upToDate(node)}</p>` : null}
+    ${security ? null : html`<${SystemSection} node=${node} reload=${reload} />`}
+    <${AdvisoryCheckFailed} error=${advisoryError(node)} />
     <${UncheckedLine} nodes=${[node]} where=${where} />`;
 };
 
@@ -417,13 +449,14 @@ export const ComponentsTable = ({ node }) => {
 
 /**
  * One node on the Updates page: when it last checked, and what can be
- * updated there.
+ * updated there, or with `security` only its security advisories.
  *
- * @param {{ node: any, reload: () => Promise<void> }} props - The node row of
- * GET /updates, and a reload
+ * @param {{ node: any, reload: () => Promise<void>, security?: boolean }}
+ * props - The node row of GET /updates, a reload, and whether to list only
+ * security advisories
  * @returns {Markup} The card
  */
-export const NodeUpdatesCard = ({ node, reload }) => {
+export const NodeUpdatesCard = ({ node, reload, security = false }) => {
   /** Checks the node and reloads. */
   const check = async () => {
     await checkNode(node);
@@ -439,6 +472,7 @@ export const NodeUpdatesCard = ({ node, reload }) => {
       <${AvailableUpdates}
         node=${node}
         reload=${reload}
+        security=${security}
         where=${html`See its Info on the
           <a href=${href('/nodes')}>Nodes</a> page for the reason`}
       />

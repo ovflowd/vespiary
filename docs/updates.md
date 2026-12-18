@@ -17,6 +17,9 @@ installed is a choice, not an update, and shows only in Info. On the **Nodes** p
 installed and latest version, where the latest came from and its status. `vespiary updates ls`
 lists the updates too, and `--all` every component; `--json` always has every component.
 
+Each node also looks up the [security advisories](#security-advisories) (CVEs and GitHub
+advisories) that affect the versions it has installed, and the page puts those components first.
+
 Vespiary applies what the daemon can do as itself: updating an agent CLI it can write to. On Debian
 and Ubuntu, once root has installed a [helper](#system-packages) for it, it also upgrades its own
 system packages, each run approved. For everything else that needs root or a restart of the daemon,
@@ -52,6 +55,82 @@ its last answer and does not ask again, not even for **Check now**, until `X-Rat
 `X-RateLimit-Remaining` is `0`, else for `Retry-After` seconds, else for a minute. An answer that
 spends the limit waits for the reset the same way. A `404` means nothing is released yet: the item
 says so, with no command.
+
+## Security advisories
+
+Each node asks which published advisories affect the exact versions it has installed, and shows
+only those. It asks:
+
+| Component                                                                 | Where                                                                                                                                                                                | Matched by                                                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Claude Code, Codex                                                        | [OSV](https://osv.dev), ecosystem `npm` (`@anthropic-ai/claude-code`, `@openai/codex`): GitHub's reviewed advisories                                                                 | OSV, against the installed version                                                            |
+| git, tmux, bubblewrap, ssh, Docker, Node.js from apt, on Debian or Ubuntu | OSV, the release's ecosystem from `/etc/os-release` (`Debian:12`, `Ubuntu:24.04:LTS`, `Ubuntu:24.10`), under the source package (`openssh`, not `openssh-client`) `dpkg-query` names | OSV, against the source version, so a fix the distribution backported counts as fixed         |
+| Node.js from anywhere else (nvm, a tarball, the image, pacman, dnf)       | The Node.js security working group's [database](https://github.com/nodejs/security-wg/tree/main/vuln/core)                                                                           | Vespiary: in an entry's `vulnerable` range and not in its `patched` one, as semver reads them |
+
+Vespiary itself is in no advisory database yet: its security fixes are in its
+[releases](https://github.com/ovflowd/vespiary/releases) and [SECURITY.md](../SECURITY.md). Packages
+from pacman or dnf, and a container image's system packages, are not looked up, though their
+Node.js is, against the upstream database. Node.js the distribution built (a `+dfsg`, `ubuntu` or
+`debNuN` version) never is, since Debian and Ubuntu backport fixes without changing the upstream
+version: it is matched against its distribution's advisories. Node.js from a third-party apt
+repository, such as NodeSource's `24.12.0-1nodesource1`, is upstream's build and is matched
+against the upstream database by its upstream version. Other packages from third-party apt
+repositories (Docker's `docker-ce`, Ollama) are not in the release's OSV ecosystem, so OSV finds
+nothing for them. On a derivative such as Mint, which has no OSV ecosystem, nothing from apt is
+looked up.
+
+A Debian or Ubuntu notice (`DSA-…`, `DLA-…`, `USN-…`) is left out: OSV lists the per-CVE records
+it covers (`DEBIAN-CVE-…`, `UBUNTU-CVE-…`) for the same version, so each fix counts once. A
+Node.js core advisory for other platforms only (its `affectedEnvironments`, such as `win32`) is
+left out too.
+
+Each advisory keeps its id (`GHSA-…`, `UBUNTU-CVE-…`, `DEBIAN-CVE-…`, `CVE-…`), its CVE and GHSA
+aliases, its severity (the database's own: GitHub's, Ubuntu's priority, Debian's urgency, Node.js's;
+else the rating of its CVSS 3 score), the CVSS vector, a one-line summary, the first version that
+fixes it in the installed one's line (for Node.js, else in another line, as for an end-of-life odd
+line whose fix is a move to a supported one; none when no fix is out) and a link to it on osv.dev
+(or its nodejs.org post). A component keeps at most 40, those with a fix and the most severe first.
+
+Where it shows:
+
+- The **Updates** page lists a component with an advisory a newer version fixes even when it is
+  otherwise up to date, and puts those first. A system package's command still shows (apt's lists
+  may be stale); an agent CLI says which version fixes it and to **Check now**, since its latest
+  version may have been read before the fix came out. The Nodes page counts updates only.
+  Each row has a **security** badge with the count, red when a newer version fixes one, and a
+  folded list with each advisory. **Security only** lists just the components with advisories,
+  fixed or not, then the nodes whose lookup failed and those that did not look up (lookups off,
+  or an older Vespiary). A node whose lookup failed is never called up to date. Each node's
+  **Info** on the Nodes page has the badge and the list too.
+- `vespiary updates ls` has a `SECURITY` column (`3 (2 fixable)`) and lists the advisories that
+  have a fix under the table; `--security` lists every component with an advisory, and every
+  advisory, and keeps only those components in `--json` too. It cannot be combined with `--all`.
+  `--json`, `GET /updates` and the MCP `updates_status` tool have them in `items[].advisories`, and
+  `report.advisories` says how the lookup went: `{ enabled, checkedAt, error }`.
+- Doctor's `security advisories` check warns while an installed component has an advisory with a
+  fix, naming the component, node and version.
+- The Overview raises an alert (`updates.security`) once when a node has advisories with a fix
+  that no alert named yet, and one (`updates.security.resolved`) when none is left; both link to
+  **Updates**. While a lookup fails, a component whose advisories are unknown keeps the ones named
+  before, so none is called resolved on a guess. A satellite's alert comes from the primary, from
+  the report it syncs.
+
+A node looks its advisories up with its other checks and keeps the answers for 12 hours. **Check
+now** asks again, but not more than every 5 minutes. A component whose version changed is asked
+about at once. One batch query covers every package, and only advisories that are new or changed
+since the last answer are read, four at a time, at most 200 in a round and for 30 seconds. A lookup
+that fails or times out never holds the updates check up: the node keeps its last answers, says
+"couldn't check security advisories" with the reason, and waits 30 minutes before asking again (5
+with **Check now**). An advisory whose details could not be read keeps the details read before, or
+is listed by its id, and is read again in 30 minutes; after 3 failed reads in a row it no longer
+marks the lookup partial. An advisory that is malformed is listed by its id, or left out, so it
+never gets a satellite's sync refused.
+
+Each node sends its package names and versions, and its OS release, to `api.osv.dev`, and reads the
+Node.js database from `raw.githubusercontent.com`; [security.md](security.md#security-advisory-lookups)
+has exactly what. To ask nothing, set `updates.advisories` to `false`
+([configuration](configuration.md#updates)) on each node: the dashboard's setting is the
+primary's, and a satellite reads its own.
 
 ## What Vespiary updates itself
 
@@ -249,7 +328,7 @@ trust as much as the primary.
 ## Commands and routes
 
 ```sh
-vespiary updates ls [--node <id>] [--all]
+vespiary updates ls [--node <id>] [--all] [--security]
 vespiary updates check [--node <id>]
 vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
 vespiary updates apply system [--node <id>] [--after-drain] [--yes]
@@ -258,7 +337,7 @@ vespiary updates cancel [--node <id>]
 
 | Route                            | Who  | What                                                                                                                                                   |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /updates`                   | R    | Every node with its last report and pending request                                                                                                    |
+| `GET /updates`                   | R    | Every node with its last report, its components' security advisories included, and its pending request                                                 |
 | `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                                                                                  |
 | `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`; `system:packages` takes no version and files an approval |
 | `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go                                                        |

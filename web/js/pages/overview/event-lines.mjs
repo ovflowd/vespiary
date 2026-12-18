@@ -46,6 +46,14 @@ const ALERT_KINDS = /** @type {Record<string, [TimelineKind, string]>} */ ({
   'node.recovered': ['node-up', 'Node back'],
   'orchestrator.usage_limited': ['paused', 'Orchestrator paused'],
   'orchestrator.usage_restored': ['resumed', 'Orchestrator resumed'],
+  'updates.security': ['security', 'Security advisories'],
+  'updates.security.resolved': ['security-resolved', 'Advisories resolved'],
+});
+
+/** The page of the alerts that are about a page rather than their subject. */
+const ALERT_PAGES = /** @type {Record<string, string>} */ ({
+  'updates.security': '/updates',
+  'updates.security.resolved': '/updates',
 });
 
 /**
@@ -227,13 +235,16 @@ const alertLine = event => {
   const orchestrator = data.orchestratorId
     ? href(orchestratorPath(String(data.orchestratorId)))
     : undefined;
+  const page = Object.hasOwn(ALERT_PAGES, data.kind)
+    ? href(ALERT_PAGES[data.kind] ?? '')
+    : undefined;
 
   return {
     kind,
     label,
     step: label,
     text: data.text || undefined,
-    href: orchestrator ?? subjectHref(event.subject ?? area),
+    href: orchestrator ?? page ?? subjectHref(event.subject ?? area),
     group: null,
   };
 };

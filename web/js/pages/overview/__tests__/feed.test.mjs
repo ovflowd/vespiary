@@ -360,3 +360,25 @@ describe('activity timeline', () => {
     );
   });
 });
+
+describe('security advisory alerts', () => {
+  it('names them and links them to the Updates page, not their node', () => {
+    const node = { kind: 'node', id: 'n_1' };
+    const lines = [
+      describeEvent(
+        event(1, 'alert', { kind: 'updates.security', text: 'x' }, node)
+      ),
+      describeEvent(
+        event(2, 'alert', { kind: 'updates.security.resolved' }, node)
+      ),
+    ];
+
+    assert.deepEqual(
+      lines.map(line => [line.kind, line.label, line.href]),
+      [
+        ['security', 'Security advisories', '#/updates'],
+        ['security-resolved', 'Advisories resolved', '#/updates'],
+      ]
+    );
+  });
+});
