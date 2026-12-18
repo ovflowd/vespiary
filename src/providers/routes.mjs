@@ -49,6 +49,8 @@ export const loginCodeBody = z.strictObject({
  * @property {string} id - The node id
  * @property {string} name - `cluster.nodeName`
  * @property {string} mode - `cluster.mode`
+ * @property {string} platform - `process.platform`, which decides the
+ * providers its jobs can use
  * @property {number} capacity - How many jobs it runs at once, before runner
  * slots take theirs: 0 without the `agents` capability
  * @property {JobCapacity} jobCapacity - The limit it applies and where it
@@ -71,6 +73,7 @@ const nodeInfo = async ctx => {
     id: ctx.nodeId,
     name: cluster.nodeName,
     mode: cluster.mode,
+    platform: process.platform,
     capacity: jobTotal(jobCapacity) ?? 0,
     jobCapacity,
   };

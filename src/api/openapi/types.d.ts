@@ -41,6 +41,11 @@ export interface Operation {
   roles: readonly Role[];
   /** Also open without a token to a client on this host (`/metrics`). */
   loopback?: boolean;
+  /**
+   * Answers only over the unix socket: over TCP even a token of an allowed
+   * role is refused (`/environment`).
+   */
+  socketOnly?: boolean;
   params?: z.ZodType;
   query?: z.ZodType;
   /** Request headers the route reads, besides the sign-in's. */

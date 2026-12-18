@@ -420,6 +420,7 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `GET /janitor/report`           | read  | Read this node's last disk report      |
 | `POST /janitor/run`             | admin | Run the janitor on this node           |
 | `GET /metrics/overview`         | read  | Read host and job metrics              |
+| `GET /environment`              | admin | Read what this node's daemon runs with |
 
 ### Files
 

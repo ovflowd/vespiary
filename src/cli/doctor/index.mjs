@@ -1,6 +1,7 @@
 import { jobTotal } from '#executor/capacity.mjs';
 
-import { agentChecks } from './agents.mjs';
+import { agentChecks, reportedAgentChecks } from './agents.mjs';
+import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
 import {
   configCheck,
@@ -16,6 +17,8 @@ import { sandboxCheck } from './sandbox.mjs';
 import { webauthnCheck } from './webauthn.mjs';
 
 /** @import { Check, Client } from '../types.d.ts' */
+/** @import { DaemonState } from './daemon.mjs' */
+/** @import { DoctorEnvironment } from './daemon-environment.mjs' */
 
 /**
  * @typedef {object} DoctorOptions
@@ -42,18 +45,80 @@ const nodeCapacity = executor => {
 };
 
 /**
+ * The agent CLI checks: the daemon's own detection when it gives one, which
+ * runs as its user with its PATH and accounts, else detection here with the
+ * environment doctor resolved.
+ *
+ * @param {DaemonState} daemon - What the daemon answered
+ * @param {DoctorEnvironment} environment - What the local checks use
+ * @param {number | null} capacity - This node's capacity, when known
+ * @returns {Promise<Check[]>} The agent checks
+ */
+const agentsFor = async (daemon, environment, capacity) => {
+  if (daemon.runtime.providers) {
+    return reportedAgentChecks(
+      daemon.runtime.providers,
+      daemon.settings,
+      daemon.runtime.providers.node?.platform ??
+        daemon.environment?.platform ??
+        process.platform
+    );
+  }
+
+  const { config } = environment;
+
+  return agentChecks(daemon.settings, environment.env, {
+    home: config?.home ?? null,
+    accounts: daemon.runtime.accounts,
+    mode: config?.cluster.mode,
+    capacity,
+  });
+};
+
+/**
+ * The checks of what jobs need on this machine: the agent CLIs, Codex's
+ * sandbox and the GPU.
+ *
+ * @param {DaemonState} daemon - What the daemon answered
+ * @param {DoctorEnvironment} environment - What the local checks use
+ * @returns {Promise<Check[]>} The checks
+ */
+const jobChecks = async (daemon, environment) => {
+  const { config, env } = environment;
+  const capacity = nodeCapacity(daemon.runtime.executor);
+  const agents = await agentsFor(daemon, environment, capacity);
+  const sandbox = await sandboxCheck({
+    config,
+    settings: daemon.settings,
+    env,
+    capacity,
+  });
+  const gpu = await gpuCheck({ config, env });
+
+  return [...agents, sandbox, gpu];
+};
+
+/**
  * Runs every check of this installation, in a fixed order: the platform, the
- * config and its files, the daemon and its store, the agent CLIs, what the
- * daemon reports, and the passkey origins. Never throws: each failure becomes
- * a `fail` check.
+ * environment the checks use, the tools, the config and its files, the
+ * daemon and its store, the agent CLIs, what the daemon reports, and the
+ * passkey origins. The daemon is asked first, so the local checks use what it
+ * runs with. Never throws: each failure becomes a `fail` check.
  *
  * @param {DoctorOptions} options - Where to look and how to reach the daemon
  * @returns {Promise<Check[]>} The checks
  */
 export const runDoctor = async ({ env, home, configFile, client }) => {
-  const tools = await toolChecks(env);
-  const { config, check } = await configCheck({ env, home, configFile });
-  const checks = [nodeCheck(), ...tools, check];
+  const loaded = await configCheck({ env, home, configFile });
+  const daemon = await daemonChecks(client, loaded.config);
+  const environment = resolveEnvironment({
+    env,
+    config: loaded.config,
+    daemon,
+  });
+  const { config } = environment;
+  const tools = await toolChecks(environment.env);
+  const checks = [nodeCheck(), environment.check, ...tools, loaded.check];
 
   if (config) {
     const permissions = await permissionsCheck(config);
@@ -62,27 +127,9 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     checks.push(permissions, disk);
   }
 
-  const daemon = await daemonChecks(client, config);
-  const capacity = nodeCapacity(daemon.runtime.executor);
-  const agents = await agentChecks(daemon.settings, env, {
-    home: config?.home ?? null,
-    accounts: daemon.runtime.accounts,
-    mode: config?.cluster.mode,
-    capacity,
-  });
+  const jobs = await jobChecks(daemon, environment);
 
-  checks.push(...daemon.checks, ...agents);
-
-  const sandbox = await sandboxCheck({
-    config,
-    settings: daemon.settings,
-    env,
-    capacity,
-  });
-  checks.push(sandbox);
-
-  const gpu = await gpuCheck({ config, env });
-  checks.push(gpu);
+  checks.push(...daemon.checks, ...jobs);
 
   if (daemon.status && daemon.settings) {
     checks.push(

@@ -146,6 +146,17 @@ const NODES = [
       'What the dashboard and `vespiary metrics` show for the node that answers.',
     roles: READ,
   },
+  {
+    method: 'GET',
+    path: `${V1}/environment`,
+    id: 'getEnvironment',
+    tag: 'Nodes',
+    summary: "Read what this node's daemon runs with",
+    description:
+      "Its user, platform and `PATH`, and what its config resolved to with its environment applied: `home`, `configFile`, `masterKeyFile`, the `executor` agent user and socket, and the `cluster` mode, capacity and labels. `vespiary doctor` checks with these instead of its own shell's, since a service's environment (such as `VESPIARY_AGENT_USER` in a systemd unit) never reaches the shell. Only over the daemon's unix socket: over TCP even an admin gets `E_FORBIDDEN`.",
+    roles: ADMIN,
+    socketOnly: true,
+  },
 ];
 
 /** @type {Operation[]} */

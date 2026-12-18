@@ -193,14 +193,17 @@ write_files:
         userns,
         include if exists <local/bwrap>
       }
-  # The Coder terminal logs in as coder; this runs the CLI as vespiary, over the daemon's unix socket.
+  # The Coder terminal logs in as coder; this runs the CLI as vespiary, over the daemon's unix socket, with
+  # vespiary.service's PATH and agent user, so what the CLI runs and checks (the agent CLIs in ~/.local/bin, the home's
+  # mode) is what the daemon sees.
   - path: /etc/profile.d/vespiary.sh
     permissions: "0644"
     content: |
       if [ "$(id -un)" != vespiary ]; then
-        vespiary() { sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary "$@"; }
+        vespiary() { sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary PATH=/home/vespiary/.local/bin:/home/vespiary/.opencode/bin:/usr/local/bin:/usr/bin:/bin VESPIARY_AGENT_USER=vespiary-agent /usr/local/bin/vespiary "$@"; }
       else
-        export VESPIARY_HOME=/home/vespiary
+        export VESPIARY_HOME=/home/vespiary VESPIARY_AGENT_USER=vespiary-agent
+        export PATH=/home/vespiary/.local/bin:/home/vespiary/.opencode/bin:$PATH
       fi
 runcmd:
   # bubblewrap is Codex's sandbox; xz-utils unpacks Node.js, and Node.js 26 needs libatomic1.

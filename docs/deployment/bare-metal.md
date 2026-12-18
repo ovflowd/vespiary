@@ -189,7 +189,10 @@ Add `--print` to see the unit first, and `--print socket` for its socket. It run
 - `VESPIARY_AGENT_USER=vespiary-agent` and `UMask=0007` run jobs as `vespiary-agent`. Without them,
   jobs run as `vespiary`, with nothing between them and `master.key`. `install service` writes them
   only when the `vespiary-agent` user exists, and otherwise prints the `useradd` command to run. The
-  daemon leases no jobs until the launcher answers, and `vespiary doctor` says why.
+  daemon leases no jobs until the launcher answers, and `vespiary doctor` says why. A CLI you start
+  yourself doesn't get the unit's environment: `vespiary doctor` asks the running daemon for its
+  agent user and `PATH`, and anything else reads `executor.agentUser` in `config.yaml`, so set it
+  there too if you run the CLI without the daemon.
 - The daemon's unit leaves out `RestrictSUIDSGID=yes`, which the agent unit keeps: the daemon sets
   the setgid bit on the directories it shares with `vespiary-agent`, so new entries keep its group,
   and that setting makes every isolated job fail with `EPERM` on `fchmod`.

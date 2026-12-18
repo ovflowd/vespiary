@@ -11,6 +11,8 @@ import type { DEFAULT_INTERVALS } from './constants.mjs';
 
 export interface ModuleContext {
   config: BootstrapConfig;
+  /** The environment the daemon started with; `process.env` when unset. */
+  env?: NodeJS.ProcessEnv;
   services: Services;
   events: EventBus;
   log: Logger;

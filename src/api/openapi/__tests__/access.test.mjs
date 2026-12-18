@@ -348,7 +348,7 @@ describe('who may call each route', () => {
       for (const [role, token] of tokens) {
         const allowed = op.roles.length === 0 || op.roles.includes(role);
 
-        if (!allowed) {
+        if (!allowed || op.socketOnly) {
           const status = await call(op, token, request);
 
           assert.equal(status, refused, `${role} was let through`);

@@ -130,10 +130,17 @@ Credentials skip cloud-init. Once the daemon answers, a startup script in the Co
 `vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.
 
 In the terminal, `vespiary` is a shell function that runs the CLI as the `vespiary` user, so the
-socket and the data stay theirs. Sign `--cli-login` accounts in with `vespiary accounts login <id>`
-(or the dashboard's Sign in): the daemon runs the provider's login as `vespiary` and shows you the
-link and code ([providers.md](../providers.md#signing-in-on-a-headless-server)). By hand, with the
-agent CLIs on `PATH` and the folder `vespiary accounts login <id> --print` shows:
+socket and the data stay theirs, with `vespiary.service`'s `PATH` (the agent CLIs are in
+`/home/vespiary/.local/bin`) and agent user. The template also sets `executor.agentUser` in
+`config.yaml`, so a CLI started any other way knows the agent user too, and `vespiary doctor` checks
+with what the running daemon reports either way ([cli.md](../cli.md#commands)). Coder starts a
+workspace on the template version it was built with, so a workspace built before this gets the new
+shell function and `config.yaml` entry only once it is updated to this template version (Update in
+the dashboard, or `coder update <workspace>`). Sign `--cli-login` accounts in with
+`vespiary accounts login <id>` (or the dashboard's Sign in): the daemon runs the provider's login as
+`vespiary` and shows you the link and code
+([providers.md](../providers.md#signing-in-on-a-headless-server)). By hand, with the agent CLIs on
+`PATH` and the folder `vespiary accounts login <id> --print` shows:
 
 ```sh
 sudo -u vespiary -H sh -c 'PATH=$HOME/.local/bin:$PATH CODEX_HOME=/home/vespiary/accounts/ac_... codex login --device-auth'

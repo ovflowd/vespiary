@@ -78,6 +78,17 @@ connection, atomically and with mode 0600; `--force` replaces a file that exists
 may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)). With PostgreSQL,
 use `pg_dump`.
 
+`doctor` checks with what the daemon runs with, not with its own shell's environment, which a
+service's (its `PATH`, `VESPIARY_AGENT_USER` in a systemd unit) never reaches. Over the daemon's
+unix socket it asks for the daemon's user, `PATH`, agent user, home and cluster settings
+(`GET /api/v1/environment`, which answers only over the socket) and uses them for git, tmux,
+bubblewrap, the GPU and the file permissions. It uses this shell's environment and `config.yaml`
+instead when no daemon answers, when it reaches the daemon with `--url` (it then checks this
+machine, not the daemon's), and when the daemon is older than this CLI and does not say. The agent
+CLIs are as the daemon itself detects them, as its user and with its accounts
+(`GET /api/v1/providers`), whenever a daemon answers. The `environment` check says which environment
+it used and why, and each agent check's `data.source` says who detected it (`daemon` or `local`).
+
 The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,

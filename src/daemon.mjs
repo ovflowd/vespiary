@@ -363,6 +363,7 @@ const loadNode = async options => {
  */
 const createContext = (node, { services, clock, elector, api }) => ({
   config: node.config,
+  env: node.env,
   services,
   events: node.events,
   log: node.log,

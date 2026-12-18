@@ -199,6 +199,36 @@ export const agentCheck = (id, result, usedAs = [], context = {}) => {
 };
 
 /**
+ * The check of a provider the settings disable: a failure when this node
+ * fills a role with it.
+ *
+ * @param {string} id - The provider id
+ * @param {string[]} usedAs - The roles it fills on this node
+ * @returns {Check} The check
+ */
+const disabledCheck = (id, usedAs) => ({
+  id: `agent:${id}`,
+  label: id,
+  status: usedAs.length ? 'fail' : 'skip',
+  detail: usedAs.length
+    ? `disabled in settings, but the ${usedAs.join(' and ')} use it`
+    : 'disabled in settings',
+});
+
+/**
+ * Notes whose detection a check reports: the daemon's, or this shell's
+ * when no daemon detected it.
+ *
+ * @param {Check} check - The check
+ * @param {'daemon' | 'local'} source - Who detected
+ * @returns {Check} The check, with `data.source`
+ */
+const detectedBy = (check, source) => ({
+  ...check,
+  data: { ...check.data, source },
+});
+
+/**
  * Detects one provider's CLI and whether it is logged in, with its default
  * home or any enabled account, turning a disabled provider or a failed
  * detection into its check.
@@ -213,13 +243,7 @@ const detectAgent = async (adapter, context) => {
   const check = { id: `agent:${adapter.id}`, label: adapter.id };
 
   if (settings.enabled === false) {
-    return {
-      ...check,
-      status: usedAs.length ? 'fail' : 'skip',
-      detail: usedAs.length
-        ? `disabled in settings, but the ${usedAs.join(' and ')} use it`
-        : 'disabled in settings',
-    };
+    return disabledCheck(adapter.id, usedAs);
   }
 
   /**
@@ -262,7 +286,40 @@ const detectAgent = async (adapter, context) => {
 };
 
 /**
- * One check per provider adapter, in the registry's order.
+ * One check per provider from the daemon's own detection (`GET /providers`):
+ * it runs the CLIs as the daemon's user, with its PATH and its accounts, and
+ * says whether its node needs each login.
+ *
+ * @param {any} body - `GET /providers`
+ * @param {any} settings - Every settings section, or null
+ * @param {string} platform - The daemon's `process.platform`
+ * @returns {Check[]} The agent checks
+ */
+export const reportedAgentChecks = (body, settings, platform) => {
+  const node = {
+    mode: body.node?.mode ?? 'standalone',
+    capacity: body.node?.capacity ?? null,
+    platform,
+  };
+  const roles = settings ? nodeRoles(settings, node) : new Map();
+
+  return body.providers.map((/** @type {any} */ provider) => {
+    /** @type {string[]} */
+    const usedAs = roles.get(provider.id) ?? [];
+    const { needed, ...login } = provider.login ?? {};
+    const check = provider.enabled
+      ? agentCheck(provider.id, provider.detected ?? {}, usedAs, {
+          ...(provider.login ? { login } : {}),
+          needed: settings ? neededForRoles(usedAs) : needed,
+        })
+      : disabledCheck(provider.id, usedAs);
+
+    return detectedBy(check, 'daemon');
+  });
+};
+
+/**
+ * One check per provider adapter, in the registry's order, detected here.
  *
  * @param {any} settings - Every settings section, or null without a daemon
  * @param {NodeJS.ProcessEnv} env - The environment detection runs in
@@ -304,7 +361,7 @@ export const agentChecks = async (settings, env, node = {}) => {
           }),
     });
 
-    checks.push(check);
+    checks.push(detectedBy(check, 'local'));
   }
 
   return checks;

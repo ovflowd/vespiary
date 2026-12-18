@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chmod,
   mkdir,
   mkdtempDisposable,
   readdir,
@@ -10,9 +11,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { agentCheck, agentChecks, providerRoles } from '../doctor/agents.mjs';
+import {
+  agentCheck,
+  agentChecks,
+  providerRoles,
+  reportedAgentChecks,
+} from '../doctor/agents.mjs';
+import { resolveEnvironment } from '../doctor/daemon-environment.mjs';
 import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
 import { nodeVersionOk } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
@@ -211,6 +219,9 @@ describe('vespiary doctor', () => {
       report.checks.map((/** @type {any} */ check) => [check.id, check])
     );
     assert.equal(byId.daemon.status, 'fail');
+    assert.equal(byId.environment.status, 'warn');
+    assert.match(byId.environment.detail, /no daemon answered/);
+    assert.equal(byId['agent:claude'].data.source, 'local');
     assert.equal(byId.git.status, 'fail');
     assert.equal(byId['agent:claude'].status, 'skip');
     assert.match(byId['agent:claude'].detail, /vespiary install agents claude/);
@@ -247,6 +258,55 @@ describe('vespiary doctor', () => {
     assert.equal(byId.daemon.status, 'fail');
     assert.equal(report.ok, false);
     assert.equal(result.code, 1);
+  });
+
+  it("checks with the daemon's PATH and agent user, not this shell's", async () => {
+    // The field report: the Coder terminal's shortcut ran the CLI without the
+    // unit's PATH (the agent CLIs are in ~/.local/bin) or VESPIARY_AGENT_USER.
+    const unitBin = await fakeBin(`${temp.dir}/unit`, {
+      claude: [
+        'if [ "$1" = "--version" ]; then echo "2.1.352 (Claude Code)"; exit 0; fi',
+        'exit 0',
+      ].join('\n'),
+      codex: [
+        'if [ "$1" = "--version" ]; then echo "codex-cli 0.177.3"; exit 0; fi',
+        'exit 0',
+      ].join('\n'),
+    });
+    await using unit = await startTestDaemon({
+      env: {
+        PATH: `${unitBin}:/usr/bin:/bin`,
+        VESPIARY_AGENT_USER: 'vespiary-agent',
+      },
+      modules: [
+        createProvidersModule({ env: { PATH: `${unitBin}:/usr/bin:/bin` } }),
+      ],
+    });
+    // With an agent user, its group passes through the home.
+    await chmod(unit.home, 0o710);
+    const shell = await fakeBin(`${temp.dir}/shell`, {
+      git: 'echo "git version 2.50.0"',
+    });
+    const result = await cli(['doctor', '--json'], {
+      env: { VESPIARY_HOME: unit.home, HOME: temp.dir, PATH: shell },
+    });
+    const byId = Object.fromEntries(
+      result.json().checks.map((/** @type {any} */ check) => [check.id, check])
+    );
+    assert.equal(byId.environment.status, 'ok');
+    assert.match(byId.environment.detail, /the daemon's/);
+    assert.match(byId.environment.detail, /agent user vespiary-agent/);
+    assert.match(byId.environment.detail, new RegExp(`PATH ${unitBin}:`));
+    assert.equal(byId.permissions.status, 'ok', byId.permissions.detail);
+    assert.match(byId.permissions.detail, /home 710/);
+    assert.equal(
+      byId['agent:claude'].status,
+      'ok',
+      byId['agent:claude'].detail
+    );
+    assert.equal(byId['agent:claude'].data.version, '2.1.352');
+    assert.equal(byId['agent:claude'].data.source, 'daemon');
+    assert.equal(byId['agent:codex'].status, 'ok', byId['agent:codex'].detail);
   });
 
   it('fails when the configured swarm provider is not installed', async () => {
@@ -744,6 +804,38 @@ describe('doctor runtime checks', () => {
     assert.equal(primary['agent:claude']?.status, 'warn');
   });
 
+  it("judges the daemon's detection by the roles on its node, not its login rule", () => {
+    // GET /providers says a satellite that runs jobs needs every provider a
+    // job may ask for; doctor holds it only to the roles it fills there.
+    const body = {
+      node: { mode: 'satellite', capacity: 2 },
+      providers: ['claude', 'codex'].map(id => ({
+        id,
+        enabled: true,
+        detected: { installed: true, version: '1.0.0', authenticated: false },
+        login: { authenticated: false, needed: true },
+      })),
+    };
+    const roles = {
+      orchestrator: { enabled: true, provider: 'claude' },
+      swarm: { provider: 'codex', review: { enabled: false } },
+    };
+    const checks = Object.fromEntries(
+      reportedAgentChecks(body, roles, 'linux').map(check => [check.id, check])
+    );
+    assert.equal(checks['agent:claude']?.status, 'ok');
+    assert.match(
+      checks['agent:claude']?.detail ?? '',
+      /not logged in, not needed on this node/
+    );
+    assert.equal(checks['agent:codex']?.status, 'warn');
+    assert.match(checks['agent:codex']?.detail ?? '', /the swarm provider/);
+
+    // Without the settings, the daemon's own rule stands.
+    const unknown = reportedAgentChecks(body, null, 'linux');
+    assert.ok(unknown.every(check => check.status === 'warn'));
+  });
+
   it('reports an agent CLI that is not executable instead of telling to install it', () => {
     const check = agentCheck(
       'codex',
@@ -759,6 +851,77 @@ describe('doctor runtime checks', () => {
       check.detail,
       'not executable, the swarm provider (/usr/bin/codex is not executable (EACCES))'
     );
+  });
+});
+
+/**
+ * What the daemon answered.
+ *
+ * @param {Record<string, unknown>} fields - What differs
+ * @returns {any} The state
+ */
+const daemon = fields => ({
+  checks: [],
+  status: null,
+  settings: null,
+  runtime: { channels: null, accounts: [], executor: null },
+  environment: null,
+  local: true,
+  up: true,
+  ...fields,
+});
+
+describe('doctor environment', () => {
+  const env = { PATH: '/shell/bin' };
+  const config = /** @type {any} */ ({
+    home: '/shell/home',
+    configFile: '/shell/home/config.yaml',
+    masterKey: { file: '/shell/home/master.key' },
+    executor: { agentUser: null, agentSocket: '/run/a.sock' },
+    cluster: { mode: 'standalone', capacity: null, labels: [] },
+  });
+  const environment = {
+    nodeId: 'n_1',
+    user: 'vespiary',
+    platform: 'linux',
+    path: '/daemon/bin',
+    home: '/srv/vespiary',
+    configFile: '/srv/vespiary/config.yaml',
+    masterKeyFile: null,
+    executor: { agentUser: 'vespiary-agent', agentSocket: '/run/b.sock' },
+    cluster: { mode: 'satellite', capacity: 2, labels: ['gpu'] },
+  };
+
+  it("uses the daemon's over its unix socket", () => {
+    const used = resolveEnvironment({
+      env,
+      config,
+      daemon: daemon({ environment }),
+    });
+    assert.equal(used.source, 'daemon');
+    assert.equal(used.env.PATH, '/daemon/bin');
+    assert.equal(used.config?.home, '/srv/vespiary');
+    assert.equal(used.config?.executor.agentUser, 'vespiary-agent');
+    assert.deepEqual(used.config?.masterKey, { env: 'VESPIARY_MASTER_KEY' });
+    assert.equal(used.config?.cluster.mode, 'satellite');
+    assert.equal(used.check.status, 'ok');
+  });
+
+  it("falls back to this shell's, and says why", () => {
+    /** @type {[Record<string, unknown>, string, RegExp][]} */
+    const cases = [
+      [{ up: false, local: false }, 'warn', /no daemon answered/],
+      [{ environment, local: false }, 'ok', /runs elsewhere/],
+      [{ environment: null }, 'warn', /does not say what it runs with/],
+    ];
+    for (const [state, status, reason] of cases) {
+      const used = resolveEnvironment({ env, config, daemon: daemon(state) });
+      assert.equal(used.source, 'local');
+      assert.equal(used.env, env);
+      assert.equal(used.config, config);
+      assert.equal(used.check.status, status);
+      assert.match(used.check.detail, reason);
+    }
   });
 });
 

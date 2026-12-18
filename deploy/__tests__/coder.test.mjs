@@ -207,6 +207,56 @@ describe('Coder template for Azure VMs', async () => {
     assert.match(unit.content, /^UMask=0007$/m);
   });
 
+  it("runs the terminal's CLI with vespiary.service's home, PATH and agent user", () => {
+    const unit = config.write_files.find(
+      (/** @type {any} */ file) =>
+        file.path === '/etc/systemd/system/vespiary.service'
+    );
+    const service = new Map(
+      [...unit.content.matchAll(/^Environment=([A-Z_]+)=(.*)$/gm)].map(
+        match => [match[1], match[2]]
+      )
+    );
+    const shortcut = config.write_files.find(
+      (/** @type {any} */ file) => file.path === '/etc/profile.d/vespiary.sh'
+    );
+    const sudo =
+      /sudo -u vespiary -H env (.*?) \/usr\/local\/bin\/vespiary "\$@"/.exec(
+        shortcut.content
+      )?.[1] ?? '';
+    const given = new Map(
+      sudo.split(' ').map(pair => {
+        const [name = '', ...value] = pair.split('=');
+        return [name, value.join('=')];
+      })
+    );
+    for (const name of ['VESPIARY_HOME', 'PATH', 'VESPIARY_AGENT_USER']) {
+      assert.ok(service.get(name), `the unit sets no ${name}`);
+      assert.equal(given.get(name), service.get(name), name);
+    }
+    // vespiary's own login shell keeps its PATH, with the unit's dirs first.
+    const own = /export PATH=(.*):\$PATH$/m.exec(shortcut.content)?.[1] ?? '';
+    for (const dir of (service.get('PATH') ?? '').split(':')) {
+      if (dir.startsWith('/home/vespiary/')) {
+        assert.ok(own.split(':').includes(dir), dir);
+      }
+    }
+    assert.match(
+      shortcut.content,
+      new RegExp(
+        `^\\s*export VESPIARY_HOME=${service.get('VESPIARY_HOME')} VESPIARY_AGENT_USER=${service.get('VESPIARY_AGENT_USER')}$`,
+        'm'
+      )
+    );
+    // config.yaml has it too, for a CLI started any other way.
+    assert.match(
+      main,
+      new RegExp(
+        `bootstrap = yamlencode\\(\\{\\n\\s+executor = \\{\\n\\s+agentUser = "${service.get('VESPIARY_AGENT_USER')}"`
+      )
+    );
+  });
+
   for (const name of [
     'vespiary.socket',
     'vespiary-agent.socket',
