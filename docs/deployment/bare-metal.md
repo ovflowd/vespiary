@@ -356,3 +356,37 @@ it starts the socket, since the socket can't bind the port while the old daemon 
 agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then run `vespiary doctor`:
 on Linux its `store files` check says whether the daemon holds SQLite's locks on its database and
 whether a file of it was deleted under it, which only a restart mends.
+
+### Several nodes
+
+Upgrade a [cluster](../cluster.md) one node at a time, the primary first:
+
+1. On the primary, drain the satellites with `vespiary nodes drain <id>`, the primary too if its
+   machine will reboot, and every member, since step 2 stops them all. Wait until
+   `vespiary nodes ls` shows they run nothing.
+2. Upgrade the primary as above, and undrain it if you drained it. Members share the store, which
+   the first upgraded member migrates when it starts, and an older member doesn't check the schema
+   it runs on: stop every member first with `systemctl stop vespiary.socket vespiary`, then upgrade
+   them one at a time and undrain each.
+3. Upgrade each satellite, then undrain it on the primary with `vespiary nodes undrain <id>`.
+
+The primary goes first because it checks every call a satellite makes and refuses a field it
+doesn't know. A newer satellite may send one an older primary refuses, such as the per-provider
+limits of local model providers, and then it leases nothing until the primary catches up. The other
+way round works: every field added to the satellites' calls is optional, so a newer primary takes
+all an older satellite sends. The join, the heartbeats and the [tunnel](../cluster.md#the-tunnel)
+check no version. Only `vespiary init --join` warns when the primary's minor version differs from
+the node's.
+
+The satellites drain first because their jobs outlive a short absence of the primary, not a long
+one. A satellite that can't renew a job's lease for 47 seconds stops the job
+([architecture.md](../architecture.md#the-queue)), and the job runs again from the start. A primary
+back within seconds, as after `systemctl restart`, costs nothing; one that reboots or is rebuilt
+costs every job the satellites run. A drain is kept in the primary's store, so it survives the
+primary's restart and the satellite's next join. The primary refuses a drained node's lease
+requests itself, and each satellite keeps the primary's last answer while the primary is away.
+
+Keep the mix to the upgrade itself. Nothing stops an older satellite from running jobs for a newer
+primary, but it lacks whatever came after it: a call the primary makes over the tunnel that the
+satellite doesn't know closes the tunnel until it reconnects, for example. Releases are tested with
+every node on the same version.

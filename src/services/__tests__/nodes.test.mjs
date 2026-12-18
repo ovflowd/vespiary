@@ -54,6 +54,34 @@ for (const driver of DRIVERS) {
       });
     });
 
+    // A rolling upgrade drains satellites before the primary restarts
+    // (docs/deployment/bare-metal.md#several-nodes).
+    it('keeps a drain when the node registers again, as after either side restarts', async () => {
+      const node = {
+        id: 'n1',
+        name: 'box',
+        role: /** @type {const} */ ('satellite'),
+        version: '0.2.0',
+      };
+      await t.services.nodes.register(node);
+      await t.services.nodes.setDraining('n1', true, { by: 'admin' });
+      const project = await createProject(t.services);
+      await t.services.queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'y' },
+        { by: 'a' }
+      );
+
+      const rejoined = await t.services.nodes.register({
+        ...node,
+        version: '0.3.0',
+      });
+
+      assert.equal(rejoined.draining, true);
+      assert.equal(rejoined.version, '0.3.0');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(leased, null);
+    });
+
     it('keeps capabilities across restarts and limits them to the platform', async () => {
       const linux = await t.services.nodes.register({
         id: 'n1',

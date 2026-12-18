@@ -338,6 +338,16 @@ Each release's notes are its section of this file (see
   orchestrators, then run `sudo systemctl stop vespiary.socket vespiary && sync`.
 - Coder Azure VM template: cloud-init's users get integer uids. A string uid, deprecated since
   cloud-init 22.3, left `cloud-init status` at `degraded done`.
+- Upgrading a cluster: the docs said to keep every node on the same minor version and also to
+  upgrade the primary first. [Bare metal](docs/deployment/bare-metal.md#several-nodes) and
+  [Coder](docs/deployment/coder.md#upgrades) now describe the rolling upgrade: drain the
+  satellites, upgrade the primary (with members, stop them all first, since an older member doesn't
+  check the schema the first upgraded one migrates), then each satellite, and undrain it. A newer
+  primary takes everything an older satellite sends, since every field added to the satellites'
+  calls is optional, while an older primary refuses fields it doesn't know; the join, the heartbeats
+  and the tunnel check no version. Drains are stored, so they survive the primary's restart. On
+  Coder, pin `vespiary_version` (or the Docker template's `image`) in a cluster: on Azure, `latest`
+  upgrades a satellite that restarts before its primary.
 
 ## 0.3.0-rc.1 (2026-12-18)
 
