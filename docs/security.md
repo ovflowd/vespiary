@@ -726,24 +726,43 @@ so no `..` leads elsewhere, even in a satellite's report.
 `sudo vespiary install system-updates` is the one way the daemon reaches root, and it is off until
 root runs it ([updates.md](updates.md#system-packages)). It loosens the default above: with it, the
 daemon's user, and so anything that runs code as that user, can have apt upgrade a fixed set of
-installed packages from the host's configured apt sources. The boundary:
+installed packages from the host's configured apt sources, and have root replace a Node.js from a
+nodejs.org release folder with a newer release of its major line
+([updates.md](updates.md#nodejs)). The boundary:
 
 - **What the daemon can do.** Start one unit, `vespiary-system-update.service`: the polkit rule
   allows the verb `start`, on that unit, for that user, and nothing else. There is no sudoers entry,
   no setuid binary, and no template unit whose instance name would carry input.
-- **What it can say.** Only the request file, which names packages. The helper takes no arguments
-  from the daemon, reads its config and its own code from root-owned files, and runs the root-owned
-  Node.js the install checked. It refuses a request that is a link or behind one, has other hard
-  links, is owned by another uid or writable by anyone else, is too large, has any field but
-  `version`, `id` and `packages`, or names a package off the allowlist. A requested package that is
-  not installed is left out (`--only-upgrade`).
+- **What it can say.** Only the request file, which names packages or one Node.js version. The
+  helper takes no arguments from the daemon, reads its config and its own code from root-owned
+  files, and runs the root-owned Node.js the install checked. It refuses a request that is a link
+  or behind one, has other hard links, is owned by another uid or writable by anyone else, is too
+  large, has any field but `version`, `id` and `packages` or `node`, names a package off the
+  allowlist, or a version that is not an exact `x.y.z`. A requested package that is not installed
+  is left out (`--only-upgrade`).
 - **What apt may still do.** Upgrade a requested package to the candidate in root's apt sources,
   and with it install or upgrade the dependencies that version needs, allowlisted or not, as any
   `apt-get install` does. The maintainer scripts of every package it touches run as root.
 - **What it can't do.** Remove a package (`--no-remove`: apt stops instead), downgrade one, install
   one of those requested that is not installed, add an apt source or key, pass an apt option, run a
-  command, or upgrade Node.js, Docker or Ollama directly. What apt installs comes from the sources
-  root configured, checked against their signing keys as any upgrade is.
+  command, or upgrade Docker or Ollama. What apt installs comes from the sources root configured,
+  checked against their signing keys as any upgrade is.
+- **What a Node.js update trusts.** Nothing the daemon hands it but the version. Root downloads
+  the release itself into a staging folder only it can enter, and installs it only once
+  `SHASUMS256.txt` verifies with `gpgv` against the Node.js release keys the install copied from
+  Vespiary's package (never a keyring of root's or anyone's, with an empty GnuPG home; a revoked
+  key's signature fails), and the
+  tarball's SHA-256 matches the line that signed file lists for it. A daemon that staged the
+  download itself could hand root bytes it chose, or swap them between the check and the unpack,
+  so root never reads a file the daemon could write. It moves only within the installed major
+  line and only forward, switches only links that name the installed release folder, and refuses
+  unless every link on the way to the binary, the folders they are in, the release folder and
+  every folder above them are root's and writable by no one else, so the daemon's user cannot
+  point it, or the binary it runs after the switch, elsewhere. The install refuses such a link
+  too. What it can still do with a request
+  written without an approval: install a newer signed release of that line, never another line or
+  an older release. A Node.js release key that leaks is the Node.js project's to revoke,
+  and Vespiary's to drop from the vendored keys (`scripts/vendor-node-release-keys.mjs`).
 - **Who decides.** Every run needs an `updates.system` approval, which names the node and every
   package with its versions; a person decides it like any other approval, and the request, the
   approval and the outcome are audited. The approval gate is in the daemon, though: anything that

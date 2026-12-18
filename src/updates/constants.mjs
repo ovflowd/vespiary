@@ -152,16 +152,23 @@ export const VERSION_IN_TEXT = /\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?/;
 /** The target of an upgrade of the system packages through the root helper. */
 export const SYSTEM_PACKAGES_TARGET = 'system:packages';
 
+/** The target of a Node.js update through the root helper. */
+export const SYSTEM_NODE_TARGET = 'system:node';
+
 /**
  * What `vespiary install system-updates` installs, at fixed paths: the unit
  * the daemon may start, the helper it runs (a root-owned copy of
- * `system-helper.mjs`), the helper's config, the polkit rule, and the folder
- * of the helper's result, which only root writes.
+ * `system-helper.mjs`, with the two modules it imports and Node.js's release
+ * keys beside it), the helper's config, the polkit rule, and the folder of
+ * the helper's result, which only root writes.
  */
 export const SYSTEM_UPDATE_UNIT = 'vespiary-system-update.service';
 export const SYSTEM_UPDATE_FILES = Object.freeze({
   unit: `/etc/systemd/system/${SYSTEM_UPDATE_UNIT}`,
   helper: '/usr/local/libexec/vespiary/system-update.mjs',
+  helperNode: '/usr/local/libexec/vespiary/system-helper-node.mjs',
+  helperRelease: '/usr/local/libexec/vespiary/system-helper-release.mjs',
+  keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
   config: '/etc/vespiary/system-update.json',
   polkit: '/etc/polkit-1/rules.d/50-vespiary-system-update.rules',
   resultDir: '/var/lib/vespiary-system-update',

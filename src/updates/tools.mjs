@@ -1,7 +1,8 @@
 import { minimalEnv } from '#core/process.mjs';
 
 import { QUERY_TIMEOUT_MS } from './constants.mjs';
-import { cachedLatest, githubLatest, nodeLatest } from './latest.mjs';
+import { cachedLatest, githubLatest } from './latest.mjs';
+import { unmanagedNode, withRestart } from './node-install.mjs';
 import { installCommand, queryPackage, upgradeCommand } from './system.mjs';
 import { extractVersion, stateOf } from './versions.mjs';
 
@@ -91,35 +92,6 @@ const packagedTool = (base, manager, found) => {
     note: found.candidate
       ? null
       : `${manager} knows no candidate version: ${refresh}`,
-  };
-};
-
-/**
- * Node.js installed outside a package manager (nvm, fnm, a tarball): the
- * newest release of its major line from nodejs.org.
- *
- * @param {ScanContext} scan - The scan
- * @param {ItemBase} base - The item's identity
- * @param {string | null} version - The running version
- * @returns {Promise<UpdateItem>} The item
- */
-const unmanagedNode = async (scan, base, version) => {
-  const major = Number(version?.split('.')[0] ?? 0);
-  const latest = await cachedLatest(
-    scan.latest,
-    { key: `node:${major}`, now: scan.now, force: scan.force },
-    () => nodeLatest(scan.deps, major)
-  );
-
-  return {
-    ...base,
-    installed: version,
-    latest: latest.version,
-    source: `nodejs.org v${major}`,
-    state: stateOf(version, latest.version),
-    install: 'other',
-    command: null,
-    note: 'not from a package manager: update it the way you installed it (nvm, fnm, a tarball)',
   };
 };
 
@@ -279,7 +251,9 @@ export const systemItem = async (scan, tool, host) => {
   const found = await packageOf(deps, tool, { host, managed });
 
   if (found) {
-    return packagedTool(base, found.manager, found);
+    const item = packagedTool(base, found.manager, found);
+
+    return tool.id === 'node' ? withRestart(scan, item, version) : item;
   }
 
   if (host.container) {
@@ -287,7 +261,7 @@ export const systemItem = async (scan, tool, host) => {
   }
 
   if (tool.id === 'node') {
-    return unmanagedNode(scan, base, version);
+    return unmanagedNode(scan, base, { version, manager: host.manager });
   }
 
   return 'releases' in tool && tool.releases

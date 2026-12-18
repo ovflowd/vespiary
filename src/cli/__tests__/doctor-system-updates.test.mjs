@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';
+import { HELPER_PROTOCOL } from '#updates/system-helper.mjs';
 
 import { systemUpdatesCheck } from '../doctor/system-updates.mjs';
 
@@ -36,7 +37,7 @@ const host = (files, present = ['/usr/bin/apt-get']) => ({
 const INSTALLED = {
   [SYSTEM_UPDATE_FILES.unit]: '[Unit]',
   [SYSTEM_UPDATE_FILES.config]: JSON.stringify({
-    version: 1,
+    version: HELPER_PROTOCOL,
     user: 'vespiary',
     uid: 998,
     request: `${HOME}/system-update/request.json`,
@@ -70,7 +71,7 @@ describe('doctor: system updates', () => {
     );
 
     const run = {
-      version: 1,
+      version: HELPER_PROTOCOL,
       id: 'r',
       ok: true,
       startedAt: 1,

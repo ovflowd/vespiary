@@ -13,12 +13,14 @@ export type UpdateState = 'current' | 'outdated' | 'missing' | 'unknown';
 
 /**
  * How it was installed: an npm prefix, a vendor's native installer, a system
- * package, the container image, a git checkout, or something else.
+ * package, a nodejs.org tarball, the container image, a git checkout, or
+ * something else.
  */
 export type InstallKind =
   | 'npm'
   | 'native'
   | 'package'
+  | 'tarball'
   | 'image'
   | 'checkout'
   | 'other'
@@ -37,12 +39,18 @@ export interface UpdateItem {
   state: UpdateState;
   install: InstallKind;
   path: string | null;
-  /** True when the daemon itself may apply it (an owned npm prefix). */
+  /**
+   * True when the daemon may apply it: an agent CLI in a prefix it owns, or
+   * Node.js from a nodejs.org release folder, through the root helper.
+   */
   applicable: boolean;
   /** What to run by hand instead, when the daemon may not. */
   command: string | null;
   note: string | null;
-  /** Vespiary only: a newer version is on disk than the one running. */
+  /**
+   * Vespiary and Node.js only: a newer version is on disk than the one
+   * running.
+   */
   restartPending?: boolean;
   /** Known advisories of the installed version, when it was looked up. */
   advisories?: Advisory[];
@@ -182,10 +190,14 @@ export interface NodeReport {
 export interface UpdatesDeps {
   env: NodeJS.ProcessEnv;
   execPath: string;
+  /** What started this process, as given: a restart runs the same. */
+  argv0: string;
   /** The folder of Vespiary's own package.json. */
   packageRoot: string;
   /** The version this daemon runs. */
   runningVersion: string;
+  /** The Node.js version this daemon runs on, null when unknown. */
+  runningNode: string | null;
   /** The daemon's user id, null where there is none (Windows). */
   uid: number | null;
   /** The daemon's user name, null where there is none. */
@@ -205,6 +217,7 @@ export interface UpdatesDeps {
   writable(path: string): Promise<boolean>;
   exists(path: string): Promise<boolean>;
   readText(path: string): Promise<string>;
+  listDir(path: string): Promise<string[]>;
   /** Writes a file only the daemon's user may read, atomically. */
   writePrivate(path: string, text: string): Promise<void>;
   /** Removes a file, when it is there. */

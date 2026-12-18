@@ -23,6 +23,9 @@ import { findPackageManager, inContainer, queryPackage } from './system.mjs';
 /** The most a run's summary keeps, as an update's note may hold. */
 const MAX_NOTE_CHARS = 1000;
 
+/** What a run calls Node.js: apt's package, or the helper's own update. */
+const NODE_PACKAGES = new Set(['node', 'nodejs']);
+
 /** What turns the root helper on for the default user and data folder. */
 export const INSTALL_HELPER = 'sudo vespiary install system-updates';
 
@@ -102,6 +105,18 @@ export const helperState = async (deps, home) => {
     (deps.uid === null || config.uid === deps.uid);
 
   return ours ? 'installed' : 'mismatch';
+};
+
+/**
+ * The Node.js binary the installed helper switches, as its config names it.
+ *
+ * @param {Pick<UpdatesDeps, 'readText'>} deps - The system
+ * @returns {Promise<string | null>} The binary, links unresolved, or null
+ */
+export const helperNodeLink = async deps => {
+  const config = await readJsonOrNull(deps, SYSTEM_UPDATE_FILES.config);
+
+  return typeof config?.node === 'string' ? config.node : null;
 };
 
 /**
@@ -204,6 +219,10 @@ export const runSummary = run => {
     );
   }
 
+  if (changed.some(entry => NODE_PACKAGES.has(entry.name))) {
+    parts.push('the daemon runs the old Node.js until it restarts');
+  }
+
   return parts.join('; ').slice(0, MAX_NOTE_CHARS);
 };
 
@@ -255,27 +274,23 @@ const runOutcome = (run, { before, id, failure }) => {
 };
 
 /**
- * Asks the root helper to upgrade a request's packages: writes the request
- * file, starts the unit and reads the helper's result, then removes the
- * request so nothing can start the unit on it again. Only allowlisted names
- * are written; the helper checks them again, and that they are installed.
+ * Hands the root helper one request: writes the request file, starts the
+ * unit and reads the helper's result, then removes the request so nothing
+ * can start the unit on it again.
  *
  * @param {UpdatesDeps} deps - The system
- * @param {{ home: string, request: UpdateRequest }} input - The data folder
- * and the request
- * @returns {Promise<{ ok: boolean, error?: string, note?: string }>} The
- * outcome
+ * @param {{ home: string, id: string, ask: { packages: string[] } | { node: string } }}
+ * input - The data folder, the request's id and what it asks for
+ * @returns {Promise<{ run: SystemRun | null, outcome: { ok: boolean, error?: string, note?: string } }>}
+ * The helper's result and the outcome
  */
-export const runSystemUpdate = async (deps, { home, request }) => {
-  const names = checkPackages(
-    (request.packages ?? []).map(entry => entry.name)
-  );
+const askHelper = async (deps, { home, id, ask }) => {
   const path = requestPath(home);
   const before = await readLastRun(deps);
 
   await deps.writePrivate(
     path,
-    `${JSON.stringify({ version: HELPER_PROTOCOL, id: request.id, packages: names })}\n`
+    `${JSON.stringify({ version: HELPER_PROTOCOL, id, ...ask })}\n`
   );
 
   let started;
@@ -288,9 +303,53 @@ export const runSystemUpdate = async (deps, { home, request }) => {
 
   const run = await readLastRun(deps);
 
-  return runOutcome(run, {
-    before,
+  return {
+    run,
+    outcome: runOutcome(run, { before, id, failure: commandFailure(started) }),
+  };
+};
+
+/**
+ * Asks the root helper to upgrade a request's packages. Only allowlisted
+ * names are written; the helper checks them again, and that they are
+ * installed.
+ *
+ * @param {UpdatesDeps} deps - The system
+ * @param {{ home: string, request: UpdateRequest }} input - The data folder
+ * and the request
+ * @returns {Promise<{ ok: boolean, error?: string, note?: string }>} The
+ * outcome
+ */
+export const runSystemUpdate = async (deps, { home, request }) => {
+  const packages = checkPackages(
+    (request.packages ?? []).map(entry => entry.name)
+  );
+  const { outcome } = await askHelper(deps, {
+    home,
     id: request.id,
-    failure: commandFailure(started),
+    ask: { packages },
   });
+
+  return outcome;
+};
+
+/**
+ * Asks the root helper to update Node.js to the request's version, which it
+ * downloads and checks itself.
+ *
+ * @param {UpdatesDeps} deps - The system
+ * @param {{ home: string, request: UpdateRequest }} input - The data folder
+ * and the request
+ * @returns {Promise<{ ok: boolean, to: string | null, error?: string, note?: string }>}
+ * The outcome, with the version now on disk
+ */
+export const runNodeUpdate = async (deps, { home, request }) => {
+  const { run, outcome } = await askHelper(deps, {
+    home,
+    id: request.id,
+    ask: { node: request.version },
+  });
+  const to = run?.id === request.id ? (run.packages[0]?.to ?? null) : null;
+
+  return { ...outcome, to: to || null };
 };

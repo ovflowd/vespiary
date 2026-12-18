@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { access, realpath } from 'node:fs/promises';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
 
@@ -47,6 +47,35 @@ export const which = async (name, env) => {
   }
 
   return null;
+};
+
+/**
+ * The Node.js binary a unit should start: the first `node` on PATH that is
+ * a link to the running binary, so a Node.js update that switches the link
+ * reaches the unit at its next start, else the running binary itself.
+ *
+ * @param {NodeJS.ProcessEnv} env - The environment whose PATH is searched
+ * @returns {Promise<string>} The binary
+ */
+export const stableNodePath = async env => {
+  const dirs = (env.PATH ?? '').split(delimiter).filter(dir => isAbsolute(dir));
+
+  for (const dir of dirs) {
+    const candidate = join(dir, 'node');
+    let real;
+
+    try {
+      real = await realpath(candidate);
+    } catch {
+      continue;
+    }
+
+    if (real === process.execPath && candidate !== real) {
+      return candidate;
+    }
+  }
+
+  return process.execPath;
 };
 
 /**

@@ -5,16 +5,18 @@ import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { runnerHostChecks } from '#runners/doctor.mjs';
+import { checkRootChain, linkSteps } from '#updates/system-helper-node.mjs';
 import {
   applySystemUpdatesInstall,
   planSystemUpdatesInstall,
-  readHelperSource,
+  readHelperSources,
   removeSystemUpdates,
   SYSTEM_UPDATE_INSTALLED_FILES,
 } from '#updates/system-install.mjs';
 
 import { examples } from '../arguments.mjs';
 import { bind } from '../context.mjs';
+import { which } from '../system.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -45,6 +47,30 @@ export const assertRootOwned = async path => {
     }
 
     current = parent;
+  }
+};
+
+/**
+ * Refuses a link root would run through and a Node.js update would switch
+ * that someone else could repoint: every link on the way, and the folders
+ * each is in, must be root's and writable by no one else.
+ *
+ * @param {string} path - The binary, links unresolved
+ * @returns {Promise<void>}
+ */
+export const assertRootLinks = async path => {
+  const steps = await linkSteps(path);
+
+  for (const step of steps) {
+    try {
+      await checkRootChain(step.path, { owner: 0, top: '/' });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+
+      throw invalid(
+        `${reason}, so root must not run ${path}: install Node.js system-wide, or pass --node with one that is`
+      );
+    }
   }
 };
 
@@ -131,6 +157,35 @@ export const resolveHome = async (home, owner) => {
 };
 
 /**
+ * The Node.js binary the helper runs on, and the same binary as found,
+ * links unresolved, which the unit runs and a Node.js update switches:
+ * `--node` when it is a link, else `node` on PATH when it leads to the same
+ * binary, else the binary itself.
+ *
+ * @param {string | undefined} given - `--node`
+ * @param {NodeJS.ProcessEnv} env - The environment
+ * @returns {Promise<{ node: string, nodeLink: string }>} The binary, links
+ * resolved, and as found
+ */
+export const findNode = async (given, env) => {
+  const node = await realpath(given ?? process.execPath);
+
+  if (given && given !== node) {
+    return { node, nodeLink: given };
+  }
+
+  const onPath = await which('node', env);
+
+  if (!onPath) {
+    return { node, nodeLink: node };
+  }
+
+  const real = await realpath(onPath);
+
+  return { node, nodeLink: real === node ? onPath : node };
+};
+
+/**
  * Takes the helper, its unit and polkit rule out, or with `--print` only
  * lists what that removes.
  *
@@ -182,16 +237,17 @@ const installSystemUpdates = async ctx => {
     return;
   }
 
-  const node = await realpath(opts.node ?? process.execPath);
+  const { node, nodeLink } = await findNode(opts.node, env);
   const uid = await userId(opts.user, env);
   const home = await resolveHome(opts.vespiaryHome, { user: opts.user, uid });
-  const helper = await readHelperSource();
+  const sources = await readHelperSources();
   const plan = planSystemUpdatesInstall({
     user: opts.user,
     uid,
     home,
     node,
-    helper,
+    nodeLink,
+    sources,
   });
 
   if (opts.print) {
@@ -210,6 +266,7 @@ const installSystemUpdates = async ctx => {
 
   await assertHost();
   await assertRootOwned(node);
+  await assertRootLinks(nodeLink);
   await applySystemUpdatesInstall(plan, { run: runCommand, env });
   out.result({ files: plan.files.map(file => file.path) }, () => {
     out.success(`${opts.user} may now start the system update helper`);
@@ -243,7 +300,7 @@ export const registerInstallSystemUpdates = (io, install) => {
     .option('--print', 'only print what an install writes')
     .option('--json', 'print JSON')
     .description(
-      'let the daemon upgrade its own system packages with apt, each run approved (root; docs/updates.md)'
+      'let the daemon upgrade its own system packages with apt, and a Node.js from nodejs.org, each run approved (root; docs/updates.md)'
     );
 
   examples(command, [

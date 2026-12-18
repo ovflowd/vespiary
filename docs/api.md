@@ -494,13 +494,13 @@ Remote runner pools: Claude Code and Codex sessions, and GitHub Actions runners.
 
 Agent CLI, system and Vespiary versions per node, and agent CLI updates.
 
-| Route                          | Who   | What                                                 |
-| ------------------------------ | ----- | ---------------------------------------------------- |
-| `POST /cluster/updates`        | node  | Sync a satellite's versions and update request       |
-| `GET /updates`                 | read  | List versions per node                               |
-| `POST /updates/check`          | admin | Check for newer versions                             |
-| `POST /updates/apply`          | admin | Update an agent CLI or the system packages on a node |
-| `DELETE /updates/requests/:id` | admin | Cancel a node's pending update                       |
+| Route                          | Who   | What                                                          |
+| ------------------------------ | ----- | ------------------------------------------------------------- |
+| `POST /cluster/updates`        | node  | Sync a satellite's versions and update request                |
+| `GET /updates`                 | read  | List versions per node                                        |
+| `POST /updates/check`          | admin | Check for newer versions                                      |
+| `POST /updates/apply`          | admin | Update an agent CLI, the system packages or Node.js on a node |
+| `DELETE /updates/requests/:id` | admin | Cancel a node's pending update                                |
 
 ### Security
 

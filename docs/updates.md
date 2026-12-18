@@ -22,8 +22,9 @@ advisories) that affect the versions it has installed, and the page puts those c
 
 Vespiary applies what the daemon can do as itself: updating an agent CLI it can write to. On Debian
 and Ubuntu, once root has installed a [helper](#system-packages) for it, it also upgrades its own
-system packages, each run approved. For everything else that needs root or a restart of the daemon,
-it shows the exact command to run, and the next check shows when it was done.
+system packages and a [Node.js from nodejs.org](#nodejs), each run approved. For everything else
+that needs root or a restart of the daemon, it shows the exact command to run, and the next check
+shows when it was done.
 
 ## Where the versions come from
 
@@ -183,12 +184,14 @@ sudo vespiary install system-updates --print   # only shows what it writes; with
 sudo vespiary install system-updates --remove
 ```
 
-The install writes four root-owned files, and no sudoers entry or setuid binary:
+The install writes these root-owned files, and no sudoers entry or setuid binary:
 
 | File                                                    | What it is                                                                                                                              |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `/usr/local/libexec/vespiary/system-update.mjs`         | The helper: a copy of `src/updates/system-helper.mjs`, which imports nothing but Node.js, so no file the daemon can write runs as root  |
-| `/etc/vespiary/system-update.json`                      | Its config: the daemon's user and uid, the request file in the data folder, and the result file                                         |
+| `/usr/local/libexec/vespiary/system-helper-*.mjs`       | The two modules the helper imports, for [Node.js updates](#nodejs), copied the same way                                                 |
+| `/usr/local/libexec/vespiary/node-release-keys.asc`     | The Node.js release keys a Node.js update checks a release against, a copy of `src/updates/node-release-keys.asc`                       |
+| `/etc/vespiary/system-update.json`                      | Its config: the daemon's user and uid, the request file, the result file, the release keys, and the Node.js binary as PATH finds it     |
 | `/etc/systemd/system/vespiary-system-update.service`    | A oneshot unit that runs the helper as root with root's own Node.js (the install refuses one another user could replace). Never enabled |
 | `/etc/polkit-1/rules.d/50-vespiary-system-update.rules` | Lets the daemon's user `start` that unit, and nothing else: no other verb, unit or user                                                 |
 
@@ -200,8 +203,10 @@ for this daemon and how its last run went.
 
 Each node reports the packages on the helper's allowlist that are installed and have a newer
 candidate in apt's local lists: `bubblewrap`, `ca-certificates`, `gh`, `git`, `glab`, `libatomic1`,
-`openssh-client`, `polkitd`, `tmux` and `uidmap`. Node.js, Docker and Ollama are left out on
-purpose: replacing them stops or breaks what runs on them. The Updates page lists them under
+`nodejs`, `openssh-client`, `polkitd`, `tmux` and `uidmap`. Docker and Ollama are left out on
+purpose: replacing them stops what runs on them. `nodejs` is the distribution's or NodeSource's,
+whose repositories keep to one major line; the daemon keeps running the Node.js it started with
+until it restarts, and its Node.js row shows the restart to run. The Updates page lists them under
 **System packages**, with **Apply** when the helper is installed for that node's daemon and
 otherwise the command to install it, with that daemon's user and data folder; `vespiary updates ls`
 shows them too. Elsewhere (pacman, dnf, a container) the page keeps showing the commands.
@@ -218,7 +223,7 @@ How a run goes:
 3. Approved, the node is drained, unless it already was, and waits until no job runs there at all,
    whatever its provider: a job may use any of these tools.
 4. The daemon writes the request file, `<data folder>/system-update/request.json` (`0600`, in a
-   `0700` folder): `{ "version": 1, "id": "<request id>", "packages": ["git", "tmux"] }`. It then
+   `0700` folder): `{ "version": 2, "id": "<request id>", "packages": ["git", "tmux"] }`. It then
    runs `systemctl start vespiary-system-update.service`, which waits for the unit, and reads the
    helper's result.
 5. The helper reads the request without following a link anywhere in its path, and only if the
@@ -253,6 +258,66 @@ Without an [agent user](security.md#agent-user), agent jobs run as the daemon's 
 start the helper without an approval: [security.md](security.md#system-package-upgrades) has the
 whole trust boundary.
 
+## Node.js
+
+A Node.js from a nodejs.org release tarball can be updated by the same root helper, with the same
+approval, when it is unpacked whole into a release folder (`node-v<version>-linux-<arch>`) and
+reached through a link: `/usr/local/bin/node` (with `npm` and `npx` beside it) pointing into
+`/opt/node-v26.14.0-linux-x64`, or a link such as `/opt/node/current` pointing to the folder. The
+Node.js row then shows **Update**, and `vespiary updates apply node [--node <id>]` asks for it. It
+only moves within the major line the node runs (`nodejs.org v26`), to the newest release of it
+that `https://nodejs.org/dist/index.json` lists, and never to an older or the same version.
+
+How a run goes, after the approval, the drain and the wait for jobs, as for system packages:
+
+1. The daemon writes `{ "version": 2, "id": "<request id>", "node": "26.15.1" }`. The helper takes
+   nothing else from it, and none of the daemon's bytes.
+2. The helper follows the links from the Node.js binary the install recorded (`node` on PATH as
+   root found it) to the release folder, and refuses unless every link on the way, the folder each
+   is in, the release folder and every folder above them are root's and writable by no one else
+   (a folder reached through a link is checked where it really is), and the release folder holds
+   no global npm package besides its own npm and corepack, which a new folder would not have.
+3. In a staging folder only root can enter, next to the release folder, it downloads
+   `SHASUMS256.txt` and `SHASUMS256.txt.sig` from `https://nodejs.org/dist/v<version>/` and checks
+   the signature with `gpgv`, against only the release keys the install copied, with its own empty
+   GnuPG home; a signature by a revoked key fails. Only then does it download `node-v<version>-linux-<arch>.tar.xz` and check its
+   SHA-256 against the line the signed file lists for it.
+4. It unpacks the tarball as root (`--no-same-owner`), checks the binary answers the version, moves
+   the folder beside the installed one and switches the links: a new link written beside each and
+   renamed over it, so a link always leads to the old release or the new one. Should a link fail
+   to switch, or the binary the links now lead to not answer the version, it switches them all
+   back.
+5. It removes or replaces no release folder: the one it replaced stays to switch back to by hand,
+   and a unit or script written while an older one was current may still run it. A version whose
+   folder is already there (unpacked by hand, left by a run that switched back, or one you switched
+   back from) is refused before anything is downloaded: switch to it by hand, or remove it. Remove
+   old folders by hand once nothing runs from them.
+6. The daemon keeps running the old Node.js, and so do its jobs: the row shows a restart pending
+   with the command (`sudo systemctl restart vespiary`), and refuses another Node.js update until
+   then. The helper's own unit starts `node` through the same link, so its next run is on the new
+   release.
+
+A restart runs what started the daemon, so the row offers **Update** only when that is a link to
+the release folder: `vespiary install service` writes the `node` on PATH that links to the running
+binary into the unit (`ExecStart=` and the head of `PATH`). A unit written by an older
+`install service`, which names the release folder's own binary, would keep the old release after a
+restart, and the row says so: run `install service` again. The row also shows no **Update** while
+the release folder holds global npm packages, or when the helper was installed with another
+`node` (`install system-updates` again, from a shell whose `node` is the link). The helper fetches
+straight from `nodejs.org`, through no proxy.
+
+A tarball unpacked straight into a prefix (`tar -C /usr/local --strip-components=1`, as the Coder
+VM template does) has no folder to switch to, and replacing its files one by one would leave
+`npm` half one version and half the other: the row shows the commands to update it by hand
+instead. The Coder VM template installs its `node_version` again on every boot, so raise that
+instead. Node.js from nvm, fnm, Volta, asdf or mise is that manager's, and in a container the
+image's: the row says so.
+
+`scripts/vendor-node-release-keys.mjs [<commit>]` refreshes the vendored keys from
+[nodejs/release-keys](https://github.com/nodejs/release-keys), taking only the keys its README
+lists as active releasers', each checked against its file name. A release signed by a key that is
+not there fails with the key's id: refresh the keys, upgrade Vespiary and install the helper again.
+
 ## What it shows a command for
 
 | Installed as                                      | Command                                                                                                                                                                                                                                                                                                             |
@@ -262,6 +327,9 @@ whole trust boundary.
 | An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
 | A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                                                           |
 | A runtime from its own installer (Ollama)         | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
+| Node.js unpacked straight into a prefix           | In a new temporary folder: download the release's tarball and `SHASUMS256.txt` from nodejs.org, `sha256sum --check --ignore-missing SHASUMS256.txt`, `sudo tar -xJf <tarball> -C <prefix> --strip-components=1 --no-same-owner`, then restart the service                                                           |
+| Node.js from a release folder without the helper  | `sudo vespiary install system-updates`, after which the row has **Update**                                                                                                                                                                                                                                          |
+| Node.js from a version manager                    | None: update it with that manager                                                                                                                                                                                                                                                                                   |
 | Anything in a container                           | Pull a newer Vespiary image                                                                                                                                                                                                                                                                                         |
 | Vespiary from a release tarball, in an npm prefix | In a new temporary folder: download `vespiary-<version>.tgz` and `SHA256SUMS` from the release, `sha256sum --check --ignore-missing SHA256SUMS`, `npm install --global --prefix <prefix> ./vespiary-<version>.tgz` (with `sudo` when root owns the prefix), then restart the service. None until a release is known |
 | Vespiary from a git checkout                      | `git pull --ff-only`, `npm ci --omit=dev`, then restart the service                                                                                                                                                                                                                                                 |
@@ -311,8 +379,9 @@ trust as much as the primary.
 - The daemon gains no privilege of its own: it writes only what its user could already write, and it
   never runs `sudo` or a package manager's install. Under the systemd unit, `ProtectSystem=full`
   keeps `/usr` read-only for it anyway. With the [system package helper](#system-packages)
-  installed, it may start one root unit, which upgrades only allowlisted, installed packages, after
-  an approval ([security](security.md#system-package-upgrades)).
+  installed, it may start one root unit, which upgrades only allowlisted, installed packages, or
+  the Node.js release folder the install found to a release it checks itself, after an approval
+  ([security](security.md#system-package-upgrades)).
 - An update runs npm, and with it the package's install scripts, as the daemon's user. That is the
   same trust `vespiary install agents` already takes: an admin chooses to install that package from
   the registry the daemon's npm is configured for (its `~/.npmrc`).
@@ -332,13 +401,14 @@ vespiary updates ls [--node <id>] [--all] [--security]
 vespiary updates check [--node <id>]
 vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
 vespiary updates apply system [--node <id>] [--after-drain] [--yes]
+vespiary updates apply node [--node <id>] [--after-drain] [--yes]
 vespiary updates cancel [--node <id>]
 ```
 
-| Route                            | Who  | What                                                                                                                                                   |
-| -------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /updates`                   | R    | Every node with its last report, its components' security advisories included, and its pending request                                                 |
-| `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                                                                                  |
-| `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`; `system:packages` takes no version and files an approval |
-| `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go                                                        |
-| `POST /cluster/updates`          | node | A satellite's sync                                                                                                                                     |
+| Route                            | Who  | What                                                                                                                                                                                                                                         |
+| -------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /updates`                   | R    | Every node with its last report, its components' security advisories included, and its pending request                                                                                                                                       |
+| `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                                                                                                                                                                        |
+| `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`; `system:packages` takes no version and files an approval, as does `system:node`, whose version, if given, must be the latest the node reported |
+| `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go                                                                                                                                              |
+| `POST /cluster/updates`          | node | A satellite's sync                                                                                                                                                                                                                           |

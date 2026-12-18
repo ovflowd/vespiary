@@ -4,6 +4,7 @@ import { invalid } from '#core/errors.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 
 import { bind, clientOptions, optionPath } from '../context.mjs';
+import { stableNodePath } from '../system.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -103,6 +104,7 @@ const setupSigner = async ctx => {
   }
 
   const key = await createKey(setup.ensureSigningKey, keyDir);
+  const nodePath = await stableNodePath(ctx.io.env);
   const result = {
     keyFile: key.keyFile,
     created: key.created,
@@ -112,7 +114,12 @@ const setupSigner = async ctx => {
       : null,
     socket,
     unit: ctx.opts.printUnit
-      ? setup.renderSignerUnit({ group: ctx.opts.group, keyDir, socket })
+      ? setup.renderSignerUnit({
+          group: ctx.opts.group,
+          keyDir,
+          socket,
+          nodePath,
+        })
       : null,
   };
 

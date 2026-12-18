@@ -14,6 +14,7 @@ import {
   SYSTEM_UNIT_DIR,
   UNIT_NAME,
 } from './constants.mjs';
+import { stableNodePath } from './system.mjs';
 import {
   renderAgentUnits,
   renderSocketUnit,
@@ -160,18 +161,25 @@ const runSystemctl = async (steps, env) => {
  * admin: the hint has the command.
  *
  * @param
- * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, print?: boolean }}
- * options - The daemon's home, its account and that account's home; `print`
- * skips the install
+ * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, print?: boolean }}
+ * options - The daemon's home, its account and that account's home, the
+ * Node.js binary the units start; `print` skips the install
  * @returns {Promise<string[]>} Hints for the admin
  */
-const installAgentLauncher = async ({ home, user, userHome, env, print }) => {
+const installAgentLauncher = async ({
+  home,
+  user,
+  userHome,
+  env,
+  nodePath,
+  print,
+}) => {
   if (print) {
     return [];
   }
 
   const group = user;
-  const units = renderAgentUnits({ home, user, group, userHome });
+  const units = renderAgentUnits({ home, user, group, userHome, nodePath });
 
   for (const [name, text] of Object.entries(units)) {
     await writeUnit(join(SYSTEM_UNIT_DIR, name), text);
@@ -300,11 +308,13 @@ const systemAccount = async ({ scope, user, env }) => {
  */
 const prepareSystemUnit = async (options, { user, userHome }, socket) => {
   const { env, home } = options;
+  const nodePath = await stableNodePath(env);
   const hints = await installAgentLauncher({
     home,
     user,
     userHome,
     env,
+    nodePath,
     print: options.print,
   });
   const agentUser = await installedAgentUser(env);
@@ -316,6 +326,7 @@ const prepareSystemUnit = async (options, { user, userHome }, socket) => {
     userHome,
     agentUser,
     socket,
+    nodePath,
   });
 
   if (!agentUser) {
@@ -341,11 +352,13 @@ const prepareUnit = async (options, account, socket) => {
     return prepareSystemUnit(options, account, socket);
   }
 
+  const nodePath = await stableNodePath(options.env);
   const unit = renderUnit({
     scope: options.scope,
     home: options.home,
     configFile: options.configFile,
     socket,
+    nodePath,
   });
 
   return { unit, hints: [] };

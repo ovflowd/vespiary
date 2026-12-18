@@ -13,6 +13,7 @@ import { SYSTEM_PACKAGES_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
 import { createUpdatesModule } from '../index.mjs';
 import { UpdatesRunner } from '../runner.mjs';
 import { deleteRequest, getReport, getRequest, saveReport } from '../state.mjs';
+import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import { requestPath } from '../system-updates.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 
@@ -337,7 +338,7 @@ describe('updates on a satellite', () => {
     host.existing = [SYSTEM_UPDATE_FILES.unit];
     host.files = {
       [SYSTEM_UPDATE_FILES.config]: JSON.stringify({
-        version: 1,
+        version: HELPER_PROTOCOL,
         user: 'vespiary',
         uid: 1000,
         request: requestPath(ctx.paths.home),
@@ -349,7 +350,7 @@ describe('updates on a satellite', () => {
       /** @type {Record<string, string>} */ (host.files)[
         SYSTEM_UPDATE_FILES.result
       ] = JSON.stringify({
-        version: 1,
+        version: HELPER_PROTOCOL,
         id: sent.id,
         ok: true,
         startedAt: 1,
@@ -368,7 +369,7 @@ describe('updates on a satellite', () => {
       ...honest,
       system: {
         ...honest.system,
-        packages: [{ name: 'nodejs', installed: '1', candidate: '2' }],
+        packages: [{ name: 'docker.io', installed: '1', candidate: '2' }],
       },
     });
     const forged = await primary.adminFetch('/api/v1/updates/apply', {
@@ -381,7 +382,10 @@ describe('updates on a satellite', () => {
     });
     assert.equal(forged.status, 409);
     const { error } = await forged.json();
-    assert.match(error.message, /nodejs is not a package Vespiary may upgrade/);
+    assert.match(
+      error.message,
+      /docker.io is not a package Vespiary may upgrade/
+    );
     await saveReport(primary.services, honest);
 
     const apply = await primary.adminFetch('/api/v1/updates/apply', {

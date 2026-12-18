@@ -16,8 +16,18 @@ import { requestPath } from './system-updates.mjs';
 
 const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
 
-/** The helper's source, which the install copies as it is. */
-const HELPER_SOURCE = join(import.meta.dirname, 'system-helper.mjs');
+/**
+ * The files the install copies as they are: the helper's source, the
+ * modules it imports, and Node.js's release keys.
+ */
+const SOURCES = Object.freeze({
+  helper: join(import.meta.dirname, 'system-helper.mjs'),
+  helperNode: join(import.meta.dirname, 'system-helper-node.mjs'),
+  helperRelease: join(import.meta.dirname, 'system-helper-release.mjs'),
+  keyring: join(import.meta.dirname, 'node-release-keys.asc'),
+});
+
+/** @typedef {Record<keyof typeof SOURCES, string>} HelperSources */
 
 /**
  * @typedef {object} SystemInstallOptions
@@ -25,8 +35,11 @@ const HELPER_SOURCE = join(import.meta.dirname, 'system-helper.mjs');
  * the unit
  * @property {number} uid - Its id, which must own the request file
  * @property {string} home - The daemon's data folder
- * @property {string} node - The Node.js binary the unit runs, root's own
- * @property {string} helper - The helper's source
+ * @property {string} node - The Node.js binary, links resolved, root's own
+ * @property {string} nodeLink - The same binary as found on PATH, links
+ * unresolved: the one the unit runs and a Node.js update switches, so the
+ * helper runs on the release it installed
+ * @property {HelperSources} sources - What the install copies
  */
 
 /**
@@ -48,7 +61,7 @@ const HELPER_SOURCE = join(import.meta.dirname, 'system-helper.mjs');
 export const renderSystemUpdateUnit = node =>
   `# Written by \`vespiary install system-updates\`; \`--remove\` takes it out.
 [Unit]
-Description=Vespiary system package upgrades
+Description=Vespiary system package and Node.js upgrades
 Documentation=${DOCS}
 After=network-online.target
 Wants=network-online.target
@@ -87,7 +100,7 @@ polkit.addRule(function (action, subject) {
 /**
  * Refuses options that would put something odd into root's files.
  *
- * @param {Omit<SystemInstallOptions, 'helper'>} options - The options
+ * @param {Omit<SystemInstallOptions, 'sources'>} options - The options
  * @returns {void}
  */
 const checkOptions = options => {
@@ -99,7 +112,7 @@ const checkOptions = options => {
     throw invalid(`${options.user} must be a user other than root`);
   }
 
-  for (const path of [options.home, options.node]) {
+  for (const path of [options.home, options.node, options.nodeLink]) {
     if (!/^\/[\w./+-]+$/.test(path)) {
       throw invalid(`${path} is not a plain absolute path`);
     }
@@ -121,7 +134,16 @@ export const planSystemUpdatesInstall = options => {
     uid: options.uid,
     request: requestPath(options.home),
     result: SYSTEM_UPDATE_FILES.result,
+    node: options.nodeLink,
+    keyring: SYSTEM_UPDATE_FILES.keyring,
   };
+  const copies = /** @type {(keyof HelperSources)[]} */ (
+    Object.keys(SOURCES)
+  ).map(key => ({
+    path: SYSTEM_UPDATE_FILES[key],
+    content: options.sources[key],
+    mode: 0o644,
+  }));
 
   return {
     dirs: [
@@ -131,11 +153,7 @@ export const planSystemUpdatesInstall = options => {
       { path: SYSTEM_UPDATE_FILES.resultDir, mode: 0o755, own: true },
     ],
     files: [
-      {
-        path: SYSTEM_UPDATE_FILES.helper,
-        content: options.helper,
-        mode: 0o644,
-      },
+      ...copies,
       {
         path: SYSTEM_UPDATE_FILES.config,
         content: `${JSON.stringify(config, null, 2)}\n`,
@@ -143,7 +161,7 @@ export const planSystemUpdatesInstall = options => {
       },
       {
         path: SYSTEM_UPDATE_FILES.unit,
-        content: renderSystemUpdateUnit(options.node),
+        content: renderSystemUpdateUnit(options.nodeLink),
         mode: 0o644,
       },
       {
@@ -157,11 +175,22 @@ export const planSystemUpdatesInstall = options => {
 };
 
 /**
- * The helper's source, to copy.
+ * The helper's source, its modules and the release keys, to copy.
  *
- * @returns {Promise<string>} The source
+ * @returns {Promise<HelperSources>} Their contents
  */
-export const readHelperSource = () => readFile(HELPER_SOURCE, 'utf8');
+export const readHelperSources = async () => {
+  /** @type {Partial<HelperSources>} */
+  const sources = {};
+
+  for (const [key, path] of Object.entries(SOURCES)) {
+    const text = await readFile(path, 'utf8');
+
+    sources[/** @type {keyof HelperSources} */ (key)] = text;
+  }
+
+  return /** @type {HelperSources} */ (sources);
+};
 
 /**
  * @typedef {object} ApplyOptions
@@ -230,6 +259,9 @@ export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
   SYSTEM_UPDATE_FILES.unit,
   SYSTEM_UPDATE_FILES.config,
   SYSTEM_UPDATE_FILES.helper,
+  SYSTEM_UPDATE_FILES.helperNode,
+  SYSTEM_UPDATE_FILES.helperRelease,
+  SYSTEM_UPDATE_FILES.keyring,
   SYSTEM_UPDATE_FILES.result,
 ]);
 

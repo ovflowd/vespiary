@@ -5,7 +5,11 @@ import {
   hasFixableAdvisories,
   pendingFixNote,
 } from '#updates/advisories/view.mjs';
-import { SYSTEM_PACKAGES_TARGET, SYSTEM_TOOLS } from '#updates/constants.mjs';
+import {
+  SYSTEM_NODE_TARGET,
+  SYSTEM_PACKAGES_TARGET,
+  SYSTEM_TOOLS,
+} from '#updates/constants.mjs';
 import { aheadOfRelease, unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
@@ -426,6 +430,26 @@ const registerReading = (io, updates) => {
 };
 
 /**
+ * What the CLI asks before an update: the system packages and Node.js wait
+ * for an approval first, and every update drains the node.
+ *
+ * @param {string} id - The target
+ * @param {string} where - ` on <node>`, or nothing
+ * @returns {string} The question
+ */
+const confirmText = (id, where) => {
+  if (id === SYSTEM_PACKAGES_TARGET) {
+    return `Upgrade the system packages${where}? Once approved, the node stops taking jobs until it is done.`;
+  }
+
+  if (id === SYSTEM_NODE_TARGET) {
+    return `Update Node.js${where}? Once approved, the node stops taking jobs until it is done; the daemon runs the new Node.js after a restart.`;
+  }
+
+  return `Update ${id}${where}? The node stops taking jobs until it is done.`;
+};
+
+/**
  * Asks for an update of a target on a node, after the user confirms.
  *
  * @param {CommandContext} ctx - The command context
@@ -436,11 +460,7 @@ const applyTarget = async (ctx, target) => {
   const id = targetId(target);
   const where = ctx.opts.node ? ` on ${ctx.opts.node}` : '';
 
-  await ctx.confirm(
-    id === SYSTEM_PACKAGES_TARGET
-      ? `Upgrade the system packages${where}? Once approved, the node stops taking jobs until it is done.`
-      : `Update ${id}${where}? The node stops taking jobs until it is done.`
-  );
+  await ctx.confirm(confirmText(id, where));
 
   const client = await ctx.client();
   const body = await client.post('/updates/apply', {
@@ -454,10 +474,15 @@ const applyTarget = async (ctx, target) => {
   ctx.out.result(body, data => {
     const approval = data.request.approval;
 
+    const what =
+      data.request.target === SYSTEM_PACKAGES_TARGET
+        ? 'system packages'
+        : `${data.request.target} ${data.request.version}`;
+
     ctx.out.success(
       approval
-        ? `system packages requested; approve ${approval.ref} (vespiary approvals approve ${approval.ref}), then follow it with vespiary updates ls`
-        : `${data.request.target} ${data.request.version} requested; follow it with vespiary updates ls`
+        ? `${what} requested; approve ${approval.ref} (vespiary approvals approve ${approval.ref}), then follow it with vespiary updates ls`
+        : `${what} requested; follow it with vespiary updates ls`
     );
   });
 };
@@ -474,7 +499,7 @@ const registerChanges = (io, updates) => {
     .command('apply')
     .argument(
       '<target>',
-      'agent:claude, agent:codex (or claude, codex), or system for the system packages'
+      'agent:claude, agent:codex (or claude, codex), system for the system packages, or node'
     )
     .option('--node <id>', NODE)
     .option('--version <version>', 'an exact version (default: the latest)')
@@ -483,7 +508,7 @@ const registerChanges = (io, updates) => {
       'drain the node and wait for jobs that use the CLI instead of refusing'
     )
     .description(
-      'update an agent CLI on a node, or its system packages once approved'
+      'update an agent CLI on a node, or its system packages or Node.js once approved'
     );
 
   bind(io, clientOptions(apply, { yes: true }), applyTarget);

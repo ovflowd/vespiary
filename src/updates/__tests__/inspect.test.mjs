@@ -682,7 +682,11 @@ describe('the latest Vespiary release on GitHub', () => {
       /answered 500/
     );
     await assert.rejects(
-      lookupRelease({ status: 200, headers: {}, body: { tag_name: 'nightly' } })
+      lookupRelease({
+        status: 200,
+        headers: {},
+        body: { tag_name: 'nightly' },
+      })
     );
   });
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -211,6 +211,34 @@ describe('install service', () => {
     );
     await assert.rejects(
       stat(join(temp.dir, 'config', 'systemd', 'user', 'vespiary.service'))
+    );
+  });
+
+  it('starts Node.js through the link on PATH, so a Node.js update reaches the unit', async () => {
+    const links = join(temp.dir, 'node-link');
+    await mkdir(links, { recursive: true });
+    await symlink(process.execPath, join(links, 'node'));
+
+    const result = await cli(
+      [
+        'install',
+        'service',
+        '--systemd-user',
+        '--print',
+        '--home',
+        join(temp.dir, 'home'),
+      ],
+      { env: { ...env, PATH: `${links}:${env.PATH}` } }
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(
+      result.stdout.includes(`\nExecStart=${join(links, 'node')} `),
+      result.stdout
+    );
+    assert.ok(
+      result.stdout.includes(`\nEnvironment="PATH=${links}:`),
+      result.stdout
     );
   });
 

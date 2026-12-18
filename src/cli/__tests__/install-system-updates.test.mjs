@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, realpath, symlink } from 'node:fs/promises';
+import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -8,7 +8,9 @@ import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';
 import { SYSTEM_UPDATE_INSTALLED_FILES } from '#updates/system-install.mjs';
 
 import {
+  assertRootLinks,
   assertRootOwned,
+  findNode,
   resolveHome,
 } from '../commands/install-system-updates.mjs';
 import { cli, tempDir } from './fixtures/cli.mjs';
@@ -40,6 +42,49 @@ describe('install system-updates', () => {
     }
 
     await assert.rejects(assertRootOwned(dir), /is not root's alone/);
+  });
+
+  it('hands the helper the node on PATH, links unresolved, when it is the one running', async () => {
+    const bin = join(dir, 'bin');
+    await mkdir(bin);
+    await symlink(process.execPath, join(bin, 'node'));
+    const running = await realpath(process.execPath);
+
+    const found = await findNode(undefined, { PATH: bin });
+    assert.deepEqual(found, { node: running, nodeLink: join(bin, 'node') });
+
+    const other = join(dir, 'other');
+    await mkdir(other);
+    await writeFile(join(other, 'node'), '');
+    await chmod(join(other, 'node'), 0o755);
+    const elsewhere = await findNode(undefined, { PATH: other });
+    assert.deepEqual(elsewhere, { node: running, nodeLink: running });
+
+    const given = await findNode(join(bin, 'node'), { PATH: other });
+    assert.deepEqual(given, { node: running, nodeLink: join(bin, 'node') });
+
+    const real = await findNode(running, { PATH: bin });
+    assert.deepEqual(
+      real,
+      { node: running, nodeLink: join(bin, 'node') },
+      '--node naming the binary itself still finds the link to switch'
+    );
+  });
+
+  it('refuses a link to the helper’s Node.js that someone else could repoint', async () => {
+    await assert.doesNotReject(assertRootLinks('/'));
+
+    if (ROOT) {
+      return;
+    }
+
+    const links = join(dir, 'links');
+    await mkdir(links);
+    await symlink(process.execPath, join(links, 'node'));
+    await assert.rejects(
+      assertRootLinks(join(links, 'node')),
+      /is not root's alone, so root must not run/
+    );
   });
 
   it('stores the data folder with its links resolved, and only its user’s', async () => {
@@ -88,8 +133,10 @@ describe('install system-updates', () => {
       ]);
       assert.equal(result.code, 0, result.stderr);
       const plan = result.json();
-      const paths = plan.files.map((/** @type {any} */ file) => file.path);
-      assert.ok(paths.includes(SYSTEM_UPDATE_FILES.polkit));
+      const paths = new Set(
+        plan.files.map((/** @type {any} */ file) => file.path)
+      );
+      assert.ok(paths.has(SYSTEM_UPDATE_FILES.polkit));
       const config = plan.files.find(
         (/** @type {any} */ file) => file.path === SYSTEM_UPDATE_FILES.config
       );
@@ -97,6 +144,9 @@ describe('install system-updates', () => {
         JSON.parse(config.content).request,
         join(dir, 'system-update/request.json')
       );
+      assert.equal(JSON.parse(config.content).node, process.execPath);
+      assert.ok(paths.has(SYSTEM_UPDATE_FILES.keyring));
+      assert.ok(paths.has(SYSTEM_UPDATE_FILES.helperNode));
     });
 
     it('with --remove, only prints what it takes out', async () => {

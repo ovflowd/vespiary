@@ -161,9 +161,9 @@ const UPDATES = [
     path: `${V1}/updates/apply`,
     id: 'applyUpdate',
     tag: 'Updates',
-    summary: 'Update an agent CLI or the system packages on a node',
+    summary: 'Update an agent CLI, the system packages or Node.js on a node',
     description:
-      '`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. See the updates guide for the whole sequence.',
+      '`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. `system:node` does the same for a Node.js from a nodejs.org release folder behind a link: the helper downloads the latest release of its major line the node reported (a `version`, if given, must be that one), checks it against the Node.js release keys, unpacks it beside the installed one and switches the links; the daemon runs it after a restart. See the updates guide for the whole sequence.',
     roles: ADMIN,
     body: applyBody,
     status: 202,
