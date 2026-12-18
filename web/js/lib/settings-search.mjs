@@ -100,7 +100,11 @@ const namesOf = key => `${key}\n${humanize(key)}`;
  * @returns {void}
  */
 const collect = (schema, keys, where, items) => {
-  const context = [where.section, ...keys].map(namesOf).join('\n');
+  const parents = [where.section, ...keys];
+  if (where.entry && !keys.includes(where.entry)) {
+    parents.push(where.entry);
+  }
+  const context = parents.map(namesOf).join('\n');
   for (const [key, child] of Object.entries(schema?.properties ?? {})) {
     const path = [where.section, ...keys, key].join('.');
     items.push({
@@ -212,7 +216,16 @@ export const searchSettings = (items, sections, query) => {
   const found = new Map();
   /** @type {Set<string>} */
   const paths = new Set();
+  const phrase = terms.join(' ');
   for (const section of sections) {
+    // A section name repeated in help text gives no hint which tab to open.
+    if (
+      [section, humanize(section)].some(name => name.toLowerCase() === phrase)
+    ) {
+      found.set(section, { count: 0, entries: new Map(), named: true });
+      continue;
+    }
+
     const hits = items.filter(
       item => item.section === section && matchesItem(item, terms)
     );
@@ -223,7 +236,14 @@ export const searchSettings = (items, sections, query) => {
         )
       ),
     ];
-    const namedTabs = tabs.filter(entry => hasAll(namesOf(entry), terms));
+    const namedTabs = tabs.filter(entry => {
+      const name = namesOf(entry).toLowerCase();
+
+      return (
+        terms.some(term => name.includes(term)) &&
+        hasAll(`${namesOf(section)}\n${name}`, terms)
+      );
+    });
     const named =
       namedTabs.length > 0 ||
       hasAll(

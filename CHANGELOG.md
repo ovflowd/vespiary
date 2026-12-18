@@ -446,6 +446,8 @@ Each release's notes are its section of this file (see
   destinations. Reviews default to read-only and verify the parent commit in a detached
   worktree. Migration 016 adds the project setting `reviewInstall`, off by default. Trusted
   Git and Git-backed path projects can opt in to restricted npm installs for read-only reviews.
+- Settings search now opens the right tab for searches like “messaging voice” and finds
+  standalone settings by their General tab name.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
