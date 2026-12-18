@@ -190,7 +190,13 @@ export interface RemoteQueueClient {
   markRunning(
     id: string,
     leaseToken: string,
-    info?: { pid?: number | null; branch?: string | null }
+    info?: {
+      limits?: import('zod').output<
+        typeof import('#executor/controls.mjs').launchLimits
+      >;
+      pid?: number | null;
+      branch?: string | null;
+    }
   ): Promise<Job>;
   complete(
     id: string,

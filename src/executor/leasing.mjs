@@ -1,10 +1,25 @@
+import { mem } from 'systeminformation';
+
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
+import { installed, isolatedBudget } from './controls.mjs';
 import { launch } from './launch.mjs';
+import {
+  hostMemory,
+  memoryBytes,
+  memorySlots,
+  waitingForMemory,
+} from './limits.mjs';
+import {
+  cgroupUsage,
+  listProcesses,
+  processTree,
+  systemConstants,
+} from './proc.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
@@ -81,6 +96,46 @@ const startLeased = (runtime, job) => {
 };
 
 /**
+ * Reserve the unused part of each running unit's budget. A new lease
+ * consumes its whole budget even before the wrapper has a pid.
+ *
+ * @param {ExecutorRuntime} runtime - The local leases
+ * @param {number} budget - Bytes per job
+ * @returns {Promise<number>} Extra leases this host can accept
+ */
+const availableSlots = async (runtime, budget) => {
+  let processes;
+  let reserved = runtime.deferred.size * budget;
+  for (const { pid, state, limits } of runtime.tracked.values()) {
+    let stats = null;
+    if (pid && state.launcher !== 'detached') {
+      stats = await cgroupUsage(pid.pid);
+    } else if (pid && process.platform === 'linux') {
+      if (!processes) {
+        processes = await listProcesses();
+      }
+      const { pageSize } = await systemConstants();
+      stats = {
+        memoryBytes: processTree(processes, [pid.pid]).reduce(
+          (sum, p) => sum + p.rssPages * pageSize,
+          0
+        ),
+        memoryMax: null,
+      };
+    }
+    reserved += Math.max(
+      0,
+      Math.max(stats?.memoryMax ?? limits?.memoryMax ?? 0, budget) -
+        (stats?.memoryBytes ?? 0)
+    );
+  }
+  const host = await mem();
+  const memory = await hostMemory(host);
+  const idle = !runtime.tracked.size && !runtime.deferred.size;
+  return memorySlots(memory, budget, reserved, idle);
+};
+
+/**
  * Leases jobs until this node is full or the queue has nothing it may run. One
  * pass at a time.
  *
@@ -97,8 +152,25 @@ export const fill = async runtime => {
 
   try {
     const limit = await capacity(runtime);
+    const { services } = runtime.ctx;
+    if (tracked.size + deferred.size >= limit) {
+      waitingForMemory.delete(services);
+      return;
+    }
+    const executor = await services.settings.get('executor');
+    let budget = memoryBytes(executor.limits.memoryMax);
+    if (runtime.isolated) {
+      const actual = await installed();
+      budget = isolatedBudget(executor.limits, actual);
+    }
+    let slots = await availableSlots(runtime, budget);
     const limits = await providerLimits(runtime);
+    waitingForMemory.delete(services);
     while (flags.running && tracked.size + deferred.size < limit) {
+      if (slots <= 0) {
+        waitingForMemory.add(services);
+        break;
+      }
       const job = await runtime.queue.lease({
         nodeId: runtime.ctx.nodeId,
         capacity: limit,
@@ -110,6 +182,7 @@ export const fill = async runtime => {
         break;
       }
 
+      slots -= 1;
       startLeased(runtime, job);
     }
   } catch (error) {
@@ -128,6 +201,7 @@ export const fill = async runtime => {
  */
 export const release = (runtime, item) => {
   const { tracked, deferred, flags } = runtime;
+  item.resourceWatch?.abort();
   clearTimeout(item.killTimer ?? undefined);
 
   if (tracked.get(item.id) === item) {

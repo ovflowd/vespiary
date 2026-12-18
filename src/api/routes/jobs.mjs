@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import { nodeHealth } from '#cluster/health.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
+import { launchLimits } from '#executor/controls.mjs';
+import { waitingForMemory } from '#executor/limits.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
@@ -42,6 +45,7 @@ import { openSse } from '../sse.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
+/** @import { Job } from '#services/types.d.ts' */
 /** @import { JobFileKind } from '#cluster/types.d.ts' */
 
 const FINISHED = new Set(/** @type {readonly string[]} */ (FINISHED_STATES));
@@ -214,6 +218,98 @@ const deleteJobs = async (ctx, request) => {
 };
 
 /**
+ * Memory is the blocker only when every matching online node is waiting.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Job} job - The visible job
+ * @returns {Promise<boolean>} Whether the job is waiting for memory
+ */
+const memoryWait = async (ctx, job) => {
+  const now = ctx.clock.now();
+  if (job.state !== 'queued' || (job.availableAt ?? 0) > now) {
+    return false;
+  }
+  const nodes = await ctx.services.nodes.list();
+  const eligible = nodes.filter(
+    node =>
+      !node.draining &&
+      node.capabilities.includes('agents') &&
+      nodeHealth(node, now) === 'online' &&
+      (!job.nodeAffinity || job.nodeAffinity === node.id) &&
+      job.labels.every(label => node.labels.includes(label))
+  );
+  return (
+    eligible.length > 0 &&
+    eligible.every(node =>
+      node.id === ctx.nodeId
+        ? waitingForMemory.has(ctx.services)
+        : node.stats.waitingForMemory === true
+    )
+  );
+};
+
+/**
+ * Preserve an explicit null (unlimited) even when a finite ceiling was requested.
+ * @param {Record<string,unknown>|undefined} data - Normalized counters
+ * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
+ */
+const sampledCeilings = (data = {}, limits) => ({
+  memoryMax: Object.hasOwn(data, 'memoryMax')
+    ? data.memoryMax
+    : (limits?.memoryMax ?? null),
+  tasksMax: Object.hasOwn(data, 'tasksMax')
+    ? data.tasksMax
+    : (limits?.tasksMax ?? null),
+});
+
+/**
+ * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
+ * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
+ */
+const usageFields = (last, limits) => ({
+  memoryBytes: last?.rssBytes ?? null,
+  tasks: last?.data.tasks ?? null,
+  ...sampledCeilings(last?.data, limits),
+  cpuQuota: limits?.cpuQuota ?? null,
+  limitState: limits?.state ?? 'unknown',
+  detached: limits?.detached ?? last?.data.source === 'proc',
+});
+
+/**
+ * @param {RouteContext} ctx - Services
+ * @param {import('#services/types.d.ts').Job} job - Requested job
+ */
+const jobResources = async (ctx, job) => {
+  const { id } = job;
+  const [start, lease] = await Promise.all(
+    ['job.started', 'job.leased'].map(type =>
+      ctx.services.eventsLog.latest(type, { subjectId: id })
+    )
+  );
+  const current =
+    start &&
+    start.id > (lease?.id ?? 0) &&
+    !['queued', 'leased'].includes(job.state)
+      ? start
+      : null;
+  const limits = launchLimits.safeParse(current?.data.limits).data;
+  let last = null;
+  if (current) {
+    const [sample] = await ctx.services.samples.list({
+      subjectKind: 'job',
+      subjectId: id,
+      limit: 1,
+      since: current.at,
+    });
+    if (sample && sample.nodeId === current.data.nodeId) {
+      last = sample;
+    }
+  }
+  const waiting = await memoryWait(ctx, job);
+  return { ...usageFields(last, limits), waitingForMemory: waiting };
+};
+
+/**
  * A job by id; a job's own token may read it too.
  *
  * @param {RouteContext} ctx - The route context
@@ -226,7 +322,8 @@ const getJob = async (ctx, request) => {
   const job = await visibleJob(ctx.services, auth, id);
   const [shown] = await withVisibleParents(ctx.services, auth, [job]);
 
-  return shown;
+  const resources = await jobResources(ctx, job);
+  return { ...shown, resources };
 };
 
 /**

@@ -13,6 +13,7 @@ import {
 } from './environment.mjs';
 import { gitChecks } from './git.mjs';
 import { gpuCheck } from './gpu.mjs';
+import { limitsCheck } from './limits.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
 import { systemUpdatesCheck } from './system-updates.mjs';
@@ -97,7 +98,16 @@ const jobChecks = async (daemon, environment) => {
   });
   const gpu = await gpuCheck({ config, env });
 
-  return [...agents, sandbox, gpu];
+  const checks = [...agents, sandbox, gpu];
+  if (daemon.settings?.executor?.limits) {
+    const check = await limitsCheck(
+      daemon.settings.executor,
+      Boolean(config?.executor.agentUser),
+      env
+    );
+    checks.push(check);
+  }
+  return checks;
 };
 
 /**

@@ -117,7 +117,7 @@ export const nodeOf = async (services, request) => {
 export const assertLeasedBy = async (services, { jobId, nodeId }) => {
   const job = await services.jobs.get(jobId);
 
-  if (job.leaseNode !== nodeId) {
+  if (job.leaseNode !== nodeId || !['leased', 'running'].includes(job.state)) {
     throw conflict(`job ${jobId} is not leased by this node`);
   }
 };

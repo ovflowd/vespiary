@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { open, stat } from 'node:fs/promises';
 
+import { limitsSchema } from '#config/sections/system.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
@@ -10,6 +11,8 @@ import {
   SYSTEMD_RUN_FLAGS,
   SYSTEMD_RUN_TIMEOUT_MS,
 } from './constants.mjs';
+import { supportedProperties } from './controls.mjs';
+import { unitLimits } from './limits.mjs';
 
 /** @import { LaunchRequest, LaunchResult } from './types.d.ts' */
 
@@ -82,7 +85,16 @@ export const systemdAvailable = async env => {
  * pid
  */
 const launchUnit = async (request, argv) => {
-  const unit = unitName(request.jobId);
+  const unit = unitName(
+    request.attempt ? `${request.jobId}-${request.attempt}` : request.jobId
+  );
+  let properties = request.properties;
+  if (!properties) {
+    properties = await supportedProperties(
+      request.env,
+      request.limits ?? limitsSchema.parse({})
+    );
+  }
   const setenv = Object.keys(request.env).map(
     name => `${SYSTEMD_RUN_FLAGS.setenv}=${name}`
   );
@@ -95,6 +107,9 @@ const launchUnit = async (request, argv) => {
       SYSTEMD_RUN_FLAGS.collect,
       SYSTEMD_RUN_FLAGS.quiet,
       `${SYSTEMD_RUN_FLAGS.workingDirectory}=${request.cwd}`,
+      ...properties
+        .filter(property => unitLimits(request.limits).includes(property))
+        .map(property => `--property=${property}`),
       ...setenv,
       '--',
       ...argv,

@@ -106,6 +106,11 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
+In job prompts, ask for `npm run test:storybook` after changes to `web/`. For a job that leaves
+`web/` alone, `npm run test:storybook:changed` checks all stories in the light desktop layout.
+The full command always covers all four layouts, including in CI. A Vespiary job outside CI uses
+two workers by default. Set `VESPIARY_STORYBOOK_WORKERS=1` for less memory use.
+
 ## Docs
 
 The docs are in [docs/](docs/README.md): how they are organized, the page template, what is

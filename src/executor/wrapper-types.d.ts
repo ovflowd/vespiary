@@ -4,6 +4,7 @@ import type { FileHandle } from 'node:fs/promises';
 
 import type { z } from 'zod';
 
+import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
 import type {
   ObservedWindow,
@@ -36,6 +37,7 @@ export type StatusReason =
   | 'setup-error';
 
 export interface JobStatus {
+  resourceError?: string;
   /** The launch this status belongs to. */
   attempt?: string;
   exitCode: number | null;
@@ -73,10 +75,16 @@ export interface ProcStat {
   stime: number;
   /** Clock ticks after boot (stable identity of a pid). */
   startTime: number;
+  threads?: number;
   rssPages: number;
 }
 
+export type JobLimits = Settings['executor']['limits'];
+
 export interface LaunchRequest {
+  attempt?: string;
+  properties?: string[];
+  limits?: JobLimits;
   jobId: string;
   /** The wrapper command line (`node …/vespiary.mjs exec-wrapper --job <id>`). */
   argv: string[];

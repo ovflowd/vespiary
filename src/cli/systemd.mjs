@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
+import { unitLimits } from '#executor/limits.mjs';
 
 import {
   AGENT_HIDDEN,
@@ -252,6 +253,7 @@ const agentServiceLines = options => [
   '',
   '[Service]',
   'Type=simple',
+  ...unitLimits(options.limits),
   `User=${AGENT_USER}`,
   `Group=${options.group}`,
   environmentLine('VESPIARY_HOME', options.home),

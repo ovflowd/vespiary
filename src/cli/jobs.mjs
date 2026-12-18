@@ -1,6 +1,6 @@
 import { namesById } from '#core/text.mjs';
 
-import { formatProvider, formatTime } from './format.mjs';
+import { formatBytes, formatProvider, formatTime } from './format.mjs';
 import { onInterrupt } from './interrupt.mjs';
 
 /**
@@ -143,6 +143,25 @@ export const printPageNote = (out, { jobs, total, offset = 0 }) => {
  * @returns {void}
  */
 export const printJob = (out, job, names) => {
+  const r = job.resources;
+  /** @type {[string, unknown][]} */
+  const resources = [];
+  if (r) {
+    if (r.waitingForMemory) {
+      resources.push(['queue', 'waiting for memory']);
+    }
+    resources.push(
+      ['memory', `${formatBytes(r.memoryBytes)} / ${formatBytes(r.memoryMax)}`],
+      ['tasks', `${r.tasks ?? '-'} / ${r.tasksMax ?? '-'}`],
+      ['limits', r.limitState ?? 'unknown']
+    );
+    if (r.cpuQuota) {
+      resources.push(['CPU quota', r.cpuQuota]);
+    }
+    if (r.detached) {
+      resources.push(['limits', 'process tree sample, limits unverified']);
+    }
+  }
   const position =
     job.state === 'queued'
       ? [/** @type {[string, unknown]} */ (['position', job.position])]
@@ -166,6 +185,7 @@ export const printJob = (out, job, names) => {
     ['mode', job.mode],
     ['priority', job.priority],
     ...position,
+    ...resources,
     ['attempts', `${job.attempts}/${job.maxAttempts}`],
     ['branch', job.branch],
     ['base', job.baseRef],

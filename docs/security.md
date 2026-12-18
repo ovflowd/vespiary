@@ -577,6 +577,17 @@ Beyond the gate:
 
 ## Agent user
 
+The socket service and transient systemd user units bound each job's process tree with
+`MemoryMax`, `TasksMax` and optionally `CPUQuota` ([configuration](configuration.md#executor)).
+The defaults are 6 GiB and 2,048 tasks including threads. Reinstall the socket service on upgrade
+and after changing the settings. The unprivileged daemon cannot rewrite the system unit.
+On cgroup v2, Vespiary checks for OOM kills and refused forks when a job fails. A task limit
+refuses new threads and processes, so a program that handles the refusal can still succeed.
+
+Detached jobs, including the fallback when the user service manager is unavailable, have memory
+admission only. The limits require the corresponding systemd controllers and cover processes
+inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
+
 The system unit ([deploy/systemd/vespiary.service](../deploy/systemd/vespiary.service)) runs jobs as
 a second user, `vespiary-agent`, so they can't reach the daemon's secrets. Set it with
 `VESPIARY_AGENT_USER` or `executor.agentUser` in config.yaml. It is never a runtime setting, so an

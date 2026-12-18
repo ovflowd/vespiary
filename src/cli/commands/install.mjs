@@ -413,6 +413,7 @@ const installUnit = async ctx => {
     configFile: optionPath(ctx, 'config'),
   });
   const result = await installService({
+    seedExecutor: config.seed.settings.executor,
     scope: system ? 'system' : 'user',
     print: Boolean(opts.print),
     start: opts.start,

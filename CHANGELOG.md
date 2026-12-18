@@ -415,6 +415,9 @@ Each release's notes are its section of this file (see
 - Security tables now stack on phones. Audit actions stay on one line, data badges show
   full values on hover, and known jobs, Git accounts, projects, people and tokens show names.
 
+- Systemd jobs default to 6 GiB and 2,048 tasks. The Job page and `jobs show` display usage and
+  limits, and say when a job is waiting for memory. Reinstall the agent service to apply the limits.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

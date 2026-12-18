@@ -2,6 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { styleText } from 'node:util';
 
 import type { SeedReport, SeedServices } from '#config/types.d.ts';
+import type { JobLimits } from '#executor/types.d.ts';
 import type { LocalRuntimeStatus } from '#providers/types.d.ts';
 import type { NodeCapability, Services } from '#services/types.d.ts';
 
@@ -251,6 +252,7 @@ export interface ListenAddress {
 }
 
 export interface ServiceOptions {
+  seedExecutor?: unknown;
   scope: ServiceScope;
   /** Where the daemon listens: vespiary.socket binds it. */
   listen: ListenAddress;
@@ -309,6 +311,7 @@ export interface UnitOptions {
 }
 
 export interface AgentUnitOptions {
+  limits?: JobLimits;
   home: string;
   user: string;
   group: string;

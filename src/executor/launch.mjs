@@ -6,17 +6,21 @@ import { writeFileAtomic } from '#core/fs.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
+import { configured, installed, supportedProperties } from './controls.mjs';
 import { requestAgent } from './isolation.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { prepare } from './prepare.mjs';
+import { watchResources } from './resource-events.mjs';
 import { freshState, saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
 /**
  * @import {
  *   ExecJob,
  *   ExecutorRuntime,
+ *   JobLimits,
  *   LauncherKind,
  *   PidInfo,
  *   PreparedJob,
@@ -30,16 +34,16 @@ import { signalStop, stopJob } from './stop.mjs';
  * manager is reachable.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Settings['executor']} executor - Launch settings
  * @param {Record<string, string>} env - The wrapper's environment (systemd-run
  * needs its runtime directory)
  * @returns {Promise<LauncherKind>} The launcher
  */
-const chooseLauncher = async (runtime, env) => {
+const chooseLauncher = async (runtime, executor, env) => {
   if (runtime.isolated) {
     return 'isolated';
   }
 
-  const executor = await runtime.ctx.services.settings.get('executor');
   if (executor.launcher === 'detached') {
     return 'detached';
   }
@@ -127,18 +131,50 @@ const startIsolated = async (runtime, item, env) => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ launcher: LauncherKind, env: Record<string, string> }} start - The
- * launcher and the wrapper's environment
+ * @param {{ launcher: LauncherKind, limits:JobLimits,
+ * env: Record<string, string> }} start - The launcher, limits and environment
  * @returns {Promise<PidInfo | null>} The wrapper's pid, or null when it never
  * reported one
  */
-const startWrapper = async (runtime, item, { launcher, env }) => {
+const startWrapper = async (runtime, item, { launcher, limits, env }) => {
   if (launcher === 'isolated') {
+    const actual = await installed();
+    item.limits = {
+      ...(actual ?? { memoryMax: null, tasksMax: null, cpuQuota: null }),
+      state: actual ? 'enforced' : 'unknown',
+      detached: false,
+    };
     return startIsolated(runtime, item, env);
   }
 
   const files = runtime.paths.job(item.id);
+  /** @type {string[]} */
+  let properties = [];
+  if (launcher === 'systemd') {
+    properties = await supportedProperties(env, limits);
+  }
+  const requested = configured(limits);
+  item.limits =
+    launcher === 'detached' ||
+    !properties.some(property => !property.startsWith('OOMPolicy='))
+      ? { ...requested, state: 'configured', detached: launcher === 'detached' }
+      : {
+          memoryMax: properties.includes(`MemoryMax=${limits.memoryMax}`)
+            ? requested.memoryMax
+            : null,
+          tasksMax: properties.includes(`TasksMax=${limits.tasksMax}`)
+            ? requested.tasksMax
+            : null,
+          cpuQuota: properties.includes(`CPUQuota=${limits.cpuQuota}`)
+            ? requested.cpuQuota
+            : null,
+          state: 'enforced',
+          detached: false,
+        };
   const started = await launchWrapper({
+    properties,
+    attempt: item.state.attempt,
+    limits,
     jobId: item.id,
     argv: runtime.wrapperArgv(item.id, runtime.paths.home),
     env,
@@ -160,7 +196,8 @@ const startWrapper = async (runtime, item, { launcher, env }) => {
  */
 const prepareAndStart = async (runtime, item) => {
   const prepared = await prepare(runtime, item);
-  const launcher = await chooseLauncher(runtime, prepared.env);
+  const executor = await runtime.ctx.services.settings.get('executor');
+  const launcher = await chooseLauncher(runtime, executor, prepared.env);
   if (item.stopping) {
     runtime.log.info(
       { jobId: item.id, reason: item.stopping },
@@ -175,7 +212,12 @@ const prepareAndStart = async (runtime, item) => {
   item.state.phase = 'launched';
   item.state.launchedAt = runtime.ctx.clock.now();
   await saveState(runtime.paths, item);
-  item.pid = await startWrapper(runtime, item, { launcher, env: prepared.env });
+  item.pid = await startWrapper(runtime, item, {
+    launcher,
+    limits: executor.limits,
+    env: prepared.env,
+  });
+  await watchResources(item);
 
   return prepared;
 };
@@ -199,6 +241,7 @@ const markStarted = async (runtime, item, prepared) => {
     await runtime.queue.markRunning(item.id, item.token, {
       pid: item.pid?.pid ?? null,
       branch: prepared.workspace.branch,
+      limits: item.limits,
     });
 
     if (prepared.account) {

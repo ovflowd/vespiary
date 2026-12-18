@@ -200,6 +200,7 @@ export const NodeCard = ({ node, status, children }) => {
       >
     </div>
     <div class="stack node-card-stats">
+      ${typeof node.stats?.memoryWarning === 'string' ? html`<p role="alert">${node.stats.memoryWarning}</p>` : null}
       <${Meter}
         label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
         value=${metrics.cpuPct}

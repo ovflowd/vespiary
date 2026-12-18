@@ -71,6 +71,9 @@ export interface SystemInfo {
 
 /** CPU and memory of a job's or the orchestrator's processes. */
 export interface ProcessSample {
+  tasks?: number | null;
+  tasksMax?: number | null;
+  memoryMax?: number | null;
   id: string;
   /** Null on the first reading (a rate needs two) */
   cpuPct: number | null;
@@ -107,6 +110,7 @@ export interface ProcessSampler {
 
 /** Summed CPU time, memory and size of a process tree. */
 export interface TreeUsage {
+  tasks: number;
   cpuUsec: number;
   rssBytes: number;
   processes: number;

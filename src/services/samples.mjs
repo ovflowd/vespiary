@@ -16,6 +16,29 @@ import {
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Sample, SamplesService, ServiceDeps } from './types.d.ts' */
 
+const resource = z.number().nonnegative().nullable();
+const measurement = z
+  .union([resource, z.literal('max').transform(() => null)])
+  .optional();
+const sampleData = z.looseObject({
+  memoryMax: measurement,
+  tasksMax: measurement,
+  tasks: measurement,
+  processes: measurement,
+  memoryBytes: measurement,
+});
+
+/** @param {unknown} value - Stored measurements */
+const normalized = value => {
+  const data = z.record(z.string(), z.unknown()).safeParse(value).data ?? {};
+  for (const key of Object.keys(sampleData.shape)) {
+    if (Object.hasOwn(data, key)) {
+      data[key] = resource.safeParse(data[key]).data ?? null;
+    }
+  }
+  return data;
+};
+
 export const sampleSchema = z.strictObject({
   subjectKind: z.enum(['node', 'job', 'orchestrator']),
   subjectId: z.string().min(1),
@@ -24,7 +47,7 @@ export const sampleSchema = z.strictObject({
   cpuPct: z.number().min(0).nullable().optional(),
   rssBytes: z.number().int().min(0).nullable().optional(),
   diskBytes: z.number().int().min(0).nullable().optional(),
-  data: z.record(z.string(), z.unknown()).default({}),
+  data: sampleData.default({}),
 });
 
 /**
@@ -39,10 +62,10 @@ const toSample = row => ({
   subjectId: row.subject_id,
   nodeId: row.node_id,
   at: Number(row.at),
-  cpuPct: num(row.cpu_pct),
-  rssBytes: num(row.rss_bytes),
-  diskBytes: num(row.disk_bytes),
-  data: fromJson(row.data, {}),
+  cpuPct: resource.safeParse(num(row.cpu_pct)).data ?? null,
+  rssBytes: resource.safeParse(num(row.rss_bytes)).data ?? null,
+  diskBytes: resource.safeParse(num(row.disk_bytes)).data ?? null,
+  data: normalized(fromJson(row.data, {})),
 });
 
 /**

@@ -1,4 +1,10 @@
 import { getSamples } from '#cluster/queue.mjs';
+import { installed, isolatedBudget } from '#executor/controls.mjs';
+import {
+  hostMemory,
+  budgetWarning,
+  waitingForMemory,
+} from '#executor/limits.mjs';
 
 import { collectHostStats, diskFor } from './host.mjs';
 import { createProcessSampler } from './processes.mjs';
@@ -28,8 +34,20 @@ import { tmuxPanePid } from './tmux.mjs';
 const recordHost = async (ctx, log, host) => {
   const dataDisk = diskFor(host.disks, ctx.paths.home);
   try {
+    const { limits } = await ctx.services.settings.get('executor');
+    const memory = await hostMemory(host.memory);
+    let budget;
+    if (ctx.config.executor.agentUser) {
+      const actual = await installed();
+      budget = isolatedBudget(limits, actual);
+    }
     await ctx.services.nodes.heartbeat(ctx.nodeId, {
-      stats: { ...host, dataDisk },
+      stats: {
+        ...host,
+        dataDisk,
+        memoryWarning: budgetWarning(memory.total, limits, budget),
+        waitingForMemory: waitingForMemory.has(ctx.services),
+      },
     });
   } catch (error) {
     log.debug({ err: error }, 'node row not updated');
@@ -65,7 +83,13 @@ const recordProcesses = async (ctx, result) => {
       cpuPct: job.cpuPct,
       rssBytes: job.rssBytes,
       diskBytes: job.diskBytes,
-      data: { processes: job.processes, source: job.source },
+      data: {
+        processes: job.processes,
+        source: job.source,
+        tasks: job.tasks,
+        tasksMax: job.tasksMax,
+        memoryMax: job.memoryMax,
+      },
     });
   }
 

@@ -74,6 +74,10 @@ export interface JobState {
 
 /** A job this node runs, with what only lives in memory. */
 export interface TrackedJob {
+  limits?: import('zod').output<typeof import('./controls.mjs').launchLimits>;
+  resourceError?: string;
+  oomGroup?: string;
+  resourceWatch?: AbortController;
   id: string;
   token: string;
   state: JobState;
