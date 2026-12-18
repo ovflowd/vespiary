@@ -404,6 +404,7 @@ Each release's notes are its section of this file (see
 - Integration cards in the same row now line up on the All page.
 - Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
   checks that Copilot saved the token before reporting success.
+- Nodes now links to tunnel settings and explains where satellite tunnel status appears.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

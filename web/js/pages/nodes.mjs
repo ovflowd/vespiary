@@ -5,6 +5,7 @@ import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
+import { Tooltip } from '../components/tooltip.mjs';
 import {
   Badge,
   Card,
@@ -20,6 +21,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin } from '../lib/rights.mjs';
+import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
@@ -257,6 +259,44 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
 };
 
 /**
+ * Show where tunnel status will appear once the first satellite joins.
+ *
+ * @param {{ description: string, admin: boolean, mode?: string, nodes?: { role: string }[], onAdd: () => void }} props - Cluster summary, permissions, loaded nodes and add action
+ * @returns {Markup} The Nodes page header
+ */
+export const NodesHeader = ({ description, admin, mode, nodes, onAdd }) => {
+  const canAdd = admin && mode && mode !== 'satellite';
+  const standalone =
+    canAdd && nodes && !nodes.some(node => node.role === 'satellite');
+
+  return html`<${PageHeader}
+    title="Nodes"
+    description=${html`${description}
+    ${standalone ? html`<br /><span class="muted small">No satellites yet: their tunnel status shows on their cards</span>` : null}`}
+  >
+    ${
+      admin
+        ? html`<${Tooltip} content="Tunnel settings">
+            <a
+              class="button"
+              href=${href('/settings/cluster')}
+              aria-label="Tunnel settings"
+              ><${Icon} name="settings"
+            /></a>
+          <//>`
+        : null
+    }
+    ${
+      canAdd
+        ? html`<button type="button" class="primary" onClick=${onAdd}>
+            <${Icon} name="plus" />Add node
+          </button>`
+        : null
+    }
+  <//>`;
+};
+
+/**
  * The machines of this Vespiary: their load and jobs, and on each its
  * housekeeping, updates, shared files and info. New ones join with a token
  * from Add node.
@@ -281,26 +321,17 @@ export const NodesPage = () => {
   const mode = nodes.data?.mode ?? current?.node.mode;
   const open = list.find(node => node.id === dialog?.nodeId);
 
-  return html`<${PageHeader}
-      title="Nodes"
+  return html`<${NodesHeader}
       description=${
         current
           ? `Cluster mode: ${current.node.mode}. This dashboard is served by ${current.node.name}${current.node.leader ? ', the leader' : ''}.`
           : 'Machines in this Vespiary.'
       }
-    >
-      ${
-        mode && mode !== 'satellite' && isAdmin()
-          ? html`<button
-              type="button"
-              class="primary"
-              onClick=${() => setAdding(true)}
-            >
-              <${Icon} name="plus" />Add node
-            </button>`
-          : null
-      }
-    <//>
+      admin=${isAdmin()}
+      mode=${mode}
+      nodes=${nodes.data?.nodes}
+      onAdd=${() => setAdding(true)}
+    />
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
     <${Loaded}
       loading=${nodes.loading}
