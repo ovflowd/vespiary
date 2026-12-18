@@ -1,0 +1,7 @@
+name: Vespiary CodeQL config
+
+# Tests and their fixtures (fake remotes, fake GitHub, temp-file races on purpose) never ship: the tarball's `files`
+# drops every __tests__ folder. Leaving them out keeps the alerts to code that runs.
+paths-ignore:
+  - '**/__tests__/**'
+  - '**/*.test.mjs'

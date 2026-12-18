@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      pages: write
+      pages: write # deploy the built site to GitHub Pages
       id-token: write # deploy-pages proves the artifact came from this run
     environment:
       name: github-pages

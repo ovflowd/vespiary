@@ -192,7 +192,8 @@ chat bot is optional.
 
 Vespiary is not on npm. Each [GitHub
 release](https://github.com/ovflowd/vespiary/releases) has the package tarball,
-its `SHA256SUMS` and a build provenance attestation. The install script
+its SPDX SBOM, their `SHA256SUMS`, and attestations of the tarball's build
+provenance and SBOM ([supply chain](docs/security.md#supply-chain)). The install script
 downloads the latest one, checks it against `SHA256SUMS`, installs it with npm
 (no `sudo`: it falls back to `~/.local`) and runs `vespiary init`:
 

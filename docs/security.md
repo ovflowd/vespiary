@@ -929,20 +929,35 @@ What CI enforces on every change, from the workflows in `.github/workflows` (the
   for what it uses; no checkout keeps the token, no `run:` step interpolates an expression, and
   nothing runs on `pull_request_target`.
 - **CodeQL.** JavaScript and TypeScript, and the workflows themselves, with the
-  `security-extended` queries, on every push to `main`, every pull request and weekly.
+  `security-extended` queries, on every push to `main`, every pull request and weekly. Tests and
+  their fixtures, which the tarball never ships, are left out
+  ([`.github/codeql/codeql-config.yml`](../.github/codeql/codeql-config.yml)).
 - **zizmor.** The workflows are audited with the pedantic persona on every change to them and
   weekly, and the results go to code scanning.
 - **OpenSSF Scorecard.** Runs weekly and on every push to `main`, publishes its results and
-  uploads them to code scanning. There is no fuzzing yet, which Scorecard counts against the
-  score.
+  uploads them to code scanning.
+- **Property-based tests.** [fast-check](https://fast-check.dev) feeds the gate's command splitter,
+  its deny and ask rules and its token masking generated input on every test run
+  (`src/security/__tests__/gate-properties.test.mjs`), which Scorecard counts as fuzzing.
 - **Dependency review.** A pull request that adds a dependency with a known vulnerability of
   moderate severity or worse, or with a license outside the permissive ones the project already
   uses, fails.
 - **Signed commits and tags.** Repository rulesets require signed commits on `main` and signed
   release tags, and protect both from deletion and force pushes.
 - **Attested releases.** The release tarball and the image are built only after the whole of CI
-  passed on the tag, and carry a Sigstore build provenance attestation (the image also an SBOM),
-  which `gh attestation verify` checks.
+  passed on the tag, and carry a Sigstore build provenance attestation, which
+  `gh attestation verify` checks. The image carries an SBOM. The tarball's is the release asset
+  `vespiary-<version>.spdx.json` (SPDX 2.3, the runtime dependencies as `package-lock.json`
+  resolves them), listed in `SHA256SUMS` and attested against the tarball:
+
+  ```sh
+  gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary \
+    --predicate-type https://spdx.dev/Document/v2.3
+  ```
+
+  An install from the tarball resolves the transitive dependencies within their ranges, since
+  `npm pack` ships no lock file, so the SBOM is what the release was tested with, not a promise
+  about a later install.
 
 Secret scanning with push protection, Dependabot alerts and private vulnerability reporting are on
 for the repository ([SECURITY.md](../SECURITY.md)).

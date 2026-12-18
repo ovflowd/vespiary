@@ -21,8 +21,9 @@ For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) 
 ## 1. Install
 
 Vespiary is not on npm: it is installed from the tarball of a
-[GitHub release](https://github.com/ovflowd/vespiary/releases), which also has the tarball's
-`SHA256SUMS` and a build provenance attestation. Pick a version and check the download before you
+[GitHub release](https://github.com/ovflowd/vespiary/releases), which also has the tarball's SPDX
+SBOM, their `SHA256SUMS`, and attestations of the tarball's build provenance and SBOM
+([supply chain](security.md#supply-chain)). Pick a version and check the download before you
 install it:
 
 ```sh

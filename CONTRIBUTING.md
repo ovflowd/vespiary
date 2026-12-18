@@ -139,9 +139,10 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 Vespiary is not published to npm: GitHub releases are where it is installed from. A `v*` tag runs
 [`release.yml`](.github/workflows/release.yml): all of CI on the tag, then the multi-arch image on
 GHCR with an SBOM and an attestation, then a GitHub release. The release job checks that the tag
-matches `package.json`, packs the tarball with `npm pack` from the tagged commit, writes its
-`SHA256SUMS`, attests its build provenance, and creates the release with the tarball and
-`SHA256SUMS` as assets and the version's section of [CHANGELOG.md](CHANGELOG.md) as notes. A
+matches `package.json`, packs the tarball with `npm pack` from the tagged commit, writes an SPDX
+SBOM of its runtime dependencies from `package-lock.json` (`npm sbom --omit dev`) and the
+`SHA256SUMS` of both, attests the tarball's build provenance and its SBOM, and creates the release
+with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section of [CHANGELOG.md](CHANGELOG.md) as notes. A
 version with a pre-release part, such as `0.3.0-rc.1`, becomes a pre-release, which installs and
 update checks skip, and a version older than the current latest release, such as a `0.2.1` backport
 after `0.3.0`, is not marked latest.

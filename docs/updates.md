@@ -238,7 +238,8 @@ trust as much as the primary.
   the registry the daemon's npm is configured for (its `~/.npmrc`).
 - Looking Vespiary's own version up sends nothing but the `GET` to GitHub's API, and the commands it
   shows install a release tarball only after checking it against the release's `SHA256SUMS`. Run
-  `gh attestation verify` on it too if you want its build provenance (see the README).
+  `gh attestation verify` on it too if you want its build provenance or its SBOM
+  ([security.md](security.md#supply-chain)).
 - npm, the install scripts, the `--version` probes and the package manager queries get the daemon's
   environment without secrets (`PATH`, `HOME`, locale, proxies), never provider credentials.
 - With an [agent user](security.md#agent-user), jobs see the CLIs under `~/.local` read-only, so a

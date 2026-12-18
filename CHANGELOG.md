@@ -15,6 +15,16 @@ Each release's notes are its section of this file (see
   check's fix it copies, as in "Copy fix for polkit rule", instead of every one being named "Copy".
   The visible label stays Copy.
 
+- Each GitHub release also carries `vespiary-<version>.spdx.json`, an SPDX SBOM of the runtime
+  dependencies installing the tarball pulls in (as `package-lock.json` resolves them), listed in
+  `SHA256SUMS` and attested against the tarball with Sigstore:
+  `gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary --predicate-type https://spdx.dev/Document/v2.3`
+  checks it ([security.md](docs/security.md#supply-chain)).
+
+- The root system-update helper reads its config through one handle opened without following a
+  link, so the file it checks for root ownership is the file it reads, and refuses a config that is
+  a link or not a regular file.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

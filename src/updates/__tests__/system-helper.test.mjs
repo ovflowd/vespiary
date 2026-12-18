@@ -326,6 +326,31 @@ describe('system update helper', () => {
       await chmod(path, 0o644);
       await assert.rejects(loadConfig(path, UID), /not a version 1 config/);
     });
+
+    it('refuses a config that is a link or not a file', async () => {
+      const real = join(dir, 'real-config.json');
+      const linked = join(dir, 'linked-config.json');
+      await writeFile(
+        real,
+        JSON.stringify({
+          version: 1,
+          user: 'vespiary',
+          uid: 998,
+          request: '/var/lib/vespiary/system-update/request.json',
+          result: '/var/lib/vespiary-system-update/result.json',
+        }),
+        { mode: 0o644 }
+      );
+      await chmod(real, 0o644);
+      await symlink(real, linked);
+      await assert.rejects(loadConfig(linked, UID), /is a link/);
+      await assert.rejects(loadConfig(dir, UID), /owned by root/);
+      await assert.rejects(loadConfig(join(dir, 'missing.json'), UID), {
+        code: 'ENOENT',
+      });
+      const loaded = await loadConfig(real, UID);
+      assert.equal(loaded.uid, 998);
+    });
   });
 
   it('refreshes the lists, then upgrades only the installed packages, without prompts', async () => {

@@ -28,7 +28,9 @@ useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell
 Vespiary is not on npm: this installs the tarball of a
 [GitHub release](https://github.com/ovflowd/vespiary/releases) once it matches the release's
 `SHA256SUMS`. With the GitHub CLI, `gh attestation verify "vespiary-$version.tgz" --repo
-ovflowd/vespiary` also checks that the release workflow built it from the tagged commit. The
+ovflowd/vespiary` also checks that the release workflow built it from the tagged commit, and with
+`--predicate-type https://spdx.dev/Document/v2.3` that the release's `vespiary-$version.spdx.json`
+is the SBOM it attested for it. The
 tarball puts a copy under `/usr/local`, where the service and the signer can run it and an agent
 cannot replace it.
 
