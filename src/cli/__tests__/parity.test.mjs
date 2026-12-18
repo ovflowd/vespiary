@@ -645,6 +645,7 @@ describe('CLI parity with the dashboard', () => {
         ['cancel', 'three'],
       ]) {
         const ref = await approval(summary);
+        await run(['approvals', 'show', ref], { check: true });
         await run(['approvals', action, ref], { check: true });
       }
 

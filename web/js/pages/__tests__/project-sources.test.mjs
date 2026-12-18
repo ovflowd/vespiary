@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { describeChanges } from '#sources/summary.mjs';
 import { approvalHeading } from '#sources/write-back.mjs';
 
+import { writeLines } from '../../components/change-list.mjs';
 import { parseMarkdown } from '../../lib/markdown/parse.mjs';
 import {
   childPath,
@@ -16,7 +17,6 @@ import {
   preferredKey,
   projectNameFrom,
   remoteBody,
-  writeLines,
 } from '../projects/sources.mjs';
 
 describe('project sources helpers', () => {

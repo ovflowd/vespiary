@@ -160,6 +160,21 @@ Each release's notes are its section of this file (see
   Slack, SFTP, SCP, Samba and other git hosts) get the dashboard's own icons, a different one each
   ([dashboard](docs/dashboard.md#integrations)).
 
+- The Approvals page is laid out for deciding: pending approvals come soonest-to-expire first, each
+  with its kind (Vespiary's own in words, any other as code, exactly as the requester named it, so
+  it cannot pass for one of Vespiary's), who asked (the orchestrator, an agent, a token, an MCP
+  client, Vespiary), whether the summary is Vespiary's wording, Vespiary's wording around names the
+  requester chose, or the requester's own, what approving does in a sentence tinted by what it can
+  break (a write back that deletes files, a queue clear and an MCP tool call are red), the project,
+  job and node it concerns, and a deadline that turns amber within the hour and red within 15
+  minutes. A write back lists every file from the write itself, deletes first, in a box that
+  scrolls, where the summary stops after 20. Approve asks first and restates what it does; Deny does
+  not. The History tab is a table of who asked, who decided, how (dashboard, CLI, MCP, chat
+  platform) and when, filtered by decision and by text, and `#/approvals?ref=<ref>` shows one
+  approval, pending or decided. A job's page says which approvals it waits for, the Overview's
+  approvals tile when the next one expires, the activity feed who decided and when one expired (it
+  showed the raw event type), and the Projects page's tabs are links (`#/projects?view=writes`).
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

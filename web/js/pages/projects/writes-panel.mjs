@@ -1,3 +1,4 @@
+import { ChangeList, writeLines } from '../../components/change-list.mjs';
 import {
   Card,
   CliHint,
@@ -12,7 +13,6 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { writeLines } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -61,15 +61,7 @@ const FilesCell = ({ write }) => {
     ? html`<span class="muted">0</span>`
     : html`<details>
         <summary>${write.changes.length}</summary>
-        <ul class="small">
-          ${lines.map(
-            line =>
-              html`<li>
-                ${line.verb}: <code>${line.path}</code>
-                ${line.note ? html` <span class="muted">${line.note}</span>` : null}
-              </li>`
-          )}
-        </ul>
+        <${ChangeList} lines=${lines} label=${`Files of write ${write.id}`} />
       </details>`;
 };
 

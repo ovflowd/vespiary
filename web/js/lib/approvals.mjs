@@ -1,0 +1,389 @@
+import { SYSTEM_APPROVAL_KINDS } from './constants.mjs';
+import { plural, platformLabel } from './format.mjs';
+import { parseInline } from './markdown/inline.mjs';
+
+/** @import { NoticeTone } from '../types.d.ts' */
+/** @import { MdInline } from './markdown/types.d.ts' */
+
+/**
+ * @typedef {object} ApprovalContext
+ * @property {any} [write] - The write back a `source.write` approval covers,
+ * when it was found
+ * @property {string | null} [nodeName] - The name of the node it concerns
+ */
+
+/**
+ * @typedef {object} ApprovalEffect
+ * @property {string} text - What approving does, in a sentence
+ * @property {NoticeTone} tone - How much it can break: `danger` when it deletes or
+ * cancels, `warn` when it changes something, `info` when Vespiary cannot tell
+ */
+
+/** What the dashboard calls each kind Vespiary files. */
+const KIND_LABELS = /** @type {Record<string, string>} */ ({
+  'source.write': 'Write back files',
+  'queue.clear': 'Clear the queue',
+  'runner.job': 'Run a job for a runner session',
+  'node.files.fetch': 'Fetch a file from a node',
+  'node.files.put': 'Drop a file on a node',
+  'mcp.confirm': 'Confirm an MCP tool call',
+});
+
+/** How each decision reads after "by". */
+const DECISIONS = /** @type {Record<string, string>} */ ({
+  approved: 'Approved',
+  denied: 'Denied',
+  cancelled: 'Withdrawn',
+});
+
+/** Where a decision came from, for the `via` values that are no platform. */
+const VIAS = /** @type {Record<string, string>} */ ({
+  web: 'the dashboard',
+  socket: 'the CLI',
+  token: 'the API',
+  mcp: 'MCP',
+});
+
+/**
+ * Kinds whose summary is Vespiary's sentence around names the requester
+ * chose: a job title, a file name or path, a tool call's arguments.
+ */
+const QUOTING_KINDS = new Set([
+  'runner.job',
+  'node.files.fetch',
+  'node.files.put',
+  'mcp.confirm',
+]);
+
+/**
+ * The name of an approval's kind: Vespiary's own kinds in words, any other
+ * exactly as the requester named it. A requester's kind is never put into
+ * words, so `write_back_files` cannot pass for Vespiary's `source.write`.
+ *
+ * @param {string} kind - e.g. `source.write` or `deploy`
+ * @returns {string} e.g. `Write back files` or `deploy`
+ */
+export const kindLabel = kind => KIND_LABELS[kind] ?? kind;
+
+/**
+ * Whether Vespiary wrote an approval's summary: a kind only it files. Any
+ * other summary is the requester's own words, which Vespiary does not check.
+ *
+ * @param {string} kind - The approval's kind
+ * @returns {boolean} True for Vespiary's own wording
+ */
+export const vespiaryWorded = kind => SYSTEM_APPROVAL_KINDS.includes(kind);
+
+/**
+ * Who wrote an approval's summary, as the card labels it: Vespiary alone,
+ * Vespiary quoting names the requester chose, or the requester.
+ *
+ * @param {string} kind - The approval's kind
+ * @returns {string} The label
+ */
+export const summaryVoice = kind => {
+  if (!vespiaryWorded(kind)) {
+    return 'In the requester’s words';
+  }
+
+  return QUOTING_KINDS.has(kind)
+    ? 'Vespiary’s description, quoting the requester'
+    : 'Vespiary’s description';
+};
+
+/**
+ * Who a token is, by its label: an orchestrator's is `orchestrator` or
+ * `orchestrator:<id>`, an agent's `job <id>`, and an MCP client's that signed
+ * in with OAuth `oauth:<client name> (<client id>)`.
+ *
+ * @param {string} label - The token's label
+ * @returns {{ name: string, role: string }} e.g. `east`, `orchestrator`
+ */
+const tokenActor = label => {
+  if (label === 'orchestrator') {
+    return { name: 'main', role: 'orchestrator' };
+  }
+
+  if (label.startsWith('orchestrator:')) {
+    return { name: label.slice('orchestrator:'.length), role: 'orchestrator' };
+  }
+
+  if (label.startsWith('job ')) {
+    return { name: label.slice('job '.length), role: 'agent' };
+  }
+
+  if (label.startsWith('oauth:')) {
+    const client = label.slice('oauth:'.length);
+
+    return {
+      name: /^(.+) \([^()]+\)$/s.exec(client)?.[1] ?? client,
+      role: 'MCP client',
+    };
+  }
+
+  return { name: label, role: 'token' };
+};
+
+/**
+ * Who an actor is, for display. Tokens carry their label (`token:<label>`), a
+ * passkey session its passkey's (`passkey:<label>`), and a person deciding in
+ * chat is named as is.
+ *
+ * @param {string | null | undefined} actor - e.g. `token:orchestrator:east`
+ * @returns {{ name: string, role: string | null }} e.g. `east`, `orchestrator`
+ */
+export const actorOf = actor => {
+  if (!actor) {
+    return { name: 'nobody', role: null };
+  }
+
+  if (actor === 'vespiary') {
+    return { name: 'Vespiary', role: null };
+  }
+
+  if (actor === 'cli') {
+    return { name: 'the CLI', role: null };
+  }
+
+  const [, kind, label = ''] = /^(token|passkey):(.*)$/s.exec(actor) ?? [];
+  if (kind === 'passkey') {
+    return { name: label, role: 'passkey' };
+  }
+
+  return kind === 'token' ? tokenActor(label) : { name: actor, role: null };
+};
+
+/**
+ * Where a decision was taken: the dashboard, the CLI, MCP, the API, or the
+ * chat platform of `<platform>:<channel>`.
+ *
+ * @param {string | null | undefined} via - The approval's `decidedVia`
+ * @returns {string | null} e.g. `Telegram`, or null when unknown
+ */
+export const viaLabel = via => {
+  if (!via) {
+    return null;
+  }
+
+  const platform = via.includes(':') ? via.slice(0, via.indexOf(':')) : null;
+
+  return VIAS[via] ?? (platform ? platformLabel(platform) : via);
+};
+
+/**
+ * Where a decision was taken, unless that only repeats who took it: the CLI
+ * decides over the CLI's socket.
+ *
+ * @param {{ decidedBy: string | null, decidedVia: string | null }}
+ * approval - The approval
+ * @returns {string | null} e.g. `Telegram`, or null
+ */
+export const decidedWhere = approval => {
+  const via = viaLabel(approval.decidedVia);
+
+  return via === actorOf(approval.decidedBy).name ? null : via;
+};
+
+/**
+ * How an approval's state reads: a cancelled one was withdrawn, as the card
+ * and the toasts say it.
+ *
+ * @param {string} state - The state
+ * @returns {string} e.g. `approved` or `withdrawn`
+ */
+export const stateLabel = state =>
+  state === 'cancelled' ? 'withdrawn' : state;
+
+/**
+ * How a decided approval ended, by whom and where.
+ *
+ * @param {{ state: string, decidedBy: string | null, decidedVia: string | null }}
+ * approval - The approval
+ * @returns {string} e.g. `Approved by Robin via Discord`, `Expired: nobody
+ * decided in time`
+ */
+export const decisionText = approval => {
+  const verb = DECISIONS[approval.state];
+  if (!verb) {
+    return approval.state === 'expired'
+      ? 'Expired: nobody decided in time'
+      : approval.state;
+  }
+
+  const via = decidedWhere(approval);
+
+  return `${verb} by ${actorOf(approval.decidedBy).name}${via ? ` via ${via}` : ''}`;
+};
+
+/**
+ * The text of inline Markdown nodes, formatting dropped.
+ *
+ * @param {MdInline[]} nodes - The nodes
+ * @returns {string} Their text
+ */
+const inlineText = nodes =>
+  nodes
+    .map(node => {
+      if (typeof node === 'string') {
+        return node;
+      }
+
+      if (node.type === 'break') {
+        return ' ';
+      }
+
+      return node.type === 'code' ? node.text : inlineText(node.children);
+    })
+    .join('');
+
+/**
+ * The first line of a summary as plain text, for one-line lists and
+ * tooltips.
+ *
+ * @param {string} summary - The approval's Markdown summary
+ * @returns {string} Its first non-empty line, without Markdown
+ */
+export const headline = summary => {
+  const line = summary.split('\n').find(text => text.trim() !== '') ?? '';
+
+  return inlineText(parseInline(line.trim(), 0)).trim();
+};
+
+/**
+ * What approving a write back does: the files it writes and deletes, counted
+ * from the write when it was found.
+ *
+ * @param {Record<string, any>} detail - The approval's detail
+ * @param {any} write - The write back, or nothing
+ * @returns {ApprovalEffect} The effect
+ */
+const writeEffect = (detail, write) => {
+  const where = detail.remote ?? 'its file remote';
+  if (!write) {
+    return {
+      text: `Vespiary changes ${plural(Number(detail.files ?? 0), 'file')} on ${where}.`,
+      tone: 'warn',
+    };
+  }
+
+  /** @type {{ action: string }[]} */
+  const changes = write.changes;
+  const deletes = changes.filter(change => change.action === 'delete').length;
+  const writes = plural(changes.length - deletes, 'file');
+
+  return deletes > 0
+    ? {
+        text: `Vespiary writes ${writes} to ${where} and deletes ${plural(deletes, 'file')} there.`,
+        tone: 'danger',
+      }
+    : { text: `Vespiary writes ${writes} to ${where}.`, tone: 'warn' };
+};
+
+/**
+ * What approving clears of the queue: every job the filter matches when the
+ * clear runs, which may be more or fewer than when it was asked.
+ *
+ * @param {Record<string, any>} detail - The clear's filter and count
+ * @returns {ApprovalEffect} The effect
+ */
+const clearEffect = detail => {
+  const state = detail.state ?? 'queued';
+  const scope = detail.project ? ` of ${detail.project}` : ' of every project';
+  const asked =
+    typeof detail.count === 'number' ? ` (${detail.count} when asked)` : '';
+
+  return {
+    text: `Vespiary cancels every ${state} job${scope}${asked}.`,
+    tone: 'danger',
+  };
+};
+
+/**
+ * What approving an approval does, as far as Vespiary knows: for its own
+ * kinds, what it then does itself; for any other, that the requester is told
+ * yes and acts on its own.
+ *
+ * @param {{ kind: string, requestedBy: string, detail: Record<string, any> }}
+ * approval - The approval
+ * @param {ApprovalContext} [context] - The write back and the node, when found
+ * @returns {ApprovalEffect} The effect
+ */
+export const approvalEffect = (approval, context = {}) => {
+  const detail = approval.detail ?? {};
+  const node = context.nodeName ?? 'the node';
+  switch (approval.kind) {
+    case 'source.write':
+      return writeEffect(detail, context.write);
+    case 'queue.clear':
+      return clearEffect(detail);
+    case 'runner.job':
+      return {
+        text: 'The parked job is queued to run. Denied, withdrawn or expired, it is cancelled.',
+        tone: 'warn',
+      };
+    case 'node.files.fetch':
+      return {
+        text: `Vespiary copies ${detail.root}:${detail.path} from ${node} to the primary.`,
+        tone: 'warn',
+      };
+    case 'node.files.put':
+      return {
+        text: `Vespiary drops ${detail.name} into ${node}:${detail.root} as a new file.`,
+        tone: 'warn',
+      };
+    case 'mcp.confirm':
+      return {
+        text: `The MCP client may call ${detail.tool ?? 'the tool'} once more with the same arguments, and it runs.`,
+        tone: 'danger',
+      };
+    default:
+      return {
+        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does: judge it by the summary.`,
+        tone: 'info',
+      };
+  }
+};
+
+/**
+ * Pending approvals in the order to decide them: the one that expires first
+ * first.
+ *
+ * @template {{ expiresAt: number }} T
+ * @param {T[]} approvals - The approvals
+ * @returns {T[]} A sorted copy
+ */
+export const byDeadline = approvals =>
+  approvals.toSorted((a, b) => a.expiresAt - b.expiresAt);
+
+/**
+ * Whether an approval matches a search: its ref, kind, summary, requester or
+ * decider contain the text, in any case.
+ *
+ * @param {{ ref: string, kind: string, summary: string, requestedBy: string, decidedBy: string | null }}
+ * approval - The approval
+ * @param {string} search - What was typed
+ * @returns {boolean} True when it matches, or nothing was typed
+ */
+export const matchesSearch = (approval, search) => {
+  const wanted = search.trim().toLowerCase();
+  if (!wanted) {
+    return true;
+  }
+
+  return [
+    approval.ref,
+    approval.kind,
+    kindLabel(approval.kind),
+    approval.summary,
+    approval.requestedBy,
+    approval.decidedBy ?? '',
+  ].some(text => text.toLowerCase().includes(wanted));
+};
+
+/**
+ * Where to read one approval on its own.
+ *
+ * @param {string} ref - The approval's ref
+ * @returns {string} The dashboard path
+ */
+export const approvalPath = ref => `/approvals?ref=${encodeURIComponent(ref)}`;

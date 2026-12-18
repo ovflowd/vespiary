@@ -16,8 +16,16 @@ import {
 } from '../components/ui.mjs';
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
-import { CLUSTER_EVENTS } from '../lib/constants.mjs';
-import { compact, DASH, dateTime, totalTokens, usd } from '../lib/format.mjs';
+import { byDeadline } from '../lib/approvals.mjs';
+import { APPROVALS_MAX, CLUSTER_EVENTS } from '../lib/constants.mjs';
+import {
+  ago,
+  compact,
+  DASH,
+  dateTime,
+  totalTokens,
+  usd,
+} from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
@@ -94,12 +102,36 @@ const UsageLimitBanner = ({ current }) => {
 };
 
 /**
+ * When the first pending approval expires, for the approvals tile. One past
+ * its deadline is left out: it counts as denied, and the tile's count leaves
+ * it out too.
+ *
+ * @returns {string | undefined} e.g. `next expires in 9 minutes`, or nothing
+ * when none waits
+ */
+const useNextExpiry = () => {
+  const pending = useResource(
+    signal =>
+      api.get(`/approvals?state=pending&limit=${APPROVALS_MAX}`, { signal }),
+    [],
+    { events: ['approval.*'] }
+  );
+  /** @type {{ expiresAt: number }[]} */
+  const all = pending.data?.approvals ?? [];
+  const now = Date.now();
+  const [next] = byDeadline(all.filter(approval => approval.expiresAt > now));
+
+  return next ? `next expires ${ago(next.expiresAt)}` : undefined;
+};
+
+/**
  * Job, request, approval and token counts, each linked to its page.
  *
  * @param {{ current: Status }} props - The daemon status
  * @returns {Markup} The stat row
  */
 const Stats = ({ current }) => {
+  const nextExpiry = useNextExpiry();
   const { jobs } = current;
   const today = current.usage.today;
 
@@ -129,6 +161,7 @@ const Stats = ({ current }) => {
       label="Pending approvals"
       value=${current.approvals.pending}
       href=${href('/approvals')}
+      hint=${current.approvals.pending > 0 ? nextExpiry : undefined}
     />
     <${Stat}
       label="Tokens today"

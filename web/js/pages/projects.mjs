@@ -20,7 +20,7 @@ import {
 import { api } from '../lib/api.mjs';
 import { useDraft, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { SnapshotSummary, SyncFields } from './projects/file-settings.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
@@ -388,7 +388,8 @@ const panelOf = tab => {
  * @returns {Markup} The page
  */
 export const ProjectsPage = () => {
-  const [tab, setTab] = useState('projects');
+  const view = location.value.query.get('view') ?? '';
+  const tab = TABS.some(item => item.id === view) ? view : 'projects';
 
   return html`<${PageHeader}
       title="Projects"
@@ -397,7 +398,7 @@ export const ProjectsPage = () => {
     <${Tabs}
       label="Projects views"
       value=${tab}
-      onChange=${setTab}
+      onChange=${(/** @type {string} */ next) => setQuery({ view: next === 'projects' ? null : next })}
       tabs=${TABS}
     />
     <div

@@ -259,6 +259,52 @@ export const STATUS_EVENTS = [
   'alert',
 ];
 
+/**
+ * Approval kinds only Vespiary itself files, so their summary is always its
+ * own wording of the action, never a caller's.
+ */
+export const SYSTEM_APPROVAL_KINDS = [
+  'queue.clear',
+  'runner.job',
+  'node.files.fetch',
+  'node.files.put',
+  'source.write',
+  'mcp.confirm',
+];
+
+/** The states an approval ends in, for the history's filter. */
+export const DECIDED_APPROVAL_STATES = [
+  'approved',
+  'denied',
+  'expired',
+  'cancelled',
+];
+
+/** A deadline closer than this shows as soon. */
+export const DEADLINE_SOON_MS = 60 * 60 * 1000;
+
+/** A deadline closer than this shows as urgent. */
+export const DEADLINE_URGENT_MS = 15 * 60 * 1000;
+
+/**
+ * How often a deadline re-renders: a pending approval's buttons go once it
+ * runs out, at most this long after.
+ */
+export const DEADLINE_TICK_MS = 10_000;
+
+/**
+ * Below this a deadline is counted in hours, never as "tomorrow" for a time
+ * later today.
+ */
+export const DEADLINE_HOURS_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * The most approvals one list call returns. The pending list asks for this
+ * many: the API lists newest first and stops at 100 by default, which would
+ * leave out the soonest to expire.
+ */
+export const APPROVALS_MAX = 1000;
+
 /** Prefix of every path the dashboard calls. */
 export const API_BASE = '/api/v1';
 
