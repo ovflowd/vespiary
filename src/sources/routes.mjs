@@ -4,10 +4,12 @@ import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { readScope, visibleProject } from '#api/auth/scope.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { audit, authOf, mountRoutes, validate } from '#api/helpers.mjs';
-import { invalid } from '#core/errors.mjs';
+import { invalid, notFound } from '#core/errors.mjs';
 import { isFileProject } from '#services/projects.mjs';
+import { seesProject } from '#services/read-scope.mjs';
 
 import { WRITE_STATES } from './constants.mjs';
+import { fileDiff, writeFiles } from './diff.mjs';
 import {
   browseRemote,
   pinRemoteKey,
@@ -30,6 +32,7 @@ export const browseQuery = z.object({ path: z.string().max(4096).default('') });
 export const pinBody = z.strictObject({
   fingerprint: z.string().trim().min(8).max(128),
 });
+export const diffQuery = z.object({ path: z.string().min(1).max(4096) });
 export const writesQuery = z.object({
   project: z.string().min(1).max(MAX_ID_LENGTH).optional(),
   state: z.enum(WRITE_STATES).optional(),
@@ -357,6 +360,57 @@ const listWrites = async (ctx, request) => {
   return { writes };
 };
 
+/**
+ * A write back the caller may read about, and its project. One of a
+ * project out of the caller's scope is not found.
+ *
+ * @param {SourcesRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ write: import('./types.d.ts').SourceWrite, project: { id: string, name: string } }>}
+ * The write and its project
+ */
+const visibleWrite = async (ctx, request) => {
+  const { id } = validate(remoteParams, request.params, 'params');
+  const write = await ctx.services.sourceWrites.get(id);
+  const scope = await readScope(ctx.services, authOf(request));
+
+  if (!seesProject(scope, write.projectId)) {
+    throw notFound(`source write ${id} not found`);
+  }
+
+  const project = await ctx.services.projects.get(write.projectId);
+
+  return { write, project };
+};
+
+/**
+ * What happens to each file of a write back, with line counts.
+ *
+ * @param {SourcesRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The files and the paths left out
+ */
+const listWriteFiles = async (ctx, request) => {
+  const { write, project } = await visibleWrite(ctx, request);
+  const files = await writeFiles(ctx.sources(), project, write);
+
+  return { write: write.id, files, skipped: write.skipped };
+};
+
+/**
+ * The unified diff of one file of a write back.
+ *
+ * @param {SourcesRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The diff
+ */
+const getWriteDiff = async (ctx, request) => {
+  const { write, project } = await visibleWrite(ctx, request);
+  const { path } = validate(diffQuery, request.query, 'query');
+
+  return fileDiff(ctx.sources(), project, write, path);
+};
+
 /** @type {RouteSpec<SourcesRouteContext>[]} */
 const ROUTES = [
   {
@@ -418,6 +472,18 @@ const ROUTES = [
     url: '/sources/writes',
     preHandler: requireRead(),
     handler: listWrites,
+  },
+  {
+    method: 'GET',
+    url: '/sources/writes/:id/files',
+    preHandler: requireRead(),
+    handler: listWriteFiles,
+  },
+  {
+    method: 'GET',
+    url: '/sources/writes/:id/diff',
+    preHandler: requireRead(),
+    handler: getWriteDiff,
   },
   {
     method: 'GET',

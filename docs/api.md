@@ -297,6 +297,8 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 | `POST /sources/remotes/:id/test`  | admin | Test a file remote                              |
 | `GET /sources/remotes/:id/browse` | admin | List a folder of a file remote                  |
 | `GET /sources/writes`             | read  | List writes back to file remotes                |
+| `GET /sources/writes/:id/files`   | read  | List the files of a write back                  |
+| `GET /sources/writes/:id/diff`    | read  | Read the diff of one file of a write back       |
 
 ### People
 

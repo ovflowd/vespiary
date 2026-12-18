@@ -7121,6 +7121,100 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/sources/writes/{id}/files": {
+      "get": {
+        "operationId": "listSourceWriteFiles",
+        "tags": [
+          "File remotes"
+        ],
+        "summary": "List the files of a write back",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEach file the write changes as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`: a delete and an add git pairs as a move are one `rename` from `oldPath`. With `skipped`, the paths it leaves out and why. A 409 when the write was proposed on another node, which keeps its commits.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/sources/writes/{id}/diff": {
+      "get": {
+        "operationId": "getSourceWriteDiff",
+        "tags": [
+          "File remotes"
+        ],
+        "summary": "Read the diff of one file of a write back",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "listProviders",

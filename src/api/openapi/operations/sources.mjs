@@ -10,6 +10,7 @@ import {
 } from '#sources/git-routes.mjs';
 import {
   browseQuery,
+  diffQuery,
   pinBody,
   remoteParams,
   writesQuery,
@@ -213,6 +214,31 @@ const REMOTES = [
     roles: READ,
     projects: 'scoped',
     query: writesQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/writes/:id/files`,
+    id: 'listSourceWriteFiles',
+    tag: 'File remotes',
+    summary: 'List the files of a write back',
+    description:
+      'Each file the write changes as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`: a delete and an add git pairs as a move are one `rename` from `oldPath`. With `skipped`, the paths it leaves out and why. A 409 when the write was proposed on another node, which keeps its commits.',
+    roles: READ,
+    projects: 'scoped',
+    params: remoteParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/sources/writes/:id/diff`,
+    id: 'getSourceWriteDiff',
+    tag: 'File remotes',
+    summary: 'Read the diff of one file of a write back',
+    description:
+      '`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare.',
+    roles: READ,
+    projects: 'scoped',
+    params: remoteParams,
+    query: diffQuery,
   },
 ];
 

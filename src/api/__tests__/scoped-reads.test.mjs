@@ -370,6 +370,7 @@ const pathFor = (path, which) => {
     ['/projects/:id', ofAlpha ? ids.alpha : ids.bravo],
     ['/approvals/:ref', ofAlpha ? ids.alphaApproval : ids.bravoApproval],
     ['/requests/:id', ofAlpha ? ids.ownRequest : ids.otherRequest],
+    ['/writes/:id', ofAlpha ? 'x0' : ids.write],
   ];
   let concrete = path;
 
@@ -413,10 +414,10 @@ const leaks = (text, asked = '') => {
  * Whether a path names an out-of-scope fixture.
  *
  * @param {string} path - The route pattern
- * @returns {boolean} True for a job, project, approval or request route
+ * @returns {boolean} True for a job, project, approval, request or write route
  */
 const namesOne = path =>
-  /\/(jobs|projects|requests)\/:id|\/approvals\/:ref/.test(path);
+  /\/(jobs|projects|requests|writes)\/:id|\/approvals\/:ref/.test(path);
 
 describe('reads of a person limited to some projects', () => {
   it('gives every read a decision: scoped, refused, or naming no project', () => {
@@ -480,10 +481,10 @@ describe('reads of a person limited to some projects', () => {
       const answer = await get(sessions.scoped, pathFor(op.path, 'alpha'));
 
       // A job file or result the test never wrote is missing either way, and
-      // only a file project has a snapshot.
+      // only a file project has a snapshot and writes back.
       if (
         answer.status !== 200 &&
-        !/output|log|result|snapshot/.test(op.path)
+        !/output|log|result|snapshot|writes/.test(op.path)
       ) {
         failed.push(`${op.path} answered ${answer.status}`);
       }

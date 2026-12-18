@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { FormActions } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
@@ -36,9 +36,10 @@ const ModalBody = ({ header, children, onSubmit }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean, onSubmit?: (event: SubmitEvent) => void }}
- * props - Whether it is open, its title, close handler, content, width, and
- * `onSubmit` to make the body a form
+ * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void }}
+ * props - Whether it is open, its title, close handler, content, width
+ * (`full` for nearly the whole screen), and `onSubmit` to make the body a
+ * form
  * @returns {Markup} The dialog element
  */
 export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
@@ -76,7 +77,7 @@ export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
 
   return html`<dialog
     ref=${ref}
-    class=${wide ? 'wide' : undefined}
+    class=${classes(wide && 'wide', wide === 'full' && 'full')}
     aria-labelledby=${titleId}
     onClose=${() => open && onClose()}
     onCancel=${cancel}

@@ -149,6 +149,8 @@ const READS = new Set([
   'GET /api/v1/sources/remotes',
   'GET /api/v1/sources/remotes/:id',
   'GET /api/v1/sources/writes',
+  'GET /api/v1/sources/writes/:id/diff',
+  'GET /api/v1/sources/writes/:id/files',
   'GET /api/v1/status',
   'GET /api/v1/updates',
   'GET /api/v1/usage',

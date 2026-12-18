@@ -50,6 +50,7 @@ const FILES = [
 ];
 
 const WRITE = {
+  id: 'sw_demo',
   changes: [
     ...FILES.map((path, index) => ({
       path: `pricing/${path}`,

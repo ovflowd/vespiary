@@ -87,8 +87,9 @@ can see what it asks. The same choice is `view=chat` or `view=raw` on the pane r
 ## Approvals
 
 Pending approvals come soonest to expire first, each with what is asked and who wrote it, what
-approving does, the project, job and node, the deadline, and every file of a write back. Approve
-(it asks first), Deny and Withdraw act on one. The history lists each decision with who decided,
+approving does, the project, job and node, and the deadline. A write back shows how many files it
+adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
+[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one. The history lists each decision with who decided,
 how and when, filtered by decision or text. `#/approvals?ref=<ref>` opens one approval on its own.
 
 ## Logs
@@ -137,7 +138,14 @@ remotes, narrowed to one account with its chip; pick a result, then its branch o
 settings. You can also type a git URL or a local folder. Each project shows its source's icon, and
 can be edited, pulled and removed; a file project's edit form has its sync options and last
 snapshot. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
-them. The **Write-backs** tab shows each write back, every file it changes, and how it ended.
+them. The **Write-backs** tab shows each write back, how many files it adds, changes, deletes and
+leaves out, and how it ended. **View changes** opens its files as a tree, folders that hold one
+folder sharing a row, each file marked A (added), M (changed), D (deleted) or R (moved) with its
+lines added and removed. Pick a file, with the mouse or the arrow keys and Enter, to see its diff
+beside the tree; the filter keeps the files whose path holds it. A binary file shows no diff, and a
+long one is cut short; a long tree or diff shows its start and a button for the rest. The files a
+write leaves out are listed under the tree with why. On a phone the tree sits above the diff and
+folds away.
 
 ## Integrations
 
