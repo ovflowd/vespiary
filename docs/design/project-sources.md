@@ -39,13 +39,13 @@ connection to something outside, with a credential to add, test and remove.
 
 ## Integration kinds
 
-| Group       | Kinds                                                                    | Backed by                                             | Connect                                                                 |
-| ----------- | ------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------- |
-| Agent       | Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX              | `services.accounts`, login sessions                   | API key, OAuth token, or Sign in (the existing flows)                   |
-| Git host    | GitHub (and GHES), GitLab (and self-managed), Gitea/Forgejo, generic git | Git accounts and profiles                             | Token, GitHub App, `gh`/`glab` login, SSH key; generic git: URL and key |
-| File remote | SFTP, SCP, Samba                                                         | new `file_remotes` records                            | Host, user, key or password, pinned host key; Samba: share, domain      |
-| CI          | GitHub Actions runners                                                   | `src/runners`, with a GitHub integration's credential | Pick a GitHub integration, an org or repository, a pool size            |
-| Chat        | WhatsApp, Telegram, Discord, Slack                                       | messaging channels                                    | The existing guided setup per platform                                  |
+| Group       | Kinds                                                                       | Backed by                                             | Connect                                                                 |
+| ----------- | --------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| Agent       | Claude Code, Codex, OpenCode, Grok, GitHub Copilot, Perplexity, Ollama, MLX | `services.accounts`, login sessions                   | API key, OAuth token, or Sign in (the existing flows)                   |
+| Git host    | GitHub (and GHES), GitLab (and self-managed), Gitea/Forgejo, generic git    | Git accounts and profiles                             | Token, GitHub App, `gh`/`glab` login, SSH key; generic git: URL and key |
+| File remote | SFTP, SCP, Samba                                                            | new `file_remotes` records                            | Host, user, key or password, pinned host key; Samba: share, domain      |
+| CI          | GitHub Actions runners                                                      | `src/runners`, with a GitHub integration's credential | Pick a GitHub integration, an org or repository, a pool size            |
+| Chat        | WhatsApp, Telegram, Discord, Slack                                          | messaging channels                                    | The existing guided setup per platform                                  |
 
 Each adapter in `src/integrations/kinds/` implements `list()`, `get(id)`, `test(id)`, `remove(id)`
 and describes its connect form (a zod schema plus which existing flow it hands off to, such as

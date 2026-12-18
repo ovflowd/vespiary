@@ -222,7 +222,37 @@ describe('every docs page', () => {
   }
 });
 
+/** An unknown subcommand otherwise looks like a positional argument.
+ * @param {ReturnType<typeof resolve>} found The parsed command
+ * @returns {boolean} Whether a Git command group has an unrecognized argument
+ */
+function hasUnknownGitSubcommand({ chain, rest }) {
+  return (
+    chain[1]?.name() === 'git' &&
+    Boolean(chain.at(-1)?.commands.length) &&
+    rest.length > 0
+  );
+}
+
 describe('the examples', () => {
+  it('sets a host default for each bare-metal Git sign-in', async () => {
+    const markdown = await readText('docs/deployment/bare-metal.md');
+    const lines = shellLines(markdown);
+
+    for (const host of ['github', 'gitlab']) {
+      assert.ok(
+        lines.some(
+          words =>
+            words.slice(0, 4).join(' ') === 'vespiary git accounts add' &&
+            words.includes(host) &&
+            words.includes('--cli-login') &&
+            words.includes('--default')
+        ),
+        `missing default ${host} sign-in`
+      );
+    }
+  });
+
   it('only show vespiary commands and flags that exist', async () => {
     const io = {
       stdin: new PassThrough(),
@@ -244,7 +274,12 @@ describe('the examples', () => {
     for (const page of [...pages, 'README.md', 'CONTRIBUTING.md']) {
       const markdown = await readText(page);
 
-      for (const line of shellLines(markdown)) {
+      const inlineGit = Array.from(
+        markdown.matchAll(/`vespiary git\s+[^`]+`/g),
+        match => match[0].slice(1, -1).split(/\s+/)
+      );
+
+      for (const line of [...shellLines(markdown), ...inlineGit]) {
         const start = cliIndexOf(line, commands);
 
         if (start === -1) {
@@ -271,6 +306,10 @@ describe('the examples', () => {
 
         for (const flag of unknown) {
           problems.push(`${page}: ${shown}: no ${flag} where it stands`);
+        }
+
+        if (hasUnknownGitSubcommand(found)) {
+          problems.push(`${page}: ${shown}: unknown git subcommand ${rest[0]}`);
         }
 
         if (chain.length === 1) {

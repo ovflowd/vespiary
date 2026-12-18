@@ -1,6 +1,6 @@
 # Git accounts and profiles
 
-Status: implemented. User documentation lives in
+Status: implemented, including [device sign-in with gh or glab](../cli.md#git). User documentation lives in
 [security.md](../security.md#git-accounts-and-signing), [cli.md](../cli.md#git),
 [api.md](../api.md#git) and [dashboard.md](../dashboard.md).
 

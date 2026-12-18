@@ -60,8 +60,8 @@ Credentials are ephemeral parameters, so Coder does not carry them to the next b
 - A credential for a provider that already has a `default` account is skipped. Replace it with
   `vespiary accounts update`.
 
-What needs a person stays in the terminal: CLI logins, the WhatsApp QR code
-(`vespiary messaging pair whatsapp`) and the first passkey.
+Register the first passkey in the browser. Under **Integrations**, use **Agents** to sign in
+to provider accounts and **Chat** to scan the WhatsApp QR code.
 
 ## Use a workspace
 

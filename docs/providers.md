@@ -193,7 +193,8 @@ the sign-in page shows ([Signing in on a headless server](#signing-in-on-a-headl
 `accounts test` runs `claude auth status`. For an OAuth token account, `accounts login` runs
 `claude setup-token` and stores the token it prints. With an API key account, the tmux orchestrator
 shows Claude Code's "use this API key?" prompt the first time it sees the key. Vespiary doesn't
-answer it, but sends an alert.
+answer it. An `orchestrator.needs_setup` alert tells you to run `vespiary orchestrator attach`
+and review the prompt. See [Select prompts](architecture.md#select-prompts) for other dialogs.
 
 ## Codex
 

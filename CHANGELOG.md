@@ -406,6 +406,9 @@ Each release's notes are its section of this file (see
   checks that Copilot saved the token before reporting success.
 - Nodes now links to tunnel settings and explains where satellite tunnel status appears.
 
+- Updated the dashboard and setup guides and added a [comparison](docs/comparison.md) with
+  other self-hosted agent orchestrators.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

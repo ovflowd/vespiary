@@ -114,13 +114,13 @@ them in chat ([messaging.md](messaging.md#permissions)), within the projects tho
 | `queue`   | owner, approver       | Queue jobs, and cancel, park, resume, retry, rerun, move and reprioritize them |
 | `approve` | owner, approver       | Approve and deny approvals                                                     |
 | `request` | all but observers     | Message the orchestrator (post a request)                                      |
-| `ask`     | everyone              | Nothing more than reading                                                      |
+| `ask`     | everyone              | Ask questions in [dashboard chat](dashboard.md#chat)                           |
 
 Everything else is an owner's: people, passkeys, invites and sessions, tokens, settings,
 integrations and their credentials, projects and remotes, nodes (adding, draining, removing,
 capabilities, files, housekeeping and updates), runners, the orchestrators' controls and pane,
 signing, clearing the queue and deleting jobs, answering requests and withdrawing approvals, and
-the audit log. The server decides on every request, from the person's roles as they are now: a role
+daemon errors and the audit log. The server decides on every request, from the person's roles as they are now: a role
 change applies to sessions already signed in. A stream that stays open, the live event feed or a
 followed job log, checks again every 15 seconds that its session is still signed in, of the same
 person with the same role and projects, and ends once that changes: signing out, `vespiary auth

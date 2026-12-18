@@ -14,6 +14,8 @@ Vespiary runs a team of coding agents on your own machines. Orchestrator agents
 plan the work, worker agents run it from a queue that survives crashes, and you
 steer it all from chat, a dashboard or the CLI.
 
+[Compare Vespiary with other self-hosted agent orchestrators](docs/comparison.md).
+
 ## Why
 
 Coding agents get more done in parallel, but someone has to hand out the work,
@@ -52,14 +54,15 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   crash or a reboot never loses a job, and restarting the daemon never stops
   one.
 - The orchestrators publish a **board** in Markdown, and the dashboard shows
-  each one's live terminal pane.
+  each one's conversation or full terminal screen.
 - **Usage limits**: Vespiary reads each account's 5-hour and weekly windows,
   prefers accounts with more room left, pauses an orchestrator that ran out
   and says when it is back.
 
 **People**
 
-- Follow and steer it from **WhatsApp, Telegram, Discord or Slack**.
+- Use [built-in chat](docs/dashboard.md#chat) on the leader's dashboard or
+  connect WhatsApp, Telegram, Discord or Slack.
 - **Trusted users** get aliases, a description the orchestrator reads, and
   permissions of their own (ask, request work, approve, manage the queue),
   limited to some projects, chats or channels. Vespiary enforces them, not the
@@ -88,15 +91,14 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   user ([runners](docs/runners.md)).
 - **GPU containers**: `vespiary install gpu` sets up Docker for NVIDIA or AMD,
   and jobs that ask for the GPU run on a node labelled `gpu`.
-- **Local models** through Ollama and MLX, installed with
-  `vespiary install runtime`.
+- Browse **local models** under Integrations → Models, check which sizes
+  fit each node and install them there with Ollama or MLX.
 
 **Control**
 
 - A **dashboard** that only takes passkeys, live over server-sent events, in
   light and dark ([dashboard](docs/dashboard.md)).
-- A **CLI** that can change everything the dashboard can, locally or against a
-  remote daemon ([CLI](docs/cli.md)).
+- Manage a local or remote daemon from the [CLI](docs/cli.md).
 - One **Integrations** page for everything Vespiary connects to: agent and git
   accounts, file remotes, runner pools and chat channels
   ([dashboard](docs/dashboard.md#integrations)).
@@ -105,10 +107,11 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   ([projects from file remotes](docs/cli.md#projects-from-file-remotes)).
 - An **MCP server** for your own agents and chat apps, with OAuth and roles
   ([MCP](docs/mcp.md)).
-- **Updates** for every node: agent CLIs from the dashboard, the commands for
-  the rest, and opt-in system package upgrades, each run approved
-  ([updates](docs/updates.md)).
-- **Queue history** with filters, and each job's log, result, cost and CPU.
+- [Updates](docs/updates.md) checks versions and security advisories per
+  node. Update Claude Code and Codex directly. An optional helper handles
+  approved apt and nodejs.org upgrades.
+- Search the **Queue** and its history, or filter [Logs](docs/dashboard.md#logs)
+  by project, node and severity.
 - Provider **sign-in** from the CLI or the dashboard, which shows the login
   link and code for a headless server.
 
@@ -173,7 +176,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   </tr>
 </table>
 
-Every page, in light and dark, is in [docs/dashboard.md](docs/dashboard.md).
+See more screenshots and a guide to each page in [docs/dashboard.md](docs/dashboard.md).
 
 ## How it works
 

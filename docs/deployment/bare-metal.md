@@ -166,7 +166,7 @@ Whether an agent's commands reach the socket depends on its provider's sandbox:
 - **Codex** in `workspace-write` (the default) leaves `/run/user` readable, and with
   `providers.codex.networkAccess` on (the default) filters no sockets; with it off, its seccomp
   filter may refuse the connection. `danger-full-access` reaches it.
-- **OpenCode** and **Perplexity** have no sandbox; **Grok Build** uses permission modes.
+- **GitHub Copilot** and **OpenCode** (including Perplexity, Ollama and MLX) have no sandbox. **Grok Build** uses permission modes.
 
 This has not been verified end to end for every provider: after setting it up, queue a short
 `--gpu` job that runs `docker run --rm $VESPIARY_DOCKER_GPU_ARGS ubuntu:24.04 true` and check it
@@ -270,18 +270,29 @@ vespiary status
 
 ## Git credentials
 
-The daemon clones, fetches and pushes as `vespiary`. Give it credentials scoped to the repositories
-it works on, narrowest first:
+The daemon clones, fetches and pushes as `vespiary`. Give it access only to the repositories
+it needs. Under **Integrations → Git → Add account**, choose **Sign in with device code** for
+GitHub or GitLab. Install gh or glab on the daemon's node first. To sign in from the CLI,
+run the pair for your host as `vespiary`.
 
-- A deploy key per repository in `~vespiary/.ssh`, with `git@github.com:...` project URLs.
-- A fine-grained GitHub token with contents and pull requests only, in a credential helper
-  (`git config --global credential.helper store`, as `vespiary`).
-- `gh auth login` as `vespiary`, then `gh auth setup-git`.
+```sh
+# GitHub.com
+vespiary install tools gh
+vespiary git accounts add mine --type github --cli-login --default
 
-Jobs running as `vespiary-agent` never see these: they get a scratch `HOME`, and `~vespiary` is
-closed to them. An agent that should push or open pull requests on its own needs its own
-credential. Under a single user, the gate still denies `gh auth token`, credential helpers and
-credential files. Protect the default branch on the remote, so a merge always needs a human.
+# GitLab.com
+vespiary install tools glab
+vespiary git accounts add lab --type gitlab --cli-login --default
+```
+
+`--default` lets every project on that host without an explicit mapping use the account.
+For per-project access, omit `--default` and run `vespiary git map set <project> --account <name>`
+with the account name (`mine` or `lab`).
+
+The account has its own login directory. You can also use a deploy key, token or GitHub App
+([CLI](../cli.md#git)). To let a read-write job use gh or glab, check which
+[accounts support project tools](../security.md#git-accounts-and-signing) before enabling them.
+Protect the default branch on the remote to require review.
 
 ## Commit signing
 
