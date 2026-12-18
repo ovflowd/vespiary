@@ -218,7 +218,7 @@ describe('dashboard tables', () => {
     const cells = scripts.flatMap(({ file, text }) =>
       [
         ...text.matchAll(
-          /<td class="actions-cell">\s*(<[^\s>]+(?:\s+class="[^"]*")?)/g
+          /<td class="actions-cell"[^>]*>\s*(<[^\s>]+(?:\s+class="[^"]*")?)/g
         ),
       ].map(found => ({ file, next: found[1] }))
     );

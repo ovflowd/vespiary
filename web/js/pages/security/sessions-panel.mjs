@@ -51,18 +51,21 @@ const revokeAllSessions = async () => {
  */
 const SessionRow = ({ session, onRevoke }) =>
   html`<tr>
-    <th scope="row">
+    <th data-label="Person and passkey" scope="row">
       ${session.person?.name ?? DASH}
+      <div class="muted small">${session.person?.id}</div>
       <div class="muted small">${session.label ?? ''}</div>
       ${session.current ? html` <${Badge} tone="info" plain=${true}>this browser<//>` : null}
     </th>
-    <td class="small truncate" title=${session.userAgent}>
-      ${session.userAgent ?? DASH}
+    <td data-label="Browser" class="small">
+      <div class="truncate" title=${session.userAgent}>
+        ${session.userAgent ?? DASH}
+      </div>
     </td>
-    <td class="small">${session.ip ?? DASH}</td>
-    <td><${Time} at=${session.lastSeenAt} /></td>
-    <td><${Time} at=${session.expiresAt} /></td>
-    <${ActionsCell}>
+    <td data-label="Address" class="small">${session.ip ?? DASH}</td>
+    <td data-label="Last seen"><${Time} at=${session.lastSeenAt} /></td>
+    <td data-label="Expires"><${Time} at=${session.expiresAt} /></td>
+    <${ActionsCell} label="Actions">
       <${ActionButton} class="small" onClick=${() => onRevoke(session)}
         ><${Icon} name="logout" />${session.current ? 'Sign out' : 'End'}<//
       >
@@ -110,7 +113,7 @@ export const SessionsPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
     >
       <${DataTable}
-        card=${true}
+        class="card flush table-wrap security-table sessions-table"
         caption="Sessions"
         columns=${['Person and passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
       >

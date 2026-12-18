@@ -1,0 +1,303 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { AuditTable } from '../../pages/security/audit-panel.mjs';
+import { RecentDecisions } from '../../pages/security/gate-panel.mjs';
+import { SessionsPanel } from '../../pages/security/sessions-panel.mjs';
+import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+const job = 'j_01ma4x5v3pxxekvtdmf97q';
+const account = 'ga_01ma4vwaqy1aedmm20x7gp';
+const project = 'p_01ma4vwaqy1aedmm20x7gp';
+const entry = {
+  at: Date.now(),
+  via: 'api',
+  actor: `job:${job}`,
+  target: account,
+  action: 'git.grant',
+  data: {
+    projectId: project,
+    purpose: 'Publish release notes '.repeat(15).trim(),
+    extra: 42,
+  },
+};
+
+/** @type {Meta<typeof AuditTable>} */
+export default {
+  title: 'Security/AuditLog',
+  component: AuditTable,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      jobs: [{ id: job, title: 'Build release' }],
+      accounts: [{ id: account, label: 'Release bot' }],
+      projects: [{ id: project, name: 'Public API' }],
+    });
+    return () => get.mockRestore();
+  },
+  args: {
+    entries: [entry],
+  },
+};
+
+/**
+ * Check both phone and desktop card boundaries.
+ *
+ * @param {{canvasElement: HTMLElement}} context - The rendered story
+ */
+const fits = async ({ canvasElement }) => {
+  for (const box of canvasElement.querySelectorAll(
+    '.security-table, .data-cell'
+  )) {
+    await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+  }
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const LongData = {
+  play: async context => {
+    await fits(context);
+    const root = context.canvasElement;
+    await expect(root.querySelectorAll('.data-cell .badge')).toHaveLength(2);
+    await waitFor(() =>
+      expect(root.querySelector('.badge')).toHaveTextContent('Public API')
+    );
+    await expect(root.querySelector('.badge + .badge')).toHaveAttribute(
+      'title',
+      `purpose=${entry.data.purpose}`
+    );
+    await expect(
+      root.querySelector(`a[href="#/jobs/${job}"]`)
+    ).toHaveTextContent('Build release');
+    await expect(
+      root.querySelector('a[href="#/integrations/git"]')
+    ).toHaveTextContent('Release bot');
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const LongAction = {
+  args: {
+    entries: [
+      entry,
+      {
+        ...entry,
+        action: `orchestrator.configuration.${'updated'.repeat(10)}`,
+      },
+    ],
+  },
+  play: async context => {
+    await fits(context);
+    for (const code of context.canvasElement.querySelectorAll('code')) {
+      await expect(getComputedStyle(code).whiteSpace).toBe('nowrap');
+    }
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const UnresolvedOnPhone = {
+  globals: { viewport: { value: 'small' } },
+  args: {
+    entries: [
+      {
+        ...entry,
+        actor: 'job:j_01ma4x5v3pxxekvtdmf97r',
+        target: 'ga_01ma4vwaqy1aedmm20x7gp',
+      },
+    ],
+  },
+  play: async context => {
+    await fits(context);
+    await expect(context.canvasElement).toHaveTextContent(
+      'job:j_01ma4x5v3pxxekvtdmf97r'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const ArbitraryLabels = {
+  args: {
+    entries: [
+      entry,
+      ...[`token:${job}`, `token:job ${job}`, `person:${job}`, job].map(
+        actor => ({
+          ...entry,
+          actor,
+          target: job,
+          data: { label: job, projectId: job },
+        })
+      ),
+    ],
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('Build release'));
+    await expect(root.querySelectorAll('a')).toHaveLength(2);
+    for (const row of Array.from(root.querySelectorAll('tbody tr')).slice(1)) {
+      await expect(row).not.toHaveTextContent('Build release');
+      await expect(row.querySelector('.badge')).toHaveTextContent(
+        `label=${job}`
+      );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const RawEvidence = {
+  args: { entries: [{ ...entry, data: null }] },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('Release bot'));
+    await expect(root).toHaveTextContent(entry.actor);
+    await expect(root).toHaveTextContent(account);
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      await userEvent.click(
+        within(root).getByRole('button', { name: /Details of/ })
+      );
+      const dialog = await within(root).findByRole('dialog');
+      await expect(dialog).toHaveTextContent(entry.actor);
+      await expect(dialog).toHaveTextContent(account);
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Copy JSON' })
+      );
+      await expect(JSON.parse(copy.mock.calls[0][0])).toMatchObject({
+        actor: entry.actor,
+        target: account,
+        data: null,
+      });
+    } finally {
+      copy.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const MalformedGate = {
+  render: () => html`<${RecentDecisions} />`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      entries: ['j_\ud800', 'r_\ud800', 'job:j_\ud800', 'job:r_\ud800'].map(
+        value => ({
+          scope: value,
+          by: value,
+          t: new Date().toISOString(),
+          decision: 'allow',
+          approval: 'approved',
+          cmd: 'echo',
+          why: 'test',
+        })
+      ),
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() =>
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(4)
+    );
+    await expect(root.querySelectorAll('a')).toHaveLength(0);
+    for (const row of root.querySelectorAll('tbody tr')) {
+      await expect(row.querySelector('[data-label="Scope"]')).toHaveTextContent(
+        '\ud800'
+      );
+      await expect(
+        row.querySelector('[data-label="Decision"]')
+      ).toHaveTextContent('\ud800');
+    }
+  },
+};
+
+const request = 'r_01ma4x5v3pxxekvtdmf97q';
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const CompleteIds = {
+  args: {
+    entries: [
+      job,
+      request,
+      'j_\ud800',
+      'r_\ud800',
+      `${job}/`,
+      `${request}i`,
+    ].map(target => ({
+      ...entry,
+      actor: 'cli',
+      action: target.startsWith('j_') ? 'job.cancel' : 'request.close',
+      target,
+    })),
+  },
+  play: async ({ canvasElement: root }) => {
+    await expect(root.querySelectorAll('a')).toHaveLength(2);
+    await expect(root.querySelector('a')).toHaveAttribute(
+      'href',
+      `#/jobs/${job}`
+    );
+    await expect(root.querySelectorAll('a')[1]).toHaveAttribute(
+      'href',
+      `#/requests/${request}`
+    );
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const ScopedTokens = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      tokens: [null, `job:${job}`].map((scope, index) => ({
+        id: `t_01ma4x5v3pxxekvtdmf97${index}`,
+        role: 'agent',
+        label: `job ${job}`,
+        scope,
+        createdAt: entry.at,
+      })),
+      jobs: [{ id: job, title: 'Build release' }],
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('Build release'));
+    const rows = root.querySelectorAll('tbody tr');
+    await expect(rows[0]).not.toHaveTextContent('Build release');
+    await expect(rows[1]).toHaveTextContent(`job:${job}`);
+    for (const [index, row] of rows.entries()) {
+      await expect(row).toHaveTextContent(`job ${job}`);
+      await expect(row).toHaveTextContent(`t_01ma4x5v3pxxekvtdmf97${index}`);
+      await expect(row.querySelector('.actions-cell')).toHaveAttribute(
+        'data-label',
+        'Actions'
+      );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const DuplicatePeople = {
+  render: () => html`<${SessionsPanel} />`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      sessions: [0, 1].map(index => ({
+        person: { id: `pe_01ma4x5v3pxxekvtdmf97${index}`, name: 'Alex' },
+        label: 'Laptop',
+        lastSeenAt: entry.at,
+        expiresAt: entry.at,
+      })),
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() =>
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(2)
+    );
+    for (const [index, row] of root.querySelectorAll('tbody tr').entries()) {
+      await expect(row).toHaveTextContent('Alex');
+      await expect(row).toHaveTextContent(`pe_01ma4x5v3pxxekvtdmf97${index}`);
+      await expect(row.querySelector('.actions-cell')).toHaveAttribute(
+        'data-label',
+        'Actions'
+      );
+    }
+  },
+};

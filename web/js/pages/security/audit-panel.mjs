@@ -14,10 +14,10 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { DASH, dateTime } from '../../lib/format.mjs';
+import { dateTime } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { href } from '../../lib/router.mjs';
+import { actorId, targetId, dataId, Reference, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -25,80 +25,65 @@ import { href } from '../../lib/router.mjs';
 const AUDIT_LIMIT = '200';
 
 /**
- * The dashboard page of an audit target, for the kinds of id that have one.
- *
- * @param {string | null} target - The entry's target
- * @returns {string | null} The page's path, or null
- */
-const targetPath = target => {
-  if (target?.startsWith('j_')) {
-    return `/jobs/${target}`;
-  }
-
-  if (target?.startsWith('r_')) {
-    return `/requests/${target}`;
-  }
-
-  return null;
-};
-
-/**
- * The target of an entry, a link to its page when it has one.
- *
- * @param {{ target: string | null }} props - The entry's target
- * @returns {Markup} The target
- */
-const Target = ({ target }) => {
-  if (!target) {
-    return DASH;
-  }
-
-  const path = targetPath(target);
-
-  return path
-    ? html`<a href=${href(path)}><code>${target}</code></a>`
-    : html`<code>${target}</code>`;
-};
-
-/**
  * What the details of an entry say before its data: who did it, through
  * which surface, when, and to what.
  *
- * @param {{ entry: any }} props - An entry of GET /audit
+ * @param {{ entry: any, names: Map<string,string> }} props - An entry of GET /audit
  * @returns {Markup} The facts
  */
-const EntryFacts = ({ entry }) =>
+const EntryFacts = ({ entry, names }) =>
   html`<${KeyValues} small=${true}>
     <${Entry} term="Actor">
-      ${entry.actor} <span class="muted">via ${entry.via}</span>
+      <${Reference}
+        id=${actorId(entry.actor)}
+        value=${entry.actor}
+        names=${names}
+      />
+      <span class="muted">via ${entry.via}</span>
     <//>
     <${Entry} term="When">${dateTime(entry.at)} (<${Time} at=${entry.at} />)<//>
-    <${Entry} term="Target"><${Target} target=${entry.target} /><//>
+    <${Entry} term="Target"
+      ><${Reference} id=${targetId(entry)} value=${entry.target} names=${names}
+    /><//>
   <//>`;
 
 /**
  * One audit entry, its data summed up in one line.
  *
- * @param {{ entry: any }} props - An entry of GET /audit
+ * @param {{ entry: any, names: Map<string,string> }} props - An entry of GET /audit
  * @returns {Markup} The table row
  */
-const AuditRow = ({ entry }) =>
+const AuditRow = ({ entry, names }) =>
   html`<tr>
-    <td class="small nowrap" title=${dateTime(entry.at)}>
+    <td data-label="When" class="small nowrap" title=${dateTime(entry.at)}>
       <${Time} at=${entry.at} />
     </td>
-    <td class="small">
-      ${entry.actor}
+    <td data-label="Who" class="small">
+      <${Reference}
+        id=${actorId(entry.actor)}
+        value=${entry.actor}
+        names=${names}
+      />
       <div class="muted">${entry.via}</div>
     </td>
-    <td><code>${entry.action}</code></td>
-    <td class="small">${entry.target ?? DASH}</td>
-    <td class="small nowrap">
+    <td data-label="Action">
+      <code class="truncate" title=${entry.action}>${entry.action}</code>
+    </td>
+    <td data-label="Target" class="small">
+      <${Reference}
+        id=${targetId(entry)}
+        value=${entry.target}
+        names=${names}
+      />
+    </td>
+    <td data-label="Data" class="small">
       <${DataCell}
+        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => names.get(dataId(key, value) ?? '')}
+        record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
         title=${entry.action}
         name=${`Details of ${entry.action}, ${dateTime(entry.at)}`}
-        facts=${html`<${EntryFacts} entry=${entry} />`}
+        facts=${html`<${EntryFacts} entry=${entry} names=${names} />`}
       />
     </td>
   </tr>`;
@@ -175,13 +160,32 @@ export const AuditPanel = () => {
       empty=${entries.length === 0}
       fallback=${html`<${Card}><${Empty} title=${filtered ? 'No matching audit entries' : 'No audit entries yet'} /><//>`}
     >
-      <${DataTable}
-        card=${true}
-        caption="Audit log"
-        columns=${['When', 'Who', 'Action', 'Target', 'Data']}
-      >
-        ${entries.map(entry => html`<${AuditRow} entry=${entry} />`)}
-      <//>
+      <${AuditTable} entries=${entries} />
     <//>
   </div>`;
+};
+
+/**
+ * The audit records with their available display names.
+ *
+ * @param {{entries:any[]}} props - Records and labels
+ * @returns {Markup} The table
+ */
+export const AuditTable = ({ entries }) => {
+  const names = useNames(
+    entries.flatMap(entry => [
+      actorId(entry.actor),
+      targetId(entry),
+      ...Object.entries(entry.data ?? {}).map(([key, value]) =>
+        dataId(key, value)
+      ),
+    ])
+  );
+  return html`<${DataTable}
+    class="card flush table-wrap security-table audit-table"
+    caption="Audit log"
+    columns=${['When', 'Who', 'Action', 'Target', 'Data']}
+  >
+    ${entries.map(entry => html`<${AuditRow} entry=${entry} names=${names} />`)}
+  <//>`;
 };

@@ -18,10 +18,10 @@ export const RowActions = ({ children }) =>
  * height; the buttons sit in an inner box because a flex cell stops being a
  * table cell.
  *
- * @param {{ children: Markup }} props - The buttons
+ * @param {{ children: Markup, label?: string }} props - The buttons
  * @returns {Markup} The table cell
  */
-export const ActionsCell = ({ children }) =>
-  html`<td class="actions-cell">
+export const ActionsCell = ({ children, label }) =>
+  html`<td class="actions-cell" data-label=${label}>
     <div class="row-actions">${children}</div>
   </td>`;
