@@ -483,8 +483,12 @@ sign-in answers only the token or web session that started it: another admin get
   home variable, never the daemon's credentials. A CLI that needs a terminal (Claude Code) runs in
   tmux on its own socket, `vespiary-login`; its environment reaches it in a 0600 file deleted on
   read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
-  argument. Device flows (Codex, Grok) run on pipes. Copilot's runs in tmux too, since it asks on a
-  terminal before it keeps its token in plain text, and Vespiary answers yes once.
+  argument. Device flows (Codex, Grok, Copilot) run on pipes.
+- For Copilot device login, Vespiary sets both `HOME` and `COPILOT_HOME` to the daemon's private
+  account directory (0700). It sets `storeTokenPlaintext: true` in that directory's `settings.json`
+  so Copilot saves the token in plain text in `config.json` without using the system keychain.
+  Protect backups of this directory like other credential files. Isolated jobs receive a copy of
+  `config.json` and cannot write their changes back to the account.
 - A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
   daemon ends them all. The slot is taken before the CLI starts, so two requests at once can't run
   two logins of one account. Any admin can cancel an account's running sign-in

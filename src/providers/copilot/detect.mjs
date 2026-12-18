@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
-import { readJsonFile } from '#core/fs.mjs';
+import { z } from 'zod';
+
+import { readTextFile } from '#core/fs.mjs';
 
 import { detectVersion } from '../detect.mjs';
 import {
@@ -13,13 +15,12 @@ import {
 
 /**
  * Whether Copilot is signed in: a token in its environment, or a login in its
- * home. Copilot has no login status command; its `config.json` lists the
- * signed-in users (`logged_in_users`), whether their tokens sit in it or in the
- * system keychain.
+ * home. Managed logins need a portable token. Older CLIs listed users
+ * under logged_in_users and could keep their tokens in a keychain.
  *
  * @param {Record<string, string> | undefined} env - The probe's environment
  * @returns {Promise<boolean | undefined>} Whether a user is signed in, or
- * undefined when the home or the file's shape is unknown
+ * undefined when the home is unknown
  */
 const signedIn = async env => {
   if (COPILOT_TOKEN_VARS.some(name => env?.[name])) {
@@ -33,15 +34,33 @@ const signedIn = async env => {
     return undefined;
   }
 
-  /** @type {Record<string, unknown> | null} */
-  const config = await readJsonFile(join(home, COPILOT_CONFIG_FILE));
-  if (config === null) {
+  const text = await readTextFile(join(home, COPILOT_CONFIG_FILE));
+  if (!text) {
     return false;
   }
 
-  const users = config.logged_in_users;
+  try {
+    // Copilot 1.0.128 prefixes its JSON state with two // comment lines.
+    const config = z
+      .looseObject({})
+      .parse(JSON.parse(text.replaceAll(/^[ \t]*\/\/.*$/gm, '')));
+    if ('authTokens' in config || 'loggedInUsers' in config) {
+      const tokens = z
+        .record(z.string(), z.object({ token: z.string() }))
+        .safeParse(config.authTokens);
 
-  return Array.isArray(users) ? users.length > 0 : undefined;
+      return (
+        tokens.success &&
+        Object.values(tokens.data).some(entry => entry.token.trim().length > 0)
+      );
+    }
+
+    const users = config.logged_in_users;
+
+    return Array.isArray(users) ? users.length > 0 : false;
+  } catch {
+    return false;
+  }
 };
 
 /**

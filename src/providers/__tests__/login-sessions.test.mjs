@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -214,12 +221,14 @@ describe('guided sign-in', () => {
     assert.doesNotMatch(JSON.stringify(t.audits), /openai|ABCD/);
   });
 
-  it("answers Copilot's plain-text storage question once, then runs its device flow", async () => {
+  it("prepares Copilot's private home and verifies its saved device login", async () => {
     const t = setup();
     const account = await makeAccount({
       provider: 'copilot',
       authKind: 'cli_login',
     });
+    const settings = join(accountHome(home, account.id), 'settings.json');
+    await writeFile(settings, '{"theme":"dark"}');
     const started = await t.start(account);
     const waiting = await t.until(started.id, ['waiting_for_user', 'failed']);
     assert.equal(waiting.state, 'waiting_for_user', waiting.detail ?? '');
@@ -230,6 +239,25 @@ describe('guided sign-in', () => {
     const done = await t.until(started.id, ['done', 'failed']);
     assert.equal(done.state, 'done', done.detail ?? '');
     assert.equal(done.detail, 'logged in');
+    const saved = await readFile(settings, 'utf8');
+    assert.deepEqual(JSON.parse(saved), {
+      theme: 'dark',
+      storeTokenPlaintext: true,
+    });
+    assert.doesNotMatch(JSON.stringify([done, t.audits]), /gho_fake/);
+  });
+
+  it('rejects a successful Copilot exit without a stored token', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'copilot', authKind: 'cli_login' },
+      { mode: 'fail' }
+    );
+    await writeFile(join(accountHome(home, account.id), 'approved'), '');
+    const started = await t.start(account);
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'failed');
+    assert.match(done.detail ?? '', /not logged in/);
   });
 
   it('takes the pasted code of a paste flow', async () => {
