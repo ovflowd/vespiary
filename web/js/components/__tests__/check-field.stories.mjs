@@ -46,3 +46,15 @@ export const WithHint = {
     hint: 'The orchestrator writes to them in private, not in the group.',
   },
 };
+
+/** @type {StoryObj<typeof CheckField>} */
+export const Disabled = {
+  args: {
+    label: 'Give jobs gh or glab',
+    checked: false,
+    disabled: true,
+    hint: html`pat is a personal access token, which would give jobs all of its
+      access. Connect a GitHub App or a GitLab token in
+      <a href="#/integrations/git">Integrations → Git</a>.`,
+  },
+};

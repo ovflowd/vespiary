@@ -54,7 +54,7 @@ const PROJECTS = [
     id: 'listGitSources',
     tag: 'Projects',
     summary: 'List the Git accounts projects can be imported from',
-    description: ADMINS_ONLY,
+    description: `With \`lists\`, whether the account lists its repositories, and \`jobTools\`, the CLI its projects' jobs can get. ${ADMINS_ONLY}`,
     roles: ADMIN,
   },
   {
@@ -87,7 +87,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Import a project from a Git account',
     description:
-      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential.",
+      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
     roles: ADMIN,
     body: importSchema,
     status: 201,

@@ -5714,7 +5714,7 @@
           "Projects"
         ],
         "summary": "List the Git accounts projects can be imported from",
-        "description": "Roles: `admin`.\n\nAdmins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
+        "description": "Roles: `admin`.\n\nWith `lists`, whether the account lists its repositories, and `jobTools`, the CLI its projects' jobs can get. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
         "responses": {
           "200": {
             "description": "OK",
@@ -5847,7 +5847,7 @@
           "Projects"
         ],
         "summary": "Import a project from a Git account",
-        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential.",
+        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9296,7 +9296,7 @@
           "Git"
         ],
         "summary": "Read the git overview",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).",
         "responses": {
           "200": {
             "description": "OK",
@@ -9325,7 +9325,7 @@
           "Git"
         ],
         "summary": "List git accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNever a secret: public keys, fingerprints, expiry and the last check.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `jobTools` names the CLI its projects' jobs can get, `gh` or `glab`, or why neither and what would fix that (`connect` another account, `grant` what its last test found missing, or `test` it).",
         "responses": {
           "200": {
             "description": "OK",
@@ -10174,7 +10174,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
         "responses": {
           "200": {
             "description": "OK",
@@ -10203,7 +10203,7 @@
           "Git"
         ],
         "summary": "Set a project's account and profile",
-        "description": "Roles: `admin`.\n\nAnd whether its jobs get `gh` or `glab` signed in (`tools`).",
+        "description": "Roles: `admin`.\n\nAnd whether its jobs get `gh` or `glab` signed in (`tools`), which the account it resolves to must allow: a GitHub App, or a GitLab token that can create project access tokens, on the host of the project's repository. Refused otherwise, with the reason.",
         "parameters": [
           {
             "name": "project",

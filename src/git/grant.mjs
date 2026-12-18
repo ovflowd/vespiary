@@ -8,6 +8,7 @@ import {
   parseOauthSecret,
 } from './credentials.mjs';
 import { apiBase } from './hosts.mjs';
+import { jobToolsRefusal, projectJobTools } from './job-tools.mjs';
 import {
   mintProjectToken,
   revokeInstallationToken,
@@ -44,12 +45,13 @@ import { parseRemote } from './remote.mjs';
  * The account a project uses: its mapping's, else its host's default.
  *
  * @param {Pick<Services, 'git'>} services - The git service
- * @param {GitMapping | null} mapping - The project's mapping
+ * @param {Pick<GitMapping, 'accountId'> | null} mapping - The project's
+ * mapping, stored or about to be
  * @param {RepoRef | null} repo - Its repository
  * @returns {Promise<Pick<Resolution, 'account' | 'accountFrom'>>} The
  * account and why
  */
-const resolveAccount = async (services, mapping, repo) => {
+export const resolveAccount = async (services, mapping, repo) => {
   if (mapping?.accountId) {
     const account = await services.git.getAccount(mapping.accountId);
 
@@ -157,26 +159,14 @@ export const ghEnv = (host, token) => {
 };
 
 /**
- * Whether an account can mint the short-lived token gh or glab get in a job.
- *
- * @param {GitAccountRecord} account - The account
- * @returns {boolean} True for a GitHub App, or a GitLab token or OAuth
- * account
- */
-export const toolsMintable = account =>
-  account.method === 'github-app' ||
-  (account.hostType === 'gitlab' &&
-    (account.method === 'token' || account.method === 'oauth'));
-
-/**
  * Mints the token gh or glab get in a job: a GitHub App installation token
  * that opens pull requests but cannot push, or a GitLab project access token.
  *
  * @param {GrantDeps} deps - Services and host access
  * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
- * - The job, its account and repository
- * @returns {Promise<Record<string, string> | null>} The environment, or null
- * when the account has no short-lived form
+ * - The job, its account (a GitHub App, or a GitLab token or OAuth account)
+ * and repository
+ * @returns {Promise<Record<string, string>>} The environment
  */
 const mintToolsEnv = async (deps, { jobId, account, repo }) => {
   if (account.method === 'github-app') {
@@ -193,34 +183,32 @@ const mintToolsEnv = async (deps, { jobId, account, repo }) => {
     return ghEnv(repo.host, minted.token);
   }
 
-  if (toolsMintable(account)) {
-    const apiUrl = /** @type {string} */ (apiBase(account));
-    const token = await gitlabApiToken(deps, account);
-    const minted = await mintProjectToken(deps.host, {
-      apiUrl,
-      token,
-      path: repo.path,
-      name: `vespiary job ${jobId}`,
-    });
-    await remember(deps, jobId, {
-      kind: 'gitlab',
-      apiUrl,
-      accountId: account.id,
-      project: repo.path,
-      tokenId: minted.id,
-    });
+  const apiUrl = /** @type {string} */ (apiBase(account));
+  const token = await gitlabApiToken(deps, account);
+  const minted = await mintProjectToken(deps.host, {
+    apiUrl,
+    token,
+    path: repo.path,
+    name: `vespiary job ${jobId}`,
+  });
+  await remember(deps, jobId, {
+    kind: 'gitlab',
+    apiUrl,
+    accountId: account.id,
+    project: repo.path,
+    tokenId: minted.id,
+  });
 
-    return { GITLAB_TOKEN: minted.token, GITLAB_HOST: repo.host };
-  }
-
-  return null;
+  return { GITLAB_TOKEN: minted.token, GITLAB_HOST: repo.host };
 };
 
 /**
- * The environment gh or glab get in a job: only a token minted for the job.
- * gh and glab are optional, so a token the host refuses to mint (a GitLab
- * account below Maintainer, gitlab.com Free) leaves the job without them and
- * says why, instead of failing it.
+ * The environment gh or glab get in a job: only a token minted for the job,
+ * by the same rule the project's settings were checked with, which the
+ * account may no longer meet. gh and glab are optional, so an account that
+ * cannot mint the token, or a host that refuses to (a GitLab account below
+ * Maintainer, gitlab.com Free), leaves the job without them and says why,
+ * instead of failing it.
  *
  * @param {GrantDeps} deps - Services and host access
  * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
@@ -229,6 +217,11 @@ const mintToolsEnv = async (deps, { jobId, account, repo }) => {
  * The environment, or why there is none
  */
 const toolsEnv = async (deps, input) => {
+  const allowed = projectJobTools(input);
+  if (allowed.reason) {
+    return { env: null, note: jobToolsRefusal(allowed.reason) };
+  }
+
   let env;
   try {
     env = await mintToolsEnv(deps, input);
@@ -242,13 +235,6 @@ const toolsEnv = async (deps, input) => {
     return {
       env: null,
       note: `gh/glab are not signed in for this job: ${reason}`,
-    };
-  }
-
-  if (!env) {
-    return {
-      env: null,
-      note: 'gh/glab in jobs need a GitHub App account or a GitLab token that can mint project access tokens',
     };
   }
 

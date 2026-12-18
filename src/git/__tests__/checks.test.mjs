@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { checkProfile, testAccount } from '#git/checks.mjs';
 import { EXPIRY_WARNING_MS } from '#git/constants.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
+import { jobTools } from '#git/job-tools.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -99,6 +100,46 @@ describe('git account tests', () => {
     assert.equal(check.status, 'fail');
     assert.match(check.detail, /401/);
     assert.match(check.missing?.join() ?? '', /write_repository/);
+  });
+
+  it("reads a GitLab sign-in's scopes from its token info, so glab follows them", async () => {
+    await using t = await createTestServices();
+    const host = createFakeHost({
+      'GET https://gitlab.com/api/v4/user': {
+        body: { username: 'octo', id: 7 },
+      },
+      'GET https://gitlab.com/oauth/token/info': {
+        body: { scope: ['read_user', 'write_repository'], expires_in: 7200 },
+      },
+    });
+    await t.services.git.createAccount({
+      label: 'signin',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'oauth',
+      clientId: 'c',
+      secret: JSON.stringify({
+        accessToken: 'gloas-x',
+        refreshToken: null,
+        clientSecret: null,
+      }),
+    });
+    const untested = await t.services.git.getAccount('signin');
+    assert.equal(jobTools(untested).fix, 'test');
+    const check = await testAccount(depsOf(t, host), 'signin');
+    assert.deepEqual(check.scopes, ['read_user', 'write_repository']);
+    assert.equal(
+      host.calls.find(call => call.url.endsWith('/oauth/token/info'))?.headers
+        .authorization,
+      'Bearer gloas-x'
+    );
+    assert.ok(
+      !host.calls.some(call => call.url.includes('personal_access_tokens')),
+      'an OAuth token is no personal access token'
+    );
+    const tested = await t.services.git.getAccount('signin');
+    assert.equal(jobTools(tested).cli, null);
+    assert.match(jobTools(tested).reason ?? '', /without the api scope/);
   });
 
   it('warns about a token no project uses yet', async () => {

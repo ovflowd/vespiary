@@ -903,6 +903,10 @@ textarea[aria-invalid='true'] {
 .field > .check + .hint {
   padding-left: 1.6rem;
 }
+.check:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 fieldset {
   border: 1px solid var(--border);
   border-radius: var(--radius);

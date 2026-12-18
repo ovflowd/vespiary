@@ -12,6 +12,7 @@ import { api } from '../../lib/api.mjs';
 import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { JobToolsField } from '../git/job-tools.mjs';
 import { gitImportBody, projectNameFrom } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -207,24 +208,23 @@ const ProfileField = ({ value, onChange }) => {
 };
 
 /**
- * Whether jobs push their branches and get gh or glab.
+ * Whether jobs push their branches and get gh or glab, as the account allows.
  *
- * @param {{ repo: any, push: boolean, setPush: (value: boolean) => void, tools: boolean, setTools: (value: boolean) => void }}
- * props - The repository and the two options with their setters
+ * @param {{ account: any, repo: any, push: boolean, setPush: (value: boolean) => void, tools: boolean, setTools: (value: boolean) => void }}
+ * props - The account, the repository and the two options with their setters
  * @returns {Markup} The fields
  */
-const GitOptions = ({ repo, push, setPush, tools, setTools }) =>
+const GitOptions = ({ account, repo, push, setPush, tools, setTools }) =>
   html`<${CheckField}
       label="Push job branches to the remote"
       checked=${push}
       onChange=${setPush}
       hint=${repo.canPush === false ? 'This credential cannot push to the repository.' : undefined}
     />
-    <${CheckField}
-      label="Give jobs gh or glab"
+    <${JobToolsField}
+      tools=${account.jobTools}
       checked=${tools}
       onChange=${setTools}
-      hint="With a token minted for each job and revoked when it ends."
     />`;
 
 /**
@@ -296,6 +296,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
     <${SetupAndProfile} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
     <${GitOptions}
+      account=${account}
       repo=${repo}
       push=${push}
       setPush=${setPush}

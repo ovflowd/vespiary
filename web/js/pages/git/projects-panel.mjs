@@ -2,15 +2,10 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton, SubmitButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  FormActions,
-  SelectField,
-} from '../../components/fields.mjs';
+import { FormActions, SelectField } from '../../components/fields.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   Card,
   CliHint,
   DataTable,
@@ -22,6 +17,14 @@ import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import {
+  accountFor,
+  JobToolsBadge,
+  JobToolsField,
+  mappingDraft,
+  toolsFor,
+  withAccount,
+} from './job-tools.mjs';
 import { choices } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -44,18 +47,25 @@ const Chosen = ({ items, id, from, name }) => {
 };
 
 /**
- * Sets a project's account, profile and gh/glab access.
+ * Sets a project's account, profile and gh/glab access. The gh/glab option
+ * follows the account the jobs would clone with, and picking one that gives
+ * them another CLI, or none, clears it.
  *
  * @param {{ row: any, data: any, onDone: () => void }} props - The project,
  * GET /git and the close handler
  * @returns {Markup} The form
  */
 const MappingForm = ({ row, data, onDone }) => {
-  const [draft, set] = useDraft({
-    account: row.mapped && row.accountFrom === 'mapping' ? row.accountId : '',
-    profile: row.mapped && row.profileFrom === 'mapping' ? row.profileId : '',
-    tools: row.tools,
-  });
+  const [draft, set, update] = useDraft(mappingDraft(row, data.accounts));
+  const tools = toolsFor(
+    accountFor(data.accounts, row.repo, draft.account),
+    row.repo
+  );
+  /** @param {string} value - The account picked, '' for the host's default */
+  const pickAccount = value =>
+    update(current =>
+      withAccount(current, value, { repo: row.repo, accounts: data.accounts })
+    );
   const submit = useSubmit(async () => {
     await api.put(`/git/mappings/${encodeURIComponent(row.projectId)}`, {
       account: draft.account || null,
@@ -69,7 +79,7 @@ const MappingForm = ({ row, data, onDone }) => {
     <${SelectField}
       label="Account (clone and push)"
       value=${draft.account}
-      onChange=${set('account')}
+      onChange=${pickAccount}
       options=${choices(data.accounts, account => `${account.label} (${account.host})`)}
     />
     <${SelectField}
@@ -78,9 +88,8 @@ const MappingForm = ({ row, data, onDone }) => {
       onChange=${set('profile')}
       options=${choices(data.profiles, profile => `${profile.name} <${profile.userEmail}>`)}
     />
-    <${CheckField}
-      label="Give jobs gh or glab"
-      hint="With a token minted for this repository and the job only: needs a GitHub App account, or a GitLab token that can create project access tokens."
+    <${JobToolsField}
+      tools=${tools}
       checked=${draft.tools}
       onChange=${set('tools')}
     />
@@ -136,7 +145,9 @@ const ProjectRow = ({ row, data, onEdit }) =>
         name=${(/** @type {any} */ profile) => profile.name}
       />
     </td>
-    <td>${row.tools ? html`<${Badge} tone="ok">gh/glab<//>` : null}</td>
+    <td>
+      <${JobToolsBadge} tools=${row.tools} jobTools=${row.jobTools} />
+    </td>
     <${ActionsCell}>
       <button type="button" class="small" onClick=${() => onEdit(row)}>
         Edit

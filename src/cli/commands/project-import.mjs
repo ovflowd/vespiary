@@ -209,7 +209,10 @@ export const registerImportCommands = (io, projects) => {
     .option('--name <name>', 'project name (default: the last path segment)')
     .option('--branch <name>', 'git: default base branch')
     .option('--profile <name>', 'git: commit profile (default: the host’s)')
-    .option('--tools', 'git: give jobs gh/glab with a per-job token')
+    .option(
+      '--tools',
+      'git: give jobs gh (GitHub App) or glab (GitLab token) with a per-job token'
+    )
     .option('--push', 'git: push job branches')
     .option('--no-push', 'git: keep job branches local')
     .option('--setup <command>', 'command run in each new worktree')

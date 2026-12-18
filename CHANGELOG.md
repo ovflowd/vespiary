@@ -149,6 +149,21 @@ Each release's notes are its section of this file (see
   where `npm ci` once crashed the 0.3.0-rc.1 build with SIGILL. Each platform's image is pushed by
   digest with its provenance and SBOM, then joined into the one tagged, attested multi-platform
   image as before.
+- The option to give jobs gh or glab, in a project's Git settings (Integrations → Git →
+  Repositories) and in the Git import, follows the account picked: **Give jobs gh** for a GitHub
+  App, **Give jobs glab** for a GitLab token or OAuth account, and off for any other account, with
+  the reason and what to do: connect another account, grant what the account's last test found
+  missing, or test it. Picking an account that gives jobs another CLI, or none, clears the tick,
+  and the Repositories tab and `git map ls` mark a project whose account can't as `gh/glab off`,
+  with the reason. The API and the CLI refuse `tools` with the reason on `git map set` and now on
+  `projects import` too, which mapped a personal access token with gh/glab on (its jobs then ran
+  without them). They also refuse a project without a remote repository, an account of another
+  host, an account whose last test found it without the App's Pull requests permission or the
+  token's `api` scope, and a GitLab OAuth account until a test has read its scopes (a device
+  sign-in has no `api` unless `--scope` asks for it); account tests now read an OAuth token's
+  scopes from GitLab's `/oauth/token/info`. Jobs apply the same rule. `GET /api/v1/git`,
+  `/git/accounts` and `/sources/git` give each account's `jobTools`, and each project row its
+  own, which `git accounts ls` and `projects repos` show in a `tools` column.
 
 - The Integrations page shows each integration as a box with its kind's icon on top, its name, what
   it is, and its status and category as tags; statuses read **Connected**, **Error**, **Not tested**

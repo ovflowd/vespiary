@@ -133,12 +133,25 @@ describe('git routes', () => {
       body: { account: 'pat', tools: true },
     });
     assert.equal(refused.status, 400);
-    assert.match(refused.body.error.message, /short-lived/);
+    assert.equal(refused.body.error.code, 'E_INVALID');
+    assert.match(
+      refused.body.error.message,
+      /GitHub App, or a GitLab token .*: pat is a personal access token/
+    );
+    const deploy = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { account: 'deploy', tools: true },
+    });
+    assert.match(deploy.body.error.message, /deploy is an SSH key/);
     const none = await call('/git/mappings/web', {
       method: 'PUT',
       body: { tools: true },
     });
     assert.equal(none.status, 400, 'no account at all mints nothing');
+    assert.match(
+      none.body.error.message,
+      /no account is mapped, and github\.com has no default account/
+    );
     const pat = await call('/git/accounts/pat', {
       method: 'PATCH',
       body: { isDefault: true },
@@ -153,7 +166,7 @@ describe('git routes', () => {
       400,
       "the host default's method is checked when the mapping names none"
     );
-    assert.match(viaDefault.body.error.message, /short-lived/);
+    assert.match(viaDefault.body.error.message, /pat is a personal/);
     const app = await call('/git/accounts', {
       method: 'POST',
       body: {
@@ -173,6 +186,107 @@ describe('git routes', () => {
     assert.equal(mapped.body.tools, true);
     const listed = await call('/git/mappings');
     assert.equal(listed.body.projects[0].accountFrom, 'mapping');
+    assert.deepEqual(listed.body.projects[0].jobTools, {
+      cli: 'gh',
+      reason: null,
+      fix: null,
+    });
+  });
+
+  it('says per account what gh or glab its jobs can get, as its last test found', async () => {
+    const lab = await call('/git/accounts', {
+      method: 'POST',
+      body: {
+        label: 'lab',
+        host: 'gitlab.com',
+        method: 'token',
+        secret: 'glpat-x',
+      },
+    });
+    assert.equal(lab.status, 201);
+    assert.deepEqual(lab.body.jobTools, {
+      cli: 'glab',
+      reason: null,
+      fix: null,
+    });
+    const overview = await call('/git');
+    const byLabel = Object.fromEntries(
+      overview.body.accounts.map((/** @type {any} */ item) => [
+        item.label,
+        item.jobTools.cli,
+      ])
+    );
+    assert.deepEqual(byLabel, {
+      app: 'gh',
+      deploy: null,
+      lab: 'glab',
+      pat: null,
+    });
+
+    await d.services.git.recordAccountCheck(lab.body.id, {
+      check: {
+        status: 'ok',
+        at: 1,
+        detail: 'as octo',
+        scopes: ['read_api', 'write_repository'],
+      },
+    });
+    const listed = await call('/git/accounts');
+    const tested = listed.body.accounts.find(
+      (/** @type {any} */ item) => item.label === 'lab'
+    );
+    assert.match(tested.jobTools.reason, /without the api scope/);
+    assert.equal(tested.jobTools.fix, 'grant');
+    const docs = await d.services.projects.create({
+      name: 'docs',
+      sourceKind: 'git',
+      source: 'https://gitlab.com/acme/docs.git',
+    });
+    const refused = await call('/git/mappings/docs', {
+      method: 'PUT',
+      body: { account: 'lab', tools: true },
+    });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error.message, /lab's last test .* api scope/);
+    const plain = await call('/git/mappings/docs', {
+      method: 'PUT',
+      body: { account: 'lab', tools: false },
+    });
+    assert.equal(plain.status, 200, 'without gh/glab the account maps');
+    const rows = await call('/git/mappings');
+    const row = rows.body.projects.find(
+      (/** @type {any} */ item) => item.projectId === docs.id
+    );
+    assert.equal(row.tools, false);
+    assert.equal(row.jobTools.fix, 'grant', 'what it would get, asked or not');
+    await d.services.projects.remove(docs.id);
+  });
+
+  it("refuses gh/glab where the account isn't used, or is another host's", async () => {
+    const elsewhere = await call('/git/mappings/web', {
+      method: 'PUT',
+      body: { account: 'lab', tools: true },
+    });
+    assert.equal(elsewhere.status, 400);
+    assert.match(
+      elsewhere.body.error.message,
+      /lab is an account on gitlab\.com, and the repository is on github\.com/
+    );
+    const local = await d.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      source: d.home,
+    });
+    const folder = await call('/git/mappings/local', {
+      method: 'PUT',
+      body: { account: 'app', tools: true },
+    });
+    assert.equal(folder.status, 400);
+    assert.match(folder.body.error.message, /has no remote repository/);
+    await d.services.projects.remove(local.id);
+    const web = await call('/git/mappings');
+    assert.equal(web.body.projects.length, 1);
+    assert.equal(web.body.projects[0].tools, true, 'refusals change nothing');
   });
 
   it('signs for a running read-write job with its own token only, and serves doctor', async () => {

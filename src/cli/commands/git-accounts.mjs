@@ -29,6 +29,14 @@ const defaultCell = row => (row.isDefault ? 'yes' : '');
  */
 export const checkCell = row => row.lastCheck?.status ?? 'unchecked';
 
+/**
+ * Which CLI the account gives jobs with `--tools`: gh, glab, or nothing.
+ *
+ * @param {any} row - An account
+ * @returns {string} The cell
+ */
+export const jobToolsCell = row => row.jobTools?.cli ?? '';
+
 /** @type {Column[]} */
 export const ACCOUNT_COLUMNS = [
   { key: 'id' },
@@ -36,6 +44,7 @@ export const ACCOUNT_COLUMNS = [
   { key: 'host' },
   { key: 'method' },
   { key: 'default', get: defaultCell },
+  { key: 'tools', get: jobToolsCell },
   { key: 'check', get: checkCell },
   { key: 'expires', from: 'expiresAt', format: 'time' },
 ];

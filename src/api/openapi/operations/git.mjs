@@ -26,7 +26,7 @@ const ACCOUNTS = [
     id: 'listGitAccounts',
     tag: 'Git',
     summary: 'List git accounts',
-    description: NO_SECRETS,
+    description: `${NO_SECRETS} \`jobTools\` names the CLI its projects' jobs can get, \`gh\` or \`glab\`, or why neither and what would fix that (\`connect\` another account, \`grant\` what its last test found missing, or \`test\` it).`,
     roles: READ,
   },
   {
@@ -170,7 +170,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'Read the git overview',
     description:
-      'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`).',
+      'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).',
     roles: READ,
   },
   ...ACCOUNTS,
@@ -181,6 +181,8 @@ export const GIT_OPERATIONS = [
     id: 'listGitMappings',
     tag: 'Git',
     summary: 'List the project mappings',
+    description:
+      "Each project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
     roles: READ,
   },
   {
@@ -189,7 +191,8 @@ export const GIT_OPERATIONS = [
     id: 'setGitMapping',
     tag: 'Git',
     summary: "Set a project's account and profile",
-    description: 'And whether its jobs get `gh` or `glab` signed in (`tools`).',
+    description:
+      "And whether its jobs get `gh` or `glab` signed in (`tools`), which the account it resolves to must allow: a GitHub App, or a GitLab token that can create project access tokens, on the host of the project's repository. Refused otherwise, with the reason.",
     roles: ADMIN,
     params: projectParams,
     body: mappingBody,

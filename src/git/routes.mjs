@@ -14,6 +14,7 @@ import { publicView } from '#services/git.mjs';
 import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
+import { accountView } from './job-tools.mjs';
 import { manageRoutes, projectRows } from './routes-manage.mjs';
 import { signForJob } from './signing.mjs';
 
@@ -57,7 +58,7 @@ const overview = async ctx => {
   const projects = await projectRows(ctx);
 
   return {
-    accounts: accounts.map(publicView),
+    accounts: accounts.map(accountView),
     profiles: profiles.map(publicView),
     projects,
   };
