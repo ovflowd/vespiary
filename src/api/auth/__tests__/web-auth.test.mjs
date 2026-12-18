@@ -13,9 +13,14 @@ let d;
 let cookie;
 before(async () => {
   d = await startTestDaemon();
+  const owner = await d.services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
   await d.services.webSessions.addCredential({
     id: 'cred',
     userLabel: 'laptop',
+    personId: owner.id,
     publicKey: new Uint8Array([1]),
   });
   const session = await d.services.webSessions.create({

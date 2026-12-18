@@ -51,7 +51,8 @@ const revokeAllSessions = async () => {
 const SessionRow = ({ session, onRevoke }) =>
   html`<tr>
     <th scope="row">
-      ${session.label ?? DASH}
+      ${session.person?.name ?? DASH}
+      <div class="muted small">${session.label ?? ''}</div>
       ${session.current ? html` <${Badge} tone="info" plain=${true}>this browser<//>` : null}
     </th>
     <td class="small truncate" title=${session.userAgent}>
@@ -107,7 +108,7 @@ export const SessionsPanel = () => {
       <${DataTable}
         card=${true}
         caption="Sessions"
-        columns=${['Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
+        columns=${['Person and passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
       >
         ${list.map(session => html`<${SessionRow} session=${session} onRevoke=${revoke} />`)}
       <//>

@@ -203,7 +203,7 @@ const registerDoctor = (io, program) => {
 const printSetupCode = (out, result) => {
   if (result.completed) {
     out.info(
-      'Setup is complete. Add passkeys from the dashboard or with `vespiary auth invite`.'
+      'Setup is complete. Add passkeys from the People page or with `vespiary people invite <name>`.'
     );
 
     return;

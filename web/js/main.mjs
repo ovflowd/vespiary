@@ -11,12 +11,7 @@ import { location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { trackStatus } from './lib/status.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
-import {
-  FirstPasskeyPage,
-  InvitePage,
-  LoginPage,
-  UnreachablePage,
-} from './pages/auth.mjs';
+import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
 import { JobPage } from './pages/job.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
@@ -30,6 +25,7 @@ import { RunnersPage } from './pages/runners.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
+import { FirstPasskeyPage } from './pages/setup/first-passkey.mjs';
 import { UpdatesPage } from './pages/updates.mjs';
 import { UsagePage } from './pages/usage.mjs';
 
@@ -93,7 +89,8 @@ const ROUTES = [
     () => html`<${Redirect} to="/integrations/agents" />`,
   ],
   ['/git', 'Integrations', () => html`<${Redirect} to="/integrations/git" />`],
-  ['/messaging', 'People', () => html`<${MessagingPage} />`],
+  ['/people', 'People', () => html`<${MessagingPage} />`],
+  ['/messaging', 'People', () => html`<${Redirect} to="/people" />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],
   [
     '/settings/:section',

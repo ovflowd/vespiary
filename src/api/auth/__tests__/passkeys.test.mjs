@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { createAuthModule } from '../index.mjs';
@@ -42,14 +44,15 @@ async function newSetupCode() {
 }
 
 /**
- * Completes first-run setup: the owner's "laptop" passkey, signed in on
- * `ownerBrowser`.
+ * Completes first-run setup: the owner Claudio's "laptop" passkey, signed in
+ * on `ownerBrowser`.
  */
 async function registerOwner() {
   const { body } = await newSetupCode();
   const result = await register(ownerBrowser, owner, {
     label: 'laptop',
     setupCode: body.code,
+    person: { name: 'Claudio' },
   });
   assert.equal(result.status, 201, JSON.stringify(result.body));
 }
@@ -146,7 +149,7 @@ describe('first-run setup', () => {
     const wrongOrigin = await register(
       ownerBrowser,
       createAuthenticator(),
-      { setupCode: body.code },
+      { setupCode: body.code, person: { name: 'Claudio' } },
       { origin: 'https://evil.example' }
     );
     assert.equal(wrongOrigin.status, 400);
@@ -156,12 +159,15 @@ describe('first-run setup', () => {
       createAuthenticator({ userVerification: false }),
       {
         setupCode: body.code,
+        person: { name: 'Claudio' },
       }
     );
     assert.equal(noUv.status, 400);
     assert.match(noUv.body.error.message, /verif/i);
     const passkeys = await d.services.webSessions.listCredentials();
     assert.equal(passkeys.length, 0);
+    const people = await d.services.people.list();
+    assert.equal(people.length, 0);
   });
 
   it('registers the first passkey with the setup code, signs in and closes setup', async () => {
@@ -170,6 +176,7 @@ describe('first-run setup', () => {
       body: {
         label: 'laptop',
         setupCode: body.code.toLowerCase().replace('-', ''),
+        person: { name: 'Claudio', identities: { telegram: ['123456'] } },
       },
     });
     assert.equal(options.status, 200);
@@ -189,6 +196,11 @@ describe('first-run setup', () => {
     assert.equal(verified.status, 201, JSON.stringify(verified.body));
     assert.equal(verified.body.signedIn, true);
     assert.equal(verified.body.passkey.label, 'laptop');
+    assert.equal(verified.body.passkey.person.name, 'Claudio');
+    const claudio = await d.services.people.get('Claudio');
+    assert.deepEqual(claudio.roles, ['owner']);
+    assert.deepEqual(claudio.identities, { telegram: ['123456'] });
+    assert.equal(verified.body.passkey.person.id, claudio.id);
 
     const cookie = ownerBrowser.setCookies.at(-1) ?? '';
     assert.match(cookie, /^vsp_session=/);
@@ -201,6 +213,10 @@ describe('first-run setup', () => {
     assert.equal(state.body.setup.completed, true);
     assert.equal(state.body.authenticated, true);
     assert.equal(state.body.user.actor, 'passkey:laptop');
+    assert.deepEqual(state.body.user.person, {
+      id: claudio.id,
+      name: 'Claudio',
+    });
 
     const replay = await ownerBrowser.json('/api/v1/auth/register/verify', {
       body: { ceremonyId: options.body.ceremonyId, response },
@@ -209,6 +225,117 @@ describe('first-run setup', () => {
 
     const audit = await d.services.audit.list({ action: 'auth.passkey.add' });
     assert.equal(audit.length, 1);
+    assert.equal(audit[0]?.data.person, 'Claudio');
+    const created = await d.services.audit.list({ action: 'person.create' });
+    assert.equal(created.length, 1);
+    assert.equal(created[0]?.target, claudio.id);
+  });
+
+  it('tells a right setup code the owners and the platforms with a channel', async () => {
+    const ana = await d.services.people.create({
+      name: 'Ana',
+      roles: ['owner'],
+    });
+    await d.services.people.create({ name: 'Bob', roles: ['member'] });
+    await d.services.settings.update('messaging', {
+      channels: [{ id: 'tg', platform: 'telegram' }],
+    });
+    const { body } = await newSetupCode();
+    const check = await ownerBrowser.json('/api/v1/auth/setup/check', {
+      body: { code: body.code },
+    });
+    assert.equal(check.status, 200, JSON.stringify(check.body));
+    assert.deepEqual(check.body.owners, [{ id: ana.id, name: 'Ana' }]);
+    assert.deepEqual(check.body.platforms, ['telegram']);
+  });
+
+  it('gives the first passkey to an owner who exists, adding nobody', async () => {
+    const ana = await d.services.people.create({
+      name: 'Ana',
+      roles: ['owner', 'approver'],
+      aliases: ['Anita'],
+    });
+    const { body } = await newSetupCode();
+    const result = await register(ownerBrowser, owner, {
+      label: 'phone',
+      setupCode: body.code,
+      person: 'anita',
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    assert.deepEqual(result.body.passkey.person, { id: ana.id, name: 'Ana' });
+    const people = await d.services.people.list();
+    assert.equal(people.length, 1);
+    const created = await d.services.audit.list({ action: 'person.create' });
+    assert.equal(created.length, 0);
+    const state = await d.services.webSessions.setupState();
+    assert.equal(state.completed, true);
+  });
+
+  it("refuses a first passkey that is nobody's, a member's, or a taken name's or chat id's", async () => {
+    await d.services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+      aliases: ['Bobby'],
+      identities: { telegram: ['42'] },
+    });
+    const { body } = await newSetupCode();
+    /** @type {[unknown, number, RegExp][]} */
+    const cases = [
+      [undefined, 400, /say who you are/],
+      ['Bob', 400, /not an owner/],
+      ['Nobody', 404, /not found/],
+      [{ name: 'bobby' }, 409, /already names Bob/],
+      [{ name: 'Ana', roles: ['member'] }, 400, /roles/],
+      [
+        { name: 'Ana', identities: { telegram: ['42'] } },
+        409,
+        /telegram identity 42 already belongs to Bob/,
+      ],
+    ];
+    for (const [person, status, message] of cases) {
+      const begun = await ownerBrowser.json('/api/v1/auth/register/options', {
+        body: { label: 'laptop', setupCode: body.code, person },
+      });
+      assert.equal(begun.status, status, JSON.stringify(person));
+      assert.match(begun.body.error.message, message);
+    }
+    const state = await d.services.webSessions.setupState();
+    assert.equal(state.completed, false);
+    const passkeys = await d.services.webSessions.listCredentials();
+    assert.equal(passkeys.length, 0);
+  });
+
+  it('adds no owner when the passkey fails to store', async () => {
+    const { body } = await newSetupCode();
+    const begun = await ownerBrowser.json('/api/v1/auth/register/options', {
+      body: {
+        label: 'laptop',
+        setupCode: body.code,
+        person: { name: 'Claudio', identities: { telegram: ['42'] } },
+      },
+    });
+    assert.equal(begun.status, 200, JSON.stringify(begun.body));
+    // Someone links the same chat id while the browser makes the passkey.
+    await d.services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+      identities: { telegram: ['42'] },
+    });
+    const result = await ownerBrowser.json('/api/v1/auth/register/verify', {
+      body: {
+        ceremonyId: begun.body.ceremonyId,
+        response: owner.register(begun.body.options, ownerBrowser.origin),
+      },
+    });
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.match(result.body.error.message, /telegram identity 42/);
+    const people = await d.services.people.list();
+    assert.deepEqual(
+      people.map(person => person.name),
+      ['Bob']
+    );
+    const state = await d.services.webSessions.setupState();
+    assert.equal(state.completed, false);
   });
 
   it('keeps setup closed afterwards', async () => {
@@ -302,47 +429,219 @@ describe('more passkeys', () => {
   });
   afterEach(stopDaemon);
 
-  it('adds a passkey from a signed-in session without a new session', async () => {
+  it("adds a passkey from a signed-in session, the caller's own unless it names a person", async () => {
     const cookiesBefore = ownerBrowser.setCookies.length;
     const result = await register(ownerBrowser, createAuthenticator(), {
       label: 'phone',
     });
     assert.equal(result.status, 201, JSON.stringify(result.body));
     assert.equal(result.body.signedIn, false);
+    assert.equal(result.body.passkey.person.name, 'Claudio');
     assert.equal(ownerBrowser.setCookies.length, cookiesBefore);
+
+    const ana = await d.services.people.create({ name: 'Ana' });
+    const forAna = await register(ownerBrowser, createAuthenticator(), {
+      label: 'yubikey',
+      person: 'Ana',
+    });
+    assert.equal(forAna.status, 201, JSON.stringify(forAna.body));
+    assert.equal(forAna.body.passkey.person.id, ana.id);
+    const unknown = await ownerBrowser.json('/api/v1/auth/register/options', {
+      body: { label: 'x', person: 'Nobody' },
+    });
+    assert.equal(unknown.status, 404);
+    const fresh = await ownerBrowser.json('/api/v1/auth/register/options', {
+      body: { label: 'x', person: { name: 'Eve' } },
+    });
+    assert.equal(fresh.status, 400);
+    assert.match(fresh.body.error.message, /add the person first/);
   });
 
-  it('registers through a one-time invite link created over the CLI socket', async () => {
+  it('invites a new person: adds them, and their passkey is theirs', async () => {
     const invited = await d.adminFetch('/api/v1/auth/invites', {
       method: 'POST',
-      body: { label: 'tablet', ttlHours: 2 },
+      body: { person: { name: 'Ana', roles: ['approver'] }, ttlHours: 2 },
     });
     const created = await json(invited);
-    assert.equal(created.status, 201);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.created, true);
+    assert.equal(created.body.person.name, 'Ana');
     assert.match(
       created.body.url,
       /^http:\/\/localhost:\d+\/#\/invite\/[\w-]+$/
     );
+    const ana = await d.services.people.get('Ana');
+    assert.deepEqual(ana.roles, ['approver']);
+    assert.equal(ana.id, created.body.person.id);
     const invites = await d.adminFetch('/api/v1/auth/invites');
     const listed = await json(invites);
     assert.equal(listed.body.invites.length, 1);
+    assert.deepEqual(listed.body.invites[0].person, {
+      id: ana.id,
+      name: 'Ana',
+    });
 
     const guest = createBrowser(d.url);
     const check = await guest.json('/api/v1/auth/invites/check', {
       body: { code: created.body.code },
     });
     assert.equal(check.status, 200);
-    assert.equal(check.body.label, 'tablet');
+    assert.deepEqual(check.body.person, { name: 'Ana' });
+    assert.equal(check.body.label, '');
+    const elsewhere = await guest.json('/api/v1/auth/register/options', {
+      body: { invite: created.body.code, person: 'Claudio' },
+    });
+    assert.equal(elsewhere.status, 400);
+    const result = await register(guest, createAuthenticator(), {
+      invite: created.body.code,
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    assert.equal(result.body.passkey.label, 'passkey');
+    assert.deepEqual(result.body.passkey.person, { id: ana.id, name: 'Ana' });
+    assert.equal(result.body.signedIn, true);
+    const state = await guest.json('/api/v1/auth/state');
+    assert.deepEqual(state.body.user.person, { id: ana.id, name: 'Ana' });
+    const reuse = await register(createBrowser(d.url), createAuthenticator(), {
+      invite: created.body.code,
+    });
+    assert.equal(reuse.status, 401);
+    const audit = await d.services.audit.list({ action: 'person.create' });
+    assert.equal(audit[0]?.target, ana.id);
+    assert.equal(audit[0]?.actor, 'cli');
+  });
+
+  it('invites a person who exists, by name, and refuses one who does not', async () => {
+    const ana = await d.services.people.create({ name: 'Ana' });
+    const created = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: 'ana', label: 'tablet' },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.created, false);
+    assert.deepEqual(created.body.person, { id: ana.id, name: 'Ana' });
+    const guest = createBrowser(d.url);
     const result = await register(guest, createAuthenticator(), {
       invite: created.body.code,
     });
     assert.equal(result.status, 201, JSON.stringify(result.body));
     assert.equal(result.body.passkey.label, 'tablet');
-    assert.equal(result.body.signedIn, true);
-    const reuse = await register(createBrowser(d.url), createAuthenticator(), {
-      invite: created.body.code,
+    assert.equal(result.body.passkey.person.id, ana.id);
+
+    const unknown = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: 'Nobody' },
     });
-    assert.equal(reuse.status, 401);
+    assert.equal(unknown.status, 404);
+    const taken = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: { name: 'Ana' } },
+    });
+    assert.equal(taken.status, 409);
+    const people = await d.services.people.list();
+    assert.equal(people.length, 2);
+  });
+
+  it('withdraws open invites with their person', async () => {
+    const created = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: { name: 'Ana' } },
+    });
+    assert.equal(created.status, 201);
+    const removed = await ownerBrowser.fetch('/api/v1/people/Ana', {
+      method: 'DELETE',
+    });
+    assert.equal(removed.status, 204);
+    const invites = await d.services.webSessions.listInvites();
+    assert.equal(invites.length, 0);
+    const guest = createBrowser(d.url);
+    const check = await guest.json('/api/v1/auth/invites/check', {
+      body: { code: created.body.code },
+    });
+    assert.equal(check.status, 404);
+  });
+
+  it('audits an invite and its withdrawal under one id, with its person', async () => {
+    const created = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: { name: 'Ana' } },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.match(created.body.idHash, /^[0-9a-f]{16}$/);
+    const revoked = await ownerBrowser.json(
+      `/api/v1/auth/invites/${created.body.idHash}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+    const [made] = await d.services.audit.list({
+      action: 'auth.invite.create',
+    });
+    const [withdrawn] = await d.services.audit.list({
+      action: 'auth.invite.revoke',
+    });
+    assert.equal(made?.data.idHash, created.body.idHash);
+    assert.equal(withdrawn?.target, created.body.idHash);
+    assert.equal(withdrawn?.data.person, 'Ana');
+  });
+
+  it('refuses an invite without a person, as an older member stores it', async () => {
+    // A cluster member still on the version before passkeys had people.
+    const older = openStore({ driver: 'sqlite', path: d.daemon.ctx.paths.db });
+    try {
+      await older.run(
+        'INSERT INTO registration_invites (code_hash, label, expires_at) VALUES (?, ?, ?)',
+        [hash('sha256', 'old-code'), 'tablet', Date.now() + 60_000]
+      );
+    } finally {
+      await older.close();
+    }
+    const guest = createBrowser(d.url);
+    const check = await guest.json('/api/v1/auth/invites/check', {
+      body: { code: 'old-code' },
+    });
+    assert.equal(check.status, 404);
+    const begun = await guest.json('/api/v1/auth/register/options', {
+      body: { invite: 'old-code' },
+    });
+    assert.equal(begun.status, 401);
+  });
+
+  it('renames a passkey and moves it to another person', async () => {
+    const ana = await d.services.people.create({ name: 'Ana' });
+    const phone = createAuthenticator();
+    await register(ownerBrowser, phone, { label: 'phone' });
+    const renamed = await ownerBrowser.json(
+      `/api/v1/auth/passkeys/${encodeURIComponent(phone.id)}`,
+      { method: 'PATCH', body: { label: "Ana's phone" } }
+    );
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+    assert.equal(renamed.body.label, "Ana's phone");
+    assert.equal(renamed.body.person.name, 'Claudio');
+    const moved = await ownerBrowser.json(
+      `/api/v1/auth/passkeys/${encodeURIComponent(phone.id)}`,
+      { method: 'PATCH', body: { person: 'Ana' } }
+    );
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.deepEqual(moved.body.person, { id: ana.id, name: 'Ana' });
+    assert.equal(moved.body.label, "Ana's phone");
+    const empty = await ownerBrowser.json(
+      `/api/v1/auth/passkeys/${encodeURIComponent(phone.id)}`,
+      { method: 'PATCH', body: {} }
+    );
+    assert.equal(empty.status, 400);
+    const missing = await ownerBrowser.json('/api/v1/auth/passkeys/nope', {
+      method: 'PATCH',
+      body: { label: 'x' },
+    });
+    assert.equal(missing.status, 404);
+    const audit = await d.services.audit.list({
+      action: 'auth.passkey.update',
+    });
+    assert.equal(audit.length, 2);
+    const rename = audit.find(
+      entry => /** @type {any} */ (entry.data.from)?.label === 'phone'
+    );
+    assert.equal(rename?.data.label, "Ana's phone");
+    const move = audit.find(entry => entry.data.person === 'Ana');
+    assert.deepEqual(move?.data.from, {
+      label: "Ana's phone",
+      person: 'Claudio',
+      personId: renamed.body.person.id,
+    });
   });
 
   it('lists passkeys and refuses to remove the last one from the web', async () => {
@@ -359,6 +658,7 @@ describe('more passkeys', () => {
       'laptop'
     );
     assert.equal('publicKey' in listed.body.passkeys[0], false);
+    assert.equal(listed.body.passkeys[0].person.name, 'Claudio');
 
     for (const passkey of listed.body.passkeys.filter(
       (/** @type {any} */ item) => !item.current
@@ -378,6 +678,59 @@ describe('more passkeys', () => {
       }
     );
     assert.equal(last.status, 409);
+    assert.match(last.body.error.message, /last passkey/);
+  });
+
+  it('removes a person with their passkeys and sessions, but never the last passkeys from the web', async () => {
+    const invite = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: { name: 'Ana' } },
+    });
+    const anaKey = createAuthenticator();
+    const anaBrowser = createBrowser(d.url);
+    await register(anaBrowser, anaKey, { invite: invite.body.code });
+    const second = await ownerBrowser.json('/api/v1/auth/invites', {
+      body: { person: 'Ana' },
+    });
+    assert.equal(second.status, 201);
+
+    const self = await ownerBrowser.json('/api/v1/people/Claudio', {
+      method: 'DELETE',
+    });
+    assert.equal(self.status, 204, JSON.stringify(self.body));
+    const passkeys = await d.services.webSessions.listCredentials();
+    assert.deepEqual(
+      passkeys.map(passkey => passkey.id),
+      [anaKey.id]
+    );
+    const signedOut = await ownerBrowser.fetch('/api/v1/status');
+    assert.equal(signedOut.status, 401);
+    await signedOut.body?.cancel();
+    const audit = await d.services.audit.list({ action: 'person.delete' });
+    assert.equal(audit[0]?.data.passkeys, 1);
+
+    const refused = await anaBrowser.json('/api/v1/people/Ana', {
+      method: 'DELETE',
+    });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error.message, /removing Ana .*last passkey/);
+    const stillThere = await d.services.people.get('Ana');
+    assert.equal(stillThere.name, 'Ana');
+    const fromCli = await d.adminFetch('/api/v1/people/Ana', {
+      method: 'DELETE',
+    });
+    assert.equal(fromCli.status, 204);
+    const none = await d.services.webSessions.listCredentials();
+    assert.equal(none.length, 0);
+    const invites = await d.services.webSessions.listInvites();
+    assert.equal(invites.length, 0);
+  });
+
+  it('removes a person with no passkeys from the web', async () => {
+    await d.services.people.create({ name: 'Bob' });
+    const removed = await ownerBrowser.fetch('/api/v1/people/Bob', {
+      method: 'DELETE',
+    });
+    assert.equal(removed.status, 204);
   });
 });
 
@@ -447,6 +800,11 @@ describe('sessions', () => {
     await afterwards.body?.cancel();
     const own = await ownerBrowser.json('/api/v1/auth/state');
     assert.equal(own.body.authenticated, false);
+  });
+
+  it('names the person of each session', async () => {
+    const listed = await ownerBrowser.json('/api/v1/auth/sessions');
+    assert.equal(listed.body.sessions[0].person.name, 'Claudio');
   });
 
   it('lets the CLI socket remove the last passkey', async () => {

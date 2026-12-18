@@ -16,7 +16,9 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   sandbox.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
 - Back up the master key somewhere other than the store's backups.
-- Give a role (owner, approver, member or observer) only to people you would give a shell to.
+- Give a role (owner, approver, member or observer) only to people you would give a shell to, and
+  invite to the dashboard only people you would give admin to: every passkey is an admin, whatever
+  its person's roles.
 - Read `vespiary audit` and `logs/gate-audit.jsonl` from time to time.
 
 ## Who can do what
@@ -24,7 +26,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | Who                         | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                              |
 | --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                               |
-| Dashboard users             | A passkey. There are no passwords.                                                              | Everything (admin)                                                                                                                                                                                                                                                               |
+| Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | Everything (admin), whatever the person's roles                                                                                                                                                                                                                                  |
 | API and MCP clients         | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                         |
 | A person's own MCP client   | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, deny approvals but never approve one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
 | The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                  |
@@ -84,8 +86,33 @@ fetch from `cdn.redoc.ly` with text.
 
 The first passkey needs a one-time setup code, valid for 30 minutes. Only an admin can get one,
 with `vespiary setup-code`, and the daemon logs one when it starts until setup is done. Setup closes
-once the first passkey exists. More passkeys come from a signed-in session or an invite link, which
-works once and is valid for 24 hours, or 1 hour to 30 days with `vespiary auth invite --ttl`.
+once the first passkey exists. A right code also tells the browser the owners' names and the
+platforms that have a chat channel, so the wizard can ask who you are.
+
+Each passkey belongs to a person, and goes with them: removing a person removes their passkeys, the
+sessions those started and their open invites. The first passkey is the owner's: an owner
+`vespiary init` added, or one the wizard adds with the name you give, in the same step as the
+passkey. More passkeys come from a signed-in session, for yourself or a person you name, or from an
+invite link for a person, who is added first when they are new. An invite works once, is valid for
+24 hours, or 1 hour to 30 days with `vespiary people invite <name> --ttl`, is shown once, and only
+an admin can create one. Whoever opens it adds a passkey, and its page names whose, so send it
+privately.
+
+**Every passkey signs in as an admin, whatever its person's roles.** Roles only decide what a person
+may do from chat ([messaging.md](messaging.md#permissions)), so an invited `member` or `observer`
+gets the whole dashboard. Invite only people you would give that to. Whose passkey it is is what an
+admin said, not something the passkey proves: any admin can add a passkey for any person, or move
+one to another person. That is harmless while every passkey is an admin, and must change before
+dashboard rights follow roles.
+
+The dashboard refuses to remove the last passkey, or the person who holds every passkey left, since
+nobody could sign in afterwards; the CLI's socket may, and can always make a new invite. Passkeys
+registered before passkeys belonged to people, and invites still open then, went to the first
+person with the owner role, or to an owner named after the first passkey when there was none:
+check that they belong to whom they should (`vespiary auth passkeys`, `vespiary auth move`). During a
+rolling upgrade of a cluster, a member still on an older version stores passkeys and invites without
+a person: those passkeys sign in but the People page doesn't list them, and those invites don't
+work, until the next start of a member gives them to the owner.
 
 Wrong setup codes are limited to 20 per client address, so one stranger can't lock you out, and to
 200 in total, which stops guesses spread over many addresses. Both count the last 15 minutes.
@@ -95,7 +122,9 @@ Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. One las
 `dashboard.sessionTtlHours` from its last use, and at most 30 days from sign-in. Requests that
 change something must come from an origin in `dashboard.origins`, or from loopback when that list
 is empty. `vespiary auth logout-all` ends every session, and `vespiary auth revoke <id>` removes a
-passkey and its sessions.
+passkey and its sessions. Adding, changing and removing passkeys, invites and people is audited,
+with the person each passkey belongs to. The log names a dashboard user `passkey:<name>`, so
+renaming or moving a passkey records its old name and person too.
 
 ## Node tunnels
 

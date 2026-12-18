@@ -261,6 +261,41 @@ Each release's notes are its section of this file (see
   its sides, since the scrolling list cut the rest off. The ring is now drawn inside the tab, whole,
   in each theme's focus colour.
 
+- Passkeys and invites belong to people, and moved from the Security page to People: each person's
+  card lists their passkeys, when each was last used and their open invites, with Edit (rename, or
+  move to another person) and remove, Add a passkey here on your own card, and Invite. Invite a
+  person picks someone listed or adds someone new with a name and roles, and the link's passkey is
+  theirs; it still works once, expires, is shown once, is audited and needs an admin. Removing a
+  person removes their passkeys, those passkeys' sessions and their open invites. The dashboard
+  still refuses to remove the last passkey, and now the person who holds every passkey left too.
+  Every passkey still signs in as an admin, whatever its person's roles, which the People page,
+  the invite and [security](docs/security.md#the-dashboard) now say. The Security page keeps
+  Sessions, API tokens, Command gate, Commit signing and Audit log, links to People, and sends its
+  old Passkeys and Invites tabs there; People is at `#/people`, and `#/messaging` goes there.
+- First-run setup asks who you are once the setup code is right, and makes the first passkey the
+  owner's: an owner `vespiary init` added, or a new owner with your name and, on a platform that
+  already has a chat channel, your chat account, added in the same step. A chat account someone
+  else has is refused before your device makes the passkey.
+  `POST /auth/setup/check` returns the owners and those platforms, and
+  `POST /auth/register/options` takes `person`: needed with a setup code, an id or name from a
+  signed-in session (the caller's own person by default), refused with an invite.
+- Two browsers registering the first passkey with the same setup code at once could both get in
+  on PostgreSQL. Only one transaction can now close setup, and the other is refused.
+- Upgrading gives every passkey and open invite to the first person with the owner role, or to an
+  owner named after the first passkey when nobody has the role, so check whose they are with
+  `vespiary auth passkeys` and fix them with `vespiary auth move <id> <person>` or the passkey's
+  Edit. Nothing is removed. During a rolling upgrade of a cluster, the passkeys and invites a member
+  still on an older version stores have no person: the next start of any member gives them to the
+  owner too.
+- `POST /auth/invites` takes `person`, a person's id or name or `{ name, roles }` to add one, and
+  `label` became optional; `vespiary auth invite` needs `--person`. New:
+  `vespiary people invite <name>` (`--role` adds them first), `vespiary people passkeys <name>`,
+  `vespiary auth rename`, `vespiary auth move` and `PATCH /auth/passkeys/:id`. Passkeys, invites
+  and sessions list their person, and `GET /auth/state` the signed-in person. A new invite returns
+  its `idHash`, which its creation and withdrawal are audited under, with its person; renaming or
+  moving a passkey audits its old name and person too, since the log names dashboard users by
+  passkey.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

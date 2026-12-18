@@ -107,7 +107,10 @@ The rest are groups of subcommands:
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
-  `link`, `unlink`, `link-code`, `rm`
+  `link`, `unlink`, `link-code`, `rm` (their passkeys and invites go too), and their dashboard
+  passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's and their
+  open invites, `invite <name>` makes a one-time link that adds a passkey for them (`--role` adds
+  them first, `--ttl`, `--label`)
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
@@ -124,8 +127,9 @@ The rest are groups of subcommands:
   `--persistent`, `--allow-public`, `--allow-internal`, `--job-timeout`, `--memory`,
   `--cpu`, `--disk-floor`, `--work-folder` ([runners.md](runners.md#github-actions-runners))
 - `tokens`, API tokens: `ls`, `create`, `revoke`
-- `auth`, dashboard access: `passkeys`, `revoke`, `invite`, `invites`, `uninvite`, `sessions`,
-  `logout`, `logout-all`
+- `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
+  person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
+  `sessions`, `logout`, `logout-all`
 - `secrets`, encrypted: `ls`, `add`, `rotate`, `rm`
 - `security`, the command gate: `rules`, `log` for recent decisions, and `check` for a dry run
   (`vespiary security check git push --force`)
@@ -159,9 +163,10 @@ Most dashboard pages match the group of the same name. The others:
   the board.
 - Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,
   `projects sources`, `runners` and `messaging`.
-- People: `people`.
+- People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
+  a passkey.
 - Settings: `config set|edit|reset`, or the group commands above.
-- Security: `auth`, `tokens`, `security log` and `audit`.
+- Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
 
 Only the passkey ceremonies (registering a passkey, signing in and out) need a browser, since the
 CLI authenticates through the socket or a token.

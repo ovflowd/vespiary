@@ -78,8 +78,9 @@ export const ChannelsPanel = () => {
 };
 
 /**
- * The humans Vespiary talks to. Chat channels moved to the Integrations page;
- * links to the old Channels tab go there.
+ * The humans Vespiary talks to, and the passkeys that sign them in to the
+ * dashboard. Chat channels moved to the Integrations page; links to the old
+ * Channels tab go there.
  *
  * @returns {Markup} The page
  */
@@ -95,7 +96,7 @@ export const MessagingPage = () => {
 
   return html`<${PageHeader}
       title="People"
-      description="The humans Vespiary talks to, their roles and the chat identities that reach them."
+      description="The humans Vespiary talks to: their roles, the chat identities that reach them, and the passkeys and invites that sign them in to this dashboard."
     >
       <a class="button" href=${href('/integrations/chat')}>Chat channels</a>
     <//>

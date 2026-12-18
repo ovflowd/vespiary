@@ -112,6 +112,8 @@ const sessionAuth = async (sessionId, deps) => {
     via: 'web',
     sessionHash: session.idHash,
     credentialId: session.credentialId,
+    personId: session.personId,
+    personName: session.personName,
   };
 };
 

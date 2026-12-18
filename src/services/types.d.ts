@@ -16,7 +16,7 @@ import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
 import type { createKvService } from './kv.mjs';
 import type { createLeasesService } from './leases.mjs';
-import type { AccountTester } from './models.d.ts';
+import type { AccountTester, Identities, PersonRole } from './models.d.ts';
 import type { createNodesService } from './nodes.mjs';
 import type { createPeopleService } from './people.mjs';
 import type { createProjectsService } from './projects.mjs';
@@ -157,6 +157,75 @@ export type TokensService = ReturnType<typeof createTokensService>;
 export type UsageService = ReturnType<typeof createUsageService>;
 export type UsageWindowsService = ReturnType<typeof createUsageWindowsService>;
 export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
+
+export interface WebSession {
+  idHash: string;
+  credentialId: string | null;
+  userLabel: string | null;
+  /** The person whose passkey started the session. */
+  personId: string | null;
+  personName: string | null;
+  createdAt: number;
+  expiresAt: number;
+  lastSeenAt: number;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export interface WebAuthnCredential {
+  /** The base64url credential id. */
+  id: string;
+  userLabel: string;
+  /**
+   * Whose passkey it is; null only for one a cluster member on an older
+   * version stored, until the next start gives it the owner.
+   */
+  personId: string | null;
+  personName: string | null;
+  publicKey: Buffer;
+  counter: number;
+  transports: string[];
+  aaguid: string | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export interface SetupState {
+  completed: boolean;
+  codeActive: boolean;
+  codeExpiresAt: number | null;
+}
+
+/** An open invite to register a passkey, as `listInvites` shows it. */
+export interface Invite {
+  /** A prefix of the code's digest, which withdraws it. */
+  idHash: string;
+  /** The passkey name it suggests; may be empty. */
+  label: string;
+  expiresAt: number;
+  /**
+   * Whose passkey it adds; null only for one a cluster member on an older
+   * version stored, until the next start gives it the owner.
+   */
+  person: { id: string; name: string } | null;
+}
+
+/** What the operations on people's passkeys and invites need. */
+export interface WebPeopleDeps extends ServiceDeps {
+  people: PeopleService;
+}
+
+/**
+ * Who a passkey or an invite is for: a person's id, name or alias, or a new
+ * person to add.
+ */
+export type PersonTarget =
+  | string
+  | {
+      name: string;
+      roles?: PersonRole[];
+      identities?: Identities;
+    };
 
 export interface Services {
   settings: SettingsService;

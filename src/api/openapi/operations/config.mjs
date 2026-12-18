@@ -280,6 +280,8 @@ const PEOPLE = [
     id: 'deletePerson',
     tag: 'People',
     summary: 'Remove a person',
+    description:
+      "With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
     roles: ADMIN,
     params: idParams,
     status: 204,

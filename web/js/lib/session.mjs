@@ -39,6 +39,25 @@ const WEBAUTHN_MESSAGES = /** @type {Record<string, string>} */ ({
     'This authenticator cannot store a passkey with a PIN or biometric check. Try another one.',
 });
 
+/** User-agent patterns and the device name each suggests, first match wins. */
+const DEVICES = /** @type {const} */ ([
+  [/iPhone/, 'iPhone'],
+  [/iPad/, 'iPad'],
+  [/Android/, 'Android phone'],
+  [/Mac OS X/, 'Mac'],
+  [/Windows/, 'Windows PC'],
+  [/Linux/, 'Linux PC'],
+]);
+
+/**
+ * A sensible default name for the passkey being created on this device.
+ *
+ * @returns {string} e.g. `iPhone`, or `this device`
+ */
+export const deviceLabel = () =>
+  DEVICES.find(([pattern]) => pattern.test(navigator.userAgent))?.[1] ??
+  'this device';
+
 /** null until the first answer from /auth/state. */
 export const authState = signal(/** @type {AuthState | null} */ (null));
 /** Why /auth/state did not answer, until it does. */

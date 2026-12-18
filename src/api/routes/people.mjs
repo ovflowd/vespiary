@@ -4,7 +4,7 @@ import { PLATFORMS } from '#config/constants.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
-import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -97,7 +97,9 @@ const updatePerson = async (ctx, request) => {
 };
 
 /**
- * Deletes a person (admin only) and audits it under their name.
+ * Deletes a person (admin only) with their passkeys and invites, and audits it
+ * under their name. From the dashboard, a person holding the last passkeys
+ * stays: removing them would lock everybody out.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -106,13 +108,15 @@ const updatePerson = async (ctx, request) => {
  */
 const deletePerson = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
-  const person = await ctx.services.people.get(id);
+  const auth = authOf(request);
+  const { person, passkeys } = await ctx.services.people.remove(id, {
+    keepLastPasskey: auth.via === 'web',
+  });
 
-  await ctx.services.people.remove(person.id);
   await audit(ctx.services, request, {
     action: 'person.delete',
     target: person.id,
-    data: { name: person.name },
+    data: { name: person.name, passkeys },
   });
 
   reply.status(204);

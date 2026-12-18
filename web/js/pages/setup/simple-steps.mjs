@@ -158,8 +158,9 @@ export const PeopleStep = () => {
 
   return html`<div class="stack">
     <p>
-      Add yourself as <strong>owner</strong>, and anyone else who should talk to
-      Vespiary. <${LinkAdvice} platforms=${platforms} />
+      Your passkey made you the <strong>owner</strong>. Add anyone else who
+      should talk to Vespiary, or invite them to the dashboard.
+      <${LinkAdvice} platforms=${platforms} />
     </p>
     <${PeoplePanel}
       compact=${true}
@@ -187,8 +188,8 @@ export const DoneStep = () =>
       <li><a href=${href('/')}>Overview</a></li>
       <li><a href=${href('/queue')}>Queue a job</a></li>
       <li>
-        <a href=${href('/security?tab=invites')}
-          >Invite another passkey (phone, second laptop)</a
+        <a href=${href('/people')}
+          >Add a passkey on another device, or invite someone</a
         >
       </li>
       <li><a href=${href('/settings')}>Fine-tune settings</a></li>

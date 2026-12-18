@@ -372,9 +372,14 @@ describe('OAuth for /mcp', () => {
 
   before(async () => {
     d = await startTestDaemon({ modules: [createMcpModule()] });
+    const owner = await d.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
     await d.services.webSessions.addCredential({
       id: 'cred',
       userLabel: 'laptop',
+      personId: owner.id,
       publicKey: new Uint8Array([1]),
     });
     for (const which of ['main', 'other']) {

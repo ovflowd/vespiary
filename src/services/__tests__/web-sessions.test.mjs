@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { SESSION_MAX_AGE_MS } from '../constants.mjs';
+
+/**
+ * Two browsers registering the first passkey with the same setup code at
+ * once. A few pooled connections open first: from a cold pool, the second
+ * connection only opens once the first transaction has committed, and the
+ * race never happens.
+ *
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t - The services
+ * @param {[any, any]} owners - Who each says the owner is
+ * @returns {Promise<string[]>} How each ended, `in` or an error code, sorted
+ */
+const raceFirstPasskeys = async (t, owners) => {
+  await Promise.all(
+    [1, 2, 3].map(() =>
+      t.store.tx(async () => {
+        await t.store.get('SELECT 1 AS one');
+        await sleep(30);
+      })
+    )
+  );
+  await t.services.webSessions.createSetupCode();
+  const results = await Promise.allSettled(
+    owners.map((person, index) =>
+      t.services.webSessions.addFirstPasskey({
+        credential: {
+          id: `key-${index}`,
+          userLabel: `key ${index}`,
+          publicKey: new Uint8Array([1]),
+        },
+        person,
+      })
+    )
+  );
+
+  return results
+    .map(result => (result.status === 'fulfilled' ? 'in' : result.reason.code))
+    .toSorted();
+};
 
 for (const driver of DRIVERS) {
   describe(`web sessions service (${driver})`, () => {
@@ -16,13 +55,20 @@ for (const driver of DRIVERS) {
     afterEach(() => t.cleanup());
 
     it('hashed sessions with sliding expiry, setup code, invites and credentials', async () => {
+      const owner = await t.services.people.create({
+        name: 'Owner',
+        roles: ['owner'],
+      });
       const credential = await t.services.webSessions.addCredential({
         id: 'cred-1',
         userLabel: 'laptop',
+        personId: owner.id,
         publicKey: new Uint8Array([1, 2, 3]),
         transports: ['internal'],
       });
       assert.deepEqual([...credential.publicKey], [1, 2, 3]);
+      assert.equal(credential.personId, owner.id);
+      assert.equal(credential.personName, 'Owner');
       const { sessionId, expiresAt } = await t.services.webSessions.create({
         credentialId: 'cred-1',
         ttlMs: 10 * 60_000,
@@ -36,6 +82,8 @@ for (const driver of DRIVERS) {
         ttlMs: 10 * 60_000,
       });
       assert.equal(session?.userLabel, 'laptop');
+      assert.equal(session?.personId, owner.id);
+      assert.equal(session?.personName, 'Owner');
       assert.equal(session?.expiresAt, t.clock.now() + 10 * 60_000);
       t.clock.advance(9 * 60_000);
       const slid = await t.services.webSessions.verify(sessionId, {
@@ -74,7 +122,10 @@ for (const driver of DRIVERS) {
         String(setup?.code).toLowerCase().replace('-', '')
       );
       assert.equal(right, true);
-      await t.services.webSessions.completeSetup();
+      const closed = await t.services.webSessions.completeSetup();
+      assert.equal(closed, true);
+      const again = await t.services.webSessions.completeSetup();
+      assert.equal(again, false, 'only one call closes setup');
       const done = await t.services.webSessions.verifySetupCode(
         String(setup?.code)
       );
@@ -83,13 +134,15 @@ for (const driver of DRIVERS) {
       assert.equal(noMore, null);
 
       const invite = await t.services.webSessions.createInvite({
+        personId: owner.id,
         label: 'phone',
         ttlMs: 1000,
       });
       const checked = await t.services.webSessions.checkInvite(invite.code);
       assert.equal(checked?.label, 'phone');
+      assert.deepEqual(checked?.person, { id: owner.id, name: 'Owner' });
       const consumed = await t.services.webSessions.consumeInvite(invite.code);
-      assert.deepEqual(consumed, { label: 'phone' });
+      assert.deepEqual(consumed, { label: 'phone', personId: owner.id });
       const twice = await t.services.webSessions.consumeInvite(invite.code);
       assert.equal(twice, null);
     });
@@ -119,6 +172,7 @@ for (const driver of DRIVERS) {
       const alice = await t.services.people.create({ name: 'Alice' });
       for (let round = 0; round < 10; round++) {
         const invite = await t.services.webSessions.createInvite({
+          personId: alice.id,
           label: `phone-${round}`,
         });
         const consumed = await Promise.all([
@@ -135,6 +189,100 @@ for (const driver of DRIVERS) {
       }
       const person = await t.services.people.get(alice.id);
       assert.equal(person.identities.telegram?.length, 10);
+    });
+
+    it('lets one of two racing first passkeys in, with a new owner', async () => {
+      const ended = await raceFirstPasskeys(t, [
+        { name: 'Alice' },
+        { name: 'Mallory' },
+      ]);
+      assert.deepEqual(ended, ['E_CONFLICT', 'in']);
+      const owners = await t.services.people.withRoles(['owner']);
+      assert.equal(owners.length, 1, 'the loser adds no owner');
+      const passkeys = await t.services.webSessions.listCredentials();
+      assert.equal(passkeys.length, 1);
+      const state = await t.services.webSessions.setupState();
+      assert.equal(state.completed, true);
+    });
+
+    it('lets one of two racing first passkeys in, for an existing owner', async () => {
+      await t.services.people.create({ name: 'Ana', roles: ['owner'] });
+      const ended = await raceFirstPasskeys(t, ['Ana', 'Ana']);
+      assert.deepEqual(ended, ['E_CONFLICT', 'in']);
+      const passkeys = await t.services.webSessions.listCredentials();
+      assert.equal(passkeys.length, 1);
+    });
+
+    it('keeps the last passkey when removals race, whoever holds it', async () => {
+      const ana = await t.services.people.create({ name: 'Ana' });
+      const bob = await t.services.people.create({ name: 'Bob' });
+      for (const person of [ana, bob]) {
+        const id = person.name === 'Ana' ? 'a' : 'b';
+        await t.services.webSessions.addCredential({
+          id,
+          userLabel: id,
+          personId: person.id,
+          publicKey: new Uint8Array([1]),
+        });
+      }
+      const results = await Promise.allSettled([
+        t.services.webSessions.removeCredential('a', { keepLast: true }),
+        t.services.people.remove('Bob', { keepLastPasskey: true }),
+      ]);
+      assert.deepEqual(results.map(result => result.status).toSorted(), [
+        'fulfilled',
+        'rejected',
+      ]);
+      const left = await t.services.webSessions.listCredentials();
+      assert.equal(left.length, 1);
+      const unchecked = await t.services.webSessions.removeCredential(
+        left[0]?.id ?? ''
+      );
+      assert.equal(unchecked.id, left[0]?.id);
+    });
+
+    it("renames and moves passkeys, never to someone who doesn't exist", async () => {
+      const ana = await t.services.people.create({ name: 'Ana' });
+      const bob = await t.services.people.create({ name: 'Bob' });
+      await t.services.webSessions.addCredential({
+        id: 'key',
+        userLabel: 'key',
+        personId: ana.id,
+        publicKey: new Uint8Array([1]),
+      });
+      const moved = await t.services.webSessions.updateCredential('key', {
+        personId: bob.id,
+        userLabel: 'yubikey',
+      });
+      assert.equal(moved.after.personName, 'Bob');
+      assert.equal(moved.after.userLabel, 'yubikey');
+      assert.equal(moved.before.personName, 'Ana');
+      assert.equal(moved.before.userLabel, 'key');
+      const mine = await t.services.webSessions.listCredentials({
+        personId: bob.id,
+      });
+      assert.equal(mine.length, 1);
+      await assert.rejects(
+        t.services.webSessions.updateCredential('key', { personId: 'pe_x' }),
+        { code: 'E_NOT_FOUND' }
+      );
+      await assert.rejects(
+        t.services.webSessions.addCredential({
+          id: 'other',
+          userLabel: 'x',
+          personId: 'pe_x',
+          publicKey: new Uint8Array([1]),
+        }),
+        { code: 'E_NOT_FOUND' }
+      );
+      await assert.rejects(
+        t.services.webSessions.createInvite({ personId: 'pe_x' }),
+        { code: 'E_NOT_FOUND' }
+      );
+      const invites = await t.services.webSessions.listInvites({
+        personId: bob.id,
+      });
+      assert.equal(invites.length, 0);
     });
   });
 }

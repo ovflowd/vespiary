@@ -2,6 +2,7 @@ import { hash, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { notFound } from '#core/errors.mjs';
 import { newShortCode, randomToken } from '#core/ids.mjs';
 
 import {
@@ -12,7 +13,14 @@ import {
 } from './constants.mjs';
 import { fromFlag, num, parseInput } from './utils.mjs';
 
-/** @import { ServiceDeps, SetupState } from './types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Invite, ServiceDeps, SetupState } from './types.d.ts' */
+
+const inviteSchema = z.strictObject({
+  personId: z.string().min(1).max(64),
+  label: z.string().trim().max(100).default(''),
+  ttlMs: z.number().int().positive().optional(),
+});
 
 /**
  * Compares two hex digests in constant time.
@@ -118,43 +126,95 @@ export const verifySetupCode = async ({ store, clock }, code) => {
 };
 
 /**
- * Marks setup complete, which retires the setup code for good.
+ * Marks setup complete, which retires the setup code for good. Only one call
+ * closes it: the row stays locked until its transaction ends, and a second
+ * call, waiting on that lock, finds it closed, on PostgreSQL's READ COMMITTED
+ * too.
  *
  * @param {ServiceDeps} deps - The store
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether this call closed setup, false when it
+ * was closed already
  */
 export const completeSetup = async ({ store }) => {
-  await store.run(
+  const result = await store.run(
     `INSERT INTO setup_state (id, completed, setup_code_hash, setup_code_expires_at) VALUES (1, 1, NULL, NULL)
-     ON CONFLICT (id) DO UPDATE SET completed = 1, setup_code_hash = NULL, setup_code_expires_at = NULL`
+     ON CONFLICT (id) DO UPDATE SET completed = 1, setup_code_hash = NULL, setup_code_expires_at = NULL
+     WHERE setup_state.completed = 0`
   );
+
+  return result.changes > 0;
+};
+
+const SELECT_INVITES =
+  'SELECT i.*, p.name AS person_name FROM registration_invites i LEFT JOIN people p ON p.id = i.person_id';
+
+/**
+ * The prefix of an invite code's digest that identifies it in lists, the
+ * audit log and `revokeInvite`.
+ *
+ * @param {string} codeHash - The code's SHA-256, in hex
+ * @returns {string} The prefix
+ */
+const idHashOf = codeHash => codeHash.slice(0, 16);
+
+/**
+ * Maps a `registration_invites` row joined with its person's name.
+ *
+ * @param {Row} row - The row
+ * @returns {Invite} The invite, identified by a digest prefix
+ */
+const toInvite = row => ({
+  idHash: idHashOf(row.code_hash),
+  label: row.label,
+  expiresAt: Number(row.expires_at),
+  person: row.person_id ? { id: row.person_id, name: row.person_name } : null,
+});
+
+/**
+ * Issues an invite to register a passkey for a person.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {{ personId: string, label?: string, ttlMs?: number }} input - Whose
+ * passkey it adds, a name to suggest for it, and how long the invite stays
+ * valid
+ * @returns
+ * {Promise<{ code: string, idHash: string, expiresAt: number, label: string }>}
+ * The invite code, shown once, and the digest prefix that identifies it
+ */
+export const createInvite = async ({ store, clock }, input) => {
+  const data = parseInput(inviteSchema, input, 'invite');
+  const code = randomToken(INVITE_CODE_BYTES);
+  const expiresAt = clock.now() + (data.ttlMs ?? INVITE_TTL_MS);
+  const person = await store.get('SELECT id FROM people WHERE id = ?', [
+    data.personId,
+  ]);
+
+  if (!person) {
+    throw notFound(`person ${data.personId} not found`);
+  }
+
+  const codeHash = hash('sha256', code);
+
+  await store.run(
+    'INSERT INTO registration_invites (code_hash, label, person_id, expires_at) VALUES (?, ?, ?, ?)',
+    [codeHash, data.label, data.personId, expiresAt]
+  );
+
+  return { code, idHash: idHashOf(codeHash), expiresAt, label: data.label };
 };
 
 /**
- * Issues an invite to register another passkey.
+ * An open invite by its code, or null when unknown or expired.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {{ label: string, ttlMs?: number }} input - Whose passkey it is,
- * and how long the invite stays valid
- * @returns {Promise<{ code: string, expiresAt: number, label: string }>} The
- * invite code, shown once
+ * @param {string} code - The invite code
+ * @returns {Promise<Row | undefined>} The row
  */
-export const createInvite = async ({ store, clock }, input) => {
-  const label = parseInput(
-    z.string().trim().min(1).max(100),
-    input.label,
-    'invite label'
-  );
-  const code = randomToken(INVITE_CODE_BYTES);
-  const expiresAt = clock.now() + (input.ttlMs ?? INVITE_TTL_MS);
-
-  await store.run(
-    'INSERT INTO registration_invites (code_hash, label, expires_at) VALUES (?, ?, ?)',
-    [hash('sha256', code), label, expiresAt]
-  );
-
-  return { code, expiresAt, label };
-};
+const openInvite = ({ store, clock }, code) =>
+  store.get(`${SELECT_INVITES} WHERE i.code_hash = ? AND i.expires_at > ?`, [
+    hash('sha256', code),
+    clock.now(),
+  ]);
 
 /**
  * Checks an invite without using it up; `consumeInvite` once registration
@@ -162,20 +222,13 @@ export const createInvite = async ({ store, clock }, input) => {
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} code - The invite code
- * @returns {Promise<{ label: string, expiresAt: number } | null>} The
- * invite, or null when unknown or expired
+ * @returns {Promise<Invite | null>} The invite, or null when unknown or
+ * expired
  */
-export const checkInvite = async ({ store, clock }, code) => {
-  const row = await store.get(
-    'SELECT * FROM registration_invites WHERE code_hash = ?',
-    [hash('sha256', code)]
-  );
+export const checkInvite = async (deps, code) => {
+  const row = await openInvite(deps, code);
 
-  if (!row || Number(row.expires_at) <= clock.now()) {
-    return null;
-  }
-
-  return { label: row.label, expiresAt: Number(row.expires_at) };
+  return row ? toInvite(row) : null;
 };
 
 /**
@@ -183,55 +236,65 @@ export const checkInvite = async ({ store, clock }, code) => {
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} code - The invite code
- * @returns {Promise<{ label: string } | null>} The invite's label, or null
- * when unknown or expired
+ * @returns {Promise<{ label: string, personId: string | null } | null>} The
+ * invite's label and person, or null when unknown or expired
  */
 export const consumeInvite = async ({ store, clock }, code) => {
   const row = await store.get(
-    'DELETE FROM registration_invites WHERE code_hash = ? AND expires_at > ? RETURNING label',
+    'DELETE FROM registration_invites WHERE code_hash = ? AND expires_at > ? RETURNING label, person_id',
     [hash('sha256', code), clock.now()]
   );
 
-  return row ? { label: row.label } : null;
+  return row ? { label: row.label, personId: row.person_id ?? null } : null;
 };
 
 /**
- * Lists the open invites, soonest to expire first.
+ * Lists the open invites, soonest to expire first, or one person's.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @returns {Promise<{ idHash: string, label: string, expiresAt: number }[]>}
- * The invites, identified by a digest prefix
+ * @param {{ personId?: string }} [filter] - Only this person's invites
+ * @returns {Promise<Invite[]>} The invites, identified by a digest prefix
  */
-export const listInvites = async ({ store, clock }) => {
+export const listInvites = async ({ store, clock }, filter = {}) => {
+  const person = filter.personId ? ' AND i.person_id = ?' : '';
   const rows = await store.all(
-    'SELECT * FROM registration_invites WHERE expires_at > ? ORDER BY expires_at',
-    [clock.now()]
+    `${SELECT_INVITES} WHERE i.expires_at > ?${person} ORDER BY i.expires_at`,
+    filter.personId ? [clock.now(), filter.personId] : [clock.now()]
   );
 
-  return rows.map(row => ({
-    idHash: /** @type {string} */ (row.code_hash).slice(0, 16),
-    label: row.label,
-    expiresAt: Number(row.expires_at),
-  }));
+  return rows.map(toInvite);
 };
 
 /**
  * Withdraws an open invite by the `idHash` that `listInvites` shows.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idHash - The invite's digest prefix
- * @returns {Promise<boolean>} Whether an invite was removed
+ * @returns {Promise<Invite | null>} The removed invite, or null when there
+ * was none
  */
-export const revokeInvite = async ({ store }, idHash) => {
+export const revokeInvite = (deps, idHash) => {
   const prefix = parseInput(
     z.string().regex(/^[0-9a-f]{16}$/),
     idHash,
     'invite id'
   );
-  const result = await store.run(
-    'DELETE FROM registration_invites WHERE code_hash LIKE ?',
-    [`${prefix}%`]
-  );
 
-  return result.changes > 0;
+  return deps.tx.run(async () => {
+    const row = await deps.store.get(
+      `${SELECT_INVITES} WHERE i.code_hash LIKE ?`,
+      [`${prefix}%`]
+    );
+
+    if (!row) {
+      return null;
+    }
+
+    await deps.store.run(
+      'DELETE FROM registration_invites WHERE code_hash = ?',
+      [row.code_hash]
+    );
+
+    return toInvite(row);
+  });
 };

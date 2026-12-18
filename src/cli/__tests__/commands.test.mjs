@@ -1031,30 +1031,80 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.match(code.code, /^\w{4}-\w{4}$/);
     const passkeys = await json(['auth', 'passkeys']);
     assert.deepEqual(passkeys.passkeys, []);
+    const noPerson = await fails(['auth', 'invite', '--label', 'phone']);
+    assert.match(noPerson, /--person/);
+    const unknown = await fails(['people', 'invite', 'Zed']);
+    assert.match(unknown, /person Zed not found/);
     const invite = await json([
-      'auth',
+      'people',
       'invite',
+      'Zed',
+      '--role',
+      'approver',
       '--label',
       'phone',
       '--ttl',
       '2h',
     ]);
     assert.equal(invite.label, 'phone');
+    assert.equal(invite.created, true);
+    assert.equal(invite.person.name, 'Zed');
     assert.match(invite.url, /#\/invite\//);
+    const zed = await json(['people', 'show', 'Zed']);
+    assert.deepEqual(zed.roles, ['approver']);
+    const text = await ok(['auth', 'invite', '--person', 'zed']);
+    assert.match(text.stdout, /#\/invite\//);
+    assert.match(text.stdout, /adds a passkey for Zed, with full admin rights/);
+    const badRole = await fails(['people', 'invite', 'Yan', '--role', 'boss']);
+    assert.match(badRole, /role/);
+    const access = await json(['people', 'passkeys', 'Zed']);
+    assert.deepEqual(access.passkeys, []);
+    assert.equal(access.invites.length, 2);
+    assert.equal(access.invites[0].person.name, 'Zed');
+    const shown = await ok(['people', 'passkeys', 'Zed']);
+    assert.match(shown.stdout, /Zed has no passkey/);
     const invites = await json(['auth', 'invites']);
-    assert.equal(invites.invites.length, 1);
-    const withdrawn = await json([
-      'auth',
-      'uninvite',
-      invites.invites[0].idHash,
-    ]);
-    assert.equal(withdrawn.revoked, true);
+    assert.equal(invites.invites.length, 2);
+    const listed = await ok(['auth', 'invites']);
+    assert.match(listed.stdout, /PERSON/);
+    for (const open of invites.invites) {
+      const withdrawn = await json(['auth', 'uninvite', open.idHash]);
+      assert.equal(withdrawn.revoked, true);
+    }
     const remaining = await json(['auth', 'invites']);
     assert.deepEqual(remaining.invites, []);
     const sessions = await json(['auth', 'sessions']);
     assert.deepEqual(sessions.sessions, []);
     const revoked = await json(['auth', 'logout-all', '--yes']);
     assert.equal(revoked.revoked, 0);
+  });
+
+  it('renames passkeys, moves them between people and removes them with their person', async () => {
+    const zed = await d.services.people.get('Zed');
+    const yan = await d.services.people.create({ name: 'Yan' });
+    await d.services.webSessions.addCredential({
+      id: 'cli-key',
+      userLabel: 'key',
+      personId: zed.id,
+      publicKey: new Uint8Array([1]),
+    });
+    const renamed = await json(['auth', 'rename', 'cli-key', 'yubikey']);
+    assert.equal(renamed.label, 'yubikey');
+    const moved = await ok(['auth', 'move', 'cli-key', 'Yan']);
+    assert.match(moved.stdout, /passkey yubikey is Yan's now/);
+    const own = await json(['people', 'passkeys', 'Yan']);
+    assert.deepEqual(
+      own.passkeys.map((/** @type {any} */ passkey) => passkey.label),
+      ['yubikey']
+    );
+    const all = await ok(['auth', 'passkeys']);
+    assert.match(all.stdout, /yubikey\s+Yan/);
+    const missing = await fails(['auth', 'move', 'cli-key', 'Nobody']);
+    assert.match(missing, /not found/);
+    await ok(['people', 'rm', 'Yan', '--yes']);
+    const gone = await d.services.webSessions.getCredential('cli-key');
+    assert.equal(gone, null);
+    assert.equal(yan.name, 'Yan');
   });
 
   it('prints usage and the audit log', async () => {

@@ -668,8 +668,17 @@ describe('CLI parity with the dashboard', () => {
       await run(['tokens', 'revoke', token.id], { check: true });
 
       await run(['auth', 'passkeys'], { check: true });
+      await run(['auth', 'rename', 'no-such-passkey', 'phone']);
+      await run(['auth', 'move', 'no-such-passkey', 'alice']);
       await run(['auth', 'revoke', 'no-such-passkey', '--yes']);
-      await run(['auth', 'invite', '--label', 'phone'], { check: true });
+      await run(['auth', 'invite', '--person', 'alice', '--label', 'phone'], {
+        check: true,
+      });
+      await run(['people', 'invite', 'bob', '--role', 'member'], {
+        check: true,
+      });
+      await run(['people', 'passkeys', 'bob'], { check: true });
+      await run(['people', 'rm', 'bob', '--yes'], { check: true });
       const invites = await json(['auth', 'invites']);
       await run(['auth', 'uninvite', invites.invites[0].idHash], {
         check: true,

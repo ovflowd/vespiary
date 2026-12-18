@@ -15,6 +15,7 @@ import {
 import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { registerAccessCommands } from './people-access.mjs';
 import {
   PERSON_NAME,
   registerIdentityCommands,
@@ -367,21 +368,24 @@ export const registerPeopleCommands = (io, program) => {
   const people = program
     .command('people')
     .description(
-      'humans: roles, aliases, descriptions, permissions and chat identities'
+      'humans: roles, aliases, descriptions, permissions, chat identities and dashboard passkeys'
     );
 
   registerPeople(io, people);
   registerAllow(io, people);
   registerIdentityCommands(io, people);
+  registerAccessCommands(io, people);
 
   const rm = people
     .command('rm')
     .alias('remove')
     .argument('<name>', PERSON_NAME)
-    .description('remove a person');
+    .description('remove a person, with their passkeys and invites');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
-    await ctx.confirm(`Remove ${name}?`);
+    await ctx.confirm(
+      `Remove ${name}? Their dashboard passkeys and open invites go too.`
+    );
 
     const client = await ctx.client();
 

@@ -27,10 +27,10 @@ say: hover, focus or tap it to read it.
 | Updates      | Versions of the agent CLIs, system tools and Vespiary per node, agent CLI updates, and the commands for the rest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Projects     | Import a project: pick a Git account and search its repositories and branches, pick a file remote and browse to a folder, or type a git URL or local folder. Edit, pull and remove projects; a file project's edit form has its sync options and last snapshot. The File remotes tab adds SFTP, SCP and Samba servers, pins host keys and tests them; the Write-backs tab shows each write back, every file it changes, and how it ended                                                                                                                                                               |
 | Integrations | Every connection to something outside, by section: All (each integration's status, what uses it, Test, Sign in, Disconnect), Agents (provider accounts: add, test, weight, enable, remove, usage limits left, and Sign in, which runs the provider's login on the node and shows its link and code), Git (accounts, commit profiles, each repository's account and profile, the checks), File remotes (SFTP, SCP, Samba), CI (GitHub Actions runner pools) and Chat (channels with guided setup per platform, the WhatsApp QR, groups, test messages). Add integration picks a kind and opens its form |
-| People       | People, roles, permissions, identities, link codes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| People       | People, roles, permissions, identities, link codes; each person's passkeys (rename, move, remove) and invite links, and Invite a person, new or listed                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Settings     | Every settings section as a form generated from its schema, with reset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Security     | Passkeys, invites, sessions, API tokens, the command gate, the commit signer, the audit log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Setup wizard | The first-run wizard: passkey, agents, accounts (with Sign in for CLI-login accounts), first project, chat channel, people                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Security     | Sessions, API tokens, the command gate, the commit signer, the audit log; passkeys and invites are on People                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Setup wizard | The first-run wizard: your passkey and who you are (the owner), agents, accounts (with Sign in for CLI-login accounts), first project, chat channel, people                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Integrations
 
@@ -72,8 +72,9 @@ pools using a git account must be removed first. Runner pools appear only to adm
 Runners page, which keeps their slots, jobs and logs.
 
 The pages that moved keep working: `#/accounts` opens Integrations → Agents and `#/git` opens
-Integrations → Git (with its `?tab=`). Messaging & people became People (`#/messaging`), and its
-old Channels tab opens Integrations → Chat.
+Integrations → Git (with its `?tab=`). Messaging & people became People (`#/people`, and
+`#/messaging` still opens it), and its old Channels tab opens Integrations → Chat. Security's old
+Passkeys and Invites tabs open People.
 
 The board, requests and replies, approval summaries and job results show their Markdown formatted:
 paragraphs, headings, bold, italic, strikethrough, code, lists, links, quotes, rules and tables.
@@ -217,11 +218,28 @@ Every page, with fictional demo data. The pictures follow your light or dark the
 
 Once the daemon runs, `vespiary setup-code` prints a setup code (valid 30 minutes). The daemon also
 logs one when it starts, and `vespiary init` prints one when it starts the daemon itself. Open the
-dashboard, enter the code, name the passkey, and confirm with your device. The setup wizard then
-walks through the rest; every step can be skipped and done later.
+dashboard and enter the code. The first passkey is the owner's, so the wizard asks who you are: the
+owner `vespiary init` added, or your name, and your chat account on a platform that already has a
+channel, which adds you to People as the owner. Name the passkey and confirm with your device. The
+setup wizard then walks through the rest; every step can be skipped and done later.
 
-More devices: from a signed-in session, Security → Passkeys → Add a passkey on this device, or
-Security → Invites, which gives a link valid for one passkey (`vespiary auth invite` does the same).
+## People and passkeys
+
+Every passkey belongs to a person, and the People page shows each person's passkeys, when each was
+last used, and their open invites. **Every passkey signs in with full admin rights, whatever the
+person's roles**: roles only decide what someone may do from chat
+([messaging.md](messaging.md#permissions)). So invite only people you would make an admin.
+
+- **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
+- **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new
+  with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
+  days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
+- **Edit** renames a passkey or moves it to another person; the trash button removes it and ends
+  its sessions. Removing a person removes their passkeys and open invites too.
+
+The dashboard never removes the last passkey, or the person holding every passkey left: nobody could
+sign in afterwards. `vespiary auth revoke` and `vespiary people rm` on the server can, and
+`vespiary people invite` lets you back in.
 
 ## Reaching it
 

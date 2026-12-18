@@ -397,35 +397,6 @@ export interface RequestPoster {
   limit?: number;
 }
 
-export interface WebSession {
-  idHash: string;
-  credentialId: string | null;
-  userLabel: string | null;
-  createdAt: number;
-  expiresAt: number;
-  lastSeenAt: number;
-  ip: string | null;
-  userAgent: string | null;
-}
-
-export interface WebAuthnCredential {
-  /** The base64url credential id. */
-  id: string;
-  userLabel: string;
-  publicKey: Buffer;
-  counter: number;
-  transports: string[];
-  aaguid: string | null;
-  createdAt: number;
-  lastUsedAt: number | null;
-}
-
-export interface SetupState {
-  completed: boolean;
-  codeActive: boolean;
-  codeExpiresAt: number | null;
-}
-
 export interface Board {
   text: string;
   updatedAt: number | null;

@@ -34,6 +34,7 @@ import {
   toFlag,
   toJson,
 } from './utils.mjs';
+import { removeAccessOf } from './web-credentials.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -381,17 +382,32 @@ const update = async (deps, idOrName, patch) => {
 };
 
 /**
- * Removes a person, looked up by id or name.
+ * Removes a person, looked up by id or name, with their passkeys, the
+ * sessions those started and their open invites: whoever is gone from People
+ * can no longer sign in. With `keepLastPasskey`, a person holding every
+ * passkey left stays, since removing them would lock everybody out of the
+ * dashboard.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
- * @returns {Promise<void>}
+ * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to remove the
+ * last passkeys
+ * @returns {Promise<{ person: Person, passkeys: number }>} Who was removed,
+ * and how many passkeys went with them
  */
-const remove = async (deps, idOrName) => {
-  const person = await get(deps, idOrName);
+const remove = (deps, idOrName, options = {}) =>
+  deps.tx.run(async () => {
+    await lockPeople(deps);
 
-  await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
-};
+    const person = await get(deps, idOrName, { lock: true });
+    const passkeys = await removeAccessOf(deps, person, {
+      keepLast: options.keepLastPasskey,
+    });
+
+    await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
+
+    return { person, passkeys };
+  });
 
 /**
  * Links a chat identity to a person.

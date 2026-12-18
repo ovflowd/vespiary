@@ -27,7 +27,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | ------------ | ------------------------------------------------------------------------------------------------ |
 | providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage    |
 | security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer       |
-| auth         | Passkeys, the setup code, invites and web sessions                                               |
+| auth         | Passkeys (each a person's), the setup code, invites and web sessions                             |
 | mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through         |
 | cluster      | Leader election, node health and the routes satellites use                                       |
 | git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get            |

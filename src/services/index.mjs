@@ -49,6 +49,7 @@ export const createServices = options => {
     { settings },
     options.approvals
   );
+  const people = createPeopleService(deps);
 
   return {
     settings,
@@ -60,7 +61,7 @@ export const createServices = options => {
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService(deps),
     board: createBoardService(deps),
-    people: createPeopleService(deps),
+    people,
     approvals,
     runners: createRunnersService(deps, {
       secrets: secretsService,
@@ -80,7 +81,7 @@ export const createServices = options => {
     tokens: createTokensService(deps),
     audit: createAuditService(deps),
     eventsLog: createEventsLogService(deps),
-    webSessions: createWebSessionsService(deps),
+    webSessions: createWebSessionsService(deps, { people }),
     kv: createKvService(deps),
     leases: createLeasesService(deps),
     health: {
