@@ -235,13 +235,15 @@ const post = async (deps, input) => {
  * Lists requests with their replies, newest first.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ status?: 'open' | 'closed', limit?: number, before?: string }}
- * [query] - A status filter and a page cursor
+ * @param
+ * {{ status?: 'open' | 'closed', limit?: number, before?: string, personId?: string }}
+ * [query] - A status filter, a page cursor, and the person who posted them
  * @returns {Promise<HumanRequest[]>} The requests
  */
 const list = async (deps, query = {}) => {
   const { where, params } = whereClause([
     query.status && ['status = ?', query.status],
+    query.personId && ['person_id = ?', query.personId],
     query.before && ['id < ?', query.before],
   ]);
   const rows = await deps.store.all(
@@ -487,11 +489,17 @@ const markDelivered = async ({ store, clock }, replyId) => {
  * How many requests are open.
  *
  * @param {ServiceDeps} deps - The store
+ * @param {{ personId?: string }} [query] - Only those this person posted
  * @returns {Promise<number>} The count
  */
-const countOpen = async ({ store }) => {
+const countOpen = async ({ store }, query = {}) => {
+  const { where, params } = whereClause([
+    ["status = 'open'"],
+    query.personId && ['person_id = ?', query.personId],
+  ]);
   const row = await store.get(
-    "SELECT COUNT(*) AS n FROM requests WHERE status = 'open'"
+    `SELECT COUNT(*) AS n FROM requests ${where}`,
+    params
   );
 
   return Number(row?.n ?? 0);

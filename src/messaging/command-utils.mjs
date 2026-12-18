@@ -1,6 +1,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
-import { effectivePermissions, may } from '#services/permissions.mjs';
+import { may } from '#services/permissions.mjs';
+import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { MIN_JOB_ID_CHARS, RECENT_JOBS_SCANNED } from './constants.mjs';
 import { shortId } from './format.mjs';
@@ -114,23 +115,9 @@ export const resolveQueueJob = async (ctx, arg) => {
  * @returns {Promise<(job: Job) => boolean>} True for a job they may see
  */
 export const jobVisibility = async ctx => {
-  const { projects } = effectivePermissions(ctx.person);
+  const scope = await readableProjects(ctx.services.projects, ctx.person);
 
-  if (projects === null) {
-    return () => true;
-  }
-
-  const known = await ctx.services.projects.list();
-  const visible = new Set(
-    known
-      .filter(
-        project =>
-          projects.includes(project.id) || projects.includes(project.name)
-      )
-      .map(project => project.id)
-  );
-
-  return job => visible.has(job.projectId);
+  return job => seesProject(scope, job.projectId);
 };
 
 /**

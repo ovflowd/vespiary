@@ -17,7 +17,7 @@ import { api } from '../lib/api.mjs';
 import { truncate } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason } from '../lib/rights.mjs';
+import { deniedReason, isProjectLimited } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { RequestDetail } from './requests/request-detail.mjs';
@@ -148,7 +148,11 @@ export const RequestsPage = ({ id }) => {
 
   return html`<${PageHeader}
       title="Requests"
-      description="Messages for the orchestrator from people and agents, and the answers."
+      description=${
+        isProjectLimited()
+          ? 'Your messages for the orchestrator, and the answers. Others’ may be about any project, so you see only yours.'
+          : 'Messages for the orchestrator from people and agents, and the answers.'
+      }
     >
       <${ComposeButton} onClick=${() => setComposing(true)} />
     <//>

@@ -14,8 +14,14 @@ globalThis.document = /** @type {any} */ ({
 });
 
 const { authState } = await import('../session.mjs');
-const { DENIED, deniedReason, isAdmin, pageAllowed } =
-  await import('../rights.mjs');
+const {
+  DENIED,
+  deniedReason,
+  isAdmin,
+  isProjectLimited,
+  pageAllowed,
+  pageRefusal,
+} = await import('../rights.mjs');
 const { navGroups } = await import('../../components/layout.mjs');
 const { JobActions } = await import('../../components/job-actions.mjs');
 
@@ -116,6 +122,20 @@ describe('dashboard rights', () => {
     );
     assert.ok(!paths(MEMBER).includes('/people'));
     assert.ok(paths(MEMBER).includes('/queue'));
+  });
+
+  it('keeps a person limited to some projects off the pages of every project', () => {
+    assert.equal(isProjectLimited(SCOPED), true);
+    assert.equal(isProjectLimited(MEMBER), false);
+    assert.equal(isProjectLimited(OWNER), false);
+    assert.equal(pageRefusal('/orchestrator', SCOPED), 'projects');
+    assert.equal(pageRefusal('/orchestrator/worker', SCOPED), 'projects');
+    assert.equal(pageRefusal('/settings', SCOPED), 'owner');
+    assert.equal(pageRefusal('/queue', SCOPED), null);
+    assert.equal(pageRefusal('/orchestrator', MEMBER), null);
+    assert.ok(!paths(SCOPED).includes('/orchestrator'));
+    assert.ok(paths(SCOPED).includes('/queue'));
+    assert.ok(paths(MEMBER).includes('/orchestrator'));
   });
 
   it('says why an action is refused, project by project', () => {

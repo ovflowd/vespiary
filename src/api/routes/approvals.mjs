@@ -9,6 +9,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
+import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
@@ -32,7 +33,8 @@ export const waitQuery = z.object({
 });
 
 /**
- * Approvals filtered by state, newest first.
+ * Approvals filtered by state, newest first; those of the caller's projects'
+ * jobs only, when it is limited to some.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -40,7 +42,11 @@ export const waitQuery = z.object({
  */
 const listApprovals = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const approvals = await ctx.services.approvals.list(query);
+  const projectIds = await readScope(ctx.services, authOf(request));
+  const approvals = await ctx.services.approvals.list({
+    ...query,
+    projectIds,
+  });
 
   return { approvals };
 };
@@ -55,7 +61,7 @@ const listApprovals = async (ctx, request) => {
 const getApproval = (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
 
-  return ctx.services.approvals.get(ref);
+  return visibleApproval(ctx.services, authOf(request), ref);
 };
 
 /**
@@ -127,6 +133,9 @@ const decide = action =>
   async function decideHandler(ctx, request) {
     const { ref } = validate(refParams, request.params, 'params');
     const auth = authOf(request);
+
+    await visibleApproval(ctx.services, auth, ref);
+
     const approval = await ctx.services.approvals.decide(ref, {
       approve: action === 'approve',
       by: auth.actor,

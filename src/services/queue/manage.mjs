@@ -18,11 +18,13 @@ import { toJob } from '../job-model.mjs';
 import {
   forUpdate,
   fromJson,
+  inProjects,
   num,
   parseInput,
   prioritySchema,
   sqlList,
   toJson,
+  whereClause,
 } from '../utils.mjs';
 import {
   endRank,
@@ -174,34 +176,45 @@ export const enqueue = async (deps, input, actor) => {
 
 /**
  * The queue view: jobs a node holds first, then queued jobs in scheduling
- * order, then parked ones; queued jobs carry their 1-based position.
+ * order, then parked ones; queued jobs carry their 1-based position. With
+ * `projectIds` it is the queue of those projects alone, positions included,
+ * so it tells nothing of the jobs of others.
  *
  * @param {QueueDeps} deps - The store and projects
- * @param {{ state?: JobState | JobState[], project?: string }} [query]
- * - States (default queued, leased, running and parked) and a project
+ * @param
+ * {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null }}
+ * [query] - States (default queued, leased, running and parked), a project,
+ * and the projects a person may read
  * @returns {Promise<(Job & { position?: number })[]>} The jobs
  */
 export const list = async (deps, query = {}) => {
   const states =
     query.state === undefined ? [...QUEUE_STATES] : [query.state].flat();
-  let where = `state IN ${sqlList(states)}`;
-  /** @type {string[]} */
-  const params = [...states];
+  let projectId = null;
 
   if (query.project) {
     const project = await deps.projects.get(query.project);
 
-    where += ' AND project_id = ?';
-    params.push(project.id);
+    projectId = project.id;
   }
 
+  const { where, params } = whereClause([
+    [`state IN ${sqlList(states)}`, ...states],
+    projectId && ['project_id = ?', projectId],
+    inProjects('project_id', query.projectIds),
+  ]);
   const rows = await deps.store.all(
-    `SELECT * FROM jobs WHERE ${where}
+    `SELECT * FROM jobs ${where}
      ORDER BY CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END, priority DESC, rank ASC, created_at ASC
      LIMIT ${QUEUE_LIST_LIMIT}`,
     params
   );
-  const queued = await queuedOrder(deps);
+  const allQueued = await queuedOrder(deps);
+  const queued = query.projectIds
+    ? allQueued.filter(row =>
+        query.projectIds?.includes(/** @type {string} */ (row.project_id))
+      )
+    : allQueued;
   const order = new Map(queued.map((row, index) => [row.id, index + 1]));
 
   return rows.map(row => {

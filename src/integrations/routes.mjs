@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import {
+  requireAdmin,
+  requireRead,
+  requireWholeRead,
+} from '#api/auth/guard.mjs';
 import {
   actorOf,
   audit,
@@ -132,7 +136,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/integrations',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: list,
   },
   {
@@ -144,7 +148,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/integrations/:id',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: show,
   },
   {

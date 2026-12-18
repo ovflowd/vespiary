@@ -5,6 +5,7 @@ import {
   requireAdmin,
   requireRead,
   requireRole,
+  requireWholeRead,
 } from '#api/auth/guard.mjs';
 import { authOf, mountRoutes, validate } from '#api/helpers.mjs';
 import { assertLeasedBy, nodeOf, requireNode } from '#cluster/binding.mjs';
@@ -160,10 +161,11 @@ const nodeRelease = async (ctx, request) => {
 export const registerGitRoutes = async (app, ctx) => {
   const admin = requireAdmin();
   const read = requireRead();
+  const whole = requireWholeRead();
   const node = requireNode(ctx.config);
   /** @type {RouteSpec<GitRouteContext>[]} */
   const routes = [
-    { method: 'GET', url: '/git', preHandler: read, handler: overview },
+    { method: 'GET', url: '/git', preHandler: whole, handler: overview },
     { method: 'GET', url: '/git/doctor', preHandler: read, handler: doctor },
     {
       method: 'POST',
@@ -183,7 +185,7 @@ export const registerGitRoutes = async (app, ctx) => {
       preHandler: node,
       handler: nodeRelease,
     },
-    ...manageRoutes({ admin, read }),
+    ...manageRoutes({ admin, read, whole }),
   ];
   mountRoutes(app, ctx, routes);
 };

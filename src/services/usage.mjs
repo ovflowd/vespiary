@@ -5,7 +5,12 @@ import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { USAGE_GROUPS } from './constants.mjs';
-import { bindOperations, parseInput, whereClause } from './utils.mjs';
+import {
+  bindOperations,
+  jobInProjects,
+  parseInput,
+  whereClause,
+} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -96,7 +101,7 @@ const groupKey = (by, value) => {
 /**
  * The WHERE clause of a usage query.
  *
- * @param {UsageQuery} query - The time window and job
+ * @param {UsageQuery} query - The time window, job and projects
  * @returns {{ where: string, params: SqlValue[] }}
  * The clause and its parameters
  */
@@ -105,6 +110,7 @@ const usageWhere = query =>
     ['at >= ?', query.since ?? 0],
     query.until !== undefined && ['at < ?', query.until],
     query.jobId && ['job_id = ?', query.jobId],
+    jobInProjects('job_id', query.projectIds),
   ]);
 
 /**

@@ -63,6 +63,10 @@ export type LeasedJob = Job & { leaseToken: string };
 export interface JobQuery {
   state?: JobState | JobState[];
   project?: string;
+  /** Only jobs of these projects, by id: what a person may read. */
+  projectIds?: readonly string[] | null;
+  /** Only these jobs. */
+  ids?: readonly string[];
   parentId?: string;
   createdBy?: string;
   before?: string;
@@ -337,6 +341,8 @@ export interface UsageQuery {
   since?: number;
   until?: number;
   jobId?: string;
+  /** Only the usage of jobs of these projects, by id: what a person may read. */
+  projectIds?: readonly string[] | null;
 }
 
 export interface AuditEntry {

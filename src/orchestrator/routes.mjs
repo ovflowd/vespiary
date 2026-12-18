@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
 import { providerId } from '#config/fields.mjs';
 import {
@@ -198,7 +198,7 @@ const idOfParams = request => validate(idParams, request.params, 'params').id;
  * @returns {void}
  */
 const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
-  app.get(`${prefix}/status`, { preHandler: requireRead() }, request =>
+  app.get(`${prefix}/status`, { preHandler: requireWholeRead() }, request =>
     statusOf(ctx, fleet, idOf(request))
   );
 
@@ -261,7 +261,7 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
 const registerFleet = (app, ctx, fleet) => {
   const { settings } = ctx.services;
 
-  app.get('/orchestrators', { preHandler: requireRead() }, async () => {
+  app.get('/orchestrators', { preHandler: requireWholeRead() }, async () => {
     const section = await settings.get('orchestrator');
     const orchestrators = [];
     for (const spec of orchestratorSpecs(section)) {

@@ -3,7 +3,7 @@
   "info": {
     "title": "Vespiary API",
     "version": "0.1.0",
-    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role                                                        |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
+    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role                                                        |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -195,7 +195,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`).",
         "responses": {
           "200": {
             "description": "OK",
@@ -214,7 +214,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/board": {
@@ -224,7 +225,7 @@
           "Status"
         ],
         "summary": "Read the status board and each orchestrator's section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nThe whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
         "responses": {
           "200": {
             "description": "OK",
@@ -243,7 +244,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "put": {
         "operationId": "setBoard",
@@ -298,7 +300,7 @@
           "Status"
         ],
         "summary": "Report tokens and cost",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nGrouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nGrouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
         "parameters": [
           {
             "name": "by",
@@ -353,7 +355,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/usage/limits": {
@@ -485,7 +488,7 @@
           "Events"
         ],
         "summary": "Follow the events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nServer-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nServer-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.",
         "parameters": [
           {
             "name": "since",
@@ -545,7 +548,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/events/recent": {
@@ -555,7 +559,7 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNewest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.",
         "parameters": [
           {
             "name": "limit",
@@ -605,7 +609,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/queue": {
@@ -615,7 +620,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age.",
         "parameters": [
           {
             "name": "state",
@@ -662,7 +667,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "post": {
         "operationId": "enqueueJob",
@@ -1258,7 +1264,7 @@
           "Jobs"
         ],
         "summary": "List jobs in every state",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNewest first, a page at a time. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, a page at a time. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`.",
         "parameters": [
           {
             "name": "state",
@@ -1361,7 +1367,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}": {
@@ -1371,7 +1378,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\n`pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1403,7 +1410,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "delete": {
         "operationId": "deleteJob",
@@ -1449,7 +1457,7 @@
           "Jobs"
         ],
         "summary": "Read a job's output",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1509,7 +1517,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}/log": {
@@ -1519,7 +1528,7 @@
           "Jobs"
         ],
         "summary": "Read a job's stderr log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1579,7 +1588,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}/result": {
@@ -1589,7 +1599,7 @@
           "Jobs"
         ],
         "summary": "Read a job's result report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\nThe agent's `result.md`. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1623,7 +1633,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}/usage": {
@@ -1633,7 +1644,7 @@
           "Jobs"
         ],
         "summary": "Report a job's token usage",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\nIn total and per model. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIn total and per model. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1665,7 +1676,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}/samples": {
@@ -1675,7 +1687,7 @@
           "Jobs"
         ],
         "summary": "Read a job's CPU and memory samples",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`.\n\nA job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nA job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1727,7 +1739,8 @@
           "observer",
           "operator",
           "agent"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/delete": {
@@ -1834,7 +1847,7 @@
           "Requests"
         ],
         "summary": "List requests",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy status, newest first, paged with `before` and `limit`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy status, newest first, paged with `before` and `limit`.",
         "parameters": [
           {
             "name": "status",
@@ -1886,7 +1899,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "post": {
         "operationId": "postRequest",
@@ -1967,7 +1981,7 @@
           "Requests"
         ],
         "summary": "Read a request and its replies",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
         "parameters": [
           {
             "name": "id",
@@ -1998,7 +2012,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/requests/{id}/reply": {
@@ -2110,7 +2125,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy state, newest first.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state, newest first.",
         "parameters": [
           {
             "name": "state",
@@ -2156,7 +2171,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "post": {
         "operationId": "requestApproval",
@@ -2267,7 +2283,7 @@
           "Approvals"
         ],
         "summary": "Read an approval",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
         "parameters": [
           {
             "name": "ref",
@@ -2298,7 +2314,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/approvals/{ref}/approve": {
@@ -4137,7 +4154,7 @@
           "Projects"
         ],
         "summary": "List projects",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
         "responses": {
           "200": {
             "description": "OK",
@@ -4156,7 +4173,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "post": {
         "operationId": "createProject",
@@ -4664,7 +4682,7 @@
           "Projects"
         ],
         "summary": "Read a project",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy id or name.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name.",
         "parameters": [
           {
             "name": "id",
@@ -4695,7 +4713,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "patch": {
         "operationId": "updateProject",
@@ -4869,7 +4888,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets `platforms`, the chat platforms that reach the person.",
         "responses": {
           "200": {
             "description": "OK",
@@ -4888,7 +4907,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "post": {
         "operationId": "createPerson",
@@ -5083,7 +5103,7 @@
           "People"
         ],
         "summary": "Read a person",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.",
         "parameters": [
           {
             "name": "id",
@@ -5114,7 +5134,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "patch": {
         "operationId": "updatePerson",
@@ -5674,7 +5695,7 @@
           "Projects"
         ],
         "summary": "Read a file project's last snapshot",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWhat the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWhat the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.",
         "parameters": [
           {
             "name": "id",
@@ -5705,7 +5726,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/projects/{id}/pull": {
@@ -6019,7 +6041,7 @@
           "File remotes"
         ],
         "summary": "List file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nSFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nSFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6038,7 +6060,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "post": {
         "operationId": "addFileRemote",
@@ -6314,7 +6337,7 @@
           "File remotes"
         ],
         "summary": "Read a file remote",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy id or name, with the projects using it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name, with the projects using it.",
         "parameters": [
           {
             "name": "id",
@@ -6345,7 +6368,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       },
       "patch": {
         "operationId": "updateFileRemote",
@@ -6692,7 +6716,7 @@
           "File remotes"
         ],
         "summary": "List writes back to file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNewest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
         "parameters": [
           {
             "name": "project",
@@ -6749,7 +6773,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/providers": {
@@ -7548,7 +7573,7 @@
           "Orchestrators"
         ],
         "summary": "Read the state of the `main` orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7567,7 +7592,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/orchestrator/pane": {
@@ -7738,7 +7764,7 @@
           "Orchestrators"
         ],
         "summary": "List the orchestrators",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEvery orchestrator with its state, claims and usage today, and the routing.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEvery orchestrator with its state, claims and usage today, and the routing.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7757,7 +7783,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "post": {
         "operationId": "addOrchestrator",
@@ -7989,7 +8016,7 @@
           "Orchestrators"
         ],
         "summary": "Read the state of an orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
         "parameters": [
           {
             "name": "id",
@@ -8019,7 +8046,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/orchestrators/{id}/pane": {
@@ -9155,7 +9183,7 @@
           "Chat"
         ],
         "summary": "Preview the daily brief",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nAs it would be sent now.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAs it would be sent now.",
         "responses": {
           "200": {
             "description": "OK",
@@ -9174,7 +9202,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "post": {
         "operationId": "sendBrief",
@@ -9208,7 +9237,7 @@
           "Integrations"
         ],
         "summary": "List every integration",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
         "parameters": [
           {
             "name": "group",
@@ -9244,7 +9273,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/integrations/kinds": {
@@ -9283,7 +9313,7 @@
           "Integrations"
         ],
         "summary": "Read an integration",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess. A runner pool is a 404 to anyone but an admin.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\n`id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess. A runner pool is a 404 to anyone but an admin.",
         "parameters": [
           {
             "name": "id",
@@ -9314,7 +9344,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "delete": {
         "operationId": "removeIntegration",
@@ -9409,7 +9440,7 @@
           "Git"
         ],
         "summary": "Read the git overview",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).",
         "responses": {
           "200": {
             "description": "OK",
@@ -9428,7 +9459,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/git/accounts": {
@@ -10360,7 +10392,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
         "responses": {
           "200": {
             "description": "OK",
@@ -10379,7 +10411,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/git/mappings/{project}": {
@@ -11153,7 +11186,7 @@
           "Nodes"
         ],
         "summary": "Read this node's executor",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11172,7 +11205,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/janitor/report": {
@@ -11182,7 +11216,7 @@
           "Nodes"
         ],
         "summary": "Read a node's last disk report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
         "parameters": [
           {
             "name": "node",
@@ -11213,7 +11247,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/janitor/run": {
@@ -11275,7 +11310,7 @@
           "Nodes"
         ],
         "summary": "Read host and job metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWhat the dashboard and `vespiary metrics` show for the node that answers.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWhat the dashboard and `vespiary metrics` show for the node that answers.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11294,7 +11329,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/environment": {
@@ -15235,7 +15271,7 @@
           "Health"
         ],
         "summary": "Read the Prometheus metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15256,7 +15292,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/mcp": {
@@ -15266,7 +15303,7 @@
           "MCP"
         ],
         "summary": "Send a message to the MCP server",
-        "description": "Roles: `admin`, `orchestrator`, `agent`, `observer`, `runner`, `operator`.\n\nStreamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`, `observer`, `runner`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nStreamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
         "parameters": [
           {
             "name": "Mcp-Session-Id",
@@ -15540,7 +15577,8 @@
           "observer",
           "runner",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       }
     },
     "/api/v1/mcp/clients": {

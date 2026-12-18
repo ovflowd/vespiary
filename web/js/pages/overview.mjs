@@ -30,7 +30,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, pageAllowed } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
@@ -175,7 +175,8 @@ const Stats = ({ current }) => {
 };
 
 /**
- * The orchestrator's state, provider, model and the cluster leader.
+ * The orchestrator's state, provider, model and the cluster leader, with a
+ * link to its page for those who may open it.
  *
  * @param {{ current: Status | null, leader: any }} props - The daemon status
  * and the leading node
@@ -187,9 +188,11 @@ const OrchestratorCard = ({ current, leader }) => {
     ? `${leader.name}${leader.id === current?.node.id ? ' (this node)' : ''}`
     : DASH;
 
+  const path = orchestratorPath(MAIN);
+
   return html`<${Card}
     title="Orchestrator"
-    actions=${html`<a class="button small" href=${href(orchestratorPath(MAIN))}>Open</a>`}
+    actions=${pageAllowed(path) ? html`<a class="button small" href=${href(path)}>Open</a>` : null}
   >
     ${
       orchestrator

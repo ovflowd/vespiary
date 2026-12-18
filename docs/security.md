@@ -124,12 +124,45 @@ the audit log. The server decides on every request, from the person's roles as t
 change applies to sessions already signed in. The dashboard hides or disables what the person may
 not do, and its owner-only pages show that they have no access.
 
+**Someone limited to some projects reads only those, as in chat.** When a person's own permissions
+name projects, every read of their session is cut to them, with the same helper chat's `/jobs`,
+`/job` and `/queue` use:
+
+- The queue and the job history, with their totals, filters and queue positions; job pages and
+  their logs, output, live log, result, usage and load; approvals, pending and decided; usage and
+  cost; the Overview's counters and activity; Projects, their file remotes' users and write-backs;
+  the executor's running jobs; and the event stream, which sends only events about their projects'
+  jobs, approvals and write-backs, their own requests, the nodes and the settings. An open stream
+  reads their permissions again at most every 15 seconds while events arrive, and ends once they
+  change, so the browser reconnects under the new ones.
+- A job whose parent is of another project names no parent (`parentId: null`). Queue items keep
+  their `rank`, which only orders them.
+- A job, project or approval outside them answers 404, as a missing one does, so its title and even
+  its id are not confirmed; so do the queue and approval actions on one. An approval tied to no job
+  is theirs only when they read every project, as only they may decide it.
+- Requests belong to no project, and the orchestrator's answers may mention any, so they read their
+  own only. A request posted from the dashboard records its person, so the orchestrator checks their
+  permissions on the work it queues for it, as for one from chat.
+- What covers every project and can't be cut to some is refused (403): the Orchestrator page, its
+  board and status, the daily brief, housekeeping reports, `/metrics` (unless it is open without a
+  token, as from this host), the git overview and project mappings, integrations and people. The
+  sidebar leaves the Orchestrator page out for them. `/status` still gives each orchestrator's state
+  and session, but not why it failed or stopped (`error`, `reason`).
+- MCP reads every project, so their session can't call `/mcp` (403), and they can't connect an MCP
+  client with OAuth: the consent page refuses them. A client someone connected before an owner
+  limited them stops at its next token refresh, within the hour.
+- Nodes, settings, provider and git accounts, chat channels, the gate and updates name no project,
+  and read as they do for anyone. A node still says how many jobs it runs and how many it may
+  (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
+  project.
+
+Owners, and anyone whose permissions name no project, read everything. Only chat identities (phone
+numbers and account ids) are an owner's to read, as over MCP. API tokens, and MCP clients an owner
+or someone of every project connected, are not people and are not limited by project. The API reference marks each read as cut to a person's
+projects or refused to them.
+
 Some of this differs from chat on purpose, or reaches further:
 
-- Reads are not limited to a person's projects: someone limited to one project still sees every
-  job, approval and request, with their titles, prompts and output, where chat hides jobs outside
-  their projects. Only chat identities (phone numbers and account ids) are an owner's to read, as
-  over MCP.
 - `queue` lets them queue new jobs directly, which chat does not: there, new work from people goes
   through a request to the orchestrator. Such a job is not triaged or held by the orchestrator. It
   may not pin an account, a node, a parent job or metadata, which are an owner's, but it may pick

@@ -12,6 +12,13 @@ import {
   requireReadOrOwnJob,
 } from '../auth/guard.mjs';
 import {
+  assertSeesJob,
+  readScope,
+  visibleJob,
+  visibleProject,
+  withVisibleParents,
+} from '../auth/scope.mjs';
+import {
   AUDIT_DELETED_IDS,
   DEFAULT_TAIL_LINES,
   FOLLOW_POLL_MS,
@@ -21,6 +28,7 @@ import {
 import {
   actorOf,
   audit,
+  authOf,
   idParams,
   mountRoutes,
   queryFlag,
@@ -121,24 +129,35 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
 /**
  * Jobs filtered by state, project and parent, paged with `before` (older) or
  * `after` (newer) and `limit`, with how many match and how many of those are
- * newer than the page.
+ * newer than the page; of the caller's projects only, when it is limited to
+ * some, and naming no parent out of them.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
  * @returns {Promise<{ jobs: unknown[], total: number, offset: number }>} The
  * matching jobs
  */
-const listJobs = (ctx, request) => {
+const listJobs = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
+  const auth = authOf(request);
+  const projectIds = await readScope(ctx.services, auth);
 
-  return ctx.services.jobs.page({
+  if (query.project && projectIds) {
+    await visibleProject(ctx.services, auth, query.project);
+  }
+
+  const page = await ctx.services.jobs.page({
     state: query.state,
     project: query.project,
+    projectIds,
     parentId: query.parent,
     before: query.before,
     after: query.after,
     limit: query.limit,
   });
+  const jobs = await withVisibleParents(ctx.services, auth, page.jobs);
+
+  return { ...page, jobs };
 };
 
 /**
@@ -189,10 +208,13 @@ const deleteJobs = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The job
  */
-const getJob = (ctx, request) => {
+const getJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const job = await visibleJob(ctx.services, auth, id);
+  const [shown] = await withVisibleParents(ctx.services, auth, [job]);
 
-  return ctx.services.jobs.get(id);
+  return shown;
 };
 
 /**
@@ -206,6 +228,8 @@ const readJobFile = kind =>
     const { id } = validate(idParams, request.params, 'params');
     const query = validate(tailQuery, request.query, 'query');
     const tail = query.tail ?? DEFAULT_TAIL_LINES;
+
+    await assertSeesJob(ctx.services, authOf(request), id);
 
     if (query.follow) {
       await follow(ctx, { request, reply, jobId: id, kind, tail });
@@ -231,6 +255,9 @@ const readJobFile = kind =>
  */
 const getResult = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
+
+  await assertSeesJob(ctx.services, authOf(request), id);
+
   const text = await ctx.services.jobs.readResult(id);
 
   if (text === null) {
@@ -251,10 +278,10 @@ const getResult = async (ctx, request, reply) => {
  * usage
  */
 const getUsage = async (ctx, request) => {
-  const { usage, jobs } = ctx.services;
+  const { usage } = ctx.services;
   const { id } = validate(idParams, request.params, 'params');
 
-  await jobs.get(id);
+  await visibleJob(ctx.services, authOf(request), id);
 
   const totals = await usage.totals({ jobId: id });
   const byModel = await usage.summary({ by: 'model', jobId: id });
@@ -272,6 +299,9 @@ const getUsage = async (ctx, request) => {
 const getSamples = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const query = validate(samplesQuery, request.query, 'query');
+
+  await assertSeesJob(ctx.services, authOf(request), id);
+
   const samples = await ctx.services.samples.list({
     subjectKind: 'job',
     subjectId: id,

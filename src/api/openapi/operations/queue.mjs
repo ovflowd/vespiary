@@ -52,6 +52,7 @@ export const QUEUE_OPERATIONS = [
     description:
       'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age.',
     roles: READ,
+    projects: 'scoped',
     query: listQuery,
   },
   {

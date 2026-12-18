@@ -184,6 +184,7 @@ export const GIT_OPERATIONS = [
     description:
       'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).',
     roles: READ,
+    projects: 'whole',
   },
   ...ACCOUNTS,
   ...PROFILES,
@@ -196,6 +197,7 @@ export const GIT_OPERATIONS = [
     description:
       "Each project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
     roles: READ,
+    projects: 'whole',
   },
   {
     method: 'PUT',

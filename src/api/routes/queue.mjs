@@ -8,6 +8,12 @@ import { prioritySchema } from '#services/utils.mjs';
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
 import { assertMayIn } from '../auth/rights.mjs';
 import {
+  readScope,
+  visibleJob,
+  visibleProject,
+  withVisibleParents,
+} from '../auth/scope.mjs';
+import {
   actorOf,
   audit,
   authOf,
@@ -44,7 +50,8 @@ export const priorityBody = z.strictObject({ priority: prioritySchema });
 
 /**
  * Throws unless the caller may change the queue in a job's project: a
- * dashboard session's person may be limited to some projects.
+ * dashboard session's person may be limited to some projects, and a job out
+ * of them is answered as a missing one.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -58,14 +65,15 @@ const assertMayChangeJob = async (ctx, request, id) => {
     return;
   }
 
-  const job = await ctx.services.jobs.get(id);
+  const job = await visibleJob(ctx.services, auth, id);
   const project = await ctx.services.projects.get(job.projectId);
 
   assertMayIn(auth, 'queue', project);
 };
 
 /**
- * The queue in scheduling order, each job with its position.
+ * The queue in scheduling order, each job with its position; of the caller's
+ * projects only, positions included, when it is limited to some.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -73,7 +81,15 @@ const assertMayChangeJob = async (ctx, request, id) => {
  */
 const listQueue = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const jobs = await ctx.services.queue.list(query);
+  const auth = authOf(request);
+  const projectIds = await readScope(ctx.services, auth);
+
+  if (query.project && projectIds) {
+    await visibleProject(ctx.services, auth, query.project);
+  }
+
+  const queued = await ctx.services.queue.list({ ...query, projectIds });
+  const jobs = await withVisibleParents(ctx.services, auth, queued);
 
   return { jobs };
 };
@@ -118,7 +134,7 @@ const assertPersonMayEnqueue = async (ctx, auth, body) => {
   }
 
   if (typeof body.project === 'string') {
-    const target = await ctx.services.projects.get(body.project);
+    const target = await visibleProject(ctx.services, auth, body.project);
 
     assertMayIn(auth, 'queue', target);
   }

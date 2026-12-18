@@ -34,6 +34,7 @@ const PROJECTS = [
     description:
       'What the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.',
     roles: READ,
+    projects: 'scoped',
     params: remoteParams,
   },
   {
@@ -105,6 +106,7 @@ const REMOTES = [
     description:
       'SFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.',
     roles: READ,
+    projects: 'scoped',
   },
   {
     method: 'GET',
@@ -114,6 +116,7 @@ const REMOTES = [
     summary: 'Read a file remote',
     description: 'By id or name, with the projects using it.',
     roles: READ,
+    projects: 'scoped',
     params: remoteParams,
   },
   {
@@ -208,6 +211,7 @@ const REMOTES = [
     description:
       'Newest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.',
     roles: READ,
+    projects: 'scoped',
     query: writesQuery,
   },
 ];

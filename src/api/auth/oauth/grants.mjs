@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { hasErrorCode } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
+import { effectivePermissions } from '#services/permissions.mjs';
 
 import {
   ACCESS_TTL_MS,
@@ -50,16 +51,20 @@ export const accessLabel = client => `oauth:${client.name} (${client.id})`;
 /** What a token request for a client removed meanwhile is told. */
 const REMOVED = 'the client was removed: register again';
 
-/** What a token request is told once the person who approved it is gone. */
+/**
+ * What a token request is told once the person who approved it is gone, or
+ * limited to some projects.
+ */
 const APPROVER_GONE =
-  'the person who authorized this client was removed: sign in again';
+  'the person who authorized this client was removed or limited to some projects: sign in again';
 
 /**
  * The role a grant still carries: the one approved, while the person who
  * approved it may give it. Only an owner gives more than `observer`, so a
  * grant of someone no longer an owner goes on as `observer`, and that of
- * someone removed from People ends. A grant made before grants named their
- * person keeps its role.
+ * someone removed from People, or now limited to some projects (MCP reads
+ * every project), ends. A grant made before grants named their person keeps
+ * its role.
  *
  * @param {Services} services - The people service
  * @param {Grant} grant - The grant
@@ -82,7 +87,11 @@ const roleNow = async (services, grant) => {
     throw error;
   }
 
-  return person.roles.includes('owner') ? grant.role : 'observer';
+  if (person.roles.includes('owner')) {
+    return grant.role;
+  }
+
+  return effectivePermissions(person).projects === null ? 'observer' : null;
 };
 
 /**

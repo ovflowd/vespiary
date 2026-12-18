@@ -1,13 +1,17 @@
 import { z } from 'zod';
 
 import { requireRead } from '../auth/guard.mjs';
-import { REPLAY_PAGE } from '../constants.mjs';
-import { mountRoutes, queryList, validate } from '../helpers.mjs';
+import { eventScope } from '../auth/scope.mjs';
+import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
+import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
 import { openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
+
+/** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof eventScope>>>} EventScope */
 
 export const streamQuery = z.object({
   since: z.coerce.number().int().min(0).optional(),
@@ -70,9 +74,55 @@ const frame = event => ({
 const eventData = event => frame(event).data;
 
 /**
+ * The newest events a caller limited to some projects may hear of: it reads
+ * further back, a page at a time, for those the others hid, up to
+ * `RECENT_SCAN_PAGES` pages.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {{ limit: number, types?: string[] }} query - How many, and types
+ * @param {EventFilter} filter - What the caller may hear of an event
+ * @returns {Promise<VespiaryEvent[]>} The events, newest first
+ */
+const recentInScope = async (ctx, query, filter) => {
+  /** @type {VespiaryEvent[]} */
+  const kept = [];
+  /** @type {number | undefined} */
+  let before;
+
+  for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
+    const events = await ctx.services.eventsLog.recent({
+      ...query,
+      before,
+      limit: REPLAY_PAGE,
+    });
+
+    for (const event of events) {
+      const shown = await filter(event);
+
+      if (shown) {
+        kept.push(shown);
+      }
+
+      if (kept.length === query.limit) {
+        return kept;
+      }
+    }
+
+    if (events.length < REPLAY_PAGE) {
+      return kept;
+    }
+
+    before = events.at(-1)?.id;
+  }
+
+  return kept;
+};
+
+/**
  * The newest events (exact types), newest first, in the shape the stream
  * sends: the dashboard seeds its activity feed with them, since the stream
- * itself only replays from a known id.
+ * itself only replays from a known id. A caller limited to some projects
+ * gets only those about them (`eventScope`).
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -80,7 +130,10 @@ const eventData = event => frame(event).data;
  */
 const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
-  const recent = await ctx.services.eventsLog.recent(query);
+  const scope = await eventScope(ctx.services, authOf(request));
+  const recent = await (scope
+    ? recentInScope(ctx, query, scope.filter)
+    : ctx.services.eventsLog.recent(query));
 
   return { events: recent.map(eventData) };
 };
@@ -105,14 +158,26 @@ const resumeFrom = (request, since) => {
 };
 
 /**
- * Sends the stored events after `since`, page by page.
+ * An event as a caller may hear of it.
+ *
+ * @param {EventFilter | null} filter - The caller's scope, null for all
+ * @param {VespiaryEvent} event - The event
+ * @returns {Promise<VespiaryEvent | null>} The event, or null to leave out
+ */
+const heard = async (filter, event) => (filter ? filter(event) : event);
+
+/**
+ * Sends the stored events after `since`, page by page, as the caller may hear
+ * of them.
  *
  * @param {RouteContext} ctx - The route context
- * @param {{ stream: SseStream, since: number, types: string[] | undefined }}
- * replay - The stream, the last event id the client has and the type filter
- * @returns {Promise<Set<number>>} The ids sent
+ * @param
+ * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventFilter | null }}
+ * replay - The stream, the last event id the client has, the type filter and
+ * the caller's scope
+ * @returns {Promise<Set<number>>} The ids read
  */
-const replayStored = async (ctx, { stream, since, types }) => {
+const replayStored = async (ctx, { stream, since, types, filter }) => {
   /** @type {Set<number>} */
   const replayed = new Set();
   let after = since;
@@ -130,7 +195,12 @@ const replayStored = async (ctx, { stream, since, types }) => {
       }
 
       replayed.add(event.id);
-      stream.send(frame(event));
+
+      const shown = await heard(filter, event);
+
+      if (shown) {
+        stream.send(frame(shown));
+      }
     }
 
     if (page.length < REPLAY_PAGE) {
@@ -142,9 +212,63 @@ const replayStored = async (ctx, { stream, since, types }) => {
 };
 
 /**
+ * A sender of live events in their order, each as the caller may hear of it:
+ * a caller limited to some projects is sent an event once its subject is
+ * looked up, and the events after it wait for that. Once its permissions
+ * change the stream ends, and the browser reconnects under the new ones.
+ *
+ * @param {SseStream} stream - The stream
+ * @param {EventScope | null} scope - The caller's scope, null for all
+ * @param {(error: unknown) => void} onError - Called when a lookup fails
+ * @returns {(event: VespiaryEvent) => void} The sender
+ */
+const liveSender = (stream, scope, onError) => {
+  if (!scope) {
+    return event => stream.send(frame(event));
+  }
+
+  /** @type {Promise<void>} */
+  let previous = Promise.resolve();
+
+  /**
+   * Sends one event once the one before it went out.
+   *
+   * @param {VespiaryEvent} event - The event
+   * @param {Promise<void>} before - The previous event's sending
+   * @returns {Promise<void>}
+   */
+  const sendAfter = async (event, before) => {
+    await before;
+
+    try {
+      const holds = await scope.holds();
+
+      if (!holds) {
+        stream.close();
+
+        return;
+      }
+
+      const shown = await scope.filter(event);
+
+      if (shown && !stream.closed()) {
+        stream.send(frame(shown));
+      }
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  return event => {
+    previous = sendAfter(event, previous);
+  };
+};
+
+/**
  * Replays from the events table after `since` (or Last-Event-ID), then
  * streams live. Live events that arrive while the replay runs are buffered
- * and flushed afterwards, so nothing falls in the gap.
+ * and flushed afterwards, so nothing falls in the gap. A caller limited to
+ * some projects hears only of those (`eventScope`).
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -154,7 +278,12 @@ const replayStored = async (ctx, { stream, since, types }) => {
 const streamEvents = async (ctx, request, reply) => {
   const query = validate(streamQuery, request.query, 'query');
   const since = resumeFrom(request, query.since);
+  const scope = await eventScope(ctx.services, authOf(request));
   const stream = openSse(request, reply, { streams: ctx.streams });
+  const send = liveSender(stream, scope, error => {
+    request.log.warn({ err: error }, 'event scope lookup failed');
+    stream.close();
+  });
 
   /** @type {VespiaryEvent[] | null} */
   let buffer = [];
@@ -163,7 +292,7 @@ const streamEvents = async (ctx, request, reply) => {
     if (buffer) {
       buffer.push(event);
     } else if (matches(event, query.types)) {
-      stream.send(frame(event));
+      send(event);
     }
   });
 
@@ -174,7 +303,12 @@ const streamEvents = async (ctx, request, reply) => {
 
   try {
     if (since !== undefined) {
-      replayed = await replayStored(ctx, { stream, since, types: query.types });
+      replayed = await replayStored(ctx, {
+        stream,
+        since,
+        types: query.types,
+        filter: scope?.filter ?? null,
+      });
     }
   } catch (error) {
     request.log.warn({ err: error }, 'event replay failed');
@@ -192,7 +326,7 @@ const streamEvents = async (ctx, request, reply) => {
       (since !== undefined && event.id <= since) || replayed.has(event.id);
 
     if (!seen && matches(event, query.types)) {
-      stream.send(frame(event));
+      send(event);
     }
   }
 };

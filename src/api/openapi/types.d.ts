@@ -46,6 +46,13 @@ export interface Operation {
    * not listed (`requireAction`): its person may take it in chat.
    */
   action?: PersonAction;
+  /**
+   * What a dashboard session whose person is limited to some projects gets:
+   * `scoped`, only what is about those projects; `whole`, a 403, as it
+   * covers every project and cannot be cut to some. Unset when it names no
+   * project or job.
+   */
+  projects?: 'scoped' | 'whole';
   /** Also open without a token to a client on this host (`/metrics`). */
   loopback?: boolean;
   /**

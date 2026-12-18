@@ -59,6 +59,7 @@ const MCP_SERVER = [
     description:
       "Streamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
     roles: MCP,
+    projects: 'whole',
     headers: [
       {
         name: 'Mcp-Session-Id',

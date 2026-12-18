@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { PLATFORMS } from '#config/constants.mjs';
 
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { requireAdmin, requireWholeRead } from '../auth/guard.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
 import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
 
@@ -225,13 +225,13 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/people',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: listPeople,
   },
   {
     method: 'GET',
     url: '/people/:id',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: getPerson,
   },
   {

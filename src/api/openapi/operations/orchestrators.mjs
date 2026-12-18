@@ -38,6 +38,7 @@ const controls = named => {
       tag: 'Orchestrators',
       summary: `Read the state of ${which}`,
       roles: READ,
+      projects: 'whole',
       ...params,
     },
     {
@@ -90,6 +91,7 @@ export const ORCHESTRATOR_OPERATIONS = [
     description:
       'Every orchestrator with its state, claims and usage today, and the routing.',
     roles: READ,
+    projects: 'whole',
   },
   {
     method: 'POST',

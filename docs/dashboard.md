@@ -50,10 +50,16 @@ sidebar leaves out Runners, Updates, Integrations, People, Settings, Security an
 and a link to one of them shows that you don't have access. `GET /api/v1/auth/state` returns what
 the signed-in person may do as `user.rights`.
 
-Someone who is not an owner reads every project's jobs, approvals and requests, even when their
-permissions limit their actions to some projects (chat hides the others), and the Queue job dialog
-offers only the projects they may queue in. They can't see or manage their own passkeys and
-sessions, or add a passkey for a new device: an owner sends them an invite for that.
+When their permissions limit them to some projects, the dashboard shows them those only, as chat
+does: the Queue and its history, job pages, Approvals, Usage, Projects and the Overview's counters
+and live activity leave every other project out, and its jobs and approvals open as not found.
+Requests shows their own requests only, since the orchestrator's answers may mention any project.
+The Orchestrator page, with its board, covers every project, so the sidebar leaves it out for them
+and a link to it shows that they have no access, and they can't connect an MCP client. Someone whose permissions name no project reads
+every project's jobs, approvals and requests. The Queue job dialog offers only the projects they may
+queue in. They can't see or manage their own passkeys and sessions, or add a passkey for a new
+device: an owner sends them an invite for that
+([security](security.md#the-dashboard)).
 
 ## Integrations
 

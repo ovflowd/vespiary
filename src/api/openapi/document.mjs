@@ -172,6 +172,18 @@ const responsesOf = op => {
 };
 
 /**
+ * What `whoMayCall` adds for a dashboard session whose person is limited to
+ * some projects, by the operation's `projects`.
+ */
+const PROJECT_NOTES = {
+  none: '',
+  scoped:
+    ' A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.',
+  whole:
+    ' A dashboard session whose person is limited to some projects is refused (403): this covers every project.',
+};
+
+/**
  * Who may call an operation, in the sentence its description starts with.
  *
  * @param {Operation} op - The operation
@@ -191,7 +203,7 @@ export const whoMayCall = op => {
     ? `, or a dashboard session whose person may \`${op.action}\``
     : '';
 
-  return `Roles: ${roles}${loopback}${action}.`;
+  return `Roles: ${roles}${loopback}${action}.${PROJECT_NOTES[op.projects ?? 'none']}`;
 };
 
 /**
@@ -242,6 +254,7 @@ const operationObject = op => {
     ...(security ? { security } : {}),
     'x-vespiary-roles': [...op.roles],
     ...(op.action ? { 'x-vespiary-action': op.action } : {}),
+    ...(op.projects ? { 'x-vespiary-projects': op.projects } : {}),
     ...(op.experimental ? { 'x-vespiary-stability': 'experimental' } : {}),
   };
 };

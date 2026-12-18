@@ -1,7 +1,14 @@
 import { requireRead } from '#api/auth/guard.mjs';
+import {
+  isProjectLimited,
+  readScope,
+  requestPosterOf,
+  visibleJobItems,
+} from '#api/auth/scope.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
+import { authOf } from '#api/helpers.mjs';
 import { DAY_MS } from '#core/constants.mjs';
-import { unauthenticated } from '#core/errors.mjs';
+import { forbidden, unauthenticated } from '#core/errors.mjs';
 
 import { anonymousMetricsAllowed } from './access.mjs';
 import { OVERVIEW_WINDOWS, PROMETHEUS_CONTENT_TYPE } from './constants.mjs';
@@ -16,10 +23,12 @@ import { renderMetrics } from './render.mjs';
  *
  * @param {ModuleContext} ctx - The module context
  * @param {number} now - The current time
+ * @param {readonly string[] | null} projectIds - Only the usage of these
+ * projects' jobs, or null for all
  * @returns {Promise<Record<keyof typeof OVERVIEW_WINDOWS, unknown>>} One
  * summary per window
  */
-const usageWindows = async (ctx, now) => {
+const usageWindows = async (ctx, now, projectIds) => {
   /**
    * Usage per provider since some days ago.
    *
@@ -28,7 +37,11 @@ const usageWindows = async (ctx, now) => {
    * summary
    */
   const summary = days =>
-    ctx.services.usage.summary({ by: 'provider', since: now - days * DAY_MS });
+    ctx.services.usage.summary({
+      by: 'provider',
+      since: now - days * DAY_MS,
+      projectIds,
+    });
   const day = await summary(OVERVIEW_WINDOWS.day);
   const week = await summary(OVERVIEW_WINDOWS.week);
   const month = await summary(OVERVIEW_WINDOWS.month);
@@ -38,23 +51,31 @@ const usageWindows = async (ctx, now) => {
 
 /**
  * Mounts `GET /api/v1/metrics/overview` for the dashboard and `vespiary
- * metrics`.
+ * metrics`; a caller limited to some projects counts those, and its own
+ * requests.
  *
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {ModuleContext} ctx - The module context
  * @param {LiveMetrics} live - The latest host and process readings
  */
 export const registerOverviewRoute = (app, ctx, live) => {
-  app.get('/metrics/overview', { preHandler: requireRead() }, async () => {
-    const counts = await ctx.services.jobs.counts();
-    const usage = await usageWindows(ctx, ctx.clock.now());
-    const approvalsPending = await ctx.services.approvals.countPending();
-    const requestsOpen = await ctx.services.requests.countOpen();
+  app.get('/metrics/overview', { preHandler: requireRead() }, async request => {
+    const auth = authOf(request);
+    const projectIds = await readScope(ctx.services, auth);
+    const counts = await ctx.services.jobs.counts({ projectIds });
+    const usage = await usageWindows(ctx, ctx.clock.now(), projectIds);
+    const approvalsPending = await ctx.services.approvals.countPending({
+      projectIds,
+    });
+    const requestsOpen = await ctx.services.requests.countOpen({
+      personId: requestPosterOf(auth),
+    });
+    const jobs = await visibleJobItems(ctx.services, auth, live.processes.jobs);
 
     return {
       nodeId: ctx.nodeId,
       host: live.host,
-      processes: live.processes,
+      processes: { ...live.processes, jobs },
       jobs: counts,
       usage,
       approvalsPending,
@@ -78,12 +99,21 @@ export const registerPrometheusRoute = (app, ctx, live) => {
     const readable =
       role !== undefined &&
       /** @type {readonly string[]} */ (READ_ROLES).includes(role);
-    const allowed =
-      readable ||
-      anonymousMetricsAllowed(request, ctx.config.listen.trustProxy);
-    if (!allowed) {
+    const anonymous = anonymousMetricsAllowed(
+      request,
+      ctx.config.listen.trustProxy
+    );
+    if (!readable && !anonymous) {
       throw unauthenticated(
         'a read token is needed for /metrics, except directly from this host'
+      );
+    }
+
+    // Its series name every job and count every project's; whoever may read
+    // it with no token at all may still.
+    if (isProjectLimited(request.auth) && !anonymous) {
+      throw forbidden(
+        'a person limited to some projects cannot read every job in /metrics'
       );
     }
 

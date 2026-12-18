@@ -5,8 +5,9 @@ import { parseSince } from '#core/time.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
+import { readScope } from '../auth/scope.mjs';
 import { DEFAULT_USAGE_DAYS } from '../constants.mjs';
-import { mountRoutes, validate } from '../helpers.mjs';
+import { authOf, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Clock } from '#core/types.d.ts' */
@@ -51,7 +52,8 @@ export const usageQuery = clock =>
   });
 
 /**
- * Usage grouped by provider, account, model or day, with totals.
+ * Usage grouped by provider, account, model or day, with totals; of the
+ * caller's projects' jobs only, when it is limited to some.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -60,12 +62,18 @@ export const usageQuery = clock =>
 const getUsage = async (ctx, request) => {
   const query = validate(usageQuery(ctx.clock), request.query, 'query');
   const since = query.since ?? ctx.clock.now() - DEFAULT_USAGE_DAYS * DAY_MS;
+  const projectIds = await readScope(ctx.services, authOf(request));
   const rows = await ctx.services.usage.summary({
     by: query.by,
     since,
     until: query.until,
+    projectIds,
   });
-  const totals = await ctx.services.usage.totals({ since, until: query.until });
+  const totals = await ctx.services.usage.totals({
+    since,
+    until: query.until,
+    projectIds,
+  });
 
   return { by: query.by, since, until: query.until ?? null, rows, totals };
 };

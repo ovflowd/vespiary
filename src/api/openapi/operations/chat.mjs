@@ -205,6 +205,7 @@ export const CHAT_OPERATIONS = [
     summary: 'Preview the daily brief',
     description: 'As it would be sent now.',
     roles: READ,
+    projects: 'whole',
   },
   {
     method: 'POST',

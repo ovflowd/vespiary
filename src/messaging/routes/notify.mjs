@@ -1,4 +1,9 @@
-import { requireAdmin, requireRead, requireRole } from '#api/auth/guard.mjs';
+import {
+  requireAdmin,
+  requireRead,
+  requireRole,
+  requireWholeRead,
+} from '#api/auth/guard.mjs';
 import { audit } from '#api/helpers.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 
@@ -114,7 +119,7 @@ export const NOTIFY_ROUTES = [
   {
     method: 'GET',
     url: '/messaging/brief',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: previewBrief,
   },
   {
