@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { access, readFile, realpath, rm } from 'node:fs/promises';
+import { access, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { runAgentInstall } from '#cli/installers.mjs';
@@ -201,8 +201,10 @@ const removeFile = path => rm(path, { force: true });
 const defaultUpdatesDeps = () => ({
   env: process.env,
   execPath: process.execPath,
+  argv0: process.argv0,
   packageRoot: join(import.meta.dirname, '../..'),
   runningVersion: VERSION,
+  runningNode: process.versions.node,
   uid: process.getuid?.() ?? null,
   user: currentUserName(),
   fetchJson,
@@ -214,6 +216,7 @@ const defaultUpdatesDeps = () => ({
   writable,
   exists: pathExists,
   readText,
+  listDir: readdir,
   writePrivate,
   removeFile,
   install,

@@ -15,7 +15,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 
 import { alertAdvisories } from './advisories/alerts.mjs';
 import { agentOf, busyJobs } from './apply.mjs';
-import { SYSTEM_PACKAGES_TARGET } from './constants.mjs';
+import { SYSTEM_NODE_TARGET, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
 import { applyBody, checkBody, nodeParams, syncBody } from './schemas.mjs';
 import {
   addRequest,
@@ -32,7 +32,7 @@ import {
   withNodeLock,
 } from './state.mjs';
 import { settleApproval, withdrawApproval } from './system-approval.mjs';
-import { queueSystemRequest } from './system-requests.mjs';
+import { queueNodeRequest, queueSystemRequest } from './system-requests.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -238,6 +238,10 @@ const queueRequest = async (ctx, { nodeId, body, actor }) => {
 
   if (body.target === SYSTEM_PACKAGES_TARGET) {
     return queueSystemRequest(ctx, { node, body, actor });
+  }
+
+  if (body.target === SYSTEM_NODE_TARGET) {
+    return queueNodeRequest(ctx, { node, body, actor });
   }
 
   const { version } = await assertApplicable(ctx, {

@@ -1,25 +1,32 @@
 // The root helper of `vespiary install system-updates`. The install copies
-// this file, as it is, to a root-owned path and runs it from a oneshot unit,
-// so it imports nothing but Node.js itself: a package the daemon's user can
-// write must never run as root. It takes no input but the request file the
-// daemon writes, and upgrades only packages that are both installed and on
-// the allowlist below.
+// this file and the two it imports, as they are, to a root-owned folder and
+// runs it from a oneshot unit, so they import nothing but Node.js and each
+// other: a package the daemon's user can write must never run as root. It
+// takes no input but the request file the daemon writes, and upgrades only packages that are both installed and on
+// the allowlist below, or the Node.js release folder the install found, to a
+// newer release of its major line that it downloads and checks itself.
 
-import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
+import { checkNodeVersion, updateNode } from './system-helper-node.mjs';
+import { downloadFile, runLogged } from './system-helper-release.mjs';
+
+export { aptEnv, runLogged } from './system-helper-release.mjs';
+
 /** The version of the request, result and config files. */
-export const HELPER_PROTOCOL = 1;
+export const HELPER_PROTOCOL = 2;
 
 /**
  * Vespiary's own system dependencies on Debian and Ubuntu: the tools doctor
  * and the bare-metal guide ask for (git, tmux, bubblewrap, the OpenSSH
- * client), the libraries and certificates Node.js and git need, rootless
- * Docker's and the runner units' helpers (uidmap, polkitd), and the git
- * hosts' CLIs. Node.js, Docker and Ollama are left out on purpose: replacing
- * them restarts or breaks what runs on them.
+ * client), Node.js from the distribution or NodeSource, whose repositories
+ * keep to one major line, the libraries and certificates Node.js and git
+ * need, rootless Docker's and the runner units' helpers (uidmap, polkitd),
+ * and the git hosts' CLIs. A running daemon keeps the Node.js it started
+ * with until it restarts. Docker and Ollama are left out on purpose:
+ * replacing them stops what runs on them.
  */
 export const ALLOWED_PACKAGES = Object.freeze([
   'bubblewrap',
@@ -28,6 +35,7 @@ export const ALLOWED_PACKAGES = Object.freeze([
   'git',
   'glab',
   'libatomic1',
+  'nodejs',
   'openssh-client',
   'polkitd',
   'tmux',
@@ -36,9 +44,6 @@ export const ALLOWED_PACKAGES = Object.freeze([
 
 /** The largest request file read, in bytes. */
 export const MAX_REQUEST_BYTES = 4096;
-
-/** The most output kept in the result; all of it goes to the journal. */
-const OUTPUT_TAIL_CHARS = 2000;
 
 /** How long `apt-get update` and the upgrade may take. */
 export const APT_UPDATE_TIMEOUT_MS = 10 * 60_000;
@@ -89,11 +94,17 @@ export const checkRequestStat = (info, uid) => {
 };
 
 /**
- * Parses a request: exactly `version`, `id` and `packages`, every package a
- * Debian package name on the allowlist, none twice.
+ * @typedef {{ id: string, packages: string[] } | { id: string, node: string }}
+ * HelperRequest
+ */
+
+/**
+ * Parses a request: exactly `version`, `id` and either `packages`, every
+ * package a Debian package name on the allowlist, none twice, or `node`, an
+ * exact Node.js version.
  *
  * @param {string} text - The file's contents
- * @returns {{ id: string, packages: string[] }} The request
+ * @returns {HelperRequest} The request
  */
 export const parseRequest = text => {
   let value;
@@ -105,11 +116,14 @@ export const parseRequest = text => {
   }
 
   const keys = value && typeof value === 'object' ? Object.keys(value) : [];
-  const expected = ['id', 'packages', 'version'];
+  const shape = keys.toSorted().join();
 
-  if (Array.isArray(value) || keys.toSorted().join() !== expected.join()) {
+  if (
+    Array.isArray(value) ||
+    (shape !== 'id,packages,version' && shape !== 'id,node,version')
+  ) {
     throw new HelperError(
-      `the request must have exactly ${expected.join(', ')}`
+      'the request must have exactly id, version and either packages or node'
     );
   }
 
@@ -119,6 +133,16 @@ export const parseRequest = text => {
 
   if (typeof value.id !== 'string' || !REQUEST_ID.test(value.id)) {
     throw new HelperError('the request id is malformed');
+  }
+
+  if ('node' in value) {
+    const node = checkNodeVersion(value.node);
+
+    if (!node) {
+      throw new HelperError('the request names no exact Node.js version');
+    }
+
+    return { id: value.id, node };
   }
 
   return { id: value.id, packages: checkPackages(value.packages) };
@@ -192,7 +216,7 @@ const openRequest = async path => {
  *
  * @param {{ request: string, uid: number }} config - Where the request is and
  * whose it must be
- * @returns {Promise<{ id: string, packages: string[] }>} The request
+ * @returns {Promise<HelperRequest>} The request
  */
 export const readRequest = async config => {
   let real;
@@ -222,21 +246,6 @@ export const readRequest = async config => {
 
   return parseRequest(buffer.toString('utf8', 0, bytesRead));
 };
-
-/**
- * The environment of every apt command: a fixed PATH, no prompts, English
- * output, and needrestart only listing what to restart, so it never restarts
- * the daemon that is waiting on this run.
- *
- * @returns {NodeJS.ProcessEnv} The environment
- */
-export const aptEnv = () => ({
-  PATH: '/usr/sbin:/usr/bin:/sbin:/bin',
-  DEBIAN_FRONTEND: 'noninteractive',
-  APT_LISTCHANGES_FRONTEND: 'none',
-  NEEDRESTART_MODE: 'l',
-  LC_ALL: 'C',
-});
 
 /**
  * The two apt commands of a run: refresh the lists, then upgrade the
@@ -321,6 +330,10 @@ export const installedVersions = async (run, packages) => {
  * => Promise<{ code: number, output: string }>} run - Runs a command, its
  * output going to the journal, and returns its exit code and output tail
  * @property {() => number} now - The clock
+ * @property {(url: string, path: string, maxBytes: number) => Promise<void>}
+ * download - Downloads a file
+ * @property {number} owner - Who must own what root trusts: root
+ * @property {string} top - Where ownership checks stop going up: `/`
  */
 
 /**
@@ -381,55 +394,6 @@ export const upgrade = async (request, deps) => {
 };
 
 /**
- * Runs a command with the apt environment, passing its output on to the
- * journal and keeping its tail; past its time limit it is stopped.
- *
- * @param {string[]} argv - The command
- * @param {{ timeoutMs: number }} options - Its time limit
- * @returns {Promise<{ code: number, output: string }>} Its exit code (1 when
- * a signal or the limit stopped it, 127 when it could not start) and output
- * tail
- */
-export const runLogged = (argv, options) => {
-  const [command = '', ...args] = argv;
-  /** @type {PromiseWithResolvers<{ code: number, output: string }>} */
-  const { promise, resolve } = Promise.withResolvers();
-  const child = spawn(command, args, {
-    env: aptEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let tail = '';
-  /**
-   * Keeps the end of the output and passes it on.
-   *
-   * @param {NodeJS.WriteStream} stream - Where it goes
-   * @returns {(chunk: Buffer) => void} The listener
-   */
-  const keep = stream => chunk => {
-    stream.write(chunk);
-    tail = `${tail}${chunk.toString('utf8')}`.slice(-OUTPUT_TAIL_CHARS);
-  };
-  const timer = setTimeout(() => {
-    tail = `${tail}\n(stopped after ${options.timeoutMs / 60_000} minutes)`;
-    child.kill('SIGTERM');
-    setTimeout(() => child.kill('SIGKILL'), 10_000).unref();
-  }, options.timeoutMs);
-
-  child.stdout.on('data', keep(process.stdout));
-  child.stderr.on('data', keep(process.stderr));
-  child.on('error', error => {
-    clearTimeout(timer);
-    resolve({ code: 127, output: error.message });
-  });
-  child.on('close', code => {
-    clearTimeout(timer);
-    resolve({ code: code ?? 1, output: tail.trim() });
-  });
-
-  return promise;
-};
-
-/**
  * @typedef {object} HelperConfig
  * @property {number} version - `HELPER_PROTOCOL`
  * @property {string} user - The daemon's user
@@ -437,7 +401,26 @@ export const runLogged = (argv, options) => {
  * @property {string} request - The request file the daemon writes
  * @property {string} result - The result file this helper writes, in a
  * folder only root may write
+ * @property {string} node - The Node.js binary the install found, links
+ * unresolved: the one a Node.js update replaces
+ * @property {string} keyring - The Node.js release keys the install copied
  */
+
+/**
+ * Whether a value is a config of this version: the daemon's user and its
+ * id, and absolute paths.
+ *
+ * @param {any} config - The parsed file
+ * @returns {config is HelperConfig} True when it is
+ */
+const isConfig = config =>
+  config?.version === HELPER_PROTOCOL &&
+  typeof config.user === 'string' &&
+  Number.isInteger(config.uid) &&
+  config.uid > 0 &&
+  [config.request, config.result, config.node, config.keyring].every(
+    entry => typeof entry === 'string' && isAbsolute(entry)
+  );
 
 /**
  * Reads the config the install wrote, which must be owned by root (or the
@@ -476,15 +459,8 @@ export const loadConfig = async (path, owner = 0) => {
 
   const text = await opened.readFile('utf8');
   const config = JSON.parse(text);
-  const paths = [config?.request, config?.result];
 
-  if (
-    config?.version !== HELPER_PROTOCOL ||
-    typeof config.user !== 'string' ||
-    !Number.isInteger(config.uid) ||
-    config.uid <= 0 ||
-    !paths.every(entry => typeof entry === 'string' && isAbsolute(entry))
-  ) {
+  if (!isConfig(config)) {
     throw new HelperError(`${path} is not a version ${HELPER_PROTOCOL} config`);
   }
 
@@ -515,7 +491,8 @@ export const writeResult = async (path, result) => {
 };
 
 /**
- * One run: reads the request and upgrades what it may. A request it
+ * One run: reads the request and upgrades what it may, packages or Node.js.
+ * A request it
  * refuses becomes a failed result, so the daemon learns why.
  *
  * @param {HelperConfig} config - The config
@@ -529,7 +506,11 @@ export const runHelper = async (config, deps) => {
   try {
     const request = await readRequest(config);
 
-    outcome = await upgrade(request, deps);
+    if ('node' in request) {
+      outcome = await updateNode(request, config, deps);
+    } else {
+      outcome = await upgrade(request, deps);
+    }
   } catch (error) {
     if (!(error instanceof HelperError)) {
       throw error;
@@ -568,7 +549,13 @@ export const main = async argv => {
   }
 
   const config = await loadConfig(path);
-  const result = await runHelper(config, { run: runLogged, now: Date.now });
+  const result = await runHelper(config, {
+    run: runLogged,
+    now: Date.now,
+    download: downloadFile,
+    owner: 0,
+    top: '/',
+  });
 
   await writeResult(config.result, result);
   process.stdout.write(

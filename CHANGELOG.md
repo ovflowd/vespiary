@@ -201,6 +201,22 @@ Each release's notes are its section of this file (see
   kept besides `janitor.eventRetentionDays`, leaving alone alerts and the events that hold state. The
   Overview's alerts link to the Logs page.
 
+- Vespiary can update the Node.js it runs on, each run approved like a system package upgrade.
+  A Node.js from a nodejs.org release folder behind a link (`/usr/local/bin/node` →
+  `/opt/node-v26.14.0-linux-x64/bin/node`, or a `current` link to the folder) gets **Update** on
+  the Updates page and `vespiary updates apply node`: once approved, the root helper downloads the
+  newest release of the same major line, checks its `SHASUMS256.txt` with `gpgv` against the
+  Node.js release keys vendored in `src/updates/node-release-keys.asc` and the tarball against
+  that file, unpacks it beside the installed one and switches the links to it, keeping every
+  release folder for you to remove by hand. The daemon runs the new Node.js once restarted, which
+  the row shows with the command. `vespiary install service`, `install system-updates` and
+  `signer setup --print-unit` now name the `node` link on PATH in their units instead of the
+  release folder's binary, so a restart reaches the new release: run them again. A Node.js from apt (the distribution's or NodeSource's `nodejs`) is now on the helper's
+  allowlist and upgrades with the other system packages. A tarball unpacked straight into
+  `/usr/local` shows the commands to update it by hand, and one from nvm, fnm, Volta, asdf or mise
+  names that manager. The helper's protocol is now 2: run `sudo vespiary install system-updates`
+  again to keep using it.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

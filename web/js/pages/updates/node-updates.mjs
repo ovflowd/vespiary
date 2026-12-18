@@ -24,6 +24,7 @@ import {
   aheadOfRelease,
   hasSystemPackages,
   listedItems,
+  SYSTEM_NODE_TARGET,
   SYSTEM_PACKAGES_TARGET,
   uncheckedItems,
 } from '../../lib/updates.mjs';
@@ -57,19 +58,22 @@ const REQUEST_STATES = {
 };
 
 /**
- * Asks a node to update an agent CLI after the owner typed its id. The
- * dashboard always waits for jobs that use it (after-drain), so an update
- * never breaks a running job.
+ * Asks a node to update an agent CLI, or Node.js once approved, after the
+ * owner typed its id. The dashboard always waits for jobs that use it
+ * (after-drain), so an update never breaks a running job.
  *
  * @param {any} node - The node row
  * @param {any} item - The CLI
  * @returns {Promise<boolean>} False when the owner backed out
  */
 const requestUpdate = async (node, item) => {
+  const helper = item.id === SYSTEM_NODE_TARGET;
   const ok = await confirmAction({
     title: `Update ${item.label} on ${node.name}?`,
-    body: `${node.name} stops taking new jobs, waits for jobs that use ${item.label} to finish, installs ${item.latest ?? 'the latest version'} and takes jobs again.`,
-    confirmLabel: 'Update',
+    body: helper
+      ? `Vespiary files an approval for Node.js ${item.latest}. Once someone approves it, ${node.name} stops taking new jobs, waits for its jobs to finish, installs the release from nodejs.org and takes jobs again. The daemon runs it after a restart.`
+      : `${node.name} stops taking new jobs, waits for jobs that use ${item.label} to finish, installs ${item.latest ?? 'the latest version'} and takes jobs again.`,
+    confirmLabel: helper ? 'Ask for approval' : 'Update',
     danger: true,
     typed: item.id,
   });
@@ -77,14 +81,20 @@ const requestUpdate = async (node, item) => {
     return false;
   }
 
-  await api.post('/updates/apply', {
+  const result = await api.post('/updates/apply', {
     node: node.id,
     target: item.id,
     version: item.latest ?? undefined,
     mode: 'after-drain',
     confirm: item.id,
   });
-  toast(`${item.label} will update on ${node.name}.`, 'ok');
+  const approval = result.request.approval;
+  toast(
+    approval
+      ? `Approve ${approval.ref} on Approvals to update ${item.label} on ${node.name}.`
+      : `${item.label} will update on ${node.name}.`,
+    'ok'
+  );
 
   return true;
 };
@@ -115,7 +125,7 @@ const ItemAction = ({ node, item, busy, reload }) => {
     return null;
   }
 
-  if (item.applicable && item.state === 'outdated') {
+  if (item.applicable && item.state === 'outdated' && !item.restartPending) {
     /** Asks for the update and reloads once it is queued. */
     const update = async () => {
       const done = await requestUpdate(node, item);

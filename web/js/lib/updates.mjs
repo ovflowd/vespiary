@@ -87,6 +87,9 @@ export const uncheckedItems = node =>
 /** The target of an upgrade of a node's system packages. */
 export const SYSTEM_PACKAGES_TARGET = 'system:packages';
 
+/** The target of a Node.js update through a node's root helper. */
+export const SYSTEM_NODE_TARGET = 'system:node';
+
 /**
  * Whether apt has newer versions of system packages Vespiary may upgrade on
  * a node.

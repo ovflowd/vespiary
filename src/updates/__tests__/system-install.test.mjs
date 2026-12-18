@@ -13,10 +13,11 @@ import { after, before, describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 import { SYSTEM_UPDATE_FILES, SYSTEM_UPDATE_UNIT } from '../constants.mjs';
+import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import {
   applySystemUpdatesInstall,
   planSystemUpdatesInstall,
-  readHelperSource,
+  readHelperSources,
   removeSystemUpdates,
   renderSystemUpdatePolkitRule,
   renderSystemUpdateUnit,
@@ -26,8 +27,14 @@ const OPTIONS = {
   user: 'vespiary',
   uid: 998,
   home: '/var/lib/vespiary',
-  node: '/usr/bin/node',
-  helper: '// the helper\n',
+  node: '/opt/node-v26.14.0-linux-x64/bin/node',
+  nodeLink: '/usr/local/bin/node',
+  sources: {
+    helper: '// the helper\n',
+    helperNode: '// its Node.js update\n',
+    helperRelease: '// its downloads\n',
+    keyring: '-----BEGIN PGP PUBLIC KEY BLOCK-----\n',
+  },
 };
 
 /**
@@ -119,18 +126,40 @@ describe('system update install', () => {
       () => planSystemUpdatesInstall({ ...OPTIONS, node: '/usr/bin/node x' }),
       /plain absolute path/
     );
+    assert.throws(
+      () => planSystemUpdatesInstall({ ...OPTIONS, nodeLink: 'node' }),
+      /plain absolute path/
+    );
   });
 
-  it('copies the helper as it is, which imports only Node.js', async () => {
-    const source = await readHelperSource();
-    const imports = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map(
-      match => match[1]
+  it('copies the helper and its modules as they are, which import only Node.js and each other', async () => {
+    const sources = await readHelperSources();
+    const copied = new Set(
+      [SYSTEM_UPDATE_FILES.helperNode, SYSTEM_UPDATE_FILES.helperRelease].map(
+        path => `./${path.split('/').at(-1)}`
+      )
     );
 
-    assert.ok(imports.length > 0);
-    for (const specifier of imports) {
-      assert.match(specifier ?? '', /^node:/);
+    for (const key of /** @type {const} */ ([
+      'helper',
+      'helperNode',
+      'helperRelease',
+    ])) {
+      const specifiers = [
+        ...sources[key].matchAll(
+          /^(?:import|export) [\s\S]*? from '([^']+)';$/gm
+        ),
+      ].map(match => match[1] ?? '');
+
+      assert.ok(specifiers.length > 0, key);
+      for (const specifier of specifiers) {
+        assert.ok(
+          specifier.startsWith('node:') || copied.has(specifier),
+          `${key} imports ${specifier}`
+        );
+      }
     }
+    assert.match(sources.keyring, /BEGIN PGP PUBLIC KEY BLOCK/);
   });
 
   describe('in a temporary root', () => {
@@ -169,24 +198,37 @@ describe('system update install', () => {
         'utf8'
       );
       assert.deepEqual(JSON.parse(config), {
-        version: 1,
+        version: HELPER_PROTOCOL,
         user: 'vespiary',
         uid: 998,
         request: '/var/lib/vespiary/system-update/request.json',
         result: SYSTEM_UPDATE_FILES.result,
+        node: '/usr/local/bin/node',
+        keyring: SYSTEM_UPDATE_FILES.keyring,
       });
-      const helper = await readFile(
-        join(root, SYSTEM_UPDATE_FILES.helper),
-        'utf8'
-      );
-      assert.equal(helper, OPTIONS.helper);
+      for (const key of /** @type {const} */ ([
+        'helper',
+        'helperNode',
+        'helperRelease',
+        'keyring',
+      ])) {
+        const copy = await readFile(
+          join(root, SYSTEM_UPDATE_FILES[key]),
+          'utf8'
+        );
+        assert.equal(copy, OPTIONS.sources[key], key);
+      }
       const rule = await readFile(
         join(root, SYSTEM_UPDATE_FILES.polkit),
         'utf8'
       );
       assert.equal(rule, renderSystemUpdatePolkitRule('vespiary'));
       const unit = await readFile(join(root, SYSTEM_UPDATE_FILES.unit), 'utf8');
-      assert.equal(unit, renderSystemUpdateUnit('/usr/bin/node'));
+      assert.equal(
+        unit,
+        renderSystemUpdateUnit(OPTIONS.nodeLink),
+        'the helper runs through the link, on the release it last switched to'
+      );
 
       for (const file of Object.values(plan.files)) {
         const info = await stat(join(root, file.path));
@@ -222,6 +264,9 @@ describe('system update install', () => {
         SYSTEM_UPDATE_FILES.polkit,
         SYSTEM_UPDATE_FILES.config,
         SYSTEM_UPDATE_FILES.helper,
+        SYSTEM_UPDATE_FILES.helperNode,
+        SYSTEM_UPDATE_FILES.helperRelease,
+        SYSTEM_UPDATE_FILES.keyring,
         SYSTEM_UPDATE_FILES.resultDir,
         '/usr/local/libexec/vespiary',
       ]) {

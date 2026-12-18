@@ -158,7 +158,7 @@ export const systemUpdatesCheck = async options => {
     return {
       ...CHECK,
       status: 'warn',
-      detail: `the helper was installed for another user or data folder: run ${installCommand(user, home)}`,
+      detail: `the helper was installed for another user or data folder, or by an older Vespiary: run ${installCommand(user, home)}`,
     };
   }
 

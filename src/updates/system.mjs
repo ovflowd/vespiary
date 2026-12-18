@@ -205,3 +205,15 @@ export const installCommand = (manager, names) => {
       return `sudo dnf install -y ${name}`;
   }
 };
+
+/**
+ * The command that restarts the daemon, after its package or its Node.js
+ * changed on disk.
+ *
+ * @param {string} home - The data folder
+ * @returns {string} The command
+ */
+export const restartCommand = home =>
+  home.startsWith('/var/lib/')
+    ? 'sudo systemctl restart vespiary'
+    : 'systemctl --user restart vespiary';

@@ -10,6 +10,7 @@ import { SYSTEM_PACKAGES_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
 import { createUpdatesModule } from '../index.mjs';
 import { systemPackageSchema, systemSchema } from '../schemas.mjs';
 import { settleApproval } from '../system-approval.mjs';
+import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import { requestPath } from '../system-updates.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 
@@ -75,7 +76,7 @@ describe('system package updates', () => {
     host.existing = [SYSTEM_UPDATE_FILES.unit];
     host.files = {
       [SYSTEM_UPDATE_FILES.config]: JSON.stringify({
-        version: 1,
+        version: HELPER_PROTOCOL,
         user: 'vespiary',
         uid: 1000,
         request: requestPath(daemon.daemon.ctx.paths.home),
@@ -103,7 +104,7 @@ describe('system package updates', () => {
       assert.equal(path, requestPath(daemon.daemon.ctx.paths.home));
       /** @type {Record<string, string>} */
       (host.files)[SYSTEM_UPDATE_FILES.result] = JSON.stringify({
-        version: 1,
+        version: HELPER_PROTOCOL,
         id: request.id,
         ok: true,
         startedAt: 1,
@@ -251,7 +252,7 @@ describe('system package updates', () => {
     ]);
     const sent = JSON.parse(requests[0] ?? '');
     assert.deepEqual(sent, {
-      version: 1,
+      version: HELPER_PROTOCOL,
       id: request.id,
       packages: ['git', 'tmux'],
     });
@@ -363,7 +364,7 @@ describe('system package updates', () => {
     host.onStart = () => {
       /** @type {Record<string, string>} */
       (host.files)[SYSTEM_UPDATE_FILES.result] = JSON.stringify({
-        version: 1,
+        version: HELPER_PROTOCOL,
         id: null,
         ok: false,
         startedAt: 3,

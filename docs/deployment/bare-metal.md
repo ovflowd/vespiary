@@ -237,6 +237,12 @@ must be root's (the tarball from nodejs.org unpacked as root, or a package). Set
 start the helper without an approval. Run it again after an upgrade of Vespiary, to take the newer
 helper. [updates.md](../updates.md#system-packages) has how a run goes, and
 [security.md](../security.md#system-package-upgrades) what the daemon can and can't do with it.
+The helper also updates a Node.js from nodejs.org when it is unpacked whole into its release folder,
+such as `/opt/node-v26.14.0-linux-x64`, with `node`, `npm` and `npx` linked from `/usr/local/bin`;
+one unpacked straight into `/usr/local` gets the commands to update it by hand
+([updates.md](../updates.md#nodejs)). `install service` names that `node` link in the unit, so a
+restart runs the new release; a unit written before names the release folder itself, so run
+`install service` again first.
 
 ## The dashboard and the CLI
 

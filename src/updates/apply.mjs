@@ -5,7 +5,11 @@ import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 
-import { MAX_ERROR_CHARS, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
+import {
+  MAX_ERROR_CHARS,
+  SYSTEM_NODE_TARGET,
+  SYSTEM_PACKAGES_TARGET,
+} from './constants.mjs';
 import { npmPrefixOf } from './inspect.mjs';
 import {
   cancelledBy,
@@ -18,7 +22,7 @@ import {
   withNodeLock,
 } from './state.mjs';
 import { settleApproval } from './system-approval.mjs';
-import { runSystemUpdate } from './system-updates.mjs';
+import { runNodeUpdate, runSystemUpdate } from './system-updates.mjs';
 import { extractVersion } from './versions.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -298,7 +302,10 @@ const tryInstallAgent = async (deps, item, version) => {
  * The request and its outcome, or null while it waits
  */
 const outcomeOf = async (ctx, { deps, pending, item }) => {
-  if (pending.target === SYSTEM_PACKAGES_TARGET) {
+  if (
+    pending.target === SYSTEM_PACKAGES_TARGET ||
+    pending.target === SYSTEM_NODE_TARGET
+  ) {
     return systemOutcome(ctx, { deps, pending });
   }
 
@@ -341,8 +348,8 @@ const outcomeOf = async (ctx, { deps, pending, item }) => {
 };
 
 /**
- * The outcome of a system package upgrade once the node drained and no job
- * runs there, from the root helper. A request handed over by the primary
+ * The outcome of a system package upgrade or a Node.js update once the node
+ * drained and no job runs there, from the root helper. A request handed over by the primary
  * was approved there; one of this store moves on once its approval is
  * decided.
  *
@@ -374,14 +381,20 @@ const systemOutcome = async (ctx, { deps, pending }) => {
   }
 
   ctx.log.info(
-    { packages: request.packages?.map(entry => entry.name) },
-    'upgrading system packages'
+    {
+      target: request.target,
+      version: request.version,
+      packages: request.packages?.map(entry => entry.name),
+    },
+    'running the system update helper'
   );
 
+  const run =
+    request.target === SYSTEM_NODE_TARGET ? runNodeUpdate : runSystemUpdate;
   let outcome;
 
   try {
-    outcome = await runSystemUpdate(deps, { home: ctx.paths.home, request });
+    outcome = await run(deps, { home: ctx.paths.home, request });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 

@@ -22,7 +22,7 @@ import {
   vespiaryLatest,
   vespiaryLineLatest,
 } from './latest.mjs';
-import { findPackageManager, inContainer } from './system.mjs';
+import { findPackageManager, inContainer, restartCommand } from './system.mjs';
 import { binaryVersion, systemItem } from './tools.mjs';
 import { isPrerelease, lineOf, stateOf } from './versions.mjs';
 
@@ -291,17 +291,6 @@ const imageCommand = (deps, version) =>
   deps.env.KUBERNETES_SERVICE_HOST
     ? `helm upgrade <release> <chart> --reuse-values --set ${shellQuote(`image.tag=${version}`)}`
     : `docker pull ${shellQuote(`${VESPIARY_IMAGE}:${version}`)} && docker compose up -d`;
-
-/**
- * The command that restarts the daemon after its package changed.
- *
- * @param {string} home - The data folder
- * @returns {string} The command
- */
-const restartCommand = home =>
-  home.startsWith('/var/lib/')
-    ? 'sudo systemctl restart vespiary'
-    : 'systemctl --user restart vespiary';
 
 /**
  * The commands that install a release's tarball into an npm prefix, the way

@@ -20,6 +20,7 @@ import {
   aptCommands,
   aptEnv,
   checkRequestStat,
+  HELPER_PROTOCOL,
   HelperError,
   loadConfig,
   parseRequest,
@@ -29,7 +30,32 @@ import {
   writeResult,
 } from '../system-helper.mjs';
 
+/** @import { HelperDeps } from '../system-helper.mjs' */
+
 const UID = process.getuid?.() ?? 1000;
+
+/** The Node.js paths of a config, which apt runs never read. */
+const NODE_CONFIG = {
+  node: '/usr/local/bin/node',
+  keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
+};
+
+/**
+ * The helper's system for apt runs: nothing is downloaded.
+ *
+ * @param {HelperDeps['run']} run - Runs a command
+ * @param {() => number} now - The clock
+ * @returns {HelperDeps} The system
+ */
+const helperDeps = (run, now) => ({
+  run,
+  now,
+  download: async url => {
+    throw new Error(`no download in an apt run: ${url}`);
+  },
+  owner: UID,
+  top: '/',
+});
 
 /**
  * A stat of a file with the fields the helper checks.
@@ -53,7 +79,12 @@ const fakeStat = (over = {}) => ({
  * @returns {string} The JSON
  */
 const requestText = (over = {}) =>
-  JSON.stringify({ version: 1, id: 'req-1', packages: ['git'], ...over });
+  JSON.stringify({
+    version: HELPER_PROTOCOL,
+    id: 'req-1',
+    packages: ['git'],
+    ...over,
+  });
 
 /**
  * A stand-in for apt and dpkg: dpkg lists what `installed` holds, and an
@@ -101,13 +132,13 @@ const fakeApt = system => {
 };
 
 describe('system update helper', () => {
-  it('allows Vespiary’s own system tools, and never Node.js, Docker or Ollama', () => {
+  it('allows Vespiary’s own system tools and Node.js, and never Docker or Ollama', () => {
     for (const tool of SYSTEM_TOOLS) {
       const allowed = (tool.packages.apt ?? []).filter(name =>
         ALLOWED_PACKAGES.includes(name)
       );
 
-      if (['node', 'docker', 'ollama'].includes(tool.id)) {
+      if (['docker', 'ollama'].includes(tool.id)) {
         assert.deepEqual(allowed, [], tool.id);
       } else {
         assert.equal(allowed.length, 1, tool.id);
@@ -135,17 +166,27 @@ describe('system update helper', () => {
       id: 'req-1',
       packages: ['git', 'tmux'],
     });
+    assert.deepEqual(
+      parseRequest(requestText({ packages: undefined, node: '26.15.1' })),
+      { id: 'req-1', node: '26.15.1' }
+    );
 
     const refused = [
       ['not json', 'not JSON'],
       ['[]', 'exactly'],
       [requestText({ extra: true }), 'exactly'],
-      [JSON.stringify({ version: 1, id: 'x' }), 'exactly'],
-      [requestText({ version: 2 }), 'not version 1'],
+      [JSON.stringify({ version: HELPER_PROTOCOL, id: 'x' }), 'exactly'],
+      [
+        requestText({ version: HELPER_PROTOCOL - 1 }),
+        `not version ${HELPER_PROTOCOL}`,
+      ],
+      [requestText({ packages: undefined, node: '26' }), 'no exact Node.js'],
+      [requestText({ packages: undefined, node: 26 }), 'no exact Node.js'],
+      [requestText({ node: '26.1.0' }), 'exactly'],
       [requestText({ id: 'a b' }), 'id is malformed'],
       [requestText({ packages: [] }), 'no packages'],
       [requestText({ packages: 'git' }), 'no packages'],
-      [requestText({ packages: ['nodejs'] }), 'nodejs is not a package'],
+      [requestText({ packages: ['ollama'] }), 'ollama is not a package'],
       [requestText({ packages: ['git', 'docker.io'] }), 'docker.io is not'],
       [requestText({ packages: ['-o'] }), 'malformed package'],
       [requestText({ packages: ['git;rm'] }), 'malformed package'],
@@ -246,8 +287,15 @@ describe('system update helper', () => {
       );
 
       const refused = await runHelper(
-        { version: 1, user: 'v', uid: UID, request: linked, result: real },
-        { run: fakeApt({ installed: {} }).run, now: () => 1 }
+        {
+          version: HELPER_PROTOCOL,
+          user: 'v',
+          uid: UID,
+          request: linked,
+          result: real,
+          ...NODE_CONFIG,
+        },
+        helperDeps(fakeApt({ installed: {} }).run, () => 1)
       );
       assert.equal(refused.id, null, 'a link becomes a refusal, not a crash');
       assert.match(refused.error ?? '', /link/);
@@ -267,11 +315,18 @@ describe('system update helper', () => {
         upgraded: { git: '1:2.39.5-0' },
       });
       const result = await runHelper(
-        { version: 1, user: 'v', uid: UID, request, result: join(dir, 'r') },
-        { run: apt.run, now: () => 42 }
+        {
+          version: HELPER_PROTOCOL,
+          user: 'v',
+          uid: UID,
+          request,
+          result: join(dir, 'r'),
+          ...NODE_CONFIG,
+        },
+        helperDeps(apt.run, () => 42)
       );
       assert.deepEqual(result, {
-        version: 1,
+        version: HELPER_PROTOCOL,
         startedAt: 42,
         finishedAt: 42,
         id: 'run-1',
@@ -287,28 +342,37 @@ describe('system update helper', () => {
       const text = await readFile(resultFile, 'utf8');
       assert.deepEqual(JSON.parse(text), result);
 
-      await writeFile(request, requestText({ packages: ['nodejs'] }), {
+      await writeFile(request, requestText({ packages: ['docker.io'] }), {
         mode: 0o600,
       });
       apt.calls.length = 0;
       const refused = await runHelper(
-        { version: 1, user: 'v', uid: UID, request, result: join(dir, 'r') },
-        { run: apt.run, now: () => 43 }
+        {
+          version: HELPER_PROTOCOL,
+          user: 'v',
+          uid: UID,
+          request,
+          result: join(dir, 'r'),
+          ...NODE_CONFIG,
+        },
+        helperDeps(apt.run, () => 43)
       );
       assert.equal(refused.ok, false);
       assert.equal(refused.id, null);
-      assert.match(refused.error ?? '', /nodejs is not a package/);
+      assert.match(refused.error ?? '', /docker.io is not a package/);
       assert.deepEqual(apt.calls, [], 'apt never runs for a refused request');
     });
 
     it('loads only a config its owner alone may write', async () => {
       const path = join(dir, 'config.json');
       const config = {
-        version: 1,
+        version: HELPER_PROTOCOL,
         user: 'vespiary',
         uid: 998,
         request: '/var/lib/vespiary/system-update/request.json',
         result: '/var/lib/vespiary-system-update/result.json',
+        node: '/usr/local/bin/node',
+        keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
       };
       await writeFile(path, JSON.stringify(config), { mode: 0o644 });
       const loaded = await loadConfig(path, UID);
@@ -324,7 +388,14 @@ describe('system update helper', () => {
         }
       );
       await chmod(path, 0o644);
-      await assert.rejects(loadConfig(path, UID), /not a version 1 config/);
+      await assert.rejects(
+        loadConfig(path, UID),
+        new RegExp(`not a version ${HELPER_PROTOCOL} config`)
+      );
+      const { node: _node, ...older } = config;
+      await writeFile(path, JSON.stringify(older), { mode: 0o644 });
+      await chmod(path, 0o644);
+      await assert.rejects(loadConfig(path, UID), /not a version/);
     });
 
     it('refuses a config that is a link or not a file', async () => {
@@ -333,11 +404,13 @@ describe('system update helper', () => {
       await writeFile(
         real,
         JSON.stringify({
-          version: 1,
+          version: HELPER_PROTOCOL,
           user: 'vespiary',
           uid: 998,
           request: '/var/lib/vespiary/system-update/request.json',
           result: '/var/lib/vespiary-system-update/result.json',
+          node: '/usr/local/bin/node',
+          keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
         }),
         { mode: 0o644 }
       );
@@ -360,7 +433,7 @@ describe('system update helper', () => {
     });
     const outcome = await upgrade(
       { id: 'r', packages: ['git', 'gh', 'tmux'] },
-      { run: apt.run, now: () => 0 }
+      helperDeps(apt.run, () => 0)
     );
 
     assert.deepEqual(
@@ -398,7 +471,7 @@ describe('system update helper', () => {
     const failing = fakeApt({ installed: { git: '1' }, fail: 'update' });
     const failed = await upgrade(
       { id: 'r', packages: ['git'] },
-      { run: failing.run, now: () => 0 }
+      helperDeps(failing.run, () => 0)
     );
     assert.equal(failed.ok, false);
     assert.match(
@@ -413,7 +486,7 @@ describe('system update helper', () => {
     const none = fakeApt({ installed: {} });
     const nothing = await upgrade(
       { id: 'r', packages: ['glab'] },
-      { run: none.run, now: () => 0 }
+      helperDeps(none.run, () => 0)
     );
     assert.deepEqual(nothing, {
       id: 'r',

@@ -34,6 +34,7 @@ const itemSchema = z.strictObject({
     'npm',
     'native',
     'package',
+    'tarball',
     'image',
     'checkout',
     'other',

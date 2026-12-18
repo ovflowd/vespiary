@@ -23,6 +23,10 @@
  * (read at call time, so a test can set it on the object it passed)
  * @property {Record<string, string>} [files] - Path → contents, for files
  * other than Vespiary's package.json (read at call time)
+ * @property {string} [runningNode] - The Node.js version the daemon runs
+ * @property {string} [execPath] - The Node.js binary the daemon runs
+ * @property {string} [argv0] - What started the daemon, as given
+ * @property {Record<string, string[]>} [dirs] - Folder → entries
  * @property {number} [uid] - The daemon's user id
  * @property {string} [user] - The daemon's user name
  * @property {(path: string, text: string) => void} [onStart] - Called with
@@ -61,9 +65,11 @@ export const fakeSystem = (fake = {}) => {
     uid: fake.uid ?? 1000,
     user: fake.user ?? 'vespiary',
     env: fake.env ?? { HOME: '/home/v', PATH: '/home/v/.local/bin:/usr/bin' },
-    execPath: '/usr/bin/node',
+    execPath: fake.execPath ?? '/usr/bin/node',
+    argv0: fake.argv0 ?? 'node',
     packageRoot,
     runningVersion: '0.1.0',
+    runningNode: fake.runningNode ?? null,
     fetchJson: async url => {
       fetched.push(url);
 
@@ -116,6 +122,15 @@ export const fakeSystem = (fake = {}) => {
     writable: async path =>
       !(fake.readOnly ?? []).some(prefix => path.startsWith(prefix)),
     exists: async path => (fake.existing ?? []).includes(path),
+    listDir: async path => {
+      const entries = fake.dirs?.[path];
+
+      if (!entries) {
+        throw new Error(`ENOENT: ${path}`);
+      }
+
+      return entries;
+    },
     readText: async path => {
       if (fake.files && path in fake.files) {
         return /** @type {string} */ (fake.files[path]);
