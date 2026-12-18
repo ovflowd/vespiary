@@ -14,7 +14,7 @@ import {
  *   SendableChannels,
  * } from 'discord.js'
  */
-/** @import { GroupInfo, MemberInfo } from '../types.d.ts' */
+/** @import { GroupInfo, MemberInfo, UserNames } from '../types.d.ts' */
 
 /**
  * The Discord error code of a failure.
@@ -123,4 +123,20 @@ export const listChannelMembers = async (target, { PermissionFlagsBits }) => {
         member.permissions?.has?.(PermissionFlagsBits.Administrator)
       ),
     }));
+};
+
+/**
+ * What Discord calls a user.
+ *
+ * @param {Client} client - The logged-in client
+ * @param {string} id - The user id
+ * @returns {Promise<UserNames>} The names
+ */
+export const describeDiscordUser = async (client, id) => {
+  const user = await client.users.fetch(id);
+
+  return {
+    displayName: user.globalName ?? null,
+    username: user.username ?? null,
+  };
 };

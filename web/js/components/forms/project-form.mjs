@@ -108,13 +108,22 @@ const BranchAndSetup = ({ draft, set, errors }) =>
   </div>`;
 
 /**
+ * @typedef {object} ProjectFormProps
+ * @property {(project: any) => void | Promise<void>} onDone - Called with the
+ * new project
+ * @property {() => void} [onCancel] - The cancel handler
+ * @property {(source: string | null) => Markup} [gitFields] - More fields for
+ * a git project, given its URL as typed (null for a local folder)
+ */
+
+/**
  * Registers a project (git URL or local folder). POST /projects.
  *
- * @param {{ onDone: (project: any) => void, onCancel?: () => void }} props
- * - Called with the new project, and the cancel handler
+ * @param {ProjectFormProps} props - What to do with the new project, the
+ * cancel handler and the page's own git fields
  * @returns {Markup} The form
  */
-export const ProjectForm = ({ onDone, onCancel }) => {
+export const ProjectForm = ({ onDone, onCancel, gitFields }) => {
   const [draft, set] = useDraft({
     name: '',
     sourceKind: 'git',
@@ -136,11 +145,12 @@ export const ProjectForm = ({ onDone, onCancel }) => {
       labels,
     });
     toast(`Project ${draft.name.trim()} added.`, 'ok');
-    onDone(project);
+    await onDone(project);
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${ProjectSource} draft=${draft} set=${set} errors=${form.errors} />
+    ${gitFields?.(draft.sourceKind === 'git' ? draft.source : null)}
     <${BranchAndSetup} draft=${draft} set=${set} errors=${form.errors} />
     <${ChipsField}
       label="Labels"

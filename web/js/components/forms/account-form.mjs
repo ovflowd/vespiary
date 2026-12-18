@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api.mjs';
 import { ACCOUNT_PROVIDERS, AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SelectField, TextField } from '../fields.mjs';
@@ -24,6 +24,24 @@ const PROVIDER_OPTIONS = ACCOUNT_PROVIDERS.map(item => ({
  */
 const accountProvider = id =>
   ACCOUNT_PROVIDERS.find(item => item.id === id) ?? ACCOUNT_PROVIDERS[0];
+
+/**
+ * A label for a new account that no account has yet: the provider and
+ * credential, numbered from the second one on.
+ *
+ * @param {string} base - Such as `Claude Code API key`
+ * @param {string[]} taken - The labels in use
+ * @returns {string} The label
+ */
+export const freeLabel = (base, taken) => {
+  const used = new Set(taken.map(label => label.toLowerCase()));
+  let label = base;
+  for (let n = 2; used.has(label.toLowerCase()); n++) {
+    label = `${base} ${n}`;
+  }
+
+  return label;
+};
 
 /**
  * The secret field of an API key or OAuth token account.
@@ -57,17 +75,19 @@ const SecretField = ({ kind, value, onInput, error }) => {
  * The label and weight of a new account.
  *
  * @param
- * {{ draft: AccountDraft, set: (key: keyof AccountDraft) => (value: string) => void, errors: Record<string, string> }}
- * props - Field values, a setter factory and field errors
+ * {{ draft: AccountDraft, set: (key: keyof AccountDraft) => (value: string) => void, errors: Record<string, string>, suggested: string }}
+ * props - Field values, a setter factory, field errors and the label an
+ * empty one takes
  * @returns {Markup} The fields
  */
-const LabelAndWeight = ({ draft, set, errors }) =>
+const LabelAndWeight = ({ draft, set, errors, suggested }) =>
   html`<div class="form-grid">
     <${TextField}
       label="Label"
       value=${draft.label}
       onInput=${set('label')}
-      placeholder="team key"
+      placeholder=${suggested}
+      hint="Left empty, it takes the name shown."
       error=${errors.label}
     />
     <${TextField}
@@ -81,6 +101,43 @@ const LabelAndWeight = ({ draft, set, errors }) =>
       error=${errors.weight}
     />
   </div>`;
+
+/**
+ * The provider and credential kind of a new account, and what that kind
+ * needs.
+ *
+ * @param
+ * {{ provider: string, setProvider: (value: string) => void, kind: string, kinds: string[], setKind: (value: string) => void, error?: string }}
+ * props - The provider and its setter, the kind, the provider's kinds and
+ * the kind's setter, and the kind's error
+ * @returns {Markup} The fields and the hint
+ */
+const ProviderAndKind = ({
+  provider,
+  setProvider,
+  kind,
+  kinds,
+  setKind,
+  error,
+}) =>
+  html`<div class="form-grid">
+      <${SelectField}
+        label="Provider"
+        value=${provider}
+        onChange=${setProvider}
+        options=${PROVIDER_OPTIONS}
+      />
+      <${SelectField}
+        label="Credential"
+        value=${kind}
+        onChange=${setKind}
+        options=${kinds.map(item => ({ value: item, label: AUTH_KIND_LABELS[item] ?? item }))}
+        error=${error}
+      />
+    </div>
+    <p class="hint muted small">
+      ${accountProvider(provider)?.auth[/** @type {AuthKind} */ (kind)]}
+    </p>`;
 
 /**
  * Adds a provider account (API key, OAuth token or CLI login). POST /accounts.
@@ -102,42 +159,42 @@ export const AccountForm = ({
   const [authKind, setAuthKind] = useState(kinds[0] ?? 'api_key');
   const kind = kinds.includes(authKind) ? authKind : (kinds[0] ?? 'api_key');
   const [draft, set] = useDraft({ label: '', secret: '', weight: '1' });
+  const existing = useResource(signal => api.get('/accounts', { signal }), []);
+  const suggested = freeLabel(
+    `${info?.label ?? provider} ${AUTH_KIND_LABELS[kind]}`,
+    (existing.data?.accounts ?? []).map((/** @type {any} */ item) => item.label)
+  );
 
   const form = useSubmit(async () => {
     const account = await api.post('/accounts', {
       provider,
-      label:
-        draft.label.trim() ||
-        `${info?.label ?? provider} ${AUTH_KIND_LABELS[kind]}`,
+      label: draft.label.trim() || suggested,
       authKind: kind,
       secret: kind === 'cli_login' ? null : draft.secret,
       weight: numberInput(draft.weight, 1),
     });
     toast('Account added.', 'ok');
     set('secret')('');
+    set('label')('');
+    void existing.reload();
     onDone(account);
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <div class="form-grid">
-      <${SelectField}
-        label="Provider"
-        value=${provider}
-        onChange=${setProvider}
-        options=${PROVIDER_OPTIONS}
-      />
-      <${SelectField}
-        label="Credential"
-        value=${kind}
-        onChange=${setAuthKind}
-        options=${kinds.map(item => ({ value: item, label: AUTH_KIND_LABELS[item] ?? item }))}
-        error=${form.errors.authKind}
-      />
-    </div>
-    <p class="hint muted small">
-      ${info?.auth[/** @type {AuthKind} */ (kind)]}
-    </p>
-    <${LabelAndWeight} draft=${draft} set=${set} errors=${form.errors} />
+    <${ProviderAndKind}
+      provider=${provider}
+      setProvider=${setProvider}
+      kind=${kind}
+      kinds=${kinds}
+      setKind=${setAuthKind}
+      error=${form.errors.authKind}
+    />
+    <${LabelAndWeight}
+      draft=${draft}
+      set=${set}
+      errors=${form.errors}
+      suggested=${suggested}
+    />
     <${SecretField}
       kind=${kind}
       value=${draft.secret}

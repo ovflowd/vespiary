@@ -84,7 +84,38 @@ const registerLinkCode = (io, people) => {
 };
 
 /**
- * Registers `people link`, `unlink` and `link-code`.
+ * Registers `people names`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} people - The `people` command
+ * @returns {void}
+ */
+const registerNames = (io, people) => {
+  const names = people
+    .command('names')
+    .argument('[name]', `${PERSON_NAME}; everyone when left out`)
+    .option('--force', 'look up names learned in the last day too')
+    .description(
+      'look up the names behind chat identities with the connected bots'
+    );
+
+  bind(io, clientOptions(names), async (ctx, name) => {
+    const client = await ctx.client();
+    const result = await client.post('/people/identity-names', {
+      ...(name ? { person: name } : {}),
+      ...(ctx.opts.force ? { force: true } : {}),
+    });
+
+    ctx.out.result(result, data =>
+      ctx.out.success(
+        `looked up ${data.looked} identities, ${data.learned} names changed`
+      )
+    );
+  });
+};
+
+/**
+ * Registers `people link`, `unlink`, `link-code` and `names`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} people - The `people` command
@@ -133,4 +164,5 @@ export const registerIdentityCommands = (io, people) => {
   });
 
   registerLinkCode(io, people);
+  registerNames(io, people);
 };

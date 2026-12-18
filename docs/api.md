@@ -308,16 +308,17 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 
 Who Vespiary knows: roles, permissions and chat identities.
 
-| Route                                                 | Who   | What                             |
-| ----------------------------------------------------- | ----- | -------------------------------- |
-| `GET /people`                                         | read  | List people                      |
-| `GET /people/:id`                                     | read  | Read a person                    |
-| `POST /people`                                        | admin | Add a person                     |
-| `PATCH /people/:id`                                   | admin | Change a person                  |
-| `DELETE /people/:id`                                  | admin | Remove a person                  |
-| `POST /people/:id/identities`                         | admin | Link a chat identity to a person |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity           |
-| `POST /people/:id/link-code`                          | admin | Create a link code               |
+| Route                                                 | Who   | What                                     |
+| ----------------------------------------------------- | ----- | ---------------------------------------- |
+| `GET /people`                                         | read  | List people                              |
+| `GET /people/:id`                                     | read  | Read a person                            |
+| `POST /people`                                        | admin | Add a person                             |
+| `PATCH /people/:id`                                   | admin | Change a person                          |
+| `DELETE /people/:id`                                  | admin | Remove a person                          |
+| `POST /people/:id/identities`                         | admin | Link a chat identity to a person         |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity                   |
+| `POST /people/:id/link-code`                          | admin | Create a link code                       |
+| `POST /people/identity-names`                         | admin | Look up the names behind chat identities |
 
 ### Tokens
 

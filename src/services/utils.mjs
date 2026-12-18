@@ -134,15 +134,16 @@ export const inProjects = (column, projectIds) => {
 const JOB_SEARCH_COLUMNS = ['title', 'prompt', 'id', 'branch'];
 
 /**
- * A condition keeping jobs whose title, prompt, id or branch contains `text`,
- * ignoring case; `%`, `_` and `\` in it match themselves. Both sides are
- * lowered by the database; the sqlite store replaces its ASCII-only LOWER
- * with one that folds every letter, as postgres does.
+ * A condition keeping rows where one of `columns` contains `text`, ignoring
+ * case; `%`, `_` and `\` in it match themselves. Both sides are lowered by
+ * the database; the sqlite store replaces its ASCII-only LOWER with one that
+ * folds every letter, as postgres does.
  *
+ * @param {readonly string[]} columns - The columns, or expressions, to look in
  * @param {string | undefined} text - The search text
  * @returns {SqlCondition} The condition, or nothing to check for no text
  */
-export const jobSearch = text => {
+export const textSearch = (columns, text) => {
   const needle = text?.trim();
 
   if (!needle) {
@@ -150,15 +151,21 @@ export const jobSearch = text => {
   }
 
   const pattern = `%${needle.replaceAll(/[\\%_]/g, '\\$&')}%`;
-  const clauses = JOB_SEARCH_COLUMNS.map(
+  const clauses = columns.map(
     column => `LOWER(${column}) LIKE LOWER(?) ESCAPE '\\'`
   );
 
-  return [
-    `(${clauses.join(' OR ')})`,
-    ...JOB_SEARCH_COLUMNS.map(() => pattern),
-  ];
+  return [`(${clauses.join(' OR ')})`, ...columns.map(() => pattern)];
 };
+
+/**
+ * A condition keeping jobs whose title, prompt, id or branch contains `text`,
+ * as `textSearch` matches it.
+ *
+ * @param {string | undefined} text - The search text
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+export const jobSearch = text => textSearch(JOB_SEARCH_COLUMNS, text);
 
 /**
  * A condition keeping rows whose job belongs to one of `projectIds`, as

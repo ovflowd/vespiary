@@ -1,5 +1,5 @@
 import { TunnelDetails } from '../../components/tunnel-status.mjs';
-import { CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -28,6 +28,5 @@ export const NodeTunnel = ({ node }) => {
     <${ErrorNotice} error=${tunnel.error} retry=${tunnel.reload} />
     ${tunnel.data ? html`<${TunnelDetails} view=${tunnel.data} />` : null}
     ${tunnel.loading && !tunnel.data ? html`<${Loading} />` : null}
-    <${CliHint} cli=${`vespiary nodes tunnel ${node.id}`} />
   </div>`;
 };

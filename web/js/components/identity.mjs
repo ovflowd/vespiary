@@ -3,7 +3,9 @@ import { html } from '../lib/html.mjs';
 import { identityText } from '../lib/identities.mjs';
 import { kindInfo } from '../lib/integration-kinds.mjs';
 import { SIMPLE_ICONS } from '../vendor/simple-icons/icons.mjs';
+import { CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -44,14 +46,60 @@ export const PlatformIcon = ({ platform, label }) => {
 };
 
 /**
- * A chat identity as people read it: the platform's icon, then a phone number
- * formatted, a username after an `@`, or a user id, muted and said to be one.
+ * An identity by the names its platform gave it: the display name and the
+ * `@username`, with the identity as stored in a tooltip and a button that
+ * copies it.
  *
- * @param {{ platform: string, id: string }} props - Platform id and the
- * identity as stored
+ * @param
+ * {{ platform: string, id: string, names: { displayName: string | null, username: string | null } }}
+ * props - Platform id, the identity as stored, and its names
  * @returns {Markup} The identity
  */
-export const Identity = ({ platform, id }) => {
+const NamedIdentity = ({ platform, id, names }) => {
+  const { kind, text } = identityText(platform, id);
+  const raw = kind === 'id' ? `ID ${text}` : text;
+  const handle = names.username ? `@${names.username}` : null;
+  const shown = names.displayName ?? handle;
+
+  return html`<span class="identity">
+    <${PlatformIcon} platform=${platform} label=${platformLabel(platform)} />
+    <${Tooltip} content=${raw}>
+      <button type="button" class="identity-name">
+        ${shown}${
+          handle && handle !== shown
+            ? html` <span class="muted">${handle}</span>`
+            : null
+        }
+      </button>
+    <//>
+    <${CopyButton}
+      text=${id}
+      label="Copy id"
+      name=${`Copy ${platformLabel(platform)} ${raw}`}
+      compact=${true}
+    />
+  </span>`;
+};
+
+/**
+ * A chat identity as people read it: the platform's icon, then the names its
+ * platform gave it when known (see `NamedIdentity`), else a phone number
+ * formatted, a username after an `@`, or a user id, muted and said to be one.
+ *
+ * @param
+ * {{ platform: string, id: string, names?: { displayName: string | null, username: string | null } | null }}
+ * props - Platform id, the identity as stored, and the names learned for it
+ * @returns {Markup} The identity
+ */
+export const Identity = ({ platform, id, names }) => {
+  if (names?.displayName || names?.username) {
+    return html`<${NamedIdentity}
+      platform=${platform}
+      id=${id}
+      names=${names}
+    />`;
+  }
+
   const { kind, text } = identityText(platform, id);
 
   return html`<span class="identity">

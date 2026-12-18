@@ -513,6 +513,15 @@ describe('reads of a person limited to some projects', () => {
       approvals.body.approvals.map((/** @type {any} */ item) => item.ref),
       [ids.alphaApproval]
     );
+    const approvalSearch = await get(
+      sessions.scoped,
+      '/api/v1/approvals?q=approval%20summary&state=pending&limit=5'
+    );
+    assert.deepEqual(
+      approvalSearch.body.approvals.map((/** @type {any} */ item) => item.ref),
+      [ids.alphaApproval],
+      'a search stays in their projects'
+    );
     const requests = await get(sessions.scoped, '/api/v1/requests');
     assert.deepEqual(
       requests.body.requests.map((/** @type {any} */ item) => item.id),

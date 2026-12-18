@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { CopyValue, SubmitButton } from '../../components/buttons.mjs';
+import { SubmitButton } from '../../components/buttons.mjs';
 import {
   CheckField,
   FormActions,
@@ -8,6 +8,7 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import {
+  DeviceCode,
   QrCode,
   SIGN_IN_QR_ALT,
   useQrCode,
@@ -110,7 +111,7 @@ const Waiting = ({ session, onDone }) => {
     </p>
     ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
     <p>Then enter this code:</p>
-    <${CopyValue} value=${session.userCode} label="Copy code" />
+    <${DeviceCode} code=${session.userCode} />
     <p class="muted small">Waiting for the host to confirm…</p>
     <${FormActions}>
       <button type="button" onClick=${cancel}>Cancel</button>

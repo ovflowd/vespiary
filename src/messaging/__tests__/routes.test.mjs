@@ -151,6 +151,24 @@ describe('messaging routes', () => {
     assert.deepEqual(members.body, { members: [] });
   });
 
+  it("looks up the names behind a person's identities with the connected bots", async () => {
+    const person = await d.services.people.create({
+      name: 'Nia',
+      identities: { telegram: ['99'], slack: ['U9'] },
+    });
+    const response = await d.adminFetch('/api/v1/people/identity-names', {
+      method: 'POST',
+      body: { person: person.id, force: true },
+    });
+    assert.equal(response.status, 200);
+    const counts = await response.json();
+    assert.deepEqual(
+      counts,
+      { looked: 1, learned: 0 },
+      'Telegram is connected, Slack is not'
+    );
+  });
+
   it('updates channel flags and secrets with PATCH, reconnecting on secret changes', async () => {
     const previous = platforms.get('telegram');
     const patched = await call('/channels/telegram', {

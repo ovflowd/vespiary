@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton, SecretOnce } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import {
   confirmAction,
   DialogActions,
@@ -18,7 +19,6 @@ import {
   ACTIONS_COLUMN,
   Badge,
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
@@ -242,9 +242,14 @@ export const TokensPanel = () => {
         checked=${showRevoked}
         onChange=${setShowRevoked}
       />
-      <button type="button" class="primary" onClick=${() => setOpen(true)}>
-        <${Icon} name="plus" />Create token
-      </button>
+      <div class="row">
+        <${CliCommands}
+          commands=${['vespiary tokens ls', 'vespiary tokens create --role observer --label grafana']}
+        />
+        <button type="button" class="primary" onClick=${() => setOpen(true)}>
+          <${Icon} name="plus" />Create token
+        </button>
+      </div>
     </div>
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
     <${Loaded}
@@ -260,7 +265,6 @@ export const TokensPanel = () => {
         ${list.map(token => html`<${TokenRow} token=${token} onRevoke=${revoke} />`)}
       <//>
     <//>
-    <${CliHint} cli="vespiary tokens create --role observer --label grafana" />
     <${CreateTokenDialog}
       open=${open}
       onClose=${() => setOpen(false)}

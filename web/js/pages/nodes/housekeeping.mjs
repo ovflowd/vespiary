@@ -8,7 +8,6 @@ import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import {
   Badge,
-  CliHint,
   DataTable,
   ErrorNotice,
   Loading,
@@ -219,6 +218,5 @@ export const Housekeeping = ({ node, selfId }) => {
             blocked=${unreachable(node, selfId, 'janitor.run', 'a pass')}
           />`
     }
-    <${CliHint} cli=${`vespiary janitor run --node ${node.id}`} />
   </div>`;
 };

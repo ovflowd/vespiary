@@ -68,6 +68,31 @@ export const gitHostOf = url => {
 };
 
 /**
+ * A git source's repository: its host, its `owner/repo` path and the web
+ * page a host serves it at, for HTTPS, SSH and scp-like remotes alike.
+ *
+ * @param {string} source - A git project's source
+ * @returns {{ host: string, path: string, web: string } | null} The
+ * repository, or null for a local path
+ */
+export const repoOf = source => {
+  const host = gitHostOf(source);
+  if (!host) {
+    return null;
+  }
+
+  const rest = source.includes('://')
+    ? new URL(source).pathname
+    : source.slice(source.indexOf(':') + 1);
+  const path = rest
+    .replace(/^\/+/u, '')
+    .replace(/\/+$/u, '')
+    .replace(/\.git$/u, '');
+
+  return path ? { host, path, web: `https://${host}/${path}` } : null;
+};
+
+/**
  * The icon kind of a Git account: its host type's.
  *
  * @param {{ hostType: string }} account - The account

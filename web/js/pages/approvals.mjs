@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
@@ -70,7 +71,11 @@ export const ApprovalsPage = () => {
         ? 'Actions your projects’ jobs are waiting on someone to approve. Approve or deny them here, or reply in the chat group with the ref.'
         : 'Actions waiting for someone to approve them. Approve or deny them here, or reply in the chat group with the ref.'
     }
-  />`;
+  >
+    <${CliCommands}
+      commands=${['vespiary approvals ls', 'vespiary approvals ls --all', 'vespiary approvals show <ref>']}
+    />
+  <//>`;
 
   if (ref) {
     return html`${header}

@@ -9,11 +9,12 @@ import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toast } from '../../lib/toast.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
 import { SyncFields } from './file-settings.mjs';
 import { GitFlow } from './git-import.mjs';
 import { ImportSearch } from './import-search.mjs';
 import { ALL } from './import-sources.mjs';
+import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
 import {
   childPath,
   fileProjectBody,
@@ -198,6 +199,50 @@ const RemoteFlow = ({ remote, onDone, onBack }) => {
 };
 
 /**
+ * The plain form, for a Git URL or local folder typed by hand, with the Git
+ * account a repository uses.
+ *
+ * @param {{ onDone: (project: any) => void, onCancel: () => void }} props
+ * - Called with the new project, and going back to the search
+ * @returns {Markup} The form
+ */
+const ManualImport = ({ onDone, onCancel }) => {
+  const accounts = useResource(
+    signal => api.get('/git/accounts', { signal }),
+    []
+  );
+  /** @type {any[]} */
+  const list = accounts.data?.accounts ?? [];
+  const [account, setAccount] = useState('');
+  /** @param {any} project - The project just added */
+  const created = async project => {
+    const picked = accountOnHost(project.source, list, account);
+
+    try {
+      if (picked) {
+        await saveAccount(project, null, picked);
+      }
+    } catch (error) {
+      toastError(error);
+    }
+
+    onDone(project);
+  };
+
+  return html`<${ProjectForm}
+    onDone=${created}
+    onCancel=${onCancel}
+    gitFields=${(/** @type {string | null} */ source) =>
+      html`<${AccountField}
+        source=${source}
+        accounts=${list}
+        value=${account}
+        onChange=${setAccount}
+      />`}
+  />`;
+};
+
+/**
  * The Import project flow, as hosted platforms do it: search the
  * repositories of every Git account and the file remotes in one list, pick
  * one, then its branch or folder and settings, and create. Back from there
@@ -220,7 +265,7 @@ export const ImportProject = ({ onDone, onCancel }) => {
   const back = () => setPicked(null);
 
   if (manual) {
-    return html`<${ProjectForm}
+    return html`<${ManualImport}
       onDone=${onDone}
       onCancel=${() => setManual(false)}
     />`;

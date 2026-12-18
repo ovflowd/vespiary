@@ -1,10 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
-import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
-import { CheckField, ChipsField, TextField } from '../components/fields.mjs';
+import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
-import { IntegrationIcon } from '../components/integration-icon.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
@@ -13,35 +11,31 @@ import {
   DataTable,
   Empty,
   ErrorNotice,
-  FormError,
   Loaded,
   PageHeader,
   SectionHeader,
   Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
-import { useDraft, useResource } from '../lib/hooks.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { AddButton } from './projects/add-button.mjs';
-import { SnapshotSummary, SyncFields } from './projects/file-settings.mjs';
+import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
-import { RemotesPanel } from './projects/remotes-panel.mjs';
 import {
-  isFileProject,
-  kindLabel,
-  sourceIcon,
-  syncBody,
-  syncDraft,
-} from './projects/sources.mjs';
+  ProjectAccount,
+  ProjectSource,
+  useProjectGit,
+} from './projects/project-git.mjs';
+import { RemotesPanel } from './projects/remotes-panel.mjs';
+import { isFileProject, sourceIcon } from './projects/sources.mjs';
 import { WritesPanel } from './projects/writes-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-
-/** The label of a project's source field, per kind. */
-const SOURCE_LABELS = { git: 'Repository URL', path: 'Path' };
+/** @import { ProjectGit } from './projects/project-git.mjs' */
 
 const TABS = [
   { id: 'projects', label: 'Projects' },
@@ -52,147 +46,12 @@ const TABS = [
 const COLUMNS = [
   'Name',
   'Source',
+  'Account',
   'Branch',
   'Options',
   'Added',
   ACTIONS_COLUMN,
 ];
-
-/**
- * Whether a project pushes its branches; a file project says where its
- * changes go instead.
- *
- * @param {{ project: any, checked: boolean, onChange: (checked: boolean) => void }}
- * props - The project, the option and its change handler
- * @returns {Markup} The option or the note
- */
-const PushOption = ({ project, checked, onChange }) =>
-  isFileProject(project)
-    ? html`<p class="muted small">
-        Changes go back to the remote only after someone approves them.
-      </p>`
-    : html`<${CheckField}
-        label="Push job branches to the remote"
-        checked=${checked}
-        onChange=${onChange}
-      />`;
-
-/**
- * The default branch and setup command of a project; a file project has
- * its sync options and last snapshot instead of a branch.
- *
- * @param {{ project: any, draft: Record<string, string>, set: (key: any) => (value: string) => void }}
- * props - The project, the form's draft and its setter factory
- * @returns {Markup} The fields
- */
-const BranchAndSync = ({ project, draft, set }) => {
-  const file = isFileProject(project);
-
-  return html`<div class="form-grid">
-      ${
-        file
-          ? null
-          : html`<${TextField}
-              label="Default branch"
-              value=${draft.defaultBranch}
-              onInput=${set('defaultBranch')}
-              placeholder="repository default"
-            />`
-      }
-      <${TextField}
-        label="Setup command"
-        value=${draft.setupCommand}
-        onInput=${set('setupCommand')}
-        mono=${true}
-      />
-    </div>
-    ${
-      file
-        ? html`<${SyncFields}
-              draft=${/** @type {any} */ (draft)}
-              set=${set}
-              limits=${true}
-            />
-            <${SnapshotSummary} project=${project} />`
-        : null
-    }`;
-};
-
-/**
- * Edits the source, branch, setup command, labels and push option of a
- * project; a file project has sync options instead of a branch. Its source's
- * icon and kind head the form.
- *
- * @param
- * {{ project: any, icon: string, onDone: () => void, onCancel: () => void }}
- * props - The project, its source's icon kind, what to do after saving, and
- * the cancel handler
- * @returns {Markup} The form
- */
-const EditProject = ({ project, icon, onDone, onCancel }) => {
-  const file = isFileProject(project);
-  const [draft, set] = useDraft({
-    source: project.source,
-    defaultBranch: project.defaultBranch ?? '',
-    setupCommand: project.setupCommand ?? '',
-    ...syncDraft(project.sync),
-  });
-  const [pushBranches, setPushBranches] = useState(project.pushBranches);
-  const [labels, setLabels] = useState(
-    /** @type {string[]} */ (project.labels)
-  );
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-
-  /** @param {SubmitEvent} event - The form's submit */
-  const submit = async event => {
-    event.preventDefault();
-    setError(null);
-
-    try {
-      await api.patch(`/projects/${encodeURIComponent(project.id)}`, {
-        source: draft.source.trim(),
-        // A file project's jobs start from its snapshot, never a branch.
-        ...(file
-          ? { sync: syncBody(draft) }
-          : { defaultBranch: draft.defaultBranch.trim() || null }),
-        setupCommand: draft.setupCommand.trim() || null,
-        pushBranches,
-        labels,
-      });
-      toast('Project saved.', 'ok');
-      onDone();
-    } catch (caught) {
-      setError(/** @type {Error} */ (caught).message);
-    }
-  };
-
-  return html`<form class="form" onSubmit=${submit}>
-    <p class="with-icon">
-      <${IntegrationIcon} kind=${icon} size="small" />
-      <span class="name-and-line">
-        <strong>${kindLabel(icon)}</strong>
-        <span class="muted small"
-          >Added <${Time} at=${project.createdAt}
-        /></span>
-      </span>
-    </p>
-    <${TextField}
-      label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
-      value=${draft.source}
-      onInput=${set('source')}
-      mono=${true}
-    />
-    <${BranchAndSync} project=${project} draft=${draft} set=${set} />
-    <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
-    <${PushOption}
-      project=${project}
-      checked=${pushBranches}
-      onChange=${setPushBranches}
-    />
-    <${FormError} message=${error} />
-    <${DialogActions} onCancel=${onCancel} label="Save" />
-  </form>`;
-};
 
 /**
  * An owner's actions on a project: pulling a file project's snapshot,
@@ -236,24 +95,30 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
  * the source's kind in words under the source.
  *
  * @param
- * {{ project: any, icon: string, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
+ * {{ project: any, icon: string, git: ProjectGit, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
  * props - The project, its source's icon kind, and its edit and remove
  * actions
  * @returns {Markup} The table row
  */
-const ProjectRow = ({ project, icon, onEdit, onRemove }) =>
+const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
   html`<tr>
     <th scope="row">
-      <span class="with-icon nowrap">
-        <${IntegrationIcon} kind=${icon} size="small" />
-        <a href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
-          >${project.name}</a
-        >
-      </span>
+      <a href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
+        >${project.name}</a
+      >
     </th>
     <td class="small">
-      <code>${project.source}</code>
-      <div class="muted">${kindLabel(icon)}</div>
+      <${ProjectSource}
+        project=${project}
+        icon=${icon}
+        remote=${git.remotes.get(project.remoteId)}
+      />
+    </td>
+    <td class="small">
+      <${ProjectAccount}
+        row=${git.rows.get(project.id)}
+        accounts=${git.accounts}
+      />
     </td>
     <td>
       ${project.defaultBranch ?? html`<span class="muted">default</span>`}
@@ -317,12 +182,12 @@ const removeProject = async project => {
  * The add and edit dialogs of the projects page.
  *
  * @param
- * {{ adding: boolean, editing: any, iconOf: (project: any) => string, close: () => void, saved: () => void }}
+ * {{ adding: boolean, editing: any, iconOf: (project: any) => string, git: ProjectGit, close: () => void, saved: () => void }}
  * props - Which dialog is open and with what, each project's source icon, a
  * close handler, and what to do after a save
  * @returns {Markup} The dialogs
  */
-const ProjectDialogs = ({ adding, editing, iconOf, close, saved }) =>
+const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) =>
   html`<${Modal}
       open=${adding}
       title="Import a project"
@@ -337,7 +202,7 @@ const ProjectDialogs = ({ adding, editing, iconOf, close, saved }) =>
       onClose=${close}
       wide=${true}
     >
-      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} onDone=${saved} onCancel=${close} />` : null}
+      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} git=${git} onDone=${saved} onCancel=${close} />` : null}
     <//>`;
 
 /**
@@ -347,13 +212,9 @@ const ProjectDialogs = ({ adding, editing, iconOf, close, saved }) =>
  */
 const ProjectsPanel = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
-  // Tells a git project's host apart; without them, it is plain git.
-  const accounts = useResource(
-    signal => api.get('/git/accounts', { signal }),
-    []
-  );
+  const git = useProjectGit();
   /** @param {any} project - A project */
-  const iconOf = project => sourceIcon(project, accounts.data?.accounts ?? []);
+  const iconOf = project => sourceIcon(project, git.accounts);
   // At `?import=1`, so a link from elsewhere can open it.
   const adding = isAdmin() && location.value.query.get('import') === '1';
   const [editing, setEditing] = useState(/** @type {any} */ (null));
@@ -400,13 +261,14 @@ const ProjectsPanel = () => {
         caption="Projects"
         columns=${COLUMNS}
       >
-        ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} onEdit=${setEditing} onRemove=${remove} />`)}
+        ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
     <${ProjectDialogs}
       adding=${adding}
       editing=${editing}
       iconOf=${iconOf}
+      git=${git}
       close=${close}
       saved=${saved}
     />

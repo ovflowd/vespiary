@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
@@ -8,7 +9,6 @@ import {
   ACTIONS_COLUMN,
   Badge,
   Card,
-  CliHint,
   DataTable,
   Empty,
   Loaded,
@@ -132,6 +132,9 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
 
   return html`<div class="stack">
     <div class="row end">
+      <${CliCommands}
+        commands=${["vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default"]}
+      />
       <button type="button" class="primary" onClick=${() => setOpen(true)}>
         <${Icon} name="plus" />Add profile
       </button>
@@ -149,9 +152,6 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
         ${profiles.map(profile => html`<${ProfileRow} profile=${profile} />`)}
       <//>
     <//>
-    <${CliHint}
-      cli="vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default"
-    />
     <${Modal}
       open=${open}
       title="Add a git profile"

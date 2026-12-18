@@ -23,8 +23,15 @@ export const createBody = createApprovalSchema.omit({ requestedBy: true });
 
 export const listQuery = z.object({
   state: z
-    .enum(['pending', 'approved', 'denied', 'expired', 'cancelled'])
+    .enum(['pending', 'approved', 'denied', 'expired', 'cancelled', 'decided'])
     .optional(),
+  q: z.string().max(200).optional(),
+  kinds: z
+    .string()
+    .max(1000)
+    .transform(value => value.split(',').filter(Boolean))
+    .optional(),
+  before: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
@@ -33,8 +40,9 @@ export const waitQuery = z.object({
 });
 
 /**
- * Approvals filtered by state, newest first; those of the caller's projects'
- * jobs only, when it is limited to some.
+ * Approvals filtered by state and text, newest first, paged with `before`
+ * and `limit`; those of the caller's projects' jobs only, when it is limited
+ * to some.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request

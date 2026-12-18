@@ -3,6 +3,7 @@ import { FilterChips } from '../../components/filter-chips.mjs';
 import { Card, Empty } from '../../components/ui.mjs';
 import {
   advisoriesChecked,
+  advisoriesOf,
   advisoryError,
   securityItems,
 } from '../../lib/advisories.mjs';
@@ -23,7 +24,9 @@ const ADVISORIES_DOCS = `${DOCS_URL}/updates.md#security-advisories`;
  * @returns {Markup} The chips
  */
 export const SecurityFilter = ({ nodes, value, onChange }) => {
-  const count = nodes.flatMap(securityItems).length;
+  const count = nodes
+    .flatMap(securityItems)
+    .reduce((sum, item) => sum + advisoriesOf(item).length, 0);
 
   return html`<${FilterChips}
     label="Show"
@@ -34,7 +37,9 @@ export const SecurityFilter = ({ nodes, value, onChange }) => {
       {
         value: 'security',
         label: 'Security only',
-        detail: html`<span class="muted small"> ${count}</span>`,
+        detail: html`<span class="muted small">
+          ${count} ${count === 1 ? 'advisory' : 'advisories'}</span
+        >`,
       },
     ]}
   />`;

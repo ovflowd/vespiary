@@ -6,7 +6,7 @@ import {
 
 /** @import { App } from '@slack/bolt' */
 /** @import { Logger } from 'pino' */
-/** @import { GroupInfo, MemberInfo } from '../types.d.ts' */
+/** @import { GroupInfo, MemberInfo, UserNames } from '../types.d.ts' */
 
 /** @typedef {App['client']} SlackClient */
 
@@ -217,4 +217,23 @@ export const listChannelMembers = async (client, group, botUserId) => {
   });
 
   return describeUsers(client, ids);
+};
+
+/**
+ * What Slack calls a user.
+ *
+ * @param {SlackClient} client - Slack Web API client
+ * @param {string} id - The user id
+ * @returns {Promise<UserNames | null>} The names, or null for no such user
+ */
+export const describeSlackUser = async (client, id) => {
+  const { user } = await client.users.info({ user: id });
+  if (!user) {
+    return null;
+  }
+
+  return {
+    displayName: user.profile?.display_name || user.real_name || null,
+    username: user.name || null,
+  };
 };

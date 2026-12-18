@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
@@ -64,6 +65,9 @@ export const IntegrationsPage = ({ section = 'all' }) => {
       title="Integrations"
       description="Agent providers, git hosts, file remotes, runners and chat channels Vespiary connects to, and the credential it uses for each."
     >
+      <${CliCommands}
+        commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
+      />
       <button type="button" class="primary" onClick=${() => setAdding(true)}>
         <${Icon} name="plus" />Add integration
       </button>

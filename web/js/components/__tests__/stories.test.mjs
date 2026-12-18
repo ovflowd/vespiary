@@ -28,6 +28,7 @@ const FEATURE_MODULES = [
   'people.mjs',
   'people/dialogs.mjs',
   'people/invites.mjs',
+  'people/names.mjs',
   'people/passkeys.mjs',
   'providers.mjs',
   'schema-fields.mjs',

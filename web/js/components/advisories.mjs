@@ -5,6 +5,7 @@ import {
   onlyDetailsMissing,
 } from '../lib/advisories.mjs';
 import { html } from '../lib/html.mjs';
+import { Icon } from './icons.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -38,89 +39,113 @@ const badgeDetail = (advisories, fixed) => {
 };
 
 /**
- * A component's security badge: how many advisories affect its installed
- * version, in danger when a newer version fixes one. Nothing without any.
+ * A number of advisories in words.
  *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The badge, or nothing
+ * @param {number} count - How many
+ * @returns {string} Such as `21 advisories`
  */
-export const SecurityBadge = ({ item }) => {
-  const advisories = advisoriesOf(item);
-
-  if (advisories.length === 0) {
-    return null;
-  }
-
-  const fixed = fixableAdvisories(item).length;
-
-  return html`<${Badge}
-    tone=${fixed > 0 ? 'danger' : 'neutral'}
-    icon="security"
-    detail=${badgeDetail(advisories, fixed)}
-    >${advisories.length} security<//
-  >`;
-};
+const advisoryCount = count =>
+  `${count} ${count === 1 ? 'advisory' : 'advisories'}`;
 
 /**
- * One advisory: its id linked to its page, other names, severity, summary
- * and the version that fixes it.
+ * One advisory on one line, as far as it fits: its id linked to its page,
+ * its severity, the version that fixes it and its summary.
  *
  * @param {{ advisory: any }} props - The advisory
  * @returns {Markup} The list item
  */
 const AdvisoryEntry = ({ advisory }) => {
   const link = advisoryLink(advisory);
-  const name = link
-    ? html`<a href=${link} target="_blank" rel="noopener noreferrer"
-        >${advisory.id}</a
-      >`
-    : html`<span>${advisory.id}</span>`;
   const score = typeof advisory.score === 'number' ? ` ${advisory.score}` : '';
 
   return html`<li>
-    <strong>${name}</strong>
-    ${advisory.aliases?.length ? html` <span class="muted small">${advisory.aliases.join(', ')}</span>` : null}
+    ${
+      link
+        ? html`<a
+            href=${link}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mono"
+            >${advisory.id}</a
+          >`
+        : html`<span class="mono">${advisory.id}</span>`
+    }
     ${
       advisory.severity
-        ? html` <${Badge}
+        ? html`<${Badge}
             tone=${SEVERITY_TONES[advisory.severity] ?? 'neutral'}
             plain
             >${advisory.severity}${score}<//
           >`
-        : null
+        : html`<span></span>`
     }
-    ${advisory.summary ? html`<div class="small">${advisory.summary}</div>` : null}
-    <div class="muted small">
-      ${advisory.fixed ? `Fixed in ${advisory.fixed}` : 'No fix yet'}
-    </div>
+    <span class="muted"
+      >${advisory.fixed ? `Fixed in ${advisory.fixed}` : 'No fix yet'}</span
+    >
+    <span class="advisory-summary"
+      >${advisory.summary ?? ''}${advisory.aliases?.length ? html` <span class="muted">(${advisory.aliases.join(', ')})</span>` : null}</span
+    >
   </li>`;
 };
 
 /**
- * A component's advisories, folded under a summary line that counts them.
+ * The button beside a component's name that shows or hides its advisories:
+ * how many affect the installed version, in danger when a newer version
+ * fixes one. Nothing without any.
  *
- * @param {{ item: any, open?: boolean }} props - The component, and whether
- * the list starts unfolded
- * @returns {Markup} The list, or nothing without advisories
+ * @param
+ * {{ item: any, open: boolean, controls: string, onToggle: () => void }}
+ * props - The component, whether its advisories show, the id of what shows
+ * them, and the toggle
+ * @returns {Markup} The button, or nothing
  */
-export const AdvisoryList = ({ item, open = false }) => {
+export const AdvisoryToggle = ({ item, open, controls, onToggle }) => {
   const advisories = advisoriesOf(item);
-
   if (advisories.length === 0) {
     return null;
   }
 
-  return html`<details class="small" open=${open}>
-    <summary>
-      ${advisories.length === 1 ? 'Security advisory' : `Security advisories (${advisories.length})`}
-    </summary>
-    <ul class="stack">
-      ${advisories.map(
-        advisory =>
-          html`<${AdvisoryEntry} key=${advisory.id} advisory=${advisory} />`
-      )}
-    </ul>
-  </details>`;
+  const fixed = fixableAdvisories(item).length;
+
+  return html`<button
+    type="button"
+    class=${`badge iconic advisory-toggle ${fixed > 0 ? 'danger' : 'neutral'}`}
+    aria-expanded=${open ? 'true' : 'false'}
+    aria-controls=${controls}
+    onClick=${onToggle}
+  >
+    <${Icon} name="security" />${advisoryCount(advisories.length)}
+  </button>`;
+};
+
+/**
+ * A component's advisories as a row of their own under it, across every
+ * column, so the list has the table's width: what they come to, then one
+ * line each.
+ *
+ * @param {{ item: any, id: string, columns: number }} props - The component,
+ * the row's id, and how many columns the table has
+ * @returns {Markup} The row, or nothing without advisories
+ */
+export const AdvisoryRow = ({ item, id, columns }) => {
+  const advisories = advisoriesOf(item);
+  if (advisories.length === 0) {
+    return null;
+  }
+
+  return html`<tr class="advisory-row" id=${id}>
+    <td colspan=${columns}>
+      <p class="muted small">
+        ${badgeDetail(advisories, fixableAdvisories(item).length)}
+      </p>
+      <ul class="advisory-list small">
+        ${advisories.map(
+          advisory =>
+            html`<${AdvisoryEntry} key=${advisory.id} advisory=${advisory} />`
+        )}
+      </ul>
+    </td>
+  </tr>`;
 };
 
 /**

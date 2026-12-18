@@ -1,53 +1,29 @@
-import {
-  AdvisoryCheckFailed,
-  AdvisoryList,
-  SecurityBadge,
-} from '../../components/advisories.mjs';
-import { ActionButton, CopyButton } from '../../components/buttons.mjs';
-import { confirmAction } from '../../components/dialog.mjs';
+import { AdvisoryCheckFailed } from '../../components/advisories.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
 import {
   advisoryError,
-  hasFixableAdvisories,
-  pendingFixNote,
+  onlyDetailsMissing,
   securityFirst,
   securityItems,
 } from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
 import { approvalPath } from '../../lib/approvals.mjs';
-import { DASH } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
-  aheadOfRelease,
   hasSystemPackages,
   listedItems,
-  SYSTEM_NODE_TARGET,
   SYSTEM_PACKAGES_TARGET,
   uncheckedItems,
 } from '../../lib/updates.mjs';
 import { SystemSection } from './system-updates.mjs';
+import { InfoRow, UpdateRow } from './update-rows.mjs';
 
-/** @import { Markup, Tone } from '../../types.d.ts' */
-
-/** @type {Record<string, Tone>} */
-const STATE_TONES = {
-  current: 'ok',
-  outdated: 'warn',
-  missing: 'danger',
-  unknown: 'neutral',
-};
-
-/** @type {Record<string, string>} */
-const STATE_LABELS = {
-  current: 'up to date',
-  outdated: 'update available',
-  missing: 'not installed',
-  unknown: 'latest unknown',
-};
+/** @import { Markup } from '../../types.d.ts' */
 
 /** @type {Record<string, string>} */
 const REQUEST_STATES = {
@@ -57,165 +33,6 @@ const REQUEST_STATES = {
   waiting: 'waiting for jobs to finish',
   running: 'installing',
 };
-
-/**
- * Asks a node to update an agent CLI, or Node.js once approved, after the
- * owner typed its id. The dashboard always waits for jobs that use it
- * (after-drain), so an update never breaks a running job.
- *
- * @param {any} node - The node row
- * @param {any} item - The CLI
- * @returns {Promise<boolean>} False when the owner backed out
- */
-const requestUpdate = async (node, item) => {
-  const helper = item.id === SYSTEM_NODE_TARGET;
-  const ok = await confirmAction({
-    title: `Update ${item.label} on ${node.name}?`,
-    body: helper
-      ? `Vespiary files an approval for Node.js ${item.latest}. Once someone approves it, ${node.name} stops taking new jobs, waits for its jobs to finish, installs the release from nodejs.org and takes jobs again. The daemon runs it after a restart.`
-      : `${node.name} stops taking new jobs, waits for jobs that use ${item.label} to finish, installs ${item.latest ?? 'the latest version'} and takes jobs again.`,
-    confirmLabel: helper ? 'Ask for approval' : 'Update',
-    danger: true,
-    typed: item.id,
-  });
-  if (!ok) {
-    return false;
-  }
-
-  const result = await api.post('/updates/apply', {
-    node: node.id,
-    target: item.id,
-    version: item.latest ?? undefined,
-    mode: 'after-drain',
-    confirm: item.id,
-  });
-  const approval = result.request.approval;
-  toast(
-    approval
-      ? `Approve ${approval.ref} on Approvals to update ${item.label} on ${node.name}.`
-      : `${item.label} will update on ${node.name}.`,
-    'ok'
-  );
-
-  return true;
-};
-
-/**
- * The action of one component: the daemon's own update, the command to run
- * by hand, or nothing when it is up to date.
- *
- * @param {{ node: any, item: any, busy: boolean, reload: () => Promise<void> }}
- * props - The node, the component, whether an update is pending there, and a
- * reload
- * @returns {Markup} The cell's content
- */
-const ItemAction = ({ node, item, busy, reload }) => {
-  const pending = pendingFixNote(item);
-
-  if (pending) {
-    return html`<div class="muted small">${pending}</div>`;
-  }
-
-  // A current system package with a fixable advisory still shows its
-  // command: apt's lists may only be stale.
-  if (
-    item.state === 'current' &&
-    !item.restartPending &&
-    !hasFixableAdvisories(item)
-  ) {
-    return null;
-  }
-
-  if (item.applicable && item.state === 'outdated' && !item.restartPending) {
-    /** Asks for the update and reloads once it is queued. */
-    const update = async () => {
-      const done = await requestUpdate(node, item);
-      if (done) {
-        await reload();
-      }
-    };
-
-    return html`<${ActionButton}
-      class="small primary"
-      disabled=${busy}
-      title=${busy ? 'An update is already pending on this node' : undefined}
-      onClick=${update}
-      ><${Icon} name="updates" />Update<//
-    >`;
-  }
-
-  if (!item.command) {
-    return null;
-  }
-
-  // .prose lets the long apt or git line wrap inside its cell instead of
-  // widening the table.
-  return html`<div class="stack">
-    <code class="small prose">${item.command}</code>
-    <div><${CopyButton} text=${item.command} label="Copy command" /></div>
-  </div>`;
-};
-
-/**
- * The status badge of a component, a Vespiary prerelease ahead of every
- * release included, with its note below.
- *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The badge and note
- */
-const ItemStatus = ({ item }) => {
-  const ahead = aheadOfRelease(item);
-
-  return html`<${Badge}
-      tone=${ahead ? 'info' : (STATE_TONES[item.state] ?? 'neutral')}
-      >${ahead ? 'pre-release' : (STATE_LABELS[item.state] ?? item.state)}<//
-    >
-    ${item.restartPending ? html` <${Badge} tone="info">restart pending<//>` : null}
-    <${SecurityBadge} item=${item} />
-    ${item.note ? html`<div class="muted small">${item.note}</div>` : null}
-    <${AdvisoryList} item=${item} />`;
-};
-
-/**
- * One component with an update, and what to do about it.
- *
- * @param {{ node: any, item: any, busy: boolean, reload: () => Promise<void> }}
- * props - The node, the component, whether an update is pending, and a
- * reload
- * @returns {Markup} The row
- */
-const UpdateRow = ({ node, item, busy, reload }) =>
-  html`<tr>
-    <th scope="row">
-      ${item.label} <${SecurityBadge} item=${item} />
-      ${item.source ? html`<div class="muted small">${item.source}</div>` : null}
-    </th>
-    <td class="nowrap">
-      ${item.state === 'missing' ? STATE_LABELS.missing : (item.installed ?? DASH)}
-    </td>
-    <td class="nowrap">${item.latest ?? DASH}</td>
-    <td>
-      <${ItemAction} node=${node} item=${item} busy=${busy} reload=${reload} />
-      ${item.note ? html`<div class="muted small">${item.note}</div>` : null}
-      <${AdvisoryList} item=${item} />
-    </td>
-  </tr>`;
-
-/**
- * One component with its installed and latest versions, where the latest
- * came from and its status.
- *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The row
- */
-const InfoRow = ({ item }) =>
-  html`<tr>
-    <th scope="row">${item.label}</th>
-    <td class="nowrap">${item.installed ?? DASH}</td>
-    <td class="nowrap">${item.latest ?? DASH}</td>
-    <td class="small">${item.source ?? DASH}</td>
-    <td><${ItemStatus} item=${item} /></td>
-  </tr>`;
 
 /**
  * The pending update of a node, with a cancel button until it installs.
@@ -372,12 +189,19 @@ export const CheckedLine = ({ node }) =>
  * run, then what could not be checked. With `security`, only the components
  * with an advisory.
  *
- * @param {{ node: any, reload: () => Promise<void>, where?: Markup, security?: boolean }}
+ * @param {{ node: any, reload: () => Promise<void>, where?: Markup, security?: boolean, notes?: boolean }}
  * props - The node row of GET /updates, a reload, where to read why a check
- * failed, and whether to list only security advisories
+ * failed, whether to list only security advisories, and whether to say below
+ * what could not be checked (the Updates page says it in the card's header)
  * @returns {Markup} The notices and the table
  */
-export const AvailableUpdates = ({ node, reload, where, security = false }) => {
+export const AvailableUpdates = ({
+  node,
+  reload,
+  where,
+  security = false,
+  notes = true,
+}) => {
   const items = securityFirst(
     security ? securityItems(node) : listedItems(node)
   );
@@ -385,25 +209,26 @@ export const AvailableUpdates = ({ node, reload, where, security = false }) => {
 
   return html`<${PendingRequest} node=${node} reload=${reload} />
     <${LastResult} last=${node.report?.last ?? null} />
-    ${items.length > 0 ? html`<${UpdatesTable} node=${node} items=${items} reload=${reload} />` : null}
+    ${items.length > 0 ? html`<${UpdatesTable} node=${node} items=${items} reload=${reload} security=${security} />` : null}
     ${nothing ? html`<p>${security ? 'No known security advisories.' : upToDate(node)}</p>` : null}
     ${security ? null : html`<${SystemSection} node=${node} reload=${reload} />`}
-    <${AdvisoryCheckFailed} error=${advisoryError(node)} />
-    <${UncheckedLine} nodes=${[node]} where=${where} />`;
+    ${notes ? html`<${AdvisoryCheckFailed} error=${advisoryError(node)} /><${UncheckedLine} nodes=${[node]} where=${where} />` : null}`;
 };
 
 /**
  * The components of a node with an update, and what to do about each.
  *
- * @param {{ node: any, items: any[], reload: () => Promise<void> }} props
- * - The node row of GET /updates, its listed components, and a reload
+ * @param
+ * {{ node: any, items: any[], reload: () => Promise<void>, security?: boolean }}
+ * props - The node row of GET /updates, its listed components, a reload,
+ * and whether their advisories start shown
  * @returns {Markup} The table
  */
-const UpdatesTable = ({ node, items, reload }) =>
+const UpdatesTable = ({ node, items, reload, security }) =>
   html`<${DataTable}
     caption=${`Updates for ${node.name}`}
     class="table-wrap updates-table"
-    columns=${['Component', 'Installed', 'Latest', 'How to update']}
+    columns=${['Component', 'Version', 'How to update']}
   >
     ${items.map(
       item =>
@@ -413,6 +238,7 @@ const UpdatesTable = ({ node, items, reload }) =>
           item=${item}
           busy=${Boolean(node.request)}
           reload=${reload}
+          open=${security}
         />`
     )}
   <//>`;
@@ -449,7 +275,8 @@ export const ComponentsTable = ({ node }) => {
 
   return html`<${DataTable}
     caption=${`Components of ${node.name}`}
-    columns=${['Component', 'Installed', 'Latest', 'Source', 'Status']}
+    class="table-wrap updates-table"
+    columns=${['Component', 'Version', 'Status']}
   >
     ${node.report.items.map(
       (/** @type {any} */ item) =>
@@ -459,36 +286,116 @@ export const ComponentsTable = ({ node }) => {
 };
 
 /**
- * One node on the Updates page: when it last checked, and what can be
- * updated there, or with `security` only its security advisories.
+ * What could not be checked on a node, as a warning badge whose tooltip
+ * lists it and says why: components whose latest version is unknown, and a
+ * failed advisory lookup.
  *
- * @param {{ node: any, reload: () => Promise<void>, security?: boolean }}
- * props - The node row of GET /updates, a reload, and whether to list only
- * security advisories
- * @returns {Markup} The card
+ * @param {{ node: any }} props - The node row of GET /updates
+ * @returns {Markup} The badge, or nothing
  */
-export const NodeUpdatesCard = ({ node, reload, security = false }) => {
+export const UncheckedBadge = ({ node }) => {
+  const unknown = uncheckedItems(node).map(item => item.label);
+  const error = advisoryError(node);
+  const lines = [
+    unknown.length > 0
+      ? `Latest version unknown: ${unknown.join(', ')}. Its Info on the Nodes page says why.`
+      : null,
+    error && onlyDetailsMissing(error)
+      ? 'Some security advisory details could not be read; the next check tries again.'
+      : null,
+    error && !onlyDetailsMissing(error)
+      ? `Security advisories could not be checked (${error}); the next check tries again.`
+      : null,
+  ].filter(Boolean);
+
+  return lines.length > 0
+    ? html`<${Badge} tone="warn" detail=${lines.join(' ')}>could not check<//>`
+    : null;
+};
+
+/**
+ * A node's name, said to be this node when it is.
+ *
+ * @param {{ node: any }} props - The node row of GET /updates
+ * @returns {Markup} The name
+ */
+const NodeName = ({ node }) =>
+  html`${node.name}${node.self ? html` <${Badge} plain=${true}>this node<//>` : null}`;
+
+/**
+ * When a node last checked, its warnings and Check now, for the right of a
+ * node's header on the Updates page.
+ *
+ * @param {{ node: any, reload: () => Promise<void> }} props - The node row
+ * of GET /updates, and a reload
+ * @returns {Markup} The line
+ */
+export const NodeCheck = ({ node, reload }) => {
   /** Checks the node and reloads. */
   const check = async () => {
     await checkNode(node);
     await reload();
   };
 
-  return html`<${Card}
-    title=${`${node.name}${node.self ? ' (this node)' : ''}`}
-    actions=${html`<${ActionButton} class="small" onClick=${check}
-      ><${Icon} name="refresh" />Check now<//
-    >`}
+  return html`<span class="muted small"
+      >${node.report ? html`checked <${Time} at=${node.report.checkedAt} />` : 'not checked yet'}</span
+    >
+    <${UncheckedBadge} node=${node} />
+    <${ActionButton}
+      class="small icon"
+      label=${`Check ${node.name} now`}
+      onClick=${check}
+      ><${Icon} name="refresh"
+    /><//>`;
+};
+
+/**
+ * One node on the Updates page: when it last checked and what could not be
+ * checked in its header, and what can be updated there, or with `security`
+ * only its security advisories.
+ *
+ * @param {{ node: any, reload: () => Promise<void>, security?: boolean }}
+ * props - The node row of GET /updates, a reload, and whether to list only
+ * security advisories
+ * @returns {Markup} The card
+ */
+export const NodeUpdatesCard = ({ node, reload, security = false }) =>
+  html`<${Card}
+    class="updates-card"
+    title=${html`<${NodeName} node=${node} />`}
+    actions=${html`<${NodeCheck} node=${node} reload=${reload} />`}
   >
     <div class="card-flow">
-      <${CheckedLine} node=${node} />
       <${AvailableUpdates}
         node=${node}
         reload=${reload}
         security=${security}
-        where=${html`See its Info on the
-          <a href=${href('/nodes')}>Nodes</a> page for the reason`}
+        notes=${false}
       />
     </div>
   <//>`;
+
+/**
+ * A node with nothing to update, as one slim line after the nodes that have
+ * something: its name, that it is up to date, and its check.
+ *
+ * @param {{ node: any, reload: () => Promise<void> }} props - The node row
+ * of GET /updates, and a reload
+ * @returns {Markup} The line
+ */
+export const CurrentNode = ({ node, reload }) => {
+  const sure = uncheckedItems(node).length === 0 && !advisoryError(node);
+
+  return html`<section
+    class="card slim-row"
+    aria-label=${`${node.name}: ${sure ? 'up to date' : 'nothing to update'}`}
+  >
+    <span class="row"
+      ><strong><${NodeName} node=${node} /></strong>
+      <${Badge} tone=${sure ? 'ok' : 'neutral'}
+        >${sure ? 'up to date' : 'nothing to update'}<//
+      ></span
+    >
+    <span class="row"><${NodeCheck} node=${node} reload=${reload} /></span>
+  </section>`;
 };

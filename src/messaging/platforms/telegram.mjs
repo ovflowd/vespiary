@@ -34,6 +34,7 @@ import {
  *   ReactionRequest,
  *   ScopedKv,
  *   SentMessage,
+ *   UserNames,
  * } from '../types.d.ts'
  */
 /** @import { BotAccount, FileSource } from './telegram-events.mjs' */
@@ -272,6 +273,27 @@ export class TelegramPlatform extends PlatformBase {
         displayName: displayName(member.user),
         admin: true,
       }));
+  }
+
+  /**
+   * What Telegram calls a user who has talked to the bot; it knows no one
+   * else.
+   *
+   * @param {string} platformId - The user id
+   * @returns {Promise<UserNames | null>} The names, or null when not connected
+   */
+  async describeUser(platformId) {
+    if (!this.#bot) {
+      return null;
+    }
+
+    const chat = await this.#bot.api.getChat(platformId);
+
+    return {
+      displayName:
+        [chat.first_name, chat.last_name].filter(Boolean).join(' ') || null,
+      username: chat.username ?? null,
+    };
   }
 
   /**

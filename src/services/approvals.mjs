@@ -4,6 +4,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
+import { approvalConditions } from './approval-query.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
@@ -25,6 +26,7 @@ import {
 } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { ApprovalQuery } from './approval-query.mjs' */
 /**
  * @import {
  *   Actor,
@@ -230,20 +232,14 @@ const create = async (deps, input, origin = {}) => {
 };
 
 /**
- * Lists approvals, newest first.
+ * Lists approvals, newest first, a page at a time.
  *
  * @param {ServiceDeps} deps - The store
- * @param
- * {{ state?: Approval['state'], limit?: number, projectIds?: readonly string[] | null }}
- * [query] - A state filter, how many at most, and the projects a person may
- * read: an approval tied to no job is of no project
+ * @param {ApprovalQuery} [query] - The filters, the page's cursor and size
  * @returns {Promise<Approval[]>} The approvals
  */
 const list = async ({ store }, query = {}) => {
-  const { where, params } = whereClause([
-    query.state && ['state = ?', query.state],
-    jobInProjects('job_id', query.projectIds),
-  ]);
+  const { where, params } = whereClause(approvalConditions(query));
   const rows = await store.all(
     `SELECT * FROM approvals ${where} ORDER BY id DESC LIMIT ?`,
     [...params, clampLimit(query.limit)]

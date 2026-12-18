@@ -18,6 +18,11 @@ export interface IntegrationUser {
   name: string;
   /** Whether `--force` can detach it; otherwise it must go first. */
   detachable: boolean;
+  /**
+   * A project that only falls back to the account as its host's default: it
+   * is listed, but its removal goes ahead without it.
+   */
+  fallback?: boolean;
 }
 
 /** One connection to something outside, as every group shows it. */

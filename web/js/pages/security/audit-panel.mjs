@@ -7,7 +7,6 @@ import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import {
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
@@ -184,6 +183,5 @@ export const AuditPanel = () => {
         ${entries.map(entry => html`<${AuditRow} entry=${entry} />`)}
       <//>
     <//>
-    <${CliHint} cli="vespiary audit --limit 200" />
   </div>`;
 };

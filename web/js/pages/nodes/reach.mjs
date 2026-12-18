@@ -35,3 +35,54 @@ export const unreachable = (node, selfId, op = null, what = 'this') => {
 
   return null;
 };
+
+/**
+ * Why a node's Housekeeping and Files cannot open from this dashboard right
+ * now: a satellite that is offline or too old for its janitor, or a member's
+ * files, which only its own dashboard reaches. A node without `files` still
+ * opens Files, to show how to turn sharing on, and a member's last janitor
+ * pass is in the store the members share.
+ *
+ * @param {any} node - A /cluster/status entry
+ * @param {string | undefined} selfId - The node serving the dashboard
+ * @returns {{ housekeeping: string | null, files: string | null }} The
+ * reasons, null where it opens
+ */
+export const blockedActions = (node, selfId) => ({
+  housekeeping:
+    node.role === 'satellite'
+      ? unreachable(node, selfId, 'janitor.report', 'Housekeeping')
+      : null,
+  files: (node.capabilities ?? []).includes('files')
+    ? unreachable(node, selfId)
+    : null,
+});
+
+/**
+ * The badge a node's header shows when one of its actions cannot open from
+ * this dashboard (see `blockedActions`), with why in its tooltip.
+ *
+ * @param {any} node - A /cluster/status entry
+ * @param {string | undefined} selfId - The node serving the dashboard
+ * @returns {{ text: string, tone: 'warn' | 'neutral', detail: string } | null}
+ * The badge, or null when every action opens
+ */
+export const reachBadge = (node, selfId) => {
+  const blocked = blockedActions(node, selfId);
+  const detail = blocked.housekeeping ?? blocked.files;
+  if (!detail) {
+    return null;
+  }
+
+  if (node.role !== 'satellite') {
+    return { text: 'own dashboard', tone: 'neutral', detail };
+  }
+
+  if (node.tunnel && !node.tunnel.connected) {
+    return { text: 'tunnel down', tone: 'warn', detail };
+  }
+
+  return node.tunnel
+    ? { text: 'update needed', tone: 'warn', detail }
+    : { text: 'not reachable here', tone: 'neutral', detail };
+};

@@ -869,6 +869,45 @@ button.icon.small.copy-icon,
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* A toggletip: a panel a button opens, placed like a tooltip, but with the
+   look of a card since it holds buttons. */
+.toggletip {
+  position: fixed;
+  inset: auto;
+  top: var(--tooltip-top, 0);
+  left: var(--tooltip-left, 0);
+  z-index: 300;
+  width: max-content;
+  max-width: min(32rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 0.85rem;
+  text-align: start;
+}
+.cli-commands p {
+  margin: 0 0 0.35rem;
+}
+.cli-commands ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cli-commands li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cli-commands code {
+  overflow-wrap: anywhere;
+}
 /* The page's code background would sit dark on dark in a tooltip. */
 .tooltip code {
   padding: 0;
@@ -1404,6 +1443,7 @@ dialog header {
   gap: 1rem;
 }
 dialog header h2 {
+  flex: 1;
   margin: 0;
 }
 
@@ -1784,6 +1824,8 @@ ol.guide {
 .qr {
   display: grid;
   place-items: center;
+  justify-self: center;
+  margin-inline: auto;
   background: var(--qr-bg);
   border-radius: var(--radius);
   padding: 1rem;
@@ -1793,6 +1835,20 @@ ol.guide {
 .qr img {
   width: 100%;
   height: 100%;
+}
+.device-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.device-code code {
+  padding: 0.25rem 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
 }
 
 .chips {
@@ -1820,6 +1876,20 @@ ol.guide {
   border: 0;
   background: transparent;
 }
+/* A git account's mark: the first letter of its login, in a circle. */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 /* A chat identity: its platform's mark, then the number, name or id. */
 .identity {
   display: inline-flex;
@@ -1844,6 +1914,20 @@ svg.platform-icon {
 .identity-id-tag {
   font-size: 0.85em;
   font-weight: 600;
+}
+/* A named identity's name: a button only so the keyboard and a tap reach
+   the tooltip with the id; it reads as text. */
+button.identity-name {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
 }
 
 .chart {
@@ -3028,11 +3112,39 @@ button.live-indicator:hover {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
-/* Pinned to the bottom so charts and actions line up across a row of cards. */
-.node-card-foot {
+/* Each node card spans five rows of the grid (header, stats, CPU chart,
+   capabilities, actions) and shares them with the cards beside it, so the
+   same sections line up across a row whatever their content. */
+.node-grid > .node-card {
+  grid-row: span 5;
   display: grid;
+  grid-template-rows: subgrid;
+  row-gap: 0.75rem;
+}
+.node-card-stats {
   gap: 0.75rem;
-  margin-top: auto;
+}
+/* A link set in a line of text or controls, as an icon alone. */
+a.icon-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+a.icon-link:hover {
+  color: var(--text);
+}
+/* A meter's figure with more in a tooltip: a button that reads as text. */
+button.meter-detail {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
 }
 /* In px, like SPARK_HEIGHT in pages/nodes.mjs, so the frame and the canvas
    agree at any root font size. The inset shadow is the baseline, drawn under
@@ -3090,24 +3202,95 @@ button .count {
 }
 /* A node's actions start at the card's left edge, so a second row of them
    lines up under the first. */
-.node-card-foot .row-actions {
+.node-card .row-actions {
   justify-content: flex-start;
 }
-/* Every node's updates line up: the same columns at the same widths. */
+button.icon > .count {
+  margin-left: 0.15rem;
+}
+/* Every node's updates line up: the same columns at the same widths, rows
+   kept tight. */
 .updates-table table {
   table-layout: fixed;
 }
-.updates-table th:first-child {
+.updates-table thead th:first-child {
+  width: 40%;
+}
+.updates-table thead th:nth-child(2) {
   width: 30%;
 }
-.updates-table th:nth-child(2),
-.updates-table th:nth-child(3) {
-  width: 14%;
+.updates-table th,
+.updates-table td {
+  padding-block: 0.4rem;
 }
-.big {
-  font-size: 1.6rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+/* Versions wrap anywhere, so a long one (Ubuntu's) never runs into the next
+   column. */
+.version-cell {
+  overflow-wrap: anywhere;
+}
+.version {
+  font-variant-numeric: tabular-nums;
+}
+button.advisory-toggle {
+  margin-inline-start: 0.35rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+/* A component's advisories: a row of its own across the table, one line
+   each where it fits: id, severity, fix, summary. */
+.advisory-row > td {
+  padding-top: 0;
+  background: var(--surface-2);
+}
+.advisory-row p {
+  margin: 0.4rem 0;
+}
+.advisory-list {
+  display: grid;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+  gap: 0.3rem 0.75rem;
+  align-items: baseline;
+  margin: 0 0 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+/* WebKit drops the list item role of a display: contents item, so each
+   item is a subgrid instead. */
+.advisory-list > li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  gap: 0.3rem 0.75rem;
+  align-items: baseline;
+}
+.advisory-summary {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .advisory-list {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .advisory-summary {
+    grid-column: 1 / -1;
+  }
+}
+/* A node's header on the Updates page wraps its check line under its name
+   on a phone. */
+.updates-card > header {
+  flex-wrap: wrap;
+}
+
+/* A node with nothing to update, on one slim line. */
+.slim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-block: 0.5rem;
+}
+.slim-rows {
+  gap: 0.5rem;
 }
 td .error {
   color: var(--danger);

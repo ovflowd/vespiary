@@ -2,11 +2,12 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { unreachable } from './reach.mjs';
+import { blockedActions } from './reach.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -67,70 +68,38 @@ const removeNode = async node => {
 };
 
 /**
- * The Update button, with how many components can be updated.
+ * A node action as an icon button, named and with its name as a tooltip. One
+ * that cannot run from here stays in the tab order, so its tooltip, which
+ * says why, is reachable, and does nothing.
  *
- * @param {{ count: number, onClick: () => void }} props - The number of
- * updates and the click handler
- * @returns {Markup} The button
+ * @param
+ * {{ label: string, icon: string, blocked?: string | null, count?: number, onClick: () => void }}
+ * props - The name, the icon, why it cannot run, a count to show on it, and
+ * the click handler
+ * @returns {Markup} The button and its tooltip
  */
-const UpdateButton = ({ count, onClick }) =>
-  html`<button
-    type="button"
-    class="small"
-    aria-label=${count ? `Update (${count} available)` : undefined}
-    onClick=${onClick}
-  >
-    <${Icon}
-      name="updates"
-    />Update${count ? html` <span class="count" aria-hidden="true">${count}</span>` : null}
-  </button>`;
+const IconAction = ({ label, icon, blocked, count, onClick }) => {
+  const name = count ? `${label} (${count} available)` : label;
+
+  return html`<${Tooltip} content=${blocked ?? name}>
+    <button
+      type="button"
+      class="small icon"
+      aria-disabled=${blocked ? 'true' : undefined}
+      onClick=${blocked ? undefined : onClick}
+    >
+      <${Icon} name=${icon} /><span class="sr-only">${name}</span
+      >${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
+    </button>
+  <//>`;
+};
 
 /**
- * Why a node's Housekeeping and Files cannot open from this dashboard right
- * now: a satellite that is offline or too old for its janitor, or a member's
- * files, which only its own dashboard reaches. A node without `files` still
- * opens Files, to show how to turn sharing on, and a member's last janitor
- * pass is in the store the members share.
- *
- * @param {any} node - A /cluster/status entry
- * @param {string | undefined} selfId - The node serving the dashboard
- * @returns {{ housekeeping: string | null, files: string | null }} The
- * reasons, null where it opens
- */
-export const blockedActions = (node, selfId) => ({
-  housekeeping:
-    node.role === 'satellite'
-      ? unreachable(node, selfId, 'janitor.report', 'Housekeeping')
-      : null,
-  files: (node.capabilities ?? []).includes('files')
-    ? unreachable(node, selfId)
-    : null,
-});
-
-/**
- * A dialog's button, or the same button disabled with why it cannot open.
- *
- * @param {{ label: string, blocked: string | null, onClick: () => void }}
- * props - The label, why it cannot open, and the click handler
- * @returns {Markup} The button
- */
-const DialogButton = ({ label, blocked, onClick }) =>
-  html`<button
-    type="button"
-    class="small"
-    disabled=${Boolean(blocked)}
-    title=${blocked ?? undefined}
-    onClick=${onClick}
-  >
-    ${label}
-  </button>`;
-
-/**
- * The actions of one node: its dialogs (housekeeping, updates, shared files,
- * a satellite's tunnel and info), draining, and removal; the node serving
- * the dashboard cannot be removed. A dialog that cannot open from here is
- * disabled, and the line under the buttons says why. Anyone but an owner
- * gets the info only.
+ * The actions of one node as icon buttons: its dialogs (info, updates,
+ * housekeeping, shared files, a satellite's tunnel), draining and resuming,
+ * and removal, a text button; the node serving the dashboard cannot be
+ * removed. A dialog that cannot open from here says why in its tooltip.
+ * Anyone but an owner gets the info only.
  *
  * @param
  * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
@@ -140,9 +109,6 @@ const DialogButton = ({ label, blocked, onClick }) =>
  */
 export const NodeActions = ({ node, selfId, updates, open, reload }) => {
   const blocked = blockedActions(node, selfId);
-  const reasons = [...new Set([blocked.housekeeping, blocked.files])].filter(
-    Boolean
-  );
 
   /** @param {(node: any) => Promise<boolean>} action - What to do with the node */
   const run = async action => {
@@ -152,45 +118,41 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     }
   };
 
-  const info = html`<button
-    type="button"
-    class="small"
+  const info = html`<${IconAction}
+    label=${`Info on ${node.name}`}
+    icon="info"
     onClick=${() => open('info')}
-  >
-    <${Icon} name="info" />Info
-  </button>`;
+  />`;
   if (!isAdmin()) {
     return html`<${RowActions}>${info}<//>`;
   }
 
   return html`<${RowActions}>
-      ${info}
-      <${UpdateButton} count=${updates} onClick=${() => open('update')} />
-      <${DialogButton}
-        label="Housekeeping"
-        blocked=${blocked.housekeeping}
-        onClick=${() => open('housekeeping')}
-      />
-      <${DialogButton}
-        label="Files"
-        blocked=${blocked.files}
-        onClick=${() => open('files')}
-      />
-      ${
-        node.tunnel
-          ? html`<${DialogButton}
-              label="Tunnel"
-              blocked=${null}
-              onClick=${() => open('tunnel')}
-            />`
-          : null
-      }
-      <${ActionButton} class="small" onClick=${() => run(toggleDrain)}
-        ><${Icon}
-          name=${node.draining ? 'play' : 'pause'}
-        />${node.draining ? 'Undrain' : 'Drain'}<//
-      >
-      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
-    <//>
-    ${reasons.map(reason => html`<p class="muted small">${reason}</p>`)}`;
+    ${info}
+    <${IconAction}
+      label=${`Update ${node.name}`}
+      icon="updates"
+      count=${updates}
+      onClick=${() => open('update')}
+    />
+    <${IconAction}
+      label=${`Housekeeping on ${node.name}`}
+      icon="wrench"
+      blocked=${blocked.housekeeping}
+      onClick=${() => open('housekeeping')}
+    />
+    <${IconAction}
+      label=${`Files on ${node.name}`}
+      icon="download"
+      blocked=${blocked.files}
+      onClick=${() => open('files')}
+    />
+    ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
+    <${IconAction}
+      label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+      icon=${node.draining ? 'play' : 'pause'}
+      onClick=${() => void run(toggleDrain)}
+    />
+    ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+  <//>`;
 };

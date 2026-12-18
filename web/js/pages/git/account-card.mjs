@@ -1,0 +1,86 @@
+import { ActionButton } from '../../components/buttons.mjs';
+import { Icon } from '../../components/icons.mjs';
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { ItemCard } from '../../components/item-card.mjs';
+import { Badge, Time } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+import { accountIcon } from '../projects/sources.mjs';
+import { CheckBadge } from './shared.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+const METHODS = /** @type {Record<string, string>} */ ({
+  'github-app': 'GitHub App',
+  token: 'token',
+  oauth: 'device sign-in',
+  ssh: 'SSH key',
+  cli: 'CLI sign-in',
+});
+
+/**
+ * Who an account signs in as: the username it was given, else the login its
+ * last test found.
+ *
+ * @param {any} account - The account
+ * @returns {string | null} The login, without `@`
+ */
+export const accountLogin = account =>
+  account.username ?? account.lastCheck?.login ?? null;
+
+/**
+ * A round mark with the first letter of a login or label: the host's own
+ * avatar would be an image from another site, which the dashboard does not
+ * load.
+ *
+ * @param {{ name: string }} props - The login or label
+ * @returns {Markup} The mark, hidden from assistive tech
+ */
+const Avatar = ({ name }) =>
+  html`<span class="avatar" aria-hidden="true"
+    >${name.slice(0, 1).toUpperCase()}</span
+  >`;
+
+/**
+ * One git account as a card: its login and host, how it signs in, whether
+ * it is its host's default, its last test and expiry, and its buttons.
+ *
+ * @param
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void> }}
+ * props - The account, and its test and remove actions
+ * @returns {Markup} The card
+ */
+export const AccountCard = ({ account, onTest, onRemove }) => {
+  const login = accountLogin(account);
+
+  return html`<${ItemCard}
+    class="account-card"
+    title=${html`<span class="with-icon"
+      ><${Avatar} name=${login ?? account.label} />${account.label}</span
+    >`}
+    subtitle=${login ? `@${login}` : undefined}
+    aside=${html`<${CheckBadge} check=${account.lastCheck} />`}
+  >
+    <div class="row">
+      <span class="with-icon small"
+        ><${IntegrationIcon}
+          kind=${accountIcon(account)}
+          size="small"
+        />${account.host}</span
+      >
+      <span class="muted small"
+        >${METHODS[account.method] ?? account.method}</span
+      >
+      ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>default for ${account.host}<//>` : null}
+    </div>
+    ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
+    <div class="row end">
+      <${ActionButton} class="small" onClick=${() => onTest(account)}>Test<//>
+      <${ActionButton}
+        class="small danger"
+        label=${`Remove ${account.label}`}
+        onClick=${() => onRemove(account)}
+        ><${Icon} name="trash" />Remove<//
+      >
+    </div>
+  <//>`;
+};

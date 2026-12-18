@@ -1,9 +1,9 @@
 import { WriteChanges } from '../../components/changes-dialog.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
   Badge,
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
@@ -124,7 +124,9 @@ export const WritesPanel = () => {
   return html`<div class="stack">
     <${SectionHeader}
       description="Changes jobs make to file projects, waiting for approval or written back."
-    />
+    >
+      <${CliCommands} commands=${['vespiary projects writes']} />
+    <//>
     <${ErrorNotice} error=${writes.error} retry=${writes.reload} />
     <${Loaded}
       loading=${writes.loading}
@@ -144,6 +146,5 @@ export const WritesPanel = () => {
         ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} />`)}
       <//>
     <//>
-    <${CliHint} cli="vespiary projects writes" />
   </div>`;
 };

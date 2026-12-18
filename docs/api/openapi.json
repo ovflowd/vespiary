@@ -2395,7 +2395,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state, newest first.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`.",
         "parameters": [
           {
             "name": "state",
@@ -2408,8 +2408,36 @@
                 "approved",
                 "denied",
                 "expired",
-                "cancelled"
+                "cancelled",
+                "decided"
               ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
             }
           },
           {
@@ -5283,7 +5311,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, the display name and username behind each by `platform:id`; anyone else gets `platforms`, the chat platforms that reach the person.",
         "responses": {
           "200": {
             "description": "OK",
@@ -9012,6 +9040,53 @@
         ]
       }
     },
+    "/api/v1/people/identity-names": {
+      "post": {
+        "operationId": "lookUpIdentityNames",
+        "tags": [
+          "People"
+        ],
+        "summary": "Look up the names behind chat identities",
+        "description": "Roles: `admin`.\n\nAsks the connected Telegram, Discord and Slack bots what they call one person's identities (`person`) or everyone's, those not looked up in the last day, or all of them with `force`. Names also come from the messages people send. A platform without a connected channel is skipped, and so is everything on a node that does not run messaging.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "person": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "force": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/messaging/platforms": {
       "get": {
         "operationId": "listPlatforms",
@@ -10101,7 +10176,7 @@
           "Integrations"
         ],
         "summary": "Remove an integration",
-        "description": "Roles: `admin`.\n\nRemoves it through its group's own service and answers `{ id, detached }`, audited under the group's own action (`account.delete`, `git.account.delete`, ...). While something uses it, a 409 whose `details` are `{ code: 'INTEGRATION_IN_USE', users }`; `force` detaches first the users that can be detached. A local model runtime (`removable: false`) is a 400. `id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess.",
+        "description": "Roles: `admin`.\n\nRemoves it through its group's own service and answers `{ id, detached }`, audited under the group's own action (`account.delete`, `git.account.delete`, ...). While something uses it, a 409 whose `details` are `{ code: 'INTEGRATION_IN_USE', users }`; `force` detaches first the users that can be detached. A project that only falls back to a Git account as its host's default is among `users` with `fallback: true` and never stops the removal. A local model runtime (`removable: false`) is a 400. `id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess.",
         "parameters": [
           {
             "name": "id",

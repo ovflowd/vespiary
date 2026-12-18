@@ -17,9 +17,29 @@ import {
   preferredKey,
   projectNameFrom,
   remoteBody,
+  repoOf,
 } from '../projects/sources.mjs';
 
 describe('project sources helpers', () => {
+  it("finds a repository's host, path and web page from any remote", () => {
+    assert.deepEqual(repoOf('https://github.com/ovflowd/vespiary.git'), {
+      host: 'github.com',
+      path: 'ovflowd/vespiary',
+      web: 'https://github.com/ovflowd/vespiary',
+    });
+    assert.deepEqual(repoOf('git@gitlab.com:group/sub/app.git'), {
+      host: 'gitlab.com',
+      path: 'group/sub/app',
+      web: 'https://gitlab.com/group/sub/app',
+    });
+    assert.equal(
+      repoOf('ssh://git@git.example.org:2222/team/site.git')?.web,
+      'https://git.example.org/team/site'
+    );
+    assert.equal(repoOf('/srv/repos/site'), null);
+    assert.equal(repoOf('https://git.example.org/'), null);
+  });
+
   it('names a project as projects import does', () => {
     assert.equal(projectNameFrom('public/My Site'), 'my-site');
     assert.equal(projectNameFrom('org/repo.git'), 'repo');

@@ -59,6 +59,14 @@ function fakeGrammy(options = {}) {
           return { file_id: id, file_path: `voice/${id}.oga` };
         },
         getChatAdministrators: async () => [{ user: ALICE }, { user: BOT }],
+        /** @param {string} id */
+        getChat: async id => ({
+          id: Number(id),
+          type: 'private',
+          first_name: 'Alice',
+          last_name: 'Example',
+          username: 'alice_ex',
+        }),
       };
       instance = this;
     }
@@ -182,6 +190,7 @@ describe('telegram platform', () => {
     assert.deepEqual(message.sender, {
       platformId: '4242',
       displayName: 'Alice Example',
+      username: null,
     });
     assert.deepEqual(message.quoted, {
       messageId: `${GROUP}:5`,
@@ -375,5 +384,14 @@ describe('telegram platform', () => {
     assert.deepEqual(members, [
       { platformId: '4242', displayName: 'Alice Example', admin: true },
     ]);
+  });
+
+  it('looks a user up by their chat with the bot', async () => {
+    const { platform } = await setup();
+    const names = await platform.describeUser('4242');
+    assert.deepEqual(names, {
+      displayName: 'Alice Example',
+      username: 'alice_ex',
+    });
   });
 });

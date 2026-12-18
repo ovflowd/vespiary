@@ -1,11 +1,5 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
-import {
-  Card,
-  CliHint,
-  Empty,
-  ErrorNotice,
-  Loaded,
-} from '../../components/ui.mjs';
+import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { byDeadline } from '../../lib/approvals.mjs';
 import { APPROVALS_MAX } from '../../lib/constants.mjs';
@@ -104,6 +98,5 @@ export const PendingView = () => {
             />`
         )}
       </div>
-    <//>
-    <${CliHint} cli="vespiary approvals ls" />`;
+    <//>`;
 };

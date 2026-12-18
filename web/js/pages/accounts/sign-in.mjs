@@ -8,6 +8,7 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import {
+  DeviceCode,
   QrCode,
   SIGN_IN_QR_ALT,
   useQrCode,
@@ -188,7 +189,7 @@ export const LoginSteps = ({ session, qr }) =>
     ${
       session.userCode
         ? html`<p>Then enter this code:</p>
-            <${CopyValue} value=${session.userCode} label="Copy code" />`
+            <${DeviceCode} code=${session.userCode} />`
         : null
     }
   </div>`;

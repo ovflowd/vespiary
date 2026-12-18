@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { CliCommands } from '../components/cli-commands.mjs';
 import { SelectField, TextField } from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -7,7 +8,6 @@ import { FilterBar } from '../components/list-controls.mjs';
 import { LogTable } from '../components/log-table.mjs';
 import {
   Card,
-  CliHint,
   Empty,
   ErrorNotice,
   Loaded,
@@ -470,7 +470,9 @@ export const LogsPage = () => {
   return html`<${PageHeader}
       title="Logs"
       description="Events, alerts and errors from every node, newest first."
-    />
+    >
+      <${CliCommands} commands=${['vespiary logs --follow']} />
+    <//>
     <${LogFiltersBar}
       filters=${filters}
       nodes=${nodeList}
@@ -491,6 +493,5 @@ export const LogsPage = () => {
       >${log.waiting.length > 0 ? waitingText(log.waiting.length) : ''}</span
     >
     <${ErrorNotice} error=${log.error} retry=${log.retry} />
-    <${LogList} log=${log} filters=${filters} nodeName=${nodeName} />
-    <${CliHint} cli="vespiary logs --follow" />`;
+    <${LogList} log=${log} filters=${filters} nodeName=${nodeName} />`;
 };

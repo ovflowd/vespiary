@@ -36,13 +36,24 @@ const ModalBody = ({ header, children, onSubmit }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void }}
+ * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean }}
  * props - Whether it is open, its title, close handler, content, width
- * (`full` for nearly the whole screen), and `onSubmit` to make the body a
- * form
+ * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
+ * small buttons beside the title, and `focusTitle` to focus the title on
+ * open instead of the first control, for a dialog whose first control is a
+ * link or a copy button that should not look picked
  * @returns {Markup} The dialog element
  */
-export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
+export const Modal = ({
+  open,
+  title,
+  onClose,
+  children,
+  wide,
+  onSubmit,
+  actions,
+  focusTitle,
+}) => {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const titleId = usePrefixedId('dialog');
 
@@ -50,6 +61,11 @@ export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
     const dialog = ref.current;
     if (open && dialog && !dialog.open) {
       dialog.showModal();
+      if (focusTitle) {
+        /** @type {HTMLElement | null} */ (
+          dialog.querySelector(`#${CSS.escape(titleId)}`)
+        )?.focus();
+      }
     }
 
     if (!open && dialog?.open) {
@@ -58,7 +74,8 @@ export const Modal = ({ open, title, onClose, children, wide, onSubmit }) => {
   }, [open]);
 
   const header = html`<header>
-    <h2 id=${titleId}>${title}</h2>
+    <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
+    ${actions ? html`<div class="row">${actions}</div>` : null}
     <button
       type="button"
       class="ghost icon"

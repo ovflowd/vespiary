@@ -65,7 +65,7 @@ export const INTEGRATION_OPERATIONS = [
     id: 'removeIntegration',
     tag: 'Integrations',
     summary: 'Remove an integration',
-    description: `Removes it through its group's own service and answers \`{ id, detached }\`, audited under the group's own action (\`account.delete\`, \`git.account.delete\`, ...). While something uses it, a 409 whose \`details\` are \`{ code: 'INTEGRATION_IN_USE', users }\`; \`force\` detaches first the users that can be detached. A local model runtime (\`removable: false\`) is a 400. ${NAMED}`,
+    description: `Removes it through its group's own service and answers \`{ id, detached }\`, audited under the group's own action (\`account.delete\`, \`git.account.delete\`, ...). While something uses it, a 409 whose \`details\` are \`{ code: 'INTEGRATION_IN_USE', users }\`; \`force\` detaches first the users that can be detached. A project that only falls back to a Git account as its host's default is among \`users\` with \`fallback: true\` and never stops the removal. A local model runtime (\`removable: false\`) is a 400. ${NAMED}`,
     roles: ADMIN,
     params: integrationIdParams,
     query: removeQuery,
