@@ -55,7 +55,7 @@ every lock SQLite holds there, and another program would take the database for u
 `-shm` under the daemon (`SIGBUS`) or delete `-wal` and `-shm` on exit while the daemon still
 writes to them. So only SQLite opens these files; the store makes them owner-only by path when it
 opens them. On Linux the daemon checks at start and every minute, from `/proc/self/fd` and
-`/proc/locks`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the three
+`/proc/self/fdinfo`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the three
 files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports it
 under `store.files`, and `vespiary doctor` as `store files`.
 

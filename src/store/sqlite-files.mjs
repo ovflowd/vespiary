@@ -17,8 +17,9 @@ import { isNotFound } from '#core/fs.mjs';
 
 import {
   DELETED_LINK_SUFFIX,
+  POSIX_LOCK_LINE,
   PROC_FD_DIR,
-  PROC_LOCKS_FILE,
+  PROC_FDINFO_DIR,
   SQLITE_FILE_MODE,
 } from './constants.mjs';
 
@@ -29,6 +30,7 @@ import {
  * @property {string} file - The path the descriptor was opened with
  * @property {boolean} deleted - Whether that path no longer names it
  * @property {string} inode - Its inode number
+ * @property {boolean} locked - Whether a POSIX lock was taken through it
  */
 
 /**
@@ -83,8 +85,9 @@ const resolveDatabase = async path => {
 
 /**
  * This process's descriptors on any of `files`, with the inode each one has
- * open: stat(2) through `/proc/self/fd` follows the descriptor to the file it
- * holds, deleted or not, without opening it again.
+ * open and whether it holds a lock: stat(2) through `/proc/self/fd` follows
+ * the descriptor to the file it holds, deleted or not, without opening it
+ * again, and `/proc/self/fdinfo` lists the locks taken through it.
  *
  * @param {string[]} files - Absolute paths without symlinks
  * @returns {Promise<OpenFile[]>} One entry per descriptor
@@ -107,9 +110,17 @@ const openFilesOf = async files => {
     }
 
     const info = await stat(link, { bigint: true }).catch(() => null);
+    const fdinfo = await readFile(join(PROC_FDINFO_DIR, fd), 'utf8').catch(
+      () => null
+    );
 
-    if (info) {
-      found.push({ file, deleted, inode: String(info.ino) });
+    if (info && fdinfo !== null) {
+      found.push({
+        file,
+        deleted,
+        inode: String(info.ino),
+        locked: POSIX_LOCK_LINE.test(fdinfo),
+      });
     }
   }
 
@@ -117,29 +128,18 @@ const openFilesOf = async files => {
 };
 
 /**
- * The inodes this process holds a POSIX lock on, from `/proc/locks` (lines
- * like `1: POSIX ADVISORY READ <pid> <major>:<minor>:<inode> 128 128`; a
- * waiting request has `->` after the number and holds nothing yet).
+ * The inodes this process holds a POSIX lock on. A lock shows in the fdinfo
+ * of the descriptor it was taken through, which for a file several
+ * connections share is only one of them. The kernel writes each fdinfo
+ * whole in one read; `/proc/locks` lists every lock on the host a page at a
+ * time, and the locks other processes take and drop between two pages shift
+ * its lines, so a read of it can miss one of ours.
  *
- * @returns {Promise<Set<string>>} The inode numbers
+ * @param {OpenFile[]} open - The descriptors
+ * @returns {Set<string>} The inode numbers
  */
-const lockedInodes = async () => {
-  const text = await readFile(PROC_LOCKS_FILE, 'utf8');
-  const pid = String(process.pid);
-  /** @type {Set<string>} */
-  const inodes = new Set();
-
-  for (const line of text.split('\n')) {
-    const fields = line.trim().split(/\s+/);
-    const inode = fields[5]?.split(':')[2];
-
-    if (fields[1] === 'POSIX' && fields[4] === pid && inode) {
-      inodes.add(inode);
-    }
-  }
-
-  return inodes;
-};
+const lockedInodes = open =>
+  new Set(open.filter(entry => entry.locked).map(entry => entry.inode));
 
 /**
  * The file names of open files, each once.
@@ -175,7 +175,7 @@ export const inspectSqliteFiles = async path => {
       return null;
     }
 
-    const locked = await lockedInodes();
+    const locked = lockedInodes(open);
 
     return {
       deleted: namesOf(open.filter(entry => entry.deleted)),
