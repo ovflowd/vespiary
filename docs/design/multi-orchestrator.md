@@ -1,6 +1,7 @@
 # Several orchestrators
 
-Status: implemented. User documentation lives in [architecture.md](../architecture.md#several-orchestrators),
+Status: implemented. User documentation lives in
+[architecture.md](../architecture.md#several-orchestrators),
 [configuration.md](../configuration.md#orchestrator), [cli.md](../cli.md#orchestrators) and
 [mcp.md](../mcp.md).
 
@@ -20,8 +21,8 @@ its own account, share the work and the limits.
   each with its own tmux session (`vespiary-orchestrator-<id>`), working folder
   (`orchestrators/<id>/`), key-value namespace (`orchestrator:<id>`), guard and token. `main` keeps
   the names a single orchestrator had, so an upgrade adopts its running session.
-- **Identity.** Each orchestrator's token has the scope and label `orchestrator:<id>` (`orchestrator`
-  for `main`), so audit rows, replies, jobs and approvals show which one acted.
+- **Identity.** Each orchestrator's token has the scope and label `orchestrator:<id>`
+  (`orchestrator` for `main`), so audit rows, replies, jobs and approvals show which one acted.
 
 ## Coordination
 

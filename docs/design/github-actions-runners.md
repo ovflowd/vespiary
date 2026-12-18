@@ -25,11 +25,12 @@ The code is `src/runners/github/`; the user docs are
   0600, small; the daemon named at install, in a directory root entered once it checked it) and
   copies, at most the size checked, to `/run/vespiary-ci/<n>.start` for the slot user, with the
   checks the Claude and Codex scripts share. Not `LoadCredential=`:
-  systemd reads its source as root, following links, from a directory the daemon writes. `slot-run` exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener.
-  Persistent runners get `config.sh` inputs from the same credential in `slot-prepare`, and the
-  listener never gets the token. Not an `EnvironmentFile=`: systemd reloads one for every command,
-  so `ExecStopPost=` failed to spawn once the file was deleted, and a daemon-written one would reach
-  root's commands (`LD_PRELOAD`).
+  systemd reads its source as root, following links, from a directory the daemon writes. `slot-run`
+  exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener. Persistent runners
+  get `config.sh` inputs from the same credential in `slot-prepare`, and the listener never gets the
+  token. Not an `EnvironmentFile=`: systemd reloads one for every command, so `ExecStopPost=` failed
+  to spawn once the file was deleted, and a daemon-written one would reach root's commands
+  (`LD_PRELOAD`).
 - **Manifest:** `/etc/vespiary/runners.json` gained an optional `github` block (slots, Docker
   mode, architecture, limits), and the Claude orchestrator and slots became optional, so a node can
   run only CI. Each install keeps the other kind's part.
@@ -73,11 +74,11 @@ mint a JIT config before every start, and adds optional members other kinds igno
 
 ## Model
 
-- **One job per runner.** Just-in-time runners: `POST /orgs/{org}/actions/runners/generate-jitconfig`
-  or `/repos/{owner}/{repo}/...` with `name`, `runner_group_id` (required on both), `labels` and
-  `work_folder` **[V]**. The runner takes one job, deletes its config and exits 0 **[V]**.
-  `--persistent` is an opt-in that has **no per-job cleanup** and whose drain cancels a running
-  job; the CLI says so.
+- **One job per runner.** Just-in-time runners:
+  `POST /orgs/{org}/actions/runners/generate-jitconfig` or `/repos/{owner}/{repo}/...` with `name`,
+  `runner_group_id` (required on both), `labels` and `work_folder` **[V]**. The runner takes one
+  job, deletes its config and exits 0 **[V]**. `--persistent` is an opt-in that has **no per-job
+  cleanup** and whose drain cancels a running job; the CLI says so.
 - **Fixed warm pool** of `count` idle slots per node. Only outbound HTTPS to github.com,
   api.github.com and `*.actions.githubusercontent.com` is needed **[V]**.
 - **No satellites in v1**, as in the base design: the reconciler refuses GitHub pools on satellite
@@ -105,8 +106,8 @@ mint a JIT config before every start, and adds optional members other kinds igno
   **[V]**. Instead the daemon writes the config to a 0600 file in its own directory, and the slot
   unit loads it with `LoadCredential=`. An `ExecStartPre=` as the slot user decodes it (a base64
   JSON map of `.runner`, `.credentials`, `.credentials_rsaparams` **[U, from `Runner.cs` as read by
-  review]**) into the runner root, and `Runner.Listener run` starts with no JIT argument or variable,
-  so neither argv nor `environ` carries it. If that fails in testing, the fallback is
+  review]**) into the runner root, and `Runner.Listener run` starts with no JIT argument or
+  variable, so neither argv nor `environ` carries it. If that fails in testing, the fallback is
   `ACTIONS_RUNNER_INPUT_JITCONFIG` in the unit environment; the listener only clears its managed
   copy **[V]**, so `/proc/<listener>/environ` is expected to keep it.
 - **What a job can still read:** its own runner's single-use registration and credentials, already

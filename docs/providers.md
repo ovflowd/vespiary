@@ -58,16 +58,15 @@ vespiary accounts test <id>
   ([Signing in on a headless server](#signing-in-on-a-headless-server)). `accounts login --print`
   still prints the command to run by hand, such as
   `CODEX_HOME=$VESPIARY_HOME/accounts/<id> codex login`.
-- **Login status:** `vespiary providers`, the dashboard's Agent CLIs card and `vespiary doctor`
-  count a provider as logged in when the CLI's default home or any enabled account works on that
-  node: an API key or token account counts as is, a login account when its home on that node is
-  signed in. They name the account and the node. A node that runs no jobs of a provider (capacity
-  0, such as a primary whose jobs run on satellites, or a Mac, which runs only local models' jobs)
-  doesn't need its login unless it runs the provider as orchestrator (a satellite never runs it),
-  and shows it as not needed instead of as a warning.
-  Results are cached for 10 minutes; `accounts test` or `--refresh` looks again. Since a refresh
-  runs the CLI in every login account's home, a refresh by a non-admin reuses a result less than 30
-  seconds old.
+- **Login status:** `vespiary providers`, the Agent CLIs card (Integrations → Agents) and
+  `vespiary doctor` count a provider as logged in when the CLI's default home or any enabled account
+  works on that node: an API key or token account counts as is, a login account when its home on
+  that node is signed in. They name the account and the node. A node that runs no jobs of a provider
+  (capacity 0, such as a primary whose jobs run on satellites, or a Mac, which runs only local
+  models' jobs) doesn't need its login unless it runs the provider as orchestrator (a satellite
+  never runs it), and shows it as not needed instead of as a warning. Results are cached for 10
+  minutes; `accounts test` or `--refresh` looks again. Since a refresh runs the CLI in every login
+  account's home, a refresh by a non-admin reuses a result less than 30 seconds old.
 
 OpenCode keeps one login per user, shared by all its login accounts. It doesn't report whether it is
 logged in, so `accounts test` only checks that it is installed.
@@ -86,12 +85,13 @@ such windows, show none.
 | Codex       | The `rate_limits` of the last `token_count` event in its session logs (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`), read after each job and headless turn and once a minute for the orchestrator's TUI. `codex exec --json` does not print them.          |
 
 Runs without an account (the CLI's own login on the node) are recorded per provider, as "node
-login". Scheduling uses the windows: among accounts of the same weight, the fullest window of each is
-compared in steps of 20 points, so one with clearly more room goes first, and an account whose
+login". Scheduling uses the windows: among accounts of the same weight, the fullest window of each
+is compared in steps of 20 points, so one with clearly more room goes first, and an account whose
 5-hour or weekly window was last seen at 100% is skipped until that window resets (or used anyway
 when no other account is free). Claude's per-model weekly windows (Opus, Sonnet) are shown but never
 take the whole account out. `vespiary usage limits`, `vespiary accounts ls`,
-`GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage and Overview pages show them.
+`GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage and Overview pages show
+them.
 
 What the CLIs report is only partly trusted: agents can write the files it is read from, and a
 node's clock can run ahead. The daemon never records a window as seen later than its own clock, nor
@@ -165,8 +165,9 @@ Codex's device code login must be turned on in your ChatGPT security settings, o
 admin, or the sign-in fails with a message saying so. Claude Code's and Codex's flows were checked
 against Claude Code 2.1.352 and Codex 0.178.0; Grok's output is matched loosely (a link on an x.ai
 host and a code of 4-12 letters or digits, with a digit or in capitals), since xAI doesn't document
-it, and its link shows as soon as it is read even when no code matches. If a CLI changes its wording and the sign-in can't
-find the link, `accounts login --print` still gives you the command to run by hand.
+it, and its link shows as soon as it is read even when no code matches. If a CLI changes its wording
+and the sign-in can't find the link, `accounts login --print` still gives you the command to run by
+hand.
 
 ## Claude Code
 
@@ -188,8 +189,9 @@ files and `@` imports are not followed.
 For a login account, `accounts login` runs `claude auth login` on the node and asks for the code
 the sign-in page shows ([Signing in on a headless server](#signing-in-on-a-headless-server)), and
 `accounts test` runs `claude auth status`. For an OAuth token account, `accounts login` runs
-`claude setup-token` and stores the token it prints. With an API key account, the tmux orchestrator shows Claude Code's "use this
-API key?" prompt the first time it sees the key. Vespiary doesn't answer it, but sends an alert.
+`claude setup-token` and stores the token it prints. With an API key account, the tmux orchestrator
+shows Claude Code's "use this API key?" prompt the first time it sees the key. Vespiary doesn't
+answer it, but sends an alert.
 
 ## Codex
 
@@ -315,16 +317,15 @@ pulled models and which can call tools by itself) and gets MLX as an OpenAI-comp
 - Claude Code can run against Ollama's Anthropic-compatible endpoint, but it is built and tuned for
   Claude models, and it would not cover MLX either.
 
-**Detection.** `vespiary providers`, `GET /providers[/:id]`, the dashboard's Agent CLIs card and
-`vespiary doctor` show whether the runtime is installed (its CLI is on `PATH`, or its server
-answers), whether the server answers at `providers.<id>.url`, its version and the models it has.
-`vespiary providers models <id>` and `GET /providers/:id/models` list the models and mark the
+**Detection.** `vespiary providers`, `GET /providers[/:id]`, the Agent CLIs card (Integrations →
+Agents) and `vespiary doctor` show whether the runtime is installed (its CLI is on `PATH`, or its
+server answers), whether the server answers at `providers.<id>.url`, its version and the models it
+has. `vespiary providers models <id>` and `GET /providers/:id/models` list the models and mark the
 configured one. Nothing logs in, so the "logged in" column shows the server's state instead. MLX
-shows as unsupported on anything but `darwin-arm64`. Such a node never leases an `mlx` job (it
-asks the queue for none, nor for a provider with `providers.<id>.enabled` off), so a mixed cluster
-hands them to its Apple-silicon nodes; one that got there anyway fails it as retryable for another
-node to take. The orchestrator runs on the node itself, so `orchestrator use mlx` is refused there
-up front.
+shows as unsupported on anything but `darwin-arm64`. Such a node never leases an `mlx` job (it asks
+the queue for none, nor for a provider with `providers.<id>.enabled` off), so a mixed cluster hands
+them to its Apple-silicon nodes; one that got there anyway fails it as retryable for another node to
+take. The orchestrator runs on the node itself, so `orchestrator use mlx` is refused there up front.
 
 **Macs.** MLX jobs need a Mac with the `agents` [capability](cluster.md#capabilities). A Mac joins
 like any satellite (`vespiary init --join ... --capabilities agents`) and leases local-model jobs

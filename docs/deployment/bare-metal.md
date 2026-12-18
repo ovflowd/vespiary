@@ -58,8 +58,8 @@ CLI find the daemon's socket.
 ## Codex's sandbox on Ubuntu
 
 Ubuntu 24.04 and later let only programs with an AppArmor profile create user namespaces
-(`kernel.apparmor_restrict_unprivileged_userns=1`), and bubblewrap has none. Every Codex command then
-fails with `bwrap: setting up uid map: Permission denied`. As root, from the clone, install the
+(`kernel.apparmor_restrict_unprivileged_userns=1`), and bubblewrap has none. Every Codex command
+then fails with `bwrap: setting up uid map: Permission denied`. As root, from the clone, install the
 profile in [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), which lets `/usr/bin/bwrap`
 create them and changes nothing else:
 
@@ -100,8 +100,8 @@ vespiary install gpu --user vespiary-agent --docker rootless  # as root: runs it
   `--group-add` gives the container a mapped gid, not the host group that owns the devices, so a
   container that doesn't run as root may still be refused `/dev/kfd`. `vespiary doctor` opens the
   devices in a container and tells you.
-- **macOS**: Docker runs containers in a Linux VM that gets no GPU, so an Apple GPU can't be given to
-  a container. Run GPU work natively (Metal, MLX) instead.
+- **macOS**: Docker runs containers in a Linux VM that gets no GPU, so an Apple GPU can't be given
+  to a container. Run GPU work natively (Metal, MLX) instead.
 
 It never asks for a password. As root it runs every step; as anyone else it runs what that user
 may and prints the rest as commands to run as root. Reboot after a driver install, then run it
@@ -148,9 +148,10 @@ package may keep it elsewhere or leave it out. Pick a subordinate id range no ot
 (`/etc/subuid`). If the setup tool stops with a
 message about AppArmor (Ubuntu 24.04 and later restrict user namespaces), add the profile it prints
 and run it again. The drop-in goes on `vespiary-agent@.service`, not `vespiary.service`: jobs and
-`vespiary doctor`'s GPU check run in the agent unit, and the daemon itself needs no Docker. The agent launcher puts its own `DOCKER_HOST` over the
-environment the daemon sends with each job, so the drop-in reaches every job. Without
-an agent user (`executor.agentUser` unset), jobs use whatever Docker the daemon's user reaches.
+`vespiary doctor`'s GPU check run in the agent unit, and the daemon itself needs no Docker. The
+agent launcher puts its own `DOCKER_HOST` over the environment the daemon sends with each job, so
+the drop-in reaches every job. Without an agent user (`executor.agentUser` unset), jobs use whatever
+Docker the daemon's user reaches.
 
 Whether an agent's commands reach the socket depends on its provider's sandbox:
 
@@ -232,10 +233,10 @@ vespiary install system-updates           # as root; --remove takes it out
 
 It needs apt and polkit 0.106 or later (`polkitd`), and runs the helper with this Node.js, which
 must be root's (the tarball from nodejs.org unpacked as root, or a package). Set up the
-[agent user](../security.md#agent-user) first: without it, agent jobs run as `vespiary` and could start the
-helper without an approval. Run it again after an upgrade of Vespiary, to take the newer helper. [updates.md](../updates.md#system-packages) has how a
-run goes, and [security.md](../security.md#system-package-upgrades) what the daemon can and can't
-do with it.
+[agent user](../security.md#agent-user) first: without it, agent jobs run as `vespiary` and could
+start the helper without an approval. Run it again after an upgrade of Vespiary, to take the newer
+helper. [updates.md](../updates.md#system-packages) has how a run goes, and
+[security.md](../security.md#system-package-upgrades) what the daemon can and can't do with it.
 
 ## The dashboard and the CLI
 
@@ -375,10 +376,10 @@ systemctl restart vespiary
 Jobs keep running through the restart, and migrations run when the daemon starts. The port stays
 bound through it, and requests sent meanwhile are answered once the new daemon is up. The first
 `install service` after upgrading from a version without `vespiary.socket` stops the daemon before
-it starts the socket, since the socket can't bind the port while the old daemon holds it. To upgrade an
-agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then run `vespiary doctor`:
-on Linux its `store files` check says whether the daemon holds SQLite's locks on its database and
-whether a file of it was deleted under it, which only a restart mends.
+it starts the socket, since the socket can't bind the port while the old daemon holds it. To upgrade
+an agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then run
+`vespiary doctor`: on Linux its `store files` check says whether the daemon holds SQLite's locks on
+its database and whether a file of it was deleted under it, which only a restart mends.
 
 ### Several nodes
 
@@ -410,6 +411,7 @@ primary's restart and the satellite's next join. The primary refuses a drained n
 requests itself, and each satellite keeps the primary's last answer while the primary is away.
 
 Keep the mix to the upgrade itself. Nothing stops an older satellite from running jobs for a newer
-primary, but it lacks whatever came after it: a call the primary makes over the tunnel that the
-satellite doesn't know closes the tunnel until it reconnects, for example. Releases are tested with
-every node on the same version.
+primary, but it lacks whatever came after it. The primary sends a node only the tunnel calls it
+names ([the tunnel](../cluster.md#the-tunnel)), so what needs a newer satellite, such as a GitHub
+Actions pool on it, says the satellite needs an update instead.
+Releases are tested with every node on the same version.

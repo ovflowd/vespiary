@@ -49,8 +49,8 @@ always an owner: Vespiary refuses to take the role from the last one, or to remo
 **Aliases** are other names a person goes by. Chat commands (`/person bobby`), the CLI
 (`vespiary people show bobby`) and the orchestrator's `notify_humans` accept them like the name.
 Names and aliases are unique across everyone, in any case. A **description** is free text about the
-person: their role in the team, what they may ask for, how to talk to them. The orchestrator reads it
-with every request they send, as context from Vespiary's records.
+person: their role in the team, what they may ask for, how to talk to them. The orchestrator reads
+it with every request they send, as context from Vespiary's records.
 
 ```sh
 vespiary people add carol --role member --identity whatsapp:+351912345678 \

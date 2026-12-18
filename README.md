@@ -36,7 +36,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/overview-dark.png">
-  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: counts of running, queued, parked and failed jobs, open requests, pending approvals and tokens today, the running orchestrator with its usage limits, the running jobs, a timeline of the live activity and the nodes">
+  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, live activity and the nodes">
 </picture>
 
 ## Features
@@ -65,6 +65,9 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   agent.
 - Risky actions wait for an **approval** in chat, on the dashboard or in the
   CLI.
+- **Dashboard rights per person**: every passkey belongs to a person and may do
+  only what their roles allow
+  ([dashboard](docs/dashboard.md#what-each-person-sees)).
 
 **Machines**
 
@@ -76,9 +79,12 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   nodes: the dashboard, the CLI and the orchestrator only ever talk to it.
 - **File sharing**: a node shares the folders its own config names, read-only,
   as an outbox or as an inbox. The orchestrator needs a human's approval for
-  everything but outbox fetches ([file sharing](docs/cluster.md#file-sharing)).
-- **Remote runners** host claude.ai sessions on your nodes, each in its own
-  Unix user, reset between sessions ([runners](docs/runners.md)).
+  everything but outbox fetches. By default a drop waits for the person at the
+  node, and one for a sleeping node is queued until it is back
+  ([file sharing](docs/cluster.md#file-sharing)).
+- **Remote runners** serve claude.ai sessions and GitHub Actions jobs
+  (experimental, on satellites too) from your nodes, each slot in its own Unix
+  user ([runners](docs/runners.md)).
 - **GPU containers**: `vespiary install gpu` sets up Docker for NVIDIA or AMD,
   and jobs that ask for the GPU run on a node labelled `gpu`.
 - **Local models** through Ollama and MLX, installed with
@@ -90,6 +96,17 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
   light and dark ([dashboard](docs/dashboard.md)).
 - A **CLI** that can change everything the dashboard can, locally or against a
   remote daemon ([CLI](docs/cli.md)).
+- One **Integrations** page for everything Vespiary connects to: agent and git
+  accounts, file remotes, runner pools and chat channels
+  ([dashboard](docs/dashboard.md#integrations)).
+- **Projects** from a Git account or from an SFTP, SCP or Samba file remote.
+  Changes go back to a file remote only once approved
+  ([projects from file remotes](docs/cli.md#projects-from-file-remotes)).
+- An **MCP server** for your own agents and chat apps, with OAuth and roles
+  ([MCP](docs/mcp.md)).
+- **Updates** for every node: agent CLIs from the dashboard, the commands for
+  the rest, and opt-in system package upgrades, each run approved
+  ([updates](docs/updates.md)).
 - **Queue history** with filters, and each job's log, result, cost and CPU.
 - Provider **sign-in** from the CLI or the dashboard, which shows the login
   link and code for a headless server.
@@ -101,13 +118,13 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/orchestrator-board-dark.png">
-        <img src="docs/assets/screenshots/orchestrator-board-light.png" alt="The orchestrator's Markdown board with what it is doing now, a table of what waits on people, and what is next, above the read-only terminal pane of its tmux session">
+        <img src="docs/assets/screenshots/orchestrator-board-light.png" alt="The orchestrator's Markdown board above the read-only terminal pane of its tmux session">
       </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queue-dark.png">
-        <img src="docs/assets/screenshots/queue-light.png" alt="The Queue page's Active tab: three running jobs, five queued jobs in order with their priority and move, park and cancel buttons, and a parked job with resume and retry">
+        <img src="docs/assets/screenshots/queue-light.png" alt="The Queue page's Active tab: running, queued and parked jobs with their actions">
       </picture>
     </td>
   </tr>
@@ -115,13 +132,13 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/integrations-dark.png">
-        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes by name for an OpenAI Codex, a Perplexity and a Claude Code account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status (with an icon) and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
+        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page with its All, Agents, Git, File remotes, Runners and Chat tabs and a box for each agent and git account">
       </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/projects-import-dark.png">
-        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: one search over the repositories of every GitHub, GitLab and Gitea account and the file remotes, each result with its host's icon, visibility, default branch and last update, and a notice for the Gitea account whose token was refused">
+        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog: one search over the repositories of every Git account and the file remotes">
       </picture>
     </td>
   </tr>
@@ -129,13 +146,13 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/nodes-dark.png">
-        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour, capabilities, and each node's Info, Update, Housekeeping, Files and Drain, plus Remove on satellites">
+        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their health, capabilities and actions">
       </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/runners-dark.png">
-        <img src="docs/assets/screenshots/runners-light.png" alt="The Runners page: a claude.ai runner pool with two busy and one idle slot, and a GitHub Actions runner pool with its scope, runner group, labels and git account">
+        <img src="docs/assets/screenshots/runners-light.png" alt="Integrations, Runners section: a claude.ai runner pool with busy and idle slots, and a GitHub Actions pool">
       </picture>
     </td>
   </tr>
@@ -143,13 +160,13 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/people-dark.png">
-        <img src="docs/assets/screenshots/people-light.png" alt="The People page: a card for each person with their roles, aliases, description, permissions and chat identities, and under Dashboard passkeys each passkey with when it was last used, or an invite link still waiting">
+        <img src="docs/assets/screenshots/people-light.png" alt="The People page: each person with their roles, permissions, chat identities, passkeys and invites">
       </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/updates-dark.png">
-        <img src="docs/assets/screenshots/updates-light.png" alt="The Updates page: the updates available on each node, with an Update button for agent CLIs and the apt commands for system tools, and the system packages apt can upgrade on this node, with Apply, which asks for an approval, and the last system upgrade on another node">
+        <img src="docs/assets/screenshots/updates-light.png" alt="The Updates page: the updates available on each node, and the system packages apt can upgrade, with Apply">
       </picture>
     </td>
   </tr>
@@ -190,18 +207,18 @@ You need Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux, and at
 least one agent CLI with an account for it ([providers](docs/providers.md)). A
 chat bot is optional.
 
-Vespiary is not on npm. Each [GitHub
-release](https://github.com/ovflowd/vespiary/releases) has the package tarball,
-its SPDX SBOM, their `SHA256SUMS`, and attestations of the tarball's build
-provenance and SBOM ([supply chain](docs/security.md#supply-chain)). The install script
+Vespiary is not on npm: install it from a [GitHub
+release](https://github.com/ovflowd/vespiary/releases). The script below
 downloads the latest one, checks it against `SHA256SUMS`, installs it with npm
-(no `sudo`: it falls back to `~/.local`) and runs `vespiary init`:
+(without `sudo`, into `~/.local` if it must) and runs `vespiary init`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
 ```
 
-Or by hand, with the version you want:
+Or by hand, with the version you want. Each release also has an SPDX SBOM and
+attestations of the tarball's build provenance and SBOM
+([supply chain](docs/security.md#supply-chain)):
 
 ```sh
 version=0.2.0

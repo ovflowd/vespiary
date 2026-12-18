@@ -170,9 +170,9 @@ before they act when an `operator` or `admin` client calls them:
 `approval_deny` denies an approval for an `operator` or `admin` client at once, with no
 confirmation, and `approval_cancel` withdraws one. No MCP client approves, not even an admin's whose
 person would tick a form: a form is only the client's word ([what a confirmation
-proves](#what-a-confirmation-proves)), and approvals guard what agents, the orchestrator and people's
-clients do. A person approves, in chat, the dashboard or the CLI. Nobody decides an approval they
-asked for.
+proves](#what-a-confirmation-proves)), and approvals guard what agents, the orchestrator and
+people's clients do. A person approves, in chat, the dashboard or the CLI. Nobody decides an
+approval they asked for.
 
 The orchestrator's tools keep their own flows: its `queue_clear` asks for an approval, and its other
 tools act at once. It does not see the confirmation arguments where they mean nothing to it
