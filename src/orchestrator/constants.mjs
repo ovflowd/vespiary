@@ -209,6 +209,13 @@ export const ALERT_COOLDOWN_MS = 60 * 60_000;
 export const SCREEN_RESTART_MIN_MS = 5 * 60_000;
 
 /**
+ * How long a select prompt may hold the orchestrator before the humans hear of
+ * it: long enough for someone attached to answer it, short next to the
+ * approval timeout a permission dialog gets. Vespiary never answers one.
+ */
+export const PROMPT_ALERT_MS = 2 * 60_000;
+
+/**
  * The most nudges that list one unacknowledged job, so a job the orchestrator
  * will not ack cannot loop.
  */

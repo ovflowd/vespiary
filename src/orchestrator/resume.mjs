@@ -139,6 +139,43 @@ const approvalsSection = approvals => {
 };
 
 /**
+ * The events without leadership repeats: a node that restarts steps down
+ * cleanly and takes the lead back, which older releases recorded each time,
+ * so a `leader.changed` that leaves the same node leading says nothing.
+ *
+ * @param {VespiaryEvent[]} recent - The events, newest first
+ * @returns {VespiaryEvent[]} The events that say something, newest first
+ */
+export const withoutLeaderRepeats = recent => {
+  /** @type {unknown} */
+  let leading;
+  const kept = recent.toReversed().filter(event => {
+    if (event.type !== 'leader.changed') {
+      return true;
+    }
+
+    const { nodeId, leader, reason } = event.data;
+    if (leader === true) {
+      const repeat = nodeId === leading;
+      leading = nodeId;
+
+      return !repeat;
+    }
+
+    const other = leading !== undefined && nodeId !== leading;
+    if (other || reason === 'stopping') {
+      return false;
+    }
+
+    leading = null;
+
+    return true;
+  });
+
+  return kept.toReversed();
+};
+
+/**
  * The recent events section.
  *
  * @param {VespiaryEvent[]} recent - The events, newest first
@@ -195,7 +232,7 @@ export const buildResumePrompt = async ({
     queueSection(counts, running, queued),
     unackedSection(unacked),
     approvalsSection(approvals),
-    eventsSection(recent, now),
+    eventsSection(withoutLeaderRepeats(recent), now),
     RESUME_NEXT_STEPS,
     RESUME_SECURITY_NOTE,
   ].join('\n\n');

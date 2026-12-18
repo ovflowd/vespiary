@@ -140,6 +140,112 @@ describe('claude first-run seeding', () => {
     assert.equal(own.hasCompletedOnboarding, undefined);
   });
 
+  it('marks onboarding done in HOME when HOME is VESPIARY_HOME, as the packaged service runs a session without a CLI login', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
+    const dirs = await layout(temp.path);
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { HOME: dirs.vespiaryHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    const written = await readJson(join(dirs.vespiaryHome, '.claude.json'));
+    assert.deepEqual(written, {
+      hasCompletedOnboarding: true,
+      projects: { [dirs.cwd]: { hasTrustDialogAccepted: true } },
+    });
+  });
+
+  it('sets the theme and the classic renderer in the settings of an account home and of HOME/.claude when HOME is VESPIARY_HOME', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
+    const dirs = await layout(temp.path);
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { HOME: dirs.home, CLAUDE_CONFIG_DIR: dirs.accountHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { HOME: dirs.vespiaryHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    for (const dir of [dirs.accountHome, join(dirs.vespiaryHome, '.claude')]) {
+      const path = join(dir, 'settings.json');
+      const settings = await readJson(path);
+      assert.deepEqual(settings, { theme: 'dark', tui: 'default' });
+      const info = await stat(path);
+      assert.equal(info.mode & 0o777, 0o600);
+    }
+  });
+
+  it('keeps a theme, a renderer and every other key the settings already set', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
+    const dirs = await layout(temp.path);
+    const path = join(dirs.accountHome, 'settings.json');
+    await writeFile(
+      path,
+      JSON.stringify({ theme: 'light-ansi', model: 'opus', env: { A: '1' } })
+    );
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { CLAUDE_CONFIG_DIR: dirs.accountHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    const kept = await readJson(path);
+    assert.deepEqual(kept, {
+      theme: 'light-ansi',
+      model: 'opus',
+      env: { A: '1' },
+      tui: 'default',
+    });
+
+    await writeFile(path, JSON.stringify({ tui: 'fullscreen', theme: 'auto' }));
+    const before = await stat(path);
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { CLAUDE_CONFIG_DIR: dirs.accountHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    const after = await stat(path);
+    assert.equal(after.ino, before.ino, 'a complete file is not rewritten');
+  });
+
+  it("never writes settings outside VESPIARY_HOME: the user's HOME, a symlink out of it, a broken file", async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
+    const dirs = await layout(temp.path);
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { HOME: dirs.home },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    await assert.rejects(stat(join(dirs.home, '.claude', 'settings.json')), {
+      code: 'ENOENT',
+    });
+
+    const outside = join(temp.path, 'real-claude');
+    await mkdir(outside);
+    const link = join(dirs.vespiaryHome, 'accounts', 'acc_link');
+    await symlink(outside, link);
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { CLAUDE_CONFIG_DIR: link },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    const written = await readdir(outside);
+    assert.deepEqual(written, ['.claude.json'], 'trust only');
+    const linked = await readJson(join(outside, '.claude.json'));
+    assert.equal(linked.hasCompletedOnboarding, undefined);
+
+    const broken = join(dirs.accountHome, 'settings.json');
+    await writeFile(broken, '{ not json');
+    await seedClaudeInteractive({
+      cwd: dirs.cwd,
+      env: { CLAUDE_CONFIG_DIR: dirs.accountHome },
+      vespiaryHome: dirs.vespiaryHome,
+    });
+    const left = await readFile(broken, 'utf8');
+    assert.equal(left, '{ not json');
+  });
+
   it('writes the legacy .config.json when that is the one Claude Code reads', async () => {
     await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
     const dirs = await layout(temp.path);

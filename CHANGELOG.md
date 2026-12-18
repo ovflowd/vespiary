@@ -384,6 +384,22 @@ Each release's notes are its section of this file (see
 - Node cards are a little wider, the update count sits on the Update button's corner instead of over
   its icon, and a dialog's CLI and close buttons are the same size and centred on its title.
 
+- Fixed: an orchestrator started before any account was signed in stayed on Claude Code's theme
+  picker, even across daemon restarts, and after a restart Claude Code could hold it on "Try the
+  new fullscreen renderer?". The first-run answers are now also seeded in `HOME` when it is
+  `$VESPIARY_HOME`, as the packaged service runs, and a config directory under `$VESPIARY_HOME`
+  also gets the documented `theme` and `tui` (classic renderer) settings in its `settings.json`,
+  so neither screen shows. Vespiary never presses a key because of what the orchestrator's pane
+  seems to show, since a preview or a question there can quote any screen. A select prompt that
+  still shows gets no wakes: the theme picker's `orchestrator.needs_setup` alert now names it, and
+  the renderer offer, or one a newer CLI adds, raises one `orchestrator.prompt` alert with its
+  title, its options and the attach command if it stays 2 minutes, then one
+  `orchestrator.prompt_cleared` once it is gone. Select dialogs with unnumbered options or an
+  ASCII cursor also hold typed nudges back now.
+- Fixed: every daemon restart of a standalone node added two `leader.changed` events (a step-down
+  and the same node leading again) to Recent events. Only a change of the leading node is recorded
+  now, and the orchestrator's resume prompt leaves out the repeats older releases recorded.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

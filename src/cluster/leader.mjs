@@ -426,7 +426,26 @@ class LeaderElection {
   }
 
   /**
-   * Appends a `leader.changed` event; a failure is only logged.
+   * Whether a change is news: a clean stop is not (whoever acquires next says
+   * so), nor is this node taking back a lead the last `leader.changed` already
+   * gave it, as a restarted standalone node does on every start.
+   *
+   * @param {{ leader: boolean, reason: string }} change - The new state and why
+   * @returns {Promise<boolean>} True when it should be recorded
+   */
+  async #isNews({ leader, reason }) {
+    if (!leader) {
+      return reason !== 'stopping';
+    }
+
+    const last = await this.#services.eventsLog.latest('leader.changed');
+
+    return !(last?.data.nodeId === this.#nodeId && last.data.leader === true);
+  }
+
+  /**
+   * Appends a `leader.changed` event when the leader actually changed; a
+   * failure is only logged.
    *
    * @param {{ leader: boolean, epoch: number, reason: string }} change - The
    * new state, its epoch and why
@@ -436,6 +455,11 @@ class LeaderElection {
     const nodeId = this.#nodeId;
 
     try {
+      const news = await this.#isNews({ leader, reason });
+      if (!news) {
+        return;
+      }
+
       await this.#services.eventsLog.append('leader.changed', {
         subject: { kind: 'node', id: nodeId },
         data: { nodeId, leader, epoch, reason },

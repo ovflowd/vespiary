@@ -200,15 +200,41 @@ so a reply that quotes one is not mistaken for it:
 Before the session starts, Vespiary records the first-run answers for the orchestrator's own
 directory in Claude Code's global config (`.claude.json` in `CLAUDE_CONFIG_DIR`, else in `HOME`):
 trust for that directory only (`projects["<dir>"].hasTrustDialogAccepted`, the documented key), and
-in an account home under `$VESPIARY_HOME` also `hasCompletedOnboarding`, which skips the theme
-picker and security notes. That key is not a documented setting, so a release could ignore it; the
-guard still reports `needs_setup` then. Your own `~/.claude.json` only ever gets the trust entry.
-Codex gets no such seeding: finish its screens once with `vespiary orchestrator attach`.
+in a config under `$VESPIARY_HOME` also `hasCompletedOnboarding`, which skips the theme picker and
+security notes. That is an account home for a CLI login, and `HOME` when it is `$VESPIARY_HOME`, as
+the packaged service runs: a session with no account yet, or on an API key or token, reads its
+config there. That key is not a documented setting, so a release could ignore it; the guard still
+reports `needs_setup` then. The same config directory's `settings.json` gets the documented
+[`theme`](https://code.claude.com/docs/en/settings-reference#theme) (`dark`) and
+[`tui`](https://code.claude.com/docs/en/settings-reference#tui) (`default`, the classic renderer)
+settings, where it does not set them yet: with a theme, the first run has nothing to pick, and with
+a saved `tui`, Claude Code neither starts in fullscreen nor offers the switch. The orchestrator's
+`--settings` pin `tui` too. A directory counts as under `$VESPIARY_HOME` only when its physical
+path is, so a symlink out of it is left alone. Your own `~/.claude.json` only ever gets the trust
+entry, and your own settings nothing. Codex gets no such seeding: finish its screens once with
+`vespiary orchestrator attach`.
 
-| Alert                      | Level | When                                                            |
-| -------------------------- | ----- | --------------------------------------------------------------- |
-| `orchestrator.needs_login` | warn  | The orchestrator waits on its CLI's sign-in screen              |
-| `orchestrator.needs_setup` | warn  | The orchestrator waits on its CLI's first-run (theme, trust...) |
+### Select prompts
+
+Vespiary never presses a key in the orchestrator's session because of what the pane seems to show.
+A select dialog's text can come from a file or command preview, a plan or a question the agent asks,
+so a key meant for a harmless startup prompt could approve a permission or answer a question meant
+for a human. The seeded config above keeps Claude Code's own startup prompts away instead, and the
+guard only recognizes a select prompt that still shows: the theme picker (a first-run screen), the
+fullscreen renderer offer, and any other select dialog that is not a permission dialog or a sign-in
+or first-run screen. While one shows, nothing is typed and no wake fires. One that stays 2 minutes
+raises one `orchestrator.prompt` alert with its title and options and how to answer it (`vespiary
+orchestrator attach`), and an `orchestrator.prompt_cleared` alert once it is gone. The theme picker
+is a first-run screen, so its `orchestrator.needs_setup` alert names it the same way. The theme
+picker and the renderer offer are not recognized while a permission, plan approval or
+AskUserQuestion dialog shows, since its preview or question can quote either.
+
+| Alert                         | Level | When                                                             |
+| ----------------------------- | ----- | ---------------------------------------------------------------- |
+| `orchestrator.needs_login`    | warn  | The orchestrator waits on its CLI's sign-in screen               |
+| `orchestrator.needs_setup`    | warn  | The orchestrator waits on its CLI's first-run (theme, trust...)  |
+| `orchestrator.prompt`         | warn  | The orchestrator waits 2 min on a select prompt (never answered) |
+| `orchestrator.prompt_cleared` | info  | That select prompt is gone                                       |
 
 With `orchestrator.mode: headless` there is no tmux. Each wake runs one non-interactive turn with
 the batched events, resuming the same session.

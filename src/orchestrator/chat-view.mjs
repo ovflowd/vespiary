@@ -147,8 +147,8 @@ const contentEnd = (lines, end) => {
  * A pane snapshot with the CLI's chrome at its bottom cut off, for providers
  * whose chrome is known (Claude Code, Codex). Never drops a line it does not
  * recognize as chrome: an unknown provider, a pane whose bottom does not look
- * like an input box, or one showing a dialog or a setup screen, comes back as
- * it was.
+ * like an input box, or one showing a dialog, a setup screen or a select
+ * prompt, comes back as it was.
  *
  * @param {string} text - A pane snapshot, as `viewableCapture` returns it
  * @param {{ provider: string, hints: PaneHints }} cli - The pane's provider
@@ -162,7 +162,7 @@ export const chatView = (text, { provider, hints }) => {
   }
 
   const view = classifyPane(text, hints);
-  if (view.dialog || view.screen !== null) {
+  if (view.dialog || view.screen !== null || view.prompt !== null) {
     return text;
   }
 

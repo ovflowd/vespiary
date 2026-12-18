@@ -1,0 +1,15 @@
+╭─── Claude Code v2.1.349 ────────────────────────────────────────────────────╮
+│                                                                              │
+│                              Welcome back!                                   │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  Keep a summary of each session for the next one?
+
+  Claude Code can write a short summary when a session ends and read it when
+  the next one starts in this folder.
+
+  ❯ 1. Keep summaries
+    2. Not now
+
+  enter to confirm · esc to cancel

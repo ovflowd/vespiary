@@ -1,0 +1,16 @@
+╭─── Claude Code v2.1.348 ────────────────────────────────────────────────────╮
+│                                                                              │
+│                              Welcome back!                                   │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  Try the new fullscreen renderer?
+
+  · Flicker-free output: no more flashing during long responses
+  · Mouse support: click to move your cursor or expand results
+  · Selected text auto-copies to your clipboard
+
+  ❯ 1. Yes, try it
+    2. Not now
+
+  enter to confirm · esc to cancel

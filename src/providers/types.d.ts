@@ -299,6 +299,34 @@ export interface PaneHints {
   login: RegExp[];
   /** A first-run screen: theme, security notes, folder trust, API key. */
   setup: RegExp[];
+  /**
+   * The key help only a select dialog shows ("enter to confirm · esc to
+   * cancel"). A provider that sets it has select dialogs Vespiary recognizes,
+   * the ones no other pattern knows included, and never answers.
+   */
+  select?: RegExp[];
+  /**
+   * What only a dialog asking a human something shows: permission and plan
+   * approval wording, a question tool's markers. A preview there can quote
+   * any screen, so while one matches no known prompt is read from the pane.
+   */
+  question?: RegExp[];
+  /** Select prompts the provider names, so an alert can say what they are. */
+  prompts?: PromptHint[];
+}
+
+/** A select prompt a provider names. Vespiary recognizes it, never answers it. */
+export interface PromptHint {
+  /** Names it in logs and tests. */
+  id: string;
+  /** Its title, for the alert, as the title can scroll out of the pane. */
+  title: string;
+  /** One of them matches the live tail while it shows. */
+  match: RegExp[];
+  /** Its options, for the alert when the selected one is out of sight. */
+  options?: string[];
+  /** The first-run screen it is, if it is one. */
+  screen?: SetupScreen;
 }
 
 /** A first-run or sign-in screen the orchestrator cannot get past alone. */

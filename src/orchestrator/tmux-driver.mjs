@@ -430,11 +430,8 @@ export class TmuxDriver {
     const messaging = await runtime.services.settings.get('messaging');
     const text = await this.tmux.capture({ lines: PANE_LINES });
     const now = runtime.clock.now();
-    const view = classifyPane(
-      text,
-      runtime.getProvider(session.provider).paneHints,
-      now
-    );
+    const provider = runtime.getProvider(session.provider);
+    const view = classifyPane(text, provider.paneHints, now);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -448,6 +445,11 @@ export class TmuxDriver {
         limited: view.limited,
         activity,
         screen: view.screen,
+        prompt: view.prompt && {
+          cli: provider.label,
+          title: view.prompt.title,
+          options: view.prompt.options,
+        },
         accountReady,
       },
       pending,
@@ -458,7 +460,7 @@ export class TmuxDriver {
     await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, result.pending, {
       busy: view.busy,
-      dialog: view.dialog,
+      dialog: view.dialog || view.prompt !== null,
     });
 
     return { result, view };

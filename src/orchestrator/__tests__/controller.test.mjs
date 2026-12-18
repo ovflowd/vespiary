@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   appendFile,
   mkdir,
@@ -13,14 +14,17 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { accountHome } from '#providers/accounts.mjs';
+import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { LAUNCHER_PATH } from '../launch.mjs';
+import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
 import {
   createFakeProvider,
   createHarness,
   DIALOG_PANE,
+  READY_PANE,
   settle,
 } from './fixtures/fakes.mjs';
 
@@ -47,6 +51,51 @@ const typedLines = h => h.tmux.typed.filter(entry => typeof entry === 'string');
 const pastedTexts = h =>
   h.tmux.typed.flatMap(entry =>
     entry && typeof entry === 'object' && 'paste' in entry ? [entry.paste] : []
+  );
+
+/**
+ * A pane snapshot from the fixtures.
+ *
+ * @param {string} name - The fixture
+ * @returns {string} Its text
+ */
+const fixture = name =>
+  readFileSync(new URL(`fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
+
+/**
+ * Reads the pane with Claude Code's patterns and name, and records every key,
+ * paste or literal sent to it.
+ *
+ * @param {Harness} h - The harness
+ * @returns {unknown[][]} What was sent, by call
+ */
+const claudePane = h => {
+  const claude = createClaudeAdapter();
+  h.provider.paneHints = claude.paneHints;
+  h.provider.label = claude.label;
+  /** @type {unknown[][]} */
+  const sent = [];
+  for (const name of /** @type {const} */ ([
+    'sendKeys',
+    'pasteText',
+    'sendLiteral',
+  ])) {
+    const send = /** @type {(...args: unknown[]) => Promise<void>} */ (
+      h.tmux[name].bind(h.tmux)
+    );
+    h.tmux[name] = async (/** @type {any[]} */ ...args) => {
+      sent.push([name, ...args]);
+      await send(...args);
+    };
+  }
+
+  return sent;
+};
+
+/** @param {Harness} h */
+const alertsOf = (h, /** @type {string} */ kind) =>
+  h.recorded.filter(
+    event => event.type === 'alert' && event.data.kind === kind
   );
 
 /** @param {Harness} h */
@@ -451,6 +500,114 @@ describe('orchestrator controller (tmux mode)', () => {
       ).length,
       1
     );
+  });
+
+  it("never answers Claude Code's theme picker: it reports it as needs_setup, naming the prompt", async () => {
+    await h.orchestrator.tick();
+    const sent = claudePane(h);
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane = fixture('claude-theme-auto');
+    for (let minute = 0; minute < 10; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.deepEqual(sent, []);
+    const alerts = alertsOf(h, 'orchestrator.needs_setup');
+    assert.equal(alerts.length, 1);
+    assert.match(
+      String(alerts[0]?.data.text),
+      /waiting on a Claude Code prompt: "Choose the text style that looks best with your terminal"/
+    );
+    assert.match(String(alerts[0]?.data.text), /vespiary orchestrator attach/);
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'needs_setup');
+  });
+
+  it('never answers the fullscreen renderer offer: one alert while it stays, one once it is gone', async () => {
+    await h.orchestrator.tick();
+    const sent = claudePane(h);
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane = fixture('claude-fullscreen-renderer');
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(alertsOf(h, 'orchestrator.prompt').length, 0, 'not at once');
+    for (let minute = 0; minute < 30; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.deepEqual(sent, []);
+    const alerts = alertsOf(h, 'orchestrator.prompt');
+    assert.equal(alerts.length, 1);
+    assert.equal(
+      alerts[0]?.data.text,
+      'The orchestrator is waiting on a Claude Code prompt: "Try the new fullscreen renderer?" (options: Yes, try it / Not now). Vespiary never answers it, and no message or wake reaches the orchestrator until someone does: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).'
+    );
+    assert.equal(alertsOf(h, 'orchestrator.dialog').length, 0);
+    const status = await h.orchestrator.status();
+    assert.equal(status.dialog, true);
+    assert.equal(status.busy, false);
+
+    h.tmux.state.pane = READY_PANE;
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    const cleared = alertsOf(h, 'orchestrator.prompt_cleared');
+    assert.equal(cleared.length, 1);
+    assert.match(
+      String(cleared[0]?.data.text),
+      /no longer waiting on a Claude Code prompt: "Try the new fullscreen renderer\?"/
+    );
+  });
+
+  it('raises one alert for a select prompt it does not know, and never answers or types into it', async () => {
+    await h.orchestrator.tick();
+    const sent = claudePane(h);
+    await postRequest(h);
+    await settle();
+    h.tmux.state.pane = fixture('claude-select-unknown');
+    for (let minute = 0; minute < 30; minute += 1) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+
+    assert.deepEqual(sent, []);
+    const alerts = alertsOf(h, 'orchestrator.prompt');
+    assert.equal(alerts.length, 1);
+    assert.match(
+      String(alerts[0]?.data.text),
+      /"Keep a summary of each session for the next one\?" \(options: Keep summaries \/ Not now\)/
+    );
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin', text: 'hello' }),
+      /dialog is open/
+    );
+  });
+
+  it('never sends a key into any pane of the adversarial review, and alerts on the prompts among them', async () => {
+    await h.orchestrator.tick();
+    const sent = claudePane(h);
+    await postRequest(h);
+    await settle();
+    sent.length = 0;
+    for (const [name, { shows, lines }] of Object.entries(ADVERSARIAL_PANES)) {
+      const before = alertsOf(h, 'orchestrator.prompt').length;
+      h.tmux.state.pane = lines.join('\n');
+      for (let minute = 0; minute < 4; minute += 1) {
+        h.clock.advance(MIN);
+        await h.orchestrator.tick();
+      }
+
+      assert.deepEqual(sent, [], name);
+      const raised = alertsOf(h, 'orchestrator.prompt').length - before;
+      assert.equal(raised, shows === 'prompt' ? 1 : 0, name);
+      // A screen it waits on blocks the nudges too; let it go between panes.
+      h.tmux.state.pane = 'Claude\n\n> \n? for shortcuts\n';
+      await h.orchestrator.tick();
+      sent.length = 0;
+    }
   });
 
   it('pauses on a usage-limit notice: one alert, no nudges, one retry after the reset, then restored', async () => {

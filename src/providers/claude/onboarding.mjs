@@ -1,6 +1,14 @@
 import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 
 import { z } from 'zod';
 
@@ -10,6 +18,8 @@ import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import {
   CLAUDE_GLOBAL_CONFIG,
   CLAUDE_LEGACY_GLOBAL_CONFIG,
+  CLAUDE_SEED_SETTINGS,
+  CLAUDE_USER_SETTINGS,
 } from './constants.mjs';
 
 /** @import { InteractiveSeed } from '../types.d.ts' */
@@ -21,6 +31,9 @@ import {
 const globalConfigSchema = z.looseObject({
   projects: z.record(z.string(), z.looseObject({})).optional(),
 });
+
+/** A user settings file: any JSON object, every key kept as it is. */
+const settingsSchema = z.looseObject({});
 
 /**
  * Whether a path lies inside a directory (or is it).
@@ -36,14 +49,58 @@ const isInside = (path, dir) => {
 };
 
 /**
+ * A path with every directory that exists resolved to its physical location,
+ * so a symlink inside VESPIARY_HOME that leads out of it is seen.
+ *
+ * @param {string} path - The path
+ * @returns {Promise<string>} Its physical form
+ */
+const physicalPath = async path => {
+  const absolute = resolve(path);
+  try {
+    return await realpath(absolute);
+  } catch (error) {
+    const parent = dirname(absolute);
+    if (!isNotFound(error) || parent === absolute) {
+      throw error;
+    }
+
+    const physicalParent = await physicalPath(parent);
+
+    return join(physicalParent, basename(absolute));
+  }
+};
+
+/**
+ * Whether Vespiary owns a config file: it lies inside VESPIARY_HOME, as
+ * written and physically.
+ *
+ * @param {string} path - The file
+ * @param {string} vespiaryHome - VESPIARY_HOME
+ * @returns {Promise<boolean>} True when it may be seeded
+ */
+const ownedFile = async (path, vespiaryHome) => {
+  if (!isInside(path, vespiaryHome)) {
+    return false;
+  }
+
+  const [file, home] = await Promise.all([
+    physicalPath(path),
+    physicalPath(vespiaryHome),
+  ]);
+
+  return isInside(file, home);
+};
+
+/**
  * The global config file a session with this environment reads:
  * `.claude.json` in CLAUDE_CONFIG_DIR, else in HOME. A legacy `.config.json`
  * in the config directory wins when it exists, as Claude Code itself reads
  * that one first (https://code.claude.com/docs/en/errors#two-claude-code-config-files-exist).
  *
  * @param {Record<string, string>} env - The session's environment
- * @returns {Promise<{ path: string, configDir: string | null } | null>} The
- * file and the CLAUDE_CONFIG_DIR, or null without either variable
+ * @returns {Promise<string | null>} The file, or null without either
+ * variable
  */
 const claudeGlobalConfig = async env => {
   const configDir = env.CLAUDE_CONFIG_DIR || null;
@@ -56,24 +113,23 @@ const claudeGlobalConfig = async env => {
   const legacy = join(dir, CLAUDE_LEGACY_GLOBAL_CONFIG);
   const hasLegacy = await pathExists(legacy);
   if (hasLegacy) {
-    return { path: legacy, configDir };
+    return legacy;
   }
 
-  return {
-    path: join(configDir ?? /** @type {string} */ (home), CLAUDE_GLOBAL_CONFIG),
-    configDir,
-  };
+  return join(configDir ?? /** @type {string} */ (home), CLAUDE_GLOBAL_CONFIG);
 };
 
 /**
- * The global config's current contents: `{}` when it is missing, null when it
- * is not JSON that fits the schema or is a symlink (a dotfile manager's),
- * which is then left alone.
+ * A config file's current contents: `{}` when it is missing, null when it is
+ * not JSON that fits the schema or is a symlink (a dotfile manager's), which
+ * is then left alone.
  *
  * @param {string} path - The file
+ * @param {z.ZodType} [schema] - What it must hold, the global config's by
+ * default
  * @returns {Promise<Record<string, any> | null>} Its contents, or null
  */
-const readConfig = async path => {
+const readConfig = async (path, schema = globalConfigSchema) => {
   let handle;
   try {
     // One open that refuses a symlink, not lstat then read: the file could be
@@ -112,7 +168,7 @@ const readConfig = async path => {
 
   // The parsed value, not zod's copy, is kept: zod reorders the keys, and the
   // file should change only where the seed writes.
-  return globalConfigSchema.safeParse(value).success ? value : null;
+  return schema.safeParse(value).success ? value : null;
 };
 
 /**
@@ -137,10 +193,60 @@ const projectKeys = async cwd => {
 };
 
 /**
+ * Writes the documented settings that keep Claude Code's startup dialogs
+ * away into the user settings file of a config directory Vespiary owns
+ * (`settings.json` in CLAUDE_CONFIG_DIR, else in HOME/.claude): `theme`
+ * (https://code.claude.com/docs/en/settings-reference#theme), which first-run
+ * setup otherwise asks for in its theme picker, and `tui`
+ * (https://code.claude.com/docs/en/settings-reference#tui): with it saved,
+ * Claude Code starts in that renderer and does not offer the fullscreen one
+ * in a dialog. Only a key the file does not set yet is written, so a choice
+ * someone made there is kept.
+ *
+ * @param {Record<string, string>} env - The session's environment
+ * @param {string} vespiaryHome - VESPIARY_HOME
+ * @returns {Promise<void>}
+ */
+const seedSettings = async (env, vespiaryHome) => {
+  const configDir =
+    env.CLAUDE_CONFIG_DIR || (env.HOME ? join(env.HOME, '.claude') : null);
+  if (!configDir) {
+    return;
+  }
+
+  const target = join(configDir, CLAUDE_USER_SETTINGS);
+  const owned = await ownedFile(target, vespiaryHome);
+  if (!owned) {
+    return;
+  }
+
+  const settings = await readConfig(target, settingsSchema);
+  if (!settings) {
+    return;
+  }
+
+  const missing = Object.entries(CLAUDE_SEED_SETTINGS).filter(
+    ([key]) => !(key in settings)
+  );
+  if (missing.length === 0) {
+    return;
+  }
+
+  const next = { ...settings, ...Object.fromEntries(missing) };
+  await writeFileAtomic(target, `${JSON.stringify(next, null, 2)}\n`, {
+    mode: PRIVATE_FILE_MODE,
+  });
+};
+
+/**
  * Records, before the orchestrator's TUI starts, the first-run answers it
  * would otherwise stop on: trust for the orchestrator's own directory, and,
- * only in a config directory Vespiary owns (an account home under
- * VESPIARY_HOME), that onboarding (theme picker, security notes) is done.
+ * only in a config file Vespiary owns (under VESPIARY_HOME), that onboarding
+ * (theme picker, security notes) is done. That is an account home for a CLI
+ * login, and also HOME where it is VESPIARY_HOME, as the packaged service
+ * runs: a session with no account yet, or with an API key or OAuth token,
+ * reads its config there, and a session started before anyone signed in
+ * otherwise sat on the theme picker.
  *
  * Trust is the documented `projects["<path>"].hasTrustDialogAccepted` key
  * (https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder),
@@ -150,25 +256,28 @@ const projectKeys = async cwd => {
  * may still ask.
  * `hasCompletedOnboarding` is NOT a documented setting: Claude Code's docs
  * only name it in an error message. It is set where nobody else's
- * configuration can be affected, and the guard still reports needs_setup
- * should a release ignore it.
+ * configuration can be affected, with the documented `theme` and `tui`
+ * settings beside it (seedSettings), and the guard still reports needs_setup,
+ * and the prompt it waits on, should a release ignore them. Vespiary never
+ * answers a screen or a prompt itself: keys typed on a pane it misread could
+ * approve a permission or answer a question meant for a human.
  *
  * @param {InteractiveSeed} seed - The directory, environment and VESPIARY_HOME
  * @returns {Promise<void>}
  */
 export const seedClaudeInteractive = async ({ cwd, env, vespiaryHome }) => {
+  await seedSettings(env, vespiaryHome);
   const target = await claudeGlobalConfig(env);
   if (!target) {
     return;
   }
 
-  const config = await readConfig(target.path);
+  const config = await readConfig(target);
   if (!config) {
     return;
   }
 
-  const owned =
-    target.configDir !== null && isInside(target.configDir, vespiaryHome);
+  const owned = await ownedFile(target, vespiaryHome);
   const keys = await projectKeys(cwd);
   const projects = { ...config.projects };
   const untrusted = keys.filter(
@@ -193,7 +302,7 @@ export const seedClaudeInteractive = async ({ cwd, env, vespiaryHome }) => {
   // only while the answers are missing (a first start), the replacement is
   // atomic (never a torn file), and Claude Code itself rewrites the file
   // without a lock.
-  await writeFileAtomic(target.path, `${JSON.stringify(next, null, 2)}\n`, {
+  await writeFileAtomic(target, `${JSON.stringify(next, null, 2)}\n`, {
     mode: PRIVATE_FILE_MODE,
   });
 };

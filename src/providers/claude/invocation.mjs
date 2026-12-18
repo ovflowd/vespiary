@@ -7,6 +7,7 @@ import { claudeGateSettings } from '#security/gate.mjs';
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import { accountEnv } from '../utils.mjs';
 import {
+  CLAUDE_CLASSIC_RENDERER,
   CLAUDE_FLAGS,
   CLAUDE_MCP_ALLOW_RULE,
   PRINT_ARGS,
@@ -61,16 +62,24 @@ const mcpConfigFile = (opts, name) => {
  * that needs approval is denied, and plan, default and acceptEdits modes ask
  * for MCP calls. `disableAllHooks` is pinned because these settings override
  * the same key from every other source. The orchestrator's TUI also gets a
- * status line that saves the usage windows Claude Code passes it.
+ * status line that saves the usage windows Claude Code passes it, and the
+ * classic renderer (`tui`, https://code.claude.com/docs/en/settings-reference#tui):
+ * the guard and the chat view read its pane as the classic renderer draws it,
+ * and with the key set Claude Code neither starts in fullscreen nor offers
+ * the switch at startup in a dialog that holds every prompt back.
  *
  * @param {BuildOptions} opts - The run's build options
  * @param {string} name - File name inside `filesDir`
+ * @param {boolean} tui - It configures the orchestrator's TUI
  * @returns {FileToWrite | null} The file, or null when there is nothing to
  * configure
  */
-const settingsFile = (opts, name) => {
+const settingsFile = (opts, name, tui) => {
   const gateCommand = opts.gateCommand?.length ? opts.gateCommand : null;
-  if (!opts.filesDir || (!gateCommand && !opts.mcp && !opts.statusLine)) {
+  if (
+    !opts.filesDir ||
+    (!gateCommand && !opts.mcp && !opts.statusLine && !tui)
+  ) {
     return null;
   }
 
@@ -101,6 +110,7 @@ const settingsFile = (opts, name) => {
     ...gate,
     ...permissions,
     ...statusLine,
+    ...(tui && { tui: CLAUDE_CLASSIC_RENDERER }),
   });
 };
 
@@ -131,11 +141,12 @@ const jobIsolationFlags = opts => [
  * directories.
  *
  * @param {BuildOptions} opts - The run's build options
- * @param {string} prefix - File name prefix inside `filesDir`
+ * @param {{ prefix: string, tui?: boolean }} shape - File name prefix inside
+ * `filesDir`, and whether the run is the orchestrator's TUI
  * @returns {{ args: string[], files: FileToWrite[] }} The flags and the config
  * files they point at
  */
-const commonFlags = (opts, prefix) => {
+const commonFlags = (opts, { prefix, tui = false }) => {
   const permissionMode =
     opts.mode === 'ro'
       ? CLAUDE_FLAGS.readOnlyMode
@@ -149,7 +160,7 @@ const commonFlags = (opts, prefix) => {
     args.push(CLAUDE_FLAGS.mcpConfig, mcp.path);
   }
 
-  const settings = settingsFile(opts, `${prefix}claude-settings.json`);
+  const settings = settingsFile(opts, `${prefix}claude-settings.json`, tui);
   if (settings) {
     files.push(settings);
     args.push(CLAUDE_FLAGS.settings, settings.path);
@@ -195,12 +206,13 @@ export const claudeCredentialEnv = (authKind, secret, home) => {
  * flags.
  *
  * @param {BuildOptions} opts - The run's build options
- * @param {{ prefix: string, leading: string[], stdin: Invocation['stdin'] }}
- * shape - Config file prefix, flags before the common ones and the stdin mode
+ * @param {{ prefix: string, leading: string[], stdin: Invocation['stdin'], tui?: boolean }}
+ * shape - Config file prefix, flags before the common ones, the stdin mode,
+ * and whether the run is the orchestrator's TUI
  * @returns {Invocation} The invocation, without a trailing prompt argument
  */
 const invocation = (opts, shape) => {
-  const common = commonFlags(opts, shape.prefix);
+  const common = commonFlags(opts, shape);
 
   return {
     command: opts.settings.command,
@@ -240,6 +252,7 @@ export const buildClaudeInteractive = opts => {
     prefix: 'orchestrator-',
     leading: opts.resume ? [CLAUDE_FLAGS.continue] : [],
     stdin: 'ignore',
+    tui: true,
   });
   if (opts.statusLine) {
     run.env[STATUS_LINE_FILE_ENV] = opts.statusLine.file;
