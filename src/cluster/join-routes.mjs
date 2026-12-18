@@ -1,6 +1,6 @@
 import { requireRead, requireRole } from '#api/auth/guard.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
-import { authOf, validate } from '#api/helpers.mjs';
+import { audit, authOf, validate } from '#api/helpers.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '#services/constants.mjs';
@@ -203,9 +203,7 @@ const joinCluster = async (ctx, request) => {
     capabilities: body.capabilities ?? null,
   });
 
-  await services.audit.record({
-    actor: auth.actor,
-    via: auth.via,
+  await audit(services, request, {
     action: 'cluster.join',
     target: node.id,
     data: {

@@ -29,7 +29,9 @@ import {
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { IntegrationsRouteContext } from './types.d.ts' */
 
-export const idParams = z.strictObject({ id: z.string().min(1).max(120) });
+export const integrationIdParams = z.strictObject({
+  id: z.string().min(1).max(120),
+});
 export const listQuery = z.object({
   group: z.enum(INTEGRATION_GROUPS).optional(),
 });
@@ -60,7 +62,7 @@ const list = async (ctx, request) => {
  * @returns {Promise<unknown>} The integration
  */
 const show = async (ctx, request) => {
-  const { id } = validate(idParams, request.params, 'params');
+  const { id } = validate(integrationIdParams, request.params, 'params');
   const found = await getIntegration(ctx.services, id, ctx.clock.now());
   const [visible] = visibleTo([found], authOf(request).role);
 
@@ -79,7 +81,7 @@ const show = async (ctx, request) => {
  * @returns {Promise<unknown>} The outcome and the integration
  */
 const test = async (ctx, request) => {
-  const { id } = validate(idParams, request.params, 'params');
+  const { id } = validate(integrationIdParams, request.params, 'params');
   const result = await testIntegration(ctx.tests, id);
 
   await audit(ctx.services, request, {
@@ -101,7 +103,7 @@ const test = async (ctx, request) => {
  * @returns {Promise<unknown>} What was removed and detached
  */
 const remove = async (ctx, request) => {
-  const { id } = validate(idParams, request.params, 'params');
+  const { id } = validate(integrationIdParams, request.params, 'params');
   const { force } = validate(removeQuery, request.query, 'query');
   const { removed, action, detached } = await removeIntegration(
     ctx.services,

@@ -1,8 +1,8 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { GPU_LABEL } from '#config/constants.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { gidOrNull, pathExists } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
@@ -53,22 +53,6 @@ export const wantsGpu = job => job.labels.includes(GPU_LABEL);
  * @property {(dir: string) => Promise<string[]>} [list] - A directory's
  * entries, for tests
  */
-
-/**
- * The gid that owns a path, or null when it is missing.
- *
- * @param {string} path - The path
- * @returns {Promise<number | null>} The gid
- */
-const gidOrNull = async path => {
-  try {
-    const info = await stat(path);
-
-    return info.gid;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * A directory's entries, none when it can't be read.

@@ -20,7 +20,7 @@ const WINDOW_LABELS = Object.freeze(
  * @param {string} kind - The kind
  * @returns {string} Its label
  */
-export const windowLabel = kind => WINDOW_LABELS[kind] ?? kind;
+const windowLabel = kind => WINDOW_LABELS[kind] ?? kind;
 
 /**
  * One window of an account as a cell: how full it is and when it resets, or
@@ -31,7 +31,7 @@ export const windowLabel = kind => WINDOW_LABELS[kind] ?? kind;
  * @param {number} [now] - The current time
  * @returns {string} `42% (in 3h)`, `reset`, or `-` when it was never seen
  */
-export const windowCell = (windows, kind, now = Date.now()) => {
+const windowCell = (windows, kind, now = Date.now()) => {
   const window = windows.find(candidate => candidate.kind === kind);
   if (!window) {
     return '-';

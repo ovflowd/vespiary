@@ -5,7 +5,7 @@ import {
 
 import { invalid, notFound, unauthenticated } from '#core/errors.mjs';
 
-import { validate } from '../helpers.mjs';
+import { audit, validate } from '../helpers.mjs';
 import { sessionIdOf } from './guard.mjs';
 import {
   clearSessionCookies,
@@ -333,11 +333,9 @@ const logout = async (ctx, request, reply) => {
   }
 
   if (request.auth?.via === 'web') {
-    await ctx.services.audit.record({
-      actor: request.auth.actor,
-      via: 'web',
+    await audit(ctx.services, request, {
       action: 'auth.logout',
-      target: request.auth.credentialId ?? null,
+      target: request.auth.credentialId,
       data: {},
     });
   }

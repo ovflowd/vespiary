@@ -114,7 +114,7 @@ const parseUsage = event => {
  * @param {string} line - One line of the stream
  * @returns {ProviderEvent | null} The event, or null for lines Vespiary ignores
  */
-export const parseGrokCliLine = line => {
+const parseGrokCliLine = line => {
   const event = parseJsonLine(line);
   switch (event?.type) {
     case 'text':

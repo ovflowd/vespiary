@@ -27,14 +27,6 @@ const PROJECT_TOKEN_DAYS = 2;
 const GITLAB_DEVELOPER = 30;
 
 /**
- * Base64url of a buffer or string.
- *
- * @param {Buffer | string} value - The bytes
- * @returns {string} The encoding
- */
-const base64url = value => Buffer.from(value).toString('base64url');
-
-/**
  * A GitHub App's JWT (RS256), valid for nine minutes and backdated a minute
  * for clock skew, as GitHub asks.
  *
@@ -45,10 +37,12 @@ const base64url = value => Buffer.from(value).toString('base64url');
  */
 export const appJwt = (appId, privateKey, now) => {
   const iat = Math.floor(now / 1000) - APP_JWT_BACKDATE_SEC;
-  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const payload = base64url(
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'RS256', typ: 'JWT' })
+  ).toString('base64url');
+  const payload = Buffer.from(
     JSON.stringify({ iat, exp: iat + APP_JWT_TTL_SEC, iss: appId })
-  );
+  ).toString('base64url');
   let key;
   try {
     key = createPrivateKey(privateKey);
@@ -62,7 +56,7 @@ export const appJwt = (appId, privateKey, now) => {
 
   const signature = sign('sha256', Buffer.from(`${header}.${payload}`), key);
 
-  return `${header}.${payload}.${base64url(signature)}`;
+  return `${header}.${payload}.${signature.toString('base64url')}`;
 };
 
 /**

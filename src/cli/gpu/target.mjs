@@ -1,10 +1,10 @@
-import { readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { readFileOrNull } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { GPU_DETECT_TIMEOUT_MS, NVIDIA_TOOLKIT } from '../constants.mjs';
@@ -29,22 +29,6 @@ import { GPU_DETECT_TIMEOUT_MS, NVIDIA_TOOLKIT } from '../constants.mjs';
 const daemonJsonSchema = z.looseObject({
   runtimes: z.record(z.string(), z.unknown()).optional(),
 });
-
-/**
- * A file's text, or null when it cannot be read.
- *
- * @param {string} path - The file
- * @returns {Promise<string | null>} The text
- */
-const readOrNull = async path => {
-  try {
-    const text = await readFile(path, 'utf8');
-
-    return text;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * Whether a Docker daemon.json already registers NVIDIA's runtime, which
@@ -117,7 +101,7 @@ export const gpuTarget = async (host, options) => {
   const daemonJson = rootless
     ? join(home, '.config', 'docker', 'daemon.json')
     : NVIDIA_TOOLKIT.daemonJson;
-  const daemonText = await (options.readText ?? readOrNull)(daemonJson);
+  const daemonText = await (options.readText ?? readFileOrNull)(daemonJson);
 
   return {
     user,

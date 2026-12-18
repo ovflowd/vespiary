@@ -28,8 +28,6 @@ import {
   superviseAlive,
 } from './slot.mjs';
 
-export { newGithubMemo };
-
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /**
@@ -65,7 +63,7 @@ const SETTLING = /** @type {Record<string, [string, string]>} */ ({
  * @param {string} nodeName - Its node's name
  * @returns {string} The prefix
  */
-export const runnerPrefix = (pool, nodeName) =>
+const runnerPrefix = (pool, nodeName) =>
   `${NAME_PREFIX}-${nodeTag(nodeName)}-${pool.id.slice(-4).toLowerCase()}-`;
 
 /**

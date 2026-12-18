@@ -1,6 +1,5 @@
-import { userInfo } from 'node:os';
-
 import { forbidden } from '#core/errors.mjs';
+import { currentUserName } from '#core/process.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../helpers.mjs';
@@ -8,20 +7,6 @@ import { mountRoutes } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
-
-/**
- * The user this daemon runs as.
- *
- * @returns {string | null} The user name, or null where the system has none
- * for the uid
- */
-const daemonUser = () => {
-  try {
-    return userInfo().username;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * What this node's daemon runs with: its user and PATH, and what its config
@@ -46,7 +31,7 @@ const getEnvironment = (ctx, request) => {
 
   return {
     nodeId: ctx.nodeId,
-    user: daemonUser(),
+    user: currentUserName(),
     platform: process.platform,
     path: env.PATH ?? null,
     home: config.home,

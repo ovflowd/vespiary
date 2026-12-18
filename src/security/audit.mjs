@@ -38,7 +38,7 @@ export const auditEntrySchema = z.strictObject({
  * @param {unknown} [entry.error] - The error, when there is no decision
  * @returns {AuditEntry} The line's fields after the timestamp
  */
-export const auditFields = ({ scope, input, result, error }) => {
+const auditFields = ({ scope, input, result, error }) => {
   if (!result) {
     return {
       scope,
@@ -94,12 +94,7 @@ export const appendAuditLine = async (file, line) => {
  * @param {typeof fetch} [options.fetch] - The fetch implementation, for tests
  * @returns {Promise<boolean>} Whether the daemon recorded it
  */
-export const reportAudit = async ({
-  url,
-  token,
-  entry,
-  fetch: fetchImpl = fetch,
-}) => {
+const reportAudit = async ({ url, token, entry, fetch: fetchImpl = fetch }) => {
   try {
     const response = await fetchImpl(
       new URL('/api/v1/security/gate/audit', url),

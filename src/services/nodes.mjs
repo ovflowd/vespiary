@@ -31,7 +31,7 @@ import {
  * } from './types.d.ts'
  */
 
-export const registerNodeSchema = z.strictObject({
+const registerNodeSchema = z.strictObject({
   id: z.string().min(1).max(100),
   name: z.string().min(1).max(64),
   address: z.string().min(1).max(500).nullable().optional(),

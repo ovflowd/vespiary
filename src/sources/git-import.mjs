@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
-import { apiBase } from '#git/hosts.mjs';
+import { apiBase, authHeader } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { accountView, assertJobTools } from '#git/job-tools.mjs';
 import {
@@ -51,7 +51,7 @@ const installations = z.array(z.object({ id: z.number().int() }));
  * @param {GitAccountRecord} account - The account
  * @returns {'github' | 'github-app' | 'gitlab' | 'gitea' | null} The API
  */
-export const listingKind = account => {
+const listingKind = account => {
   if (account.method === 'ssh' || account.hostType === 'generic') {
     return null;
   }
@@ -62,16 +62,6 @@ export const listingKind = account => {
 
   return account.hostType;
 };
-
-/**
- * The Authorization header a host takes a token in.
- *
- * @param {GitAccountRecord} account - The account
- * @param {string} token - The token
- * @returns {string} The header
- */
-const authHeader = (account, token) =>
-  account.hostType === 'gitea' ? `token ${token}` : `Bearer ${token}`;
 
 /**
  * Every repository each of a GitHub App's installations was given. Each

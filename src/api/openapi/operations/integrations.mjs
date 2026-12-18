@@ -1,4 +1,8 @@
-import { idParams, listQuery, removeQuery } from '#integrations/routes.mjs';
+import {
+  integrationIdParams,
+  listQuery,
+  removeQuery,
+} from '#integrations/routes.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
@@ -42,7 +46,7 @@ export const INTEGRATION_OPERATIONS = [
     description: `${NAMED} A runner pool is a 404 to anyone but an admin.`,
     roles: READ,
     projects: 'whole',
-    params: idParams,
+    params: integrationIdParams,
   },
   {
     method: 'POST',
@@ -52,7 +56,7 @@ export const INTEGRATION_OPERATIONS = [
     summary: 'Test an integration',
     description: `Runs its group's own test and keeps the outcome: \`{ ok, detail, at, integration }\`. A kept outcome stops counting once what it checked changes. A chat channel's test on a node that does not lead the cluster is a 503 and is not kept. ${NAMED}`,
     roles: ADMIN,
-    params: idParams,
+    params: integrationIdParams,
     body: 'none',
   },
   {
@@ -63,7 +67,7 @@ export const INTEGRATION_OPERATIONS = [
     summary: 'Remove an integration',
     description: `Removes it through its group's own service and answers \`{ id, detached }\`, audited under the group's own action (\`account.delete\`, \`git.account.delete\`, ...). While something uses it, a 409 whose \`details\` are \`{ code: 'INTEGRATION_IN_USE', users }\`; \`force\` detaches first the users that can be detached. A local model runtime (\`removable: false\`) is a 400. ${NAMED}`,
     roles: ADMIN,
-    params: idParams,
+    params: integrationIdParams,
     query: removeQuery,
   },
 ];

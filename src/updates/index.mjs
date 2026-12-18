@@ -1,6 +1,5 @@
 import { constants } from 'node:fs';
 import { access, readFile, realpath, rm } from 'node:fs/promises';
-import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import { runAgentInstall } from '#cli/installers.mjs';
@@ -8,7 +7,7 @@ import { which } from '#cli/system.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { pathExists, writeFileAtomic } from '#core/fs.mjs';
-import { runCommand } from '#core/process.mjs';
+import { currentUserName, runCommand } from '#core/process.mjs';
 import { every } from '#core/schedule.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -170,30 +169,17 @@ const writePrivate = (path, text) =>
 const removeFile = path => rm(path, { force: true });
 
 /**
- * The daemon's user name, or null where there is none.
- *
- * @returns {string | null} The name
- */
-const userName = () => {
-  try {
-    return userInfo().username;
-  } catch {
-    return null;
-  }
-};
-
-/**
  * The real system.
  *
  * @returns {UpdatesDeps} The dependencies
  */
-export const defaultUpdatesDeps = () => ({
+const defaultUpdatesDeps = () => ({
   env: process.env,
   execPath: process.execPath,
   packageRoot: join(import.meta.dirname, '../..'),
   runningVersion: VERSION,
   uid: process.getuid?.() ?? null,
-  user: userName(),
+  user: currentUserName(),
   fetchJson,
   fetchResponse,
   run: runCommand,

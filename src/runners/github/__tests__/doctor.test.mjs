@@ -167,6 +167,10 @@ describe('GitHub runner doctor', () => {
     );
     checks = await doctor();
     assert.equal(checks['github registration token']?.ok, false);
+    assert.match(
+      checks['github registration token']?.detail ?? '',
+      /a persistent runner's job can read its registration token/
+    );
 
     await writeFile(unit, renderCiUnit(manifest));
     checks = await doctor();

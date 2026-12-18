@@ -13,7 +13,8 @@ import { join, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
-import { isNotFound, openNoFollow } from '#core/fs.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
+import { isNotFound, lstatOrNull, openNoFollow } from '#core/fs.mjs';
 
 import { MTIME_DEPTH, MTIME_SKIP, SIZE_SCAN_LIMIT } from './constants.mjs';
 
@@ -112,20 +113,6 @@ export const listDirs = async path => {
     }
 
     throw error;
-  }
-};
-
-/**
- * The `lstat` of a path, or null when it cannot be read.
- *
- * @param {string} path - Any path
- * @returns {Promise<Stats | null>} Its stats
- */
-export const lstatOrNull = async path => {
-  try {
-    return await lstat(path);
-  } catch {
-    return null;
   }
 };
 
@@ -249,7 +236,7 @@ export const inUse = (path, busy) => {
 export const safeRemoveTree = async (path, roots) => {
   const info = await lstat(path);
   if (info.isSymbolicLink()) {
-    throw new Error('refusing to delete a symlink');
+    throw forbidden('refusing to delete a symlink');
   }
 
   const real = await realpath(path);
@@ -260,7 +247,7 @@ export const safeRemoveTree = async (path, roots) => {
     real.startsWith(root.endsWith(sep) ? root : root + sep)
   );
   if (!inside) {
-    throw new Error(`refusing to delete outside ${roots.join(', ')}`);
+    throw forbidden(`refusing to delete outside ${roots.join(', ')}`);
   }
 
   await rm(path, { recursive: true, force: true });
@@ -277,7 +264,7 @@ export const safeRemoveTree = async (path, roots) => {
 export const gzipFile = async path => {
   const opened = await openNoFollow(path, 'file');
   if (!opened) {
-    throw new Error('not a regular file');
+    throw invalid('not a regular file');
   }
 
   const info = await opened.handle.stat();

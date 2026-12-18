@@ -82,7 +82,7 @@ const localRoleProblem = (runtime, query, host) => {
  * @param {LocalDetectDeps} [deps] - Fetch and platform, for tests
  * @returns {ProviderAdapter} The adapter
  */
-export const createLocalAdapter = (runtime, deps = {}) => ({
+const createLocalAdapter = (runtime, deps = {}) => ({
   id: runtime.id,
   label: `${runtime.label} (local)`,
   capabilities: LOCAL_CAPABILITIES,

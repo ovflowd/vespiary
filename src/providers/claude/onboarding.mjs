@@ -45,7 +45,7 @@ const isInside = (path, dir) => {
  * @returns {Promise<{ path: string, configDir: string | null } | null>} The
  * file and the CLAUDE_CONFIG_DIR, or null without either variable
  */
-export const claudeGlobalConfig = async env => {
+const claudeGlobalConfig = async env => {
   const configDir = env.CLAUDE_CONFIG_DIR || null;
   const home = env.HOME || null;
   const dir = configDir ?? (home ? join(home, '.claude') : null);

@@ -32,7 +32,7 @@ import { githubInstall, renderCiEnv } from './units.mjs';
  * @returns {Promise<CleanupRecord | null>} The outcome, or null when none was
  * recorded
  */
-export const readCleanup = async path => {
+const readCleanup = async path => {
   const text = await readTextFile(path, { maxBytes: 512 });
   const match = /^(ok|failed) (\d+) ?([\w -]*)$/.exec(text?.trim() ?? '');
 

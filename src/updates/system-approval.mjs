@@ -17,7 +17,7 @@ import { closeRequest, replaceRequest } from './state.mjs';
  * @param {SystemPackage[]} packages - The packages
  * @returns {string} The summary
  */
-export const approvalSummary = (node, packages) =>
+const approvalSummary = (node, packages) =>
   [
     `Upgrade system packages on ${node.name} (${node.id}) with apt:`,
     ...packages.map(

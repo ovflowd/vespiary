@@ -43,7 +43,7 @@ export const nudgeBody = z.strictObject({
 export const paneQuery = z.object({
   lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
 });
-export const idParams = z.object({ id: orchestratorId });
+export const orchestratorIdParams = z.object({ id: orchestratorId });
 export const addBody = orchestratorInstanceSchema;
 export const updateBody = z.strictObject({
   provider: providerId.optional(),
@@ -183,7 +183,8 @@ const mainId = () => MAIN_ORCHESTRATOR;
  * @param {FastifyRequest} request - The request
  * @returns {string} Its id
  */
-const idOfParams = request => validate(idParams, request.params, 'params').id;
+const idOfParams = request =>
+  validate(orchestratorIdParams, request.params, 'params').id;
 
 /**
  * Mounts the status, pane, session and nudge routes of one orchestrator
@@ -302,7 +303,7 @@ const registerFleetChanges = (app, ctx, fleet) => {
     '/orchestrators/:id',
     { preHandler: requireAdmin() },
     async request => {
-      const { id } = validate(idParams, request.params, 'params');
+      const { id } = validate(orchestratorIdParams, request.params, 'params');
       const changes = validate(updateBody, request.body, 'body');
       await patchOrchestrators(
         ctx,
@@ -323,7 +324,7 @@ const registerFleetChanges = (app, ctx, fleet) => {
     '/orchestrators/:id',
     { preHandler: requireAdmin() },
     async request => {
-      const { id } = validate(idParams, request.params, 'params');
+      const { id } = validate(orchestratorIdParams, request.params, 'params');
       await patchOrchestrators(
         ctx,
         section => removeInstancePatch(section, id),

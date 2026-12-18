@@ -14,7 +14,7 @@ const count = z.number().int().min(0).max(1000);
  * primary cannot read a satellite's own settings any other way. Not strict,
  * so a newer satellite's extra fields still read here.
  */
-export const jobCapacitySchema = z.object({
+const jobCapacitySchema = z.object({
   limit: count.nullable(),
   source: z.enum(['capabilities', 'node', 'settings']),
   node: count.nullable(),
@@ -162,7 +162,7 @@ const lessSlots = (capacity, total) => {
  * @returns {string} Such as `cluster.capacity` or `swarm.maxConcurrentJobs 3,
  * less 1 runner slot`
  */
-export const jobCapacitySource = capacity => {
+const jobCapacitySource = capacity => {
   if (capacity.source === 'capabilities') {
     return 'no agents capability';
   }

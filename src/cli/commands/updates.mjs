@@ -83,7 +83,7 @@ const stateCell = row => (aheadOfRelease(row) ? 'pre-release' : row.state);
  * @param {string} target - What the user typed
  * @returns {string} The target id
  */
-export const targetId = target => {
+const targetId = target => {
   if (target === 'system') {
     return SYSTEM_PACKAGES_TARGET;
   }

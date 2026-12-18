@@ -1,5 +1,7 @@
-import { readFile, statfs } from 'node:fs/promises';
+import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { readFileOrNull } from '#core/fs.mjs';
 
 import { RUNNERS_SLICE } from '../constants.mjs';
 import { ciUnit } from '../manifest.mjs';
@@ -27,22 +29,6 @@ export const RUNNERS_CGROUP = join(
   '/sys/fs/cgroup',
   sliceCgroupPath(RUNNERS_SLICE)
 );
-
-/**
- * Reads a small file, or null.
- *
- * @param {string} path - The file
- * @returns {Promise<string | null>} Its text
- */
-const readSmall = async path => {
-  try {
-    const text = await readFile(path, 'utf8');
-
-    return text;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * What the GitHub reconciler reads from this host: free disk, the slot
@@ -80,10 +66,12 @@ export const createGithubHost = (options = {}) => {
      * @returns {Promise<boolean>} True when it does
      */
     async workerAlive(slot) {
-      const procs = await readSmall(join(root, ciUnit(slot), 'cgroup.procs'));
+      const procs = await readFileOrNull(
+        join(root, ciUnit(slot), 'cgroup.procs')
+      );
 
       for (const pid of (procs ?? '').split('\n').filter(Boolean)) {
-        const comm = await readSmall(join('/proc', pid, 'comm'));
+        const comm = await readFileOrNull(join('/proc', pid, 'comm'));
 
         if (comm?.trim().startsWith('Runner.Worker')) {
           return true;
@@ -99,7 +87,9 @@ export const createGithubHost = (options = {}) => {
      * @returns {Promise<number | null>} The bytes, or null when unknown
      */
     async memoryOf(slot) {
-      const text = await readSmall(join(root, ciUnit(slot), 'memory.current'));
+      const text = await readFileOrNull(
+        join(root, ciUnit(slot), 'memory.current')
+      );
       const value = Number(text?.trim());
 
       return text && Number.isFinite(value) ? value : null;

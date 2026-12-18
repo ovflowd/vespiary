@@ -13,13 +13,13 @@ import { describe, it, mock } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { sha256 } from '../vendor-lib.mjs';
 import {
   download,
   ICONS,
   iconModule,
   pickIcon,
   quote,
-  sha256,
   vendor,
   VENDOR_DIR,
 } from '../vendor-simple-icons.mjs';

@@ -14,7 +14,7 @@ export const WEB_DIR = join(import.meta.dirname, '../../../web/');
 export const IMPORT_MAP_MARKER = '<!--vespiary:importmap-->';
 
 /** @type {Record<string, string>} */
-export const CONTENT_TYPES = {
+const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -87,7 +87,7 @@ export const isTestPath = path => path.split(/[\\/]/).includes('__tests__');
  * @param {string} path - A path relative to web/
  * @returns {boolean} True below `web/vendor`
  */
-export const isVendoredPath = path => path.split(/[\\/]/)[0] === 'vendor';
+const isVendoredPath = path => path.split(/[\\/]/)[0] === 'vendor';
 
 /**
  * A path relative to a root, with forward slashes as URLs use.

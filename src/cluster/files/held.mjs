@@ -21,7 +21,7 @@ import { refund, rootFor, spend, usedBytes } from './roots.mjs';
 /** @import { LandingDrop } from './drops.mjs' */
 
 /** What a hold's id looks like: its kind, then random or hashed letters. */
-export const HOLD_ID = /^(?:drop|fetch)-[A-Za-z0-9_-]{16,64}$/;
+const HOLD_ID = /^(?:drop|fetch)-[A-Za-z0-9_-]{16,64}$/;
 
 /**
  * Where a held drop keeps its record (`json`), the record while someone

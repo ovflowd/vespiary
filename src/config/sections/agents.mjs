@@ -14,7 +14,7 @@ import {
 export const MAIN_ORCHESTRATOR = 'main';
 
 /** The most extra orchestrators one instance runs. */
-export const MAX_ORCHESTRATORS = 16;
+const MAX_ORCHESTRATORS = 16;
 
 /** An orchestrator id: short, lowercase, usable in a tmux session name. */
 export const orchestratorId = z

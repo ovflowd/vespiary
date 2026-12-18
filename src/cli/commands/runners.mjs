@@ -38,7 +38,7 @@ const ACTIONS = /** @type {const} */ ([
  * @param {string} target - The pool, or pool and slot
  * @returns {{ pool: string, slot: number | undefined }} The parts
  */
-export const parseTarget = target => {
+const parseTarget = target => {
   const match = /^(.+)\/(\d+)$/.exec(target);
 
   if (!match) {

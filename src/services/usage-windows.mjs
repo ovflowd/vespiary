@@ -30,7 +30,7 @@ const WEEK_MINUTES = 7 * 24 * 60;
  * One usage window as a run reported it. Agents write status.json and the
  * windows come from CLI output, so every field is checked.
  */
-export const usageWindowSchema = z.object({
+const usageWindowSchema = z.object({
   kind: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
   usedPercent: z.number().min(0).max(1000).nullable(),
   resetsAt: z.number().int().min(0).nullable(),
@@ -43,9 +43,7 @@ export const usageWindowSchema = z.object({
   observedAt: z.number().int().min(0),
 });
 
-export const usageWindowsSchema = z
-  .array(usageWindowSchema)
-  .max(USAGE_WINDOWS_MAX);
+const usageWindowsSchema = z.array(usageWindowSchema).max(USAGE_WINDOWS_MAX);
 
 /**
  * Windows in a file an agent wrote: malformed ones are dropped rather than
@@ -69,7 +67,7 @@ const recordSchema = z.strictObject({
  * @param {{ provider: string, accountId: string | null }} source - Who ran
  * @returns {string} The key
  */
-export const windowsKey = ({ provider, accountId }) =>
+const windowsKey = ({ provider, accountId }) =>
   accountId ? `account:${accountId}` : `default:${provider}`;
 
 /**
@@ -148,7 +146,7 @@ const readRecord = async (deps, key) => {
  * @param {string} accountId - The account
  * @returns {Promise<ObservedWindow[]>} Its windows, empty when none was seen
  */
-export const accountWindows = async (deps, accountId) => {
+const accountWindows = async (deps, accountId) => {
   const record = await readRecord(
     deps,
     windowsKey({ provider: '', accountId })

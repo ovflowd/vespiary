@@ -125,7 +125,7 @@ export const readLastRun = async deps => {
  * @param {UpdatesDeps} deps - The system
  * @returns {Promise<SystemPackage[]>} The packages
  */
-export const upgradablePackages = async deps => {
+const upgradablePackages = async deps => {
   /** @type {SystemPackage[]} */
   const packages = [];
 

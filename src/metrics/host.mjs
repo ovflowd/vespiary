@@ -22,7 +22,7 @@ import { PSEUDO_FS } from './constants.mjs';
  */
 
 /** The systeminformation calls used, injectable for tests. */
-export const SYSTEM_INFO = Object.freeze({
+const SYSTEM_INFO = Object.freeze({
   currentLoad,
   mem,
   fsSize,

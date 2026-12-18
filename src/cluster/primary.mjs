@@ -5,6 +5,7 @@ import {
   VespiaryError,
 } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { PRIMARY_TIMEOUT_MS } from './constants.mjs';
 import { TUNNEL_FALLBACK } from './tunnel-client.mjs';
@@ -60,24 +61,6 @@ export const parsePrimaryUrl = (value, options = {}) => {
   url.hash = '';
 
   return url;
-};
-
-/**
- * Parses a response body as JSON.
- *
- * @param {string} text - The body
- * @returns {any} The parsed value, or null for an empty or non-JSON body
- */
-const parseBody = text => {
-  if (!text) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 };
 
 /**
@@ -165,7 +148,7 @@ export const createPrimaryClient = options => {
       }
 
       const text = await response.text();
-      const payload = parseBody(text);
+      const payload = parseJsonOrNull(text);
 
       if (!response.ok) {
         throw primaryError(response, payload);

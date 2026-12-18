@@ -74,7 +74,7 @@ export const webBase = account => `https://${account.host}`;
  * @param {string} token - The token
  * @returns {string} The header value
  */
-const authHeader = (account, token) =>
+export const authHeader = (account, token) =>
   account.hostType === 'gitea' ? `token ${token}` : `Bearer ${token}`;
 
 /**

@@ -28,13 +28,13 @@ const credentialJson = z.looseObject({
 });
 
 /** An existing person, by id, name or alias. */
-export const personRef = z.string().trim().min(1).max(200);
+const personRef = z.string().trim().min(1).max(200);
 
 /** The owner the first passkey makes: a name, and chat identities if known. */
-export const newOwner = personCreate.pick({ name: true, identities: true });
+const newOwner = personCreate.pick({ name: true, identities: true });
 
 /** A person an invite adds: a name, and roles (`member` unless given). */
-export const newInvitee = personCreate.pick({ name: true, roles: true });
+const newInvitee = personCreate.pick({ name: true, roles: true });
 
 export const registerOptionsBody = z.strictObject({
   label: label.optional(),

@@ -16,7 +16,7 @@ import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
  * `slot-prepare` registered the runner and before the listener, and so any
  * job, starts.
  */
-export const CI_START_DIR = '/run/vespiary-ci';
+const CI_START_DIR = '/run/vespiary-ci';
 
 /**
  * The GitHub part of an install, or an error when there is none.
@@ -188,7 +188,7 @@ polkit.addRule(function (action, subject) {
 };
 
 /** The largest start file root accepts: a JIT config is a few kilobytes. */
-export const CI_START_MAX_BYTES = 65_536;
+const CI_START_MAX_BYTES = 65_536;
 
 /**
  * Runs as root first (ExecStartPre=+): moves the daemon's start file out of

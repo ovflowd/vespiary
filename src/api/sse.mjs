@@ -21,7 +21,7 @@ const SSE_HEADERS = {
  * @param {SseEvent} event - The id, name and data of the event
  * @returns {string} The frame, terminated by a blank line
  */
-export const formatFrame = ({ id, event, data }) => {
+const formatFrame = ({ id, event, data }) => {
   const text = typeof data === 'string' ? data : JSON.stringify(data);
 
   return [

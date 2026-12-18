@@ -19,7 +19,7 @@ export const formatHost = host => (host.includes(':') ? `[${host}]` : host);
  * @param {string} address - An IP literal, without brackets or a mapped prefix
  * @returns {boolean} True for loopback
  */
-export const isLoopbackIp = address =>
+const isLoopbackIp = address =>
   isIP(address) === 4 ? address.startsWith('127.') : address === '::1';
 
 /**

@@ -1,6 +1,6 @@
 import {
   addBody,
-  idParams,
+  orchestratorIdParams,
   nudgeBody,
   paneQuery,
   updateBody,
@@ -27,7 +27,7 @@ const SESSION = {
 const controls = named => {
   const base = named ? `${V1}/orchestrators/:id` : `${V1}/orchestrator`;
   const suffix = named ? '' : 'Main';
-  const params = named ? { params: idParams } : {};
+  const params = named ? { params: orchestratorIdParams } : {};
   const which = named ? 'an orchestrator' : 'the `main` orchestrator';
 
   return [
@@ -111,7 +111,7 @@ export const ORCHESTRATOR_OPERATIONS = [
     tag: 'Orchestrators',
     summary: 'Change an orchestrator',
     roles: ADMIN,
-    params: idParams,
+    params: orchestratorIdParams,
     body: updateBody,
   },
   {
@@ -122,7 +122,7 @@ export const ORCHESTRATOR_OPERATIONS = [
     summary: 'Remove an orchestrator',
     description: '`main` can only be changed, never removed.',
     roles: ADMIN,
-    params: idParams,
+    params: orchestratorIdParams,
   },
   ...controls(true),
 ];

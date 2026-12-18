@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { userInfo } from 'node:os';
 import { promisify } from 'node:util';
 
 import {
@@ -152,5 +153,19 @@ export const exitStatus = async (child, onStartError) => {
     onStartError(/** @type {Error} */ (error));
 
     return EXIT_CANNOT_START;
+  }
+};
+
+/**
+ * The name of the user this process runs as.
+ *
+ * @returns {string | null} The name, or null where the system has none for
+ * the uid
+ */
+export const currentUserName = () => {
+  try {
+    return userInfo().username;
+  } catch {
+    return null;
   }
 };

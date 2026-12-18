@@ -101,7 +101,7 @@ export const isoTime = at =>
  * @param {Pick<Auth, 'scope'>} auth - The caller
  * @returns {string | null} The client id, or null for any other caller
  */
-export const oauthClientOf = auth =>
+const oauthClientOf = auth =>
   auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)
     ? auth.scope.slice(OAUTH_SCOPE_PREFIX.length)
     : null;

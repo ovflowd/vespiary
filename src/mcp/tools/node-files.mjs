@@ -47,7 +47,7 @@ const formatBytes = bytes => {
   return `${value.toFixed(1)} ${units[unit]}`;
 };
 
-export const nodesFilesListTool = defineTool({
+const nodesFilesListTool = defineTool({
   name: 'nodes_files_list',
   title: 'List nodes that share files',
   description:
@@ -85,7 +85,7 @@ export const nodesFilesListTool = defineTool({
   },
 });
 
-export const nodeLsTool = defineTool({
+const nodeLsTool = defineTool({
   name: 'node_ls',
   title: 'List a folder on a node',
   description:
@@ -129,7 +129,7 @@ export const nodeLsTool = defineTool({
   },
 });
 
-export const nodeStatTool = defineTool({
+const nodeStatTool = defineTool({
   name: 'node_stat',
   title: 'Describe a file on a node',
   description:
@@ -163,7 +163,7 @@ export const nodeStatTool = defineTool({
   },
 });
 
-export const nodeFetchTool = defineTool({
+const nodeFetchTool = defineTool({
   name: 'node_fetch',
   title: 'Fetch a file from a node',
   description:
@@ -282,7 +282,7 @@ const putResult = (nodeName, root, landed) => {
   });
 };
 
-export const nodePutTool = defineTool({
+const nodePutTool = defineTool({
   name: 'node_put',
   title: 'Drop a file on a node',
   description:

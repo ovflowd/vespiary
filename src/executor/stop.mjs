@@ -20,7 +20,7 @@ import { bestEffort, hold, track } from './runtime.mjs';
  * @param {NodeJS.Signals} signal - The signal to send
  * @returns {Promise<void>}
  */
-export const signalAlive = async (leader, leaderStart, signal) => {
+const signalAlive = async (leader, leaderStart, signal) => {
   const alive = await isProcessAlive(leader, leaderStart);
   if (alive) {
     signalGroup(leader, signal);

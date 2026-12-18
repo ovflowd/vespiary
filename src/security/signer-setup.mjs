@@ -1,8 +1,8 @@
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
+import { isAccessible, writeFileAtomic } from '#core/fs.mjs';
 import { execFileAsync, minimalEnv } from '#core/process.mjs';
 import {
   CLI_ENTRY,
@@ -14,22 +14,6 @@ import {
 import { ACCOUNT_NAME, SIGNER_DEFAULTS } from './constants.mjs';
 
 /** @import { SigningKey } from './types.d.ts' */
-
-/**
- * Whether a file exists.
- *
- * @param {string} path - The file
- * @returns {Promise<boolean>} True when `stat` finds it
- */
-const exists = async path => {
-  try {
-    await stat(path);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * The public half of a key: `key.pub` when it is there, else derived from the
@@ -67,7 +51,7 @@ export const ensureSigningKey = async (options = {}) => {
   const sshKeygen = options.sshKeygen ?? 'ssh-keygen';
   const keyFile = join(keyDir, 'key');
   await mkdir(keyDir, { recursive: true, mode: 0o700 });
-  const found = await exists(keyFile);
+  const found = await isAccessible(keyFile);
   if (!found) {
     const comment = options.comment ?? 'vespiary commit signing';
     await execFileAsync(

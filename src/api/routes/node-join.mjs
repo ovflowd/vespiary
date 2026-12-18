@@ -13,7 +13,7 @@ import { audit, validate } from '../helpers.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /** The variable the join command hands the token in, off the command line. */
-export const JOIN_TOKEN_VAR = 'VESPIARY_NODE_TOKEN';
+const JOIN_TOKEN_VAR = 'VESPIARY_NODE_TOKEN';
 
 export const joinTokenBody = z.strictObject({
   name: z

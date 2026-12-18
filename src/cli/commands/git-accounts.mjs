@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
@@ -321,7 +323,7 @@ const followDevice = async (ctx, session) => {
 
   let current = session;
   while (current.state === 'waiting') {
-    await new Promise(resolve => setTimeout(resolve, POLL_MS));
+    await sleep(POLL_MS);
     if (interrupt.signal.aborted) {
       await client.delete(`/git/device/${enc(session.id)}`);
 

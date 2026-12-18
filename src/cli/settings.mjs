@@ -31,7 +31,7 @@ const isConflict = error =>
  * @param {unknown} error - The error
  * @returns {boolean} True when `?force=true` would let it through
  */
-export const needsForce = error =>
+const needsForce = error =>
   hasErrorCode(error, 'E_CONFLICT') &&
   /** @type {any} */ (error).details?.confirm === 'force';
 

@@ -100,7 +100,7 @@ const sorted = value => {
  * @param {Record<string, unknown>} args - The arguments that define it
  * @returns {string} The digest, hex
  */
-export const callDigest = (tool, args) =>
+const callDigest = (tool, args) =>
   hash('sha256', JSON.stringify([tool, sorted(args)]), 'hex').slice(0, 32);
 
 /**

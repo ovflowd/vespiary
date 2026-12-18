@@ -12,13 +12,13 @@ const text = (max = 500) => z.string().max(max);
 const version = text(64).nullable();
 
 /** A target: `agent:<name>`, `system:<tool>` or `vespiary`. */
-export const targetSchema = z
+const targetSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^(?:agent|system):[a-z][a-z0-9-]*$|^vespiary$/);
 
-export const itemSchema = z.strictObject({
+const itemSchema = z.strictObject({
   id: targetSchema,
   kind: z.enum(['agent', 'system', 'vespiary']),
   label: text(100),
@@ -42,7 +42,7 @@ export const itemSchema = z.strictObject({
   restartPending: z.boolean().optional(),
 });
 
-export const resultSchema = z.strictObject({
+const resultSchema = z.strictObject({
   requestId: text(100),
   target: targetSchema,
   ok: z.boolean(),
@@ -88,7 +88,7 @@ export const systemSchema = z.strictObject({
   install: z.string().max(500).regex(INSTALL_COMMAND).optional(),
 });
 
-export const reportSchema = z.strictObject({
+const reportSchema = z.strictObject({
   nodeId: text(100),
   checkedAt: z.number().int().min(0),
   latestCheckedAt: z.number().int().min(0).nullable(),

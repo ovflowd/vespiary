@@ -16,7 +16,7 @@ import { mintInstallationToken } from './minting.mjs';
 /** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
 
 /** What an `oauth` account keeps in its secret. */
-export const oauthSecretSchema = z.strictObject({
+const oauthSecretSchema = z.strictObject({
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1).nullable().default(null),
   clientSecret: z.string().min(1).nullable().default(null),

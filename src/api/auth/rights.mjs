@@ -23,8 +23,7 @@ const ACTION_TEXT = /** @type {const} */ ({
  * @param {readonly string[]} roles - The person's roles
  * @returns {Role} `admin` or `observer`
  */
-export const sessionRole = roles =>
-  roles.includes('owner') ? 'admin' : 'observer';
+const sessionRole = roles => (roles.includes('owner') ? 'admin' : 'observer');
 
 /**
  * A dashboard session as a caller.

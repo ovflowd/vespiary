@@ -50,7 +50,7 @@ init('${DOCUMENT_PATH}', { disableTelemetry: true, router: 'hash', nonce }, docu
  * @param {string} nonce - This response's style nonce
  * @returns {string} The HTML
  */
-export const referencePage = nonce => `<!doctype html>
+const referencePage = nonce => `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -86,7 +86,7 @@ export const referencePolicy = (policy, nonce) =>
  *
  * @returns {string} The JSON
  */
-export const servedDocument = () =>
+const servedDocument = () =>
   JSON.stringify({
     ...buildOpenApiDocument(),
     servers: [
