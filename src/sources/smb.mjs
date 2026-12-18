@@ -203,6 +203,7 @@ export const smb = /** @type {Transport} */ ({
       env: { ...op.tools.env, LC_ALL: 'C' },
       timeoutMs: limits.timeoutMs,
       what: 'pull',
+      watch: { path: tarFile, tar: true, limits },
     });
     const missed = unreadable(op, result.stdout);
     // smbclient names tar entries from the share's top, whatever folder

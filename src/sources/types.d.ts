@@ -80,6 +80,8 @@ export interface StreamOptions {
   timeoutMs: number;
   /** A new file stdout is written to. */
   outFile: string;
+  /** Kills the command when aborted. */
+  signal?: AbortSignal;
 }
 
 /** How commands are run: overridable so tests use fakes. */
@@ -116,6 +118,11 @@ export interface RunToolOptions {
   what: string;
   /** Overrides "non-zero exit means failure". */
   failed?: (result: CommandResult) => boolean;
+  /**
+   * What a pull writes, a tar file or a tree: the tool is killed once it
+   * passes the limits.
+   */
+  watch?: { path: string; tar: boolean; limits: ExtractLimits };
 }
 
 export interface RemoteEntry {
@@ -231,6 +238,8 @@ export interface ChangeSet {
 
 export interface ApplyInput extends PullInput {
   write: { baseCommit: string; headCommit: string; changes: FileChange[] };
+  /** Aborted when this node lost the project's write lease: never write. */
+  signal?: AbortSignal;
 }
 
 export interface ApplyResult {

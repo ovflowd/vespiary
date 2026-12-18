@@ -1,7 +1,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { createKeyedLocks, every } from '#core/schedule.mjs';
 import { collapseWhitespace, truncate } from '#core/text.mjs';
-import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
+import { MAX_LIST_LIMIT, SOURCE_WRITE_KIND } from '#services/constants.mjs';
 
 import {
   APPLYING_STALE_MS,
@@ -95,9 +95,34 @@ export const approvalHeading = (remote, { project, jobId, title }) => {
 };
 
 /**
+ * The write already opened for a job's head commit: a finish that runs
+ * again, after a crash before the job settled, must not open a second
+ * approval for the same change. Writes are listed newest first, and the
+ * finish that runs again does so soon after the first.
+ *
+ * @param {SourcesDeps} deps - The services
+ * @param {{ project: Project, jobId: string, headCommit: string }} job - The
+ * project, the job and its head commit
+ * @returns {Promise<SourceWrite | null>} The write, or null when none
+ */
+const openedWrite = async (deps, job) => {
+  const writes = await deps.services.sourceWrites.list({
+    projectId: job.project.id,
+    limit: MAX_LIST_LIMIT,
+  });
+
+  return (
+    writes.find(
+      write => write.jobId === job.jobId && write.headCommit === job.headCommit
+    ) ?? null
+  );
+};
+
+/**
  * Opens the approval for writing a finished job's changes back to its file
  * remote, with the change list in Vespiary's own words. No changes, no
- * approval.
+ * approval; a write already opened for the same job and head commit is
+ * given back as it is.
  *
  * @param {SourcesDeps} deps - Services, paths, git and the node id
  * @param {{ project: Project, jobId: string, title: string, baseCommit: string, headCommit: string }}
@@ -106,6 +131,12 @@ export const approvalHeading = (remote, { project, jobId, title }) => {
  */
 export const proposeWrite = async (deps, job) => {
   const { project } = job;
+  const opened = await openedWrite(deps, job);
+
+  if (opened) {
+    return opened;
+  }
+
   const remote = await deps.services.fileRemotes.get(
     /** @type {string} */ (project.remoteId)
   );
@@ -211,7 +242,7 @@ const alertOutcome = async (deps, { write, project }) => {
       : '';
   const text =
     write.state === 'conflict'
-      ? `The write back of job ${write.jobId} to project ${project} was not made: ${shown}${more} changed on the remote since the snapshot. Nothing was written; rerun the job on a fresh snapshot.`
+      ? `The write back of job ${write.jobId} to project ${project} was not made: ${shown}${more} changed on the remote since the snapshot, so ${write.error?.split('; ').at(-1) ?? 'nothing was written'}. Rerun the job on a fresh snapshot.`
       : `The write back of job ${write.jobId} to project ${project} failed: ${write.error ?? 'unknown error'}`;
 
   await deps.services.eventsLog.append('alert', {
@@ -241,20 +272,32 @@ const recordOutcome = async (deps, outcome) => {
 };
 
 /**
+ * How a write that stopped short says what it wrote: nothing, unless an
+ * earlier attempt, cut off by a crash, may have written part of it.
+ *
+ * @param {boolean} retried - Whether an earlier attempt was cut off
+ * @returns {string} The words
+ */
+const nothingWritten = retried =>
+  retried
+    ? 'nothing was written this time, but an earlier attempt that stopped partway may have written some files'
+    : 'nothing was written';
+
+/**
  * Fails a write whose remote or project folder changed after its approval
  * was filed, writing nothing, and audits it.
  *
  * @param {SourcesDeps} deps - The services
  * @param {SourceWrite} write - The write, now `applying`
- * @param {string} project - Its project's name
+ * @param {{ project: string, retried: boolean }} context - Its project's
+ * name, and whether an earlier attempt was cut off
  * @returns {Promise<SourceWrite>} The failed write
  */
-const refuseMoved = async (deps, write, project) => {
+const refuseMoved = async (deps, write, { project, retried }) => {
   const outcome = await deps.services.sourceWrites.transition(write.id, {
     from: ['applying'],
     to: 'failed',
-    error:
-      'the remote or the project folder changed since the approval; nothing was written',
+    error: `the remote or the project folder changed since the approval; ${nothingWritten(retried)}`,
   });
   await recordOutcome(deps, { write: outcome, project });
 
@@ -266,14 +309,15 @@ const refuseMoved = async (deps, write, project) => {
  *
  * @param {SourcesDeps} deps - The services
  * @param {SourceWrite} write - The write, now `applying`
- * @param {unknown} error - Why the lookup failed
+ * @param {{ error: unknown, retried: boolean }} context - Why the lookup
+ * failed, and whether an earlier attempt was cut off
  * @returns {Promise<SourceWrite>} The failed write
  */
-const refuseMissing = async (deps, write, error) => {
+const refuseMissing = async (deps, write, { error, retried }) => {
   const outcome = await deps.services.sourceWrites.transition(write.id, {
     from: ['applying'],
     to: 'failed',
-    error: `${/** @type {Error} */ (error).message.slice(0, 900)}; nothing was written`,
+    error: `${/** @type {Error} */ (error).message.slice(0, 800)}; ${nothingWritten(retried)}`,
   });
   await recordOutcome(deps, { write: outcome, project: write.projectId });
 
@@ -284,17 +328,17 @@ const refuseMissing = async (deps, write, error) => {
  * The state change an applied or conflicting write makes.
  *
  * @param {import('./types.d.ts').ApplyResult} result - How applying went
+ * @param {boolean} retried - Whether an earlier attempt was cut off
  * @returns {{ from: ['applying'], to: 'applied' | 'conflict', conflicts?: string[], error?: string }}
  * The transition
  */
-const resultChange = result =>
+const resultChange = (result, retried) =>
   result.state === 'conflict'
     ? {
         from: ['applying'],
         to: 'conflict',
         conflicts: result.conflicts,
-        error:
-          'files changed on the remote since the snapshot; nothing was written',
+        error: `files changed on the remote since the snapshot; ${nothingWritten(retried)}`,
       }
     : { from: ['applying'], to: 'applied' };
 
@@ -305,9 +349,11 @@ const resultChange = result =>
  *
  * @param {SourcesDeps} deps - Services, paths, tools, git and clock
  * @param {SourceWrite} write - The write, now `applying`
+ * @param {{ signal: AbortSignal, retried: boolean }} run - Aborted when the
+ * lease is lost, and whether an earlier attempt was cut off
  * @returns {Promise<SourceWrite>} The write in its final state
  */
-const applyOne = async (deps, write) => {
+const applyOne = async (deps, write, { signal, retried }) => {
   const { services } = deps;
   let project;
   let target;
@@ -316,14 +362,14 @@ const applyOne = async (deps, write) => {
     project = await services.projects.get(write.projectId);
     target = await projectRemote(deps, project);
   } catch (error) {
-    return refuseMissing(deps, write, error);
+    return refuseMissing(deps, write, { error, retried });
   }
 
   const { remote, credentials } = target;
   let outcome;
 
   if (!sameTarget(write, remote)) {
-    return refuseMoved(deps, write, project.name);
+    return refuseMoved(deps, write, { project: project.name, retried });
   }
 
   try {
@@ -338,11 +384,12 @@ const applyOne = async (deps, write) => {
       sync: project.sync,
       clock: deps.clock,
       write,
+      signal,
     });
 
     outcome = await services.sourceWrites.transition(
       write.id,
-      resultChange(result)
+      resultChange(result, retried)
     );
 
     if (result.state === 'applied') {
@@ -373,12 +420,13 @@ const applyOne = async (deps, write) => {
  * Runs `task` while this node holds the store lease on a project's writes,
  * renewed as long as it runs, so two nodes of a cluster never apply writes
  * of one project side by side. Without the lease nothing runs: another node
- * is writing, and a later sweep tries again.
+ * is writing, and a later sweep tries again. A lease lost while the task
+ * runs aborts the signal it is given, so it stops before writing.
  *
  * @template T
  * @param {SourcesDeps} deps - The services, logger and node id
  * @param {string} projectId - The project
- * @param {() => Promise<T>} task - The work
+ * @param {(signal: AbortSignal) => Promise<T>} task - The work
  * @returns {Promise<T | null>} What `task` returns, or null without the
  * lease
  */
@@ -392,6 +440,7 @@ const withWriteLease = async (deps, projectId, task) => {
   }
 
   const { epoch } = taken.lease;
+  const lost = new AbortController();
   const renewal = every(
     WRITE_LEASE_MS / 3,
     async () => {
@@ -399,6 +448,11 @@ const withWriteLease = async (deps, projectId, task) => {
 
       if (!held) {
         deps.log.warn({ projectId }, 'the lease on a source write was lost');
+        lost.abort(
+          new Error(
+            "this node lost the lease on the project's writes before writing"
+          )
+        );
       }
     },
     error =>
@@ -409,7 +463,7 @@ const withWriteLease = async (deps, projectId, task) => {
   );
 
   try {
-    return await task();
+    return await task(lost.signal);
   } finally {
     clearInterval(renewal);
 
@@ -458,7 +512,7 @@ const settleOne = async (deps, write) => {
   }
 
   return applying.run(write.projectId, () =>
-    withWriteLease(deps, write.projectId, async () => {
+    withWriteLease(deps, write.projectId, async signal => {
       const claimed = await services.sourceWrites.transition(write.id, {
         from: [write.state],
         to: 'applying',
@@ -467,7 +521,10 @@ const settleOne = async (deps, write) => {
           : {}),
       });
 
-      return applyOne(deps, claimed);
+      return applyOne(deps, claimed, {
+        signal,
+        retried: write.state === 'applying',
+      });
     })
   );
 };

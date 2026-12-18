@@ -26,6 +26,7 @@ import {
  *   RemoteEntry,
  *   RemoteOp,
  *   RemoteStat,
+ *   RunToolOptions,
  *   Transport,
  *   WriteOp,
  * } from './types.d.ts'
@@ -44,8 +45,8 @@ const destination = host => (host.includes(':') ? `[${host}]` : host);
  *
  * @param {RemoteOp} op - The tools, the remote and the run files
  * @param {string[]} lines - Batch commands
- * @param {{ what: string, timeoutMs: number }} call - What it is for and
- * its timeout
+ * @param {{ what: string, timeoutMs: number, watch?: RunToolOptions['watch'] }}
+ * call - What it is for, its timeout, and what a pull writes
  * @returns {Promise<string>} sftp's stdout
  */
 const sftpBatch = async (op, lines, call) => {
@@ -65,6 +66,7 @@ const sftpBatch = async (op, lines, call) => {
     env: sshEnv(op.tools, op.files),
     timeoutMs: call.timeoutMs,
     what: call.what,
+    watch: call.watch,
   });
 
   return result.stdout;
@@ -103,7 +105,11 @@ const sftp = /** @type {Transport} */ ({
     await sftpBatch(
       op,
       [`get -r ${quoteCommandArg(op.remote.root)} ${quoteCommandArg(dest)}`],
-      { what: 'pull', timeoutMs: limits.timeoutMs }
+      {
+        what: 'pull',
+        timeoutMs: limits.timeoutMs,
+        watch: { path: dest, tar: false, limits },
+      }
     );
   },
 
@@ -209,8 +215,9 @@ const sftp = /** @type {Transport} */ ({
  *
  * @param {RemoteOp} op - The tools, the remote and the run files
  * @param {string} command - The remote command line, already quoted
- * @param {{ what: string, timeoutMs: number, outFile?: string }} call
- * - What it is for, its timeout, and a file for binary stdout
+ * @param {{ what: string, timeoutMs: number, outFile?: string, watch?: RunToolOptions['watch'] }}
+ * call - What it is for, its timeout, a file for binary stdout, and what a
+ * pull writes
  * @returns {Promise<string>} The command's stdout ('' with `outFile`)
  */
 const remoteShell = async (op, command, call) => {
@@ -226,6 +233,7 @@ const remoteShell = async (op, command, call) => {
     timeoutMs: call.timeoutMs,
     what: call.what,
     outFile: call.outFile,
+    watch: call.watch,
   });
 
   return result.stdout;
@@ -300,6 +308,7 @@ const scp = /** @type {Transport} */ ({
       what: 'pull',
       timeoutMs: limits.timeoutMs,
       outFile: tarFile,
+      watch: { path: tarFile, tar: true, limits },
     });
 
     return extractTar(tarFile, dest, limits);

@@ -160,6 +160,9 @@ export const githubInstallChecks = async (manifest, options) => {
   const unit = await can(join(options.systemdDir, `${CI_UNIT}@.service`));
   const cleanup = await can(join(layout.ciBin, 'slot-cleanup'), constants.X_OK);
   const credential = await readTextFile(join(layout.ciBin, 'slot-credential'));
+  const unitText = await readTextFile(
+    join(options.systemdDir, `${CI_UNIT}@.service`)
+  );
   const checks = [
     check(
       'github install',
@@ -170,6 +173,16 @@ export const githubInstallChecks = async (manifest, options) => {
     ),
     credentialScriptCheck(credential),
   ];
+
+  if (unitText !== null && !unitText.includes('.register')) {
+    checks.push(
+      check(
+        'github registration token',
+        false,
+        "a persistent runner's job can read its registration token: run sudo vespiary install runners --kind github again"
+      )
+    );
+  }
 
   if (github.docker === 'rootless') {
     const docker = await dockerCheck();

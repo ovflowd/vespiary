@@ -11,7 +11,7 @@ import { createTestServices } from '#test/services.mjs';
 import { runnerDoctor } from '../../doctor.mjs';
 import { runnerLayout } from '../../manifest.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
-import { renderSlotCredential } from '../units.mjs';
+import { renderCiUnit, renderSlotCredential } from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -156,6 +156,21 @@ describe('GitHub runner doctor', () => {
     await writeFile(script, renderSlotCredential(manifest, 'vespiary'));
     checks = await doctor();
     assert.equal(checks['github slot-credential']?.ok, true);
+    assert.equal(checks['github registration token'], undefined);
+
+    // A unit from before the registration got its own file, which root
+    // deletes before the listener: a job could read the token.
+    const unit = join(dir, 'vespiary-ci@.service');
+    await writeFile(
+      unit,
+      renderCiUnit(manifest).replaceAll(/^.*\.register$\n/gm, '')
+    );
+    checks = await doctor();
+    assert.equal(checks['github registration token']?.ok, false);
+
+    await writeFile(unit, renderCiUnit(manifest));
+    checks = await doctor();
+    assert.equal(checks['github registration token'], undefined);
   });
 
   it('says when a pool has no credential', async () => {

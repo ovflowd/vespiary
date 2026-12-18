@@ -70,14 +70,17 @@ const pull = async (ask, file, handle) => {
     });
     const bytes = Buffer.from(piece.data, 'base64');
 
-    await handle.write(bytes);
-    hash.update(bytes);
     size += bytes.length;
-    eof = piece.eof || bytes.length === 0;
 
+    // Checked before writing: never more than the size the node claimed,
+    // which the caller bounded, reaches the disk.
     if (size > file.size) {
       throw conflict('the file grew while it was fetched');
     }
+
+    await handle.write(bytes);
+    hash.update(bytes);
+    eof = piece.eof || bytes.length === 0;
   }
 
   return { size, sha256: hash.digest('hex') };
@@ -108,6 +111,12 @@ export const fetchFile = async (ctx, node, params) => {
 
   if (params.sha256 && params.sha256 !== info.sha256) {
     throw conflict('the file changed since it was approved');
+  }
+
+  // The node's word bounds what is written here: a node claiming a huge
+  // size could otherwise stream until the primary's disk is full.
+  if (info.size > Math.min(info.maxFileBytes, MAX_FILE_BYTES)) {
+    throw conflict(`${params.root}:${params.path} is too large to fetch`);
   }
 
   const dir = join(ctx.paths.files, 'nodes', node.nodeId);
@@ -167,7 +176,11 @@ export const stageSource = async (ctx, source) => {
   const real = await realpath(wanted);
   const rel = relative(filesDir, real);
 
-  if (rel === '..' || rel.startsWith(`..${sep}`) || rel.startsWith('staging')) {
+  if (
+    rel === '..' ||
+    rel.startsWith(`..${sep}`) ||
+    rel.split(sep)[0] === 'staging'
+  ) {
     throw forbidden(`${source} is not a file Vespiary may send`);
   }
 

@@ -139,6 +139,13 @@ export const STALE_PART_MS = 24 * 60 * 60 * 1000;
  */
 export const CONFIRM_DEFAULTS = Object.freeze({ drops: true, fetches: false });
 
+/**
+ * The most fetches a node keeps waiting for its person at once: past it,
+ * the oldest waiting one goes, so a primary asking for file after file
+ * cannot grow the daemon's memory without bound.
+ */
+export const MAX_FETCH_HOLDS = 500;
+
 /** How long a held drop or fetch waits for the person on the node. */
 export const HOLD_MS = 7 * 24 * 60 * 60 * 1000;
 

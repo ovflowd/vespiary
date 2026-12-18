@@ -298,9 +298,12 @@ these units yet.
   `/run/vespiary-ci/<n>.start`, 0400 and the slot user's, in a directory only root writes.
   `slot-run` passes it to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the
   variable and clears it, so job steps do not inherit it. They can still read their own runner's
-  registration, which is single-use and already bound to their job; the cleanup deletes it. The
-  daemon's file is never an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would
-  read as root, following links, so nothing the daemon writes reaches root's commands.
+  registration, which is single-use and already bound to their job; the cleanup deletes it. A
+  persistent runner's registration token, which could register more runners for about an hour, goes
+  to `/run/vespiary-ci/<n>.register` instead: `slot-prepare` hands it to `config.sh`, and root
+  deletes the file before the listener starts, so no job step can read it. The daemon's file is
+  never an `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root,
+  following links, so nothing the daemon writes reaches root's commands.
 - **Cleanup after every job** (`ExecStopPost=+`, as root): the slot's containers, volumes, networks
   and images (its own dockerd only), every process of the slot user, its crontab, its files in
   `/tmp`, `/var/tmp`, `/dev/shm` and `/dev/mqueue`, its job hook files, the runner copy, work folder

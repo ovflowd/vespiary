@@ -94,6 +94,32 @@ Each release's notes are its section of this file (see
 - A confirmation that replaces another one starts with its "type to confirm" field empty.
 - Closing **Add integration** without adding anything no longer reloads the Integrations page.
 
+- A persistent GitHub runner's registration token, which can register more runners for about an
+  hour, no longer stays readable by its jobs. Root hands it to the slot as
+  `/run/vespiary-ci/<n>.register`, which `slot-prepare` gives `config.sh` and root deletes before
+  the listener starts; a JIT config still goes in `<n>.start`. Rerun
+  `sudo vespiary install runners --kind github` to get the new unit and scripts: doctor flags a
+  unit from before (`github registration token`).
+- A satellite can no longer fill the primary's disk through a fetch: the primary refuses a file
+  the satellite says is larger than its root's `maxFileBytes` or 1 GiB before reading any of it,
+  and stops as soon as the satellite sends more than it said.
+- A file project's pull stops once what it downloaded passes `sync.maxBytes` (plus a KiB a file
+  for tar headers) or `sync.maxFiles`, killing sftp, ssh or smbclient, instead of fetching the
+  whole remote root before checking. Keys, passwords and pulled trees a crash left under
+  `sources/run` and `sources/pulls` are removed when the daemon starts.
+- A file-project job whose finish runs again after a crash reuses the write-back approval it
+  opened, instead of opening a second one for the same change. A write whose node lost the
+  project's write lease stops before writing, and a write retried after a crash no longer says
+  nothing was written when the attempt before it may have written some files.
+- A file project's snapshot is pulled under the project's lock, so it no longer races another
+  job's worktree and fails the job for good.
+- A system package upgrade's approval says that apt installs the newest version available when it
+  runs, which may be newer than the version it lists.
+- A drop held on a node whose daemon stopped mid-decision is listed again instead of vanishing
+  until it expires; a node keeps at most 500 fetches waiting for its person. A drop queued by a
+  member that left the cluster expires on any member after its week, and a queued file no drop
+  names is removed after an hour.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

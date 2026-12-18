@@ -34,6 +34,15 @@ export const SYNC_DEFAULTS = Object.freeze({
   exclude: /** @type {string[]} */ ([]),
 });
 
+/** How often a running pull's output is measured against its limits. */
+export const PULL_WATCH_MS = 500;
+
+/**
+ * The most a tar stream adds per file over its bytes: a 512-byte header and
+ * up to 511 bytes of padding.
+ */
+export const TAR_ENTRY_OVERHEAD = 1024;
+
 /** How long one listing, test or key scan may take. */
 export const PROBE_TIMEOUT_MS = 30 * SECOND_MS;
 

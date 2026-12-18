@@ -9,7 +9,9 @@ import { closeRequest, replaceRequest } from './state.mjs';
 
 /**
  * The approval's summary: the node and every package with the versions apt
- * had when asked. Vespiary's own words, with nothing a requester chose.
+ * had when asked. The helper installs the newest version apt finds when it
+ * runs, which can be newer than the one listed, and the summary says so.
+ * Vespiary's own words, with nothing a requester chose.
  *
  * @param {{ id: string, name: string }} node - The node
  * @param {SystemPackage[]} packages - The packages
@@ -21,6 +23,7 @@ export const approvalSummary = (node, packages) =>
     ...packages.map(
       entry => `- ${entry.name} ${entry.installed} → ${entry.candidate}`
     ),
+    'apt installs the newest version available when the upgrade runs, which may be newer than listed.',
   ].join('\n');
 
 /**

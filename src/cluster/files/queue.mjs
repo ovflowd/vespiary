@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises';
+import { lstat, readdir, rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -22,6 +23,13 @@ const QUEUE_ID = /^[A-Za-z0-9_-]{16}$/;
  * stopped before it finished (a restart) and sends it again.
  */
 const SENDING_MS = 10 * 60_000;
+
+/**
+ * How old a queued file with no queue entry must be before it goes: a
+ * member that stopped between keeping the bytes and queueing the drop left
+ * it, while a drop being queued right now has its entry within moments.
+ */
+const ORPHAN_MS = 60 * 60_000;
 
 /**
  * @typedef {(entry: QueuedDrop) => Promise<Record<string, unknown>>}
@@ -265,9 +273,76 @@ const deliverOne = async (ctx, entry, deliver) => {
 };
 
 /**
+ * Removes the queued files on this member's disk that no queued drop names
+ * any more, once they are older than `ORPHAN_MS`.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {QueuedDrop[]} drops - Every queued drop
+ * @returns {Promise<void>}
+ */
+const removeOrphans = async (ctx, drops) => {
+  const dir = dirname(queuedFile(ctx, 'x'));
+  const names = await readdir(dir).catch(() => []);
+  const queued = new Set(drops.map(entry => entry.id));
+
+  for (const name of names) {
+    if (queued.has(name)) {
+      continue;
+    }
+
+    const info = await lstat(queuedFile(ctx, name)).catch(() => null);
+
+    if (info?.isFile() && ctx.clock.now() - info.mtimeMs > ORPHAN_MS) {
+      await rm(queuedFile(ctx, name), { force: true });
+    }
+  }
+};
+
+/**
+ * Whether the member that queued a drop left the cluster: no longer a
+ * node at all, so nobody else would ever expire its drops.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} memberId - The member
+ * @returns {Promise<boolean>} True when it is gone
+ */
+const memberGone = async (ctx, memberId) => {
+  try {
+    await ctx.services.nodes.get(memberId);
+
+    return false;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return true;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Forgets a drop past `QUEUE_MS`, audited.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {QueuedDrop} entry - The drop
+ * @returns {Promise<void>}
+ */
+const expireQueued = async (ctx, entry) => {
+  const removed = await removeQueued(ctx, entry);
+
+  if (removed) {
+    await auditDelivery(ctx, entry, {
+      name: entry.name,
+      error: 'expired while the node was away',
+    });
+  }
+};
+
+/**
  * One pass over this member's queue: drops past `QUEUE_MS` go, drops whose
  * node holds a tunnel to this member are sent. Another member's drops are
- * left to it: their bytes are on its disk.
+ * left to it, as their bytes are on its disk, unless that member left the
+ * cluster: then any member expires them once they are past `QUEUE_MS`.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {DeliverDrop} deliver - Sends a drop
@@ -282,20 +357,25 @@ export const deliverQueued = async (
 ) => {
   const drops = await listQueued(ctx);
 
+  await removeOrphans(ctx, drops);
+
   for (const entry of drops) {
+    const expired = entry.expiresAt <= ctx.clock.now();
+
     if (entry.member !== ctx.nodeId) {
+      if (expired) {
+        const gone = await memberGone(ctx, entry.member);
+
+        if (gone) {
+          await expireQueued(ctx, entry);
+        }
+      }
+
       continue;
     }
 
-    if (entry.expiresAt <= ctx.clock.now()) {
-      const removed = await removeQueued(ctx, entry);
-
-      if (removed) {
-        await auditDelivery(ctx, entry, {
-          name: entry.name,
-          error: 'expired while the node was away',
-        });
-      }
+    if (expired) {
+      await expireQueued(ctx, entry);
     } else if (connected(entry.node)) {
       await deliverOne(ctx, entry, deliver);
     }

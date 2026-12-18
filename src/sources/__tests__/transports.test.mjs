@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
+  appendFile,
   mkdir,
   mkdtempDisposable,
   readdir,
@@ -243,6 +244,111 @@ describe('file remote transports', () => {
         timeoutMs: 30_000,
       }),
       /pull on box failed: NT_STATUS_IO_DEVICE_ERROR/
+    );
+  });
+
+  for (const kind of ['sftp', 'scp', 'smb']) {
+    it(`kills a ${kind} pull once it writes past the limits, before the timeout`, async () => {
+      await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
+      const dest = join(base.path, 'tree');
+      let killed = false;
+      /**
+       * A tool that writes 64 KiB at a time where the pull goes, until it
+       * is killed.
+       *
+       * @param {string} _command - The executable
+       * @param {string[]} args - Its arguments
+       * @param {{ outFile?: string, signal?: AbortSignal }} options - Where
+       * stdout goes and the kill switch
+       * @returns {Promise<{ code: number | null, stdout: string, stderr: string }>}
+       * How it ended
+       */
+      const flood = async (_command, args, options) => {
+        const tar = args.indexOf('-Tc');
+        const file = options.outFile ?? (tar >= 0 ? args[tar + 1] : undefined);
+        if (!file) {
+          await mkdir(dest, { recursive: true });
+        }
+        for (let i = 0; !options.signal?.aborted; i += 1) {
+          assert.ok(i < 2000, 'never killed');
+          const chunk = Buffer.alloc(64 * 1024);
+          await (file
+            ? appendFile(file, chunk)
+            : writeFile(join(dest, `f${i}`), chunk));
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
+        killed = true;
+
+        return { code: null, stdout: '', stderr: '' };
+      };
+      const tools = { ...stubTools(''), run: flood, stream: flood };
+      const remote =
+        kind === 'smb'
+          ? fakeRemote({ kind, share: 'docs', hostKey: null })
+          : fakeRemote({ kind, auth: 'password' });
+      const sshFiles = await writeRunFiles(base.path, remote, {
+        password: FAKE_PASSWORD,
+      });
+      const files =
+        kind === 'smb'
+          ? {
+              dir: base.path,
+              smbAuth: join(base.path, 'auth'),
+              dispose: async () => {},
+            }
+          : sshFiles;
+      const op = { tools, remote, files };
+
+      await assert.rejects(
+        transportOf(kind).pull(op, dest, {
+          maxBytes: 1024 * 1024,
+          // A tar may pass maxBytes by a KiB a file.
+          maxFiles: 100,
+          timeoutMs: 60_000,
+        }),
+        error =>
+          /** @type {any} */ (error).code === 'E_INVALID' &&
+          /more than 1048576 bytes/.test(/** @type {Error} */ (error).message)
+      );
+      assert.ok(killed);
+    });
+  }
+
+  it('kills an sftp pull once it writes more files than allowed', async () => {
+    await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
+    const dest = join(base.path, 'tree');
+    /**
+     * A tool that writes empty files into the tree until it is killed.
+     *
+     * @param {string} _command - The executable
+     * @param {string[]} _args - Its arguments
+     * @param {{ signal?: AbortSignal }} options - The kill switch
+     * @returns {Promise<{ code: number | null, stdout: string, stderr: string }>}
+     * How it ended
+     */
+    const many = async (_command, _args, options) => {
+      await mkdir(join(dest, 'sub'), { recursive: true });
+      for (let i = 0; !options.signal?.aborted; i += 1) {
+        assert.ok(i < 5000, 'never killed');
+        await writeFile(join(dest, 'sub', `f${i}`), '');
+        await new Promise(resolve => setTimeout(resolve, 1));
+      }
+
+      return { code: null, stdout: '', stderr: '' };
+    };
+    const remote = fakeRemote({ kind: 'sftp', auth: 'password' });
+    const files = await writeRunFiles(base.path, remote, {
+      password: FAKE_PASSWORD,
+    });
+    const op = { tools: { ...stubTools(''), run: many }, remote, files };
+
+    await assert.rejects(
+      transportOf('sftp').pull(op, dest, {
+        maxBytes: 1024 * 1024,
+        maxFiles: 50,
+        timeoutMs: 60_000,
+      }),
+      /more than 50 files/
     );
   });
 

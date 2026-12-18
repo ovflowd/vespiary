@@ -80,6 +80,36 @@ describe('job workspaces', () => {
     assert.equal(workspace.branch, 'vespiary/j_sub1');
   });
 
+  it("runs a job's step before its worktree under the project lock", async t => {
+    const { source, manager } = await setup(t);
+    /** @type {string[]} */
+    const order = [];
+    const { promise: held, resolve: release } = Promise.withResolvers();
+    const first = manager.prepare(
+      job('j_lock1', { mode: 'ro' }),
+      project(source),
+      {},
+      async () => {
+        order.push('first before');
+        await held;
+        order.push('first done');
+      }
+    );
+    const second = manager.prepare(
+      job('j_lock2', { mode: 'ro' }),
+      project(source),
+      {},
+      async () => {
+        order.push('second before');
+      }
+    );
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    release(undefined);
+    await Promise.all([first, second]);
+    assert.deepEqual(order, ['first before', 'first done', 'second before']);
+  });
+
   it('treats an untracked folder inside a repository as a plain folder', async t => {
     const { source, manager } = await setup(t);
     await mkdir(join(source, 'scratch'));

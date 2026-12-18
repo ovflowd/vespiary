@@ -2,6 +2,7 @@ import { every } from '#core/schedule.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 
 import { WRITE_SWEEP_MS } from './constants.mjs';
+import { wipeLeftoverRunFiles } from './credentials.mjs';
 import { registerGitImportRoutes } from './git-routes.mjs';
 import { createSourceGit } from './git.mjs';
 import { registerSourceRoutes } from './routes.mjs';
@@ -105,6 +106,18 @@ export const createSourcesModule = (options = {}) => {
       }
 
       const deps = sourcesDeps(ctx, tools);
+      const startedAt = Date.now() - process.uptime() * 1000;
+
+      try {
+        const wiped = await wipeLeftoverRunFiles(ctx.paths.home, startedAt);
+
+        if (wiped > 0) {
+          deps.log.info({ wiped }, 'removed run files a crash left');
+        }
+      } catch (error) {
+        deps.log.warn({ err: error }, 'could not remove leftover run files');
+      }
+
       // A sweep claims writes: two side by side could claim two writes of
       // one project.
       const sweep = oneAtATime(async () => {

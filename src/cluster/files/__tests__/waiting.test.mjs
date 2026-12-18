@@ -264,6 +264,15 @@ const queue = async (d, text, by = BY) => {
 };
 
 /**
+ * A delivery that must not happen.
+ *
+ * @returns {Promise<never>} Never
+ */
+const neverSent = async () => {
+  throw new Error('never sent');
+};
+
+/**
  * A context on a member, at a time.
  *
  * @param {number} at - The time
@@ -326,6 +335,46 @@ describe('drops queued for a node that is asleep', () => {
 
     await deliverQueued(d.daemon.ctx, deliver, () => true);
     assert.deepEqual(sent, [queued.id]);
+  });
+
+  it('expires a drop of a member that left the cluster, and a queued file no drop names', async () => {
+    await using d = await withSleepy();
+    const queued = await queue(d, 'orphaned');
+    const ctx = d.daemon.ctx;
+    const gone = { ...queued, member: 'n_gone' };
+    delete (/** @type {any} */ (gone).queued);
+    const stored = await ctx.services.kv.get(FILES_QUEUE_NS, queued.id);
+
+    await ctx.services.kv.compareAndSet(
+      FILES_QUEUE_NS,
+      queued.id,
+      stored,
+      gone
+    );
+    const stray = join(
+      ctx.paths.files,
+      'staging',
+      'queued',
+      'strayfile0000001'
+    );
+
+    await writeFile(stray, 'left by a crash');
+    await deliverQueued(ctx, neverSent, () => true);
+    const waiting = await listQueued(ctx);
+
+    assert.equal(waiting.length, 1, 'not before it expires');
+    const late = /** @type {any} */ ({
+      ...ctx,
+      clock: { now: () => Date.now() + QUEUE_MS + 1 },
+    });
+
+    await deliverQueued(late, neverSent, () => true);
+    const left = await listQueued(ctx);
+
+    assert.deepEqual(left, []);
+    const files = await readdir(join(ctx.paths.files, 'staging', 'queued'));
+
+    assert.deepEqual(files, []);
   });
 
   it('counts a satellite on another member as awake while it heartbeats', async () => {

@@ -207,6 +207,10 @@ describe('system package updates', () => {
     assert.equal(approval.state, 'pending');
     assert.match(approval.summary, /git 1:2\.47\.2-0\.1 → 1:2\.47\.3-0\.1/);
     assert.match(approval.summary, /tmux 3\.3a-3 → 3\.3a-3\+deb12u1/);
+    assert.match(
+      approval.summary,
+      /newest version available when the upgrade runs/
+    );
     assert.equal(approval.detail.node, nodeId);
 
     await new Promise(resolve => setTimeout(resolve, 150));

@@ -15,6 +15,7 @@ Slice=vespiary-runners.slice
 User=vespiary-ci-%i
 Group=vespiary-ci-%i
 Environment=VESPIARY_CI_START=/run/vespiary-ci/%i.start
+Environment=VESPIARY_CI_REGISTER=/run/vespiary-ci/%i.register
 Environment=HOME=/var/lib/vespiary-runners/ci/home/%i
 Environment=RUNNER_TOOL_CACHE=/var/lib/vespiary-runners/ci/slots/%i/tools
 Environment=AGENT_TOOLSDIRECTORY=/var/lib/vespiary-runners/ci/slots/%i/tools
@@ -25,6 +26,7 @@ Environment=VESPIARY_CI_EVENTS=/var/lib/vespiary-runners/ci/events/%i
 UMask=0077
 ExecStartPre=+/var/lib/vespiary-runners/ci/bin/slot-credential %i
 ExecStartPre=/var/lib/vespiary-runners/ci/bin/slot-prepare %i
+ExecStartPre=+/bin/rm -f -- /run/vespiary-ci/%i.register
 ExecStart=/var/lib/vespiary-runners/ci/bin/slot-run %i
 ExecStopPost=+/var/lib/vespiary-runners/ci/bin/slot-cleanup %i
 StandardOutput=append:/var/lib/vespiary-runners/logs/ci-%i.log

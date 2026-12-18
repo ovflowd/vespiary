@@ -218,6 +218,41 @@ for (const [label, kind] of Object.entries(KINDS)) {
   });
 }
 
+describe('file remote write safety (lease)', () => {
+  it('writes nothing once this node lost the lease on the project', async () => {
+    await using server = await createFakeRemote();
+    await using base = await mkdtempDisposable(join(tmpdir(), 'safe-'));
+    await seed(server.dir);
+    const remote = fakeRemote({ kind: 'sftp', root: 'site' });
+    const job = await jobOnSnapshot(
+      {
+        base: base.path,
+        tools: server.tools,
+        remote,
+        credentials: { privateKey: FAKE_PRIVATE_KEY },
+      },
+      worktree => writeFile(join(worktree, 'readme.md'), 'job\n')
+    );
+    const lost = new AbortController();
+    lost.abort(new Error('lease lost'));
+
+    await assert.rejects(
+      applyWrite({
+        ...job.input,
+        signal: lost.signal,
+        write: {
+          baseCommit: job.baseCommit,
+          headCommit: job.headCommit,
+          changes: [{ path: 'readme.md', action: 'modify' }],
+        },
+      }),
+      /lease lost/
+    );
+    const kept = await readFile(join(server.dir, 'site', 'readme.md'), 'utf8');
+    assert.equal(kept, 'read me\n');
+  });
+});
+
 describe('file remote write safety (modes and owners)', () => {
   for (const label of ['sftp', 'scp', 'smb']) {
     it(`writes a changed file over in place, keeping its mode and links (${label})`, async () => {

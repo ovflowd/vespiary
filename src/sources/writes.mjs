@@ -216,7 +216,7 @@ const stageFiles = async (input, dir, modes) => {
  * writes, is a conflict, and then nothing is written. Every file is written
  * over in place, so it keeps its owner, group, mode and ACLs, then the
  * deletes run; a failed upload deletes nothing, but can leave the files
- * before it written.
+ * before it written. Once `signal` aborts, it stops before writing.
  *
  * @param {ApplyInput} input - The remote, credentials, tools, git, the
  * snapshot repository and the approved write
@@ -254,6 +254,8 @@ export const applyWrite = async input => {
       }
 
       const ops = await stageFiles(input, join(dir, 'out'), modes);
+      // Another node may hold the lease and write the project by now.
+      input.signal?.throwIfAborted();
       await transportOf(input.remote.kind).write(op, ops, timeoutMs);
     } finally {
       await files.dispose();

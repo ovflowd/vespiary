@@ -164,7 +164,8 @@ const prepareScratch = async (
 
 /**
  * The job's git grant, and its workspace cloned or fetched with the grant's
- * credential (the key file, if any, is gone once this returns).
+ * credential (the key file, if any, is gone once this returns). A file
+ * project's snapshot is pulled first, under the same project lock.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -183,7 +184,8 @@ const gitWorkspace = async (runtime, item, project) => {
     const workspace = await runtime.workspaces.prepare(
       item.state.job,
       project,
-      transport.env
+      transport.env,
+      () => prepareSource(runtime, project, item.state.job.id)
     );
 
     return { grant, workspace };
@@ -215,7 +217,6 @@ const resolveJob = async (runtime, item, all) => {
 
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
-  await prepareSource(runtime, project, job.id);
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
   item.state.workspace = workspace;
   item.state.push =

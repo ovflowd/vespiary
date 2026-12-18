@@ -11,7 +11,10 @@ import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
 /**
  * Where root puts a slot start's JIT config or registration for the slot
  * user: a directory only root writes, one file per slot that only its user
- * reads.
+ * reads. A JIT config is `N.start`, which the listener reads; a persistent
+ * runner's registration is `N.register`, which root deletes once
+ * `slot-prepare` registered the runner and before the listener, and so any
+ * job, starts.
  */
 export const CI_START_DIR = '/run/vespiary-ci';
 
@@ -55,8 +58,6 @@ export const renderCiUnit = manifest => {
     'Wants=network-online.target',
     '',
     '[Service]',
-    // ExecStartPost deletes the config: with `simple` it could run before
-    // the runner read it.
     'Type=exec',
     `Slice=${RUNNERS_SLICE}`,
     `User=${CI_USER_PREFIX}%i`,
@@ -67,6 +68,7 @@ export const renderCiUnit = manifest => {
     // daemon's LD_PRELOAD. Not LoadCredential either: systemd reads its
     // source as root, following links, from a directory the daemon writes.
     `Environment=VESPIARY_CI_START=${CI_START_DIR}/%i.start`,
+    `Environment=VESPIARY_CI_REGISTER=${CI_START_DIR}/%i.register`,
     `Environment=HOME=${layout.ciDir}/home/%i`,
     `Environment=RUNNER_TOOL_CACHE=${layout.ciDir}/slots/%i/tools`,
     `Environment=AGENT_TOOLSDIRECTORY=${layout.ciDir}/slots/%i/tools`,
@@ -78,6 +80,9 @@ export const renderCiUnit = manifest => {
     'UMask=0077',
     `ExecStartPre=+${layout.ciBin}/slot-credential %i`,
     `ExecStartPre=${layout.ciBin}/slot-prepare %i`,
+    // The registration token could register more runners for an hour: gone
+    // before the listener, and any job step, runs as the slot user.
+    `ExecStartPre=+/bin/rm -f -- ${CI_START_DIR}/%i.register`,
     `ExecStart=${layout.ciBin}/slot-run %i`,
     `ExecStopPost=+${layout.ciBin}/slot-cleanup %i`,
     `StandardOutput=append:${layout.logsDir}/ci-%i.log`,
@@ -194,8 +199,10 @@ export const CI_START_MAX_BYTES = 65_536;
  * install, not read from its directory, and root works inside that
  * directory once it checked it, so a directory swapped for a link to
  * someone else's is refused. The slot user then gets a 0400 copy of at
- * most the size checked, in a directory only root writes. The checks are
- * the Claude and Codex scripts' (`CREDENTIAL_FUNCTIONS`).
+ * most the size checked, in a directory only root writes: `N.register` for
+ * a persistent registration, which the unit deletes after `slot-prepare`,
+ * and `N.start` for a JIT config. The checks are the Claude and Codex
+ * scripts' (`CREDENTIAL_FUNCTIONS`).
  *
  * @param {RunnerManifest} manifest - The install
  * @param {string} vespiaryUser - The daemon's user
@@ -219,19 +226,24 @@ held=$spool/$n
 umask 077
 install -d -m 0700 -o root -g root -- "$spool"
 install -d -m 0711 -o root -g root -- "$out"
-rm -rf -- "$held" "$out/$n.start"
+rm -rf -- "$held" "$out/$n.start" "$out/$n.register"
 install -d -m 0700 -o root -g root -- "$held"
 ${CREDENTIAL_FUNCTIONS}enter ${manifest.vespiaryHome}/runners/github
 take "slot-$n.env"
-hand "$out/$n.start"
+# A registration token lives only until slot-prepare used it: the unit deletes N.register before the listener.
+if grep -qx -- 'VESPIARY_CI_PERSISTENT=1' "$held/copy"; then
+  hand "$out/$n.register"
+else
+  hand "$out/$n.start"
+fi
 `;
 };
 
 /**
  * Runs as the slot user before the runner: a fresh copy of the verified
  * runner from the daemon's cache, an empty tool cache, and for a
- * persistent runner, its registration from the inputs in the start's
- * credential.
+ * persistent runner, its registration from the inputs in `N.register`,
+ * which root deletes right after.
  *
  * @param {RunnerManifest} manifest - The install
  * @returns {string} The script
@@ -255,7 +267,8 @@ find "$slot" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +
 find "$ci/events/$n" -mindepth 1 -delete 2>/dev/null || true
 mkdir -m 0700 -- "$slot/runner" "$slot/tools"
 cp -a --reflink=auto -- "$ci/cache/$version/." "$slot/runner/"
-start=\${VESPIARY_CI_START:?}
+register=\${VESPIARY_CI_REGISTER:?}
+[ -f "$register" ] || exit 0
 inputs=()
 persistent=0
 # Whole lines split on the first '=': read with IFS='=' drops a value's single trailing '=', base64 padding.
@@ -269,7 +282,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       inputs+=("$key=$value")
       ;;
   esac
-done <"$start"
+done <"$register"
 if [ "$persistent" = 1 ]; then
   # URL, token, name, labels, group and work folder go to config.sh as ACTIONS_RUNNER_INPUT_* variables, never as
   # arguments, and only to it: the listener starts without the token. export is a builtin, so unlike env(1) the
@@ -288,8 +301,8 @@ fi
 /**
  * The runner itself, as the slot user: a JIT runner gets its config from
  * the start's credential as `ACTIONS_RUNNER_INPUT_JITCONFIG`, never in
- * argv, and nothing else from it, so a persistent runner's registration
- * token never reaches the listener.
+ * argv, and nothing else from it. A persistent runner has no start file:
+ * its registration was in `N.register`, deleted before this runs.
  *
  * @param {RunnerManifest} manifest - The install
  * @returns {string} The script
@@ -303,13 +316,15 @@ set -euo pipefail
 n=\${1:?slot}
 [[ $n =~ ^[0-9]+$ ]] || exit 2
 start=\${VESPIARY_CI_START:?}
-unset VESPIARY_CI_START
-while IFS= read -r line || [ -n "$line" ]; do
-  # Split on the first '=' only: the config is base64 and may end in '='.
-  if [ "\${line%%=*}" = ACTIONS_RUNNER_INPUT_JITCONFIG ]; then
-    export ACTIONS_RUNNER_INPUT_JITCONFIG="\${line#*=}"
-  fi
-done <"$start"
+unset VESPIARY_CI_START VESPIARY_CI_REGISTER
+if [ -f "$start" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Split on the first '=' only: the config is base64 and may end in '='.
+    if [ "\${line%%=*}" = ACTIONS_RUNNER_INPUT_JITCONFIG ]; then
+      export ACTIONS_RUNNER_INPUT_JITCONFIG="\${line#*=}"
+    fi
+  done <"$start"
+fi
 exec ${layout.ciDir}/slots/"$n"/runner/bin/Runner.Listener run
 `;
 };
@@ -357,7 +372,7 @@ home=$ci/home/$n
 state=$ci/state/$n
 failed=()
 # The start file: single-use, but nobody needs it after the start.
-rm -rf -- "${CI_START_DIR}/$n.start" "$ci/spool/$n" || failed+=(start)
+rm -rf -- "${CI_START_DIR}/$n.start" "${CI_START_DIR}/$n.register" "$ci/spool/$n" || failed+=(start)
 mark() {
   printf '%s %s %s\\n' "$1" "$(date +%s)" "\${2:-}" >"$state.tmp" && mv -f -- "$state.tmp" "$state"
 }
