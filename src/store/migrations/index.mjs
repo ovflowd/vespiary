@@ -6,6 +6,7 @@ import * as nodeCapabilities from './005_node_capabilities.mjs';
 import * as gitProfiles from './006_git_profiles.mjs';
 import * as projectSources from './007_project_sources.mjs';
 import * as operatorRole from './008_operator_role.mjs';
+import * as personPasskeys from './009_person_passkeys.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -19,4 +20,5 @@ export const MIGRATIONS = [
   gitProfiles,
   projectSources,
   operatorRole,
+  personPasskeys,
 ];
