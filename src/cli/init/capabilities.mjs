@@ -14,7 +14,7 @@ import { AGENT_NAMES } from '../installers.mjs';
 const CAPABILITY_HINTS = /** @type {const} */ ({
   agents: 'lease and run agent jobs (needs agent CLIs and accounts here)',
   runners: 'host remote runner instances',
-  files: 'share folders with the primary (coming soon)',
+  files: 'share folders its own config names with the primary',
 });
 
 /** The `agents` hint on a platform that runs local-model jobs only (macOS). */
