@@ -46,11 +46,12 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   }
 
   const daemon = await daemonChecks(client, config);
+  const capacity = daemon.runtime.executor?.capacity ?? null;
   const agents = await agentChecks(daemon.settings, env, {
     home: config?.home ?? null,
     accounts: daemon.runtime.accounts,
     mode: config?.cluster.mode,
-    capacity: daemon.runtime.executor?.capacity ?? null,
+    capacity,
   });
 
   checks.push(...daemon.checks, ...agents);
@@ -59,6 +60,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     config,
     settings: daemon.settings,
     env,
+    capacity,
   });
   checks.push(sandbox);
 

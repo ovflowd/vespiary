@@ -100,13 +100,25 @@ const orchestratorCheck = (orchestrator, enabled, id) => {
 
 /**
  * One check per orchestrator: `main` from the status' own orchestrator part,
- * as older daemons report only that, then every other enabled one.
+ * as older daemons report only that, then every other enabled one. A
+ * satellite never leads, so it runs none.
  *
  * @param {any} status - `GET /status`
  * @param {any} settings - Every settings section
  * @returns {Check[]} The orchestrator checks
  */
 const orchestratorChecks = (status, settings) => {
+  if (status.node?.mode === 'satellite') {
+    return [
+      {
+        id: 'orchestrator',
+        label: 'orchestrator',
+        status: 'skip',
+        detail: 'a satellite never runs the orchestrator',
+      },
+    ];
+  }
+
   const others = (status.orchestrators ?? []).filter(
     (/** @type {any} */ entry) => entry.id !== 'main' && entry.enabled
   );

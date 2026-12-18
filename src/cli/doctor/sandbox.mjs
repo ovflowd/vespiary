@@ -1,7 +1,7 @@
 import { requestAgent } from '#executor/isolation.mjs';
 import { probeSandbox } from '#executor/sandbox-probe.mjs';
 
-import { providerRoles } from './agents.mjs';
+import { nodeRoles } from './agents.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { SandboxProbe } from '#executor/types.d.ts' */
@@ -17,6 +17,8 @@ const SANDBOX_DOCS = 'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
  * daemon
  * @property {NodeJS.ProcessEnv} env - The environment bwrap runs in, when it
  * runs here
+ * @property {number | null} [capacity] - How many jobs this node runs at
+ * once, when known
  * @property {NodeJS.Platform} [platform] - The platform, for tests
  */
 
@@ -76,15 +78,17 @@ const failureHint = stderr =>
 /**
  * Checks bubblewrap, Codex's sandbox, can create a user namespace as the user
  * jobs run as. Every Codex command fails when it cannot, so a failure counts
- * only when Codex fills a role.
+ * only when Codex fills a role on this node.
  *
- * @param {SandboxCheckOptions} options - The config, settings and environment
+ * @param {SandboxCheckOptions} options - The config, settings, environment
+ * and capacity
  * @returns {Promise<Check>} The check
  */
 export const sandboxCheck = async ({
   config,
   settings,
   env,
+  capacity = null,
   platform = process.platform,
 }) => {
   const check = { id: 'sandbox', label: 'Codex sandbox' };
@@ -92,7 +96,12 @@ export const sandboxCheck = async ({
     return { ...check, status: 'skip', detail: 'bubblewrap is Linux only' };
   }
 
-  const usesCodex = settings ? providerRoles(settings).has('codex') : false;
+  const node = {
+    mode: config?.cluster?.mode ?? 'standalone',
+    capacity,
+    platform,
+  };
+  const usesCodex = settings ? nodeRoles(settings, node).has('codex') : false;
   const { who, probe, problem } = await runProbe(config, env);
   if (!probe) {
     return {

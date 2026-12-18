@@ -57,18 +57,20 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 `vespiary usage limits` prints the 5-hour and weekly [usage windows](providers.md#usage-windows) of
 each account.
 
-`doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels, accounts,
-passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or reviewer
-agent CLI is missing, or when the executor leases no jobs, and prints the reason. On Linux it runs
-bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher when there is an
-agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace. It
-warns when commits are signed but authored as the default `vespiary@localhost`, whose signatures no
-forge verifies, and adds the [git checks](#git): accounts whose test failed or whose token expires
-within 14 days, and profiles whose key the host does not list (a profile whose key nothing can check
-is `info`, not a warning). On Linux it warns when the daemon
-holds no SQLite lock on its database, and fails when a file of it was deleted under the daemon.
-When the daemon does not answer, doctor checks a PostgreSQL store directly but never opens a SQLite
-one, since the daemon may still be running.
+`doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels,
+accounts, passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or
+reviewer agent CLI is missing on a node that fills that role (a satellite never runs the
+orchestrator, and a node with capacity 0 runs no jobs), or when the executor leases no jobs, and
+prints the reason. A logged-out CLI warns only where it fills one of those roles on this node, and
+otherwise reads "not needed on this node". On Linux it runs bubblewrap, Codex's sandbox, as the user
+jobs run as (through the agent launcher when there is an agent user), and fails when Codex fills a
+role and bubblewrap cannot create a user namespace. It warns when commits are signed but authored as
+the default `vespiary@localhost`, whose signatures no forge verifies, and adds the [git
+checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
+key the host does not list (a profile whose key nothing can check is `info`, not a warning). On
+Linux it warns when the daemon holds no SQLite lock on its database, and fails when a file of it was
+deleted under the daemon. When the daemon does not answer, doctor checks a PostgreSQL store directly
+but never opens a SQLite one, since the daemon may still be running.
 
 `vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
 connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
