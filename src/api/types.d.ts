@@ -41,8 +41,17 @@ export interface SseStream {
   closed(): boolean;
 }
 
+/** A registered route, as Fastify's `onRoute` hook saw it. */
+export interface RouteEntry {
+  /** Its methods; a GET route's automatic HEAD is an entry of its own. */
+  method: string[];
+  url: string;
+}
+
 export interface ApiServer {
   app: FastifyInstance;
+  /** Every route, in the order they were registered. */
+  routes: RouteEntry[];
   /** `fd`: a listening socket systemd passed (vespiary.socket). */
   listen(options?: {
     fd?: number;

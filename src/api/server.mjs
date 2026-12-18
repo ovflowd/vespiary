@@ -24,7 +24,7 @@ import { createSocketServer } from './socket.mjs';
  */
 /** @import { RequestListener, Server } from 'node:http' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
-/** @import { ApiServer, SseStream } from './types.d.ts' */
+/** @import { ApiServer, RouteEntry, SseStream } from './types.d.ts' */
 
 /**
  * Mounts the core routes and every module's routes.
@@ -189,6 +189,15 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   app.decorateRequest('auth', null);
   app.decorateRequest('isSocket', false);
 
+  /** @type {RouteEntry[]} */
+  const routes = [];
+
+  // Fastify keeps no list of its routes, and tests read this one to call
+  // every route.
+  app.addHook('onRoute', route => {
+    routes.push({ method: [route.method].flat(), url: route.url });
+  });
+
   await registerSecurity(app, socket.isSocket);
   registerRequestHooks(app, ctx.services);
   registerProbes(app, ctx);
@@ -198,6 +207,7 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   return {
     app,
     streams,
+    routes,
 
     /**
      * Listens on TCP (on the inherited socket when systemd passed one), then
