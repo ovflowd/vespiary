@@ -5,6 +5,14 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+## 0.3.0-rc.3 (2026-12-18)
+
+The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
+an opt-in system package updater, and a fix for rc.2's false `store files` lock warning in
+`vespiary doctor`. It has no new database migrations and no deployment changes since rc.2: upgrade
+as [bare-metal.md](docs/deployment/bare-metal.md#upgrades) says, and back up with `vespiary backup`
+first.
+
 - `vespiary updates ls` lists only what can be updated, node by node: a newer version, one waiting
   for a restart, or a tool Vespiary needs that is not installed. It names the components whose
   latest version could not be checked rather than calling their node up to date, and says when
