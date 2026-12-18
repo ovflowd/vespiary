@@ -16,6 +16,7 @@ import {
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { output, ZodType } from 'zod' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RemoteAgentAccess } from './types.d.ts' */
 
@@ -97,6 +98,28 @@ const revokeLostToken = async (ctx, { nodeId, requestId, jobId }) => {
 };
 
 /**
+ * How many jobs a satellite may hold. It counts its own runner slots, but
+ * not the GitHub runners this primary drives on it, which share its
+ * capacity too, so those are taken off here.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NodeInfo} node - The satellite
+ * @param {number | null | undefined} reported - The capacity it asked with
+ * @returns {Promise<number | null>} The capacity, null when unlimited
+ */
+const leaseCapacity = async (ctx, node, reported) => {
+  const capacity = reported ?? node.capacity;
+
+  if (capacity === null || capacity === undefined) {
+    return null;
+  }
+
+  const runners = await ctx.services.runners.slotsInUse(node.id);
+
+  return Math.max(capacity - runners, 0);
+};
+
+/**
  * Leases the next job for a satellite, with its project and agent access.
  *
  * @param {ModuleContext} ctx - The module context
@@ -109,9 +132,10 @@ const leaseJob = async (ctx, request) => {
   const body = validate(leaseBody, request.body, 'body');
   const nodeId = await nodeOf(services, request);
   const node = await services.nodes.get(nodeId);
+  const capacity = await leaseCapacity(ctx, node, body.capacity);
   const job = await services.queue.lease({
     nodeId,
-    capacity: body.capacity ?? node.capacity,
+    capacity,
     gpuCapacity: body.gpuCapacity,
     labels: node.labels,
     projects: body.projects,

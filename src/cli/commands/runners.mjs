@@ -217,7 +217,7 @@ const registerChanges = (io, runners) => {
     )
     .requiredOption(
       '--node <id>',
-      'the node that runs it (see vespiary nodes ls)'
+      'the node that runs it (see vespiary nodes ls); a satellite for github pools only'
     )
     .option(
       '--instances <n>',
@@ -248,6 +248,7 @@ const registerChanges = (io, runners) => {
     'vespiary runners add codex --node n_abc --instances 1   # experimental: runners.codex.enabled',
     'vespiary runners add github --node n_abc --scope org:acme --group ci --labels gpu --count 2 --app-id 123 --app-key @app.pem',
     'vespiary runners add github --node n_abc --scope repo:acme/api --count 1 --github-token env:GITHUB_RUNNER_TOKEN',
+    'vespiary runners add github --node n_gpusat --scope org:acme --labels gpu --count 2 --account acme-ci   # on a satellite',
   ]);
   bind(io, clientOptions(add), addPool);
 };

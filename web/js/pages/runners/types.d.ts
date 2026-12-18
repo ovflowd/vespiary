@@ -6,6 +6,8 @@ export interface RunnerKind {
   title: string;
   experimental: boolean;
   shape: 'orchestrated' | 'standalone';
+  /** Whether its pools may run on satellites (GitHub Actions). */
+  satellites?: boolean;
   /** False while the runner settings keep it off (Codex). */
   enabled: boolean;
   minVersion: string;

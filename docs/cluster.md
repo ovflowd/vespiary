@@ -225,8 +225,9 @@ them on its primary.
 
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
-no jobs, needs no agent CLI or account, hosts runner pools and shares folders, and the primary can
-change the set later. An interactive `init` asks, offering only what the node's platform can
+no jobs, needs no agent CLI or account, hosts GitHub Actions runners
+([runners.md](runners.md#on-satellites)) and shares folders, and the primary can change the set
+later. An interactive `init` asks, offering only what the node's platform can
 serve, and offers agent CLIs only when the answer includes `agents`.
 
 The first node that joins with a token binds it to its node id, and nobody else can use it after
@@ -291,10 +292,13 @@ satellite. The tunnel carries:
   comes up costs nothing but a warning in the log.
 - **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,
   `GET /api/v1/nodes/:id/live`), the job files it keeps, the folders it shares
-  ([File sharing](#file-sharing)), and its janitor: the last pass and a new one
-  ([housekeeping](#housekeeping)). Every call is safe to send twice (reads, file chunks written at
-  their own offset, a drop or janitor pass the node remembers), so a call in flight when the tunnel
-  drops is sent again when it comes back, for up to its timeout.
+  ([File sharing](#file-sharing)), its janitor: the last pass and a new one
+  ([housekeeping](#housekeeping)), and its GitHub Actions slots: what they do, a runner start
+  with its single-use registration, a stop and the runner version to fetch
+  ([runners.md](runners.md#on-satellites)). Every call is safe to send twice (reads, file chunks
+  written at their own offset, a drop, janitor pass, observation or start the node remembers, a
+  stop of a stopped unit), so a call in flight when the tunnel drops is sent again when it comes
+  back, for up to its timeout.
 
 A node says in its tunnel's hello which calls it answers beyond the first tunnel's (health, status,
 job files, file sharing), and the primary never sends it one it did not name: a node closes its

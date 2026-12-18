@@ -504,7 +504,9 @@ const readOrWarn = async (log, read, needed) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {ReconcilerDeps} deps - systemd, probes, files and the manifest
- * @returns {{ tick: () => Promise<void> }} The reconciler
+ * @returns {{ tick: () => Promise<void>, satellites: () => Promise<void> }}
+ * The reconciler: this node's pools, and the GitHub pools of the satellites
+ * whose tunnels it holds
  */
 export const createReconciler = (ctx, deps) => {
   const log = ctx.log.child({ component: 'runners' });
@@ -546,7 +548,7 @@ export const createReconciler = (ctx, deps) => {
    * @param {TickInput} seen - What the tick read
    * @returns {Promise<void>}
    */
-  const github = (pool, { manifest }) => reconcileGithub(pool, manifest);
+  const github = (pool, { manifest }) => reconcileGithub.local(pool, manifest);
 
   /**
    * How each kind's pools are reconciled, by kind id.
@@ -614,5 +616,7 @@ export const createReconciler = (ctx, deps) => {
     }
   };
 
-  return { tick };
+  // Satellites' pools have a timer of their own: a slow or unreachable
+  // satellite must never hold up this node's pools, alerts or approvals.
+  return { tick, satellites: reconcileGithub.satellites };
 };

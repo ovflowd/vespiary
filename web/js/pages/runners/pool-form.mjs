@@ -13,6 +13,7 @@ import { kindView } from './kinds/index.mjs';
 import {
   addBody,
   changeBody,
+  poolNodes,
   restartText,
   savePool,
   usePoolDraft,
@@ -49,7 +50,7 @@ const PlacementFields = ({ draft, set, kinds, nodes, errors }) =>
         { value: '', label: 'Choose a node' },
         ...nodes.map(node => ({ value: node.id, label: node.name })),
       ]}
-      hint="Nodes with the runners capability. Install the slots there as root first (vespiary install runners)."
+      hint="Nodes with the runners capability; satellites for GitHub Actions only. Install the slots there as root first (vespiary install runners)."
       required=${true}
       error=${errors.node}
     />
@@ -119,11 +120,8 @@ export const PoolForm = ({ pool, kinds, onDone }) => {
   const fields = usePoolDraft(pool, usable[0]?.id ?? 'claude');
   const { draft } = fields;
   const nodes = useResource(signal => api.get('/nodes', { signal }), []);
-  /** @type {any[]} */
-  const runnerNodes = (nodes.data?.nodes ?? []).filter(
-    (/** @type {any} */ node) => (node.capabilities ?? []).includes('runners')
-  );
   const kind = kinds.find(item => item.id === draft.kind);
+  const runnerNodes = poolNodes(nodes.data?.nodes ?? [], kind);
   const view = kindView(draft.kind);
   const submit = useSubmit(async () => {
     if (pool === null) {

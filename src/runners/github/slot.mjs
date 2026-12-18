@@ -1,7 +1,5 @@
-import { readTextFile } from '#core/fs.mjs';
 import { newShortCode } from '#core/ids.mjs';
 
-import { ciUnit } from '../manifest.mjs';
 import {
   BASE_LABELS,
   DRAIN_GRACE_MS,
@@ -12,12 +10,12 @@ import {
 import { jobFromEvent } from './jobs.mjs';
 import { backoff } from './pass.mjs';
 import { mintJit, registrationToken } from './registrar.mjs';
-import { renderCiEnv } from './units.mjs';
 
 /** @import { RunnerSlot, UnitState } from '../types.d.ts' */
 /** @import { GithubPass } from './pass.mjs' */
 /**
  * @import {
+ *   CiStart,
  *   GithubOptions,
  *   GithubScope,
  *   GithubSlotStatus,
@@ -65,28 +63,6 @@ export const runnerLabels = (options, host) => [
     ...options.labels,
   ]),
 ];
-
-/**
- * Reads what the last cleanup of a slot recorded.
- *
- * @param {string} path - The state file root writes
- * @returns {Promise<{ ok: boolean, at: number, detail: string } | null>} The
- * outcome, or null when none was recorded
- */
-const readCleanup = async path => {
-  const text = await readTextFile(path, { maxBytes: 512 });
-  const match = /^(ok|failed) (\d+) ?([\w -]*)$/.exec(text?.trim() ?? '');
-
-  if (!match) {
-    return null;
-  }
-
-  return {
-    ok: match[1] === 'ok',
-    at: Number(match[2]) * 1000,
-    detail: (match[3] ?? '').trim(),
-  };
-};
 
 /**
  * Applies hook events to a slot's job; returns the jobs they finished.
@@ -141,7 +117,7 @@ const cancelJob = (next, why) => {
  * @returns {Promise<void>}
  */
 const checkCleanup = async (pass, n, next) => {
-  const cleanup = await readCleanup(pass.layout.ciState(n));
+  const cleanup = await pass.host.cleanup(n);
   const startedAt = Number(next.startedAt);
 
   if (cleanup === null || cleanup.at < startedAt - 1000) {
@@ -291,7 +267,7 @@ const drainSlot = async (pass, n, next, running) => {
     return;
   }
 
-  await pass.deps.driver.stop(ciUnit(n));
+  await pass.host.stop(n);
   next.state = 'stopping';
 };
 
@@ -311,7 +287,7 @@ const stopSlot = async (pass, n, next, why) => {
   }
 
   cancelJob(next, why);
-  await pass.deps.driver.stop(ciUnit(n));
+  await pass.host.stop(n);
   next.state = 'stopping';
 };
 
@@ -327,13 +303,13 @@ const stopSlot = async (pass, n, next, why) => {
  */
 export const superviseAlive = async (pass, target) => {
   const { slot, next, effective, usable } = target;
-  const worker = await pass.deps.host.workerAlive(slot.n);
+  const worker = await pass.host.workerAlive(slot.n);
   const running =
     next.job?.result === 'running' || next.github?.busy === true || worker;
 
   next.workerSince = worker ? (next.workerSince ?? pass.now) : null;
 
-  next.memoryBytes = await pass.deps.host.memoryOf(slot.n);
+  next.memoryBytes = await pass.host.memoryOf(slot.n);
 
   if (next.activeState === 'deactivating') {
     // Already stopping: its cleanup runs, nothing to ask GitHub again.
@@ -415,14 +391,14 @@ const markServing = (pass, next, running) => {
 };
 
 /**
- * The environment file of a slot's next start: a JIT config, or a
- * persistent runner's registration inputs.
+ * A slot's next start: a JIT config, or a persistent runner's registration
+ * inputs.
  *
  * @param {GithubPass} pass - The pass
  * @param {{ name: string, labels: string[], groupId: number }} runner - Its
  * name, labels and group
- * @returns {Promise<{ env: string, id: number | null } | null>} The file and
- * the registration id, or null when GitHub refused
+ * @returns {Promise<{ start: CiStart, id: number | null } | null>} The start
+ * and the registration id, or null when GitHub refused
  */
 const registration = async (pass, runner) => {
   const { options, scope } = pass;
@@ -436,75 +412,40 @@ const registration = async (pass, runner) => {
 
     const path =
       scope.kind === 'org' ? scope.owner : `${scope.owner}/${scope.repo}`;
-    const env = renderCiEnv({
-      persistent: {
-        url: `https://github.com/${path}`,
-        token,
-        name: runner.name,
-        labels: runner.labels,
-        group: options.group,
-        workFolder: options.workFolder,
-      },
-    });
+    const persistent = {
+      url: `https://github.com/${path}`,
+      token,
+      name: runner.name,
+      labels: runner.labels,
+      group: options.group,
+      workFolder: options.workFolder,
+    };
 
-    return { env, id: null };
+    return { start: { persistent }, id: null };
   }
 
   const jit = await pass.api(client =>
     mintJit(client, scope, { ...runner, workFolder: options.workFolder })
   );
 
-  return jit
-    ? { env: renderCiEnv({ jitConfig: jit.encoded }), id: jit.runner.id }
-    : null;
-};
-
-/**
- * Applies the pool's CPU and memory limits, or the install's when the pool
- * sets none, to a slot's unit and to its user's slice, where its rootless
- * Docker runs. Set before every start, so an option that was unset goes back
- * to the install's value. The current limits stay when this fails.
- *
- * @param {GithubPass} pass - The pass
- * @param {RunnerSlot} slot - The slot
- * @returns {Promise<void>}
- */
-const limit = async (pass, slot) => {
-  const install = pass.manifest.github;
-  const memory = pass.options.memory ?? install?.memoryMax;
-  const cpu = pass.options.cpu ?? install?.cpuQuota;
-  const properties = [
-    ...(memory ? [`MemoryMax=${memory}`] : []),
-    ...(cpu ? [`CPUQuota=${cpu}`] : []),
-  ];
-  const uid = install?.slots.find(item => item.n === slot.n)?.uid;
-
-  if (properties.length === 0 || !pass.deps.driver.setProperties) {
-    return;
-  }
-
-  for (const unit of [ciUnit(slot.n), ...(uid ? [`user-${uid}.slice`] : [])]) {
-    try {
-      await pass.deps.driver.setProperties(unit, properties);
-    } catch (error) {
-      pass.log.warn({ err: error, unit }, 'setting runner limits failed');
-    }
-  }
+  return jit ? { start: { jitConfig: jit.encoded }, id: jit.runner.id } : null;
 };
 
 /**
  * Starts a slot with a fresh registration. The intended name is stored
  * first, so a registration whose answer was lost is still found by name and
- * deleted. The config goes to a file only the daemon and systemd read.
+ * deleted. The host hands the config to root in a file only the daemon
+ * reads, on this node or on the satellite that runs the slot; a start that
+ * fails deletes the registration again.
  *
  * @param {GithubPass} pass - The pass
- * @param {{ slot: RunnerSlot, next: GithubSlotStatus, unit: UnitState }}
- * target - The slot, its status (changed in place) and its unit
+ * @param {{ slot: RunnerSlot, next: GithubSlotStatus }} target - The slot
+ * and its status (changed in place)
  * @param {{ prefix: string, node: string }} names - The name prefix and the
  * node's name
  * @returns {Promise<boolean>} Whether it started
  */
-export const startSlot = async (pass, { slot, next, unit }, names) => {
+export const startSlot = async (pass, { slot, next }, names) => {
   const scope = pass.memo.scope;
 
   if (!scope?.allowed) {
@@ -513,7 +454,7 @@ export const startSlot = async (pass, { slot, next, unit }, names) => {
 
   const name = `${names.prefix}${slot.n}-${newShortCode(6).toLowerCase()}`;
   const labels = runnerLabels(pass.options, {
-    arch: pass.manifest.github?.arch ?? 'x64',
+    arch: pass.host.install.arch,
     node: names.node,
   });
 
@@ -534,21 +475,13 @@ export const startSlot = async (pass, { slot, next, unit }, names) => {
     return false;
   }
 
-  const file = pass.layout.ciEnv(slot.n);
-  const unitName = ciUnit(slot.n);
-
   try {
-    await pass.deps.files.write(file, made.env, 0o600);
-    await limit(pass, slot);
-
-    if (unit.activeState === 'failed') {
-      await pass.deps.driver.resetFailed(unitName);
-    }
-
-    await pass.deps.driver.start(unitName);
+    await pass.host.start(slot.n, {
+      ...made.start,
+      memory: pass.options.memory ?? null,
+      cpu: pass.options.cpu ?? null,
+    });
   } catch (error) {
-    await pass.deps.files.remove(file);
-
     if (made.id) {
       await pass.deregister(made.id);
     }

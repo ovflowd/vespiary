@@ -4,6 +4,11 @@ import { MAX_TAIL_LINES } from '#api/constants.mjs';
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { knownErrorCode, VespiaryError } from '#core/errors.mjs';
 import { passSchema, reportSchema } from '#janitor/schemas.mjs';
+import {
+  CI_OP_PARAMS,
+  CI_OP_RESULTS,
+  CI_OPS,
+} from '#runners/github/protocol.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
 import {
@@ -50,13 +55,15 @@ export const BASE_TUNNEL_OPS = /** @type {const} */ ([
 
 /**
  * What the primary may ask a node. Every op is safe to send twice: the reads
- * change nothing, a file chunk is written at its own offset, and a node
- * answers a resent commit or janitor run with the first one's result.
+ * change nothing, a file chunk is written at its own offset, a node answers
+ * a resent commit, janitor run, slot observation or slot start with the
+ * first one's result, and stopping a stopped unit changes nothing.
  */
 export const TUNNEL_OPS = /** @type {const} */ ([
   ...BASE_TUNNEL_OPS,
   'janitor.report',
   'janitor.run',
+  ...CI_OPS,
 ]);
 
 const frameId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -155,6 +162,7 @@ export const OP_PARAMS = Object.freeze({
   ...FILE_OP_PARAMS,
   'janitor.report': z.strictObject({}),
   'janitor.run': passSchema.extend({ runId: z.string().min(8).max(100) }),
+  ...CI_OP_PARAMS,
 });
 
 /** What each op answers, checked on the primary before anyone sees it. */
@@ -184,6 +192,7 @@ export const OP_RESULTS = Object.freeze({
   ...FILE_OP_RESULTS,
   'janitor.report': z.strictObject({ report: reportSchema.nullable() }),
   'janitor.run': z.strictObject({ report: reportSchema }),
+  ...CI_OP_RESULTS,
 });
 
 /**

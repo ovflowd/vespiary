@@ -43,7 +43,10 @@ The code is `src/runners/github/`; the user docs are
   not also the release asset `digest`.
 - **Credentials:** the pool's own Vespiary secret (App JSON or token). Shared GitHub accounts did
   not exist on main when this was built.
-- **Not built:** satellites (the tunnel would carry the JIT config), autoscaling, the slot table
+- **Satellites, built later:** the primary drives a satellite's slots over its tunnel and pushes
+  each start to it ([runners.md](../runners.md#on-satellites)). There is no node-token route for
+  JIT configs: the node never asks for one, so it needs no authorization or rate limit of its own.
+- **Not built:** autoscaling, the slot table
   for `ExecStopPost`, nftables rules, a read-only tool cache template, the vm-azure template change,
   the 30 s leader poll pushed to nodes (each node polls its own pools).
 

@@ -109,6 +109,7 @@ describe('runner kinds', () => {
           'removal',
           'restartForOptions',
           'restartLabel',
+          'satellites',
           'secret',
           'shape',
           'shrinkResets',
@@ -124,6 +125,11 @@ describe('runner kinds', () => {
       );
       assert.match(kind.ending, /\{n\}/, `${kind.id}: the count goes in`);
       assert.equal(summary.enabled, kind.id !== 'codex');
+      assert.equal(
+        summary.satellites,
+        kind.id === 'github',
+        `${kind.id}: only the primary can drive it on a satellite`
+      );
     }
   });
 });

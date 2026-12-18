@@ -234,8 +234,12 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   limited to the folders the node's own config shares, and the node's
   [janitor](cluster.md#housekeeping): its last report, and a pass with the same fixed rules a
   scheduled one has (a dry run unless an admin asks to clean up, audited on the primary), which
-  takes no paths and never touches data, keys or dirty worktrees. A node names the calls it
-  answers beyond the first tunnel's in its hello, and the primary sends it no other. A satellite
+  takes no paths and never touches data, keys or dirty worktrees. A node that hosts
+  [GitHub Actions runners](#github-actions-runners) also reports its slots, starts and stops them,
+  and fetches the runner version named, only for the slots its root-owned install lists and while
+  the primary leaves its `runners` capability on. A node
+  names the calls it answers beyond the first tunnel's in its hello, and the primary sends it no
+  other. A satellite
   also asks for and releases its jobs' [git grants](#git-accounts-and-signing)
   (`/cluster/git/grant`, `/cluster/git/release`), fenced by the job's lease. There is no TCP
   forwarding or shell through the tunnel.
@@ -808,6 +812,18 @@ them, so Vespiary treats every job as hostile:
 - Public repositories are refused, internal ones too unless allowed, checked before registering
   and every five minutes; an organization's runner group must not admit public repositories.
 - GitHub runners get no MCP token, so nothing they do starts work in Vespiary.
+- On a [satellite](runners.md#on-satellites) the credential stays on the primary, which mints each
+  registration and sends the satellite that one start over its tunnel, checked against a strict
+  schema and written to the same 0600 start file root takes; nothing on either side logs or stores
+  it. The satellite fetches runners only from the actions/runner release of the version the
+  primary names, for its own architecture, and only with the SHA-256 the primary read from GitHub.
+  It drives only the slots root installed on it. It thus holds only single-use registrations (or,
+  with `persistent`, an hour-long registration token) for the scope, never the App key or token.
+  The other side of that trust: the `runners` capability is a switch the primary sets, and a
+  compromised primary can start any registration it mints on the satellite's slots, or name a
+  checksum that matches no genuine runner so none starts, as it can already hand the satellite agent
+  jobs. Root's install, and the root-owned `/etc/vespiary/runners.json` it writes, is the limit;
+  the daemon reads that file as it is and does not check its owner itself.
 
 Four pool options loosen this, each with a warning in the CLI, the API and the dashboard:
 `allowPublic` (anyone who can open a pull request runs code on the node), `allowInternal` (every

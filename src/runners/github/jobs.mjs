@@ -34,6 +34,27 @@ const FIELDS = {
 };
 
 /**
+ * A parsed hook event as a satellite reports it to the primary. The job
+ * wrote it and a node relays it, so the primary checks the same bounds again.
+ */
+export const hookEventSchema = z.strictObject({
+  phase: z.enum(['started', 'completed']),
+  at: z.number().int().min(0),
+  repo: z.string().regex(REPO).nullable(),
+  workflow: z
+    .string()
+    .max(120)
+    .regex(/^[\w .()/:-]*$/)
+    .nullable(),
+  runId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
+  jobId: z
+    .string()
+    .regex(/^[\w-]{1,100}$/)
+    .nullable(),
+  attempt: z.number().int().positive().max(1000).nullable(),
+});
+
+/**
  * One optional field of a hook file, or null when it is missing or off.
  *
  * @param {Record<string, unknown>} value - The parsed file

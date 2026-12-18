@@ -210,6 +210,7 @@ export const kindSummary = (kind, settings) => ({
   title: kind.title,
   experimental: kind.experimental,
   shape: kind.shape,
+  satellites: kind.satellites ?? false,
   enabled: !kind.disabled?.(settings),
   minVersion: kind.minVersion,
   mcp: kind.mcp,

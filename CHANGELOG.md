@@ -47,6 +47,20 @@ Each release's notes are its section of this file (see
   most 7 under pressure and 2 at critical), files staged for drops that were never sent, held
   drops past their week, and leftovers of the drop queue.
 
+- GitHub Actions runner pools run on satellites. The primary (or the member that holds the
+  satellite's tunnel) keeps the GitHub credential, reads GitHub and mints each runner's single-use
+  JIT config, and sends the satellite one start at a time over its tunnel; the satellite writes it
+  to the same 0600 start file root takes on any node and starts the slot. It reports its slots,
+  job hooks and cleanups back each tick, fetches new runner versions only from the actions/runner
+  release against the checksum the primary read, and drives only the slots its root-owned install
+  lists. Satellites' pools are reconciled on a timer of their own, so a slow satellite never holds
+  up the node's own pools, alerts or approvals. Nothing is minted for a satellite that is offline or draining, and the pool says why.
+  `vespiary runners add github --node <satellite>` and the dashboard's **Add pool** offer
+  satellites; Claude and Codex pools there are refused, as they never ran. A satellite must run
+  this release ([runners.md](docs/runners.md#on-satellites)).
+- A draining node starts no new GitHub runners, and the primary leases a satellite fewer jobs while
+  GitHub runners it drives there take its places.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

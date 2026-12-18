@@ -21,7 +21,7 @@ globalThis.window = /** @type {any} */ ({
 });
 const { SourceInputs } = await import('../kinds/github-credential.mjs');
 const { kindView, unknownKind } = await import('../kinds/index.mjs');
-const { addBody, changeBody, restartText, savePool } =
+const { addBody, changeBody, poolNodes, restartText, savePool } =
   await import('../pool-draft.mjs');
 const { PoolCard } = await import('../pool-card.mjs');
 
@@ -326,6 +326,20 @@ describe('runner pool forms', () => {
         }
       }
     }
+  });
+
+  it('offers satellites as pool nodes only for GitHub Actions, which the primary drives there', () => {
+    const nodes = [
+      { id: 'n_p', role: 'standalone', capabilities: ['agents', 'runners'] },
+      { id: 'n_s', role: 'satellite', capabilities: ['runners'] },
+      { id: 'n_a', role: 'satellite', capabilities: ['agents'] },
+    ];
+    const ids = (/** @type {string} */ id) =>
+      poolNodes(nodes, listed(id)).map(node => node.id);
+
+    assert.deepEqual(ids('github'), ['n_p', 'n_s']);
+    assert.deepEqual(ids('claude'), ['n_p']);
+    assert.deepEqual(ids('codex'), ['n_p']);
   });
 
   it('has a view for every kind the server knows, and a generic one for others', () => {

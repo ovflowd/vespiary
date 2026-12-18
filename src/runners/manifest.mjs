@@ -19,6 +19,28 @@ import { CI_UNIT, CI_USER_PREFIX } from './github/constants.mjs';
 const port = z.number().int().min(1024).max(65_535);
 const absolute = z.string().regex(/^\/[\w./-]*$/, 'an absolute path');
 
+/**
+ * The GitHub Actions part of an install: slot users, Docker mode,
+ * architecture and limits. A satellite reports its own to the primary in
+ * this shape.
+ */
+export const githubInstallSchema = z.strictObject({
+  slots: z
+    .array(
+      z.strictObject({
+        n: z.number().int().min(1).max(MAX_SLOTS),
+        user: z.string().startsWith(CI_USER_PREFIX).max(32),
+        uid: z.number().int().min(1),
+      })
+    )
+    .min(1)
+    .max(MAX_SLOTS),
+  docker: z.enum(['none', 'rootless']),
+  arch: z.enum(['x64', 'arm64']),
+  memoryMax: z.string().regex(/^\d+[KMGT]?$/),
+  cpuQuota: z.string().regex(/^\d+%$/),
+});
+
 export const manifestSchema = z.strictObject({
   version: z.literal(1),
   root: absolute,
@@ -48,24 +70,7 @@ export const manifestSchema = z.strictObject({
     .max(MAX_SLOTS)
     .default([]),
   // GitHub Actions slots: users, Docker mode, architecture and limits.
-  github: z
-    .strictObject({
-      slots: z
-        .array(
-          z.strictObject({
-            n: z.number().int().min(1).max(MAX_SLOTS),
-            user: z.string().startsWith(CI_USER_PREFIX).max(32),
-            uid: z.number().int().min(1),
-          })
-        )
-        .min(1)
-        .max(MAX_SLOTS),
-      docker: z.enum(['none', 'rootless']),
-      arch: z.enum(['x64', 'arm64']),
-      memoryMax: z.string().regex(/^\d+[KMGT]?$/),
-      cpuQuota: z.string().regex(/^\d+%$/),
-    })
-    .optional(),
+  github: githubInstallSchema.optional(),
 });
 
 /**
