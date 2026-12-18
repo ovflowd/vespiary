@@ -77,6 +77,20 @@ export const accountUpdate = z.strictObject({
 
 export const email = z.email().max(254);
 
+/**
+ * A GitHub username: letters, digits and hyphens, not leading with one. An
+ * Enterprise Managed User's login (`handle_shortcode`) is refused: GitHub
+ * shows such users only to members of their enterprise, so a check without a
+ * token cannot find them.
+ */
+export const githubUser = z
+  .string()
+  .trim()
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/,
+    'a GitHub username: letters, digits and hyphens (an Enterprise Managed User, whose login has an underscore, cannot be checked without a token)'
+  );
+
 export const profileFields = {
   name: label,
   userName: z.string().trim().min(1).max(200),
@@ -96,6 +110,7 @@ export const profileFields = {
     .nullable()
     .default(null),
   accountId: z.string().min(1).max(100).nullable().default(null),
+  githubUser: githubUser.nullable().default(null),
   hosts: z.array(hostName).max(32).default([]),
   isDefault: z.boolean().default(false),
 };
@@ -132,6 +147,7 @@ export const profileUpdate = z.strictObject({
     .nullable()
     .optional(),
   accountId: z.string().min(1).max(100).nullable().optional(),
+  githubUser: githubUser.nullable().optional(),
   hosts: z.array(hostName).max(32).optional(),
   isDefault: z.boolean().optional(),
 });
@@ -186,6 +202,7 @@ export const toProfile = row => ({
   hasKey: Boolean(row.secret_ref),
   secretRef: row.secret_ref ?? null,
   accountId: row.account_id ?? null,
+  githubUser: row.github_user ?? null,
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
   lastCheck: fromJson(row.last_check, null),

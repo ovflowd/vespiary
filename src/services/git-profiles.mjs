@@ -128,8 +128,8 @@ export const createProfile = async (deps, input) => {
 
     await deps.store.run(
       `INSERT INTO git_profiles (id, name, user_name, user_email, signing, public_key, key_id, secret_ref,
-         signer_socket, account_id, hosts, is_default, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         signer_socket, account_id, github_user, hosts, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
@@ -141,6 +141,7 @@ export const createProfile = async (deps, input) => {
         secretRef,
         data.signing === 'signer' ? data.signerSocket : null,
         accountId ?? null,
+        data.githubUser,
         toJson(data.hosts),
         toFlag(data.isDefault),
         now,
@@ -158,7 +159,8 @@ export const createProfile = async (deps, input) => {
 };
 
 /**
- * Changes a profile's identity, defaults or the account it is checked with.
+ * Changes a profile's identity, defaults or the account or GitHub user it is
+ * checked with.
  * Its key does not change: make a new profile for a new key.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
@@ -181,12 +183,15 @@ export const updateProfile = async (deps, idOrName, patch) => {
     user_email: data.userEmail,
     signer_socket: data.signerSocket,
     account_id: accountId,
+    github_user: data.githubUser,
     hosts: data.hosts === undefined ? undefined : toJson(data.hosts),
     is_default:
       data.isDefault === undefined ? undefined : toFlag(data.isDefault),
-    // Another email or account makes the last check stale.
+    // Another email, account or GitHub user makes the last check stale.
     last_check:
-      data.userEmail === undefined && data.accountId === undefined
+      data.userEmail === undefined &&
+      data.accountId === undefined &&
+      data.githubUser === undefined
         ? undefined
         : null,
   };

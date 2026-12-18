@@ -22,7 +22,7 @@ import {
 import { changed, mappingSet, toMapping } from './git-records.mjs';
 import { bindOperations, parseInput, toFlag } from './utils.mjs';
 
-export { hostName, publicView } from './git-records.mjs';
+export { githubUser, hostName, publicView } from './git-records.mjs';
 
 /** @import { GitMapping } from '#git/types.d.ts' */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */

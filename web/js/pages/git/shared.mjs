@@ -9,6 +9,7 @@ const TONES = /** @type {Record<string, Tone>} */ ({
   ok: 'ok',
   warn: 'warn',
   fail: 'danger',
+  info: 'info',
   skip: 'neutral',
 });
 

@@ -64,7 +64,8 @@ bubblewrap, Codex's sandbox, as the user jobs run as (through the agent launcher
 agent user), and fails when Codex fills a role and bubblewrap cannot create a user namespace. It
 warns when commits are signed but authored as the default `vespiary@localhost`, whose signatures no
 forge verifies, and adds the [git checks](#git): accounts whose test failed or whose token expires
-within 14 days, and profiles whose key the host does not list. On Linux it warns when the daemon
+within 14 days, and profiles whose key the host does not list (a profile whose key nothing can check
+is `info`, not a warning). On Linux it warns when the daemon
 holds no SQLite lock on its database, and fails when a file of it was deleted under the daemon.
 When the daemon does not answer, doctor checks a PostgreSQL store directly but never opens a SQLite
 one, since the daemon may still be running.
@@ -374,9 +375,31 @@ vespiary git accounts test work     # who it is, scopes, expiry, push access per
 vespiary git profiles add bot --user-name "Release Bot" --email bot@example.com --signing ssh --default
 vespiary git profiles check bot     # is the key listed on the account?
 
+# A profile with no account that is its user (none, or a GitHub App) is checked on GitHub
+vespiary git profiles set default --github-user octocat
+
 vespiary git map set web --account app --profile bot --tools   # gh in this project's jobs
 vespiary git map ls
 ```
+
+`git profiles check` reads the signing keys the host lists publicly for the user who signs. When the
+profile's account (its own, or its first host's default) is on GitHub, or it has none, that is the
+profile's GitHub user (`--github-user`, cleared with `--no-github-user`), else the user its
+github.com noreply email names, else the account's user (a token's owner, an SSH account's
+username); without an account, github.com is asked. A profile whose account is on GitLab or Gitea is
+checked as the account's user, and the check says it left the GitHub user aside. A noreply email
+`<id>+<login>@users.noreply.github.com` is looked up by its id, which GitHub attributes commits by,
+so a rename does not break it; the check says when the login in the email is no longer that user's.
+It answers `verified` (the email must still be a verified email of that user, which only a noreply
+address shows), `key not on that account` (exit 1), or `can't check`. A profile that names no user
+to check gets `info`: the check is optional, commits are signed either way, and the message says
+what would enable it. A host that shows keys only to signed-in users gets `info` too.
+
+The lookup sends no token, so on github.com it shares the 60 requests an hour GitHub allows each
+address with [update checks](updates.md). A listing that has the key, and the user a noreply id
+names, are reused for 10 minutes (a listing without the key is read again, so a key just added shows
+at once), and a host whose limit ran out is not asked again until it resets; the check says when, as
+a warning, as it does for a host that does not answer.
 
 `git accounts test` and `git profiles check` exit 1 when the check fails and list the permissions
 missing for that host and method. `git doctor` shows the stored results without asking the hosts.

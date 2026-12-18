@@ -1,6 +1,7 @@
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
 import { EXPIRY_WARNING_MS } from './constants.mjs';
+import { keySource } from './key-check.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -28,21 +29,28 @@ import { EXPIRY_WARNING_MS } from './constants.mjs';
 const day = at => new Date(at).toISOString().slice(0, 10);
 
 /**
- * A profile's check: its last key check, or whether it still needs one.
+ * A profile's check: info when its key cannot be checked as it is set up
+ * (whatever an older check found), else its last check, or that it still
+ * needs one.
  *
+ * @param {Pick<Services, 'git'>} services - The accounts
  * @param {GitProfileRecord} profile - The profile
- * @returns {DoctorCheck} The check
+ * @returns {Promise<DoctorCheck>} The check
  */
-const profileCheck = profile => {
+const profileCheck = async (services, profile) => {
   const id = `git-profile-${profile.name}`;
   const label = `git profile ${profile.name}`;
+  if (profile.signing !== 'none') {
+    const source = await keySource(services, profile);
+    if (typeof source === 'string') {
+      return { id, label, status: 'info', detail: source };
+    }
+  }
+
   if (profile.lastCheck) {
-    return {
-      id,
-      label,
-      status: profile.lastCheck.status,
-      detail: profile.lastCheck.detail,
-    };
+    const { status, detail } = profile.lastCheck;
+
+    return { id, label, status, detail };
   }
 
   return profile.signing === 'none'
@@ -134,10 +142,12 @@ export const doctorChecks = async (services, now) => {
     checks.push(fallbackCheck(executor));
   }
 
-  checks.push(
-    ...profiles.map(profileCheck),
-    ...accounts.map(account => accountCheck(account, now))
-  );
+  for (const profile of profiles) {
+    const check = await profileCheck(services, profile);
+    checks.push(check);
+  }
+
+  checks.push(...accounts.map(account => accountCheck(account, now)));
 
   return checks;
 };

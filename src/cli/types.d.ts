@@ -321,7 +321,8 @@ export interface AgentUnitOptions {
 export interface Check {
   id: string;
   label: string;
-  status: 'ok' | 'warn' | 'fail' | 'skip';
+  /** `info`: worth knowing, nothing to fix. */
+  status: 'ok' | 'warn' | 'fail' | 'info' | 'skip';
   detail: string;
   data?: Record<string, unknown>;
 }

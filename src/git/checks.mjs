@@ -6,15 +6,10 @@ import {
   PROBE_TIMEOUT_MS,
   REQUIRED_PERMISSIONS,
 } from './constants.mjs';
-import {
-  accountSecret,
-  httpsToken,
-  httpsUsername,
-  parseOauthSecret,
-} from './credentials.mjs';
+import { accountSecret, httpsToken, httpsUsername } from './credentials.mjs';
 import { resolveProject } from './grant.mjs';
-import { apiBase, repoAccess, signingKeys, whoami } from './hosts.mjs';
-import { gpgFingerprints, keyTools, sshKeyBody } from './keys.mjs';
+import { apiBase, repoAccess, whoami } from './hosts.mjs';
+import { keyRegistered } from './key-check.mjs';
 import { appInfo, installationFor } from './minting.mjs';
 import { prepareTransport } from './transport.mjs';
 
@@ -24,7 +19,6 @@ import { prepareTransport } from './transport.mjs';
  *   CheckStatus,
  *   GitAccountRecord,
  *   GitCheck,
- *   GitProfileRecord,
  *   HostDeps,
  *   RepoRef,
  * } from './types.d.ts'
@@ -353,118 +347,9 @@ export const testAccount = async (deps, idOrLabel) => {
 };
 
 /**
- * The account a profile's key is looked up with: its own, else the default
- * of its first host.
- *
- * @param {CheckDeps} deps - Services
- * @param {GitProfileRecord} profile - The profile
- * @returns {Promise<GitAccountRecord | null>} The account
- */
-const profileAccount = async (deps, profile) => {
-  if (profile.accountId) {
-    return deps.services.git.getAccount(profile.accountId);
-  }
-
-  for (const host of profile.hosts) {
-    const account = await deps.services.git.defaultAccount(host);
-    if (account) {
-      return account;
-    }
-  }
-
-  return null;
-};
-
-/**
- * Who an account is on its host, for listing their keys.
- *
- * @param {CheckDeps} deps - Services and host access
- * @param {GitAccountRecord} account - The account
- * @returns {Promise<{ login: string, userId: string | null } | null>} The
- * user, or null when the account is not a person (an App, a deploy key)
- */
-const accountUser = async (deps, account) => {
-  if (account.method === 'token' || account.method === 'oauth') {
-    const secret = await accountSecret(deps.services, account);
-    const token =
-      account.method === 'oauth'
-        ? parseOauthSecret(secret).accessToken
-        : secret;
-    const user = await whoami(deps.host, account, token);
-
-    return { login: user.login, userId: user.userId };
-  }
-
-  const login = account.username ?? null;
-
-  return login ? { login, userId: null } : null;
-};
-
-/**
- * Whether a profile's signing key is registered on its account, so commits
- * show as verified. GitHub and GitLab also need the commit email to be a
- * verified email of that account, which only the account itself can see.
- *
- * @param {CheckDeps} deps - Services and host access
- * @param {GitProfileRecord} profile - The profile
- * @returns {Promise<GitCheck>} The verdict
- */
-const keyRegistered = async (deps, profile) => {
-  const now = deps.host.now();
-  const account = await profileAccount(deps, profile);
-  if (!account || account.hostType === 'generic') {
-    return {
-      status: 'warn',
-      at: now,
-      detail:
-        'no account on a known host to check the key against (set the profile account)',
-    };
-  }
-
-  const user = await accountUser(deps, account);
-  if (!user) {
-    return {
-      status: 'warn',
-      at: now,
-      detail: `account ${account.label} is not a user: set its username to the user whose key this is`,
-    };
-  }
-
-  const keys = await signingKeys(deps.host, account, user);
-  let found;
-  if (profile.signing === 'gpg') {
-    const keyId = (profile.keyId ?? '').toUpperCase();
-    let ids = keys.gpg.keyIds;
-    if (keys.gpg.armored.length > 0) {
-      ids = await gpgFingerprints(keyTools(deps.host), keys.gpg.armored);
-    }
-
-    found = ids.some(id => id && (keyId === id || keyId.endsWith(id)));
-  } else {
-    const mine = sshKeyBody(profile.publicKey ?? '');
-    found = keys.ssh.some(key => sshKeyBody(key) === mine);
-  }
-
-  const where = `${account.host} user ${user.login}`;
-
-  return found
-    ? {
-        status: 'ok',
-        at: now,
-        login: user.login,
-        detail: `key registered on ${where}; ${profile.userEmail} must be a verified email there`,
-      }
-    : {
-        status: 'fail',
-        at: now,
-        login: user.login,
-        detail: `key not registered as a signing key on ${where}: add the public key there`,
-      };
-};
-
-/**
- * Checks a profile and stores the result: a signing key registered on the
- * account it names. (The email is checked when the profile is saved.)
+ * Checks a profile and stores the result: whether the user who signs for it
+ * lists its key. (The email is checked when the profile is saved.) A host
+ * that cannot be reached leaves the check undecided, not failed.
  *
  * @param {CheckDeps} deps - Services and host access
  * @param {string} idOrName - The profile
@@ -481,7 +366,14 @@ export const checkProfile = async (deps, idOrName) => {
     try {
       check = await keyRegistered(deps, profile);
     } catch (error) {
-      check = { status: 'fail', at: now, detail: messageOf(error) };
+      check =
+        isVespiaryError(error) && error.code === 'E_UNAVAILABLE'
+          ? {
+              status: 'warn',
+              at: now,
+              detail: `can't check now: ${error.message}`,
+            }
+          : { status: 'fail', at: now, detail: messageOf(error) };
     }
   }
 

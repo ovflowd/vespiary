@@ -32,6 +32,7 @@ const SIGNING = [
  * @property {boolean} generate - Generate the key
  * @property {string} privateKey - A key to import
  * @property {string} accountId - The account to check the key with
+ * @property {string} githubUser - The GitHub user who holds the key
  * @property {string[]} hosts - Hosts it is the default for
  * @property {boolean} isDefault - The default everywhere else
  */
@@ -53,6 +54,7 @@ const bodyOf = draft => {
     ...(held && draft.generate ? { generate: true } : {}),
     ...(held && !draft.generate ? { privateKey: draft.privateKey } : {}),
     ...(draft.accountId ? { accountId: draft.accountId } : {}),
+    ...(draft.githubUser.trim() ? { githubUser: draft.githubUser.trim() } : {}),
     hosts: draft.hosts,
     isDefault: draft.isDefault,
   };
@@ -133,6 +135,18 @@ const ProfileFields = ({ draft, set, errors, accounts }) =>
       onChange=${set('accountId')}
       options=${[{ value: '', label: 'The default account of its first host' }, ...accounts.map((/** @type {any} */ account) => ({ value: account.id, label: `${account.label} (${account.host})` }))]}
     />
+    ${
+      draft.signing === 'none'
+        ? null
+        : html`<${TextField}
+            label="GitHub user"
+            value=${draft.githubUser}
+            onInput=${set('githubUser')}
+            placeholder="octocat"
+            hint="Optional: the GitHub user who holds the key, so Check finds it without an account. A GitHub noreply email names them already."
+            error=${errors.githubUser}
+          />`
+    }
     <${ChipsField}
       label="Default profile for these hosts"
       values=${draft.hosts}
@@ -162,6 +176,7 @@ export const ProfileForm = ({ accounts, onDone }) => {
       generate: true,
       privateKey: '',
       accountId: '',
+      githubUser: '',
       hosts: [],
       isDefault: true,
     })

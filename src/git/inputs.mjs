@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
-import { hostName } from '#services/git.mjs';
+import { githubUser, hostName } from '#services/git.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -49,6 +49,7 @@ export const profileBody = z.strictObject({
   publicKey: z.string().trim().min(1).max(16_384).optional(),
   signerSocket: z.string().startsWith('/').nullable().optional(),
   accountId: z.string().min(1).max(100).nullable().optional(),
+  githubUser: githubUser.nullable().optional(),
   hosts: z.array(hostName).max(32).optional(),
   isDefault: z.boolean().default(false),
 });

@@ -10,6 +10,7 @@ import {
   accountInput,
   deviceBody,
   hostTypeOf,
+  profileBody,
   profileInput,
 } from './inputs.mjs';
 import { accountView, assertJobTools, projectJobTools } from './job-tools.mjs';
@@ -47,6 +48,7 @@ export const profilePatch = z.strictObject({
   userEmail: z.email().max(254).optional(),
   signerSocket: z.string().startsWith('/').nullable().optional(),
   accountId: z.string().min(1).max(100).nullable().optional(),
+  githubUser: profileBody.shape.githubUser,
   hosts: z.array(z.string().min(1).max(255)).max(32).optional(),
   isDefault: z.boolean().optional(),
 });

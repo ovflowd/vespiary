@@ -2,7 +2,8 @@ export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh';
 export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
 export type GrantPurpose = 'job' | 'push';
-export type CheckStatus = 'ok' | 'warn' | 'fail';
+/** `info`: nothing to fix, such as a profile check that cannot run. */
+export type CheckStatus = 'ok' | 'warn' | 'fail' | 'info';
 
 /** The outcome of the last test of an account or check of a profile. */
 export interface GitCheck {
@@ -58,6 +59,8 @@ export interface GitProfile {
   signerSocket: string | null;
   hasKey: boolean;
   accountId: string | null;
+  /** The GitHub user whose public signing keys the check reads. */
+  githubUser: string | null;
   hosts: string[];
   isDefault: boolean;
   lastCheck: GitCheck | null;
@@ -166,10 +169,35 @@ export type FetchLike = (
   }
 ) => Promise<Response>;
 
+/**
+ * Public key listings and GitHub logins a host gave, and when its rate limit
+ * lets us ask.
+ */
+export interface KeyCache {
+  /** By listing URL: when it was read and the keys in it. */
+  listings: Map<string, { at: number; keys: KeyListing }>;
+  /** By `/user/{id}` URL: when it was read and the login GitHub gave. */
+  logins: Map<string, { at: number; login: string }>;
+  /** By API base: until when the host refuses requests without a token. */
+  limitedUntil: Map<string, number>;
+}
+
+/** The signing keys a host lists for a user, of the kind asked for. */
+export interface KeyListing {
+  /** SSH public key lines. */
+  ssh: string[];
+  /** OpenPGP key ids, subkeys included (GitHub, Gitea). */
+  gpgKeyIds: string[];
+  /** Armored OpenPGP keys (GitLab). */
+  gpgArmored: string[];
+}
+
 /** What the host clients and checks need. */
 export interface HostDeps {
   fetch: FetchLike;
   now: () => number;
+  /** Reuses public key listings across checks; none in most tests. */
+  keyCache?: KeyCache;
   /** Binaries, replaceable in tests. */
   git?: string;
   gpg?: string;

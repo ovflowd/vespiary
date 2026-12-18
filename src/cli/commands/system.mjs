@@ -18,6 +18,7 @@ const CHECK_MARKS = {
   ok: ['green', '✓'],
   warn: ['yellow', '!'],
   fail: ['red', '✗'],
+  info: ['cyan', 'i'],
   skip: ['dim', '-'],
 };
 
