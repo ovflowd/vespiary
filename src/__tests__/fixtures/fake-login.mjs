@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stand-in for a provider CLI's sign-in in tests. A sign-in gets a minimal
 // environment, so the behaviour comes from `fake-login.json` in the account
-// home ($CLAUDE_CONFIG_DIR, $CODEX_HOME or $GROK_HOME):
+// home ($CLAUDE_CONFIG_DIR, $CODEX_HOME, $GROK_HOME or $COPILOT_HOME):
 //   { "mode": "ok" | "fail" | "hang" | "refuse", "code": "<the code to paste>",
 //     "autoApproveMs": <the device flow approves itself after this long>,
 //     "delayMs": <the paste flow waits this long before it prints anything>,
@@ -11,6 +11,7 @@
 //   --version                       prints a version
 //   auth status | login status      exit 0 when the home holds a login
 //   login --device-auth             Codex's device flow; finishes once `approved` appears in the home
+//   login --device-code             Copilot's: asks to store the token in plain text, then the device flow
 //   auth login [--claudeai]         Claude Code's paste flow; reads the code from stdin
 //   setup-token                     the paste flow, then prints a long-lived token
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const args = process.argv.slice(2);
 const env = process.env;
-const home = env.CLAUDE_CONFIG_DIR ?? env.CODEX_HOME ?? env.GROK_HOME ?? '.';
+const home =
+  env.CLAUDE_CONFIG_DIR ??
+  env.CODEX_HOME ??
+  env.GROK_HOME ??
+  env.COPILOT_HOME ??
+  '.';
 const configFile = join(home, 'fake-login.json');
 const config = existsSync(configFile)
   ? JSON.parse(readFileSync(configFile, 'utf8'))
@@ -88,6 +94,42 @@ const deviceFlow = async () => {
 
   writeFileSync(join(home, 'auth.json'), '{"tokens":{}}\n', { mode: 0o600 });
   print('Successfully logged in\n');
+
+  return 0;
+};
+
+/**
+ * Copilot's `login --device-code` without a system keychain: it asks before
+ * it stores the token in plain text, and gives up on any answer but yes.
+ *
+ * @returns {Promise<number>} The exit code
+ */
+const copilotDeviceFlow = async () => {
+  print(
+    'System keychain unavailable. Store token in plaintext config file? (y/N) '
+  );
+
+  const answer = await readLine();
+
+  if (answer !== 'y') {
+    return 1;
+  }
+
+  print(
+    'To authenticate, visit https://github.com/login/device and enter code WXYZ-1234.\n' +
+      'Waiting for authorization...\n'
+  );
+
+  while (!existsSync(join(home, 'approved'))) {
+    await sleep(50);
+  }
+
+  writeFileSync(
+    join(home, 'config.json'),
+    '{"logged_in_users":[{"host":"https://github.com","login":"octocat"}]}\n',
+    { mode: 0o600 }
+  );
+  print('Signed in successfully as octocat.\n');
 
   return 0;
 };
@@ -190,6 +232,10 @@ const main = async () => {
 
   if (command === 'login --device-auth') {
     return deviceFlow();
+  }
+
+  if (command === 'login --device-code') {
+    return copilotDeviceFlow();
   }
 
   if (command.startsWith('auth login')) {

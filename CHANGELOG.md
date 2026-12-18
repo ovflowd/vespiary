@@ -288,6 +288,14 @@ Each release's notes are its section of this file (see
   the docs; it says "Almost there" until there is a provider account and a project. The drawings
   move for a few seconds when a step opens, then stop, and stay still with reduced motion on.
 
+- GitHub Copilot is a provider (`copilot`): `vespiary install agents copilot` installs
+  `@github/copilot`, and it runs swarm jobs and the orchestrator in headless mode. Accounts take a
+  fine-grained GitHub token with "Copilot Requests" or a login, signed in from the dashboard or
+  `vespiary accounts login` with a device code and QR code. Copilot's GitHub MCP server is off in
+  runs, since it would act past Vespiary's approvals.
+- A guided sign-in can answer a yes/no question its CLI asks on the way, once: Copilot asks before
+  it keeps its token in plain text on a node without a keychain.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

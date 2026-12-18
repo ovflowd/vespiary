@@ -94,7 +94,16 @@ describe('node and provider views', () => {
     const body = await json(['providers', '--refresh']);
     assert.deepEqual(
       body.providers.map((/** @type {any} */ provider) => provider.id),
-      ['claude', 'codex', 'opencode', 'grok', 'perplexity', 'ollama', 'mlx']
+      [
+        'claude',
+        'codex',
+        'opencode',
+        'grok',
+        'copilot',
+        'perplexity',
+        'ollama',
+        'mlx',
+      ]
     );
     const claude = body.providers[0];
     assert.equal(claude.detected.installed, false);

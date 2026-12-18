@@ -25,7 +25,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 
 | Module       | What it does                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage                                             |
+| providers    | Runs Claude Code, Codex, OpenCode, Grok, Copilot, Perplexity, Ollama, MLX; parses output, counts usage                                    |
 | security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer                                                |
 | auth         | Passkeys (each a person's), the setup code, invites and web sessions                                                                      |
 | mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through                                                  |

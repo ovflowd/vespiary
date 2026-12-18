@@ -117,3 +117,34 @@ export const GROK_LOGIN_FLOWS = Object.freeze([
     failures: [],
   },
 ]);
+
+/**
+ * `copilot login --device-code` prints "To authenticate, visit
+ * https://github.com/login/device and enter code XXXX-XXXX." and "Signed in
+ * successfully as <user>." (github/copilot-cli#2165). Without a system
+ * keychain it asks before saving the token in COPILOT_HOME/config.json; an
+ * account's home is Vespiary's own 0700 directory, and isolated jobs get
+ * their login from that file, so the sign-in says yes. It asks on a terminal,
+ * hence tmux.
+ *
+ * @type {readonly LoginFlow[]}
+ */
+export const COPILOT_LOGIN_FLOWS = Object.freeze([
+  {
+    method: 'device',
+    label: 'GitHub account, with a device code',
+    args: ['login', '--device-code'],
+    kind: 'device',
+    authKind: 'cli_login',
+    tty: true,
+    urlHosts: ['github.com'],
+    userCodeAfter: /enter code/i,
+    userCode: /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/,
+    consent: {
+      prompt: /Store token in plaintext config file\?/i,
+      reply: 'y',
+    },
+    success: /Signed in successfully/i,
+    failures: [],
+  },
+]);

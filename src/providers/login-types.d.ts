@@ -32,6 +32,8 @@ export interface LoginFlow {
   success: RegExp;
   /** The long-lived token a `token` flow prints */
   token?: RegExp;
+  /** A yes/no question the CLI asks on the way, and the answer it gets once */
+  consent?: { prompt: RegExp; reply: string };
   /** Known failure lines and the message shown for each */
   failures: { pattern: RegExp; message: string }[];
 }
@@ -53,6 +55,8 @@ export interface LoginOutput {
   userCode: string | null;
   /** The CLI waits for a pasted code */
   wantsCode: boolean;
+  /** The CLI asks the flow's `consent` question */
+  wantsConsent: boolean;
   succeeded: boolean;
   token: string | null;
   /** A known failure's message */

@@ -167,7 +167,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 | Key                                        | Default              | Meaning                                                                                                                                                                            |
 | ------------------------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orchestrator.provider`                    | `claude`             | A provider id: `claude`, `codex`, `opencode`, `grok`, `perplexity`, `ollama`, `mlx`                                                                                                |
+| `orchestrator.provider`                    | `claude`             | A provider id: `claude`, `codex`, `opencode`, `grok`, `copilot`, `perplexity`, `ollama`, `mlx`                                                                                     |
 | `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                                                                                                            |
 | `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                                                                                                    |
 | `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                 |
@@ -227,6 +227,8 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |
 | `providers.grok.via`                 | `auto`                   | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
 | `providers.grok.model`               | `null`                   | Grok model                                                                                                          |
+| `providers.copilot.command`          | `copilot`                | GitHub Copilot CLI binary                                                                                           |
+| `providers.copilot.model`            | `null`                   | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |
 | `providers.perplexity.model`         | `sonar-pro`              | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                    |
 | `providers.ollama.command`           | `ollama`                 | Ollama binary, for detection ([providers.md](providers.md#local-models-ollama-and-mlx))                             |
 | `providers.ollama.url`               | `http://127.0.0.1:11434` | Origin of the Ollama server on each node                                                                            |

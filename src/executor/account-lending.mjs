@@ -140,7 +140,8 @@ export const selectAccount = async (runtime, item) => {
 /**
  * The login files a job's CLI rewrote (a refreshed token) go back to the
  * account's own home, if they still parse: they are data to the CLIs that read
- * them, never configuration.
+ * them, never configuration. A provider whose login never refreshes gets none
+ * back: Copilot's `config.json` also holds the folders it trusts.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -148,7 +149,7 @@ export const selectAccount = async (runtime, item) => {
  */
 export const returnLogin = async (runtime, item) => {
   const lent = item.state.lentLogin;
-  if (!lent) {
+  if (!lent || getProvider(item.state.job.provider).refreshesLogin === false) {
     return;
   }
 

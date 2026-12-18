@@ -23,7 +23,16 @@ describe('providers module', () => {
     const body = await list.json();
     assert.deepEqual(
       body.providers.map((/** @type {any} */ entry) => entry.id),
-      ['claude', 'codex', 'opencode', 'grok', 'perplexity', 'ollama', 'mlx']
+      [
+        'claude',
+        'codex',
+        'opencode',
+        'grok',
+        'copilot',
+        'perplexity',
+        'ollama',
+        'mlx',
+      ]
     );
     const claude = body.providers[0];
     assert.equal(claude.detected.installed, false);

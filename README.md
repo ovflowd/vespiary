@@ -21,7 +21,8 @@ keep it going while you're away and ask before anything risky happens. Vespiary
 is the daemon that does that. It runs on a VM, in a container or on a few boxes
 at home, with your own accounts.
 
-Claude Code, Codex, OpenCode and Grok can each be an orchestrator or a worker.
+Claude Code, Codex, OpenCode and Grok can each be an orchestrator or a worker,
+and GitHub Copilot a worker or a headless orchestrator.
 Perplexity runs research jobs or either role with its Agent API
 ([providers](docs/providers.md)). Local models run on a node's own GPU through
 Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.

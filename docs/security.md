@@ -468,7 +468,7 @@ sign-in answers only the token or web session that started it: another admin get
   `account.login.start`, `account.login.finish` and `account.login.fail` with the account id, the
   method and the state.
 - The CLI's output is untrusted. Vespiary takes from it only a link on the provider's own hosts
-  (`claude.com`, `claude.ai` and `anthropic.com`; `auth.openai.com`; `x.ai` and `grok.com`), https
+  (`claude.com`, `claude.ai` and `anthropic.com`; `auth.openai.com`; `x.ai` and `grok.com`; `github.com`), https
   and without a user name, a code of the expected shape, the paste prompt, the success line and, for
   `claude setup-token`, a token starting `sk-ant-oat01-`. Anything else in the output is ignored, so
   a tampered CLI can't send you to another site through Vespiary. A pasted code must look like one
@@ -483,7 +483,8 @@ sign-in answers only the token or web session that started it: another admin get
   home variable, never the daemon's credentials. A CLI that needs a terminal (Claude Code) runs in
   tmux on its own socket, `vespiary-login`; its environment reaches it in a 0600 file deleted on
   read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
-  argument. Device flows (Codex, Grok) run on pipes.
+  argument. Device flows (Codex, Grok) run on pipes. Copilot's runs in tmux too, since it asks on a
+  terminal before it keeps its token in plain text, and Vespiary answers yes once.
 - A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
   daemon ends them all. The slot is taken before the CLI starts, so two requests at once can't run
   two logins of one account. Any admin can cancel an account's running sign-in

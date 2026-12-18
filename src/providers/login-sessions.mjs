@@ -64,6 +64,7 @@ import { getProvider } from './registry.mjs';
  * @property {number | null} succeededAt - When the CLI said it succeeded
  * @property {string | null} token - A `token` flow's token, until stored
  * @property {boolean} codeSent - Whether a pasted code went in
+ * @property {boolean} consentSent - Whether the flow's consent answer went in
  * @property {boolean} busy - Whether a tick is running
  * @property {boolean} starting - Whether its CLI is still being started; the
  * account stays taken until it is, even when the session was cancelled
@@ -324,6 +325,25 @@ const settled = (session, output, { now, exited }) => {
 };
 
 /**
+ * Answers the flow's consent question once. Its text stays on the screen
+ * after the answer, so a later look must not answer again.
+ *
+ * @param {LoginSession} session - The session
+ * @param {LoginTerminal} terminal - Its CLI
+ * @param {LoginOutput} output - What it showed
+ * @returns {Promise<void>}
+ */
+const answerConsent = async (session, terminal, output) => {
+  const { consent } = session.flow;
+  if (!consent || !output.wantsConsent || session.consentSent) {
+    return;
+  }
+
+  session.consentSent = true;
+  await terminal.writeLine(consent.reply);
+};
+
+/**
  * One look at a session's CLI.
  *
  * @param {Manager} manager - The sign-ins
@@ -360,6 +380,7 @@ const tick = async (manager, session) => {
   } else if (exit) {
     await finish(manager, session, 'failed', exitDetail(exit));
   } else {
+    await answerConsent(session, terminal, output);
     advance(session, output);
   }
 };
@@ -500,6 +521,7 @@ const start = async (manager, account, { method, owner }) => {
     succeededAt: null,
     token: null,
     codeSent: false,
+    consentSent: false,
     busy: false,
     starting: true,
     terminal: null,

@@ -8,8 +8,8 @@ import { ACCOUNT_HOME_MODE, ACCOUNT_ID_PATTERN } from './constants.mjs';
 
 /**
  * Per-account config directory for CLIs that keep their login in a home
- * directory (CODEX_HOME, GROK_HOME, CLAUDE_CONFIG_DIR). `vespiary accounts add
- * <provider> --cli-login` points the CLI's login at it.
+ * directory (CODEX_HOME, GROK_HOME, COPILOT_HOME, CLAUDE_CONFIG_DIR). `vespiary
+ * accounts add <provider> --cli-login` points the CLI's login at it.
  *
  * @param {string} vespiaryHome - VESPIARY_HOME
  * @param {string} accountId - The account, checked to be safe as a path segment

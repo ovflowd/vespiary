@@ -18,6 +18,7 @@ ARG CLAUDE_CODE_VERSION=""
 ARG CODEX_VERSION=""
 ARG OPENCODE_VERSION=""
 ARG GROK_VERSION=""
+ARG COPILOT_VERSION=""
 RUN set -eu; \
   mkdir -p /opt/agents/bin /etc/claude-code; \
   set --; \
@@ -28,6 +29,7 @@ RUN set -eu; \
   if [ -n "$CODEX_VERSION" ]; then set -- "$@" "@openai/codex@$CODEX_VERSION"; fi; \
   if [ -n "$OPENCODE_VERSION" ]; then set -- "$@" "@opencode/cli@$OPENCODE_VERSION"; fi; \
   if [ -n "$GROK_VERSION" ]; then set -- "$@" "@xai-official/grok@$GROK_VERSION"; fi; \
+  if [ -n "$COPILOT_VERSION" ]; then set -- "$@" "@github/copilot@$COPILOT_VERSION"; fi; \
   if [ "$#" -gt 0 ]; then \
     npm install --global --prefix /opt/agents --no-audit --no-fund "$@"; \
     npm cache clean --force; \

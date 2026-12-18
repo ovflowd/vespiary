@@ -260,6 +260,8 @@ const NEW_CASES = [
   ['Edit', { file_path: '/var/lib/vespiary/config.yaml' }, 'ask'],
   ['Write', { file_path: '/var/lib/vespiary/orchestrator/CLAUDE.md' }, 'ask'],
   ['Edit', { file_path: '/home/u/.codex/config.toml' }, 'ask'],
+  ['Write', { file_path: '/home/u/.copilot/permissions-config.json' }, 'ask'],
+  ['Write', { file_path: '/home/u/.copilot/hooks/start.sh' }, 'ask'],
   ['MultiEdit', { file_path: '/home/u/.claude/settings.local.json' }, 'ask'],
   ['NotebookEdit', { notebook_path: '/repo/analysis.ipynb' }, null],
   ['WebFetch', { url: 'https://example.com' }, null],

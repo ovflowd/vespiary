@@ -80,6 +80,20 @@ export const AGENTS = Object.freeze({
     login:
       '`grok login --device-auth`, or add a separate login: `vespiary accounts add grok --cli-login` (or `--api-key -` for XAI_API_KEY)',
   },
+  // Its native binary comes in a per-platform optional dependency, not an
+  // install script. gh.io/copilot-install takes the version in VERSION, so
+  // it gets no native method.
+  copilot: {
+    label: 'GitHub Copilot CLI',
+    binary: 'copilot',
+    npm: '@github/copilot',
+    tags: ['latest', 'prerelease'],
+    native: null,
+    nativeBin: null,
+    nativeVersionFlag: null,
+    login:
+      '`copilot login`, or add a separate login: `vespiary accounts add copilot --cli-login` (or `--api-key -` for a fine-grained token with "Copilot Requests")',
+  },
 });
 
 export const AGENT_NAMES = /** @type {AgentName[]} */ (Object.keys(AGENTS));

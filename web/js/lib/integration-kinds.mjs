@@ -20,7 +20,8 @@ const LOCAL = 'Local model';
 /**
  * Every kind the server offers (a test keeps them equal), in its order, each
  * with an icon of its own. Simple Icons removed OpenAI's and Slack's marks,
- * has none for xAI, MLX, Samba, SFTP or SCP, and lists Git's under CC BY.
+ * has none for xAI, MLX, Samba, SFTP or SCP, and lists Git's under CC BY and
+ * GitHub Copilot's under MIT.
  */
 export const INTEGRATION_KINDS = /** @type {Record<string, KindInfo>} */ ({
   claude: {
@@ -50,6 +51,13 @@ export const INTEGRATION_KINDS = /** @type {Record<string, KindInfo>} */ ({
     description: 'xAI’s coding agent',
     tag: AGENT,
     icon: 'terminal',
+  },
+  copilot: {
+    group: 'agent',
+    label: 'GitHub Copilot',
+    description: 'GitHub’s coding agent',
+    tag: AGENT,
+    icon: 'sparkles',
   },
   perplexity: {
     group: 'agent',

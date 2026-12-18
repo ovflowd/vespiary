@@ -13,7 +13,16 @@ describe('provider registry', () => {
   it('lists every adapter in a stable order', () => {
     assert.deepEqual(
       listProviders().map(adapter => adapter.id),
-      ['claude', 'codex', 'opencode', 'grok', 'perplexity', 'ollama', 'mlx']
+      [
+        'claude',
+        'codex',
+        'opencode',
+        'grok',
+        'copilot',
+        'perplexity',
+        'ollama',
+        'mlx',
+      ]
     );
   });
 
