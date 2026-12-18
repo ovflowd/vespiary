@@ -377,6 +377,8 @@ Each release's notes are its section of this file (see
   sessions only ([messaging.md](docs/messaging.md#the-dashboards-own-chat)).
 - New tables keep the dashboard chat (`web_chat_messages`, `web_chat_uploads`, `web_chat_reads`),
   removed with their person. A messaging channel can no longer be named `web`.
+- Integrations → Git has one **Add account** button. Signing in with gh or glab, or with your own
+  app's client id, is a method in its form, so the separate **Sign in with a code** button is gone.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
