@@ -7,6 +7,7 @@ import { runCommand } from '#core/process.mjs';
 import { claudeKind } from './claude/kind.mjs';
 import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
+import { gradeInstall, NOT_NEEDED, withStatus } from './doctor-status.mjs';
 import { githubInstallChecks, githubPoolChecks } from './github/doctor.mjs';
 import { githubKind } from './github/kind.mjs';
 import { findKind } from './kinds.mjs';
@@ -124,10 +125,15 @@ const unitCheck = (unit, text) => {
     return check(`unit ${unit}`, false, ['', 'missing']);
   }
 
-  return check(`unit ${unit}`, text.includes('runner-credential'), [
-    'installed',
-    'installed before root handed out its credentials: run sudo vespiary install runners again',
-  ]);
+  const current = text.includes('runner-credential');
+
+  return {
+    ...check(`unit ${unit}`, current, [
+      'installed',
+      'installed before root handed out its credentials: run sudo vespiary install runners again',
+    ]),
+    stale: !current,
+  };
 };
 
 /**
@@ -151,7 +157,10 @@ const manifestCheck = async path => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 
-    return { manifest: null, check: check('install', false, ['', message]) };
+    return {
+      manifest: null,
+      check: { ...check('install', false, ['', message]), stale: true },
+    };
   }
 };
 
@@ -280,6 +289,15 @@ const checksOf = async (services, { manifest, pool, options }) => {
 };
 
 /**
+ * This node's pools of one kind.
+ *
+ * @param {RunnerPool[]} pools - This node's pools
+ * @param {string} kind - The kind
+ * @returns {RunnerPool[]} Its pools
+ */
+const poolsOf = (pools, kind) => pools.filter(pool => pool.kind === kind);
+
+/**
  * The pools of a kind this Vespiary does not know, which its reconciler
  * leaves alone.
  *
@@ -298,14 +316,17 @@ const unknownKindChecks = pools =>
 
 /**
  * Checks what this node needs for its runner pools: the install, the
- * binary, the units, the polkit rule, the secret files and health. It never
+ * binary, the units, the polkit rule, the secret files and health. A
+ * missing part is a note when no pool here needs it, a warning while the
+ * pools that do are stopped, and a failure once one should run. It never
  * runs the vendor binary; the vendor's own `doctor` is an interactive
  * session for an admin to run.
  *
  * @param {Services} services - The service layer
  * @param {string} nodeId - This node
  * @param {DoctorOptions} options - Where to look, and the health probe
- * @returns {Promise<{ checks: DoctorCheck[], ok: boolean }>} The checks
+ * @returns {Promise<{ checks: DoctorCheck[], ok: boolean }>} The checks,
+ * each with its status, and whether none failed
  */
 export const runnerDoctor = async (services, nodeId, options) => {
   const settings = await services.settings.get('runners');
@@ -316,12 +337,26 @@ export const runnerDoctor = async (services, nodeId, options) => {
   const installPools = pools.filter(
     pool => findKind(pool.kind)?.manifest === 'shared'
   );
+  const knownPools = [...codexPools, ...installPools];
   const codexUsed = codexPools.length > 0 || settings.codex.enabled;
   const read = await manifestCheck(settings.manifest);
-  const host = await runnerHostChecks(options);
+  const hostChecks = await runnerHostChecks(options);
+  const host = gradeInstall(hostChecks, knownPools);
+  const [install] = gradeInstall([read.check], installPools);
   // A node with only Codex instances needs no Claude or GitHub install.
   const claudeUsed = read.manifest !== null || installPools.length > 0;
-  const checks = claudeUsed || !codexUsed ? [read.check, ...host] : host;
+  /** @type {DoctorCheck[]} */
+  const checks = [];
+
+  if (claudeUsed || !codexUsed) {
+    checks.push(
+      read.manifest === null && install.status === 'info'
+        ? { ...install, detail: `not installed: ${NOT_NEEDED}` }
+        : install
+    );
+  }
+
+  checks.push(...host);
 
   if (read.manifest) {
     const manifest = read.manifest;
@@ -329,18 +364,17 @@ export const runnerDoctor = async (services, nodeId, options) => {
     if (manifest.kinds.includes(claudeKind.id)) {
       const installed = await installChecks(manifest, options);
 
-      checks.push(...installed);
+      checks.push(...gradeInstall(installed, poolsOf(pools, claudeKind.id)));
     }
 
-    if (
-      manifest.kinds.includes(githubKind.id) ||
-      pools.some(pool => pool.kind === githubKind.id)
-    ) {
+    const githubPools = poolsOf(pools, githubKind.id);
+
+    if (manifest.kinds.includes(githubKind.id) || githubPools.length > 0) {
       const installed = await githubInstallChecks(manifest, {
         systemdDir: options.systemdDir ?? '/etc/systemd/system',
       });
 
-      checks.push(...installed);
+      checks.push(...gradeInstall(installed, githubPools));
     }
 
     for (const pool of installPools) {
@@ -368,5 +402,7 @@ export const runnerDoctor = async (services, nodeId, options) => {
 
   checks.push(...unknownKindChecks(pools));
 
-  return { checks, ok: checks.every(item => item.ok) };
+  const graded = checks.map(withStatus);
+
+  return { checks: graded, ok: graded.every(item => item.ok) };
 };

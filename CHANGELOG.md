@@ -152,6 +152,14 @@ Each release's notes are its section of this file (see
   text or key, such as `extraArgs`: the menu keeps only the sections with a match and their count,
   the matching fields are marked, and a match on another provider's tab opens that tab.
 
+- `vespiary runners doctor` and Integrations → Runners grade a missing runner install by the
+  node's pools: a note when no pool targets the node, a warning while its pools are stopped, and
+  a failure only once a pool should run and cannot start. An outdated or unsafe install stays at
+  least a warning.
+- Integrations sections and Projects tabs put their button on the right; Git → Repositories links
+  to the Projects page's import dialog. The sidebar footer is compact: the node with its version
+  linked to the release, the person's initials, and icon buttons for the theme and signing out.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

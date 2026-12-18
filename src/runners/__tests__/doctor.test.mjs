@@ -78,6 +78,12 @@ describe('runner doctor install checks', () => {
 
   beforeEach(async () => {
     t = await createTestServices();
+    await t.services.nodes.register({
+      id: TEST_NODE_ID,
+      name: 'test',
+      role: 'standalone',
+      version: '0.0.0',
+    });
     dir = await mkdtemp(join(tmpdir(), 'vespiary-runner-doctor-'));
     const options = installOptions({
       instances: 1,
@@ -104,6 +110,14 @@ describe('runner doctor install checks', () => {
   });
 
   it('says which Claude units still have systemd read daemon-written files as root', async () => {
+    await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'claude',
+      name: 'test',
+      instances: 1,
+      secret: 'environment-secret-value',
+    });
+    await t.services.runners.setDesired('test', { desired: 'running' });
     const result = await runnerDoctor(t.services, TEST_NODE_ID, {
       probe: async () => ({ ok: false, body: null, error: 'none' }),
       systemdVersion: async () => 255,
@@ -123,5 +137,131 @@ describe('runner doctor install checks', () => {
       units['unit vespiary-runner@.service']?.detail ?? '',
       /run sudo vespiary install runners again/
     );
+  });
+
+  it('keeps a stale Claude unit a warning when no pool needs it', async () => {
+    const result = await runnerDoctor(t.services, TEST_NODE_ID, {
+      probe: async () => ({ ok: false, body: null, error: 'none' }),
+      systemdVersion: async () => 255,
+      polkitRules: async () => true,
+      systemdDir: dir,
+      polkitRule: join(dir, 'missing.rules'),
+    });
+    const checks = Object.fromEntries(
+      result.checks.map(check => [check.name, check])
+    );
+    const unit = checks['unit vespiary-runner@.service'];
+
+    assert.equal(unit?.status, 'warn');
+    assert.doesNotMatch(unit?.detail ?? '', /only needed/);
+    assert.equal('stale' in (unit ?? {}), false);
+    assert.equal(checks['polkit rule']?.status, 'info');
+  });
+});
+
+describe('runner doctor on a node by its pools', () => {
+  /** @type {TestServices} */
+  let t;
+  /** @type {string} */
+  let dir;
+
+  beforeEach(async () => {
+    t = await createTestServices();
+    await t.services.nodes.register({
+      id: TEST_NODE_ID,
+      name: 'test',
+      role: 'standalone',
+      version: '0.0.0',
+    });
+    dir = await mkdtemp(join(tmpdir(), 'vespiary-runner-need-'));
+    await t.services.settings.update('runners', {
+      manifest: join(dir, 'missing.json'),
+    });
+  });
+
+  afterEach(async () => {
+    await t.cleanup();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * Runs the doctor on a node with no install and an old systemd.
+   *
+   * @returns {Promise<{ ok: boolean, checks: Record<string, any> }>} Whether
+   * nothing failed, and the checks by name
+   */
+  const doctor = async () => {
+    const result = await runnerDoctor(t.services, TEST_NODE_ID, {
+      probe: async () => ({ ok: false, body: null, error: 'none' }),
+      systemdVersion: async () => 249,
+      polkitRules: async () => true,
+      systemdDir: dir,
+    });
+
+    return {
+      ok: result.ok,
+      checks: Object.fromEntries(result.checks.map(item => [item.name, item])),
+    };
+  };
+
+  /**
+   * Adds a Claude pool on this node.
+   *
+   * @returns {Promise<void>}
+   */
+  const addPool = async () => {
+    await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'claude',
+      name: 'test',
+      instances: 1,
+      secret: 'environment-secret-value',
+    });
+  };
+
+  it('keeps an unreadable manifest a warning, with its error', async () => {
+    const path = join(dir, 'broken.json');
+
+    await writeFile(path, '{');
+    await t.services.settings.update('runners', { manifest: path });
+    const { checks } = await doctor();
+
+    assert.equal(checks.install?.status, 'warn');
+    assert.doesNotMatch(checks.install?.detail ?? '', /not installed/);
+  });
+
+  it('notes a missing install when no pool targets this node', async () => {
+    const { ok, checks } = await doctor();
+
+    assert.equal(ok, true);
+    assert.equal(checks.install?.status, 'info');
+    assert.equal(checks.install?.ok, true);
+    assert.equal(
+      checks.install?.detail,
+      'not installed: only needed to run pools on this node'
+    );
+    assert.equal(checks.systemd?.status, 'info');
+    assert.equal(checks.polkit?.status, 'ok');
+  });
+
+  it('warns while the pool that needs the install is stopped', async () => {
+    await addPool();
+    const { ok, checks } = await doctor();
+
+    assert.equal(ok, true);
+    assert.equal(checks.install?.status, 'warn');
+    assert.match(checks.install?.detail ?? '', /vespiary install runners/);
+    assert.equal(checks.systemd?.status, 'warn');
+  });
+
+  it('fails once a pool should run and cannot start', async () => {
+    await addPool();
+    await t.services.runners.setDesired('test', { desired: 'running' });
+    const { ok, checks } = await doctor();
+
+    assert.equal(ok, false);
+    assert.equal(checks.install?.status, 'fail');
+    assert.equal(checks.install?.ok, false);
+    assert.equal(checks.systemd?.status, 'fail');
   });
 });

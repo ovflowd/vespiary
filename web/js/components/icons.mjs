@@ -101,6 +101,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M21 12h2',
   ],
   moon: ['M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'],
+  monitor: ['M3 4h18v12H3z', 'M8 20h8', 'M12 16v4'],
   play: ['M5 3l14 9-14 9z'],
   stop: ['M6 6h12v12H6z'],
   pause: ['M6 4h4v16H6z', 'M14 4h4v16h-4z'],

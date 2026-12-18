@@ -15,6 +15,8 @@ export const ACTIVE_STATES = ['leased', 'running'];
 
 /** Vespiary's docs, on GitHub, for links out of the dashboard. */
 export const DOCS_URL = 'https://github.com/ovflowd/vespiary/blob/main/docs';
+/** Vespiary's releases on GitHub, each at `/tag/v<version>`. */
+export const RELEASES_URL = 'https://github.com/ovflowd/vespiary/releases';
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
 export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
 export const CHAT_KINDS = ['dm', 'group'];

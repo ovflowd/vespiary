@@ -16,6 +16,7 @@ import {
   FormError,
   Loaded,
   PageHeader,
+  SectionHeader,
   Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
@@ -353,7 +354,8 @@ const ProjectsPanel = () => {
   );
   /** @param {any} project - A project */
   const iconOf = project => sourceIcon(project, accounts.data?.accounts ?? []);
-  const [adding, setAdding] = useState(false);
+  // At `?import=1`, so a link from elsewhere can open it.
+  const adding = isAdmin() && location.value.query.get('import') === '1';
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const list = projects.data?.projects ?? [];
@@ -367,7 +369,7 @@ const ProjectsPanel = () => {
   };
   /** Closes both dialogs. */
   const close = () => {
-    setAdding(false);
+    setQuery({ import: null });
     setEditing(null);
   };
   /** Closes the dialogs and reloads. */
@@ -377,7 +379,16 @@ const ProjectsPanel = () => {
   };
 
   return html`<div class="stack">
-    <${AddButton} label="Import project" onClick=${() => setAdding(true)} />
+    ${
+      isAdmin()
+        ? html`<${SectionHeader}>
+            <${AddButton}
+              label="Import project"
+              onClick=${() => setQuery({ import: '1' })}
+            />
+          <//>`
+        : null
+    }
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${Loaded}
       loading=${projects.loading}

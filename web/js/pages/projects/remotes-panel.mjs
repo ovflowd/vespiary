@@ -12,6 +12,7 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
+  SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -202,7 +203,11 @@ export const RemotesPanel = () => {
   const list = remotes.data?.remotes ?? [];
 
   return html`<div class="stack">
-    <${AddButton} label="Add remote" onClick=${() => setAdding(true)} />
+    <${SectionHeader}
+      description="SFTP servers, SCP servers and Samba shares to import folders from."
+    >
+      <${AddButton} label="Add remote" onClick=${() => setAdding(true)} />
+    <//>
     <${ErrorNotice} error=${remotes.error} retry=${remotes.reload} />
     <${Loaded}
       loading=${remotes.loading}

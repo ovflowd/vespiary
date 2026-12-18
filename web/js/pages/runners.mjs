@@ -9,9 +9,10 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
+  SectionHeader,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
-import { splitFix } from '../lib/checks.mjs';
+import { checkStatus, splitFix } from '../lib/checks.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
@@ -25,16 +26,17 @@ import { PoolForm } from './runners/pool-form.mjs';
 const RUNNERS_REFRESH_MS = 15_000;
 
 /**
- * A check of `runners doctor` as a row of the checks list: it passed or
- * failed, and a command its detail names is offered to copy.
+ * A check of `runners doctor` as a row of the checks list, with its status,
+ * and a command its detail names offered to copy.
  *
- * @param {{ name: string, ok: boolean, detail: string }} check - The check
+ * @param {{ name: string, ok: boolean, detail: string, status?: string }}
+ * check - The check
  * @returns {CheckItem} The row
  */
 const runnerCheck = check => ({
   key: check.name,
   name: check.name,
-  status: check.ok ? 'ok' : 'fail',
+  status: checkStatus(check.status ?? (check.ok ? 'ok' : 'fail')),
   ...splitFix(check.detail),
 });
 
@@ -144,11 +146,9 @@ export const RunnersPanel = () => {
   };
 
   return html`<div class="stack">
-    <div class="row between">
-      <p class="muted">
-        Self-hosted runner pools on your nodes. Each slot runs as its own user.
-        Jobs that act on a runner session's requests wait for your approval.
-      </p>
+    <${SectionHeader}
+      description="Self-hosted runner pools on your nodes. Each slot runs as its own user. Jobs that act on a runner session's requests wait for your approval."
+    >
       <button
         type="button"
         class="primary"
@@ -156,7 +156,7 @@ export const RunnersPanel = () => {
       >
         <${Icon} name="plus" />Add pool
       </button>
-    </div>
+    <//>
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
       loading=${runners.loading}

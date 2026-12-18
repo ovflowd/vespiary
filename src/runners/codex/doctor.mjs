@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { isAccessible, readTextFile } from '#core/fs.mjs';
 
+import { gradeInstall, NOT_NEEDED } from '../doctor-status.mjs';
 import { kindOptions } from '../kinds.mjs';
 import {
   CODEX_LOGIN_UNIT,
@@ -53,7 +54,7 @@ const manifestCheck = async path => {
 
     return {
       manifest: null,
-      check: check('codex install', false, ['', message]),
+      check: { ...check('codex install', false, ['', message]), stale: true },
     };
   }
 };
@@ -73,10 +74,15 @@ const serverUnitCheck = text => {
     return check(name, false, ['', 'missing']);
   }
 
-  return check(name, text.includes('codex-credential'), [
-    'installed',
-    'installed before root handed out its MCP token: run sudo vespiary install runners --kind codex again',
-  ]);
+  const current = text.includes('codex-credential');
+
+  return {
+    ...check(name, current, [
+      'installed',
+      'installed before root handed out its MCP token: run sudo vespiary install runners --kind codex again',
+    ]),
+    stale: !current,
+  };
 };
 
 /**
@@ -149,7 +155,8 @@ const poolChecks = (pool, slots) => {
 
 /**
  * Checks what this node needs for Codex runners: the setting, the install
- * and each pool's sign-ins. Never runs Codex.
+ * and each pool's sign-ins. What is missing fails only once a pool should
+ * run. Never runs Codex.
  *
  * @param {{ enabled: boolean, manifest: string }} settings - The
  * `runners.codex` settings
@@ -162,18 +169,28 @@ const poolChecks = (pool, slots) => {
  */
 export const codexDoctor = async (settings, pools, where = {}) => {
   const read = await manifestCheck(settings.manifest);
+  const needing = pools.map(entry => entry.pool);
+  const [enabled, install] = gradeInstall(
+    [
+      check('codex enabled', settings.enabled, [
+        'runners.codex.enabled is on (experimental)',
+        'runners.codex.enabled is off: no Codex instance runs',
+      ]),
+      read.check,
+    ],
+    needing
+  );
   const checks = [
-    check('codex enabled', settings.enabled, [
-      'runners.codex.enabled is on (experimental)',
-      'runners.codex.enabled is off: no Codex instance runs',
-    ]),
-    read.check,
+    enabled,
+    read.manifest === null && install.status === 'info'
+      ? { ...install, detail: `not installed: ${NOT_NEEDED}` }
+      : install,
   ];
 
   if (read.manifest) {
     const installed = await installChecks(read.manifest, where);
 
-    checks.push(...installed);
+    checks.push(...gradeInstall(installed, needing));
   }
 
   for (const { pool, slots } of pools) {
