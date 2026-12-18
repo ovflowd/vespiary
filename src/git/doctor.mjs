@@ -1,3 +1,4 @@
+import { scrubText } from '#core/scrub.mjs';
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
 import { cliHealth } from './cli-tokens.mjs';
@@ -51,7 +52,7 @@ const profileCheck = async (services, profile) => {
   if (profile.lastCheck) {
     const { status, detail } = profile.lastCheck;
 
-    return { id, label, status, detail };
+    return { id, label, status, detail: scrubText(detail, 500) };
   }
 
   return profile.signing === 'none'
@@ -97,7 +98,12 @@ const accountCheck = (account, now) => {
     };
   }
 
-  return { id, label, status: lastCheck.status, detail: lastCheck.detail };
+  return {
+    id,
+    label,
+    status: lastCheck.status,
+    detail: scrubText(lastCheck.detail),
+  };
 };
 
 /**

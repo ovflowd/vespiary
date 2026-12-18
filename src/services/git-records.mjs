@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { scrubRecord } from '#core/scrub.mjs';
 import { ACCOUNT_METHODS, HOST_TYPES, SIGNING_KINDS } from '#git/constants.mjs';
 
 import { fromFlag, fromJson, num } from './utils.mjs';
@@ -161,6 +162,30 @@ export const mappingSet = z.strictObject({
   tools: z.boolean().default(false),
 });
 
+export const CHECK_VERSION = 1;
+
+/**
+ * Unversioned checks can contain opaque credentials in any host-provided field.
+ *
+ * @param {unknown} raw - Stored check
+ * @returns {GitCheck | null} Public check fields
+ */
+const readCheck = raw => {
+  const stored = fromJson(raw, null);
+  if (
+    !stored ||
+    !['ok', 'warn', 'fail', 'info'].includes(stored.status) ||
+    !Number.isFinite(stored.at)
+  ) {
+    return null;
+  }
+  const { version, ...check } = stored;
+  if (version !== CHECK_VERSION) {
+    return { status: check.status, at: check.at, detail: 're-run check' };
+  }
+  return scrubRecord(check);
+};
+
 /**
  * Maps a `git_accounts` row, with its secret ref for in-process use.
  *
@@ -182,7 +207,7 @@ export const toAccount = row => ({
   secretRef: row.secret_ref ?? null,
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
-  lastCheck: fromJson(row.last_check, null),
+  lastCheck: readCheck(row.last_check),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -208,7 +233,7 @@ export const toProfile = row => ({
   githubUser: row.github_user ?? null,
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
-  lastCheck: fromJson(row.last_check, null),
+  lastCheck: readCheck(row.last_check),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });

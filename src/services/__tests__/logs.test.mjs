@@ -70,6 +70,9 @@ describe('safe log data', () => {
   });
 
   it('takes out tokens in other forms', () => {
+    const echoed =
+      'Authorization: hidden Bearer hidden Basic hidden x-access-token:hidden https://hidden:hidden@host ghp_hidden gho_hidden ghu_hidden ghs_hidden github_pat_hidden glpat-hidden-more';
+    assert.doesNotMatch(JSON.stringify(safeLogData({ echoed })), /hidden/);
     const text = scrubText(
       'GITHUB_TOKEN=ghp_abc123 token ghp_def456 api_key=s3cret ' +
         'https://api.telegram.org/bot123:AAbb-cc/getMe ' +

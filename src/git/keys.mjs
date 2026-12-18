@@ -55,7 +55,7 @@ const run = async (command, args, options = {}) => {
   });
   if (result.code !== 0) {
     if (result.errorCode === 'ENOENT') {
-      throw unavailable(`${command} is not installed on this node`);
+      throw unavailable('key tool is not installed on this node');
     }
 
     throw invalid(
@@ -329,11 +329,8 @@ export const signGpg = (tools, { privateKey, keyId, data }) =>
       `${dataFile}.asc`,
       dataFile,
     ]);
-    const status = stderr
-      .split('\n')
-      .filter(line => line.startsWith('[GNUPG:] '))
-      .join('\n');
-    if (!status.includes(GPG_SIG_CREATED)) {
+    const status = stderr.split('\n').find(line => GPG_SIG_CREATED.test(line));
+    if (!status) {
       throw invalid('gpg did not sign');
     }
 

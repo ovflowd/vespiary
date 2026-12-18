@@ -462,6 +462,11 @@ Each release's notes are its section of this file (see
   Jobs can run the full test suite even when the sandbox exposes host process IDs through
   `/proc`, without Vespiary incorrectly reporting them as dead.
 
+- Git checks and sign-ins, runner startup, account cooldowns, agent failures, signing tools and
+  file remotes redact credentials in diagnostics. Stored checks and failure records are also
+  scrubbed when read. Repository imports reject credential-bearing clone URLs, and Git signing
+  validates the signature and status before forwarding them.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

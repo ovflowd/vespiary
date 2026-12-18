@@ -4,6 +4,7 @@ import { accountProviderId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
 import {
@@ -100,7 +101,7 @@ const toAccount = async ({ secretsService }, row) => {
     limits: fromJson(row.limits, {}),
     createdAt: Number(row.created_at),
     lastUsedAt: num(row.last_used_at),
-    lastError: row.last_error ?? null,
+    lastError: scrubText(row.last_error ?? '', ACCOUNT_ERROR_MAX) || null,
     lastErrorAt: num(row.last_error_at),
     cooldownUntil: num(row.cooldown_until),
   };
@@ -413,7 +414,7 @@ const setError = async ({ store, clock }, id, error) => {
   await store.run(
     'UPDATE accounts SET last_error = ?, last_error_at = ? WHERE id = ?',
     [
-      error === null ? null : error.slice(0, ACCOUNT_ERROR_MAX),
+      error === null ? null : scrubText(error, ACCOUNT_ERROR_MAX),
       error === null ? null : clock.now(),
       id,
     ]

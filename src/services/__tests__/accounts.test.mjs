@@ -11,6 +11,39 @@ beforeEach(async () => {
 afterEach(() => t.cleanup());
 
 describe('accounts service', () => {
+  it('hides multiline headers on write and legacy reads', async () => {
+    const { accounts } = t.services;
+    const secret = 'fake+/key\nsecond';
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'fake',
+      authKind: 'api_key',
+      secret,
+    });
+    for (const header of [
+      'x-api-key:',
+      'api-key:',
+      'anthropic-api-key:',
+      'openai-api-key:',
+      'x-goog-api-key:',
+      'Authorization: Bearer',
+      'Proxy-Authorization:',
+      'Cookie:',
+      'Bearer',
+    ]) {
+      const error = `failed: ${header} fake-first\r\n fake-second\nthird-line`;
+      await accounts.setCooldown(id, { until: t.clock.now() + 1000, error });
+      const row = await t.store.get('SELECT last_error FROM accounts');
+      assert.doesNotMatch(row?.last_error, /fake-first|fake-second|third-line/);
+      await t.store.run('UPDATE accounts SET last_error = ?', [error]);
+      const listed = await accounts.list();
+      assert.doesNotMatch(
+        JSON.stringify(listed),
+        /fake-first|fake-second|third-line/
+      );
+    }
+  });
+
   it('stores the credential encrypted and exposes only whether it is set', async () => {
     const account = await t.services.accounts.create({
       provider: 'claude',
@@ -135,6 +168,29 @@ describe('accounts service', () => {
       later.map(account => account.label),
       ['c', 'b', 'a']
     );
+  });
+
+  it('scrubs provider cooldown errors in storage and legacy listings', async () => {
+    const { accounts } = t.services;
+    const a = await accounts.create({
+      provider: 'claude',
+      label: 'test',
+      authKind: 'api_key',
+      secret: 'fake',
+    });
+    const error = 'Authorization: Bearer opaqueCooldown';
+    await accounts.setCooldown(a.id, { until: t.clock.now() + 1000, error });
+    const stored = await t.store.get(
+      'SELECT last_error FROM accounts WHERE id = ?',
+      [a.id]
+    );
+    assert.doesNotMatch(JSON.stringify(stored), /opaqueCooldown/);
+    await t.store.run('UPDATE accounts SET last_error = ? WHERE id = ?', [
+      error,
+      a.id,
+    ]);
+    const listed = await accounts.list();
+    assert.doesNotMatch(JSON.stringify(listed), /opaqueCooldown/);
   });
 
   it('rules a usage-limited account out until its reset, and reports exhausted providers', async () => {

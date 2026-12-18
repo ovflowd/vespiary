@@ -569,6 +569,43 @@ describe('git sign-in with gh or glab', () => {
     }
   });
 
+  for (const hostType of /** @type {const} */ (['github', 'gitlab'])) {
+    it(`scrubs a ${hostType} CLI token when storing the sign-in fails`, async () => {
+      await using t = await createTestServices();
+      const token = 'opaqueLoginSecret';
+      const home = await makeHome({ token });
+      const devices = flows(
+        {
+          ...t.services,
+          git: {
+            ...t.services.git,
+            createAccount: async () => {
+              throw new Error(
+                `could not save ${token} Authorization: Basic leaked`
+              );
+            },
+          },
+        },
+        home
+      );
+      try {
+        const started = await devices.start('admin', {
+          label: 'me',
+          host: `${hostType}.com`,
+          hostType,
+          method: 'cli',
+        });
+        const ended = await settle(devices, started.id);
+        assert.equal(ended.state, 'failed');
+        assert.match(ended.detail, /could not save/);
+        assert.doesNotMatch(JSON.stringify(ended), /opaqueLoginSecret|leaked/);
+      } finally {
+        devices.stop();
+        await rm(home, { recursive: true, force: true });
+      }
+    });
+  }
+
   it('refuses a label that holds another kind of account', async () => {
     await using t = await createTestServices();
     const home = await makeHome();

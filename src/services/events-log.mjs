@@ -1,6 +1,7 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { every } from '#core/schedule.mjs';
-import { deliveryData } from '#services/logs.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
+import { deliveryData, scrubActor } from '#services/logs.mjs';
 
 import {
   EVENT_LIST_LIMIT,
@@ -33,6 +34,21 @@ import {
  */
 
 /**
+ * Preserve the actor prefix on stored notifications while scrubbing the label.
+ *
+ * @param {Row} row - Stored event
+ * @returns {Record<string, unknown>} Safe event data
+ */
+const storedData = row => {
+  const data = deliveryData(row.type, fromJson(row.data, {}));
+  const clean = scrubRecord(data);
+  if (row.type === 'messaging.notify' && typeof data.by === 'string') {
+    clean.by = scrubActor(data.by);
+  }
+  return clean;
+};
+
+/**
  * Maps an `events` row.
  *
  * @param {Row} row - The row
@@ -45,7 +61,7 @@ const toEvent = row => ({
   nodeId: row.node_id,
   subjectKind: row.subject_kind ?? null,
   subjectId: row.subject_id ?? null,
-  data: deliveryData(row.type, fromJson(row.data, {})),
+  data: storedData(row),
   level: num(row.level),
 });
 

@@ -2,19 +2,20 @@ import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
 import { apiBase, authHeader } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { accountView, assertJobTools } from '#git/job-tools.mjs';
+import { knownSecrets } from '#git/known-secrets.mjs';
 import {
   appJwt,
   mintedToken,
   mintInstallationToken,
   revokeInstallationToken,
 } from '#git/minting.mjs';
-import { parseRemote, safeSource } from '#git/remote.mjs';
+import { parseRemote, safeRemote } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
-import { scrubText } from '#services/logs.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -40,7 +41,8 @@ import {
  * @property {string} home - VESPIARY_HOME, for credential helpers
  */
 
-const REPOS_KEY = 'repos';
+// Ignore legacy listings cached before clone credentials were rejected.
+const REPOS_KEY = 'repos-v3';
 // Each installation costs a token mint and its own listing.
 const MAX_INSTALLATIONS = 200;
 
@@ -150,6 +152,7 @@ const fetchRepos = async (deps, account) => {
   }
 
   const { token, apiHost } = await httpsToken(deps, account);
+  const secret = await accountSecret(deps.services, account);
 
   return listRepos(
     {
@@ -157,7 +160,8 @@ const fetchRepos = async (deps, account) => {
       base: /** @type {string} */ (apiBase(account)),
       auth: authHeader(account, token),
     },
-    kind
+    kind,
+    knownSecrets(account, secret)
   );
 };
 
@@ -279,17 +283,20 @@ export const transportFor = async (deps, account, repo) => {
  * @returns {Promise<BranchList>} The branches and the default
  */
 const lsRemoteBranches = async (deps, account, url) => {
-  if (!safeSource(url)) {
-    throw invalid('use a credential-free Git URL');
+  const secret = await accountSecret(deps.services, account);
+  if (!safeRemote(url, knownSecrets(account, secret))) {
+    throw invalid('unsafe repository URL');
   }
   const repo = parseRemote(url);
 
   if (!repo) {
-    throw invalid(`${url} is not a git URL Vespiary can reach`);
+    throw invalid(`${scrubText(url)} is not a git URL Vespiary can reach`);
   }
 
   if (repo.host !== account.host) {
-    throw invalid(`${url} is not on ${account.host}, ${account.label}'s host`);
+    throw invalid(
+      `${scrubText(url)} is not on ${account.host}, ${account.label}'s host`
+    );
   }
 
   const { transport, checkCurrent } = await transportFor(deps, account, repo);
@@ -312,7 +319,7 @@ const lsRemoteBranches = async (deps, account, url) => {
 
     if (result.code !== 0) {
       throw invalid(
-        `git could not read ${url} with ${account.label}: ${scrubText((result.error ?? result.stderr).trim(), 300)}`
+        `git could not read ${scrubText(url)} with ${account.label}: ${scrubText((result.error ?? result.stderr).trim(), 300, transport?.kind === 'https' ? transport.password : null)}`
       );
     }
 
@@ -454,6 +461,10 @@ export const importGitProject = async (deps, input) => {
   const data = parseInput(importSchema, input, 'import');
   const account = await deps.services.git.getAccount(data.account);
   const { source, push } = await cloneUrl(deps, account, data.repo);
+  const secret = await accountSecret(deps.services, account);
+  if (!safeRemote(source, knownSecrets(account, secret))) {
+    throw invalid('unsafe repository URL');
+  }
   if (data.tools) {
     assertJobTools({ account, repo: parseRemote(source) });
   }

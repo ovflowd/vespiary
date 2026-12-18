@@ -1,4 +1,6 @@
 import { VespiaryError } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from './constants.mjs';
 
@@ -27,25 +29,65 @@ import { HOST_TIMEOUT_MS } from './constants.mjs';
  * @param {string} text - Host response
  * @param {string | undefined} credential - The authorization credential
  * @param {number} status - HTTP status
+ * @param {(message:string)=>string} diagnostic - Scrub a host message
  * @returns {any} Parsed response or null
  */
-const responseBody = (text, credential, status) => {
-  let parsed;
-  try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    parsed = null;
-  }
-
+const responseBody = (text, credential, status, diagnostic) => {
+  const parsed = parseJsonOrNull(text);
   if (
     credential &&
     status >= 300 &&
     JSON.stringify(parsed).includes(JSON.stringify(credential).slice(1, -1))
   ) {
-    parsed = null;
+    return { message: '[redacted]' };
+  }
+
+  for (const field of ['message', 'error_description', 'error']) {
+    if (parsed?.[field] !== undefined) {
+      parsed[field] =
+        typeof parsed[field] === 'string'
+          ? diagnostic(parsed[field])
+          : undefined;
+    }
   }
 
   return parsed;
+};
+
+/**
+ * Device codes can be short and echoed as standalone words in OAuth
+ * errors. Keep that protocol-specific rule out of generic diagnostics.
+ * @param {string} message - Host error
+ * @param {string} [code] - Code sent to the token endpoint
+ * @returns {string} Diagnostic without standalone short codes
+ */
+const maskDeviceCode = (message, code) =>
+  code && code.length < 8
+    ? message.replaceAll(/[^\s"',;]+/g, word =>
+        word === code ? '[redacted]' : word
+      )
+    : message;
+
+/**
+ * @param {HostRequest} request - Host request
+ * @param {string | undefined} credential - Authorization credential
+ * @returns {(message:string)=>string} Scrubber for this request
+ */
+const diagnosticsFor = (request, credential) => {
+  const form = request.form ?? {};
+  const secrets = [
+    credential,
+    form.device_code,
+    form.client_secret,
+    form.refresh_token,
+  ];
+  /**
+   * @param {string} message - Host error
+   * @returns {string} Sanitized diagnostic
+   */
+  const diagnostic = message =>
+    scrubText(maskDeviceCode(message, form.device_code), 200, ...secrets);
+  return diagnostic;
 };
 
 /**
@@ -80,7 +122,8 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
     body = JSON.stringify(request.body);
   }
 
-  const credential = headers.authorization?.split(' ')[1];
+  const credential = headers.authorization?.replace(/^\S+\s+/, '');
+  const diagnostic = diagnosticsFor(request, credential);
   let response;
   let text;
   try {
@@ -107,13 +150,11 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
     }
     throw new VespiaryError(
       'E_UNAVAILABLE',
-      `${new URL(url).host} did not answer: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
+      `${new URL(url).host} did not answer: ${diagnostic(error instanceof Error ? error.message : String(error))}`
     );
   }
 
-  const parsed = responseBody(text, credential, response.status);
-
+  const parsed = responseBody(text, credential, response.status, diagnostic);
   return { status: response.status, body: parsed, headers: response.headers };
 };
 
@@ -129,7 +170,7 @@ export const hostError = response => {
     value => typeof value === 'string'
   );
 
-  return `HTTP ${response.status}${message ? `: ${String(message).slice(0, 200)}` : ''}`;
+  return `HTTP ${response.status}${message ? `: ${scrubText(message, 200)}` : ''}`;
 };
 
 /**

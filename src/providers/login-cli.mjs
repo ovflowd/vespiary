@@ -4,6 +4,7 @@ import { which } from '#cli/system.mjs';
 import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { ACCOUNT_HOME_MODE } from './constants.mjs';
@@ -137,8 +138,7 @@ export const startCli = async (deps, account, flow) => {
   } catch (error) {
     const reason = /** @type {Error} */ (error).message;
     throw unavailable(
-      `cannot start the ${adapter.label} sign-in: ${reason}`,
-      error
+      `cannot start the ${adapter.label} sign-in: ${scrubText(reason)}`
     );
   }
 };

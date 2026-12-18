@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { INSPECT_BATCH, PROBE_TIMEOUT_MS } from './constants.mjs';
 import { parseSmbListing, parseSmbStat } from './listing.mjs';
@@ -155,7 +156,7 @@ const unreadable = (op, stdout) => {
 
     if (!match || pathProblem(path, { smb: true }) !== null) {
       throw unavailable(
-        `pull on ${op.remote.name} failed: ${line.trim().slice(0, 500)}`
+        `pull on ${op.remote.name} failed: ${scrubText(line.trim(), 500, op.password)}`
       );
     }
 

@@ -522,7 +522,7 @@ export const startCliLogin = async (host, input, options = {}) => {
       throw error;
     }
 
-    throw unavailable(`cannot start ${cli}`, error);
+    throw unavailable(`cannot start ${cli}: install it first`);
   }
 
   const run = { command: found, cli, name, dir, flow, terminal };

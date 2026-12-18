@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { MODEL_REJECTION } from '#providers/limits.mjs';
-import { scrubText } from '#services/logs.mjs';
 
 import {
   ACTIVE_STATES_SQL,
@@ -143,7 +143,7 @@ export const applyFailure = async (deps, row, failure) => {
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
-  const error = scrubText(failure.error, Infinity).slice(0, JOB_ERROR_MAX);
+  const error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected =
     !usageLimited &&
     failure.retryable &&

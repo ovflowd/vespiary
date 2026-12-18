@@ -1,5 +1,6 @@
 import { missingCliMessage } from '#core/cli-missing.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { accountHome } from './accounts.mjs';
 import {
@@ -127,7 +128,7 @@ const testApiKey = async (adapter, doFetch, key) => {
   } catch (error) {
     return {
       ok: false,
-      detail: `could not reach ${host}: ${/** @type {Error} */ (error).message}`,
+      detail: `could not reach ${host}: ${scrubText(/** @type {Error} */ (error).message, 300, key)}`,
     };
   }
 };

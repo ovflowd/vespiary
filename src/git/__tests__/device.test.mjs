@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { inspect } from 'node:util';
 
 import { createDeviceFlows } from '#git/device.mjs';
 import { hostRequest } from '#git/http.mjs';
@@ -246,6 +247,40 @@ describe('git device sign-in', () => {
       ['cancelled', 'cancelled']
     );
     assert.deepEqual(accounts, []);
+  });
+
+  it('keeps echoed device credentials out of poll warnings and their causes', async () => {
+    await using t = await createTestServices();
+    const host = github([]);
+    const warnings = /** @type {string[]} */ ([]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: {
+        fetch: async (url, init) => {
+          if (url.endsWith('access_token')) {
+            throw new Error(
+              'device dev-123 failed with Authorization: Basic leaked'
+            );
+          }
+
+          return host.fetch(url, init);
+        },
+        now: () => NOW,
+      },
+      log: {
+        warn: (/** @type {unknown} */ data) => warnings.push(inspect(data)),
+      },
+    });
+    const start = await devices.start('admin', {
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: 'Iv1.abc',
+    });
+    await devices.pollNow(start.id, 'admin');
+    devices.stop();
+    assert.match(warnings.join(), /redacted/);
+    assert.doesNotMatch(warnings.join(), /dev-123|leaked/);
   });
 
   it('ends on a denial, can be cancelled, and refuses hosts without the flow', async () => {

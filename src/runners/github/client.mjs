@@ -1,6 +1,7 @@
 import { createSign } from 'node:crypto';
 
 import { VespiaryError } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
@@ -52,12 +53,14 @@ export const appJwt = (app, now) => {
  * GitHub's own words for an error, bounded.
  *
  * @param {any} body - The answer's body
+ * @param {string} [token] - The credential sent
  * @returns {string} The message
  */
-const messageOf = body =>
-  String(typeof body?.message === 'string' ? body.message : 'no message').slice(
-    0,
-    MAX_MESSAGE
+const messageOf = (body, token) =>
+  scrubText(
+    typeof body?.message === 'string' ? body.message : 'no message',
+    MAX_MESSAGE,
+    token
   );
 
 /**
@@ -102,13 +105,14 @@ export const rateLimitWait = (response, now) => {
  *
  * @param {string} what - The call, as `METHOD path`
  * @param {ApiResponse} response - The answer
- * @param {{ need?: string, now: number }} context - The permission the call
+ * @param {{ need?: string, now: number, auth: string | null }} context - The permission the call
  * needs and the time
  * @returns {VespiaryError} The error
  */
-const apiError = (what, response, { need, now }) => {
+const apiError = (what, response, { need, now, auth }) => {
   const wait = rateLimitWait(response, now);
-  const message = messageOf(response.body);
+  const token = auth?.replace(/^\S+\s+/, '');
+  const message = messageOf(response.body, token);
   const accepted = response.headers.get('x-accepted-github-permissions');
 
   if (wait !== null) {
@@ -128,7 +132,9 @@ const apiError = (what, response, { need, now }) => {
 
   if (response.status === 403 || response.status === 404) {
     const missing = need ? `missing permission ${need}` : 'missing permission';
-    const hint = accepted ? `; GitHub accepts: ${accepted}` : '';
+    const hint = accepted
+      ? `; GitHub accepts: ${scrubText(accepted, MAX_MESSAGE, token)}`
+      : '';
 
     return new VespiaryError(
       response.status === 403 ? 'E_FORBIDDEN' : 'E_NOT_FOUND',
@@ -181,6 +187,8 @@ const send = async (deps, request) => {
     headers['content-type'] = 'application/json';
   }
 
+  const token = request.auth?.replace(/^\S+\s+/, '');
+  let text;
   let response;
 
   try {
@@ -192,16 +200,16 @@ const send = async (deps, request) => {
       redirect: 'error',
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
+    text = await response.text();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
 
     throw new VespiaryError(
       'E_UNAVAILABLE',
-      `GitHub unreachable on ${request.method} ${request.path}: ${reason}`
+      `GitHub unreachable on ${request.method} ${request.path}: ${scrubText(reason, MAX_MESSAGE, token)}`
     );
   }
 
-  const text = await response.text();
   const body = parseJsonOrNull(text);
 
   return { status: response.status, headers: response.headers, body };
@@ -235,6 +243,7 @@ export const createGithubClient = (deps, credential, scope) => {
     if (response.status >= 400) {
       throw apiError(`${request.method} ${request.path}`, response, {
         need: request.need,
+        auth: request.auth,
         now: deps.now(),
       });
     }

@@ -1,4 +1,5 @@
 import { readTail } from '#core/fs.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -58,11 +59,12 @@ const describeExit = (status, tail) => {
  * @param {TrackedJob} item - The job
  * @param {JobStatus | null} status - Its status, or null when the wrapper died
  * without one
- * @param {string} stderrTail - The end of the agent's stderr, or of the setup
+ * @param {string} rawTail - The end of the agent's stderr, or of the setup
  * log when setup failed
  * @returns {string} The failure
  */
-export const describeFailure = (item, status, stderrTail) => {
+export const describeFailure = (item, status, rawTail) => {
+  const stderrTail = scrubText(rawTail, Infinity, item.token);
   const tail = shortTail(stderrTail);
   const withTail = tail ? `: ${tail}` : '';
   if (item.stopping === 'timeout') {
@@ -74,7 +76,11 @@ export const describeFailure = (item, status, stderrTail) => {
   }
 
   if (status.reason === 'spawn-error') {
-    return status.error ?? 'could not start the agent';
+    return scrubText(
+      status.error ?? 'could not start the agent',
+      Infinity,
+      item.token
+    );
   }
 
   if (status.reason === 'setup-error') {
@@ -85,10 +91,14 @@ export const describeFailure = (item, status, stderrTail) => {
         .join('\n')
     );
 
-    return `${status.error ?? 'the setup command failed'}${said ? `: ${said}` : ''}`;
+    return scrubText(
+      `${status.error ?? 'the setup command failed'}${said ? `: ${said}` : ''}`,
+      Infinity,
+      item.token
+    );
   }
 
-  return describeExit(status, tail);
+  return scrubText(describeExit(status, tail), Infinity, item.token);
 };
 
 /**

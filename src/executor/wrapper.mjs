@@ -12,6 +12,7 @@ import {
   writeJsonAtomic,
 } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
   newestWindows,
@@ -314,7 +315,7 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
     exitCode: exit.code,
     signal: exit.signal,
     reason: finalReason,
-    error,
+    error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
     isError: output.isError,
     sessionId: output.sessionId,
     usage: output.usage.map(entry => ({
