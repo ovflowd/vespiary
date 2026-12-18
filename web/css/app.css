@@ -1015,9 +1015,6 @@ textarea {
   min-height: 6rem;
   resize: vertical;
 }
-.priority-input {
-  width: 5.5rem;
-}
 input[type='radio'] {
   width: 1.1rem;
   height: 1.1rem;
@@ -1593,6 +1590,35 @@ dialog header h2 {
   margin-bottom: 1rem;
   position: relative;
   overflow-x: auto;
+  scroll-padding-inline: 2rem;
+}
+/* An end the tabs scroll past fades out, whatever is behind the row. The
+   second layer keeps the line under the tabs whole. */
+.tabs[data-more] {
+  --fade-start: 0rem;
+  --fade-end: 0rem;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    ),
+    linear-gradient(#000, #000);
+  mask-size:
+    100% 100%,
+    100% 1px;
+  mask-position:
+    0 0,
+    0 100%;
+  mask-repeat: no-repeat;
+}
+.tabs[data-more~='start'] {
+  --fade-start: 2rem;
+}
+.tabs[data-more~='end'] {
+  --fade-end: 2rem;
 }
 .tabs [role='tab'] {
   border: 0;
@@ -1626,32 +1652,10 @@ dialog header h2 {
   border-bottom: 1px solid var(--border);
   margin-bottom: 1rem;
 }
-/* A shadow at each end the tabs scroll past shows the row goes on. Each
-   shadow stays at its edge; a cover in the page colour scrolls with the
-   tabs and hides it while the row is scrolled to that end. The shadows sit
-   a pixel in from the edge, where a cover rounded to whole pixels still
-   hides them. */
 .tab-bar > .tabs {
   min-width: 0;
   margin-bottom: 0;
   border-bottom: 0;
-  background:
-    linear-gradient(to right, var(--bg) 50%, transparent) left / 2rem 100%
-      no-repeat local,
-    linear-gradient(to left, var(--bg) 50%, transparent) right / 2rem 100%
-      no-repeat local,
-    radial-gradient(
-        farthest-side at 0 50%,
-        color-mix(in srgb, var(--text) 22%, transparent),
-        transparent
-      )
-      left 1px center / 0.75rem 100% no-repeat scroll,
-    radial-gradient(
-        farthest-side at 100% 50%,
-        color-mix(in srgb, var(--text) 22%, transparent),
-        transparent
-      )
-      right 1px center / 0.75rem 100% no-repeat scroll;
 }
 .tab-bar > button {
   flex: none;

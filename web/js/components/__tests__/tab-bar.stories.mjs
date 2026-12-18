@@ -4,7 +4,7 @@ import { expect, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { TabBar, TabLabel } from '../tab-bar.mjs';
 import { TabPanel } from '../tabs.mjs';
-import { Badge, StateBadge } from '../ui.mjs';
+import { Badge, Card, StateBadge } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -81,15 +81,67 @@ export const SelectedOutOfView = {
     const selected = /** @type {HTMLElement} */ (
       list.querySelector('[aria-selected="true"]')
     );
+    const fade =
+      2 *
+      Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     await waitFor(() => {
       expect(list.scrollLeft).toBeGreaterThan(0);
+      // Scrolled past the first tabs: that end fades out.
+      expect(list.dataset.more).toMatch(/\bstart\b/);
+      const more = list.dataset.more ?? '';
       const shown = list.getBoundingClientRect();
       const tab = selected.getBoundingClientRect();
-      expect(tab.left).toBeGreaterThanOrEqual(shown.left - 1);
+      // Clear of a faded end, so its name and underline stay whole.
+      const left = shown.left + (more.includes('start') ? fade : 0);
+      const right = shown.right - (more.includes('end') ? fade : 0);
+      expect(tab.left).toBeGreaterThanOrEqual(left - 1);
       // Whole when it fits; a tab wider than the row shows from its start.
-      if (tab.width <= shown.width) {
-        expect(tab.right).toBeLessThanOrEqual(shown.right + 1);
+      if (tab.width <= right - left) {
+        expect(tab.right).toBeLessThanOrEqual(right + 1);
       }
+    });
+  },
+};
+
+/**
+ * A tab in the middle of a row that scrolls both ways: it stays clear of
+ * both faded ends.
+ *
+ * @type {StoryObj<typeof TabBar>}
+ */
+export const SelectedMidRow = {
+  ...SelectedOutOfView,
+  args: { value: 'west' },
+  play: async context => {
+    const list = /** @type {HTMLElement} */ (
+      context.canvasElement.querySelector('[role="tablist"]')
+    );
+    await waitFor(() => expect(list.dataset.more).toBe('start end'));
+    await SelectedOutOfView.play?.(context);
+  },
+};
+
+/**
+ * Settings → Providers: tabs in a card, all of them fitting on a desktop.
+ * No end fades then, and when the row does scroll the fade is a mask, so
+ * the card's surface shows through instead of bands of the page colour.
+ *
+ * @type {StoryObj<typeof TabBar>}
+ */
+export const InCard = {
+  args: { value: 'main' },
+  render: args =>
+    html`<${Card} title="Providers">
+      <${Fleet} value=${args.value} count=${FLEET.length} />
+    <//>`,
+  play: async ({ canvasElement }) => {
+    const list = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tablist"]')
+    );
+    await expect(getComputedStyle(list).backgroundImage).toBe('none');
+    await waitFor(() => {
+      const scrolls = list.scrollWidth > list.clientWidth + 1;
+      expect(list.dataset.more).toBe(scrolls ? 'end' : undefined);
     });
   },
 };

@@ -9,6 +9,11 @@ import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  hostsSuffix,
+  providerShown,
+  useNodes,
+} from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { humanize, MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
 import { entryKeys, settingsPath } from '../../lib/settings-search.mjs';
@@ -149,29 +154,31 @@ const SectionNote = ({ path, entry }) =>
 
 /**
  * One tab per entry of a section edited per entry, such as per provider,
- * each with the number of its settings a search matched.
+ * each with the number of its settings a search matched. A provider only
+ * some nodes run names them.
  *
  * @param
- * {{ section: string, entries: string[], open: string, counts: Map<string, number>, query: string }}
- * props - The section, its entries, the open one, matches per entry and the
- * search
+ * {{ section: string, entries: string[], open: string, counts: Map<string, number>, query: string, nodes: any[] | null }}
+ * props - The section, its entries, the open one, matches per entry, the
+ * search and the cluster's nodes
  * @returns {Markup} The tab row
  */
-const EntryTabs = ({ section, entries, open, counts, query }) => {
+const EntryTabs = ({ section, entries, open, counts, query, nodes }) => {
   const tabs = entries.map(key => {
     const count = counts.get(key) ?? 0;
+    const name = `${humanize(key)}${hostsSuffix(key, nodes)}`;
 
     return {
       id: `${section}-${key}`,
       label: count
-        ? html`<${TabLabel} name=${humanize(key)}
+        ? html`<${TabLabel} name=${name}
             ><span class="count"
               >${count}<span class="sr-only"
                 >${count === 1 ? ' match' : ' matches'}</span
               ></span
             ><//
           >`
-        : humanize(key),
+        : name,
     };
   });
 
@@ -285,12 +292,35 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
 };
 
 /**
+ * The entries of a section to give a tab. A provider no node can run has
+ * none, unless the path or the search leads to it; its settings stay stored.
+ *
+ * @param
+ * {{ section: string, schema: any, tab?: string, matches?: SectionMatches }}
+ * props - The section, its JSON Schema, the tab the path names and what the
+ * search matched in the section
+ * @returns {{ nodes: any[] | null, entries: string[] | null }} The cluster's
+ * nodes, and the entries, or null for a section without tabs
+ */
+const useEntries = ({ section, schema, tab, matches }) => {
+  const nodes = useNodes(section === 'providers');
+  const entries =
+    entryKeys(schema)?.filter(
+      key =>
+        key === tab || matches?.entries.has(key) || providerShown(key, nodes)
+    ) ?? null;
+
+  return { nodes, entries };
+};
+
+/**
  * The fields of a section, or of its open entry behind one tab per entry.
  *
  * @param
- * {{ section: string, schema: any, draft: any, edit: (next: any) => void, open: string | null, entries: string[] | null, query: string, matches?: SectionMatches }}
+ * {{ section: string, schema: any, draft: any, edit: (next: any) => void, open: string | null, entries: string[] | null, query: string, matches?: SectionMatches, nodes: any[] | null }}
  * props - The section, its schema, the edited values and their change
- * handler, the open entry, every entry, the search and its matches here
+ * handler, the open entry, every entry shown, the search, its matches here
+ * and the cluster's nodes
  * @returns {Markup} The fields
  */
 const SectionFields = ({
@@ -302,6 +332,7 @@ const SectionFields = ({
   entries,
   query,
   matches,
+  nodes,
 }) => {
   if (!open || !entries) {
     return html`<${SchemaForm}
@@ -319,6 +350,7 @@ const SectionFields = ({
       open=${open}
       counts=${matches?.entries ?? new Map()}
       query=${query}
+      nodes=${nodes}
     />
     <${TabPanel} id=${`${section}-${open}`}>
       <${SchemaForm}
@@ -350,7 +382,7 @@ export const SectionEditor = ({
   query = '',
   matches,
 }) => {
-  const entries = entryKeys(schema);
+  const { nodes, entries } = useEntries({ section, schema, tab, matches });
   const open = useOpenTab({ section, entries, tab, query, matches });
   const { entry, draft, dirty, edit, discard, saved } =
     useSectionDraft(section);
@@ -392,6 +424,7 @@ export const SectionEditor = ({
       entries=${entries}
       query=${query}
       matches=${matches}
+      nodes=${nodes}
     />
     <${FormError} message=${form.error} />
     <${SectionActions}

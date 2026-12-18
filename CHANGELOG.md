@@ -230,6 +230,20 @@ Each release's notes are its section of this file (see
   timeout and grace period, and a satellite's silence limit and reconnect backoff, with today's
   values as defaults ([configuration.md](docs/configuration.md#cluster)).
 
+- Tab rows fade out at an end only while tabs are hidden past it, and the fade now shows what is
+  behind the row, so tabs in a card (Settings → Providers) no longer have dark bands at both ends.
+
+- MLX, which runs only on Apple-silicon Macs, is left out of Settings → Providers, the Agent CLIs
+  table and the provider pickers (queue a job, orchestrators, setup) when no node that runs agent
+  jobs runs macOS. With such a Mac in a Linux cluster it stays, named with where it runs ("MLX
+  (local) on node-4"). Its stored settings are kept, a picker still shows the provider already
+  picked, and a link or search that leads to its settings still opens them.
+
+- The Queue no longer has a Priority column with a number box on each row. A job with a priority
+  other than 0 has a **high** or **low** badge by its title, the number in its tooltip, and
+  **Priority** in its actions sets it in a small dialog. The move buttons say that passing a job
+  of another priority takes its priority. The CLI, chat and API are unchanged.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

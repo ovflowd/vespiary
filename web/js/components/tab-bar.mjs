@@ -26,7 +26,12 @@ const revealSelected = list => {
     return;
   }
 
-  const shown = list.getBoundingClientRect();
+  const rect = list.getBoundingClientRect();
+  // Clear of the 2rem end fades. At the row's true ends the scroll stops
+  // short of that, and no fade is drawn there.
+  const fade =
+    2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const shown = { left: rect.left + fade, right: rect.right - fade };
   const box = tab.getBoundingClientRect();
   // Whole pixels, so a fraction of the tab's edge is never left out. A tab
   // wider than the row keeps its start in view: its name is what matters.

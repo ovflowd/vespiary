@@ -65,8 +65,10 @@ sessions, or add a passkey for a new device: an owner sends them an invite for t
 ## Queue and jobs
 
 The Queue's Active tab lists running, queued and parked jobs; History pages through finished ones,
-with filters. You can queue a job, move one up, down, to the top or bottom, set its priority, and
-cancel, park, resume, retry or rerun it, clear the queue and delete history.
+with filters. You can queue a job, move one up, down, to the top or bottom (passing a job of another
+priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
+**high** or **low** badge), and cancel, park, resume, retry or rerun it, clear the queue and delete
+history.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with

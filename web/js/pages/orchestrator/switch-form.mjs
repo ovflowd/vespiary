@@ -9,18 +9,13 @@ import {
 } from '../../components/fields.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { PROVIDERS } from '../../lib/constants.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-const PROVIDER_OPTIONS = PROVIDERS.map(item => ({
-  value: item.id,
-  label: item.label,
-}));
 
 const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux (long-lived session)' },
@@ -58,13 +53,15 @@ const offerRestart = async id => {
  * - The edited section and its setter
  * @returns {Markup} The fields
  */
-const SwitchFields = ({ draft, set }) =>
-  html`<div class="form-grid">
+const SwitchFields = ({ draft, set }) => {
+  const nodes = useNodes();
+
+  return html`<div class="form-grid">
       <${SelectField}
         label="Provider"
         value=${draft.provider}
         onChange=${(/** @type {string} */ value) => set('provider', value)}
-        options=${PROVIDER_OPTIONS}
+        options=${providerOptions(nodes, draft.provider)}
       />
       <${TextField}
         label="Model"
@@ -85,6 +82,7 @@ const SwitchFields = ({ draft, set }) =>
       checked=${draft.enabled}
       onChange=${(/** @type {boolean} */ value) => set('enabled', value)}
     />`;
+};
 
 /**
  * Provider, model, mode and switch of one orchestrator; a change takes effect

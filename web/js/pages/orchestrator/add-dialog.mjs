@@ -3,16 +3,11 @@ import { useState } from 'preact/hooks';
 import { DialogActions, Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
 import { api } from '../../lib/api.mjs';
-import { PROVIDERS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-const PROVIDER_OPTIONS = PROVIDERS.map(item => ({
-  value: item.id,
-  label: item.label,
-}));
 
 const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux (long-lived session)' },
@@ -33,6 +28,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
     model: '',
     mode: 'tmux',
   });
+  const nodes = useNodes();
   /**
    * @param {string} key - The field
    * @param {string} value - Its new value
@@ -73,7 +69,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       label="Provider"
       value=${draft.provider}
       onChange=${(/** @type {string} */ value) => set('provider', value)}
-      options=${PROVIDER_OPTIONS}
+      options=${providerOptions(nodes, draft.provider)}
     />
     <${TextField}
       label="Model"

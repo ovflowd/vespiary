@@ -9,10 +9,10 @@ import {
 import { ProviderStatus } from '../../components/providers.mjs';
 import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { PROVIDERS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -32,11 +32,6 @@ import { toast } from '../../lib/toast.mjs';
  */
 
 /** @typedef {(key: keyof AgentsDraft) => (value: string) => void} DraftSetter */
-
-const PROVIDER_OPTIONS = PROVIDERS.map(item => ({
-  value: item.id,
-  label: item.label,
-}));
 
 const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux session' },
@@ -85,17 +80,17 @@ const patchOf = draft => ({
 /**
  * The orchestrator's provider, model and mode.
  *
- * @param {{ draft: AgentsDraft, set: DraftSetter }} props - The form values and
- * a setter factory
+ * @param {{ draft: AgentsDraft, set: DraftSetter, nodes: any[] | null }}
+ * props - The form values, a setter factory and the cluster's nodes
  * @returns {Markup} The fieldset
  */
-const OrchestratorFields = ({ draft, set }) =>
+const OrchestratorFields = ({ draft, set, nodes }) =>
   html`<${Fieldset} legend="Orchestrator" grid=${true}>
     <${SelectField}
       label="Provider"
       value=${draft.orchestratorProvider}
       onChange=${set('orchestratorProvider')}
-      options=${PROVIDER_OPTIONS}
+      options=${providerOptions(nodes, draft.orchestratorProvider)}
     />
     <${TextField}
       label="Model"
@@ -115,17 +110,17 @@ const OrchestratorFields = ({ draft, set }) =>
 /**
  * The swarm's provider, model and concurrency.
  *
- * @param {{ draft: AgentsDraft, set: DraftSetter }} props - The form values and
- * a setter factory
+ * @param {{ draft: AgentsDraft, set: DraftSetter, nodes: any[] | null }}
+ * props - The form values, a setter factory and the cluster's nodes
  * @returns {Markup} The fieldset
  */
-const SwarmFields = ({ draft, set }) =>
+const SwarmFields = ({ draft, set, nodes }) =>
   html`<${Fieldset} legend="Swarm" grid=${true}>
     <${SelectField}
       label="Provider"
       value=${draft.swarmProvider}
       onChange=${set('swarmProvider')}
-      options=${PROVIDER_OPTIONS}
+      options=${providerOptions(nodes, draft.swarmProvider)}
     />
     <${TextField}
       label="Model"
@@ -156,6 +151,7 @@ export const AgentsStep = () => {
   const [draft, setDraft] = useState(/** @type {AgentsDraft | null} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const [saved, setSaved] = useState(false);
+  const nodes = useNodes();
 
   useEffect(() => {
     if (orchestrator.data && swarm.data && !draft) {
@@ -198,8 +194,8 @@ export const AgentsStep = () => {
       They can use different providers, like Claude Code orchestrating a Codex
       swarm.
     </p>
-    <${OrchestratorFields} draft=${draft} set=${set} />
-    <${SwarmFields} draft=${draft} set=${set} />
+    <${OrchestratorFields} draft=${draft} set=${set} nodes=${nodes} />
+    <${SwarmFields} draft=${draft} set=${set} nodes=${nodes} />
     <${ProviderStatus} />
     <p class="muted small">
       If a provider is not logged in yet, add a CLI-login account in the next
