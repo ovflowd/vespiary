@@ -3,7 +3,7 @@ import { READ_ROLES } from '#api/constants.mjs';
 import { authOf, validate } from '#api/helpers.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
-import { TOKEN_BINDINGS } from '#services/constants.mjs';
+import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '#services/constants.mjs';
 
 import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
 import { PRIMARY_FEATURES } from './constants.mjs';
@@ -12,7 +12,7 @@ import { joinBody, nodeBody } from './schemas.mjs';
 import { getTunnelHub } from './tunnel-hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
-/** @import { RouteSpec } from '#api/types.d.ts' */
+/** @import { Auth, RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { PrimaryInfo } from './types.d.ts' */
 
@@ -115,7 +115,61 @@ const assertJoinable = async (ctx, { nodeId, tokenId, bound }) => {
 };
 
 /**
- * Registers a satellite and binds its token to the node id.
+ * The platform a satellite joins as. The primary leases by it (a Mac gets
+ * local-model jobs only), and a job on a Mac runs as the daemon's user and can
+ * read the node token, so the token's later word cannot change it: the first
+ * platform a token joins with stays the token's, even after `nodes rm`, and a
+ * token without one yet takes its node's. A join that reports another
+ * platform is refused and audited; one that reports none gets the token's.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {{ auth: Auth, body: { nodeId: string, platform?: string | null } }}
+ * join - The caller and the join it asked for
+ * @returns {Promise<string | null>} The platform, or null while no join of
+ * the token or the node reported one
+ */
+const joinPlatform = async (ctx, { auth, body }) => {
+  const { services } = ctx;
+  const tokenId = auth.tokenId ?? null;
+  /** @type {unknown} */
+  let pinned;
+
+  if (tokenId) {
+    pinned = await services.kv.get(TOKEN_PLATFORMS, tokenId);
+  }
+
+  const nodes = await services.nodes.list();
+  const known =
+    typeof pinned === 'string'
+      ? pinned
+      : (nodes.find(node => node.id === body.nodeId)?.platform ?? null);
+  const reported = body.platform ?? null;
+
+  if (known && reported && known !== reported) {
+    const reason = `node ${body.nodeId} joined as ${known}, not ${reported}: to move it to another platform, revoke its node token, remove it (vespiary nodes rm ${body.nodeId}) and join with a new token`;
+
+    await services.audit.record({
+      actor: auth.actor,
+      via: auth.via,
+      action: 'cluster.join.refused',
+      target: body.nodeId,
+      data: { platform: reported, reason },
+    });
+
+    throw conflict(reason);
+  }
+
+  const platform = known ?? reported;
+
+  if (tokenId && platform && pinned !== platform) {
+    await services.kv.set(TOKEN_PLATFORMS, tokenId, platform);
+  }
+
+  return platform;
+};
+
+/**
+ * Registers a satellite and binds its token to the node id and platform.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -131,6 +185,8 @@ const joinCluster = async (ctx, request) => {
 
   await assertJoinable(ctx, { nodeId: body.nodeId, tokenId, bound });
 
+  const platform = await joinPlatform(ctx, { auth, body });
+
   if (!bound && tokenId) {
     await services.kv.set(TOKEN_BINDINGS, tokenId, body.nodeId);
   }
@@ -143,7 +199,7 @@ const joinCluster = async (ctx, request) => {
     labels: body.labels,
     capacity: body.capacity,
     version: body.version,
-    platform: body.platform ?? null,
+    platform,
     capabilities: body.capabilities ?? null,
   });
 

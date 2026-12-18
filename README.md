@@ -24,7 +24,7 @@ at home, with your own accounts.
 Claude Code, Codex, OpenCode and Grok can each be an orchestrator or a worker.
 Perplexity runs research jobs or either role with its Agent API
 ([providers](docs/providers.md)). Local models run on a node's own GPU through
-Ollama, or MLX on Apple silicon, with no account and no cost.
+Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 
 > [!WARNING]
 > Vespiary runs coding agents with your accounts and git credentials, and lets

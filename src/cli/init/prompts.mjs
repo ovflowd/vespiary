@@ -17,7 +17,7 @@ import {
 import { AGENTS, AGENT_NAMES, parseAgentList } from '../installers.mjs';
 import { which } from '../system.mjs';
 import { parseListen, parseProjectArg } from './arguments.mjs';
-import { askCapabilities } from './capabilities.mjs';
+import { askCapabilities, jobAgents } from './capabilities.mjs';
 import { initConfigFile } from './config-file.mjs';
 
 /**
@@ -388,9 +388,14 @@ const askChannels = async ({ prompt }, input) => {
  *
  * @param {CommandContext} ctx - The command context
  * @param {InitInput} input - Filled in place
+ * @param {readonly AgentName[]} [offered] - The CLIs this node may need
  * @returns {Promise<void>}
  */
-const askInstallAgents = async ({ prompt, io }, input) => {
+const askInstallAgents = async (
+  { prompt, io },
+  input,
+  offered = AGENT_NAMES
+) => {
   if (input.installAgents) {
     return;
   }
@@ -398,7 +403,7 @@ const askInstallAgents = async ({ prompt, io }, input) => {
   /** @type {AgentName[]} */
   const missing = [];
 
-  for (const name of AGENT_NAMES) {
+  for (const name of offered) {
     const found = await which(AGENTS[name].binary, io.env);
 
     if (!found) {
@@ -515,9 +520,10 @@ export const promptMissing = async (ctx, input) => {
   if (input.cluster === 'satellite') {
     await askCapabilities(ctx, input);
 
-    // Agent CLIs are only needed where the node runs jobs.
+    // Agent CLIs are only needed where the node runs jobs, and on a Mac only
+    // OpenCode, which runs the local models.
     if (input.capabilities?.includes('agents')) {
-      await askInstallAgents(ctx, input);
+      await askInstallAgents(ctx, input, jobAgents());
     }
 
     return;

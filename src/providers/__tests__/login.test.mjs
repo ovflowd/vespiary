@@ -134,7 +134,12 @@ describe('resolveLogin', () => {
 
 describe('loginNeeded', () => {
   it('needs a login on a node that runs jobs or leads with the provider', () => {
-    const node = { mode: 'standalone', orchestrates: false };
+    const node = {
+      mode: 'standalone',
+      orchestrates: false,
+      provider: 'claude',
+      platform: 'linux',
+    };
     assert.equal(loginNeeded({ ...node, capacity: 2 }), true);
     assert.equal(loginNeeded({ ...node, capacity: null }), true);
     assert.equal(loginNeeded({ ...node, capacity: 0 }), false);
@@ -144,8 +149,34 @@ describe('loginNeeded', () => {
     );
     // A satellite never runs the orchestrator, whatever the settings say.
     assert.equal(
-      loginNeeded({ mode: 'satellite', capacity: 0, orchestrates: true }),
+      loginNeeded({
+        ...node,
+        mode: 'satellite',
+        capacity: 0,
+        orchestrates: true,
+      }),
       false
+    );
+  });
+
+  it('needs no login on a Mac for a provider whose jobs it never runs', () => {
+    const mac = {
+      mode: 'satellite',
+      capacity: 2,
+      orchestrates: false,
+      platform: 'darwin',
+    };
+    assert.equal(loginNeeded({ ...mac, provider: 'claude' }), false);
+    assert.equal(loginNeeded({ ...mac, provider: 'mlx' }), true);
+    assert.equal(
+      loginNeeded({
+        ...mac,
+        mode: 'standalone',
+        provider: 'claude',
+        orchestrates: true,
+      }),
+      true,
+      'a Mac that leads still runs its orchestrator'
     );
   });
 });

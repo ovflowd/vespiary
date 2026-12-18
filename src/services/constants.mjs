@@ -118,6 +118,11 @@ export const PG_EVENTS_LOCK = 770_002;
  * along with its token.
  */
 export const TOKEN_BINDINGS = 'cluster-tokens';
+/**
+ * kv namespace mapping a node token id to the platform its first join
+ * reported, which the primary leases by; pruned along with its token.
+ */
+export const TOKEN_PLATFORMS = 'cluster-token-platforms';
 export const TOKEN_PREFIX = 'vsp';
 export const TOKEN_SECRET_BYTES = 32;
 /**

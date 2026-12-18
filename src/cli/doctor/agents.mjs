@@ -1,4 +1,5 @@
 import { loginNeeded, resolveLogin } from '#providers/login.mjs';
+import { runsProviderJobs } from '#services/nodes.mjs';
 
 import { AGENTS } from '../installers.mjs';
 
@@ -216,29 +217,39 @@ const detectAgent = async (adapter, context) => {
  * @param {any} settings - Every settings section, or null without a daemon
  * @param {NodeJS.ProcessEnv} env - The environment detection runs in
  * @param
- * {{ home?: string | null, accounts?: any[], mode?: string, capacity?: number | null }}
- * [node] - VESPIARY_HOME, the daemon's accounts, `cluster.mode` and this
- * node's capacity, when known
+ * {{ home?: string | null, accounts?: any[], mode?: string, capacity?: number | null, platform?: string }}
+ * [node] - VESPIARY_HOME, the daemon's accounts, `cluster.mode`, this node's
+ * capacity, when known, and its platform
  * @returns {Promise<Check[]>} The agent checks
  */
 export const agentChecks = async (settings, env, node = {}) => {
   const { listProviders } = await import('#providers/registry.mjs');
   const providers = settings?.providers ?? {};
   const roles = settings ? providerRoles(settings) : new Map();
+  const platform = node.platform ?? process.platform;
   /** @type {Check[]} */
   const checks = [];
 
   for (const adapter of listProviders()) {
+    // A job role counts only where this platform runs the provider's jobs: a
+    // Mac runs local models only.
+    /** @type {string[]} */
+    const roleList = roles.get(adapter.id) ?? [];
+    const usedAs = roleList.filter(
+      role => role === 'orchestrator' || runsProviderJobs(platform, adapter.id)
+    );
     const check = await detectAgent(adapter, {
       providers,
-      usedAs: roles.get(adapter.id) ?? [],
+      usedAs,
       env,
       home: node.home ?? null,
       accounts: node.accounts ?? [],
       needed: loginNeeded({
         mode: node.mode ?? 'standalone',
         capacity: node.capacity ?? null,
-        orchestrates: (roles.get(adapter.id) ?? []).includes('orchestrator'),
+        provider: adapter.id,
+        platform,
+        orchestrates: usedAs.includes('orchestrator'),
       }),
     });
 

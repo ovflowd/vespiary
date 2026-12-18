@@ -57,14 +57,27 @@ export const NODE_CAPABILITIES = /** @type {const} */ ([
 ]);
 
 /**
- * The capabilities each platform can serve. The executor and the runner
- * supervisor need systemd, process groups and POSIX users, so only Linux
- * runs them; any platform the node agent runs on can share files.
+ * The capabilities each platform can serve. The runner supervisor needs
+ * systemd and POSIX users, so only Linux hosts runners. macOS runs agent jobs
+ * of the providers `PLATFORM_JOB_PROVIDERS` allows it; any platform the node
+ * agent runs on can share files.
  */
 export const PLATFORM_CAPABILITIES = Object.freeze({
   linux: NODE_CAPABILITIES,
-  darwin: /** @type {const} */ (['files']),
+  darwin: /** @type {const} */ (['agents', 'files']),
   win32: /** @type {const} */ (['files']),
+});
+
+/**
+ * The providers whose jobs a node with `agents` runs, by platform. Off Linux
+ * the executor has no agent user, systemd unit or cgroup accounting: it starts
+ * jobs detached, as the daemon's user. A Mac is there for its Apple-silicon
+ * GPU, so it runs local models (OpenCode against Ollama or MLX), which have no
+ * sandbox or gate on any platform, and leaves the rest to Linux nodes.
+ */
+export const PLATFORM_JOB_PROVIDERS = Object.freeze({
+  linux: PROVIDER_IDS,
+  darwin: LOCAL_PROVIDER_IDS,
 });
 
 /** Keys a settings patch may never set, so a merge cannot reach a prototype. */

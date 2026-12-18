@@ -1,5 +1,7 @@
 import { stat } from 'node:fs/promises';
 
+import { runsProviderJobs } from '#services/nodes.mjs';
+
 import { accountHome } from './accounts.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
@@ -128,10 +130,11 @@ export const resolveLogin = async ({
 };
 
 /**
- * Whether a node needs an enabled provider signed in: it runs jobs, or it can
- * lead and runs the provider as orchestrator. A primary with capacity 0 whose
- * jobs run on satellites does not, and neither does a satellite, which never
- * runs the orchestrator. The API, the dashboard and doctor share this rule.
+ * Whether a node needs an enabled provider signed in: it runs the provider's
+ * jobs, or it can lead and runs the provider as orchestrator. A primary with
+ * capacity 0 whose jobs run on satellites does not, nor a Mac for anything but
+ * local models, nor a satellite, which never runs the orchestrator. The API,
+ * the dashboard and doctor share this rule.
  *
  * @param {object} node - What the node does
  * @param {string} node.mode - `cluster.mode`
@@ -139,7 +142,16 @@ export const resolveLogin = async ({
  * null when unknown (then a login counts as needed)
  * @param {boolean} node.orchestrates - The provider is the enabled
  * orchestrator in the settings
+ * @param {string} node.provider - The provider
+ * @param {string} [node.platform] - `process.platform`
  * @returns {boolean} True when a missing login here is a problem
  */
-export const loginNeeded = ({ mode, capacity, orchestrates }) =>
-  capacity !== 0 || (mode !== 'satellite' && orchestrates);
+export const loginNeeded = ({
+  mode,
+  capacity,
+  orchestrates,
+  provider,
+  platform = process.platform,
+}) =>
+  (capacity !== 0 && runsProviderJobs(platform, provider)) ||
+  (mode !== 'satellite' && orchestrates);
