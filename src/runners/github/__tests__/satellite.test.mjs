@@ -477,9 +477,15 @@ describe('GitHub Actions pools on a satellite', () => {
 
     await tell(first, { job: { repo: 'acme/api', workflow: 'CI', runId: 77 } });
     await waitUntil(() => registered(first)?.busy === true, { what: 'busy' });
-    await tick();
 
-    const busy = await slot(pool.id);
+    // The fake runner turns busy on GitHub before it writes the job's hook
+    // event, so a pass can run between the two: tick until a pass has seen it.
+    let busy = await slot(pool.id);
+
+    for (let pass = 0; pass < 20 && !busy?.job; pass++) {
+      await tick();
+      busy = await slot(pool.id);
+    }
 
     assert.equal(busy.state, 'busy');
     assert.equal(
