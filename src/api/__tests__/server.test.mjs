@@ -538,6 +538,17 @@ describe('API server', () => {
     const fetched = await d.adminFetch(`/api/v1/requests/${request.id}`);
     const withReplies = await expectJson(fetched, 200);
     assert.equal(withReplies.status, 'closed');
+    assert.equal(withReplies.closedBy, 'cli');
+    const reopened = await d.adminFetch(
+      `/api/v1/requests/${request.id}/reopen`,
+      { method: 'POST' }
+    );
+    const reopenedBody = await expectJson(reopened, 200);
+    assert.equal(reopenedBody.status, 'open');
+    const again = await d.adminFetch(`/api/v1/requests/${request.id}/reopen`, {
+      method: 'POST',
+    });
+    await expectJson(again, 409);
 
     const job = await d.services.queue.enqueue(
       { project: 'api-demo', title: 't', prompt: 'p' },

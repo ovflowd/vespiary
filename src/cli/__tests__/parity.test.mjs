@@ -635,6 +635,7 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
       await run(['requests', 'close', request.id], { check: true });
+      await run(['requests', 'reopen', request.id], { check: true });
 
       /** @param {string} summary */
       const approval = async summary => {

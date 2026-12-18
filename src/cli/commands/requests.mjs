@@ -169,6 +169,18 @@ export const registerRequestCommands = (io, program) => {
     ctx.out.result(request, () => ctx.out.success(`closed ${id}`));
   });
 
+  const reopen = requests
+    .command('reopen')
+    .argument('<id>', REQUEST_ID)
+    .description('reopen a closed request');
+
+  bind(io, clientOptions(reopen), async (ctx, id) => {
+    const client = await ctx.client();
+    const request = await client.post(`/requests/${enc(id)}/reopen`);
+
+    ctx.out.result(request, () => ctx.out.success(`reopened ${id}`));
+  });
+
   const add = requests
     .command('add')
     .argument('<text>', 'the request; - reads stdin, @file reads a file')

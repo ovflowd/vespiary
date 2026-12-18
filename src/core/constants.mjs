@@ -54,6 +54,7 @@ export const EVENT_TYPES = Object.freeze([
   'request.posted',
   'request.replied',
   'request.closed',
+  'request.reopened',
   'approval.requested',
   'approval.decided',
   'approval.expired',

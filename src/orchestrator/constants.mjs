@@ -183,6 +183,7 @@ export const RECENT_TYPES = [
   'job.requeued',
   'request.posted',
   'request.replied',
+  'request.reopened',
   'approval.decided',
   'approval.expired',
   'orchestrator.restarted',

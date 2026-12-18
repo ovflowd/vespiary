@@ -2253,7 +2253,7 @@
           "Requests"
         ],
         "summary": "Answer a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. A reply to a closed request is delivered and leaves it closed.",
         "parameters": [
           {
             "name": "id",
@@ -2317,6 +2317,45 @@
         ],
         "summary": "Close a request",
         "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator"
+        ]
+      }
+    },
+    "/api/v1/requests/{id}/reopen": {
+      "post": {
+        "operationId": "reopenRequest",
+        "tags": [
+          "Requests"
+        ],
+        "summary": "Reopen a closed request",
+        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again.",
         "parameters": [
           {
             "name": "id",

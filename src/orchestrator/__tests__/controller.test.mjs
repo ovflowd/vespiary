@@ -906,6 +906,25 @@ describe('orchestrator controller (headless mode)', () => {
     );
   });
 
+  it('wakes when someone reopens a request', async () => {
+    await h.orchestrator.tick();
+    await idle(h);
+    const request = await postRequest(h, 'ship it?');
+    await waitUntil(() => h.provider.turns.length === 2, {
+      what: 'the wake turn for the new request',
+    });
+    await idle(h);
+    await h.services.requests.close(request.id, { by: 'owner' });
+    await settle();
+    await idle(h);
+    const before = h.provider.turns.length;
+    await h.services.requests.reopen(request.id, { by: 'owner' });
+    await waitUntil(() => h.provider.turns.length === before + 1, {
+      what: 'the wake turn',
+    });
+    await idle(h);
+  });
+
   it('reports a failing turn and records the error on the status', async () => {
     await h.close();
     h = await createHarness({

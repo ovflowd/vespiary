@@ -393,6 +393,9 @@ export interface HumanRequest {
   repliesSeen: number;
   createdAt: number;
   updatedAt: number;
+  /** When it was last closed, and by whom; null while open. */
+  closedAt: number | null;
+  closedBy: string | null;
   replies?: Reply[];
 }
 

@@ -310,6 +310,26 @@ const handle = async (wiring, handler, event) => {
 };
 
 /**
+ * A request someone reopened wakes a headless orchestrator that handles it.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `request.reopened` event
+ * @returns {Promise<void>}
+ */
+const onRequestReopened = async (wiring, event) => {
+  const { runtime, headless } = wiring;
+  const { requestId, by } = event.data;
+  if (typeof requestId !== 'string') {
+    return;
+  }
+
+  const mine = await runtime.coordinator.owns(runtime.id, 'request', requestId);
+  if (mine) {
+    headless.wake(`request ${requestId} reopened by ${String(by)}`);
+  }
+};
+
+/**
  * Follows the events the orchestrator reacts to.
  *
  * @param {Wiring} wiring - The controller's parts
@@ -332,6 +352,7 @@ export const subscribeEvents = wiring => {
 
   return [
     events.on('request.posted', guarded(onRequestPosted)),
+    events.on('request.reopened', guarded(onRequestReopened)),
     events.on('approval.decided', guarded(onApproval)),
     events.on('approval.expired', guarded(onApproval)),
     events.on('job.*', guarded(onJobFinished)),

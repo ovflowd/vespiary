@@ -150,6 +150,22 @@ const closeRequest = async (ctx, request) => {
   return closed;
 };
 
+/**
+ * Reopens a closed request for the caller and audits it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The reopened request
+ */
+const reopenRequest = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const reopened = await ctx.services.requests.reopen(id, actorOf(request));
+
+  await audit(ctx.services, request, { action: 'request.reopen', target: id });
+
+  return reopened;
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
   {
@@ -181,6 +197,12 @@ const ROUTES = [
     url: '/requests/:id/close',
     preHandler: requireRole('orchestrator'),
     handler: closeRequest,
+  },
+  {
+    method: 'POST',
+    url: '/requests/:id/reopen',
+    preHandler: requireRole('orchestrator'),
+    handler: reopenRequest,
   },
 ];
 
