@@ -386,6 +386,26 @@ Each release's notes are its section of this file (see
   the primary's, so it now reports its limit in its heartbeat; the primary shows an older
   satellite's limit only when its `cluster.capacity` is set, and a node an admin switched `agents`
   off for as 0 at once ([cluster](docs/cluster.md#capacity)).
+- `vespiary doctor` checks with what the daemon runs with, not its own shell's environment. In a
+  Coder VM, the terminal's `vespiary` ran the CLI without `vespiary.service`'s `PATH` or
+  `VESPIARY_AGENT_USER`, so doctor reported Claude Code and Codex "not installed" (they are in
+  `/home/vespiary/.local/bin`) and the home's 0710 as "want 700", which is right only without an
+  agent user. Doctor now asks the daemon over its unix socket for its user, `PATH`, agent user, home
+  and cluster settings (`GET /api/v1/environment`, new, answered only over the socket) and probes
+  git, tmux, bubblewrap, the GPU and the permissions with them, and takes the agent CLIs from the
+  daemon's own detection (`GET /api/v1/providers`, whose `node` now gives its `platform` too). It
+  uses this shell's environment when no daemon answers, over `--url` and with an older daemon, and
+  a new `environment` check says which it used and why. The Azure VM template's shell function now
+  passes the unit's `PATH` and agent user, and its bootstrap writes `executor.agentUser` to
+  `config.yaml`, so any CLI there reads it; a workspace gets both once it is updated to this
+  template version, since Coder starts a workspace on the version it was built with.
+
+## 0.3.0-rc.1 (2026-12-18)
+
+A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
+
+Known issue: writing a job's changes back to a Samba project can still follow a symlinked folder on the share out of the project root (SFTP and SCP are fixed). Keep Samba projects read-only, or approve their write-backs only for shares without symlinks, until the fix lands.
+
 - `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
   units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
   load.

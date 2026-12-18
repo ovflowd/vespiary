@@ -525,8 +525,12 @@ locals {
     Coder_Workspace   = data.coder_workspace.me.name
   }
   # The bootstrap config `vespiary init --config` reads. Its seed fills only empty settings, so changes made later in
-  # the dashboard or the CLI survive every reboot.
+  # the dashboard or the CLI survive every reboot. The agent user goes into config.yaml as well as vespiary.service's
+  # VESPIARY_AGENT_USER, so a CLI started outside the unit reads it too.
   bootstrap = yamlencode({
+    executor = {
+      agentUser = "vespiary-agent"
+    }
     seed = {
       settings = {
         orchestrator = {

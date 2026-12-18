@@ -343,6 +343,8 @@ export interface DaemonRuntime {
   channels: any[] | null;
   accounts: any[];
   executor: any;
+  /** `GET /providers`: detection as the daemon runs it, or null. */
+  providers?: any;
 }
 
 export type ClusterMode = 'standalone' | 'member' | 'satellite';

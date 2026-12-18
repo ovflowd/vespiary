@@ -1,0 +1,18 @@
+import type { ClusterMode } from '../types.d.ts';
+
+/** `GET /environment`: what the daemon runs with. */
+export interface DaemonEnvironment {
+  nodeId: string;
+  user: string | null;
+  platform: string;
+  path: string | null;
+  home: string;
+  configFile: string;
+  masterKeyFile: string | null;
+  executor: { agentUser: string | null; agentSocket: string };
+  cluster: {
+    mode: ClusterMode;
+    capacity: number | null;
+    labels: string[];
+  };
+}

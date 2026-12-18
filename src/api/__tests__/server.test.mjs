@@ -110,6 +110,21 @@ describe('API server', () => {
     await expectJson(malformed, 401);
   });
 
+  it('tells only the unix socket what the daemon runs with', async () => {
+    const asked = await d.adminFetch('/api/v1/environment');
+    const local = await expectJson(asked, 200);
+    assert.equal(local.platform, process.platform);
+    assert.equal(local.home, d.home);
+    const created = await d.adminFetch('/api/v1/tokens', {
+      method: 'POST',
+      body: { label: 'remote admin', role: 'admin' },
+    });
+    const { token } = await expectJson(created, 201);
+    const remote = await d.httpFetch('/api/v1/environment', { token });
+    const denied = await expectJson(remote, 403);
+    assert.equal(denied.error.code, 'E_FORBIDDEN');
+  });
+
   it('enforces roles: observers read, only admins mutate', async () => {
     const created = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',

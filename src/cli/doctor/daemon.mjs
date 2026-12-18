@@ -8,13 +8,19 @@ import { openStore, pingStore } from '#store/index.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Check, Client, DaemonRuntime } from '../types.d.ts' */
+/** @import { DaemonEnvironment } from './types.d.ts' */
 
 /**
  * @typedef {object} DaemonState
  * @property {Check[]} checks - The daemon and store checks
  * @property {any} status - `GET /status`, or null
  * @property {any} settings - Every settings section, or null
- * @property {DaemonRuntime} runtime - Channels, accounts and the executor
+ * @property {DaemonRuntime} runtime - Channels, accounts, the executor and
+ * the daemon's provider detection
+ * @property {DaemonEnvironment | null} environment - What the daemon runs
+ * with, or null from one too old to say or over TCP
+ * @property {boolean} local - Whether the daemon was reached over its unix
+ * socket, so it runs on this machine
  * @property {boolean} up - Whether the daemon answered its health check
  */
 
@@ -214,6 +220,19 @@ const readDaemon = async (client, config, state) => {
     client.get('/executor'),
     body => body
   );
+  // The daemon tells only its unix socket what it runs with; over --url
+  // doctor checks this machine with this shell's.
+  if (state.local) {
+    state.environment = await optional(
+      client.get('/environment'),
+      body => body
+    );
+  }
+
+  state.runtime.providers = await optional(
+    client.get('/providers', { refresh: true }),
+    body => body
+  );
 
   const store = await readyCheck(client, config);
   const files = storeFilesCheck(state.status);
@@ -236,13 +255,16 @@ export const daemonChecks = async (connect, config) => {
     checks: [],
     status: null,
     settings: null,
-    runtime: { channels: null, accounts: [], executor: null },
+    runtime: { channels: null, accounts: [], executor: null, providers: null },
+    environment: null,
+    local: false,
     up: false,
   };
 
   try {
     const client = await connect();
 
+    state.local = client.target.kind === 'socket';
     await readDaemon(client, config, state);
   } catch (error) {
     state.checks.push({

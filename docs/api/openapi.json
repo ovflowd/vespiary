@@ -6725,7 +6725,7 @@
           "Providers"
         ],
         "summary": "List the providers",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "refresh",
@@ -6767,7 +6767,7 @@
           "Providers"
         ],
         "summary": "Read a provider",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "id",
@@ -11163,6 +11163,32 @@
           "orchestrator",
           "observer",
           "operator"
+        ]
+      }
+    },
+    "/api/v1/environment": {
+      "get": {
+        "operationId": "getEnvironment",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Read what this node's daemon runs with",
+        "description": "Roles: `admin`.\n\nIts user, platform and `PATH`, and what its config resolved to with its environment applied: `home`, `configFile`, `masterKeyFile`, the `executor` agent user and socket, and the `cluster` mode, capacity and labels. `vespiary doctor` checks with these instead of its own shell's, since a service's environment (such as `VESPIARY_AGENT_USER` in a systemd unit) never reaches the shell. Only over the daemon's unix socket: over TCP even an admin gets `E_FORBIDDEN`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
         ]
       }
     },

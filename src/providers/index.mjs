@@ -17,12 +17,14 @@ import { createAccountTester } from './testers.mjs';
  * can do, registers account testers, serves provider status and runs guided
  * sign-ins.
  *
- * @param {{ terminals?: LoginTerminalFactory }} [options] - How sign-ins
- * start their CLI (tests run them on pipes)
+ * @param
+ * {{ terminals?: LoginTerminalFactory, env?: NodeJS.ProcessEnv }}
+ * [options] - How sign-ins start their CLI (tests run them on pipes), and the
+ * environment detection runs in (default: the daemon's)
  * @returns {Module} The module
  */
 export const createProvidersModule = (options = {}) => {
-  const detector = createDetector();
+  const detector = createDetector({ env: options.env });
   /** @type {(() => void)[]} */
   let cleanups = [];
   /** @type {LoginSessions | null} */
