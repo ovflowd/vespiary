@@ -26,8 +26,8 @@ const POLL_MS = 3000;
 
 /** How a sign-in runs: gh or glab on the node, or an app's device flow. */
 const SIGN_IN_METHODS = [
-  { value: 'cli', label: 'gh or glab on the node' },
-  { value: 'oauth', label: 'Your own app (client id)' },
+  { value: 'cli', label: 'Device code' },
+  { value: 'oauth', label: 'Device code with your own app (client ID)' },
 ];
 
 /**
@@ -120,7 +120,7 @@ const Waiting = ({ session, onDone }) => {
 
 /** What each way of signing in needs, in a line. */
 export const SIGN_IN_HINTS = /** @type {Record<string, string>} */ ({
-  cli: "The node runs gh (GitHub) or glab (GitLab 17.9 or later) with a login of its own. Install them with vespiary install tools gh,glab. A self-managed GitLab needs glab's OAuth application there, or the client id of one of its own.",
+  cli: "You get a code to enter on the host's website. No app to register: the node signs in with GitHub's or GitLab's own command-line tool (gh, or glab on GitLab 17.9 or later). A self-managed GitLab needs that tool's OAuth application, or the client ID of one of its own.",
   oauth:
     'Enter the client id of a GitHub App or OAuth app with device flow enabled. On GitLab 17.3 or later, use an OAuth application. GitHub App tokens expire after eight hours.',
 });

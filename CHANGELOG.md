@@ -379,6 +379,8 @@ Each release's notes are its section of this file (see
   removed with their person. A messaging channel can no longer be named `web`.
 - Integrations → Git has one **Add account** button. Signing in with gh or glab, or with your own
   app's client id, is a method in its form, so the separate **Sign in with a code** button is gone.
+- A git account's code sign-in reads **Sign in with device code** for GitHub and GitLab; that it runs
+  gh or glab underneath is in its hint, not its name.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

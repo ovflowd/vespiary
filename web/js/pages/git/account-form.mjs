@@ -26,8 +26,8 @@ const HOST_TYPES = ['github', 'gitlab', 'gitea', 'generic'];
 
 /** Ways to sign in with a code, on GitHub and GitLab only. */
 const SIGN_IN_METHODS = [
-  { value: 'cli', label: 'Sign in with gh or glab (enter a code)' },
-  { value: 'oauth', label: 'Sign in with your own app (client id)' },
+  { value: 'cli', label: 'Sign in with device code' },
+  { value: 'oauth', label: 'Device code with your own app (client ID)' },
 ];
 
 /** Methods that sign in with a code instead of taking a secret. */
