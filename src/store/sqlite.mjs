@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { conflict } from '#core/errors.mjs';
+
 import {
   SQLITE_BUSY_TIMEOUT_MS,
   SQLITE_CONSTRAINT_PRIMARYKEY,
@@ -10,7 +12,11 @@ import {
   STATEMENT_CACHE_SIZE,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
-import { inspectSqliteFiles, restrictSqliteFiles } from './sqlite-files.mjs';
+import {
+  checkSqliteCopy,
+  inspectSqliteFiles,
+  restrictSqliteFiles,
+} from './sqlite-files.mjs';
 import { createMutex, routeQueries } from './utils.mjs';
 
 /** @import { StatementSync } from 'node:sqlite' */
@@ -258,6 +264,26 @@ export const openSqliteStore = ({ path }) => {
           throw error;
         }
       });
+    },
+
+    /**
+     * Copies the database into `file`, an empty file or none, through this
+     * connection: `VACUUM INTO` writes a consistent snapshot while other
+     * statements wait, and the copy is checked before it counts.
+     *
+     * @param {string} file - Where the copy goes
+     * @returns {Promise<void>}
+     */
+    async backup(file) {
+      if (context.getStore()) {
+        throw conflict('a backup cannot run inside a transaction');
+      }
+
+      await exclusive(async () => {
+        db.prepare('VACUUM INTO ?').run(file);
+      });
+
+      checkSqliteCopy(file);
     },
 
     /**

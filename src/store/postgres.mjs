@@ -3,6 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Pool, types as pgTypes } from 'pg';
 
+import { conflict } from '#core/errors.mjs';
+
 import {
   PG_INT8_OID,
   PG_NUMERIC_OID,
@@ -282,6 +284,17 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
       }
 
       return runTransaction({ pool, context }, fn, options);
+    },
+
+    /**
+     * Refuses: PostgreSQL has its own backups.
+     *
+     * @returns {Promise<void>}
+     */
+    async backup() {
+      throw conflict(
+        'the store is PostgreSQL: back it up with pg_dump, not through Vespiary'
+      );
     },
 
     /**

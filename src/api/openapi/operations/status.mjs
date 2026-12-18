@@ -84,6 +84,17 @@ export const STATUS_OPERATIONS = [
   },
   {
     method: 'GET',
+    path: `${V1}/backup`,
+    id: 'getBackup',
+    tag: 'Status',
+    summary: "Download a backup of this node's SQLite store",
+    description:
+      "A consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`.",
+    roles: ADMIN,
+    produces: 'binary',
+  },
+  {
+    method: 'GET',
     path: `${V1}/events`,
     id: 'streamEvents',
     tag: 'Events',

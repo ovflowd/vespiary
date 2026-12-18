@@ -310,6 +310,14 @@ Each release's notes are its section of this file (see
   ([architecture](docs/architecture.md#the-store)). When the daemon does not answer,
   `vespiary doctor` no longer opens a SQLite store to check it, since the daemon may still be
   running.
+- `vespiary backup <file>` (`GET /api/v1/backup`, admin) copies the SQLite store through the
+  daemon's own connection (`VACUUM INTO`), checks the copy with `PRAGMA quick_check`, and writes it
+  atomically with mode 0600. It refuses to replace a file without `--force`, makes one copy at a
+  time, and audits each (`store.backup`); a PostgreSQL store refuses it for `pg_dump`. No other
+  program may open a live `vespiary.db`: the backup and upgrade steps no longer use
+  `sqlite3 vespiary.db ".backup ..."`, and say how to restore a copy and how to copy the database
+  of a daemon of 0.3.0-rc.1 or earlier, which has no backup route, before upgrading it: stopped
+  cleanly first ([bare-metal](docs/deployment/bare-metal.md#backups)).
 
 ## 0.3.0-rc.1 (2026-12-18)
 

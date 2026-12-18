@@ -39,6 +39,8 @@ export interface Store extends Queryable {
   driver: StoreDriver;
   tx<T>(fn: (db: Queryable) => Promise<T>, options?: TxOptions): Promise<T>;
   inTx(): boolean;
+  /** SQLite: copies the database into `file` (new or empty) through this connection. Postgres refuses. */
+  backup(file: string): Promise<void>;
   /** SQLite on Linux: the files this process holds unlocked or deleted. Null elsewhere. */
   inspectFiles(): Promise<StoreFileHealth | null>;
   close(): Promise<void>;

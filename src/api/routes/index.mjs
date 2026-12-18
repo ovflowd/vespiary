@@ -1,6 +1,7 @@
 import { registerAccountRoutes } from './accounts.mjs';
 import { registerApprovalRoutes } from './approvals.mjs';
 import { registerAuditRoutes } from './audit.mjs';
+import { registerBackupRoutes } from './backup.mjs';
 import { registerBoardRoutes } from './board.mjs';
 import { registerEventRoutes } from './events.mjs';
 import { registerJobRoutes } from './jobs.mjs';
@@ -35,6 +36,7 @@ const REGISTRARS = [
   registerNodeRoutes,
   registerTokenRoutes,
   registerAuditRoutes,
+  registerBackupRoutes,
 ];
 
 /**

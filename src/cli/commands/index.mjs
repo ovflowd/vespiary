@@ -1,6 +1,7 @@
 import { registerAccountCommands } from './accounts.mjs';
 import { registerApprovalCommands } from './approvals.mjs';
 import { registerAuthCommands } from './auth.mjs';
+import { registerBackupCommand } from './backup.mjs';
 import { registerBoardCommands } from './board.mjs';
 import { registerConfigCommands } from './config.mjs';
 import { registerEventCommands } from './events.mjs';
@@ -37,6 +38,7 @@ import { registerUpdatesCommands } from './updates.mjs';
 const COMMAND_GROUPS = [
   registerInitCommand,
   registerSystemCommands,
+  registerBackupCommand,
   registerConfigCommands,
   registerOrchestratorCommands,
   registerOrchestratorsCommands,

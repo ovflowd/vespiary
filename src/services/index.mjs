@@ -3,6 +3,7 @@ import { pingStore } from '#store/index.mjs';
 import { createAccountsService } from './accounts.mjs';
 import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
+import { createBackupService } from './backup.mjs';
 import { createBoardService } from './board.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
@@ -104,5 +105,6 @@ export const createServices = options => {
        */
       files: () => store.inspectFiles(),
     },
+    backup: createBackupService({ store, paths }),
   };
 };
