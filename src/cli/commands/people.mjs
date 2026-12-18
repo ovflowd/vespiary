@@ -15,7 +15,11 @@ import {
 import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
-import { PERSON_NAME, registerIdentityCommands } from './people-identities.mjs';
+import {
+  PERSON_NAME,
+  registerIdentityCommands,
+  warnWithoutChannel,
+} from './people-identities.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -219,6 +223,7 @@ const addPerson = async (ctx, name) => {
   ctx.out.result(person, () =>
     ctx.out.success(`added ${person.name} (${person.roles.join(', ')})`)
   );
+  await warnWithoutChannel(ctx, ctx.opts.identity ?? []);
 };
 
 /**

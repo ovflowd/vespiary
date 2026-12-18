@@ -11,6 +11,8 @@
   --radius-sm: 6px;
   --gap: 1rem;
   --sidebar: 15rem;
+  /* A small button's height, and an icon-only one's width. */
+  --control-sm: 1.9rem;
 
   --bg: #f6f5f1;
   --surface: #ffffff;
@@ -755,7 +757,7 @@ button.ghost:hover,
 }
 button.small,
 .button.small {
-  min-height: 1.9rem;
+  min-height: var(--control-sm);
   padding: 0.15rem 0.55rem;
   font-size: 0.85rem;
 }
@@ -764,7 +766,7 @@ button.icon {
   min-width: 2.25rem;
 }
 button.icon.small {
-  min-width: 1.9rem;
+  min-width: var(--control-sm);
 }
 button[aria-busy='true'] {
   cursor: progress;
@@ -956,12 +958,12 @@ td.actions-cell > .row-actions {
    a fixed height keeps text and icon buttons level and the icons square. */
 .row-actions > button {
   flex: none;
-  height: 1.9rem;
-  min-height: 1.9rem;
+  height: var(--control-sm);
+  min-height: var(--control-sm);
 }
 .row-actions > button.icon {
-  width: 1.9rem;
-  min-width: 1.9rem;
+  width: var(--control-sm);
+  min-width: var(--control-sm);
   padding: 0;
 }
 /* The square box has no room for the spinner and the icon side by side. */
@@ -1048,13 +1050,15 @@ tbody tr:last-child > :is(td, th) {
 }
 .toast {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.5rem;
   align-items: flex-start;
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--info);
   border-radius: var(--radius-sm);
-  padding: 0.6rem 0.6rem 0.6rem 0.9rem;
+  /* The close button's own padding makes up the rest on the right, so the
+     text and the cross keep the same distance from the edges. */
+  padding: 0.4rem 0.4rem 0.4rem 0.85rem;
   box-shadow: var(--shadow);
 }
 .toast.ok {
@@ -1063,9 +1067,14 @@ tbody tr:last-child > :is(td, th) {
 .toast.danger {
   border-left-color: var(--danger);
 }
+/* As tall as the close button (button.icon.small), so one line sits centered
+   beside it and a longer message starts level with it. */
 .toast p {
-  margin: 0;
   flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-block: calc((var(--control-sm) - 1lh) / 2);
+  overflow-wrap: anywhere;
 }
 
 /* Dialogs */
@@ -1401,6 +1410,9 @@ ol.guide {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .chip {
   display: inline-flex;

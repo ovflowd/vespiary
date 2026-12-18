@@ -31,6 +31,33 @@ const identitiesOf = person =>
   );
 
 /**
+ * The platforms that have a chat channel, enabled or not.
+ *
+ * @param {{ channels: any[] } | undefined} body - GET /messaging/channels
+ * @returns {string[] | null} Platform ids, each once, or null until the
+ * channels load
+ */
+export const platformsOf = body =>
+  body ? [...new Set(body.channels.map(channel => channel.platform))] : null;
+
+/**
+ * The platforms that have a chat channel, kept fresh as channels are added or
+ * removed.
+ *
+ * @returns {string[] | null} Platform ids, or null while the channels load or
+ * when they cannot be loaded
+ */
+export const useChatPlatforms = () => {
+  const channels = useResource(
+    signal => api.get('/messaging/channels', { signal }),
+    [],
+    { events: ['settings.changed'] }
+  );
+
+  return platformsOf(channels.data);
+};
+
+/**
  * What a person may do, in words, like the CLI's `may` column.
  *
  * @param {any} person - A person from GET /people
@@ -194,19 +221,33 @@ const LinkCodeBody = ({ linkCode }) => {
  * The add, edit and link-code dialogs of the people panel.
  *
  * @param
- * {{ adding: boolean, editing: any, linkCode: LinkCode | null, close: () => void, saved: () => void }}
- * props - Which dialog is open and with what, a close handler, and what to do
- * after a save
+ * {{ adding: boolean, editing: any, linkCode: LinkCode | null, platforms: string[] | null, chatSetup?: string, close: () => void, saved: () => void }}
+ * props - Which dialog is open and with what, the platforms with a chat
+ * channel (null when unknown), where to set one up, a close handler, and what
+ * to do after a save
  * @returns {Markup} The dialogs
  */
-const PeopleDialogs = ({ adding, editing, linkCode, close, saved }) =>
+export const PeopleDialogs = ({
+  adding,
+  editing,
+  linkCode,
+  platforms,
+  chatSetup,
+  close,
+  saved,
+}) =>
   html`<${Modal}
       open=${adding}
       title="Add a person"
       onClose=${close}
       wide=${true}
     >
-      <${PersonForm} onDone=${saved} onCancel=${close} />
+      <${PersonForm}
+        platforms=${platforms}
+        chatSetup=${chatSetup}
+        onDone=${saved}
+        onCancel=${close}
+      />
     <//>
     <${Modal}
       open=${Boolean(editing)}
@@ -214,7 +255,13 @@ const PeopleDialogs = ({ adding, editing, linkCode, close, saved }) =>
       onClose=${close}
       wide=${true}
     >
-      <${PersonForm} person=${editing} onDone=${saved} onCancel=${close} />
+      <${PersonForm}
+        person=${editing}
+        platforms=${platforms}
+        chatSetup=${chatSetup}
+        onDone=${saved}
+        onCancel=${close}
+      />
     <//>
     <${Modal}
       open=${Boolean(linkCode)}
@@ -226,13 +273,17 @@ const PeopleDialogs = ({ adding, editing, linkCode, close, saved }) =>
 
 /**
  * People, their roles and chat identities, and link codes. Used by the
- * People page and the setup wizard.
+ * People page and the setup wizard, which read the chat platforms with
+ * `useChatPlatforms` and pass them in.
  *
- * @param {{ compact?: boolean }} props - `compact` stacks the cards instead of
- * a grid
+ * @param
+ * {{ compact?: boolean, platforms: string[] | null, chatSetup?: string }}
+ * props - `compact` stacks the cards instead of a grid; the platforms with a
+ * chat channel (null when unknown) and where to set one up
+ * (Integrations → Chat by default)
  * @returns {Markup} The panel
  */
-export const PeoplePanel = ({ compact }) => {
+export const PeoplePanel = ({ compact, platforms, chatSetup }) => {
   const people = useResource(signal => api.get('/people', { signal }), []);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [adding, setAdding] = useState(false);
@@ -285,6 +336,8 @@ export const PeoplePanel = ({ compact }) => {
       adding=${adding}
       editing=${editing}
       linkCode=${linkCode}
+      platforms=${platforms}
+      chatSetup=${chatSetup}
       close=${close}
       saved=${saved}
     />

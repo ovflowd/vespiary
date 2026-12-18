@@ -32,6 +32,10 @@ Platform ids are hard to find, so let people link themselves: `vespiary people l
 a one-time code that Bob sends to the bot as `/link <code>`, in the group or privately. That is the
 only message Vespiary reads from strangers. Everything else they send is dropped unread.
 
+An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
+form asks for ids only on platforms that have a channel, and marks an identity on any other, which
+can then only be removed; `people add --identity` and `people link` warn about it.
+
 `--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
 the direct message cannot be delivered, the question goes to the group instead.
 

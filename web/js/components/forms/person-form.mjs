@@ -5,7 +5,6 @@ import {
   CHAT_KINDS,
   PERSON_ACTIONS,
   PERSON_ROLES,
-  PLATFORMS,
   ROLE_ACTIONS,
 } from '../../lib/constants.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -13,6 +12,7 @@ import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, Fieldset, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
+import { IdentitiesField } from './identities-field.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -136,14 +136,6 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
   <//>`;
 };
 
-/** What a user id looks like on each platform. */
-const IDENTITY_PLACEHOLDERS = /** @type {Record<string, string>} */ ({
-  whatsapp: '4915112345678',
-  telegram: '123456789',
-  discord: '80351110224678912',
-  slack: 'U0123ABCD',
-});
-
 /**
  * A checkbox per role.
  *
@@ -175,32 +167,6 @@ const RolesField = ({ roles, onChange, error }) => {
     ${error ? html`<span class="error">${error}</span>` : null}
   <//>`;
 };
-
-/**
- * The chat user ids of a person, per platform.
- *
- * @param
- * {{ identities: Record<string, string[]>, onChange: (identities: Record<string, string[]>) => void }}
- * props - Ids by platform and the change handler
- * @returns {Markup} The fieldset
- */
-const IdentitiesField = ({ identities, onChange }) =>
-  html`<${Fieldset} legend="Chat identities">
-    <p class="muted small">
-      The platform user id of this person. Easier: save, then send them a link
-      code and they reply
-      <code>/link CODE</code> from the chat app.
-    </p>
-    ${PLATFORMS.map(
-      platform =>
-        html`<${ChipsField}
-          label=${platform.label}
-          values=${identities[platform.id] ?? []}
-          onChange=${(/** @type {string[]} */ values) => onChange({ ...identities, [platform.id]: values })}
-          placeholder=${IDENTITY_PLACEHOLDERS[platform.id]}
-        />`
-    )}
-  <//>`;
 
 /**
  * Aliases and description: how chat and the orchestrator know a person.
@@ -300,12 +266,19 @@ const save = (person, draft) => {
  * Creates a person or edits one. POST /people, PATCH /people/:id.
  *
  * @param
- * {{ person?: any, onDone: (person: any) => void, onCancel?: () => void }}
- * props - The person to edit (none adds one), called with the saved person, and
- * the cancel handler
+ * {{ person?: any, platforms?: string[] | null, chatSetup?: string, onDone: (person: any) => void, onCancel?: () => void }}
+ * props - The person to edit (none adds one), the platforms with a chat channel
+ * (null or none when unknown), where to set one up, called with the saved
+ * person, and the cancel handler
  * @returns {Markup} The form
  */
-export const PersonForm = ({ person, onDone, onCancel }) => {
+export const PersonForm = ({
+  person,
+  platforms,
+  chatSetup,
+  onDone,
+  onCancel,
+}) => {
   const [draft, setDraft] = useState(() => initialDraft(person));
   /**
    * Returns a setter for one field of the draft.
@@ -347,6 +320,9 @@ export const PersonForm = ({ person, onDone, onCancel }) => {
     />
     <${IdentitiesField}
       identities=${draft.identities}
+      saved=${person?.identities ?? {}}
+      configured=${platforms ?? null}
+      chatSetup=${chatSetup}
       onChange=${set('identities')}
     />
     <${CheckField}

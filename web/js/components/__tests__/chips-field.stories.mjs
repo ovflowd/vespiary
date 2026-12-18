@@ -39,3 +39,13 @@ export const WithValues = {};
 
 /** @type {StoryObj<typeof ChipsField>} */
 export const Empty = { args: { values: [], hint: 'Empty: every project.' } };
+
+/** @type {StoryObj<typeof ChipsField>} */
+export const RemoveOnly = {
+  args: {
+    label: 'Discord (no channel)',
+    values: ['80351110224678912'],
+    canAdd: false,
+    hint: 'No Discord channel is set up, so Vespiary neither hears nor reaches these ids. Remove them, or set up a Discord channel to keep them.',
+  },
+};

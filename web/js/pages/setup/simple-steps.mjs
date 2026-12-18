@@ -4,7 +4,7 @@ import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { PeoplePanel } from '../../components/people.mjs';
+import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
@@ -133,21 +133,42 @@ export const ProjectStep = () => {
 };
 
 /**
+ * How to link a chat account in the People step: with a link code, or, with
+ * no chat channel set up, back to the step that adds one.
+ *
+ * @param {{ platforms: string[] | null }} props - The platforms with a chat
+ * channel, null while unknown
+ * @returns {Markup} The sentence
+ */
+export const LinkAdvice = ({ platforms }) =>
+  platforms?.length === 0
+    ? html`With no chat channel yet, there is no chat account to link:
+        <a href=${href('/setup/messaging')}>add a chat channel</a> first, or
+        link accounts later.`
+    : html`Then press <em>Link code</em> and send <code>/link CODE</code> from
+        the chat app to prove the chat account is yours.`;
+
+/**
  * Adds the people who talk to Vespiary.
  *
  * @returns {Markup} The step
  */
-export const PeopleStep = () =>
-  html`<div class="stack">
+export const PeopleStep = () => {
+  const platforms = useChatPlatforms();
+
+  return html`<div class="stack">
     <p>
       Add yourself as <strong>owner</strong>, and anyone else who should talk to
-      Vespiary. Then press <em>Link code</em> and send
-      <code>/link CODE</code> from the chat app to prove the chat account is
-      yours.
+      Vespiary. <${LinkAdvice} platforms=${platforms} />
     </p>
-    <${PeoplePanel} compact=${true} />
+    <${PeoplePanel}
+      compact=${true}
+      platforms=${platforms}
+      chatSetup="/setup/messaging"
+    />
     <${StepFooter} step="people" nextLabel="Finish" />
   </div>`;
+};
 
 /**
  * Where to go once setup is done.

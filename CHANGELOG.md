@@ -175,6 +175,15 @@ Each release's notes are its section of this file (see
   approvals tile when the next one expires, the activity feed who decided and when one expired (it
   showed the raw event type), and the Projects page's tabs are links (`#/projects?view=writes`).
 
+- The person form asks for chat identities only on platforms that have a chat channel, enabled or
+  not. An identity on another platform, saved or typed before the channels loaded, stays marked
+  "no channel" and can only be removed. With no channel at all, the form and the setup wizard's
+  People step link to the chat setup instead of showing empty fields and the `/link CODE` hint.
+  `vespiary people add --identity` and `people link` warn about an identity on a platform without
+  a channel.
+- A toast's message sits centered beside its close button, with even padding, and a long path wraps
+  instead of running out of the box. Chip lists (identities, labels) lost the browser's list indent.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

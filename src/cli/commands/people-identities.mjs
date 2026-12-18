@@ -6,9 +6,44 @@ import { formatTime } from '../format.mjs';
 import { parseDurationSec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Io } from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
 
 export const PERSON_NAME = "the person's name";
+
+/**
+ * Warns about identities on platforms with no chat channel, which Vespiary
+ * neither hears nor reaches until one is set up, as the dashboard's person
+ * form marks them. Only advice: when the channels cannot be read, it says
+ * nothing.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {[string, string][]} identities - Platform and id of each identity
+ * @returns {Promise<void>}
+ */
+export const warnWithoutChannel = async (ctx, identities) => {
+  if (identities.length === 0) {
+    return;
+  }
+
+  const client = await ctx.client();
+  const body = await client.get('/messaging/channels').catch(() => null);
+
+  if (!body) {
+    return;
+  }
+
+  const configured = new Set(
+    body.channels.map((/** @type {any} */ channel) => channel.platform)
+  );
+
+  for (const [platform, id] of identities) {
+    if (!configured.has(platform)) {
+      ctx.out.warn(
+        `no ${platform} channel is set up, so Vespiary neither hears nor reaches ${platform}:${id}; add one with \`vespiary messaging add ${platform}\``
+      );
+    }
+  }
+};
 
 /**
  * Registers `people link-code`.
@@ -76,6 +111,7 @@ export const registerIdentityCommands = (io, people) => {
     ctx.out.result(person, () =>
       ctx.out.success(`${person.name} linked to ${platform}:${id}`)
     );
+    await warnWithoutChannel(ctx, [[platform, id]]);
   });
 
   const unlink = people
