@@ -5,12 +5,9 @@ import { conflict, isVespiaryError, unavailable } from '#core/errors.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
-  STALE_AFTER_MS,
-  TUNNEL_HELLO_MS,
   TUNNEL_MAX_IN_FLIGHT,
   TUNNEL_NODE_FRAME_MAX,
   TUNNEL_PATH,
-  TUNNEL_PING_MS,
   TUNNEL_PRIMARY_FRAME_MAX,
 } from './constants.mjs';
 import {
@@ -18,7 +15,15 @@ import {
   refuseUpgrade,
   tunnelStillValid,
 } from './tunnel-auth.mjs';
-import { createCallBook } from './tunnel-calls.mjs';
+import {
+  hubState,
+  nextPingIn,
+  refreshTimings,
+  send,
+  statsOf,
+  tunnelInfo,
+  tunnelView,
+} from './tunnel-hub-state.mjs';
 import { recordTunnel } from './tunnel-log.mjs';
 import {
   BASE_TUNNEL_OPS,
@@ -26,15 +31,15 @@ import {
   nodeFrame,
   parseFrame,
 } from './tunnel-protocol.mjs';
+import { closeReason, messageSize } from './tunnel-stats.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
-/** @import { Logger } from 'pino' */
 /** @import { WebSocket } from 'ws' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
- *   CallBook,
+ *   HubTunnelView,
  *   NodeTunnel,
  *   TunnelHub,
  *   TunnelHubOptions,
@@ -44,26 +49,7 @@ import {
  * } from './types.d.ts'
  */
 
-/**
- * @typedef {object} HubState
- * @property {ModuleContext} ctx - The module context
- * @property {Logger} log - The hub's log
- * @property {TunnelHubOptions['inject']} inject - Runs an API request
- * @property {Map<string, NodeTunnel>} tunnels - The open tunnel of each node
- * @property {Map<string, ClosedTunnel>} closed - The last session of each
- * node whose tunnel dropped, with what it announced
- * @property {CallBook} calls - The primary's calls waiting on nodes
- * @property {number} pingMs - The ping interval, told to nodes
- * @property {number} helloMs - How long a tunnel may take to say hello
- */
-
-/**
- * @typedef {object} ClosedTunnel
- * @property {string} session - The node's session
- * @property {number} closedAt - When its tunnel dropped
- * @property {string} version - Its Vespiary version
- * @property {TunnelOp[] | null} ops - The ops it announced
- */
+/** @import { HubState } from './tunnel-hub-state.mjs' */
 
 /** Close codes in the private range, so a node can tell them apart. */
 const CLOSE = Object.freeze({
@@ -85,23 +71,6 @@ const hubs = new WeakMap();
  * cluster module mounted it
  */
 export const getTunnelHub = ctx => hubs.get(ctx.config) ?? null;
-
-/**
- * Sends a frame when the socket is still open.
- *
- * @param {WebSocket} ws - The tunnel's socket
- * @param {unknown} frame - The frame
- * @returns {boolean} Whether it was sent
- */
-const send = (ws, frame) => {
-  if (ws.readyState !== ws.OPEN) {
-    return false;
-  }
-
-  ws.send(typeof frame === 'string' ? frame : JSON.stringify(frame));
-
-  return true;
-};
 
 /**
  * The frame answering a node's API call with what the API said.
@@ -139,6 +108,7 @@ const apiAnswer = (id, response) => {
 const dispatch = async (state, tunnel, frame) => {
   const { peer } = tunnel;
   const hasBody = frame.body !== undefined;
+  const key = `${frame.method} ${frame.path}`;
 
   tunnel.requests += 1;
 
@@ -155,20 +125,29 @@ const dispatch = async (state, tunnel, frame) => {
       remoteAddress: peer.ip,
     });
     const text = JSON.stringify(apiAnswer(frame.id, response));
+    const fits = Buffer.byteLength(text) <= TUNNEL_PRIMARY_FRAME_MAX;
 
-    if (Buffer.byteLength(text) <= TUNNEL_PRIMARY_FRAME_MAX) {
-      send(tunnel.ws, text);
+    // Too large for a frame is no failure: the node repeats it over HTTPS.
+    tunnel.stats.count(
+      'requests',
+      key,
+      fits && response.statusCode >= 400 ? 'failed' : 'ok'
+    );
+
+    if (fits) {
+      send(tunnel, text);
     } else {
       const tooLarge = unavailable('the answer is too large for the tunnel');
 
-      send(tunnel.ws, {
+      send(tunnel, {
         ...errorResponse(frame.id, tooLarge),
         retryHttps: true,
       });
     }
   } catch (error) {
     state.log.warn({ err: error, nodeId: tunnel.nodeId }, 'tunnel call failed');
-    send(tunnel.ws, errorResponse(frame.id, error));
+    tunnel.stats.count('requests', key, 'failed');
+    send(tunnel, errorResponse(frame.id, error));
   } finally {
     tunnel.requests -= 1;
   }
@@ -187,9 +166,11 @@ const onFrame = (state, tunnel, frame) => {
   if (frame.type === 'response') {
     state.calls.settle(tunnel.nodeId, frame);
   } else if (frame.type !== 'request') {
+    tunnel.closing = 'bad-frame';
     tunnel.ws.close(CLOSE.badFrame, 'unexpected frame');
   } else if (tunnel.requests >= TUNNEL_MAX_IN_FLIGHT) {
-    send(tunnel.ws, errorResponse(frame.id, unavailable('too many calls')));
+    tunnel.stats.count('requests', `${frame.method} ${frame.path}`, 'failed');
+    send(tunnel, errorResponse(frame.id, unavailable('too many calls')));
   } else {
     void dispatch(state, tunnel, frame);
   }
@@ -223,7 +204,10 @@ const register = (state, { ws, peer }, hello) => {
   const lastSession = previous?.session ?? state.closed.get(nodeId)?.session;
   const resumed = lastSession === hello.session;
 
-  previous?.ws.close(CLOSE.replaced, 'replaced by a newer tunnel');
+  if (previous) {
+    previous.closing = 'replaced';
+    previous.ws.close(CLOSE.replaced, 'replaced by a newer tunnel');
+  }
 
   /** @type {NodeTunnel} */
   const tunnel = {
@@ -236,13 +220,24 @@ const register = (state, { ws, peer }, hello) => {
     // announced none predates announcing, and answers only `BASE_TUNNEL_OPS`.
     ops: hello.ops ?? null,
     since: state.ctx.clock.now(),
+    pingMs: state.timings.pingMs,
     alive: true,
     requests: 0,
+    pingAt: null,
+    lastPongAt: null,
+    closing: null,
+    stats: statsOf(state, nodeId),
   };
 
+  tunnel.stats.connected();
   state.tunnels.set(nodeId, tunnel);
   state.closed.delete(nodeId);
-  send(ws, { type: 'welcome', nodeId, resumed, pingMs: state.pingMs });
+  send(tunnel, {
+    type: 'welcome',
+    nodeId,
+    resumed,
+    pingMs: tunnel.pingMs,
+  });
   state.calls.resend(nodeId);
   state.log[resumed ? 'debug' : 'info'](
     { nodeId, version: hello.version, resumed },
@@ -255,14 +250,25 @@ const register = (state, { ws, peer }, hello) => {
 
 /**
  * Forgets a node's tunnel once its socket closed, keeping its session so a
- * reconnect within the grace period resumes.
+ * reconnect within the grace period resumes, and notes why it closed.
  *
  * @param {HubState} state - The hub
  * @param {NodeTunnel | null} tunnel - The tunnel, null before its hello
+ * @param {number} code - The close code
  * @returns {void}
  */
-const unregister = (state, tunnel) => {
-  if (!tunnel || state.tunnels.get(tunnel.nodeId) !== tunnel) {
+const unregister = (state, tunnel, code) => {
+  if (!tunnel) {
+    return;
+  }
+
+  tunnel.stats.disconnected({
+    reason: tunnel.closing ?? closeReason(code),
+    code,
+    since: tunnel.since,
+  });
+
+  if (state.tunnels.get(tunnel.nodeId) !== tunnel) {
     return;
   }
 
@@ -272,6 +278,7 @@ const unregister = (state, tunnel) => {
     closedAt: state.ctx.clock.now(),
     version: tunnel.version,
     ops: tunnel.ops,
+    ip: tunnel.peer.ip,
   });
   state.log.info({ nodeId: tunnel.nodeId }, 'node tunnel down');
   void recordTunnel(state.ctx, state.log, tunnel.nodeId, { state: 'down' });
@@ -298,18 +305,38 @@ const attach = (state, ws, peer) => {
     const frame = parseFrame(nodeFrame, data, isBinary);
 
     if (!frame || (tunnel === null) !== (frame.type === 'hello')) {
+      if (tunnel) {
+        tunnel.closing = 'bad-frame';
+      }
+
       ws.close(CLOSE.badFrame, 'bad frame');
-    } else if (frame.type === 'hello') {
+
+      return;
+    }
+
+    if (frame.type === 'hello') {
       clearTimeout(helloTimer);
       tunnel = register(state, { ws, peer }, frame);
-    } else {
+    }
+
+    tunnel?.stats.frame('in', messageSize(data));
+
+    if (frame.type !== 'hello') {
       onFrame(state, /** @type {NodeTunnel} */ (tunnel), frame);
     }
   });
 
   ws.on('pong', () => {
-    if (tunnel) {
-      tunnel.alive = true;
+    if (!tunnel) {
+      return;
+    }
+
+    tunnel.alive = true;
+    tunnel.lastPongAt = state.ctx.clock.now();
+
+    if (tunnel.pingAt !== null) {
+      tunnel.stats.roundTrip(performance.now() - tunnel.pingAt);
+      tunnel.pingAt = null;
     }
   });
 
@@ -317,33 +344,42 @@ const attach = (state, ws, peer) => {
     state.log.debug({ err: error, nodeId: peer.nodeId }, 'node tunnel error');
   });
 
-  ws.on('close', () => {
+  ws.on('close', code => {
     clearTimeout(helloTimer);
-    unregister(state, tunnel);
+    unregister(state, tunnel, code);
   });
 };
 
 /**
- * Pings every tunnel, drops the ones that missed the last pong, and closes
- * the ones whose token was revoked or whose node was removed.
+ * Pings every tunnel and drops the ones that missed the last pong, then
+ * closes the ones whose token was revoked or whose node was removed. Every
+ * ping goes out before the checks, so slow checks never delay one.
  *
  * @param {HubState} state - The hub
  * @returns {Promise<void>}
  */
 const tick = async state => {
+  const pinged = [];
+
   for (const tunnel of state.tunnels.values()) {
     if (!tunnel.alive) {
+      tunnel.closing = 'missed-pong';
       tunnel.ws.terminate();
       continue;
     }
 
     tunnel.alive = false;
+    tunnel.pingAt = performance.now();
     tunnel.ws.ping();
+    pinged.push(tunnel);
+  }
 
+  for (const tunnel of pinged) {
     try {
       const valid = await tunnelStillValid(state.ctx, tunnel);
 
       if (!valid) {
+        tunnel.closing = 'revoked';
         tunnel.ws.close(CLOSE.revoked, 'token revoked or node removed');
       }
     } catch (error) {
@@ -353,6 +389,28 @@ const tick = async state => {
       );
     }
   }
+};
+
+/**
+ * Runs a ping round every `pingMs`, reading the interval again before each
+ * wait: a shorter `cluster.tunnel.pingSec` applies at the next round, a
+ * longer one once every open tunnel was welcomed with it (`nextPingIn`).
+ *
+ * @param {HubState} state - The hub
+ * @returns {Promise<void>}
+ */
+const scheduleTick = async state => {
+  await refreshTimings(state);
+
+  if (state.stopped) {
+    return;
+  }
+
+  state.ticker = setTimeout(async () => {
+    await tick(state);
+    void scheduleTick(state);
+  }, nextPingIn(state));
+  state.ticker.unref();
 };
 
 /**
@@ -388,97 +446,39 @@ const upgrade = async (state, { wss, throttle }, { req, socket, head }) => {
 };
 
 /**
- * A node's tunnel, for status views.
- *
- * @param {HubState} state - The hub
- * @param {string} nodeId - The node
- * @returns {TunnelInfo} Whether it is up, since when, its version and what
- * it answers beyond the base ops (null for an older node)
- */
-const tunnelInfo = (state, nodeId) => {
-  const tunnel = state.tunnels.get(nodeId);
-
-  if (tunnel) {
-    const { since, version, ops } = tunnel;
-
-    return { connected: true, since, version, ops };
-  }
-
-  return {
-    connected: false,
-    since: null,
-    version: null,
-    ops: state.closed.get(nodeId)?.ops ?? null,
-  };
-};
-
-/**
  * Asks a node something over its tunnel, or over the next one when it
  * dropped within the grace period. An op the node never announced is not
  * sent: an older node would close its tunnel on it.
  *
  * @param {HubState} state - The hub
- * @param {{ nodeId: string, op: TunnelOp, params: Record<string, unknown>, graceMs: number, timeoutMs?: number }}
- * call - The node, the op, its parameters, the grace period and the timeout
+ * @param {{ nodeId: string, op: TunnelOp, params: Record<string, unknown>, timeoutMs?: number }}
+ * call - The node, the op, its parameters and the timeout
  * @returns {Promise<any>} The node's answer, checked against the op
  */
-const callNode = (state, { nodeId, op, params, graceMs, timeoutMs }) => {
+const callNode = async (state, { nodeId, op, params, timeoutMs }) => {
+  const timings = await refreshTimings(state);
   const recent = state.closed.get(nodeId);
   const resumable =
-    recent !== undefined && state.ctx.clock.now() - recent.closedAt < graceMs;
+    recent !== undefined &&
+    state.ctx.clock.now() - recent.closedAt < timings.graceMs;
   const tunnel = state.tunnels.get(nodeId) ?? (resumable ? recent : undefined);
 
   if (!tunnel) {
-    return Promise.reject(
-      unavailable(`node ${nodeId} has no tunnel to this node`)
-    );
+    throw unavailable(`node ${nodeId} has no tunnel to this node`);
   }
 
   if (!answers(tunnel, op)) {
-    return Promise.reject(
-      conflict(
-        `node ${nodeId} runs Vespiary ${tunnel.version}, which does not answer ${op}: update it`
-      )
+    throw conflict(
+      `node ${nodeId} runs Vespiary ${tunnel.version}, which does not answer ${op}: update it`
     );
   }
 
-  return state.calls.call(nodeId, op, params, timeoutMs);
-};
-
-/**
- * The shared state of a new hub.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {TunnelHubOptions} options - The API's inject and the timings
- * @returns {HubState} The state
- */
-const hubState = (ctx, options) => {
-  /** @type {Map<string, NodeTunnel>} */
-  const tunnels = new Map();
-
-  return {
-    ctx,
-    log: ctx.log.child({ component: 'tunnel-hub' }),
-    inject: options.inject,
-    tunnels,
-    closed: new Map(),
-    calls: createCallBook(
-      /**
-       * Sends a frame on a node's current tunnel.
-       *
-       * @param {string} nodeId - The node
-       * @param {unknown} frame - The frame
-       * @returns {boolean} False when the node has no tunnel here
-       */
-      (nodeId, frame) => {
-        const tunnel = tunnels.get(nodeId);
-
-        return tunnel ? send(tunnel.ws, frame) : false;
-      }
-    ),
-    pingMs: options.pingMs ?? TUNNEL_PING_MS,
-    helloMs: options.helloMs ?? TUNNEL_HELLO_MS,
-  };
+  return state.calls.call(
+    nodeId,
+    op,
+    params,
+    timeoutMs ?? timings.callTimeoutMs
+  );
 };
 
 /**
@@ -492,7 +492,6 @@ const hubState = (ctx, options) => {
  * @returns {TunnelHub} The hub
  */
 export const createTunnelHub = (ctx, options) => {
-  const graceMs = options.graceMs ?? STALE_AFTER_MS;
   const state = hubState(ctx, options);
   const { tunnels } = state;
   const server = {
@@ -507,9 +506,8 @@ export const createTunnelHub = (ctx, options) => {
       what: 'tunnel logins',
     }),
   };
-  const ticker = setInterval(() => void tick(state), state.pingMs);
 
-  ticker.unref();
+  void scheduleTick(state);
 
   /** @type {TunnelHub} */
   const hub = {
@@ -544,6 +542,14 @@ export const createTunnelHub = (ctx, options) => {
     info: nodeId => tunnelInfo(state, nodeId),
 
     /**
+     * Everything the hub saw of a node's tunnel since this daemon started.
+     *
+     * @param {string} nodeId - The node
+     * @returns {Promise<HubTunnelView>} The view
+     */
+    stats: nodeId => tunnelView(state, nodeId),
+
+    /**
      * Asks a node something over its tunnel.
      *
      * @param {string} nodeId - The node
@@ -553,7 +559,7 @@ export const createTunnelHub = (ctx, options) => {
      * @returns {Promise<any>} The node's answer, checked against the op
      */
     call: (nodeId, op, params = {}, callOptions = {}) =>
-      callNode(state, { nodeId, op, params, graceMs, ...callOptions }),
+      callNode(state, { nodeId, op, params, ...callOptions }),
 
     /**
      * Closes every tunnel and fails the calls still waiting.
@@ -561,11 +567,13 @@ export const createTunnelHub = (ctx, options) => {
      * @returns {Promise<void>}
      */
     async close() {
-      clearInterval(ticker);
+      state.stopped = true;
+      clearTimeout(state.ticker ?? undefined);
 
       // No closing handshake: a node that does not answer would hold the
       // listener open for ws's 30 s close timeout. Nodes just reconnect.
       for (const tunnel of tunnels.values()) {
+        tunnel.closing = 'shutdown';
         tunnel.ws.terminate();
       }
 

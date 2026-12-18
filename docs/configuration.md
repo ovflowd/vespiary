@@ -370,3 +370,22 @@ and change them with `vespiary runners` or under Integrations → Runners on the
 
 Each node reads its own store's settings, so a satellite has its own `updates.advisories`: turn it
 off there too (`vespiary config set updates.advisories false` against the satellite).
+
+### cluster
+
+The timings of a satellite's [tunnel](cluster.md#tunnel-settings). The primary and its members
+read the first three, from the store they share; a satellite reads the last three from its own,
+so set a satellite's on the satellite. A change applies at the next ping, call or connection; a
+longer ping interval reaches each satellite when its tunnel next reconnects.
+
+| Key                             | Default | Bounds  | Meaning                                                                       |
+| ------------------------------- | ------- | ------- | ----------------------------------------------------------------------------- |
+| `cluster.tunnel.pingSec`        | `15`    | 5–20    | Primary: how often it pings each tunnel; one that misses a pong is dropped    |
+| `cluster.tunnel.callTimeoutSec` | `15`    | 5–300   | Primary: how long a call to a satellite waits, unless the call sets its own   |
+| `cluster.tunnel.graceSec`       | `60`    | 0–600   | Primary: how long a call waits for a dropped tunnel to come back              |
+| `cluster.tunnel.silenceSec`     | `45`    | 20–600  | Satellite: reconnect after this long without a ping (at least 3 pings' worth) |
+| `cluster.tunnel.retryMinSec`    | `2`     | 1–60    | Satellite: the first wait before reconnecting, doubled after each failure     |
+| `cluster.tunnel.retryMaxSec`    | `60`    | 10–3600 | Satellite: the longest wait between reconnects; at least `retryMinSec`        |
+
+The largest frame each way and the calls in flight on a tunnel are fixed: they bound what a peer
+may send.

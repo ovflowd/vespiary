@@ -13,12 +13,19 @@ import {
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
 import { createNodeOps } from './node-ops.mjs';
+import { tunnelTimings } from './tunnel-settings.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeCapability, NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { RemoteQueueClient, SatelliteOptions } from './types.d.ts' */
+/**
+ * @import {
+ *   ClientTimings,
+ *   RemoteQueueClient,
+ *   SatelliteOptions,
+ * } from './types.d.ts'
+ */
 
 /** Codes with which the primary says it does not know this node (anymore). */
 const FORGOTTEN = new Set(['E_NOT_FOUND', 'E_FORBIDDEN']);
@@ -217,6 +224,13 @@ export const createSatelliteAgent = (ctx, options) => {
            * @returns {Promise<boolean>} True when the primary takes them
            */
           announce: () => primaryTakesOps(client),
+          /**
+           * This node's `cluster.tunnel` timings, read before every
+           * connection.
+           *
+           * @returns {Promise<ClientTimings>} The timings
+           */
+          timings: () => tunnelTimings(ctx),
           ...options.tunnel,
         });
       }

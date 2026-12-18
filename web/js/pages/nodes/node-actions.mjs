@@ -12,7 +12,7 @@ import { unreachable } from './reach.mjs';
 /**
  * The dialogs a node card opens.
  *
- * @typedef {'housekeeping' | 'update' | 'files' | 'info'} NodeDialogKind
+ * @typedef {'housekeeping' | 'update' | 'files' | 'tunnel' | 'info'} NodeDialogKind
  */
 
 /**
@@ -123,10 +123,11 @@ const DialogButton = ({ label, blocked, onClick }) =>
   </button>`;
 
 /**
- * The actions of one node: its dialogs (housekeeping, updates, shared files
- * and info), draining, and removal; the node serving the dashboard cannot be
- * removed. A dialog that cannot open from here is disabled, and the line
- * under the buttons says why. Anyone but an owner gets the info only.
+ * The actions of one node: its dialogs (housekeeping, updates, shared files,
+ * a satellite's tunnel and info), draining, and removal; the node serving
+ * the dashboard cannot be removed. A dialog that cannot open from here is
+ * disabled, and the line under the buttons says why. Anyone but an owner
+ * gets the info only.
  *
  * @param
  * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
@@ -172,6 +173,15 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
         blocked=${blocked.files}
         onClick=${() => open('files')}
       />
+      ${
+        node.tunnel
+          ? html`<${DialogButton}
+              label="Tunnel"
+              blocked=${null}
+              onClick=${() => open('tunnel')}
+            />`
+          : null
+      }
       <${ActionButton} class="small" onClick=${() => run(toggleDrain)}
         >${node.draining ? 'Undrain' : 'Drain'}<//
       >

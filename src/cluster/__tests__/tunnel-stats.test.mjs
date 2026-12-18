@@ -1,0 +1,537 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { WebSocket } from 'ws';
+
+import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import {
+  TUNNEL_CALL_KEYS,
+  TUNNEL_DISCONNECT_HISTORY,
+  TUNNEL_LATENCY_SAMPLES,
+  TUNNEL_RETRY_MAX_MS,
+  TUNNEL_RETRY_MIN_MS,
+  TUNNEL_SILENCE_MS,
+} from '../constants.mjs';
+import { createClusterModule } from '../index.mjs';
+import { createRemoteQueueClient } from '../remote-queue.mjs';
+import {
+  bareUrl,
+  clientState,
+  silenceOf,
+  timingsOf,
+} from '../tunnel-client-state.mjs';
+import { createTunnelClient, tunnelUrl } from '../tunnel-client.mjs';
+import { hubState, nextPingIn, statsOf } from '../tunnel-hub-state.mjs';
+import { getTunnelHub } from '../tunnel-hub.mjs';
+import { closeReason, createLinkStats, OTHER_KEY } from '../tunnel-stats.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { NodeTunnel, TunnelHub } from '../types.d.ts' */
+
+const silent = createLogger({ level: 'silent' });
+
+/**
+ * A clock the test moves by hand.
+ *
+ * @param {number} [start]
+ */
+const manualClock = (start = 1_000_000) => {
+  let now = start;
+
+  return {
+    now: () => now,
+    /** @param {number} ms */
+    advance: ms => {
+      now += ms;
+    },
+  };
+};
+
+describe('tunnel stats', () => {
+  it('keeps a rolling window of round trips', () => {
+    const stats = createLinkStats(manualClock());
+
+    assert.deepEqual(stats.view().latency, {
+      lastMs: null,
+      avgMs: null,
+      p95Ms: null,
+      samples: 0,
+    });
+
+    for (let ms = 1; ms <= TUNNEL_LATENCY_SAMPLES + 10; ms += 1) {
+      stats.roundTrip(ms);
+    }
+
+    const { latency } = stats.view();
+    const oldest = 11;
+    const newest = TUNNEL_LATENCY_SAMPLES + 10;
+
+    assert.equal(latency.samples, TUNNEL_LATENCY_SAMPLES);
+    assert.equal(latency.lastMs, newest);
+    assert.equal(latency.avgMs, Math.round((oldest + newest) / 2));
+    assert.equal(latency.p95Ms, newest - 2, 'nearest rank of 40 samples');
+  });
+
+  it('keeps the last disconnects, newest first, with how long each was up', () => {
+    const clock = manualClock();
+    const stats = createLinkStats(clock);
+
+    for (let n = 0; n < TUNNEL_DISCONNECT_HISTORY + 5; n += 1) {
+      const since = clock.now();
+
+      stats.connected();
+      clock.advance(1000);
+      stats.disconnected({ reason: `r${n}`, code: 1006, since });
+    }
+
+    stats.disconnected({ reason: 'no-hello', code: 4003 });
+
+    const view = stats.view();
+
+    assert.equal(view.connects, TUNNEL_DISCONNECT_HISTORY + 5);
+    assert.equal(view.reconnects, TUNNEL_DISCONNECT_HISTORY + 4);
+    assert.equal(view.disconnects.length, TUNNEL_DISCONNECT_HISTORY);
+    assert.deepEqual(view.disconnects[0], {
+      at: clock.now(),
+      reason: 'no-hello',
+      code: 4003,
+      upMs: null,
+    });
+    assert.equal(
+      view.disconnects[1].reason,
+      `r${TUNNEL_DISCONNECT_HISTORY + 4}`
+    );
+    assert.equal(view.disconnects[1].upMs, 1000);
+  });
+
+  it('counts calls by key, sharing one row past the bound', () => {
+    const stats = createLinkStats(manualClock());
+
+    stats.count('calls', 'health', 'ok');
+    stats.count('calls', 'health', 'failed');
+    stats.count('calls', 'health', 'timeout');
+
+    for (let n = 0; n < TUNNEL_CALL_KEYS + 20; n += 1) {
+      stats.count('requests', `POST /p${n}`, 'ok');
+    }
+
+    const view = stats.view();
+
+    assert.deepEqual(view.calls.health, { total: 3, failed: 1, timedOut: 1 });
+    assert.equal(Object.keys(view.requests).length, TUNNEL_CALL_KEYS);
+    assert.equal(view.requests[OTHER_KEY].total, 21);
+  });
+
+  it('counts frames and bytes each way and hands out copies', () => {
+    const stats = createLinkStats(manualClock());
+
+    stats.frame('in', 10);
+    stats.frame('in', 5);
+    stats.frame('out', 7);
+
+    const view = stats.view();
+
+    assert.deepEqual(view.traffic, {
+      messagesIn: 2,
+      messagesOut: 1,
+      bytesIn: 15,
+      bytesOut: 7,
+    });
+    view.traffic.bytesIn = 0;
+    assert.equal(stats.view().traffic.bytesIn, 15);
+  });
+
+  it('names close codes and never keeps the peer’s own text', () => {
+    assert.equal(closeReason(4000), 'replaced');
+    assert.equal(closeReason(4001), 'revoked');
+    assert.equal(closeReason(1006), 'dropped');
+    assert.equal(closeReason(4999), 'closed');
+    assert.equal(
+      bareUrl('https://user:secret@primary.example.com/x'),
+      'https://primary.example.com/x'
+    );
+  });
+});
+
+/**
+ * A health handler that answers at once.
+ *
+ * @returns {Promise<any>} The answer
+ */
+const healthy = async () => ({
+  ok: true,
+  version: VERSION,
+  uptimeMs: 1,
+  time: 1,
+});
+
+/** Handlers for a node that answers only the base ops. */
+const HANDLERS = {
+  health: healthy,
+  status: async () => ({}),
+  logs: async () => ({ text: '' }),
+};
+
+/**
+ * Timings as a satellite's settings would give them.
+ *
+ * @returns {Promise<import('../types.d.ts').ClientTimings>} The timings
+ */
+const readTimings = async () => ({
+  silenceMs: 90_000,
+  retryMinMs: 5000,
+  retryMaxMs: 30_000,
+});
+
+/**
+ * Opens a raw tunnel as a node and waits for the primary's welcome.
+ *
+ * @param {string} primaryUrl - The primary
+ * @param {{ token: string, nodeId: string, session: string, autoPong?: boolean }}
+ * node - Who connects, and whether it answers pings
+ * @returns {Promise<WebSocket>} The open tunnel
+ */
+const rawTunnel = async (primaryUrl, { token, nodeId, session, autoPong }) => {
+  const ws = new WebSocket(tunnelUrl(primaryUrl), {
+    headers: { authorization: `Bearer ${token}`, 'x-vespiary-node': nodeId },
+    autoPong: autoPong ?? true,
+  });
+
+  await once(ws, 'open');
+
+  const welcome = once(ws, 'message');
+
+  ws.send(JSON.stringify({ type: 'hello', session, version: VERSION }));
+  await welcome;
+
+  return ws;
+};
+
+describe('tunnel timings', () => {
+  it('never lets a satellite wait less than three of the primary’s pings', () => {
+    const state = clientState('ws://primary.example.com/t', 'token');
+
+    assert.equal(silenceOf(state), TUNNEL_SILENCE_MS, 'before a welcome');
+
+    state.pingMs = 20_000;
+    assert.equal(silenceOf(state), 60_000);
+
+    state.pingMs = 5000;
+    assert.equal(silenceOf(state), TUNNEL_SILENCE_MS);
+  });
+
+  it('takes the timings start was given over the settings, and the defaults over a failed read', async () => {
+    const base = { nodeId: 'n', log: silent, handlers: HANDLERS };
+    const given = await timingsOf({
+      ...base,
+      retryMinMs: 10,
+      timings: readTimings,
+    });
+    const unread = await timingsOf({
+      ...base,
+      timings: async () => {
+        throw new Error('no store');
+      },
+    });
+
+    assert.deepEqual(given, {
+      silenceMs: 90_000,
+      retryMinMs: 10,
+      retryMaxMs: 30_000,
+    });
+    assert.deepEqual(unread, {
+      silenceMs: TUNNEL_SILENCE_MS,
+      retryMinMs: TUNNEL_RETRY_MIN_MS,
+      retryMaxMs: TUNNEL_RETRY_MAX_MS,
+    });
+  });
+
+  it('pings no open tunnel less often than its welcome said', () => {
+    const state = hubState(
+      /** @type {any} */ ({ log: silent, clock: manualClock() }),
+      { inject: async () => /** @type {any} */ ({}), pingMs: 20_000 }
+    );
+
+    assert.equal(nextPingIn(state), 20_000);
+    state.tunnels.set('a', /** @type {NodeTunnel} */ ({ pingMs: 15_000 }));
+    assert.equal(nextPingIn(state), 15_000, 'until it reconnects');
+  });
+
+  it('forgets the down node quiet the longest past the bound, never a connected one', () => {
+    const clock = manualClock();
+    const state = hubState(
+      /** @type {any} */ ({ log: silent, clock }),
+      {
+        inject: async () => /** @type {any} */ ({}),
+      }
+    );
+    const up = statsOf(state, 'up', 2);
+
+    state.tunnels.set('up', /** @type {NodeTunnel} */ ({ pingMs: 1 }));
+    clock.advance(1000);
+    statsOf(state, 'down', 2);
+    clock.advance(1000);
+    statsOf(state, 'new', 2);
+
+    assert.deepEqual([...state.stats.keys()], ['up', 'new']);
+    assert.equal(state.stats.get('up'), up);
+
+    statsOf(state, 'newer', 2);
+    assert.deepEqual([...state.stats.keys()], ['up', 'newer']);
+  });
+});
+
+describe('tunnel status', () => {
+  /** @type {TestDaemon} */
+  let primary;
+  /** @type {TunnelHub} */
+  let hub;
+  /** @type {string} */
+  let token;
+
+  before(async () => {
+    primary = await startTestDaemon({
+      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+    });
+    hub = /** @type {TunnelHub} */ (getTunnelHub(primary.daemon.ctx));
+
+    const created = await primary.services.tokens.create({
+      label: 'status',
+      role: 'node',
+    });
+
+    token = created.token;
+    await createRemoteQueueClient({ primaryUrl: primary.url, token }).join({
+      nodeId: 'n_status',
+      name: 'status',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+  });
+
+  after(async () => {
+    await primary.stop();
+  });
+
+  it('shows both ends of a tunnel to owners, without tokens or payloads', async () => {
+    await primary.services.settings.update('cluster', {
+      tunnel: { graceSec: 0, callTimeoutSec: 20 },
+    });
+
+    const tunnel = createTunnelClient({ primaryUrl: primary.url, token });
+    const client = createRemoteQueueClient({
+      primaryUrl: primary.url,
+      token,
+      tunnel,
+    });
+
+    tunnel.start({
+      nodeId: 'n_status',
+      log: silent,
+      retryMinMs: 20,
+      handlers: {
+        health: async () => ({
+          ok: true,
+          version: VERSION,
+          uptimeMs: 1,
+          time: 1,
+        }),
+        status: async () => ({}),
+        logs: async () => ({ text: '' }),
+      },
+    });
+    await waitUntil(() => hub.connected('n_status'), { what: 'the tunnel' });
+    await client.info();
+    await hub.call('n_status', 'health');
+    await waitUntil(
+      async () => {
+        const view = await hub.stats('n_status');
+
+        return view.latency.samples >= 2;
+      },
+      { what: 'round trips' }
+    );
+
+    const response = await primary.adminFetch('/api/v1/nodes/n_status/tunnel');
+    const text = await response.text();
+    const view = JSON.parse(text);
+
+    assert.equal(response.status, 200);
+    assert.equal(text.includes(token), false, 'no token');
+    assert.equal(view.state, 'connected');
+    assert.equal(view.version, VERSION);
+    assert.ok(view.remoteAddress);
+    assert.ok(view.heartbeat.lastPongAt);
+    assert.equal(view.timings.callTimeoutMs, 20_000, 'from the settings');
+    assert.equal(view.timings.pingMs, 50, 'the hub’s own wins');
+    assert.deepEqual(view.calls.health, { total: 1, failed: 0, timedOut: 0 });
+    assert.equal(view.requests['GET /cluster/info'].total, 1);
+    assert.ok(view.traffic.bytesIn > 0 && view.traffic.bytesOut > 0);
+    assert.equal(hub.info('n_status').state, 'connected');
+    assert.ok(hub.info('n_status').latencyMs !== null);
+
+    const own = tunnel.stats();
+
+    assert.equal(own.state, 'connected');
+    assert.equal(own.primary.startsWith('ws://'), true);
+    assert.equal(own.heartbeat.pingMs, 50);
+    assert.ok(own.heartbeat.lastPingAt);
+    assert.equal(own.calls.health.total, 1);
+    assert.equal(own.requests['GET /cluster/info'].total, 1);
+    assert.equal(JSON.stringify(own).includes(token), false);
+
+    await tunnel.stop();
+    await waitUntil(() => !hub.connected('n_status'), { what: 'the drop' });
+
+    const down = await hub.stats('n_status');
+
+    assert.equal(down.state, 'down', 'no grace with graceSec 0');
+    assert.ok(down.downSince);
+    assert.equal(down.disconnects[0].reason, 'closed');
+    assert.equal(down.disconnects[0].code, 1000);
+    assert.equal(tunnel.stats().state, 'stopped');
+    assert.equal(tunnel.stats().disconnects[0].reason, 'stopped');
+  });
+
+  it('records a replaced tunnel and one that stops answering pings', async () => {
+    const first = await rawTunnel(primary.url, {
+      token,
+      nodeId: 'n_status',
+      session: 'session-first',
+    });
+    const closedFirst = once(first, 'close');
+    const second = await rawTunnel(primary.url, {
+      token,
+      nodeId: 'n_status',
+      session: 'session-second',
+      autoPong: false,
+    });
+
+    await closedFirst;
+    await waitUntil(
+      async () => {
+        const view = await hub.stats('n_status');
+
+        return view.disconnects[0]?.reason === 'missed-pong';
+      },
+      { what: 'the missed pong' }
+    );
+
+    const { disconnects } = await hub.stats('n_status');
+
+    assert.equal(disconnects[1].reason, 'replaced');
+    assert.equal(disconnects[1].code, 4000);
+    assert.equal(second.readyState, WebSocket.CLOSED);
+  });
+
+  it('lets only owners read a tunnel and answers for satellites only', async () => {
+    const observer = await primary.services.tokens.create({
+      label: 'watcher',
+      role: 'observer',
+    });
+    const refused = await primary.httpFetch('/api/v1/nodes/n_status/tunnel', {
+      token: observer.token,
+    });
+
+    assert.equal(refused.status, 403);
+
+    const self = await primary.adminFetch(
+      `/api/v1/nodes/${primary.daemon.ctx.nodeId}/tunnel`
+    );
+
+    assert.equal(self.status, 409, 'a standalone node keeps no tunnel');
+
+    const own = await primary.adminFetch('/api/v1/cluster/tunnel');
+
+    assert.equal(own.status, 409, 'not a satellite');
+
+    const missing = await primary.adminFetch('/api/v1/nodes/n_nope/tunnel');
+
+    assert.equal(missing.status, 404);
+  });
+});
+
+describe('tunnel settings', () => {
+  /** @type {TestDaemon} */
+  let primary;
+
+  before(async () => {
+    primary = await startTestDaemon({ modules: [createClusterModule()] });
+  });
+
+  after(async () => {
+    await primary.stop();
+  });
+
+  it('takes the primary’s ping and the satellite’s backoff from cluster.tunnel', async () => {
+    const hub = /** @type {TunnelHub} */ (getTunnelHub(primary.daemon.ctx));
+    const { token } = await primary.services.tokens.create({
+      label: 'settings',
+      role: 'node',
+    });
+
+    await createRemoteQueueClient({ primaryUrl: primary.url, token }).join({
+      nodeId: 'n_settings',
+      name: 'settings',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    await primary.services.settings.update('cluster', {
+      tunnel: { pingSec: 10, callTimeoutSec: 30, graceSec: 5 },
+    });
+
+    const view = await hub.stats('n_settings');
+
+    assert.deepEqual(view.timings, {
+      pingMs: 10_000,
+      graceMs: 5000,
+      callTimeoutMs: 30_000,
+    });
+    assert.equal(view.version, null, 'not seen yet');
+    await sleep(5);
+
+    const again = await hub.stats('n_settings');
+
+    assert.equal(
+      again.trackedSince,
+      view.trackedSince,
+      'counted from the hub’s start, not each request'
+    );
+
+    const tunnel = createTunnelClient({ primaryUrl: primary.url, token });
+
+    assert.equal(tunnel.stats().state, 'waiting', 'before the node joins');
+
+    tunnel.start({
+      nodeId: 'n_settings',
+      log: silent,
+      handlers: HANDLERS,
+      timings: async () => ({
+        silenceMs: 20_000,
+        retryMinMs: 1000,
+        retryMaxMs: 10_000,
+      }),
+    });
+    await waitUntil(() => hub.connected('n_settings'), { what: 'the tunnel' });
+    await waitUntil(() => tunnel.stats().state === 'connected', {
+      what: 'the welcome',
+    });
+
+    const own = tunnel.stats();
+
+    assert.equal(own.heartbeat.pingMs, 10_000, 'from the welcome');
+    assert.equal(own.heartbeat.silenceMs, 30_000, 'three pings, over 20 s');
+    assert.equal(own.retry.minMs, 1000);
+    assert.equal(own.retry.maxMs, 10_000);
+
+    await tunnel.stop();
+  });
+});

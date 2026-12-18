@@ -104,6 +104,12 @@ describe('labels', () => {
     assert.equal(humanize('openai'), 'OpenAI');
     assert.equal(humanize('opencode'), 'OpenCode');
     assert.equal(humanize('diskPressurePct'), 'Disk Pressure (%)');
+    assert.equal(humanize('pingSec'), 'Ping (s)');
+    assert.equal(humanize('callTimeoutSec'), 'Call Timeout (s)');
+    assert.equal(humanize('graceSec'), 'Grace (s)');
+    assert.equal(humanize('silenceSec'), 'Silence (s)');
+    assert.equal(humanize('retryMinSec'), 'First Retry Wait (s)');
+    assert.equal(humanize('retryMaxSec'), 'Longest Retry Wait (s)');
     assert.equal(humanize('instance'), 'Instance');
   });
 

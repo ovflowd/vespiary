@@ -87,6 +87,22 @@ export const TUNNEL_MAX_IN_FLIGHT = 64;
 /** The default timeout of a call from the primary to a node. */
 export const TUNNEL_CALL_TIMEOUT_MS = 15_000;
 
+/** Round trips kept per tunnel for its latency: 10 minutes of pings. */
+export const TUNNEL_LATENCY_SAMPLES = 40;
+
+/** Disconnects kept per tunnel, newest first. */
+export const TUNNEL_DISCONNECT_HISTORY = 10;
+
+/** Ops or API paths counted per tunnel; any more share one row. */
+export const TUNNEL_CALL_KEYS = 64;
+
+/**
+ * Nodes whose tunnel stats the primary keeps: past it, the down node quiet
+ * the longest is forgotten. Connected nodes are always kept, so a cluster
+ * with more open tunnels than this keeps one entry per tunnel.
+ */
+export const TUNNEL_STATS_NODES = 1024;
+
 /** The primary serves `/cluster/git/grant` and `/cluster/git/release`. */
 export const GIT_GRANTS_FEATURE = 'git-grants';
 

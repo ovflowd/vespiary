@@ -145,7 +145,9 @@ The rest are groups of subcommands:
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
   (a `node` token and the command that joins a machine, printed once:
   `nodes add <name> [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
-  `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`, and
+  `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
+  `nodes tunnel <id>` on the primary, `nodes tunnel` on the satellite for its own end;
+  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm`, and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
   `held`, `accept` and `reject` (drops and fetches that wait for you)
@@ -197,7 +199,8 @@ Most dashboard pages match the group of the same name. The others:
 - Nodes: `nodes` (Add node is `nodes add`), `janitor --node <id>` for a node's Housekeeping,
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
-  and `nodes files held|accept|reject` on the node itself for what waits for you there).
+  and `nodes files held|accept|reject` on the node itself for what waits for you there), and
+  `nodes tunnel <id>` for a satellite's Tunnel.
 - Updates: `updates ls|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--stderr` for the Stderr tab, `--setup` for Setup) and

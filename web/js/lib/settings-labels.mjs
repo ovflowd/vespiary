@@ -56,6 +56,18 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'The file `vespiary install runners --kind codex` writes as root.',
   'updates.advisories':
     'This node only: it sends its installed package names and versions, and its OS release, to api.osv.dev, and reads Node.js advisories from GitHub. Each satellite has its own setting (`vespiary config set updates.advisories false` on it). Updates → Security only names the nodes that do not look up.',
+  'cluster.tunnel.pingSec':
+    'Primary: how often it pings each satellite (at most 20 s, which older satellites need). A satellite that misses one is dropped at the next. A longer interval reaches each satellite when it reconnects.',
+  'cluster.tunnel.callTimeoutSec':
+    'Primary: how long a call to a satellite waits for its answer, reconnects included, unless the call sets its own.',
+  'cluster.tunnel.graceSec':
+    'Primary: how long a call waits for a dropped tunnel to come back before it fails.',
+  'cluster.tunnel.silenceSec':
+    "Satellite: reconnect after this long without a ping. Never under three of the primary's ping intervals (45 s at the default 15 s), so a lower value only counts with faster pings.",
+  'cluster.tunnel.retryMinSec':
+    'Satellite: the first wait before reconnecting, doubled after each failure.',
+  'cluster.tunnel.retryMaxSec':
+    'Satellite: the longest wait between reconnects.',
 });
 
 /** What each settings section holds, under its title. */
@@ -75,6 +87,8 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
     'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
   updates:
     "Security advisory lookups for this node's installed versions. Each satellite has its own setting.",
+  cluster:
+    "Satellite tunnels: how often the primary pings, how long calls wait, and a satellite's reconnects. Members share the primary's; a satellite reads its own.",
 });
 
 /** Fields edited on their own pages rather than in the generic form. */
@@ -93,6 +107,8 @@ const LABELS = /** @type {Record<string, string>} */ ({
   openai: 'OpenAI',
   whisperCpp: 'whisper.cpp',
   maxBytes: 'Max size',
+  retryMinSec: 'First Retry Wait (s)',
+  retryMaxSec: 'Longest Retry Wait (s)',
   ...Object.fromEntries(
     PROVIDERS.map(provider => [provider.id, provider.label])
   ),
