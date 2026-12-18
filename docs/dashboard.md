@@ -7,7 +7,7 @@ dark theme unless you pick one. Everything it does, the CLI does too
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
-  <img src="assets/screenshots/overview-light.png" alt="The Overview page: job and approval counts, the orchestrator, the running jobs and live activity">
+  <img src="assets/screenshots/overview-light.png" alt="The Overview page: counts of running, queued, parked and failed jobs, open requests, pending approvals and tokens today, the running orchestrator with its usage limits, the running jobs, live activity and the nodes">
 </picture>
 
 ## Pages
@@ -44,6 +44,11 @@ links to Settings → Providers, where it is turned off. Each other section is t
 management, with the forms and sign-ins it had on its own page; Add integration picks a kind and
 opens that form.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
+  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for agents, git, file remotes, CI and chat, and the agent accounts with their sign-in, status, usage limits and what uses them, and sign in, test, manage and disconnect">
+</picture>
+
 A test runs the group's own check (the provider's account test, the git host, a listing of the
 remote's root, the GitHub runner pool's credential and permissions, a test message to the chat
 group) and the card keeps its outcome until what it checked changes. Disconnect is refused while
@@ -63,6 +68,134 @@ Agents write this text after reading untrusted input, so it never becomes HTML. 
 text, links work only for `http`, `https`, `mailto` and the dashboard's own `#/` pages and open in a
 new tab, hovering a link shows where it goes, and images become links, so nothing loads by itself. Logs, the pane and job prompts stay
 plain text.
+
+## Screenshots
+
+Every page, with fictional demo data. The pictures follow your light or dark theme.
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
+        <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator with its usage limits, running jobs, live activity and the nodes">
+      </picture>
+      <p align="center">Overview</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/orchestrator-dark.png">
+        <img src="assets/screenshots/orchestrator-light.png" alt="The Orchestrators page: two orchestrators, main on Claude and east on Codex, with main's state, usage limits and provider settings">
+      </picture>
+      <p align="center">Orchestrators</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/orchestrator-board-dark.png">
+        <img src="assets/screenshots/orchestrator-board-light.png" alt="The orchestrator's Markdown board with what it is doing now, what waits on people and what is next, above its read-only terminal pane">
+      </picture>
+      <p align="center">Board and pane</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/queue-dark.png">
+        <img src="assets/screenshots/queue-light.png" alt="The Queue page's Active tab: running jobs, queued jobs in order with their priority and actions, and a parked job">
+      </picture>
+      <p align="center">Queue</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/queue-history-dark.png">
+        <img src="assets/screenshots/queue-history-light.png" alt="The Queue page's History tab: succeeded, failed and cancelled jobs with Retry, Rerun and Delete, paged">
+      </picture>
+      <p align="center">Queue history</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/job-dark.png">
+        <img src="assets/screenshots/job-light.png" alt="A job page: its project, agent, branch, node and attempts, its timeline and result summary, tokens and cost, and CPU and memory charts">
+      </picture>
+      <p align="center">Job</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/requests-dark.png">
+        <img src="assets/screenshots/requests-light.png" alt="The Requests page: open requests from people in chat, and one conversation with the orchestrator's reply">
+      </picture>
+      <p align="center">Requests</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/approvals-dark.png">
+        <img src="assets/screenshots/approvals-light.png" alt="The Approvals page: pending approvals for a production deploy, a write-back to a file remote listing its files, and a migration">
+      </picture>
+      <p align="center">Approvals</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/usage-dark.png">
+        <img src="assets/screenshots/usage-light.png" alt="The Usage page: token and cost totals for the last seven days and each account's 5-hour and weekly usage limits">
+      </picture>
+      <p align="center">Usage</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/nodes-dark.png">
+        <img src="assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and two satellites with CPU, memory, disk, tunnel, labels, running jobs, CPU history and capabilities">
+      </picture>
+      <p align="center">Nodes</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/runners-dark.png">
+        <img src="assets/screenshots/runners-light.png" alt="The Runners page: a claude.ai runner pool with busy and idle slots, and a GitHub Actions pool with its scope, group and labels">
+      </picture>
+      <p align="center">Runners</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/updates-dark.png">
+        <img src="assets/screenshots/updates-light.png" alt="The Updates page: installed and latest versions per component on a node, with an Update button for an agent CLI and the command for system packages">
+      </picture>
+      <p align="center">Updates</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/projects-import-dark.png">
+        <img src="assets/screenshots/projects-import-light.png" alt="The Import a project dialog: connected GitHub, GitLab and Gitea accounts and SCP and Samba remotes to import from">
+      </picture>
+      <p align="center">Import a project</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
+        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: agent accounts with their status, usage limits, what uses them and their actions">
+      </picture>
+      <p align="center">Integrations</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-add-dark.png">
+        <img src="assets/screenshots/integrations-add-light.png" alt="The Add an integration picker: agents, Git hosts, file remotes, CI and chat">
+      </picture>
+      <p align="center">Add an integration</p>
+    </td>
+  </tr>
+</table>
 
 ## First sign-in
 
