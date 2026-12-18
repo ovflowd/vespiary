@@ -1,0 +1,11 @@
+> [WhatsApp] Claudio: queue the release notes job
+
+⏺ Queued job j_43 (release notes) on claude.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ also check whether the changelog mentions the
+  pane view, and if it does not, add one bullet
+  at the end of Unreleased
+────────────────────────────────────────────────────────────────────────────────
+  5h 5% · week 26%
+  ⏵⏵ auto mode on (shift+tab to cycle)

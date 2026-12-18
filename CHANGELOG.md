@@ -130,6 +130,10 @@ Each release's notes are its section of this file (see
   the same thing is worded the same way on every page: empty lists read "No … yet", a secret
   shown once says it won't be shown again, and roles say what someone can do.
 
+- The Orchestrator page's pane shows only the conversation, without Claude Code's or Codex's input
+  box, status line, hints and spinner; **Show the full screen** brings them back, and the pane
+  route takes `view=chat` for the same view.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

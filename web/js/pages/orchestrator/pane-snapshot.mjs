@@ -82,7 +82,8 @@ const PaneText = ({ text, mode }) => {
 
 /**
  * A read-only snapshot of an orchestrator's tmux pane, refreshed every few
- * seconds.
+ * seconds. It shows the conversation without the CLI's input box, status line
+ * and hints, unless the full screen is asked for.
  *
  * @param {{ id: string, attach?: { socket: string, session: string } }} props
  * - The orchestrator, and where its tmux session lives
@@ -90,12 +91,25 @@ const PaneText = ({ text, mode }) => {
  */
 export const PaneSnapshot = ({ id, attach }) => {
   const [live, setLive] = useState(true);
+  const [full, setFull] = useState(false);
+  // A ref rather than a dependency, so switching views keeps the text and the
+  // switch on screen until the other view arrives.
+  const fullRef = useRef(false);
   const pane = useResource(
     signal =>
-      api.get(`/orchestrators/${encodeURIComponent(id)}/pane`, { signal }),
+      api.get(
+        `/orchestrators/${encodeURIComponent(id)}/pane?view=${fullRef.current ? 'raw' : 'chat'}`,
+        { signal }
+      ),
     [id],
     { intervalMs: live ? PANE_REFRESH_MS : undefined }
   );
+  /** @param {boolean} value - Whether to show the full screen */
+  const showFull = value => {
+    fullRef.current = value;
+    setFull(value);
+    void pane.reload();
+  };
   const data = pane.data;
   const text = typeof data === 'string' ? data : (data?.text ?? '');
   /** @type {Markup} */
@@ -108,7 +122,16 @@ export const PaneSnapshot = ({ id, attach }) => {
 
   return html`<${Card}
     title=${`Pane of ${id}`}
-    actions=${html`<${CheckField}
+    actions=${html`${
+        data?.mode === 'tmux'
+          ? html`<${CheckField}
+              label="Show the full screen"
+              checked=${full}
+              onChange=${showFull}
+            />`
+          : null
+      }
+      <${CheckField}
         label="Refresh every 5 s"
         checked=${live}
         onChange=${setLive}

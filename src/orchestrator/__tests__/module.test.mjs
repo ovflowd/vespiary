@@ -95,6 +95,14 @@ describe('orchestrator module routes', () => {
     assert.equal(tmux.state.pane, 'Claude\n\n> \n');
     assert.equal(paneBody.text, 'Claude\n\n>', 'trailing whitespace trimmed');
 
+    const rule = '─'.repeat(40);
+    tmux.state.pane = `⏺ Hi.\n\n${rule}\n❯ \n${rule}\n  ? for shortcuts\n`;
+    const chat = await daemon.adminFetch('/api/v1/orchestrator/pane?view=chat');
+    /** @type {any} */
+    const chatBody = await chat.json();
+    assert.equal(chatBody.text, '⏺ Hi.');
+    tmux.state.pane = 'Claude\n\n> \n';
+
     const stopped = await post('/orchestrator/stop');
     /** @type {any} */
     const stoppedBody = await stopped.json();
@@ -133,6 +141,10 @@ describe('orchestrator module routes', () => {
       '/api/v1/orchestrator/pane?lines=0'
     );
     assert.equal(badLines.status, 400);
+    const badView = await daemon.adminFetch(
+      '/api/v1/orchestrator/pane?view=tui'
+    );
+    assert.equal(badView.status, 400);
   });
 
   it('lets observers read the status but not act or see the pane', async () => {

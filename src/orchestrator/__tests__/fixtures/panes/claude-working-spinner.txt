@@ -1,0 +1,15 @@
+> Heartbeat from Vespiary: 2 jobs finished since your last turn.
+
+⏺ Reading the finished jobs before I report back.
+
+⏺ vespiary - list_jobs (MCP)(status: "done", limit: 2)
+  ⎿  j_41 docs: done · j_42 lint fixes: done
+
+✽ Pondering… (12s · ↓ 312 tokens · esc to interrupt)
+  ⎿  Tip: Use /memory to view and manage Claude memory
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5h 6% · week 26%
+  ⏵⏵ auto mode on (shift+tab to cycle)

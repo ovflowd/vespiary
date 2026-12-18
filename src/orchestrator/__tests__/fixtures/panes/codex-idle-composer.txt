@@ -1,0 +1,8 @@
+› what is left in the queue?
+
+• Two jobs wait: j_44 (docs) and j_45 (tests). Both are queued on claude and
+  start once a runner frees up.
+
+› Ask Codex to do anything
+
+  ? for shortcuts                                         98% context left

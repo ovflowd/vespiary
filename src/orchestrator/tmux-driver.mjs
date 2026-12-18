@@ -46,6 +46,9 @@ export class TmuxDriver {
 
   #exitText = '';
 
+  /** @type {string | null} */
+  #exitProvider = null;
+
   /**
    * Creates the driver of one controller.
    *
@@ -115,6 +118,7 @@ export class TmuxDriver {
     };
     runtime.lastError = null;
     this.#exitText = '';
+    this.#exitProvider = null;
 
     return {
       provider: adapter.id,
@@ -471,6 +475,7 @@ export class TmuxDriver {
     await this.usage.collect();
 
     if (pane) {
+      this.#exitProvider = this.runtime.session?.provider ?? null;
       this.#exitText = await this.tmux
         .capture({ lines: EXIT_LINES })
         .catch(() => '');
@@ -548,12 +553,12 @@ export class TmuxDriver {
   }
 
   /**
-   * What the last session showed when it exited, for `pane` once tmux has let
-   * it go.
+   * What the last session showed when it exited, and the provider it ran, for
+   * `pane` once tmux has let it go.
    *
-   * @returns {string} The pane's last text
+   * @returns {{ text: string, provider: string | null }} The pane's last text
    */
-  exitText() {
-    return this.#exitText;
+  exitSnapshot() {
+    return { text: this.#exitText, provider: this.#exitProvider };
   }
 }
