@@ -1,3 +1,5 @@
+import { actorOf, headline } from '../../lib/approvals.mjs';
+
 /** @import { LiveEvent } from '../../types.d.ts' */
 
 /**
@@ -46,18 +48,29 @@ const describeJob = event => {
 };
 
 /**
- * One line for an approval event.
+ * One line for an approval event: what was asked, or how it ended and who
+ * decided.
  *
  * @param {LiveEvent} event - An `approval.*` event
- * @returns {string} e.g. `Approval A3 approved`
+ * @returns {string} e.g. `Approval K7QF approved by Robin`
  */
 const describeApproval = event => {
   const data = event.data ?? {};
+  const name = `Approval ${data.ref ?? ''}`;
   if (event.type === 'approval.requested') {
-    return `Approval ${data.ref ?? ''} requested${data.summary ? `: ${data.summary}` : ''}`;
+    const what = data.summary ? headline(String(data.summary)) : '';
+
+    return `${name} requested${what ? `: ${what}` : ''}`;
   }
 
-  return `Approval ${data.ref ?? ''} ${data.state ?? 'decided'}`;
+  if (event.type === 'approval.expired') {
+    return `${name} expired`;
+  }
+
+  const state = data.state === 'cancelled' ? 'withdrawn' : data.state;
+  const by = data.by ? ` by ${actorOf(data.by).name}` : '';
+
+  return `${name} ${state ?? 'decided'}${by}`;
 };
 
 /**
@@ -73,6 +86,7 @@ export const describeEvent = event => {
       return `New request${data.title ? `: ${data.title}` : ''}`;
     case 'approval.requested':
     case 'approval.decided':
+    case 'approval.expired':
       return describeApproval(event);
     case 'alert':
       return data.text ?? 'Alert';

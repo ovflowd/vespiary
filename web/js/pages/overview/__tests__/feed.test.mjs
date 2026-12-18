@@ -66,4 +66,40 @@ describe('activity feed', () => {
     assert.equal(describeEvent(merged[0] ?? event(0, 'x')), 'Disk low');
     assert.equal(new Set(merged.map(item => item.id)).size, ACTIVITY_LIMIT);
   });
+
+  it('says how an approval ended and who decided it, on one plain line', () => {
+    assert.equal(
+      describeEvent(
+        event(1, 'approval.requested', {
+          ref: 'P4MX',
+          summary: 'Write back to `web-prod:site`\n2 to add or change',
+        })
+      ),
+      'Approval P4MX requested: Write back to web-prod:site'
+    );
+    assert.equal(
+      describeEvent(
+        event(2, 'approval.decided', {
+          ref: 'K7QF',
+          state: 'approved',
+          by: 'passkey:Demo laptop',
+        })
+      ),
+      'Approval K7QF approved by Demo laptop'
+    );
+    assert.equal(
+      describeEvent(
+        event(3, 'approval.decided', {
+          ref: 'K7QF',
+          state: 'cancelled',
+          by: 'cli',
+        })
+      ),
+      'Approval K7QF withdrawn by the CLI'
+    );
+    assert.equal(
+      describeEvent(event(4, 'approval.expired', { ref: 'B9KE' })),
+      'Approval B9KE expired'
+    );
+  });
 });

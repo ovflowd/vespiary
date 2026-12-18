@@ -1587,6 +1587,105 @@ td .error {
   gap: 0.4rem;
   min-width: min(10rem, 40vw);
 }
+/* Approvals */
+
+/* A pending approval's edge takes the tone of what approving it does. */
+.approval.risk-danger {
+  border-inline-start: 4px solid var(--danger);
+}
+.approval.risk-warn {
+  border-inline-start: 4px solid var(--warn);
+}
+/* The facts sit beside what is asked once the card is wide enough for both. */
+.approval {
+  container-type: inline-size;
+}
+.approval h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The ref is muted and plain, so a requester's kind, shown as code, stands
+   apart from it. */
+.approval h3 .ref {
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+.approval-body {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 48rem) {
+  .approval-body {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+.approval-asked {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.approval-asked p {
+  margin: 0;
+}
+/* Pinned to the bottom, so the buttons line up across a row of cards. */
+.approval-actions {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.eyebrow {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* A write back's files (components/change-list.mjs). */
+.change-list {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.change-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.change-list .badge {
+  flex: none;
+  justify-content: center;
+  min-width: 5.5rem;
+  margin-inline-end: 0;
+}
+.change-list code {
+  background: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+/* In a table cell the paths may still wrap, but do not shrink the column to a
+   letter: the table scrolls sideways instead. */
+td .change-list {
+  min-width: 16rem;
+}
+/* A long list scrolls in a box of its own, so the decision stays in reach. */
+.change-scroll {
+  max-height: 15rem;
+  overflow-y: auto;
+  position: relative;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
 /* The Import project dialog: sources and folders as a list of full-width
    choices, each a button so the keyboard reaches it. */
 .choice-list {

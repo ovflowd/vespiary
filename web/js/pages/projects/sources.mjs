@@ -259,34 +259,3 @@ export const pickedKey = (keys, { chosen, pasted }) => {
 
   return keys.some(key => key.fingerprint === wanted) ? wanted : null;
 };
-
-const CHANGE_VERBS = { add: 'add', modify: 'change', delete: 'delete' };
-
-/**
- * A write back's whole change list as its approval words it, every delete
- * first, then what it left out: the approval lists only the first files, so
- * this is where an approver reads the rest.
- *
- * @param {{ changes: { path: string, action: string }[], skipped: { path: string, reason: string }[] }}
- * write - The write
- * @returns {{ verb: string, path: string, note?: string }[]} One line per path
- */
-export const writeLines = write => [
-  ...write.changes
-    .filter(change => change.action === 'delete')
-    .map(change => ({ verb: 'delete', path: change.path })),
-  ...write.changes
-    .filter(change => change.action !== 'delete')
-    .map(change => ({
-      verb:
-        CHANGE_VERBS[
-          /** @type {keyof typeof CHANGE_VERBS} */ (change.action)
-        ] ?? change.action,
-      path: change.path,
-    })),
-  ...write.skipped.map(entry => ({
-    verb: 'not written',
-    path: entry.path,
-    note: entry.reason,
-  })),
-];

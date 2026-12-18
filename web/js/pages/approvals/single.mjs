@@ -1,0 +1,68 @@
+import { ApprovalCard } from '../../components/approval-card.mjs';
+import { CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { decideApproval } from './decide.mjs';
+import { useApprovalFacts } from './facts.mjs';
+import { focusPageTitle } from './pending.mjs';
+
+/** @import { Decision } from '../../components/approval-card.mjs' */
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * The approval's card, with the facts around it loaded.
+ *
+ * @param {{ approval: any, reload: () => Promise<void> }} props - The
+ * approval and what reloads it
+ * @returns {Markup} The card
+ */
+const OneCard = ({ approval, reload }) => {
+  const writes =
+    approval.kind === 'source.write' ? (approval.detail?.project ?? '') : '';
+  const factsOf = useApprovalFacts([approval], writes);
+  const facts = factsOf(approval);
+
+  /** @param {Decision} decision - The decision */
+  const decide = async decision => {
+    const done = await decideApproval(approval, decision, facts);
+    if (done) {
+      await reload();
+      focusPageTitle();
+    }
+  };
+
+  return html`<${ApprovalCard}
+    approval=${approval}
+    facts=${facts}
+    onDecide=${decide}
+  />`;
+};
+
+/**
+ * One approval on its own, pending or decided, as a link from a job, the
+ * history or a chat message opens it.
+ *
+ * @param {{ ref: string }} props - The approval's ref or id
+ * @returns {Markup} The view
+ */
+export const SingleView = ({ ref }) => {
+  const approval = useResource(
+    signal => api.get(`/approvals/${encodeURIComponent(ref)}`, { signal }),
+    [ref],
+    { events: ['approval.*'] }
+  );
+  const pending = approval.data?.state === 'pending';
+
+  return html`<nav aria-label="Approvals">
+      <a href=${href(pending ? '/approvals' : '/approvals?view=history')}
+        ><span aria-hidden="true">‹</span
+        >${' '}${pending ? 'Pending approvals' : 'Approval history'}</a
+      >
+    </nav>
+    <${ErrorNotice} error=${approval.error} retry=${approval.reload} />
+    ${approval.loading ? html`<${Loading} />` : null}
+    ${approval.data ? html`<${OneCard} approval=${approval.data} reload=${approval.reload} />` : null}
+    <${CliHint} cli=${`vespiary approvals show ${ref}`} />`;
+};

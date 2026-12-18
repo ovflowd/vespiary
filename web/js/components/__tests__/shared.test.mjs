@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CopyValue } from '../buttons.mjs';
+import { ChangeList, changeCounts, writeLines } from '../change-list.mjs';
+import { deadlineText, deadlineTone } from '../deadline.mjs';
 import { KeyValues } from '../key-values.mjs';
 import { FilterBar, Pager } from '../list-controls.mjs';
 import { LogBox } from '../log-box.mjs';
@@ -168,5 +170,92 @@ describe('list controls', () => {
         .map(button => button.props.disabled),
       [true, false]
     );
+  });
+});
+
+describe('Deadline', () => {
+  it('turns amber within the hour and red within 15 minutes', () => {
+    const now = 1_000_000_000;
+    const minute = 60_000;
+    assert.equal(deadlineTone(now + 3 * 60 * minute, now), 'neutral');
+    assert.equal(deadlineTone(now + 40 * minute, now), 'warn');
+    assert.equal(deadlineTone(now + 9 * minute, now), 'danger');
+    assert.equal(deadlineTone(now - minute, now), 'neutral');
+  });
+
+  it('counts in hours up to two days, never "tomorrow" for later today', () => {
+    const hour = 60 * 60_000;
+    assert.equal(deadlineText(Date.now() + 20 * hour + 60_000), 'in 20 hours');
+    assert.equal(deadlineText(Date.now() + 47 * hour), 'in 47 hours');
+    assert.equal(
+      deadlineText(Date.now() + 9 * 60_000 + 10_000),
+      'in 9 minutes'
+    );
+    assert.equal(deadlineText(Date.now() + 3 * hour + 60_000), 'in 3 hours');
+    assert.equal(deadlineText(Date.now() + 72 * hour + 60_000), 'in 3 days');
+  });
+});
+
+/**
+ * The children of a rendered node, nested lists flattened, nulls dropped.
+ *
+ * @param {any} node - A node of the html tag's output
+ * @returns {any[]} Its children, text included
+ */
+const children = node =>
+  [node.props.children].flat(Infinity).filter(child => child !== null);
+
+describe('ChangeList', () => {
+  const lines = writeLines({
+    changes: Array.from({ length: 12 }, (_, index) => ({
+      path: `page-${index}.html`,
+      action: index === 0 ? 'delete' : 'add',
+    })),
+    skipped: [{ path: 'hero.mp4', reason: 'excluded by the project' }],
+  });
+
+  it('counts what it adds, deletes and leaves out', () => {
+    assert.equal(
+      changeCounts(lines),
+      '11 to add or change, 1 to delete, 1 not written'
+    );
+    assert.equal(
+      changeCounts(lines.slice(0, 2)),
+      '1 to add or change, 1 to delete'
+    );
+  });
+
+  it('scrolls a long list in a named region that takes focus', () => {
+    const region = /** @type {any} */ (
+      ChangeList({ lines, label: 'Files of P4MX' })
+    );
+    assert.equal(region.type, 'div');
+    assert.equal(region.props.role, 'region');
+    assert.equal(region.props.tabindex, '0');
+    assert.equal(region.props['aria-label'], 'Files of P4MX: 13 files');
+    const [list] = elements(region);
+    assert.equal(list.type, 'ul');
+    assert.equal(list.props['aria-label'], undefined, 'named once');
+    assert.equal(elements(list).length, 13);
+  });
+
+  it('keeps a space between the verb and the path, and before a note', () => {
+    const [list] = elements(ChangeList({ lines, label: 'Files' }));
+    const items = elements(list);
+    const first = children(items[0]);
+    assert.equal(first[1], ' ');
+    assert.equal(first[2].type, 'code');
+    const skipped = children(items.at(-1));
+    assert.equal(skipped.at(-2), ' ');
+    assert.equal(skipped.at(-1).type, 'span');
+  });
+
+  it('shows a short list as a plain named list', () => {
+    const list = /** @type {any} */ (
+      ChangeList({ lines: lines.slice(0, 2), label: 'Files' })
+    );
+    assert.equal(list.type, 'ul');
+    assert.equal(list.props['aria-label'], 'Files: 2 files');
+    assert.equal(list.props.role, undefined);
   });
 });

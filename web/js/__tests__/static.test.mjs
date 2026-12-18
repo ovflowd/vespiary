@@ -14,6 +14,7 @@ import {
   JOB_STATES,
   PERSON_ACTIONS,
   PERSON_ROLES,
+  SYSTEM_APPROVAL_KINDS,
   TOKEN_ROLES,
   USAGE_GROUPS,
 } from '#services/constants.mjs';
@@ -337,6 +338,10 @@ describe('dashboard constants mirror the server', () => {
       );
     }
     assert.deepEqual(web.TOKEN_ROLES, [...TOKEN_ROLES]);
+    assert.deepEqual(
+      web.SYSTEM_APPROVAL_KINDS.toSorted(),
+      [...SYSTEM_APPROVAL_KINDS].toSorted()
+    );
     assert.deepEqual(web.AUTH_KINDS, [...AUTH_KINDS]);
     assert.deepEqual(web.USAGE_GROUPS.toSorted(), [...USAGE_GROUPS].toSorted());
     assert.deepEqual(
