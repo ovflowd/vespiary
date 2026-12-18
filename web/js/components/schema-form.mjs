@@ -1,3 +1,6 @@
+import { createContext } from 'preact';
+import { useContext } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
 import {
   HINTS,
@@ -21,6 +24,29 @@ import {
 } from './schema-fields.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+/**
+ * Paths of the settings a search matched, marked in the form. Empty when
+ * nothing is searched.
+ */
+export const SettingsMatches = createContext(
+  /** @type {ReadonlySet<string>} */ (new Set())
+);
+
+/**
+ * Marks a setting that a search matched.
+ *
+ * @param {{ path: string, children: Markup }} props - Its path and its field
+ * @returns {Markup} The field, marked when it matched
+ */
+const Matched = ({ path, children }) => {
+  const matches = useContext(SettingsMatches);
+  if (!matches.has(path)) {
+    return children;
+  }
+
+  return html`<div class="setting-match" data-path=${path}>${children}</div>`;
+};
 
 /** Item types a list setting may have to be edited as chips. */
 const LIST_ITEM_TYPES = new Set(['string', 'integer', 'number']);
@@ -144,31 +170,34 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   const label = humanize(name);
   const managed = MANAGED_ELSEWHERE[path];
   if (managed) {
-    return html`<${ManagedField} label=${label} managed=${managed} />`;
+    return html`<${Matched} path=${path}
+      ><${ManagedField} label=${label} managed=${managed}
+    /><//>`;
   }
 
   const { schema, nullable } = unwrapNullable(raw);
   const Field = fieldFor(schema, name, value);
 
-  return html`<${Field}
-    path=${path}
-    name=${name}
-    label=${label}
-    hint=${hintFor(path)}
-    schema=${schema}
-    nullable=${nullable}
-    value=${value}
-    onChange=${onChange}
-  />`;
+  return html`<${Matched} path=${path}
+    ><${Field}
+      path=${path}
+      name=${name}
+      label=${label}
+      hint=${hintFor(path)}
+      schema=${schema}
+      nullable=${nullable}
+      value=${value}
+      onChange=${onChange}
+  /><//>`;
 };
 
 /**
  * Form generated from a settings section's JSON Schema (served by GET
- * /settings/schema).
+ * /settings/schema), or from one entry of a section edited per entry.
  *
  * @param
  * {{ section: string, schema: any, value: any, onChange: (value: any) => void }}
- * props - Section name, its schema, value and change handler
+ * props - Path of the section or entry, its schema, value and change handler
  * @returns {Markup} The form fields
  */
 export const SchemaForm = ({ section, schema, value, onChange }) =>

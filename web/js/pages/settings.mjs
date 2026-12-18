@@ -1,3 +1,8 @@
+import { useMemo } from 'preact/hooks';
+
+import { Notice } from '../components/notice.mjs';
+import { SettingsMatches } from '../components/schema-form.mjs';
+import { SettingsNav, SettingsSearch } from '../components/settings-nav.mjs';
 import {
   Card,
   Empty,
@@ -8,59 +13,31 @@ import {
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
-import { humanize } from '../lib/settings-labels.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
+import { humanize, SECTION_DESCRIPTIONS } from '../lib/settings-labels.mjs';
+import {
+  searchSettings,
+  settingsIndex,
+  settingsPath,
+} from '../lib/settings-search.mjs';
 import { SectionEditor } from './settings/section-editor.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+/** @import { SettingsMatches as Matches } from '../lib/settings-search.mjs' */
 
-const DESCRIPTIONS = /** @type {Record<string, string>} */ ({
-  instance: 'Name, public address and time zone.',
-  orchestrator:
-    'Which agent coordinates, how it runs, and when it is nudged or restarted.',
-  swarm: 'Worker agents: provider, concurrency, retries and review.',
-  providers: 'Per-CLI command, extra arguments and environment.',
-  messaging:
-    'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
-  dashboard: 'Passkey relying party, allowed origins and session length.',
-  executor: 'How jobs are launched and how their commits are authored.',
-  security: 'The command gate for agents.',
-  janitor: 'Cleanup of worktrees, logs, events and samples.',
-  runners:
-    'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
-});
-
-/**
- * The list of settings sections.
- *
- * @param {{ names: string[], current: string }} props - Section names and the
- * open one
- * @returns {Markup} The navigation
- */
-const SectionNav = ({ names, current }) =>
-  html`<nav aria-label="Settings sections">
-    <ul class="nav">
-      ${names.map(
-        name =>
-          html`<li>
-            <a
-              href=${href(`/settings/${name}`)}
-              aria-current=${name === current ? 'page' : undefined}
-              >${humanize(name)}</a
-            >
-          </li>`
-      )}
-    </ul>
-  </nav>`;
+/** No search: nothing is marked. */
+const NO_MATCHES = new Set();
 
 /**
  * The editor of the open section, or a note when there is no such section.
  *
- * @param {{ sections: Record<string, any>, current: string }} props - Schemas
- * by section, and the open one
+ * @param
+ * {{ sections: Record<string, any>, current: string, tab?: string, query: string, matches: Matches | null }}
+ * props - Schemas by section, the open one and the entry tab the path names,
+ * the search and what it matched
  * @returns {Markup} The card
  */
-const SectionCard = ({ sections, current }) => {
+const SectionCard = ({ sections, current, tab, query, matches }) => {
   if (!Object.hasOwn(sections, current)) {
     return html`<${Card}>
       <${Empty} title=${`There is no settings section named “${current}”`}>
@@ -69,20 +46,38 @@ const SectionCard = ({ sections, current }) => {
     <//>`;
   }
 
+  const here = matches?.sections.get(current);
+
   return html`<${Card} title=${humanize(current)}>
-    <p class="muted">${DESCRIPTIONS[current] ?? ''}</p>
-    <${SectionEditor} section=${current} schema=${sections[current]} />
+    <p class="muted">${SECTION_DESCRIPTIONS[current] ?? ''}</p>
+    ${
+      matches && !here && matches.sections.size > 0
+        ? html`<${Notice}
+            ><p>Nothing in this section matches “${query}”.</p><//
+          >`
+        : null
+    }
+    <${SettingsMatches.Provider} value=${matches?.paths ?? NO_MATCHES}>
+      <${SectionEditor}
+        key=${current}
+        section=${current}
+        schema=${sections[current]}
+        tab=${tab}
+        query=${query}
+        matches=${here}
+      />
+    <//>
   <//>`;
 };
 
 /**
- * Every runtime setting, per section.
+ * Every runtime setting, per section, with a search through all of them.
  *
- * @param {{ section?: string }} props - The open section, from
- * `/settings/:section`
+ * @param {{ section?: string, tab?: string }} props - The open section and
+ * entry tab, from `/settings/:section/:tab`
  * @returns {Markup} The page
  */
-export const SettingsPage = ({ section }) => {
+export const SettingsPage = ({ section, tab }) => {
   const schema = useResource(
     signal => api.get('/settings/schema', { signal }),
     []
@@ -91,13 +86,46 @@ export const SettingsPage = ({ section }) => {
   const sections = schema.data?.sections ?? {};
   const names = Object.keys(sections);
   const current = section ?? names[0];
+  const query = location.value.query.get('q') ?? '';
+  const index = useMemo(() => settingsIndex(sections), [schema.data]);
+  const matches = searchSettings(index, names, query);
+
+  /**
+   * Where a section's link leads: its first tab the search matched, if any.
+   *
+   * @param {string} name - The section
+   * @returns {string} The link target
+   */
+  const link = name => {
+    const first = matches?.sections.get(name)?.entries.keys().next().value;
+
+    return href(settingsPath(name, first, query));
+  };
 
   /** @type {Markup} */
   let body = schema.error ? null : html`<${Loading} />`;
   if (schema.data && current) {
     body = html`<div class="wizard">
-      <${SectionNav} names=${names} current=${current} />
-      <${SectionCard} sections=${sections} current=${current} />
+      <div class="settings-menu">
+        <${SettingsSearch}
+          query=${query}
+          onQuery=${(/** @type {string} */ next) => setQuery({ q: next })}
+          matches=${matches}
+        />
+        <${SettingsNav}
+          names=${names}
+          current=${current}
+          matches=${matches}
+          link=${link}
+        />
+      </div>
+      <${SectionCard}
+        sections=${sections}
+        current=${current}
+        tab=${tab}
+        query=${query}
+        matches=${matches}
+      />
     </div>`;
   }
 

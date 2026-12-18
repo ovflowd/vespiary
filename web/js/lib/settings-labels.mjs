@@ -56,6 +56,23 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'The file `vespiary install runners --kind codex` writes as root.',
 });
 
+/** What each settings section holds, under its title. */
+export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
+  instance: 'Name, public address and time zone.',
+  orchestrator:
+    'Which agent coordinates, how it runs, and when it is nudged or restarted.',
+  swarm: 'Worker agents: provider, concurrency, retries and review.',
+  providers: 'Per-CLI command, extra arguments and environment.',
+  messaging:
+    'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
+  dashboard: 'Passkey relying party, allowed origins and session length.',
+  executor: 'How jobs are launched and how their commits are authored.',
+  security: 'The command gate for agents.',
+  janitor: 'Cleanup of worktrees, logs, events and samples.',
+  runners:
+    'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
+});
+
 /** Fields edited on their own pages rather than in the generic form. */
 export const MANAGED_ELSEWHERE =
   /** @type {Record<string, { label: string, href: string }>} */ ({

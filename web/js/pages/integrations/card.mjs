@@ -9,6 +9,7 @@ import { PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { href } from '../../lib/router.mjs';
+import { settingsPath } from '../../lib/settings-search.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { sectionOf, sectionPath, usersText } from './sections.mjs';
 
@@ -115,7 +116,7 @@ const RemoveAction = ({ item, reload }) =>
       >`
     : html`<a
         class="button small"
-        href=${href('/settings/providers')}
+        href=${href(settingsPath('providers', item.ref))}
         title=${`Turn it off with providers.${item.ref}.enabled`}
         >Settings</a
       >`;

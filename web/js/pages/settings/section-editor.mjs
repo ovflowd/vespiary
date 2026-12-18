@@ -3,15 +3,20 @@ import { useEffect, useState } from 'preact/hooks';
 import { confirmAction } from '../../components/dialog.mjs';
 import { FormActions } from '../../components/fields.mjs';
 import { SchemaForm } from '../../components/schema-form.mjs';
+import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
+import { TabPanel } from '../../components/tabs.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { navigate } from '../../lib/router.mjs';
 import { humanize, MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
+import { entryKeys, settingsPath } from '../../lib/settings-search.mjs';
 import { loadSection, needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup, Resource, SettingsEntry } from '../../types.d.ts' */
+/** @import { SectionMatches } from '../../lib/settings-search.mjs' */
 
 /** Sections whose reset would also wipe things configured elsewhere. */
 const NO_RESET = new Set(['messaging']);
@@ -129,19 +134,61 @@ const saveSection = async (section, patch, stored) => {
 };
 
 /**
- * Version, last change and the CLI commands of a section.
+ * Who changed a section last, and the CLI commands that read and change it.
  *
- * @param {{ section: string, entry: any }} props - The section and its GET
- * /settings/:section
+ * @param {{ path: string, entry: any }} props - The section, or the entry
+ * shown, and its GET /settings/:section
  * @returns {Markup} The note
  */
-const SectionNote = ({ section, entry }) =>
+const SectionNote = ({ path, entry }) =>
   html`<p class="muted small">
-    Version
-    ${entry?.version}${entry?.updatedBy ? html` · changed by ${entry.updatedBy} <${Time} at=${entry.updatedAt} />` : null}.
-    From the CLI: <code>vespiary config get ${section}</code>,
-    <code>vespiary config set ${section}.${'<key> <value>'}</code>.
+    ${entry?.updatedBy ? html`Changed by ${entry.updatedBy} <${Time} at=${entry.updatedAt} />. ` : null}From
+    the CLI: <code>vespiary config get ${path}</code>,
+    <code>vespiary config set ${path}.${'<key> <value>'}</code>.
   </p>`;
+
+/**
+ * One tab per entry of a section edited per entry, such as per provider,
+ * each with the number of its settings a search matched.
+ *
+ * @param
+ * {{ section: string, entries: string[], open: string, counts: Map<string, number>, query: string }}
+ * props - The section, its entries, the open one, matches per entry and the
+ * search
+ * @returns {Markup} The tab row
+ */
+const EntryTabs = ({ section, entries, open, counts, query }) => {
+  const tabs = entries.map(key => {
+    const count = counts.get(key) ?? 0;
+
+    return {
+      id: `${section}-${key}`,
+      label: count
+        ? html`<${TabLabel} name=${humanize(key)}
+            ><span class="count"
+              >${count}<span class="sr-only"
+                >${count === 1 ? ' match' : ' matches'}</span
+              ></span
+            ><//
+          >`
+        : humanize(key),
+    };
+  });
+
+  /** @param {string} id - The tab picked */
+  const pick = id =>
+    navigate(settingsPath(section, id.slice(section.length + 1), query), {
+      replace: true,
+      keepFocus: true,
+    });
+
+  return html`<${TabBar}
+    label=${humanize(section)}
+    tabs=${tabs}
+    value=${`${section}-${open}`}
+    onChange=${pick}
+  />`;
+};
 
 /**
  * Reset, discard and save buttons of a section.
@@ -212,13 +259,99 @@ const useSectionDraft = section => {
 };
 
 /**
- * Edits one settings section with the form generated from its schema.
+ * The entry tab to show: the one the path names, else the first. A search
+ * that matches nothing in it opens the first tab it matches.
  *
- * @param {{ section: string, schema: any }} props - The section and its JSON
- * Schema
+ * @param
+ * {{ section: string, entries: string[] | null, tab?: string, query: string, matches?: SectionMatches }}
+ * props - The section, its entries, the tab the path names, the search and
+ * what it matched in the section
+ * @returns {string | null} The open entry, or null for a section without tabs
+ */
+const useOpenTab = ({ section, entries, tab, query, matches }) => {
+  const open =
+    entries && tab && entries.includes(tab) ? tab : (entries?.[0] ?? null);
+  useEffect(() => {
+    const first = matches?.entries.keys().next().value;
+    if (open && first && !matches?.entries.has(open)) {
+      navigate(settingsPath(section, first, query), {
+        replace: true,
+        keepFocus: true,
+      });
+    }
+  }, [section, query]);
+
+  return open;
+};
+
+/**
+ * The fields of a section, or of its open entry behind one tab per entry.
+ *
+ * @param
+ * {{ section: string, schema: any, draft: any, edit: (next: any) => void, open: string | null, entries: string[] | null, query: string, matches?: SectionMatches }}
+ * props - The section, its schema, the edited values and their change
+ * handler, the open entry, every entry, the search and its matches here
+ * @returns {Markup} The fields
+ */
+const SectionFields = ({
+  section,
+  schema,
+  draft,
+  edit,
+  open,
+  entries,
+  query,
+  matches,
+}) => {
+  if (!open || !entries) {
+    return html`<${SchemaForm}
+      section=${section}
+      schema=${schema}
+      value=${draft}
+      onChange=${edit}
+    />`;
+  }
+
+  return html`<div>
+    <${EntryTabs}
+      section=${section}
+      entries=${entries}
+      open=${open}
+      counts=${matches?.entries ?? new Map()}
+      query=${query}
+    />
+    <${TabPanel} id=${`${section}-${open}`}>
+      <${SchemaForm}
+        key=${open}
+        section=${`${section}.${open}`}
+        schema=${schema.properties[open]}
+        value=${draft[open]}
+        onChange=${(/** @type {any} */ next) => edit({ ...draft, [open]: next })}
+      />
+    <//>
+  </div>`;
+};
+
+/**
+ * Edits one settings section with the form generated from its schema. A
+ * section made of entries of one kind, such as providers, shows one tab per
+ * entry; the section is still saved as a whole.
+ *
+ * @param
+ * {{ section: string, schema: any, tab?: string, query?: string, matches?: SectionMatches }}
+ * props - The section, its JSON Schema, the entry tab the path names, the
+ * search, and what it matched in the section
  * @returns {Markup} The form
  */
-export const SectionEditor = ({ section, schema }) => {
+export const SectionEditor = ({
+  section,
+  schema,
+  tab,
+  query = '',
+  matches,
+}) => {
+  const entries = entryKeys(schema);
+  const open = useOpenTab({ section, entries, tab, query, matches });
   const { entry, draft, dirty, edit, discard, saved } =
     useSectionDraft(section);
   const form = useSubmit(
@@ -246,12 +379,19 @@ export const SectionEditor = ({ section, schema }) => {
   };
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${SectionNote} section=${section} entry=${entry.data} />
-    <${SchemaForm}
+    <${SectionNote}
+      path=${open ? `${section}.${open}` : section}
+      entry=${entry.data}
+    />
+    <${SectionFields}
       section=${section}
       schema=${schema}
-      value=${draft}
-      onChange=${edit}
+      draft=${draft}
+      edit=${edit}
+      open=${open}
+      entries=${entries}
+      query=${query}
+      matches=${matches}
     />
     <${FormError} message=${form.error} />
     <${SectionActions}

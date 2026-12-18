@@ -11,6 +11,7 @@ import { html } from '../../lib/html.mjs';
 import { connectedStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
+import { settingsPath } from '../../lib/settings-search.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
@@ -49,7 +50,9 @@ const AddedElsewhere = ({ kind, onDone }) =>
         : html`<p>
             ${kind.label} runs on each node. Set the model it serves with the
             command below or in
-            <a href=${href('/settings/providers')}>Settings → providers</a>.
+            <a href=${href(settingsPath('providers', kind.kind))}
+              >Settings → providers</a
+            >.
           </p>`
     }
     <${CliHint} cli=${kind.add} />
