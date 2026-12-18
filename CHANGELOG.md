@@ -61,6 +61,21 @@ Each release's notes are its section of this file (see
 - A draining node starts no new GitHub runners, and the primary leases a satellite fewer jobs while
   GitHub runners it drives there take its places.
 
+- The dashboard shows "Not found" for a link with a malformed `%` escape, such as `#/jobs/%E0`,
+  instead of a blank page, and builds every job link with its id encoded.
+- A Git host's device sign-in link must be https: `POST /api/v1/git/device` refuses a host that
+  gives another kind (`400`), falling back from `verification_uri_complete` to
+  `verification_uri`, and the dashboard shows any link it would not open safely as plain text.
+- The runner pool form says when the git accounts failed to load, instead of that none can
+  register runners, and a node's queued drops and held files show their load error instead of
+  vanishing.
+- Signing out stops the status poll and clears the navigation badges, so the sign-in page polls
+  nothing and the next person never sees the last one's counts.
+- The sign-in dialogs (provider accounts, Git device flow, Codex instances) and the invite page
+  wait for each answer before asking again and drop answers that arrive after they close.
+- A confirmation that replaces another one starts with its "type to confirm" field empty.
+- Closing **Add integration** without adding anything no longer reloads the Integrations page.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

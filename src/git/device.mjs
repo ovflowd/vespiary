@@ -79,6 +79,18 @@ const endpoints = input => {
 };
 
 /**
+ * Whether a host's sign-in link is an https URL, the only kind the dashboard
+ * and the CLI show: anything else could run script or leak the code.
+ *
+ * @param {unknown} value - The link as the host gave it
+ * @returns {value is string} True for an https URL
+ */
+const isHttps = value =>
+  typeof value === 'string' &&
+  URL.canParse(value) &&
+  new URL(value).protocol === 'https:';
+
+/**
  * The session as its owner reads it: never the device code or the token.
  *
  * @param {DeviceSession} session - The session
@@ -338,6 +350,14 @@ const start = async (manager, owner, input) => {
     throw invalid(`${input.host} returned no device code`);
   }
 
+  const verificationUri = [
+    body.verification_uri_complete,
+    body.verification_uri,
+  ].find(isHttps);
+  if (!verificationUri) {
+    throw invalid(`${input.host} returned no https link to enter the code at`);
+  }
+
   /** @type {DeviceSession} */
   const session = {
     id: randomToken(16),
@@ -346,9 +366,7 @@ const start = async (manager, owner, input) => {
     state: 'waiting',
     deviceCode: body.device_code,
     userCode: body.user_code,
-    verificationUri: String(
-      body.verification_uri_complete ?? body.verification_uri ?? ''
-    ),
+    verificationUri,
     intervalMs: Number(body.interval ?? DEVICE_DEFAULT_INTERVAL_SEC) * 1000,
     expiresAt: manager.host.now() + Number(body.expires_in ?? 900) * 1000,
     accountId: null,

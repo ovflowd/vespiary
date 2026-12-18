@@ -1,7 +1,7 @@
 import { bytes, DASH, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
-import { href } from '../lib/router.mjs';
+import { href, jobPath } from '../lib/router.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
 
@@ -128,7 +128,7 @@ const NodeJobs = ({ node, jobs }) => {
     ${jobs.map(
       job =>
         html`<li class="row between small">
-          <a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+          <a href=${href(jobPath(job.id))}>${job.title}</a>
           <span class="muted"
             >${job.provider} ·
             ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span

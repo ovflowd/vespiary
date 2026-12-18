@@ -14,10 +14,11 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { API_BASE } from '../../lib/constants.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { PolicyControls } from './files-policy.mjs';
 import { dropMessage, HeldFiles, QueuedDrops } from './files-waiting.mjs';
@@ -54,7 +55,7 @@ const parentOf = path => path.split('/').slice(0, -1).join('/');
  * @returns {string} The URL
  */
 const contentUrl = (nodeId, root, path) =>
-  `/api/v1/nodes/${encodeURIComponent(nodeId)}/files/content?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
+  `${API_BASE}/nodes/${encodeURIComponent(nodeId)}/files/content?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
 
 /**
  * Drops a picked file into a node's inbox root.
@@ -246,7 +247,7 @@ const RootsTable = ({ roots, open, onOpen }) =>
  */
 const AskedBy = ({ approval }) =>
   html`${approval.requestedBy}
-    ${approval.jobId ? html` for <a href=${href(`/jobs/${approval.jobId}`)}>${approval.jobId}</a>` : null}
+    ${approval.jobId ? html` for <a href=${href(jobPath(approval.jobId))}>${approval.jobId}</a>` : null}
     <div class="muted"><${Time} at=${approval.createdAt} /></div>`;
 
 /**

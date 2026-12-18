@@ -66,7 +66,7 @@ export const HistoryPager = ({ page }) => {
  * that is
  * @returns {Promise<boolean>} False when the user backed out
  */
-export const deleteJobs = async ({ ids, project, state, count }) => {
+const deleteJobs = async ({ ids, project, state, count }) => {
   const scope = [project, state].filter(Boolean).join(', ');
   const ok = await confirmAction({
     title: ids

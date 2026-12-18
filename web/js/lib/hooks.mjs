@@ -157,6 +157,71 @@ export const useTick = (ms = TICK_MS) => {
 };
 
 /**
+ * Runs `step` every `intervalMs`, starting the wait only once the last run has
+ * ended, so a slow reply never stacks requests. Stops when `step` returns
+ * false or throws, or when `signal` aborts; `step` gets the signal, to pass on
+ * to its requests.
+ *
+ * @param {(signal: AbortSignal) => Promise<boolean | void>} step - One poll
+ * @param {number} intervalMs - Wait between the end of a run and the next
+ * @param {AbortSignal} signal - Ends the polling
+ * @returns {void}
+ */
+export const pollLoop = (step, intervalMs, signal) => {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /**
+   * Runs the step, then times the next run unless it is over.
+   *
+   * @returns {Promise<void>}
+   */
+  const tick = async () => {
+    let again = false;
+    try {
+      const result = await step(signal);
+      again = result !== false;
+    } catch {
+      // The step reports its own errors; a throw ends the polling.
+    }
+
+    if (again && !signal.aborted) {
+      timer = setTimeout(() => void tick(), intervalMs);
+    }
+  };
+
+  timer = setTimeout(() => void tick(), intervalMs);
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+};
+
+/**
+ * Polls with `pollLoop` while `intervalMs` is set, starting over when `deps`
+ * change and stopping on unmount; either aborts the run in flight, so a late
+ * reply is never applied.
+ *
+ * @param {(signal: AbortSignal) => Promise<boolean | void>} step - One poll,
+ * with the latest render's values; it should ignore a failure once `signal`
+ * is aborted
+ * @param {number | null} intervalMs - Wait between runs, or null not to poll
+ * @param {unknown[]} deps - Values whose change starts the polling over
+ * @returns {void}
+ */
+export const usePoll = (step, intervalMs, deps) => {
+  const stepRef = useRef(step);
+  stepRef.current = step;
+
+  useEffect(() => {
+    if (!intervalMs) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    pollLoop(next => stepRef.current(next), intervalMs, controller.signal);
+
+    return () => controller.abort();
+  }, [intervalMs, ...deps]);
+};
+
+/**
  * The message of a failed submit.
  *
  * @param {unknown} error - What the action threw

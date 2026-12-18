@@ -81,7 +81,7 @@ export const setQuery = values => {
  * @param {string} pattern - e.g. `/jobs/:id`
  * @param {string} path - The path to match
  * @returns {Record<string, string> | null} The decoded parameters, or null when
- * the path does not match
+ * the path does not match or a parameter is not valid percent-encoding
  */
 export const match = (pattern, path) => {
   const want = pattern.split('/').filter(Boolean);
@@ -95,7 +95,12 @@ export const match = (pattern, path) => {
   for (const [index, segment] of want.entries()) {
     const value = /** @type {string} */ (have[index]);
     if (segment.startsWith(':')) {
-      params[segment.slice(1)] = decodeURIComponent(value);
+      try {
+        params[segment.slice(1)] = decodeURIComponent(value);
+      } catch {
+        // A malformed escape such as `%E0` names no page: "Not found".
+        return null;
+      }
     } else if (segment !== value) {
       return null;
     }
@@ -111,3 +116,11 @@ export const match = (pattern, path) => {
  * @returns {string} The hash URL
  */
 export const href = path => `#${path}`;
+
+/**
+ * The path of a job's page.
+ *
+ * @param {string} id - The job's id
+ * @returns {string} The path, with the id encoded
+ */
+export const jobPath = id => `/jobs/${encodeURIComponent(id)}`;

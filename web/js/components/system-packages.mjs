@@ -6,7 +6,7 @@ import { DataTable, Time } from './ui.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /** What turns the root helper on, on the node itself. */
-export const INSTALL_HELPER = 'sudo vespiary install system-updates';
+const INSTALL_HELPER = 'sudo vespiary install system-updates';
 
 /**
  * @typedef {object} SystemPackagesProps

@@ -79,7 +79,7 @@ const ACCOUNTS = [
     id: 'startGitDevice',
     tag: 'Git',
     summary: 'Start an OAuth device sign-in',
-    description: `Answers the code and the link to enter it at. ${DEVICE_OWNER}`,
+    description: `Answers the code and the link to enter it at; a 400 when the host gives no https link. ${DEVICE_OWNER}`,
     roles: ADMIN,
     body: deviceBody,
     status: 201,

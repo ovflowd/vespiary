@@ -9826,7 +9826,7 @@
           "Git"
         ],
         "summary": "Start an OAuth device sign-in",
-        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at. Only the token or session that started it reads it.",
+        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {

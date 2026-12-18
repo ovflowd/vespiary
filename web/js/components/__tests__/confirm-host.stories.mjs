@@ -1,4 +1,4 @@
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ConfirmHost, confirmAction } from '../dialog.mjs';
@@ -69,4 +69,39 @@ export const Typed = {
       danger: true,
       typed: 'delete 340',
     }),
+};
+
+/**
+ * A request that replaces one half typed starts with its field empty.
+ *
+ * @type {StoryObj<typeof ConfirmHost>}
+ */
+export const TypedReplaced = {
+  beforeEach: () =>
+    ask({
+      title: 'Delete 340 finished jobs?',
+      confirmLabel: 'Delete',
+      danger: true,
+      typed: 'delete 340',
+    }),
+  play: async context => {
+    await opened(context);
+    const field = () =>
+      /** @type {HTMLInputElement} */ (
+        context.canvasElement.querySelector('dialog input')
+      );
+    await userEvent.type(field(), 'delete 340');
+    ask({
+      title: 'Delete 12 finished jobs?',
+      confirmLabel: 'Delete',
+      danger: true,
+      typed: 'delete 12',
+    });
+    await waitFor(() =>
+      expect(
+        context.canvasElement.querySelector('dialog h2')?.textContent
+      ).toBe('Delete 12 finished jobs?')
+    );
+    await expect(field().value).toBe('');
+  },
 };

@@ -3,7 +3,7 @@ import { TOKEN_SIGN_IN_PROVIDERS } from './constants.mjs';
 /** @import { Tone } from '../types.d.ts' */
 
 /** States a sign-in does not leave. */
-export const LOGIN_FINAL_STATES = ['done', 'failed', 'expired', 'cancelled'];
+const LOGIN_FINAL_STATES = new Set(['done', 'failed', 'expired', 'cancelled']);
 
 const STATE_TEXT = /** @type {Record<string, string>} */ ({
   starting: 'Starting the sign-in on the node…',
@@ -31,7 +31,7 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
  * @returns {boolean} True once it is done, failed, expired or cancelled
  */
 export const loginEnded = session =>
-  session !== null && LOGIN_FINAL_STATES.includes(session.state);
+  session !== null && LOGIN_FINAL_STATES.has(session.state);
 
 /**
  * What the dialog says about a sign-in: a sentence and a badge tone.

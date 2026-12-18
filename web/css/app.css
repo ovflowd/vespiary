@@ -14,95 +14,45 @@
   /* A small button's height, and an icon-only one's width. */
   --control-sm: 1.9rem;
 
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-2: #efede7;
-  --border: #d6d2c8;
-  --text: #1c1a15;
-  --muted: #595448;
-  --accent: #7d5200;
-  --accent-hover: #643f00;
-  --accent-contrast: #ffffff;
-  --accent-soft: #fbefd6;
-  --focus: #1b5fb8;
-  --ok: #17692c;
-  --ok-soft: #dff3e3;
-  --warn: #7d5200;
-  --warn-soft: #fbefd6;
-  --danger: #b0231b;
-  --danger-contrast: #ffffff;
-  --danger-soft: #fbe3e1;
-  --info: #1b5fb8;
-  --info-soft: #e1ecfa;
-  --neutral-soft: #e9e6df;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05);
-  --chart-1: #b26f00;
-  --chart-2: #1b5fb8;
-  --chart-3: #17692c;
-  --chart-4: #9b2f8f;
-  --chart-5: #b0231b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #12110e;
-    --surface: #1c1b17;
-    --surface-2: #26241f;
-    --border: #3b3830;
-    --text: #f1eee6;
-    --muted: #b7b0a1;
-    --accent: #f2b544;
-    --accent-hover: #ffc65c;
-    --accent-contrast: #1c1a15;
-    --accent-soft: #3a2d12;
-    --focus: #7fb2ff;
-    --ok: #6fd38a;
-    --ok-soft: #173822;
-    --warn: #f2b544;
-    --warn-soft: #3a2d12;
-    --danger: #ff8a80;
-    --danger-contrast: #1c1a15;
-    --danger-soft: #401a17;
-    --info: #7fb2ff;
-    --info-soft: #172a45;
-    --neutral-soft: #2c2a24;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --chart-1: #f2b544;
-    --chart-2: #7fb2ff;
-    --chart-3: #6fd38a;
-    --chart-4: #e38ad8;
-    --chart-5: #ff8a80;
-  }
+  /* Each colour is light-dark(light, dark): the root's color-scheme picks
+     one, from the system or from data-theme (lib/theme.mjs). */
+  --bg: light-dark(#f6f5f1, #12110e);
+  --surface: light-dark(#ffffff, #1c1b17);
+  --surface-2: light-dark(#efede7, #26241f);
+  --border: light-dark(#d6d2c8, #3b3830);
+  --text: light-dark(#1c1a15, #f1eee6);
+  --muted: light-dark(#595448, #b7b0a1);
+  --accent: light-dark(#7d5200, #f2b544);
+  --accent-hover: light-dark(#643f00, #ffc65c);
+  --accent-contrast: light-dark(#ffffff, #1c1a15);
+  --accent-soft: light-dark(#fbefd6, #3a2d12);
+  --focus: light-dark(#1b5fb8, #7fb2ff);
+  --ok: light-dark(#17692c, #6fd38a);
+  --ok-soft: light-dark(#dff3e3, #173822);
+  --warn: light-dark(#7d5200, #f2b544);
+  --warn-soft: light-dark(#fbefd6, #3a2d12);
+  --danger: light-dark(#b0231b, #ff8a80);
+  --danger-contrast: light-dark(#ffffff, #1c1a15);
+  --danger-soft: light-dark(#fbe3e1, #401a17);
+  --info: light-dark(#1b5fb8, #7fb2ff);
+  --info-soft: light-dark(#e1ecfa, #172a45);
+  --neutral-soft: light-dark(#e9e6df, #2c2a24);
+  --shadow:
+    0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)),
+    0 4px 16px light-dark(rgb(0 0 0 / 0.05), transparent);
+  --chart-1: light-dark(#b26f00, #f2b544);
+  --chart-2: light-dark(#1b5fb8, #7fb2ff);
+  --chart-3: light-dark(#17692c, #6fd38a);
+  --chart-4: light-dark(#9b2f8f, #e38ad8);
+  --chart-5: light-dark(#b0231b, #ff8a80);
+  /* The log view is a terminal and a QR code needs a light ground, in either
+     theme. */
+  --log-bg: #0f0e0b;
+  --log-text: #e9e4d8;
+  --qr-bg: #ffffff;
 }
 
 :root[data-theme='dark'] {
-  --bg: #12110e;
-  --surface: #1c1b17;
-  --surface-2: #26241f;
-  --border: #3b3830;
-  --text: #f1eee6;
-  --muted: #b7b0a1;
-  --accent: #f2b544;
-  --accent-hover: #ffc65c;
-  --accent-contrast: #1c1a15;
-  --accent-soft: #3a2d12;
-  --focus: #7fb2ff;
-  --ok: #6fd38a;
-  --ok-soft: #173822;
-  --warn: #f2b544;
-  --warn-soft: #3a2d12;
-  --danger: #ff8a80;
-  --danger-contrast: #1c1a15;
-  --danger-soft: #401a17;
-  --info: #7fb2ff;
-  --info-soft: #172a45;
-  --neutral-soft: #2c2a24;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  --chart-1: #f2b544;
-  --chart-2: #7fb2ff;
-  --chart-3: #6fd38a;
-  --chart-4: #e38ad8;
-  --chart-5: #ff8a80;
   color-scheme: dark;
 }
 
@@ -425,8 +375,7 @@ hr {
   box-shadow: var(--shadow);
   min-width: 0;
 }
-.card > h2,
-.card > header h2 {
+.card > h2 {
   font-size: 1rem;
 }
 .card > header {
@@ -438,6 +387,7 @@ hr {
 }
 .card > header h2 {
   margin: 0;
+  font-size: 1rem;
 }
 .card.flush {
   padding: 0;
@@ -1202,8 +1152,8 @@ dialog header h2 {
 /* Log and code views */
 
 .log {
-  background: #0f0e0b;
-  color: #e9e4d8;
+  background: var(--log-bg);
+  color: var(--log-text);
   border-radius: var(--radius-sm);
   padding: 0.75rem 0.9rem;
   font-family: var(--mono);
@@ -1577,7 +1527,7 @@ ol.guide {
 .qr {
   display: grid;
   place-items: center;
-  background: #fff;
+  background: var(--qr-bg);
   border-radius: var(--radius);
   padding: 1rem;
   width: min(18rem, 100%);
@@ -1676,11 +1626,6 @@ ol.guide {
   display: grid;
   gap: 0.75rem;
 }
-.checks-summary,
-.check-row {
-  --tone: var(--muted);
-  --tone-soft: var(--neutral-soft);
-}
 .checks-summary.tone-ok,
 .check-row.tone-ok {
   --tone: var(--ok);
@@ -1702,6 +1647,8 @@ ol.guide {
   --tone-soft: var(--info-soft);
 }
 .checks-summary {
+  --tone: var(--muted);
+  --tone-soft: var(--neutral-soft);
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1716,6 +1663,8 @@ ol.guide {
   border-top: 1px solid var(--border);
 }
 .check-row {
+  --tone: var(--muted);
+  --tone-soft: var(--neutral-soft);
   display: grid;
   grid-template-columns: 1.6rem minmax(0, 1fr);
   gap: 0.65rem;
@@ -1961,10 +1910,6 @@ ol.guide {
   line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-.timeline-note {
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 .timeline-details {
   font-size: 0.82rem;

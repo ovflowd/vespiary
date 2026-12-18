@@ -122,6 +122,15 @@ describe('CopyValue', () => {
     assert.equal(button.props.text, 'https://example.com/device');
   });
 
+  it('shows a link a browser could run as plain text', () => {
+    const value = /** @type {any} */ (
+      CopyValue({ value: 'javascript:alert(1)', link: true })
+    );
+    const [text, button] = elements(value);
+    assert.equal(text.type, 'code');
+    assert.equal(button.props.text, 'javascript:alert(1)');
+  });
+
   it('hands its accessible name to the button', () => {
     const value = /** @type {any} */ (
       CopyValue({ value: 'vespiary status', name: 'Copy fix for status' })

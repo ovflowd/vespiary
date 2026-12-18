@@ -78,9 +78,11 @@ export const IntegrationsPage = ({ section = 'all' }) => {
     <${AddIntegration}
       open=${adding !== false}
       group=${typeof adding === 'string' ? adding : null}
-      onClose=${() => {
+      onClose=${(/** @type {boolean} */ changed) => {
         setAdding(false);
-        setVersion(version + 1);
+        if (changed) {
+          setVersion(version + 1);
+        }
       }}
     />`;
 };

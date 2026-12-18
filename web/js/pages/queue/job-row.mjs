@@ -6,7 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason } from '../../lib/rights.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { PushBadge } from './push-badge.mjs';
 
@@ -79,7 +79,7 @@ const PriorityInput = ({ job, onSaved }) => {
 const JobTitle = ({ job }) => {
   const attempt = attemptLabel(job);
 
-  return html`<a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+  return html`<a href=${href(jobPath(job.id))}>${job.title}</a>
     ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
     ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
 };

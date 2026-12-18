@@ -1,3 +1,4 @@
+import { SelectField } from '../../components/fields.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -63,19 +64,12 @@ export const PolicyControls = ({ node, reload }) => {
     <div class="row">
       ${POLICY_CHOICES.map(
         ([key, label, values]) =>
-          html`<label class="small"
-            >${label}
-            <select
-              value=${shownPolicy(key, node.policy[key])}
-              onChange=${(/** @type {Event} */ event) =>
-                void save(
-                  key,
-                  /** @type {HTMLSelectElement} */ (event.currentTarget).value
-                )}
-            >
-              ${values.map(value => html`<option value=${value}>${value}</option>`)}
-            </select></label
-          >`
+          html`<${SelectField}
+            label=${label}
+            value=${shownPolicy(key, node.policy[key])}
+            onChange=${(/** @type {string} */ value) => void save(key, value)}
+            options=${values}
+          />`
       )}
     </div>
   </section>`;

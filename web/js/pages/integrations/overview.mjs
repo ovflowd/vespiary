@@ -23,7 +23,7 @@ import { GROUP_TITLES } from './sections.mjs';
 /** @import { Markup, UsageWindow } from '../../types.d.ts' */
 
 /** Events after which the list may have changed. */
-export const INTEGRATION_EVENTS = [
+const INTEGRATION_EVENTS = [
   'git.updated',
   'source.updated',
   'runner.updated',

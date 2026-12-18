@@ -19,7 +19,7 @@ export const hasUpdate = item =>
  * component
  * @returns {boolean} True when it is listed
  */
-export const listedUpdate = item =>
+const listedUpdate = item =>
   hasUpdate(item) || (item.state === 'missing' && item.kind === 'system');
 
 /**

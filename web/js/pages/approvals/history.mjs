@@ -33,7 +33,7 @@ import { href, setQuery } from '../../lib/router.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /** Most decided approvals the history loads. */
-export const HISTORY_LIMIT = 200;
+const HISTORY_LIMIT = 200;
 
 const COLUMNS = [
   'Decision',

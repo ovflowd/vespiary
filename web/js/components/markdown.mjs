@@ -1,5 +1,6 @@
 import { h } from 'preact';
 
+import { classes } from '../lib/html.mjs';
 import { parseCodeSpans } from '../lib/markdown/inline.mjs';
 import { MAX_MARKDOWN_CHARS, parseMarkdown } from '../lib/markdown/parse.mjs';
 
@@ -180,16 +181,12 @@ const renderBlocks = blocks =>
 export const Markdown = ({ text, class: extra }) => {
   const source = text ?? '';
   if (source.length > MAX_MARKDOWN_CHARS) {
-    return h(
-      'pre',
-      { class: ['prose', extra].filter(Boolean).join(' ') },
-      source
-    );
+    return h('pre', { class: classes('prose', extra) }, source);
   }
 
   return h(
     'div',
-    { class: ['markdown', extra].filter(Boolean).join(' ') },
+    { class: classes('markdown', extra) },
     renderBlocks(parseMarkdown(source))
   );
 };

@@ -15,7 +15,7 @@ import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href, navigate } from '../lib/router.mjs';
+import { href, jobPath, navigate } from '../lib/router.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { LogView } from './job/log-view.mjs';
@@ -128,7 +128,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       <${JobActions}
         job=${job}
         reload=${reload}
-        onRerun=${(/** @type {any} */ next) => navigate(`/jobs/${next.id}`)}
+        onRerun=${(/** @type {any} */ next) => navigate(jobPath(next.id))}
         onDeleted=${() => navigate('/queue?view=history')}
       />
     <//>

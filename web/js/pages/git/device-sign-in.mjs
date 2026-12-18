@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { CopyValue, SubmitButton } from '../../components/buttons.mjs';
 import {
@@ -14,8 +14,9 @@ import {
 } from '../../components/qr-code.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft, usePoll, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { safeHref } from '../../lib/markdown/inline.mjs';
 import { toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -29,25 +30,29 @@ const POLL_MS = 3000;
  * @param {(session: any) => void} update - Stores the latest state
  * @returns {void}
  */
-const usePoll = (session, update) => {
-  useEffect(() => {
-    if (session?.state !== 'waiting') {
-      return undefined;
-    }
-
-    const timer = setTimeout(async () => {
+const useFollow = (session, update) => {
+  usePoll(
+    async signal => {
       try {
         const next = await api.post(
-          `/git/device/${encodeURIComponent(session.id)}/poll`
+          `/git/device/${encodeURIComponent(session.id)}/poll`,
+          undefined,
+          { signal }
         );
         update(next);
-      } catch (error) {
-        toastError(error);
-      }
-    }, POLL_MS);
 
-    return () => clearTimeout(timer);
-  }, [session]);
+        return next?.state === 'waiting';
+      } catch (error) {
+        if (!signal.aborted) {
+          toastError(error);
+        }
+
+        return false;
+      }
+    },
+    session?.state === 'waiting' ? POLL_MS : null,
+    [session?.id]
+  );
 };
 
 /**
@@ -85,14 +90,17 @@ const Waiting = ({ session, onDone }) => {
       <//>`;
   }
 
+  const link = safeHref(session.verificationUri ?? '');
+
   return html`<p>
       Open
-      <a
-        href=${session.verificationUri}
-        target="_blank"
-        rel="noopener noreferrer"
-        >${session.verificationUri}</a
-      >${qr ? ', or scan its QR code with a phone' : ''}:
+      ${
+        link
+          ? html`<a href=${link} target="_blank" rel="noopener noreferrer"
+              >${session.verificationUri}</a
+            >`
+          : html`<code>${session.verificationUri}</code>`
+      }${qr ? ', or scan its QR code with a phone' : ''}:
     </p>
     ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
     <p>Then enter this code:</p>
@@ -179,7 +187,7 @@ export const DeviceSignIn = ({ account, onDone }) => {
     })
   );
   const [session, setSession] = useState(/** @type {any} */ (null));
-  usePoll(session, setSession);
+  useFollow(session, setSession);
   const submit = useSubmit(async () => {
     const started = await api.post('/git/device', {
       label: draft.label.trim(),
