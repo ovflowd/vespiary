@@ -14,6 +14,7 @@ import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 
 import { agentOf, busyJobs } from './apply.mjs';
+import { SYSTEM_PACKAGES_TARGET } from './constants.mjs';
 import { applyBody, checkBody, nodeParams, syncBody } from './schemas.mjs';
 import {
   addRequest,
@@ -29,6 +30,8 @@ import {
   takeCheck,
   withNodeLock,
 } from './state.mjs';
+import { settleApproval, withdrawApproval } from './system-approval.mjs';
+import { queueSystemRequest } from './system-requests.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -231,6 +234,11 @@ const dropUnqueued = async (ctx, pending) => {
  */
 const queueRequest = async (ctx, { nodeId, body, actor }) => {
   const node = await ctx.services.nodes.get(nodeId);
+
+  if (body.target === SYSTEM_PACKAGES_TARGET) {
+    return queueSystemRequest(ctx, { node, body, actor });
+  }
+
   const { version } = await assertApplicable(ctx, {
     nodeId,
     name: node.name,
@@ -296,7 +304,12 @@ const applyUpdate = runner =>
     await audit(ctx.services, request, {
       action: 'updates.apply',
       target: `${nodeId}:${body.target}`,
-      data: { version: pending.version, mode: body.mode },
+      data: {
+        version: pending.version,
+        mode: body.mode,
+        ...(pending.packages ? { packages: pending.packages } : {}),
+        ...(pending.approval ? { approval: pending.approval.ref } : {}),
+      },
     });
 
     if (nodeId === ctx.nodeId) {
@@ -314,7 +327,9 @@ const applyUpdate = runner =>
  * process runs the request of another node (a satellite, or a member sharing
  * the store), and may be about to install, so that one is only marked: the
  * node stays drained until that process lets go of the request (closed as
- * cancelled) or reports the install it had started (closed as applied).
+ * cancelled) or reports the install it had started (closed as applied). A
+ * system upgrade still waiting for its approval is on no node yet, so it
+ * closes at once wherever it is for; its approval is withdrawn.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -341,16 +356,23 @@ const cancelUpdate = async (ctx, request, reply) => {
       throw conflict('the update is already installing; wait for it to finish');
     }
 
-    if (local) {
-      await closeRequest(ctx.services, current, null, by);
-    } else {
+    let closed = false;
+
+    // No node holds a request that waits for its approval yet.
+    if (local || current.state === 'approval') {
+      closed = await closeRequest(ctx.services, current, null, by);
+    }
+
+    if (!closed) {
       await markCancel(ctx.services, current, by);
     }
 
-    return current;
+    await withdrawApproval(ctx, current, by);
+
+    return { current, closed };
   });
 
-  if (local) {
+  if (pending.closed) {
     reply.status(204);
 
     return;
@@ -360,8 +382,8 @@ const cancelUpdate = async (ctx, request, reply) => {
   // started installing, or never, if the node does not come back.
   await audit(ctx.services, request, {
     action: 'updates.cancel.request',
-    target: `${id}:${pending.target}`,
-    data: { requestId: pending.id, version: pending.version },
+    target: `${id}:${pending.current.target}`,
+    data: { requestId: pending.current.id, version: pending.current.version },
   });
   reply.status(202);
 
@@ -381,6 +403,12 @@ const cancelUpdate = async (ctx, request, reply) => {
  * @returns {Promise<UpdateRequest | null>} The request still pending
  */
 const followRequest = async (ctx, pending, held) => {
+  if (pending.state === 'approval') {
+    const settled = await settleApproval(ctx, pending);
+
+    return settled?.state === 'approval' ? null : settled;
+  }
+
   const holds = held?.id === pending.id;
   const by = await cancelledBy(ctx.services, pending);
 
@@ -482,7 +510,8 @@ const guardUndrain = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const pending = await getRequest(ctx.services, id);
 
-  if (pending) {
+  // One that waits for its approval has not drained the node yet.
+  if (pending && pending.state !== 'approval') {
     throw conflict(
       `an update of ${pending.target} is pending on node ${id}: the node takes jobs again once it finishes, or cancel it (vespiary updates cancel --node ${id})`,
       { requestId: pending.id }

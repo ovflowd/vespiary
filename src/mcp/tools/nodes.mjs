@@ -50,7 +50,8 @@ const findNode = async (call, ref) => {
 
 /**
  * Refuses to take a node back into service while an update runs on it, as
- * the undrain route does: the node runs an update only while drained.
+ * the undrain route does: the node runs an update only while drained. One
+ * that waits for its approval has not drained the node yet.
  *
  * @param {ToolCall} call - The caller and the services
  * @param {string} nodeId - The node
@@ -59,7 +60,7 @@ const findNode = async (call, ref) => {
 const assertNoUpdate = async (call, nodeId) => {
   const pending = await getRequest(call.services, nodeId);
 
-  if (pending) {
+  if (pending && pending.state !== 'approval') {
     throw conflict(
       `an update of ${pending.target} is pending on node ${nodeId}: the node takes jobs again once it finishes, or ` +
         `cancel it (vespiary updates cancel --node ${nodeId})`,

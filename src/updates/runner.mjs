@@ -13,6 +13,7 @@ import {
   takeCheck,
   withNodeLock,
 } from './state.mjs';
+import { inspectSystemUpdates } from './system-updates.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { NodeReport, UpdatesDeps } from './types.d.ts' */
@@ -166,14 +167,16 @@ export class UpdatesRunner {
     const latest = await getLatestCache(ctx.services, ctx.nodeId);
     const providers = await ctx.services.settings.get('providers');
     const previous = await getReport(ctx.services, ctx.nodeId);
-    const items = await inspectNode({
+    const scan = {
       deps: this.#deps,
       providers: /** @type {Record<string, any>} */ (providers),
       home: ctx.paths.home,
       latest,
       now,
       force,
-    });
+    };
+    const items = await inspectNode(scan);
+    const system = await inspectSystemUpdates(scan);
     const lookups = Object.values(latest).map(entry => entry.at);
     /** @type {NodeReport} */
     const report = {
@@ -182,6 +185,7 @@ export class UpdatesRunner {
       latestCheckedAt: lookups.length ? Math.min(...lookups) : null,
       items,
       last: previous?.last ?? null,
+      system,
     };
 
     await saveLatestCache(ctx.services, ctx.nodeId, latest);

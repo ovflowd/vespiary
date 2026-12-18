@@ -69,6 +69,19 @@ export const availableUpdates = node =>
 export const uncheckedItems = node =>
   (node?.report?.items ?? []).filter(unchecked);
 
+/** The target of an upgrade of a node's system packages. */
+export const SYSTEM_PACKAGES_TARGET = 'system:packages';
+
+/**
+ * Whether apt has newer versions of system packages Vespiary may upgrade on
+ * a node.
+ *
+ * @param {any} node - A row of GET /updates
+ * @returns {boolean} True when it has
+ */
+export const hasSystemPackages = node =>
+  (node?.report?.system?.packages?.length ?? 0) > 0;
+
 /**
  * Whether a node needs a look on the Updates page: something to update, an
  * update under way, or no check yet.
@@ -77,4 +90,7 @@ export const uncheckedItems = node =>
  * @returns {boolean} True when it does
  */
 export const needsUpdate = node =>
-  !node.report || Boolean(node.request) || availableUpdates(node).length > 0;
+  !node.report ||
+  Boolean(node.request) ||
+  availableUpdates(node).length > 0 ||
+  hasSystemPackages(node);

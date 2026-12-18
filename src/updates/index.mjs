@@ -1,12 +1,13 @@
 import { constants } from 'node:fs';
-import { access, readFile, realpath } from 'node:fs/promises';
+import { access, readFile, realpath, rm } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import { runAgentInstall } from '#cli/installers.mjs';
 import { which } from '#cli/system.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists, writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { every } from '#core/schedule.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -151,6 +152,37 @@ const install = async (step, env) => {
 const readText = path => readFile(path, 'utf8');
 
 /**
+ * Writes a file only this user may read, in a folder only it may enter.
+ *
+ * @param {string} path - The file
+ * @param {string} text - Its contents
+ * @returns {Promise<void>}
+ */
+const writePrivate = (path, text) =>
+  writeFileAtomic(path, text, { mode: 0o600 });
+
+/**
+ * Removes a file, when it is there.
+ *
+ * @param {string} path - The file
+ * @returns {Promise<void>}
+ */
+const removeFile = path => rm(path, { force: true });
+
+/**
+ * The daemon's user name, or null where there is none.
+ *
+ * @returns {string | null} The name
+ */
+const userName = () => {
+  try {
+    return userInfo().username;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * The real system.
  *
  * @returns {UpdatesDeps} The dependencies
@@ -160,6 +192,8 @@ export const defaultUpdatesDeps = () => ({
   execPath: process.execPath,
   packageRoot: join(import.meta.dirname, '../..'),
   runningVersion: VERSION,
+  uid: process.getuid?.() ?? null,
+  user: userName(),
   fetchJson,
   fetchResponse,
   run: runCommand,
@@ -168,6 +202,8 @@ export const defaultUpdatesDeps = () => ({
   writable,
   exists: pathExists,
   readText,
+  writePrivate,
+  removeFile,
   install,
 });
 

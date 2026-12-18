@@ -3,6 +3,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { approvalPath } from '../../lib/approvals.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -10,8 +11,11 @@ import { toast } from '../../lib/toast.mjs';
 import {
   aheadOfRelease,
   availableUpdates,
+  hasSystemPackages,
+  SYSTEM_PACKAGES_TARGET,
   uncheckedItems,
 } from '../../lib/updates.mjs';
+import { SystemSection } from './system-updates.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 
@@ -33,6 +37,7 @@ const STATE_LABELS = {
 
 /** @type {Record<string, string>} */
 const REQUEST_STATES = {
+  approval: 'waiting for its approval',
   queued: 'queued',
   draining: 'waiting for the node to drain',
   waiting: 'waiting for jobs to finish',
@@ -202,17 +207,30 @@ const PendingRequest = ({ node, reload }) => {
     );
     await reload();
   };
+  // A request that waits for its approval names it in its detail, and the
+  // link below opens it.
+  const detail = request.state === 'approval' ? null : request.detail;
   const state = request.cancelling
     ? 'cancelling, waiting for the node to confirm'
-    : `${REQUEST_STATES[request.state] ?? request.state}${request.detail ? ` (${request.detail})` : ''}`;
+    : `${REQUEST_STATES[request.state] ?? request.state}${detail ? ` (${detail})` : ''}`;
   const cancellable = request.state !== 'running' && !request.cancelling;
+  const what = request.packages
+    ? `System packages (${request.packages.map((/** @type {any} */ entry) => entry.name).join(', ')})`
+    : `${request.target} ${request.version}`;
 
   // Not a live region: the detail changes while it waits and the page
   // reloads every few seconds, so screen readers would repeat it; the toasts
   // announce what the owner did.
   return html`<${Notice} tone="warn" class="row between">
     <span>
-      <strong>${request.target} ${request.version}</strong>: ${state}
+      <strong>${what}:</strong> ${state}${
+        request.state === 'approval' && request.approval
+          ? html`.
+              <a href=${href(approvalPath(request.approval.ref))}
+                >Open the approval</a
+              >`
+          : null
+      }
     </span>
     ${cancellable ? html`<${ActionButton} class="small" onClick=${cancel}>Cancel<//>` : null}
   <//>`;
@@ -229,7 +247,11 @@ const LastResult = ({ last }) => {
     return null;
   }
 
-  const text = `${last.target}: ${last.from ?? '?'} → ${last.to ?? '?'}`;
+  const text =
+    last.target === SYSTEM_PACKAGES_TARGET
+      ? `system packages: ${last.note ?? 'no change'}`
+      : `${last.target}: ${last.from ?? '?'} → ${last.to ?? '?'}`;
+  const note = last.target === SYSTEM_PACKAGES_TARGET ? null : last.note;
 
   // Not a live region: its relative time changes on every reload, and screen
   // readers would read it out again each time.
@@ -238,7 +260,7 @@ const LastResult = ({ last }) => {
     title=${`Last update ${last.ok ? 'done' : 'failed'}`}
   >
     (<${Time} at=${last.at} />):
-    ${text}${last.error ? html`<p class="small">${last.error}</p>` : null}${last.note ? html`<p class="small">${last.note}</p>` : null}
+    ${text}${last.error ? html`<p class="small">${last.error}</p>` : null}${note ? html`<p class="small">${note}</p>` : null}
   <//>`;
 };
 
@@ -317,31 +339,40 @@ export const CheckedLine = ({ node }) =>
  */
 export const AvailableUpdates = ({ node, reload, where }) => {
   const items = availableUpdates(node);
+  const nothing = items.length === 0 && !hasSystemPackages(node);
 
   return html`<${PendingRequest} node=${node} reload=${reload} />
     <${LastResult} last=${node.report?.last ?? null} />
-    ${
-      items.length > 0
-        ? html`<${DataTable}
-            caption=${`Updates for ${node.name}`}
-            class="table-wrap updates-table"
-            columns=${['Component', 'Installed', 'Latest', 'How to update']}
-          >
-            ${items.map(
-              item =>
-                html`<${UpdateRow}
-                  key=${item.id}
-                  node=${node}
-                  item=${item}
-                  busy=${Boolean(node.request)}
-                  reload=${reload}
-                />`
-            )}
-          <//>`
-        : html`<p>${upToDate(node)}</p>`
-    }
+    ${items.length > 0 ? html`<${UpdatesTable} node=${node} items=${items} reload=${reload} />` : null}
+    ${nothing ? html`<p>${upToDate(node)}</p>` : null}
+    <${SystemSection} node=${node} reload=${reload} />
     <${UncheckedLine} nodes=${[node]} where=${where} />`;
 };
+
+/**
+ * The components of a node with an update, and what to do about each.
+ *
+ * @param {{ node: any, items: any[], reload: () => Promise<void> }} props
+ * - The node row of GET /updates, its listed components, and a reload
+ * @returns {Markup} The table
+ */
+const UpdatesTable = ({ node, items, reload }) =>
+  html`<${DataTable}
+    caption=${`Updates for ${node.name}`}
+    class="table-wrap updates-table"
+    columns=${['Component', 'Installed', 'Latest', 'How to update']}
+  >
+    ${items.map(
+      item =>
+        html`<${UpdateRow}
+          key=${item.id}
+          node=${node}
+          item=${item}
+          busy=${Boolean(node.request)}
+          reload=${reload}
+        />`
+    )}
+  <//>`;
 
 /**
  * What a node with nothing listed is: up to date only when every component

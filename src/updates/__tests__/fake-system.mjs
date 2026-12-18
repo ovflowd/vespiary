@@ -18,6 +18,13 @@
  * @property {string} [installedVersion] - What an install reports
  * @property {string} [installThrows] - Makes an install throw this message
  * (read at call time, so a test can set it on the object it passed)
+ * @property {Record<string, string>} [files] - Path → contents, for files
+ * other than Vespiary's package.json (read at call time)
+ * @property {number} [uid] - The daemon's user id
+ * @property {string} [user] - The daemon's user name
+ * @property {(path: string, text: string) => void} [onStart] - Called with
+ * the request file when the system update unit is started, before its
+ * result is read
  */
 
 /**
@@ -25,19 +32,28 @@
  * no file is read and nothing reaches the network.
  *
  * @param {FakeSystem} [fake] - The system
- * @returns {UpdatesDeps & { installs: InstallStep[], fetched: string[] }} The
- * dependencies, with the installs run and the URLs fetched
+ * @returns {UpdatesDeps & { installs: InstallStep[], fetched: string[], written: Map<string, string>, started: string[][] }}
+ * The dependencies, with the installs run, the URLs fetched, the private
+ * files written and the commands run
  */
 export const fakeSystem = (fake = {}) => {
   /** @type {InstallStep[]} */
   const installs = [];
   /** @type {string[]} */
   const fetched = [];
+  /** @type {Map<string, string>} */
+  const written = new Map();
+  /** @type {string[][]} */
+  const started = [];
   const packageRoot = fake.packageRoot ?? '/opt/vespiary';
 
   return {
     installs,
     fetched,
+    written,
+    started,
+    uid: fake.uid ?? 1000,
+    user: fake.user ?? 'vespiary',
     env: fake.env ?? { HOME: '/home/v', PATH: '/home/v/.local/bin:/usr/bin' },
     execPath: '/usr/bin/node',
     packageRoot,
@@ -65,6 +81,13 @@ export const fakeSystem = (fake = {}) => {
       return { status: 200, headers: {}, body: fake.registry[url] };
     },
     run: async (command, args) => {
+      if (command === 'systemctl' && args[0] === 'start') {
+        started.push([command, ...args]);
+        for (const [path, text] of written) {
+          fake.onStart?.(path, text);
+        }
+      }
+
       const result = fake.commands?.[[command, ...args].join(' ')];
 
       return result
@@ -76,8 +99,23 @@ export const fakeSystem = (fake = {}) => {
     writable: async path =>
       !(fake.readOnly ?? []).some(prefix => path.startsWith(prefix)),
     exists: async path => (fake.existing ?? []).includes(path),
-    readText: async () =>
-      JSON.stringify({ version: fake.diskVersion ?? '0.1.0' }),
+    readText: async path => {
+      if (fake.files && path in fake.files) {
+        return /** @type {string} */ (fake.files[path]);
+      }
+
+      if (!path.endsWith('package.json')) {
+        throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+      }
+
+      return JSON.stringify({ version: fake.diskVersion ?? '0.1.0' });
+    },
+    writePrivate: async (path, text) => {
+      written.set(path, text);
+    },
+    removeFile: async path => {
+      written.delete(path);
+    },
     install: async step => {
       installs.push(step);
 

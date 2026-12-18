@@ -17,9 +17,10 @@ installed is a choice, not an update, and shows only in Info. On the **Nodes** p
 installed and latest version, where the latest came from and its status. `vespiary updates ls`
 lists the updates too, and `--all` every component; `--json` always has every component.
 
-Vespiary applies only what the daemon can do as itself: updating an agent CLI it can write to. For
-everything that needs root or a restart of the daemon, it shows the exact command to run, and the
-next check shows when it was done.
+Vespiary applies what the daemon can do as itself: updating an agent CLI it can write to. On Debian
+and Ubuntu, once root has installed a [helper](#system-packages) for it, it also upgrades its own
+system packages, each run approved. For everything else that needs root or a restart of the daemon,
+it shows the exact command to run, and the next check shows when it was done.
 
 ## Where the versions come from
 
@@ -91,6 +92,87 @@ request is audited as cancelled. Orchestrators that run on that node with that C
 version until they restart (`vespiary orchestrator restart`, or `vespiary orchestrators restart <id>`
 for another one); the outcome names each.
 
+## System packages
+
+Off by default. On a Debian or Ubuntu node outside a container, root can let the daemon upgrade the
+system packages Vespiary itself depends on, with apt, without giving it root:
+
+```sh
+sudo vespiary install system-updates      # --user and --vespiary-home if not vespiary and /var/lib/vespiary
+sudo vespiary install system-updates --print   # only shows what it writes; with --remove, what it takes out
+sudo vespiary install system-updates --remove
+```
+
+The install writes four root-owned files, and no sudoers entry or setuid binary:
+
+| File                                                    | What it is                                                                                                                              |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/usr/local/libexec/vespiary/system-update.mjs`         | The helper: a copy of `src/updates/system-helper.mjs`, which imports nothing but Node.js, so no file the daemon can write runs as root  |
+| `/etc/vespiary/system-update.json`                      | Its config: the daemon's user and uid, the request file in the data folder, and the result file                                         |
+| `/etc/systemd/system/vespiary-system-update.service`    | A oneshot unit that runs the helper as root with root's own Node.js (the install refuses one another user could replace). Never enabled |
+| `/etc/polkit-1/rules.d/50-vespiary-system-update.rules` | Lets the daemon's user `start` that unit, and nothing else: no other verb, unit or user                                                 |
+
+It also creates `/var/lib/vespiary-system-update`, where only root writes the helper's result. It
+needs polkit 0.106 or later (`polkitd`), and refuses a host without apt or inside a container.
+Upgrading Vespiary does not change the installed copy of the helper: run the install again after an
+upgrade to take a newer helper. Doctor's `system updates` check says whether the helper is installed
+for this daemon and how its last run went.
+
+Each node reports the packages on the helper's allowlist that are installed and have a newer
+candidate in apt's local lists: `bubblewrap`, `ca-certificates`, `gh`, `git`, `glab`, `libatomic1`,
+`openssh-client`, `polkitd`, `tmux` and `uidmap`. Node.js, Docker and Ollama are left out on
+purpose: replacing them stops or breaks what runs on them. The Updates page lists them under
+**System packages**, with **Apply** when the helper is installed for that node's daemon and
+otherwise the command to install it, with that daemon's user and data folder; `vespiary updates ls` shows them too. Elsewhere (pacman, dnf, a
+container) the page keeps showing the commands.
+
+How a run goes:
+
+1. An admin asks for it (**Apply**, or `vespiary updates apply system [--node <id>]`) and types
+   `system:packages` to confirm. Vespiary files an approval, `updates.system`, naming the node and
+   every package with its installed and candidate version, and saves the request, which waits for
+   it. Both are audited (`updates.apply`, with the packages and the approval's ref).
+2. Someone decides the approval, on the dashboard, the CLI (`vespiary approvals approve <ref>`) or
+   in chat, like any other. Denied, withdrawn or expired, the request closes as cancelled
+   (`updates.cancel`). Cancelling the request withdraws the approval.
+3. Approved, the node is drained, unless it already was, and waits until no job runs there at all,
+   whatever its provider: a job may use any of these tools.
+4. The daemon writes the request file, `<data folder>/system-update/request.json` (`0600`, in a
+   `0700` folder): `{ "version": 1, "id": "<request id>", "packages": ["git", "tmux"] }`. It then
+   runs `systemctl start vespiary-system-update.service`, which waits for the unit, and reads the
+   helper's result.
+5. The helper reads the request without following a link anywhere in its path, and only if the
+   daemon's uid owns it, no one else can write it, it has one link and is small. It refuses any
+   other field, a package off the allowlist, and a malformed or repeated name, and leaves out a
+   package that is not installed. Then it runs `apt-get update` and
+   `apt-get install --only-upgrade --no-remove --no-install-recommends -y <packages>`, each waiting up to five
+   minutes for apt's lock (`DPkg::Lock::Timeout`), with 10 and 20 minute limits, keeping changed
+   config files (`--force-confdef`, `--force-confold`), with no prompts (`DEBIAN_FRONTEND`,
+   `APT_LISTCHANGES_FRONTEND`) and needrestart only listing what to restart. Its output goes to the
+   journal (`journalctl -u vespiary-system-update`), and its result, with each package's version
+   before and after, to `/var/lib/vespiary-system-update/result.json`. A request it refuses gets a
+   result too, with why, which the outcome shows. The daemon then removes the request file.
+6. The node rescans and records the outcome, audited as `updates.applied`, and takes jobs again if
+   the request drained it. A tmux upgrade leaves running sessions on the old tmux server: restart
+   the orchestrators (`vespiary orchestrator restart`), as the outcome says.
+
+apt installs the candidate it has after `apt-get update`, which may be newer than the version the
+approval named. An upgrade may install or upgrade the dependencies the new version needs, as apt
+does, but never removes a package: when the new version would need that, apt stops and the run
+fails. `apt-get update` fails the run, and nothing is upgraded, when any of the host's apt sources
+cannot be fetched, a third-party one included: fix or remove that source and apply again. Each run
+waits up to 35 minutes; systemd stops a helper that takes longer, before the daemon gives up and
+takes the node back into service. One update at a time per node, agent CLI or system packages. A
+satellite runs its own helper: the primary hands it the request in the sync only once approved,
+and drains it then, and it checks the packages a satellite reports against the allowlist before
+an approval names them.
+
+The install stores the data folder with its links resolved, since the helper refuses a request
+behind a link, and refuses a folder that does not exist or that the daemon's user does not own.
+Without an [agent user](security.md#agent-user), agent jobs run as the daemon's user and could
+start the helper without an approval: [security.md](security.md#system-package-upgrades) has the
+whole trust boundary.
+
 ## What it shows a command for
 
 | Installed as                                      | Command                                                                                                                                                                                                                                                                                                             |
@@ -146,9 +228,11 @@ trust as much as the primary.
 ## Security
 
 - Only admins can check, update or cancel. Readers see the versions.
-- The daemon gains no privilege: it writes only what its user could already write, and it never runs
-  `sudo` or a package manager's install. Under the systemd unit, `ProtectSystem=full` keeps `/usr`
-  read-only for it anyway.
+- The daemon gains no privilege of its own: it writes only what its user could already write, and it
+  never runs `sudo` or a package manager's install. Under the systemd unit, `ProtectSystem=full`
+  keeps `/usr` read-only for it anyway. With the [system package helper](#system-packages)
+  installed, it may start one root unit, which upgrades only allowlisted, installed packages, after
+  an approval ([security](security.md#system-package-upgrades)).
 - An update runs npm, and with it the package's install scripts, as the daemon's user. That is the
   same trust `vespiary install agents` already takes: an admin chooses to install that package from
   the registry the daemon's npm is configured for (its `~/.npmrc`).
@@ -166,13 +250,14 @@ trust as much as the primary.
 vespiary updates ls [--node <id>] [--all]
 vespiary updates check [--node <id>]
 vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
+vespiary updates apply system [--node <id>] [--after-drain] [--yes]
 vespiary updates cancel [--node <id>]
 ```
 
-| Route                            | Who  | What                                                                                            |
-| -------------------------------- | ---- | ----------------------------------------------------------------------------------------------- |
-| `GET /updates`                   | R    | Every node with its last report and pending request                                             |
-| `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                           |
-| `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`    |
-| `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go |
-| `POST /cluster/updates`          | node | A satellite's sync                                                                              |
+| Route                            | Who  | What                                                                                                                                                   |
+| -------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /updates`                   | R    | Every node with its last report and pending request                                                                                                    |
+| `POST /updates/check`            | A    | `{ node? }`: check this node now, or ask another to on its next round                                                                                  |
+| `POST /updates/apply`            | A    | `{ node?, target, version?, mode: now\|after-drain, confirm }`, `confirm` repeating `target`; `system:packages` takes no version and files an approval |
+| `DELETE /updates/requests/:node` | A    | Cancel a node's pending update before it installs: `204` here, `202` while another node lets go                                                        |
+| `POST /cluster/updates`          | node | A satellite's sync                                                                                                                                     |

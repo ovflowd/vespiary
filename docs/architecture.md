@@ -35,7 +35,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                                                               |
 | janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked; the primary runs a satellite's over its tunnel |
 | runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to                                                 |
-| updates      | Reports this node's agent CLI, system, runtime (Ollama) and Vespiary versions, and applies agent CLI updates                              |
+| updates      | Reports this node's agent CLI, system, runtime (Ollama) and Vespiary versions, and applies agent CLI and approved system package updates  |
 | sources      | File remotes for file projects, and applies their approved writes back to SFTP, SCP and Samba                                             |
 | integrations | One list of everything the daemon connects to, over the services that own each, with their tests                                          |
 | messaging    | Chat platforms, inbound message routing, notifications, progress and the daily brief                                                      |

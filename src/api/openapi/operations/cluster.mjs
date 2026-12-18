@@ -161,9 +161,9 @@ const UPDATES = [
     path: `${V1}/updates/apply`,
     id: 'applyUpdate',
     tag: 'Updates',
-    summary: 'Update an agent CLI on a node',
+    summary: 'Update an agent CLI or the system packages on a node',
     description:
-      '`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. See the updates guide for the whole sequence.',
+      '`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. See the updates guide for the whole sequence.',
     roles: ADMIN,
     body: applyBody,
     status: 202,
@@ -175,7 +175,7 @@ const UPDATES = [
     tag: 'Updates',
     summary: "Cancel a node's pending update",
     description:
-      "This node's own request closes at once (204). Another node's is marked (202): it stays drained until that node lets go of the request, or reports the install it had started.",
+      "This node's own request closes at once (204), as does a system package upgrade still waiting for its approval, which is withdrawn. Another node's is marked (202): it stays drained until that node lets go of the request, or reports the install it had started.",
     roles: ADMIN,
     params: nodeParams,
     status: [204, 202],

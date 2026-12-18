@@ -9,9 +9,11 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { SYSTEM_PACKAGES_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
 import { createUpdatesModule } from '../index.mjs';
 import { UpdatesRunner } from '../runner.mjs';
-import { deleteRequest, getReport, getRequest } from '../state.mjs';
+import { deleteRequest, getReport, getRequest, saveReport } from '../state.mjs';
+import { requestPath } from '../system-updates.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -25,7 +27,9 @@ describe('updates on a satellite', () => {
   let local;
   /** @type {any} */
   let ctx;
-  const deps = fakeSystem({ ...debianHost(), installedVersion: '2.0.0' });
+  /** @type {import('./fake-system.mjs').FakeSystem} */
+  const host = { ...debianHost(), installedVersion: '2.0.0' };
+  const deps = fakeSystem(host);
   const runner = new UpdatesRunner(deps);
 
   before(async () => {
@@ -328,5 +332,100 @@ describe('updates on a satellite', () => {
       entry => entry.target === `${nodeId}:agent:claude`
     );
     assert.equal(applied?.data?.ok, true);
+  });
+  it('hands a system upgrade to the satellite only once it is approved, which runs its own helper', async () => {
+    host.existing = [SYSTEM_UPDATE_FILES.unit];
+    host.files = {
+      [SYSTEM_UPDATE_FILES.config]: JSON.stringify({
+        version: 1,
+        user: 'vespiary',
+        uid: 1000,
+        request: requestPath(ctx.paths.home),
+        result: SYSTEM_UPDATE_FILES.result,
+      }),
+    };
+    host.onStart = (_path, text) => {
+      const sent = JSON.parse(text);
+      /** @type {Record<string, string>} */ (host.files)[
+        SYSTEM_UPDATE_FILES.result
+      ] = JSON.stringify({
+        version: 1,
+        id: sent.id,
+        ok: true,
+        startedAt: 1,
+        finishedAt: 2,
+        packages: [{ name: 'git', from: '1', to: '2' }],
+        skipped: [],
+      });
+    };
+    await runner.scan(ctx, false);
+    await runner.sync(ctx);
+
+    // What a satellite reports is checked before an approval names it.
+    const honest = await getReport(primary.services, NODE_ID);
+    assert.ok(honest?.system);
+    await saveReport(primary.services, {
+      ...honest,
+      system: {
+        ...honest.system,
+        packages: [{ name: 'nodejs', installed: '1', candidate: '2' }],
+      },
+    });
+    const forged = await primary.adminFetch('/api/v1/updates/apply', {
+      method: 'POST',
+      body: {
+        node: NODE_ID,
+        target: SYSTEM_PACKAGES_TARGET,
+        confirm: SYSTEM_PACKAGES_TARGET,
+      },
+    });
+    assert.equal(forged.status, 409);
+    const { error } = await forged.json();
+    assert.match(error.message, /nodejs is not a package Vespiary may upgrade/);
+    await saveReport(primary.services, honest);
+
+    const apply = await primary.adminFetch('/api/v1/updates/apply', {
+      method: 'POST',
+      body: {
+        node: NODE_ID,
+        target: SYSTEM_PACKAGES_TARGET,
+        confirm: SYSTEM_PACKAGES_TARGET,
+        mode: 'after-drain',
+      },
+    });
+    assert.equal(apply.status, 202);
+    const { request } = await apply.json();
+    assert.equal(request.state, 'approval');
+
+    await runner.sync(ctx);
+    const early = await getRequest(local.services, NODE_ID);
+    assert.equal(early, null, 'nothing is handed over before the approval');
+
+    await primary.services.approvals.decide(request.approval.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    await runner.sync(ctx);
+    const taken = await getRequest(local.services, NODE_ID);
+    assert.equal(taken?.id, request.id);
+    assert.deepEqual(
+      taken?.packages?.map(entry => entry.name),
+      ['git']
+    );
+    const drained = await primary.services.nodes.get(NODE_ID);
+    assert.equal(drained.draining, true, 'the primary drains it once approved');
+
+    await runner.tick(ctx);
+    assert.equal(deps.started.length, 1);
+    await runner.sync(ctx);
+    const closed = await getRequest(primary.services, NODE_ID);
+    assert.equal(closed, null);
+    const node = await primary.services.nodes.get(NODE_ID);
+    assert.equal(node.draining, false);
+    const report = await getReport(primary.services, NODE_ID);
+    assert.equal(report?.last?.ok, true);
+    assert.equal(report?.system?.lastRun?.id, request.id);
   });
 });

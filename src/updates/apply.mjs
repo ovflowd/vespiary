@@ -5,7 +5,7 @@ import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 
-import { MAX_ERROR_CHARS } from './constants.mjs';
+import { MAX_ERROR_CHARS, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
 import { npmPrefixOf } from './inspect.mjs';
 import {
   cancelledBy,
@@ -17,6 +17,8 @@ import {
   saveReport,
   withNodeLock,
 } from './state.mjs';
+import { settleApproval } from './system-approval.mjs';
+import { runSystemUpdate } from './system-updates.mjs';
 import { extractVersion } from './versions.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -43,18 +45,29 @@ export const agentOf = target => {
 
 /**
  * Jobs on a node that run a provider's CLI, which an update must not replace
- * under them.
+ * under them, or every job on it for a system package upgrade.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {string} nodeId - The node
- * @param {string} provider - The provider
+ * @param {string | null} provider - The provider, or null for every job
  * @returns {Promise<number>} How many there are
  */
 export const busyJobs = async (ctx, nodeId, provider) => {
   const jobs = await getQueue(ctx).leasedBy(nodeId);
 
-  return jobs.filter(job => job.provider === provider).length;
+  return jobs.filter(job => provider === null || job.provider === provider)
+    .length;
 };
+
+/**
+ * What jobs an update waits for, in words.
+ *
+ * @param {number} busy - How many
+ * @param {string | null} provider - Their provider, or null for any
+ * @returns {string} e.g. `2 job(s) use claude`
+ */
+export const busyText = (busy, provider) =>
+  provider ? `${busy} job(s) use ${provider}` : `${busy} job(s) run`;
 
 /**
  * A note for the owner when orchestrators on this node run the CLI that was
@@ -197,7 +210,8 @@ const drainingNow = async ctx => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {UpdateRequest} pending - The request as first read
- * @param {string} provider - The CLI's provider
+ * @param {string | null} provider - The CLI's provider, or null to wait for
+ * every job
  * @returns {Promise<UpdateRequest | null>} The request, now running, or null
  * while it waits or once it was cancelled
  */
@@ -235,7 +249,7 @@ const readyToRun = (ctx, pending, provider) =>
     if (busy > 0) {
       await moveTo(ctx, request, {
         state: 'waiting',
-        detail: `${busy} job(s) use ${provider}`,
+        detail: busyText(busy, provider),
       });
 
       return null;
@@ -284,6 +298,10 @@ const tryInstallAgent = async (deps, item, version) => {
  * The request and its outcome, or null while it waits
  */
 const outcomeOf = async (ctx, { deps, pending, item }) => {
+  if (pending.target === SYSTEM_PACKAGES_TARGET) {
+    return systemOutcome(ctx, { deps, pending });
+  }
+
   const provider = agentOf(pending.target);
 
   if (!provider || !item?.applicable) {
@@ -320,6 +338,57 @@ const outcomeOf = async (ctx, { deps, pending, item }) => {
       ...(note ? { note } : {}),
     },
   };
+};
+
+/**
+ * The outcome of a system package upgrade once the node drained and no job
+ * runs there, from the root helper. A request handed over by the primary
+ * was approved there; one of this store moves on once its approval is
+ * decided.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {{ deps: UpdatesDeps, pending: UpdateRequest }} input - The system
+ * and the request
+ * @returns {Promise<{ request: UpdateRequest, outcome: Omit<ApplyResult, 'requestId' | 'target' | 'from' | 'at'> } | null>}
+ * The request and its outcome, or null while it waits
+ */
+const systemOutcome = async (ctx, { deps, pending }) => {
+  if (pending.state === 'approval') {
+    if (!getRemoteQueue(ctx)) {
+      await withNodeLock(ctx.nodeId, async () => {
+        const stored = await getRequest(ctx.services, ctx.nodeId);
+
+        if (stored?.id === pending.id && stored.state === 'approval') {
+          await settleApproval(ctx, stored);
+        }
+      });
+    }
+
+    return null;
+  }
+
+  const request = await readyToRun(ctx, pending, null);
+
+  if (!request) {
+    return null;
+  }
+
+  ctx.log.info(
+    { packages: request.packages?.map(entry => entry.name) },
+    'upgrading system packages'
+  );
+
+  let outcome;
+
+  try {
+    outcome = await runSystemUpdate(deps, { home: ctx.paths.home, request });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    outcome = { ok: false, error: message.slice(-MAX_ERROR_CHARS) };
+  }
+
+  return { request, outcome: { to: null, ...outcome } };
 };
 
 /**

@@ -172,6 +172,11 @@ export const SOURCE_WRITE_KIND = 'source.write';
  * cannot ask its user (no elicitation); the call is repeated once approved.
  */
 export const MCP_CONFIRM_KIND = 'mcp.confirm';
+/**
+ * An approval Vespiary files for every upgrade of a node's system packages
+ * through the root helper; the node runs it only once approved.
+ */
+export const SYSTEM_UPDATE_KIND = 'updates.system';
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   QUEUE_CLEAR_KIND,
@@ -180,6 +185,7 @@ export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   NODE_FILES_PUT_KIND,
   SOURCE_WRITE_KIND,
   MCP_CONFIRM_KIND,
+  SYSTEM_UPDATE_KIND,
 ]);
 
 /** How long an account that failed stays behind its healthy peers. */

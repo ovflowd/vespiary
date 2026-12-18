@@ -30,7 +30,7 @@ export const findPackageManager = async deps => {
  * Whether this process runs in a container (Docker, Podman or a pod), where
  * the image, not the daemon, owns system packages and Vespiary itself.
  *
- * @param {UpdatesDeps} deps - The system
+ * @param {Pick<UpdatesDeps, 'env' | 'exists'>} deps - The system
  * @returns {Promise<boolean>} True in a container
  */
 export const inContainer = async deps => {

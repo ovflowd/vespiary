@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { INSTALL_COMMAND } from './constants.mjs';
+
 /**
  * A bounded string.
  *
@@ -51,12 +53,48 @@ export const resultSchema = z.strictObject({
   note: text(1000).optional(),
 });
 
+const packageName = z.string().regex(/^[a-z0-9][a-z0-9+.-]{0,63}$/);
+const debVersion = text(128).regex(/^[A-Za-z0-9.+~:-]+$/);
+/** A version in a run's result: empty for a package dpkg no longer lists. */
+const runVersion = debVersion.or(z.literal(''));
+
+export const systemPackageSchema = z.strictObject({
+  name: packageName,
+  installed: debVersion,
+  candidate: debVersion,
+});
+
+/** The root helper's result file, as the daemon reads it. */
+export const systemRunSchema = z.object({
+  id: text(100).nullable(),
+  ok: z.boolean(),
+  startedAt: z.number().int().min(0),
+  finishedAt: z.number().int().min(0),
+  packages: z
+    .array(
+      z.strictObject({ name: packageName, from: runVersion, to: runVersion })
+    )
+    .max(32),
+  skipped: z.array(packageName).max(32),
+  error: text(4000).optional(),
+});
+
+export const systemSchema = z.strictObject({
+  helper: z.enum(['installed', 'missing', 'mismatch', 'unsupported']),
+  packages: z.array(systemPackageSchema).max(32),
+  lastRun: systemRunSchema.nullable(),
+  // Shown to admins to copy and run as root: only the install command, with
+  // the options it takes.
+  install: z.string().max(500).regex(INSTALL_COMMAND).optional(),
+});
+
 export const reportSchema = z.strictObject({
   nodeId: text(100),
   checkedAt: z.number().int().min(0),
   latestCheckedAt: z.number().int().min(0).nullable(),
   items: z.array(itemSchema).max(50),
   last: resultSchema.nullable(),
+  system: systemSchema.optional(),
 });
 
 /** What a satellite sends the primary every sync. */
