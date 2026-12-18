@@ -263,9 +263,14 @@ export const showJob = async (ctx, route) => {
  * @param {CommandContext} ctx - The command context
  * @param {{ client: Client, path: string, tail: number }} options - The
  * daemon, the file's route and how many lines to start with
+ * @param {(text:string)=>void} [write] - Optional stream renderer
  * @returns {Promise<void>}
  */
-export const followFile = async (ctx, { client, path, tail }) => {
+export const followFile = async (
+  ctx,
+  { client, path, tail },
+  write = text => ctx.io.stdout.write(text)
+) => {
   using interrupt = onInterrupt();
   const events = client.stream(path, {
     query: { tail, follow: true },
@@ -278,7 +283,7 @@ export const followFile = async (ctx, { client, path, tail }) => {
     }
 
     if (event.event === 'chunk') {
-      ctx.io.stdout.write(JSON.parse(event.data).text);
+      write(JSON.parse(event.data).text);
     }
   }
 };

@@ -74,6 +74,31 @@ describe('fs helpers', () => {
     assert.deepEqual(missing, { text: '', size: 0 });
   });
 
+  it('preserves partial records only in follow mode, including at a byte cap', async () => {
+    const file = join(dir, 'partial.jsonl');
+    await writeFile(file, 'old\nfirst');
+    const raw = await readTail(file, 1);
+    const live = await readTail(file, 1, { follow: true });
+    assert.equal(raw.text, 'first\n');
+    assert.equal(live.text, 'first');
+    await appendFile(file, '123éend');
+    const capped = await readFrom(file, live.size, { maxBytes: 4 });
+    assert.equal(capped.text, '123');
+    const tiny = await readFrom(file, capped.offset, { maxBytes: 1 });
+    assert.deepEqual(tiny, { text: 'é', offset: capped.offset + 2 });
+    const final = await readFrom(file, capped.offset, { final: true });
+    assert.equal(final.text, 'éend');
+  });
+
+  it('flushes a truncated four-byte character even with a one-byte cap', async () => {
+    const file = join(dir, 'truncated.txt');
+    await writeFile(file, Buffer.from('😀').subarray(0, 3));
+    const live = await readFrom(file, 0, { maxBytes: 1 });
+    assert.deepEqual(live, { text: '', offset: 0 });
+    const final = await readFrom(file, 0, { maxBytes: 1, final: true });
+    assert.deepEqual(final, { text: '\ufffd', offset: 3 });
+  });
+
   it('reads only complete appended lines from an offset', async () => {
     const file = join(dir, 'stream.jsonl');
     await writeFile(file, 'a\nb');

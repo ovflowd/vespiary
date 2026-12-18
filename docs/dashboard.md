@@ -103,6 +103,10 @@ When importing a repository, **Automatic** enables pushing only after a fresh wr
 A repository listing alone cannot verify the token’s write access. The Projects row shows when
 automatic pushing is off.
 
+For Claude Code and Codex jobs, **Output** shows a live transcript. Expand a command to see its
+output or **Reasoning** to read the agent's notes. **Raw** shows the original log, which may contain
+credentials that the transcript masks.
+
 ## Orchestrator
 
 Each orchestrator's tab shows its state, usage limits and controls, its part of the board, and a

@@ -14,10 +14,23 @@ import {
   fetchProjectNames,
   showJob,
 } from '../jobs.mjs';
+import { prettyLogs } from '../transcript.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
+
+/** @param {CommandContext} ctx - Requested output modes */
+const validateLogs = ctx => {
+  if (
+    ctx.opts.pretty &&
+    (ctx.opts.stderr || ctx.opts.setup || (ctx.opts.json && ctx.opts.follow))
+  ) {
+    throw new InvalidArgumentError(
+      '--pretty cannot be combined with --stderr, --setup or --json --follow'
+    );
+  }
+};
 
 /**
  * Prints a job's output, stderr or setup log, or follows it.
@@ -27,6 +40,7 @@ import { JOB_ID } from './queue-changes.mjs';
  * @returns {Promise<void>}
  */
 const printLogs = async (ctx, id) => {
+  validateLogs(ctx);
   const client = await ctx.client();
   let kind = 'output';
   if (ctx.opts.stderr) {
@@ -38,8 +52,19 @@ const printLogs = async (ctx, id) => {
   const tail = ctx.opts.tail ?? DEFAULT_LOG_TAIL;
   const path = `/jobs/${enc(id)}/${kind}`;
 
+  let pretty;
+  if (ctx.opts.pretty && kind === 'output' && !ctx.opts.json) {
+    const job = await client.get(`/jobs/${enc(id)}`);
+    pretty = prettyLogs(
+      job.provider,
+      text => ctx.io.stdout.write(text),
+      ctx.io.stdout.isTTY ? ctx.out.style : undefined
+    );
+  }
+
   if (ctx.opts.follow) {
-    await followFile(ctx, { client, path, tail });
+    await followFile(ctx, { client, path, tail }, pretty);
+    pretty?.('', true);
 
     return;
   }
@@ -48,6 +73,8 @@ const printLogs = async (ctx, id) => {
 
   if (ctx.opts.json) {
     ctx.out.result({ id, kind, text });
+  } else if (pretty) {
+    pretty(String(text), true);
   } else {
     ctx.io.stdout.write(String(text));
   }
@@ -242,6 +269,7 @@ const registerDelete = (io, jobs) => {
 const registerOutput = (io, jobs) => {
   const logs = jobs
     .command('logs')
+    .option('--pretty', 'render agent output as a transcript')
     .argument('<id>', JOB_ID)
     .option('-f, --follow', 'keep streaming until the job finishes')
     .option(

@@ -90,7 +90,7 @@ export const tailQuery = z.object({
 const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
   const { jobs } = ctx.services;
   const source = await jobFileSource(ctx, jobId, kind);
-  const initial = await source.tail(tail);
+  const initial = await source.tail(tail, true);
   const holds = await accessHolds(ctx.services, authOf(request));
   const stream = openSse(request, reply, { streams: ctx.streams });
 
@@ -117,7 +117,9 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
       return;
     }
 
-    const chunk = await source.from(offset);
+    const job = await jobs.get(jobId);
+    const finished = FINISHED.has(job.state);
+    const chunk = await source.from(offset, finished);
 
     offset = chunk.offset ?? offset;
 
@@ -127,9 +129,7 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
       return;
     }
 
-    const job = await jobs.get(jobId);
-
-    if (FINISHED.has(job.state)) {
+    if (finished) {
       stream.send({ event: 'end', data: { state: job.state } });
       stream.close();
     }

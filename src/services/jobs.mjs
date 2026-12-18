@@ -246,7 +246,7 @@ const readOutput = async (deps, id, options = {}) => {
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
  * @param {keyof typeof JOB_LOG_FILE} kind - Which log
- * @param {{ tail?: number }} [options] - How many lines
+ * @param {{ tail?: number, follow?:boolean }} [options] - How many lines
  * @returns {ReturnType<typeof readTailOrGzipped>} The lines
  */
 const readFile = async (deps, id, kind, options = {}) => {
@@ -254,7 +254,8 @@ const readFile = async (deps, id, kind, options = {}) => {
 
   return readTailOrGzipped(
     deps.paths.job(id)[JOB_LOG_FILE[kind]],
-    options.tail ?? OUTPUT_TAIL_LINES
+    options.tail ?? OUTPUT_TAIL_LINES,
+    { follow: options.follow }
   );
 };
 

@@ -227,19 +227,49 @@ export const gidOrNull = async path => {
 };
 
 /**
+ * Leaves a split UTF-8 character for the next poll.
+ * @param {Buffer} bytes - Read window
+ * @returns {Buffer} Decodable prefix
+ */
+const utf8Prefix = bytes => {
+  for (let n = 1; n <= Math.min(3, bytes.length); n++) {
+    const byte = bytes[bytes.length - n];
+    if (byte < 128) {
+      break;
+    }
+    if (byte >= 192) {
+      const width = 2 + Number(byte >= 224) + Number(byte >= 240);
+      if (width > n) {
+        return bytes.subarray(0, -n);
+      }
+      break;
+    }
+  }
+  return bytes;
+};
+
+/**
  * The last lines of the end of a file.
  *
  * @param {Buffer} buffer - The end of a file
  * @param {number} size - The whole file's size; when larger than the buffer,
  * the buffer's first (partial) line is dropped
  * @param {number} lines - How many lines to keep; 0 keeps everything
- * @returns {string} The lines, newline-terminated
+ * @param {boolean} [follow] - Preserve record boundaries for the next poll
+ * @returns {string} The lines
  */
-const lastLines = (buffer, size, lines) => {
+const lastLines = (buffer, size, lines, follow = false) => {
   const decoded = buffer.toString('utf8');
   const text =
     buffer.length < size ? decoded.slice(decoded.indexOf('\n') + 1) : decoded;
 
+  if (follow) {
+    if (lines <= 0) {
+      return text;
+    }
+    const parts = text.split('\n');
+    return parts.slice(-lines - Number(text.endsWith('\n'))).join('\n');
+  }
   if (lines <= 0) {
     return text;
   }
@@ -343,7 +373,7 @@ export const readJsonFile = async path => {
  *
  * @param {string} path - The file to read
  * @param {number} lines - How many lines to return; 0 returns everything read
- * @param {ReadLimit} [options] - How many bytes to read at most
+ * @param {ReadLimit & {follow?:boolean}} [options] - Read cap and stream mode
  * @returns {Promise<TailResult>} The text and the file's size
  */
 export const readTail = async (path, lines, options = {}) => {
@@ -360,7 +390,9 @@ export const readTail = async (path, lines, options = {}) => {
 
   await handle.read(buffer, 0, length, opened.size - length);
 
-  return { text: lastLines(buffer, opened.size, lines), size: opened.size };
+  const prefix = options.follow ? utf8Prefix(buffer) : buffer;
+  const size = opened.size - (buffer.length - prefix.length);
+  return { text: lastLines(prefix, size, lines, options.follow), size };
 };
 
 /**
@@ -394,7 +426,7 @@ const readGzipped = async path => {
  *
  * @param {string} path - The file to read
  * @param {number} lines - How many lines to return; 0 returns everything read
- * @param {ReadLimit} [options] - How many bytes to read at most
+ * @param {ReadLimit & {follow?:boolean}} [options] - Read cap and stream mode
  * @returns {Promise<TailResult>} The text and the (decompressed) size
  */
 export const readTailOrGzipped = async (path, lines, options = {}) => {
@@ -419,7 +451,10 @@ export const readTailOrGzipped = async (path, lines, options = {}) => {
   const maxBytes = options.maxBytes ?? DEFAULT_TAIL_BYTES;
   const tail = buffer.subarray(Math.max(0, buffer.length - maxBytes));
 
-  return { text: lastLines(tail, buffer.length, lines), size: buffer.length };
+  return {
+    text: lastLines(tail, buffer.length, lines, options.follow),
+    size: buffer.length,
+  };
 };
 
 /**
@@ -441,8 +476,9 @@ const completeLines = (buffer, { start, maxBytes }) => {
   }
 
   // A line longer than the cap would never complete: hand it out as is.
+  const prefix = utf8Prefix(buffer);
   return buffer.length === maxBytes
-    ? { text: buffer.toString('utf8'), offset: start + buffer.length }
+    ? { text: prefix.toString('utf8'), offset: start + prefix.length }
     : { text: '', offset: start };
 };
 
@@ -452,7 +488,7 @@ const completeLines = (buffer, { start, maxBytes }) => {
  *
  * @param {string} path - The file to read
  * @param {number} offset - Where the previous read stopped
- * @param {ReadLimit} [options] - How many bytes to read at most
+ * @param {ReadLimit & {final?:boolean}} [options] - Flush partial lines at EOF
  * @returns {Promise<ChunkResult>} The new lines and the offset to resume from
  */
 export const readFrom = async (path, offset, options = {}) => {
@@ -466,15 +502,30 @@ export const readFrom = async (path, offset, options = {}) => {
   await using handle = opened.handle;
 
   const start = opened.size < offset ? 0 : offset;
-  const length = Math.min(opened.size - start, maxBytes);
+  const length = Math.min(opened.size - start, Math.max(4, maxBytes));
 
-  if (length <= 0) {
+  if (length <= 0 || maxBytes <= 0) {
     return { text: '', offset: start };
   }
 
   const buffer = Buffer.alloc(length);
 
-  await handle.read(buffer, 0, length, start);
-
-  return completeLines(buffer, { start, maxBytes });
+  const { bytesRead } = await handle.read(buffer, 0, length, start);
+  let bytes = buffer.subarray(0, Math.min(bytesRead, maxBytes));
+  // A tiny cap may split the very first character. Return just that
+  // character once it is available, leaving any later bytes for the next poll.
+  if (bytesRead > maxBytes && !utf8Prefix(bytes).length) {
+    for (let end = maxBytes + 1; end <= bytesRead; end++) {
+      const prefix = utf8Prefix(buffer.subarray(0, end));
+      if (prefix.length) {
+        return { text: prefix.toString('utf8'), offset: start + end };
+      }
+    }
+    // At EOF flush the entire truncated character as one replacement.
+    bytes = buffer.subarray(0, bytesRead);
+  }
+  if (options.final && start + bytes.length === opened.size) {
+    return { text: bytes.toString('utf8'), offset: opened.size };
+  }
+  return completeLines(bytes, { start, maxBytes });
 };

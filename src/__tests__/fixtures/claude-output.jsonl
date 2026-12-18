@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"test"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Check files."},{"type":"text","text":"Running checks."},{"type":"tool_use","id":"tool_1","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"tool_2","name":"Edit","input":{"file_path":"app.js"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_2","content":"Edited."},{"type":"tool_result","tool_use_id":"tool_1","content":"app.js\n","is_error":false}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}
+{"type":"result","subtype":"success","result":"Done."}

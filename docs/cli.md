@@ -211,8 +211,11 @@ Most pages match the group of the same name.
   `nodes tunnel <id>` for a satellite's Tunnel.
 - Updates: `updates ls|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
-- Job: `jobs logs <id> -f` (`--stderr` for the Stderr tab, `--setup` for Setup) and
-  `jobs result|usage|samples <id>`.
+- Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,
+  `--setup` for Setup) and
+  `jobs result|usage|samples <id>`. Use `jobs logs <id> --pretty -f` to follow Claude Code or Codex
+  messages, commands and exit statuses. The transcript masks common credentials. Raw output may
+  contain secrets.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,

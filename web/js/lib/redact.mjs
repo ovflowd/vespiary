@@ -1,0 +1,264 @@
+/**
+ * Consumes an OSC string once, even if it contains more introducers.
+ * @param {string} value - Provider text
+ * @param {number} start - First payload character
+ * @returns {number} Last consumed index
+ */
+const skipOsc = (value, start) => {
+  for (let i = start; i < value.length; i++) {
+    const char = value[i];
+    if (char === '\n') {
+      return i - 1;
+    }
+    if (char === '\x07' || char === '\x9c') {
+      return i;
+    }
+    if (char === '\x1b' && value[i + 1] === '\\') {
+      return i + 1;
+    }
+  }
+  return value.length - 1;
+};
+
+/**
+ * @param {string} value - Provider text
+ * @param {number} start - First parameter character
+ * @returns {number} Last consumed CSI index
+ */
+const skipCsi = (value, start) => {
+  let i = start;
+  while (value[i] >= ' ' && value[i] <= '?') {
+    i++;
+  }
+  return value[i] >= '@' && value[i] <= '~' ? i : i - 1;
+};
+
+/**
+ * Keep source offsets for every surviving UTF-16 unit. Never discard the
+ * prefix of a line at CR, since it can contain the opening quote.
+ * @param {string} value - Provider text
+ * @returns {{text: string, offsets?: Uint32Array}} Printable view
+ */
+const printableText = value => {
+  // oxlint-disable-next-line no-control-regex
+  if (!/[\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(value)) {
+    return { text: value };
+  }
+  const offsets = new Uint32Array(value.length);
+  let text = '';
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    const escape = char === '\x1b' ? value[i + 1] : '';
+    if (char === '\x9d' || escape === ']') {
+      i = skipOsc(value, i + (escape ? 2 : 1));
+    } else if (char === '\x9b' || escape === '[') {
+      i = skipCsi(value, i + (escape ? 2 : 1));
+    } else if (
+      char === '\n' ||
+      char === '\t' ||
+      (char === '\r' && value[i + 1] !== '\n') ||
+      /^[\x20-\x7e\xa0-\uffff]$/u.test(char)
+    ) {
+      offsets[text.length] = i;
+      text += char;
+    }
+  }
+  return { text, offsets };
+};
+
+const MASK = 1;
+const REMOVE = 2;
+const USERINFO = 3;
+
+/** @param {string} text - Unmodified input view
+ * @param {Uint8Array} spans - Per-character union
+ */
+const urls = (text, spans) => {
+  // Consume failed scheme candidates too, avoiding repeated suffix scans.
+  const scheme = /\b[a-z][a-z0-9+.-]*(:\/\/)?/gi;
+  for (const match of text.matchAll(scheme)) {
+    if (!match[1]) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    let at = start;
+    for (let i = start; i < text.length && !/[\s/?#]/u.test(text[i]); i++) {
+      if (text[i] === '@') {
+        at = i + 1;
+      }
+    }
+    // The old rule also recognized a first @ after an unescaped ? or #
+    // in a password. Keep that coverage even for malformed authorities.
+    if (at === start) {
+      for (let i = start; i < text.length && !/[\s/]/u.test(text[i]); i++) {
+        if (text[i] === '@') {
+          at = i + 1;
+          break;
+        }
+      }
+    }
+    spans.fill(USERINFO, start, at);
+  }
+  const body = /\b[a-z][a-z0-9+.-]*(?::\/\/[^\s?#]*([?#]\S*)?)?/gi;
+  for (const match of text.matchAll(body)) {
+    if (match[1]) {
+      const end = match.index + match[0].length;
+      spans.fill(REMOVE, end - match[1].length, end);
+    }
+  }
+};
+
+const sensitive =
+  /token|secret|password|passwd|credential|(?:api|private|master)[-_]?key|(?:^|[-_])key(?:$|[-_])/i;
+const schemeValue =
+  /(?:bearer|basic|token|digest|negotiate|ntlm|oauth2?|apikey|aws4-hmac-sha256)[ \t]+[^\s&;,]+/iy;
+
+/** @param {string} text - Source
+ * @param {number} start - Value offset
+ * @returns {number} End of quoted value or scheme credential
+ */
+const valueEnd = (text, start) => {
+  let end = start;
+  const quote = text[end];
+  if (quote === '"' || quote === "'") {
+    end++;
+    while (end < text.length && text[end] !== '\n') {
+      const char = text[end++];
+      if (char === quote) {
+        break;
+      }
+      if (char === '\\' && end < text.length && text[end] !== '\n') {
+        end++;
+      }
+    }
+  } else {
+    schemeValue.lastIndex = start;
+    if (schemeValue.test(text)) {
+      end = schemeValue.lastIndex;
+    }
+  }
+  return end;
+};
+
+/** @param {string} text - Unmodified input view
+ * @param {Uint8Array} spans - Per-character union
+ * @param {Uint8Array} removed - URL delimiters
+ */
+const assignments = (text, spans, removed) => {
+  const keys = /\b([\w-]+)(?:["']?[ \t]*([=:])[ \t]*)?/g;
+  let covered = 0;
+  for (const match of text.matchAll(keys)) {
+    const [, key, separator] = match;
+    // Keep the legacy substring rule for NAME=value.
+    if (
+      !separator ||
+      (!sensitive.test(key) && !(separator === '=' && /key/i.test(key)))
+    ) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    // Assignments inside userinfo end at its delimiter. Never eat the host.
+    if (removed[start] === USERINFO) {
+      continue;
+    }
+    let end = valueEnd(text, start);
+    // Nested unquoted keys share a suffix. Visit and mark it only once.
+    end = Math.max(end, covered);
+    while (end < text.length && !/[\s&;,]/u.test(text[end])) {
+      end++;
+    }
+    spans.fill(MASK, Math.max(start, covered), end);
+    covered = end;
+  }
+};
+
+const known =
+  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+)/g;
+const jwt = /\beyJ[\w-]+(\.[\w-]+\.[\w-]+)?/g;
+const credentials = [
+  /\/bot(\d+:[\w-]+)/g,
+  /\b(?:bearer|basic)\s+([\w.~+/=-]+)/gi,
+  /\btoken\s+((?=[\w.~+/=-]*\d)[\w.~+/=-]{8,})/gi,
+  /\bauthorization:[ \t]*(?:token|digest|negotiate|ntlm|oauth2?|apikey)\s+([^\s;,]+)/gi,
+];
+
+/**
+ * Each rule sees the same text. A dense span union avoids sorting matches.
+ * @param {string} text - Input view
+ * @returns {Uint8Array} Rendering action at each offset
+ */
+const collect = text => {
+  const spans = new Uint8Array(text.length);
+  const removed = new Uint8Array(text.length);
+  urls(text, removed);
+  assignments(text, spans, removed);
+  for (const match of text.matchAll(known)) {
+    spans.fill(MASK, match.index, match.index + match[0].length);
+  }
+  for (const match of text.matchAll(jwt)) {
+    if (match[1]) {
+      spans.fill(MASK, match.index, match.index + match[0].length);
+    }
+  }
+  for (const rule of credentials) {
+    for (const match of text.matchAll(rule)) {
+      const end = match.index + match[0].length;
+      spans.fill(MASK, end - match[1].length, end);
+    }
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (removed[i]) {
+      spans[i] = REMOVE;
+    }
+  }
+  return spans;
+};
+
+/**
+ * Detect a continued header before assignment masking hides its scheme.
+ * @param {string} line - Raw provider line
+ * @returns {boolean} Whether the credential can follow on the next line
+ */
+export const awaitsCredential = line =>
+  /\b(?:bearer|basic)\s*$/iu.test(printableText(line).text);
+
+/**
+ * Union the original and terminal-cleaned matches before emitting any text.
+ * @param {unknown} value - Provider or log text
+ * @returns {string} Redacted text
+ */
+export const redactText = value => {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const { text, offsets } = printableText(value);
+  const spans = collect(text);
+  const raw = offsets && collect(value);
+  let result = '';
+  let masked = false;
+  let line = '';
+  for (let i = 0; i < text.length; i++) {
+    const action = spans[i] || (raw && offsets && raw[offsets[i]]);
+    if (action === REMOVE) {
+      continue;
+    }
+    if (action === MASK) {
+      if (!masked) {
+        line += '[redacted]';
+      }
+      masked = true;
+    } else {
+      masked = false;
+      if (text[i] === '\r') {
+        line = '';
+      } else {
+        line += text[i];
+        if (text[i] === '\n') {
+          result += line;
+          line = '';
+        }
+      }
+    }
+  }
+  return result + line;
+};

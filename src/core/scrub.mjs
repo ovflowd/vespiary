@@ -353,13 +353,12 @@ export const secretMatcher = secrets => {
 export const containsSecret = (value, secret) => secretMatcher([secret])(value);
 
 /**
- * @param {string} text - Diagnostic
- * @param {number} max - Output limit
- * @param {Forms} forms - Known credential spellings
- * @returns {string} Clean diagnostic
+ * Mask whole blocks before terminal controls can erase their opening markers.
+ * @param {string} text - Raw diagnostic
+ * @returns {string} Diagnostic without private keys or header values
  */
-const cleanText = (text, max, forms) => {
-  const clean = (maskSecrets(text, forms) ?? text)
+export const maskDiagnosticBlocks = text =>
+  text
     .replaceAll(
       /PuTTY-User-Key-File[\s\S]*?(?:Private-MAC:[^\r\n]*|$)/gi,
       '[redacted]'
@@ -368,7 +367,16 @@ const cleanText = (text, max, forms) => {
       /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----|$)/g,
       '[redacted]'
     )
-    .replace(HEADER, '$1 [redacted]')
+    .replace(HEADER, '$1 [redacted]');
+
+/**
+ * @param {string} text - Diagnostic
+ * @param {number} max - Output limit
+ * @param {Forms} forms - Known credential spellings
+ * @returns {string} Clean diagnostic
+ */
+const cleanText = (text, max, forms) => {
+  const clean = maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
     .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')

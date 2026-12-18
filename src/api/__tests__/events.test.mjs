@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 
+import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { transcriptRows } from '#web/lib/transcript.mjs';
 
 import {
   EVENT_SCOPE_RECHECK_MS,
@@ -21,10 +24,11 @@ after(() => d.stop());
  * Reads SSE frames from a response until `count` events arrived.
  * @param {Response} response
  * @param {number} count
+ * @param {(count:number)=>void} [received] - Observe poll boundaries
  * @returns
  * {Promise<{ id: string | undefined, event: string | undefined, data: any }[]>}
  */
-async function readEvents(response, count) {
+async function readEvents(response, count, received) {
   const reader = /** @type {ReadableStream<Uint8Array>} */ (response.body)
     .pipeThrough(
       /** @type {TransformStream<Uint8Array, string>} */ (
@@ -59,6 +63,7 @@ async function readEvents(response, count) {
         event: field('event')[0],
         data: JSON.parse(field('data').join('\n')),
       });
+      received?.(events.length);
     }
   }
   await reader.cancel();
@@ -321,3 +326,59 @@ describe('an open stream ends once its caller may no longer read it', () => {
     await d.services.queue.cancel(job.id, { by: 'test' });
   });
 });
+
+it(
+  'follows split UTF-8 JSONL and flushes EOF to both transcript clients',
+  { timeout: 15000 },
+  async () => {
+    await d.services.projects.create({
+      name: 'streamed',
+      sourceKind: 'path',
+      source: '/srv/streamed',
+    });
+    const job = await d.services.queue.enqueue(
+      { project: 'streamed', provider: 'claude', title: 'stream', prompt: 'p' },
+      { by: 'test' }
+    );
+    const files = d.services.jobs.files(job.id);
+    await mkdir(files.dir, { recursive: true });
+    const first = Buffer.from('{"type":"result","result":"café"}\n');
+    const split = first.indexOf('é') + 1;
+    await writeFile(files.output, first.subarray(0, split));
+    const response = await d.adminFetch(
+      `/api/v1/jobs/${job.id}/output?follow=1`
+    );
+    assert.equal(response.status, 200);
+    const poll = Promise.withResolvers();
+    const reading = readEvents(response, 4, count => {
+      if (count === 2) {
+        poll.resolve(undefined);
+      }
+    });
+    const following = cli(['jobs', 'logs', job.id, '--pretty', '--follow'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    await appendFile(
+      files.output,
+      Buffer.concat([first.subarray(split), Buffer.from('{"type":"result",')])
+    );
+    await poll.promise;
+    await appendFile(files.output, '"result":"last"}');
+    await d.services.queue.cancel(job.id, { by: 'test' });
+    const events = await reading;
+    assert.equal(events.at(-1)?.event, 'end');
+    const dashboard = transcriptRows('claude');
+    for (const event of events) {
+      if (event.event === 'chunk') {
+        dashboard(event.data.text);
+      }
+    }
+    const result = await following;
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, 'café\nlast\n');
+    assert.deepEqual(
+      dashboard('', true).map(row => row.text),
+      ['café', 'last']
+    );
+  }
+);
