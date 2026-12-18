@@ -528,6 +528,7 @@ export type AccountTester = (
 ) => Promise<TestResult>;
 
 export interface TesterDeps {
+  node?: string;
   fetch?: typeof fetch;
   /** VESPIARY_HOME */
   home: string;

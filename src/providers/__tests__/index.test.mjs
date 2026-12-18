@@ -9,6 +9,51 @@ import { accountHome } from '../accounts.mjs';
 import { createProvidersModule } from '../index.mjs';
 
 describe('providers module', () => {
+  it('finds missing sign-in tools and installs Copilot with the node installer', async () => {
+    const env = { PATH: '', HOME: '', TMPDIR: process.env.TMPDIR };
+    await using daemon = await startTestDaemon({
+      modules: [createProvidersModule({ env })],
+    });
+    env.HOME = daemon.home;
+    env.PATH = `${join(daemon.home, '.local', 'bin')}:${daemon.home}`;
+    await mkdir(join(daemon.home, '.local', 'bin'), {
+      recursive: true,
+      mode: 0o755,
+    });
+    await writeFile(
+      join(daemon.home, 'npm'),
+      `#!/bin/sh
+if [ "$1" = prefix ]; then echo "$HOME"; exit; fi
+case "$*" in *'@github/copilot@'*) ;; *) exit 2 ;; esac
+printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
+/bin/chmod +x "$HOME/.local/bin/copilot"
+`,
+      { mode: 0o755 }
+    );
+    const response = await daemon.adminFetch('/api/v1/login-tools');
+    const before = await response.json();
+    assert.equal(before.tools.length, 7);
+    assert.ok(before.tools.every((/** @type {any} */ tool) => !tool.installed));
+    const copilot = before.tools.find(
+      (/** @type {any} */ tool) => tool.id === 'copilot'
+    );
+    assert.match(copilot.message, /GitHub Copilot isn't installed on /);
+    assert.equal(copilot.command, 'vespiary install agents copilot');
+    const invalid = await daemon.adminFetch('/api/v1/login-tools/other', {
+      method: 'POST',
+    });
+    assert.equal(invalid.status, 400);
+    const installed = await daemon.adminFetch('/api/v1/login-tools/copilot', {
+      method: 'POST',
+    });
+    const after = await installed.json();
+    assert.equal(installed.status, 200, JSON.stringify(after));
+    assert.deepEqual(
+      after.tools.filter((/** @type {any} */ tool) => tool.installed),
+      [{ ...copilot, canInstall: false, installed: true, message: null }]
+    );
+  });
+
   it('serves provider status and refuses impossible role settings', async () => {
     await using daemon = await startTestDaemon({
       modules: [createProvidersModule()],

@@ -7,6 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { GitLoginTool } from '../../components/login-tool.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
@@ -271,10 +272,12 @@ export const AccountForm = ({
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onCancel}>Cancel</button>
-      <${SubmitButton}
-        busy=${submit.busy}
-        disabled=${signIn ? !ready(draft) : !draft.label.trim()}
-        >${signIn ? 'Get a code' : 'Add'}<//
+      <${GitLoginTool} method=${draft.method} hostType=${draft.hostType}
+        ><${SubmitButton}
+          busy=${submit.busy}
+          disabled=${signIn ? !ready(draft) : !draft.label.trim()}
+          >${signIn ? 'Get a code' : 'Add'}<//
+        ><//
       >
     <//>
   </form>`;

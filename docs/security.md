@@ -726,6 +726,21 @@ only user settings, see [providers.md](providers.md)).
 
 ## Updates
 
+An owner can install a missing sign-in CLI on the dashboard's node. The daemon installs agents
+with npm under its own `~/.local` prefix. For `gh` and `glab` it checks the vendor's release
+archive against the published SHA-256 list before installing in `~/.local/bin`. That directory
+must be on the daemon's PATH. The dashboard offers manual instructions when it cannot install
+there safely. A custom command that cannot be found needs a settings change or a manual install.
+The audit log records the actor, node, tool and outcome under `login-tool.install`. Installer
+output can contain credentials and is discarded.
+
+Dashboard installation requires Linux, `/usr/bin/python3` with ctypes, and procfs with child
+and PID namespace information. A dedicated child subreaper adopts orphaned descendants, including
+those that start a new session. It kills and reaps remaining children before the daemon releases
+the node update lock. If the supervisor disappears mid-install, the lock stays held until the
+daemon restarts. Check for surviving installers before restarting. On unsupported hosts use the
+manual install command.
+
 An admin can have the daemon update an agent CLI it installed (the [Updates](updates.md) page or
 `vespiary updates apply`). The daemon then runs npm, with the package's install scripts, as its own
 user, the same as `vespiary install agents`. It drains the node and never replaces a CLI a running

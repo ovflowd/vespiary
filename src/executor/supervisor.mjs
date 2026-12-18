@@ -21,6 +21,7 @@ const STOP_SIGNALS = /** @type {const} */ (['SIGTERM', 'SIGINT', 'SIGHUP']);
 const spawnFailure = error => ({
   code: null,
   signal: null,
+  errorCode: /** @type {NodeJS.ErrnoException} */ (error).code,
   spawnError: /** @type {Error} */ (error).message,
 });
 

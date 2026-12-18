@@ -137,6 +137,7 @@ const READS = new Set([
   'GET /api/v1/projects',
   'GET /api/v1/projects/:id',
   'GET /api/v1/projects/:id/snapshot',
+  'GET /api/v1/login-tools',
   'GET /api/v1/providers',
   'GET /api/v1/providers/:id',
   'GET /api/v1/providers/:id/models',

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
   cliLoginFlow,
   cliLoginDir,
+  readCliToken,
   startCliLogin,
   sweepCliLogins,
 } from '#git/cli-login.mjs';
@@ -403,7 +404,7 @@ describe('git sign-in with gh or glab', () => {
       });
       await assert.rejects(missing.start('admin', input), {
         code: 'E_UNAVAILABLE',
-        message: /install it first/,
+        message: /gh isn't installed on .*vespiary install tools gh/,
       });
       const afterMissing = await cleaned(home);
       assert.deepEqual(afterMissing, []);
@@ -690,4 +691,22 @@ describe('git sign-in with gh or glab', () => {
       fix: 'connect',
     });
   });
+});
+
+it('distinguishes broken Git CLI interpreters and helpers from missing tokens', async t => {
+  const dir = await makeHome();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const cli of /** @type {const} */ (['gh', 'glab'])) {
+    const bin = join(dir, `${cli}-broken`);
+    for (const script of [
+      '#!/nonexistent/interpreter\n',
+      '#!/bin/sh\nexit 127\n',
+    ]) {
+      await writeFile(bin, script, { mode: 0o755 });
+      await assert.rejects(
+        readCliToken({ cli, bin, dir, host: 'example.com' }),
+        /CLI failed to run/
+      );
+    }
+  }
 });

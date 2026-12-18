@@ -17,7 +17,7 @@ import { createKeyCache } from './key-listing.mjs';
  * How git code reaches hosts and the clock in this daemon, with one cache of
  * public key listings, so checks spend little of a host's rate limit.
  *
- * @param {Pick<ModuleContext, 'clock'> & Partial<Pick<ModuleContext, 'paths'>>}
+ * @param {Pick<ModuleContext, 'clock'> & Partial<Pick<ModuleContext, 'paths' | 'config'>>}
  * ctx - The module context
  * @param {GitModuleOptions} [options] - Overrides
  * @returns {HostDeps} fetch, the clock, the binaries and the key cache
@@ -25,6 +25,7 @@ import { createKeyCache } from './key-listing.mjs';
 export const hostDeps = (ctx, options = {}) => ({
   fetch: options.fetch ?? globalThis.fetch,
   now: ctx.clock.now.bind(ctx.clock),
+  node: ctx.config?.cluster.nodeName,
   keyCache: createKeyCache(),
   ...(options.git ? { git: options.git } : {}),
   ...(options.gpg ? { gpg: options.gpg } : {}),

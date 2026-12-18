@@ -8,6 +8,7 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { LoginTool } from '../../components/login-tool.mjs';
 import {
   DeviceCode,
   QrCode,
@@ -391,11 +392,9 @@ export const SignIn = ({ account, onClose, onDone }) => {
   if (session) {
     body = html`<${LoginProgress} session=${session} update=${update} />`;
   } else if (info.data) {
-    body = html`<${StartForm}
-      info=${info.data}
-      onStart=${start}
-      busy=${busy}
-    />`;
+    body = html`<${LoginTool} id=${account.provider}
+      ><${StartForm} info=${info.data} onStart=${start} busy=${busy}
+    /><//>`;
   }
 
   const running = !session && isRunningConflict(error);

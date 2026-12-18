@@ -204,6 +204,7 @@ export interface KeyListing {
 
 /** What the host clients and checks need. */
 export interface HostDeps {
+  node?: string;
   fetch: FetchLike;
   now: () => number;
   /** Reuses public key listings across checks; none in most tests. */

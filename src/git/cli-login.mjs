@@ -5,6 +5,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
 
+import { which } from '#cli/system.mjs';
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
@@ -205,6 +208,28 @@ const exists = async path => {
 };
 
 /**
+ * Keep spawn and missing-helper errors distinct from an absent token.
+ * @param {GitCli} cli - Tool name
+ * @param {string} bin - Actual executable
+ * @param {NodeJS.ProcessEnv} env - Search path
+ * @param {import('#core/types.d.ts').CommandResult} result - Token command
+ */
+const checkTokenCommand = (cli, bin, env, result) => {
+  if (cliMissing(result, bin, env)) {
+    throw unavailable(missingCliMessage(cli));
+  }
+  if (
+    result.code === null ||
+    result.code === EXIT_CANNOT_START ||
+    result.code === 126
+  ) {
+    throw unavailable(
+      `The ${cli} CLI failed to run. Check its interpreter and helpers on this node.`
+    );
+  }
+};
+
+/**
  * The token glab's git credential helper gives for a host, which refreshes
  * an expired OAuth token first.
  *
@@ -219,6 +244,7 @@ const glabToken = async (bin, host, env) => {
     input: `protocol=https\nhost=${host}\n\n`,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
+  checkTokenCommand('glab', bin, env, helper);
   const password = /^password=(.+)$/m.exec(helper.stdout)?.[1]?.trim();
   if (helper.code === 0 && password) {
     return password;
@@ -230,6 +256,7 @@ const glabToken = async (bin, host, env) => {
     { env, timeoutMs: CLI_TOKEN_TIMEOUT_MS }
   );
 
+  checkTokenCommand('glab', bin, env, stored);
   return stored.code === 0 ? stored.stdout.trim() : '';
 };
 
@@ -252,6 +279,7 @@ const ghToken = async (bin, host, env) => {
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
 
+  checkTokenCommand('gh', bin, env, result);
   return result.code === 0 ? result.stdout.trim() : '';
 };
 
@@ -429,6 +457,7 @@ export const sweepCliLogins = async (services, home) => {
 
 /**
  * @typedef {object} CliRun
+ * @property {string} [command] - Resolved executable
  * @property {GitCli} cli - gh or glab
  * @property {string} name - The sign-in directory's name
  * @property {string} dir - The directory
@@ -449,11 +478,15 @@ export const sweepCliLogins = async (services, home) => {
  * @returns {Promise<void>}
  */
 const setGlabClientId = async (bin, host, clientId, dir) => {
+  const env = cliEnv(dir);
   const result = await runCommand(
     bin,
     ['config', 'set', 'client_id', clientId, '--global', '--host', host],
-    { env: cliEnv(dir), timeoutMs: CLI_TOKEN_TIMEOUT_MS }
+    { env, timeoutMs: CLI_TOKEN_TIMEOUT_MS }
   );
+  if (cliMissing(result, bin, env)) {
+    throw unavailable(missingCliMessage('glab'));
+  }
   if (result.code === null) {
     throw unavailable(
       'cannot start glab: install it first (vespiary install tools glab)'
@@ -492,6 +525,12 @@ export const startCliLogin = async (host, input, options = {}) => {
     throw invalid('a glab client id cannot start with a dash');
   }
 
+  const found = await which(host[cli] ?? cli, process.env);
+  if (!found) {
+    throw unavailable(
+      `${missingCliMessage(cli, host.node)}. Run vespiary install tools ${cli}`
+    );
+  }
   const flow = cliLoginFlow(input.hostType, input.host, input.apiUrl);
   const { name, dir } = await makeCliLoginDir(host.home);
   /** @type {LoginTerminal} */
@@ -520,10 +559,10 @@ export const startCliLogin = async (host, input, options = {}) => {
       throw error;
     }
 
-    throw unavailable(`cannot start ${cli}: install it first`, error);
+    throw unavailable(`cannot start ${cli}`, error);
   }
 
-  const run = { cli, name, dir, flow, terminal };
+  const run = { command: found, cli, name, dir, flow, terminal };
   const shown = await waitForCode(
     run,
     options.waitMs ?? CLI_LOGIN_CODE_WAIT_MS
@@ -541,7 +580,7 @@ export const startCliLogin = async (host, input, options = {}) => {
  * @returns {Promise<{ url: string, userCode: string }>} The link and the
  * code
  */
-const waitForCode = async ({ cli, dir, flow, terminal }, waitMs) => {
+const waitForCode = async ({ cli, command, dir, flow, terminal }, waitMs) => {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     const raw = await terminal.read();
@@ -553,6 +592,9 @@ const waitForCode = async ({ cli, dir, flow, terminal }, waitMs) => {
     const exit = await terminal.exit();
     if (exit) {
       await removeCliLoginDir(dir);
+      if (cliMissing(exit, command ?? cli)) {
+        throw unavailable(missingCliMessage(cli));
+      }
       throw unavailable(
         exit.code === null
           ? `cannot start ${cli}: install it first (vespiary install tools ${cli})`

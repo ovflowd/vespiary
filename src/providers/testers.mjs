@@ -1,3 +1,4 @@
+import { missingCliMessage } from '#core/cli-missing.mjs';
 import { minimalEnv } from '#core/process.mjs';
 
 import { accountHome } from './accounts.mjs';
@@ -40,7 +41,10 @@ const testLogin = async (adapter, deps, account) => {
   if (!result.installed) {
     return {
       ok: false,
-      detail: result.detail ?? `${adapter.label} CLI is not installed`,
+      detail:
+        result.errorCode === 'ENOENT'
+          ? missingCliMessage(adapter.label, deps.node)
+          : (result.detail ?? `${adapter.label} CLI is not installed`),
     };
   }
 

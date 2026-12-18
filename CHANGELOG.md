@@ -448,6 +448,8 @@ Each release's notes are its section of this file (see
   Git and Git-backed path projects can opt in to restricted npm installs for read-only reviews.
 - Settings search now opens the right tab for searches like “messaging voice” and finds
   standalone settings by their General tab name.
+- Account cards and sign-in dialogs show missing CLIs on the node. Owners can install them
+  there and continue signing in.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -488,9 +488,10 @@ describe('guided sign-in', () => {
       terminals: startPipeTerminal,
       pollMs: 20,
     });
-    const started = await logins.start(account, { owner: OWNER });
-    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
-    assert.match(logins.get(started.id, OWNER).detail ?? '', /could not start/);
+    await assert.rejects(
+      logins.start(account, { owner: OWNER }),
+      /Fix providers\.grok\.command/
+    );
   });
 
   it(
@@ -632,6 +633,22 @@ const scripted = (terminals, env) => {
 };
 
 describe('guided sign-in edge cases', () => {
+  it('preserves exit 127 when the configured CLI still exists', async () => {
+    const terminals = scriptedTerminals({ output: '', exit: { code: 127 } });
+    terminals.stopGate.resolve();
+    const { logins } = scripted(terminals);
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
+    assert.match(
+      logins.get(started.id, OWNER).detail ?? '',
+      /exited with code 127/
+    );
+  });
+
   it('stores no token when the sign-in is cancelled while it verifies', async () => {
     const terminals = scriptedTerminals({
       output:
