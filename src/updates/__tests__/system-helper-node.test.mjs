@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
+import { useFixtureUmask } from '#test/host.mjs';
+
 import {
   checkNodeTarget,
   checkRootChain,
@@ -230,6 +232,7 @@ const assertExists = async (path, expected, message) => {
 };
 
 describe('Node.js updates through the root helper', () => {
+  useFixtureUmask();
   /** @type {string} */
   let root;
   /** @type {string} */

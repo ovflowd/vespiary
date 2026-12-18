@@ -87,6 +87,9 @@ const ids = {
   childJob: '',
   alphaApproval: '',
   bravoApproval: '',
+  bravoApprovalId: '',
+  gateApprovalId: '',
+  looseApprovalId: '',
   gateApproval: '',
   looseApproval: '',
   ownRequest: '',
@@ -221,6 +224,9 @@ before(async () => {
     ids[key] = project.id;
     ids[`${key}Job`] = job.id;
     ids[`${key}Approval`] = approval.ref;
+    if (key === 'bravo') {
+      ids.bravoApprovalId = approval.id;
+    }
   }
 
   const child = await d.services.queue.enqueue(
@@ -254,6 +260,7 @@ before(async () => {
     jobId: ids.bravoJob,
   });
   ids.gateApproval = gate.ref;
+  ids.gateApprovalId = gate.id;
   const write = await d.services.sourceWrites.create({
     projectId: files.id,
     remoteId: remote.id,
@@ -282,6 +289,7 @@ before(async () => {
     requestedBy: 'orchestrator',
   });
   ids.looseApproval = loose.ref;
+  ids.looseApprovalId = loose.id;
   await d.services.usage.record({
     provider: 'claude',
     role: 'orchestrator',
@@ -399,17 +407,25 @@ const leaks = (text, asked = '') => {
     SECRET,
     ids.bravo,
     ids.bravoJob,
-    ids.bravoApproval,
-    ids.gateApproval,
-    ids.looseApproval,
+    ids.bravoApprovalId,
+    ids.gateApprovalId,
+    ids.looseApprovalId,
     ids.otherRequest,
     ids.filesProject,
     ids.write,
   ];
 
-  return secrets.filter(
-    secret => text.includes(secret) && !asked.includes(secret)
-  );
+  // A four-character ref can occur inside a timestamp or the Redoc bundle.
+  const refs = [ids.bravoApproval, ids.gateApproval, ids.looseApproval];
+  return [
+    ...secrets.filter(
+      secret => text.includes(secret) && !asked.includes(secret)
+    ),
+    ...refs.filter(ref => {
+      const token = new RegExp(`\\b${RegExp.escape(ref)}\\b`);
+      return token.test(text) && !token.test(asked);
+    }),
+  ];
 };
 
 /**
@@ -431,6 +447,17 @@ describe('reads of a person limited to some projects', () => {
     assert.equal(result.status, 200);
     assert.equal(result.body.parentId, null);
   });
+
+  it('detects approval refs embedded in URLs and messages', () => {
+    const ref = ids.bravoApproval;
+    assert.deepEqual(
+      leaks(JSON.stringify({ url: `/approvals/${ref}?view=1` })),
+      [ref]
+    );
+    assert.deepEqual(leaks(`Denied approval ${ref}.`), [ref]);
+    assert.deepEqual(leaks(`prefix${ref}suffix`), []);
+  });
+
   it('gives every read a decision: scoped, refused, or naming no project', () => {
     const undecided = reads()
       .map(op => `${op.method} ${op.path}`)

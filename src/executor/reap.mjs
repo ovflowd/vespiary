@@ -35,14 +35,18 @@ const leftGroups = async (runtime, item) => {
  *
  * @param {[number, number | null | undefined][]} groups - Each leader's pid and
  * start time
+ * @param {NodeJS.Signals} [signal] - Send immediately after verification
  * @returns {Promise<number[]>} The pids of those alive
  */
-const aliveLeaders = async groups => {
+const aliveLeaders = async (groups, signal) => {
   /** @type {number[]} */
   const alive = [];
   for (const [pid, start] of groups) {
     const up = await verifiedProcess(pid, start);
     if (up) {
+      if (signal) {
+        signalGroup(pid, signal);
+      }
       alive.push(pid);
     }
   }
@@ -65,7 +69,7 @@ export const reap = async (runtime, item) => {
   }
 
   const groups = await leftGroups(runtime, item);
-  let left = await aliveLeaders(groups);
+  let left = await aliveLeaders(groups, 'SIGTERM');
   if (left.length === 0) {
     return;
   }
@@ -74,10 +78,6 @@ export const reap = async (runtime, item) => {
     { jobId: item.id, pids: left },
     'the wrapper died without a status: stopping what it left running'
   );
-
-  for (const pid of left) {
-    signalGroup(pid, 'SIGTERM');
-  }
 
   const { cancelGraceMs } = runtime.timings;
   for (
@@ -89,7 +89,7 @@ export const reap = async (runtime, item) => {
     left = await aliveLeaders(groups);
   }
 
-  for (const pid of left) {
-    signalGroup(pid, 'SIGKILL');
+  if (left.length > 0) {
+    await aliveLeaders(groups, 'SIGKILL');
   }
 };

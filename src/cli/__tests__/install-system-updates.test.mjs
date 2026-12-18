@@ -48,12 +48,6 @@ describe('install system-updates', () => {
     } else {
       await assert.rejects(assertRootOwned('/'), /is not root's alone/);
     }
-
-    if (ROOT) {
-      return;
-    }
-
-    await assert.rejects(assertRootOwned(dir), /is not root's alone/);
   });
 
   it('hands the helper the node on PATH, links unresolved, when it is the one running', async () => {
@@ -122,6 +116,10 @@ describe('install system-updates', () => {
   });
 
   describe('as a user other than root', { skip: ROOT }, () => {
+    it('rejects a helper binary under a user-owned directory', async () => {
+      await assert.rejects(assertRootOwned(dir), /is not root's alone/);
+    });
+
     it('refuses to install or remove anything', async () => {
       for (const args of [[], ['--remove']]) {
         const result = await cli(['install', 'system-updates', ...args]);

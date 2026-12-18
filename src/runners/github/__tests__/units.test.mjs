@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -224,7 +225,8 @@ describe('GitHub runner units', () => {
       const untouched = await readFile(secret, 'utf8');
       assert.equal(untouched, 'root:secret\n');
 
-      await writeFile(given, 'x=1\n', { mode: 0o644 });
+      await writeFile(given, 'x=1\n');
+      await chmod(given, 0o644);
       const open = run();
       assert.equal(open.status, 1);
       assert.match(open.stderr, /mode 644/);
