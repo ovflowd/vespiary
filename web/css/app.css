@@ -1056,7 +1056,7 @@ tbody tr:last-child > :is(td, th) {
 }
 /* A card stretched to its row that only says it is empty: centre the message
    in it, as beside a taller card. */
-.card:not(:has(> header)):has(> .empty) {
+.card:not(:has(> header)):has(> .empty, > .loading) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1078,6 +1078,10 @@ tbody tr:last-child > :is(td, th) {
   gap: 0.6rem;
   color: var(--muted);
   padding: 1rem 0;
+}
+.card > .loading {
+  justify-content: center;
+  padding: 2rem 1rem;
 }
 @keyframes spin {
   to {
