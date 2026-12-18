@@ -129,6 +129,7 @@ Vespiary run the login:
 
 ```sh
 vespiary accounts login codex/me                      # device code: open the link, enter the code
+vespiary accounts login codex/me --qr                 # the link as a QR code too, for a phone
 vespiary accounts login claude/me                     # opens nothing; paste the code the page shows
 vespiary accounts login claude/team --method console  # Claude Console (API billing) instead
 vespiary accounts login claude/ci --method setup-token  # an OAuth token account: mints a new token
@@ -137,15 +138,17 @@ vespiary accounts login codex/me --url https://vespiary.example --token @~/.conf
 
 The daemon that answers starts the provider's own login command as its own user, in the account's
 home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`), with a minimal environment. It reads only
-the link, the code and the outcome from the CLI's output, and shows them to you. The CLI prints
-them and waits; it opens nothing, so the link works from your laptop or phone. When the CLI
-finishes, the daemon runs the account's test and the provider status looks again. A sign-in waits
-at most 15 minutes and one runs per account at a time. Leaving it any way before it ends cancels
-it: Ctrl-C, cancelling the code prompt, a code the daemon refuses when stdin is not a terminal (on a
-terminal you are asked again), closing the dialog or the browser tab. Starting again from the same
-token or browser session replaces your own running sign-in. One whose follower is gone (another
-admin's terminal, a crashed laptop) is stopped with `vespiary accounts login <id> --cancel` or the
-dialog's "Stop the running sign-in", by any admin.
+the link, the code and the outcome from the CLI's output, and shows them to you. The CLI prints them
+and waits; it opens nothing, so the link works from your laptop or phone. The dashboard also shows
+the link as a QR code to scan with a phone, and `--qr` draws one in the terminal; a Claude link is
+long, so its code needs a terminal about 85 columns wide. When the CLI finishes, the daemon runs the
+account's test and the provider status looks again. A sign-in waits at most 15 minutes and one runs
+per account at a time. Leaving it any way before it ends cancels it: Ctrl-C, cancelling the code
+prompt, a code the daemon refuses when stdin is not a terminal (on a terminal you are asked again),
+closing the dialog or the browser tab. Starting again from the same token or browser session
+replaces your own running sign-in. One whose follower is gone (another admin's terminal, a crashed
+laptop) is stopped with `vespiary accounts login <id> --cancel` or the dialog's "Stop the running
+sign-in", by any admin.
 Logins live on the node that ran them: sign in on each node that runs the account's jobs, by
 pointing `--url` at it or running the command there.
 

@@ -7,6 +7,11 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import {
+  QrCode,
+  SIGN_IN_QR_ALT,
+  useQrCode,
+} from '../../components/qr-code.mjs';
+import {
   Badge,
   ErrorNotice,
   FormError,
@@ -155,15 +160,21 @@ const StopRunning = ({ accountId, onStopped }) => {
 
 /**
  * The link to open, and the device code when the flow has one, each with a
- * copy button. The link opens in a new tab without a referrer.
+ * copy button, and the link's QR code once the daemon drew it, for a phone.
+ * The link opens in a new tab without a referrer.
  *
- * @param {{ session: any }} props - The waiting sign-in
+ * @param {{ session: any, qr?: string | null }} props - The waiting sign-in,
+ * and its link's QR code as SVG
  * @returns {Markup} The steps
  */
-export const LoginSteps = ({ session }) =>
+export const LoginSteps = ({ session, qr }) =>
   html`<div class="stack">
-    <p>Open this link in a browser, on any device:</p>
+    <p>
+      Open this link in a browser, on any
+      device${qr ? ', or scan its QR code with a phone' : ''}:
+    </p>
     <${CopyValue} value=${session.url} label="Copy link" link=${true} />
+    ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
     ${
       session.userCode
         ? html`<p>Then enter this code:</p>
@@ -219,6 +230,23 @@ const PasteCode = ({ session, onSent }) => {
 };
 
 /**
+ * A guided sign-in's steps, with its link's QR code once the daemon drew it
+ * from the sign-in's own route.
+ *
+ * @param {{ session: any }} props - The waiting sign-in
+ * @returns {Markup} The steps
+ */
+const SessionSteps = ({ session }) => {
+  const qr = useQrCode(session.url, signal =>
+    api.get(`/login-sessions/${encodeURIComponent(session.id)}/qr?format=svg`, {
+      signal,
+    })
+  );
+
+  return html`<${LoginSteps} session=${session} qr=${qr} />`;
+};
+
+/**
  * Where a sign-in is: its status, then the steps for the person while it
  * waits for them.
  *
@@ -237,7 +265,7 @@ export const LoginProgress = ({ session, update }) => {
       <${Badge} tone=${status.tone}>${session.state.replaceAll('_', ' ')}<//>
       ${' '}${status.text}
     </p>
-    ${waiting && session.url ? html`<${LoginSteps} session=${session} />` : null}
+    ${waiting && session.url ? html`<${SessionSteps} session=${session} />` : null}
     ${
       session.state === 'waiting_for_code'
         ? html`<${PasteCode} session=${session} onSent=${update} />`

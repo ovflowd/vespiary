@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { drawQr } from '#core/qr.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
@@ -199,6 +201,62 @@ describe('vespiary accounts login', () => {
     );
     assert.ok(rows.length >= 2);
     assert.doesNotMatch(JSON.stringify(rows), /openai|ABCD/);
+  });
+
+  it("draws a sign-in's link as a QR code for the one who started it, never cached", async () => {
+    const id = await addAccount('codex', { mode: 'hang' });
+    const admin = await d.services.tokens.create({ label: 'q', role: 'admin' });
+    const other = await d.services.tokens.create({ label: 'r', role: 'admin' });
+    const viewer = await d.services.tokens.create({
+      label: 's',
+      role: 'observer',
+    });
+    const started = await d.httpFetch(`/api/v1/accounts/${id}/login`, {
+      method: 'POST',
+      token: admin.token,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const session = await started.json();
+    const path = `/api/v1/login-sessions/${session.id}`;
+    await waitUntil(
+      async () => {
+        const response = await d.httpFetch(path, { token: admin.token });
+        const body = await response.json();
+
+        return body.url !== null;
+      },
+      { what: 'the sign-in link' }
+    );
+
+    const own = await d.httpFetch(`${path}/qr`, { token: admin.token });
+    assert.equal(own.status, 200);
+    assert.equal(own.headers.get('cache-control'), 'no-store');
+    const drawn = await own.json();
+    const svg = await drawQr('https://auth.openai.com/codex/device', 'svg');
+    assert.deepEqual(drawn, {
+      url: 'https://auth.openai.com/codex/device',
+      svg,
+    });
+    const terminal = await d.httpFetch(`${path}/qr?format=terminal`, {
+      token: admin.token,
+    });
+    const text = await terminal.json();
+    assert.match(text.terminal, /▄/);
+
+    const foreign = await d.httpFetch(`${path}/qr`, { token: other.token });
+    assert.equal(foreign.status, 404);
+    assert.equal(foreign.headers.get('cache-control'), 'no-store');
+    const denied = await d.httpFetch(`${path}/qr`, { token: viewer.token });
+    assert.equal(denied.status, 403);
+    const unknown = await d.httpFetch(`${path}/qr?format=png`, {
+      token: admin.token,
+    });
+    assert.equal(unknown.status, 400);
+
+    await d.httpFetch(path, { method: 'DELETE', token: admin.token });
+    const ended = await d.httpFetch(`${path}/qr`, { token: admin.token });
+    assert.equal(ended.status, 409);
   });
 
   it("cancels a sign-in it stops following, and --cancel stops anyone's", async () => {

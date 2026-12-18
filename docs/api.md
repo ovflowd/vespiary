@@ -249,6 +249,7 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 | `POST /accounts/:id/login`      | admin | Start a guided sign-in              |
 | `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in |
 | `GET /login-sessions/:id`       | admin | Follow a guided sign-in             |
+| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code  |
 | `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in  |
 | `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in             |
 
@@ -387,6 +388,7 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 | `POST /git/accounts/:id/test`   | admin | Check a git account's credential          |
 | `POST /git/device`              | admin | Start an OAuth device sign-in             |
 | `POST /git/device/:id/poll`     | admin | Poll an OAuth device sign-in once         |
+| `GET /git/device/:id/qr`        | admin | Draw a device sign-in's link as a QR code |
 | `DELETE /git/device/:id`        | admin | Cancel an OAuth device sign-in            |
 | `GET /git/profiles`             | read  | List commit profiles                      |
 | `POST /git/profiles`            | admin | Add a commit profile                      |

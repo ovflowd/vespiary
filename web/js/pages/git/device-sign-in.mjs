@@ -7,6 +7,11 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import {
+  QrCode,
+  SIGN_IN_QR_ALT,
+  useQrCode,
+} from '../../components/qr-code.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
@@ -46,13 +51,21 @@ const usePoll = (session, update) => {
 };
 
 /**
- * The code to enter, while the sign-in waits, and its outcome.
+ * The code to enter, while the sign-in waits, with the link's QR code for a
+ * phone, and its outcome.
  *
  * @param {{ session: any, onDone: () => void }} props - The session and the
  * close handler
  * @returns {Markup} The status
  */
 const Waiting = ({ session, onDone }) => {
+  const qr = useQrCode(
+    session.state === 'waiting' ? session.verificationUri : null,
+    signal =>
+      api.get(`/git/device/${encodeURIComponent(session.id)}/qr?format=svg`, {
+        signal,
+      })
+  );
   /** Cancels the sign-in and closes. */
   const cancel = async () => {
     try {
@@ -79,9 +92,10 @@ const Waiting = ({ session, onDone }) => {
         target="_blank"
         rel="noopener noreferrer"
         >${session.verificationUri}</a
-      >
-      and enter this code:
+      >${qr ? ', or scan its QR code with a phone' : ''}:
     </p>
+    ${qr ? html`<${QrCode} svg=${qr} alt=${SIGN_IN_QR_ALT} />` : null}
+    <p>Then enter this code:</p>
     <${CopyValue} value=${session.userCode} label="Copy code" />
     <p class="muted small">Waiting for the host to confirm…</p>
     <${FormActions}>

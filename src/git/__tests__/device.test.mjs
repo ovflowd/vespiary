@@ -62,6 +62,14 @@ describe('git device sign-in', () => {
     await assert.rejects(() => devices.pollNow(start.id, 'someone else'), {
       code: 'E_NOT_FOUND',
     });
+    assert.deepEqual(devices.link(start.id, 'admin'), {
+      url: 'https://github.com/login/device',
+      hosts: ['github.com'],
+      exact: true,
+    });
+    assert.throws(() => devices.link(start.id, 'someone else'), {
+      code: 'E_NOT_FOUND',
+    });
 
     const polled = await devices.pollNow(start.id, 'admin');
     assert.equal(polled.state, 'waiting');
@@ -70,6 +78,9 @@ describe('git device sign-in', () => {
     const done = await devices.pollNow(start.id, 'admin');
     assert.equal(done.state, 'done');
     assert.equal(done.userCode, null);
+    assert.throws(() => devices.link(start.id, 'admin'), {
+      code: 'E_CONFLICT',
+    });
     assert.equal(
       host.calls.at(-1)?.body.grant_type,
       'urn:ietf:params:oauth:grant-type:device_code'

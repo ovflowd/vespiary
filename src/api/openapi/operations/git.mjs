@@ -1,3 +1,4 @@
+import { signInQrQuery } from '#core/qr.mjs';
 import { accountBody, deviceBody, profileBody } from '#git/inputs.mjs';
 import {
   accountPatch,
@@ -93,6 +94,17 @@ const ACCOUNTS = [
     roles: ADMIN,
     params: idParams,
     body: 'none',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/git/device/:id/qr`,
+    id: 'getGitDeviceQr',
+    tag: 'Git',
+    summary: "Draw a device sign-in's link as a QR code",
+    description: `The link to enter the code at (\`url\`; the host's \`verification_uri_complete\`, which holds the code, when it gives one) and its QR code, as SVG in \`svg\` or, with \`format=terminal\`, as text in \`terminal\`. Drawn only for an https link on the account's own host and port, not a subdomain, that fits in a QR code; a 409 otherwise, and once the sign-in waits no more. Never cached. ${DEVICE_OWNER}`,
+    roles: ADMIN,
+    params: idParams,
+    query: signInQrQuery,
   },
   {
     method: 'DELETE',

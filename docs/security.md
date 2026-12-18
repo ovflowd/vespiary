@@ -296,6 +296,10 @@ sign-in answers only the token or web session that started it: another admin get
   `claude setup-token`, a token starting `sk-ant-oat01-`. Anything else in the output is ignored, so
   a tampered CLI can't send you to another site through Vespiary. A pasted code must look like one
   before it is typed in.
+- The QR code of the link, in the dashboard and in `accounts login --qr`, is drawn by the daemon
+  (`GET /login-sessions/:id/qr`) from the link the sign-in shows, only after that link passes the
+  same host check again, and goes only to that caller, like the link. A code can't be read before
+  it is scanned, so it never holds anything the text beside it doesn't.
 - The login runs as the daemon's user in the account's home, like `accounts test` and the jobs'
   account lending: an isolated job never gets the account home, so the agent user must not own it.
   Its environment is the minimal one jobs get (`PATH`, `HOME`, locale, proxies) plus the account's
@@ -709,6 +713,11 @@ Who sees what:
   or a test finds the scope or permission gone, jobs run without gh/glab, their log says why, and
   the dashboard's Repositories tab and `git map ls` mark the project `gh/glab off`.
 
+- **Device sign-ins** (`git accounts login`, the dashboard's device sign-in) answer only the person
+  or token that started them. The host's link is shown as it gives it, and its QR code
+  (`GET /git/device/:id/qr`, sent with `Cache-Control: no-store`) is drawn only for an https link
+  on the account's own host and port, not a subdomain of it: a link to anywhere else is shown as
+  text, without a QR code.
 - **Signing**: `ssh` and `gpg` profiles keep their private key in the store. A job's git runs
   `vespiary git-sign`, which sends the commit to `POST /api/v1/git/sign` with the job's own token
   and gets the signature back. Only a read-write job that is leased or running can sign; a

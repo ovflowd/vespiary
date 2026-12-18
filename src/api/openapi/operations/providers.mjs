@@ -1,5 +1,6 @@
 import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
+import { signInQrQuery } from '#core/qr.mjs';
 import {
   detectQuery,
   loginCodeBody,
@@ -159,6 +160,17 @@ export const PROVIDER_OPERATIONS = [
     description: OWN_SIGN_IN,
     roles: ADMIN,
     params: idParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/login-sessions/:id/qr`,
+    id: 'getLoginSessionQr',
+    tag: 'Providers',
+    summary: "Draw a sign-in's link as a QR code",
+    description: `The link the sign-in shows now (\`url\`) and its QR code, as SVG in \`svg\` or, with \`format=terminal\`, as text in \`terminal\`. Drawn only for an https link on the provider's own hosts that fits in a QR code; a 409 otherwise, and while the sign-in shows no link. ${OWN_SIGN_IN}`,
+    roles: ADMIN,
+    params: idParams,
+    query: signInQrQuery,
   },
   {
     method: 'POST',

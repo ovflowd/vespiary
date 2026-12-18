@@ -11,8 +11,8 @@ import type { AGENTS } from './installers.mjs';
 /** Everything the CLI touches outside its own process, so tests can run commands in-process. */
 export interface Io {
   stdin: Readable & { isTTY?: boolean };
-  stdout: Writable & { isTTY?: boolean };
-  stderr: Writable & { isTTY?: boolean };
+  stdout: Writable & { isTTY?: boolean; columns?: number };
+  stderr: Writable & { isTTY?: boolean; columns?: number };
   env: NodeJS.ProcessEnv;
   cwd: string;
   /** Overrides TTY detection for prompts. */

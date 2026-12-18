@@ -6,6 +6,7 @@ import { readSecret } from './input.mjs';
 import { onInterrupt } from './interrupt.mjs';
 import { isInteractive } from './io.mjs';
 import { CliExit } from './prompts.mjs';
+import { printSignInQr } from './sign-in-qr.mjs';
 
 /** @import { Client, CommandContext } from './types.d.ts' */
 
@@ -120,9 +121,10 @@ const sendCode = async (ctx, client, { path, session }) => {
 };
 
 /**
- * Follows a sign-in until it ends: shows the link and code once each, says
- * what it waits for whenever that changes (a paste flow shows its link before
- * the CLI asks for the code), takes a pasted code, polls the state.
+ * Follows a sign-in until it ends: shows the link and code once each (and
+ * with `--qr` the link's QR code), says what it waits for whenever that
+ * changes (a paste flow shows its link before the CLI asks for the code),
+ * takes a pasted code, polls the state.
  *
  * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
@@ -135,6 +137,8 @@ const follow = async (ctx, client, started, signal) => {
   let session = started;
   let shown = '';
   let told = '';
+  /** @type {string | null} */
+  let drawn = null;
 
   while (!FINAL_STATES.has(session.state)) {
     const steps = `${session.url}\n${session.userCode}`;
@@ -143,6 +147,11 @@ const follow = async (ctx, client, started, signal) => {
       shown = steps;
       told = '';
       showSteps(ctx, session);
+    }
+
+    if (ctx.opts.qr && session.url && session.url !== drawn) {
+      drawn = session.url;
+      await printSignInQr(ctx, client, `${path}/qr`);
     }
 
     const waiting = WAITING_STATES.has(session.state);

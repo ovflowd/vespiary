@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
+import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
@@ -307,8 +308,8 @@ const noStore = reply => {
 };
 
 /**
- * Mounts the guided sign-in routes, admin only. A session answers only the
- * token or web session that started it.
+ * Mounts the routes that start and stop an account's guided sign-in, admin
+ * only.
  *
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {ModuleContext} ctx - The module context
@@ -349,7 +350,18 @@ const registerLoginRoutes = (app, ctx, logins) => {
       return logins.cancelAccount(account.id);
     }
   );
+};
 
+/**
+ * Mounts the routes of a running sign-in, admin only: follow it, draw its
+ * link's QR code, paste its code, cancel it. Each answers only the token or
+ * web session that started it.
+ *
+ * @param {FastifyInstance} app - The API's Fastify instance
+ * @param {LoginSessions} logins - The node's sign-ins
+ * @returns {void}
+ */
+const registerSessionRoutes = (app, logins) => {
   app.get(
     '/login-sessions/:id',
     { preHandler: requireAdmin() },
@@ -359,6 +371,19 @@ const registerLoginRoutes = (app, ctx, logins) => {
       noStore(reply);
 
       return logins.get(id, ownerOf(request));
+    }
+  );
+
+  app.get(
+    '/login-sessions/:id/qr',
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const { id } = validate(idParams, request.params);
+      const { format } = validate(signInQrQuery, request.query);
+
+      noStore(reply);
+
+      return signInQr(logins.link(id, ownerOf(request)), format);
     }
   );
 
@@ -399,6 +424,7 @@ const registerLoginRoutes = (app, ctx, logins) => {
  */
 export const registerProviderRoutes = (app, ctx, detector, logins) => {
   registerLoginRoutes(app, ctx, logins);
+  registerSessionRoutes(app, logins);
 
   /**
    * Detects a provider and its login with this node's enabled accounts.

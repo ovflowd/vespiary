@@ -11,6 +11,8 @@ import { webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { Logger } from 'pino' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { SignInLink } from '#core/qr.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
  * @import { DeviceSessionView, GitAccountRecord, HostDeps } from './types.d.ts'
@@ -377,6 +379,31 @@ const owned = (manager, id, owner) => {
 };
 
 /**
+ * The link a waiting session shows its owner, with the host it must be on,
+ * for its QR code: the one the device code came from, port included, and no
+ * subdomain of it. A host that gives the link with the code in it
+ * (`verification_uri_complete`) gets that one.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {string} id - The session
+ * @param {string} owner - Who asks
+ * @returns {SignInLink} The link and host
+ * @throws {VespiaryError} E_CONFLICT once it waits no more
+ */
+const link = (manager, id, owner) => {
+  const session = owned(manager, id, owner);
+  if (session.state !== 'waiting') {
+    throw conflict(`device sign-in ${id} is ${session.state}`);
+  }
+
+  return {
+    url: session.verificationUri,
+    hosts: [new URL(webBase(session.input)).host],
+    exact: true,
+  };
+};
+
+/**
  * Polls the host once now, for clients that follow a sign-in.
  *
  * @param {Manager} manager - The sessions and host access
@@ -444,6 +471,7 @@ export const createDeviceFlows = deps => {
   return {
     start: start.bind(null, manager),
     pollNow: pollNow.bind(null, manager),
+    link: link.bind(null, manager),
     cancel: cancel.bind(null, manager),
     stop: stop.bind(null, manager),
   };

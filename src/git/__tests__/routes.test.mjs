@@ -7,6 +7,7 @@ import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { createTunnelClient } from '#cluster/tunnel-client.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { drawQr } from '#core/qr.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createGitModule } from '#git/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -29,6 +30,35 @@ const host = createFakeHost({
     },
   }),
   'DELETE https://api.github.com/installation/token': { status: 204 },
+  'POST https://gitlab.example.com/oauth/authorize_device': {
+    body: {
+      device_code: 'dev-lab',
+      user_code: 'ABCD1234',
+      verification_uri: 'https://gitlab.example.com/oauth/device',
+      verification_uri_complete:
+        'https://gitlab.example.com/oauth/device?user_code=ABCD1234',
+      expires_in: 900,
+      interval: 60,
+    },
+  },
+  'POST https://git.example.net/login/device/code': {
+    body: {
+      device_code: 'dev-odd',
+      user_code: 'WXYZ-9876',
+      verification_uri: 'https://elsewhere.example/login/device',
+      expires_in: 900,
+      interval: 60,
+    },
+  },
+  'POST https://git.example.org/login/device/code': {
+    body: {
+      device_code: 'dev-sub',
+      user_code: 'WXYZ-5432',
+      verification_uri: 'https://login.git.example.org:8443/login/device',
+      expires_in: 900,
+      interval: 60,
+    },
+  },
 });
 
 /** @type {TestDaemon} */
@@ -125,6 +155,64 @@ describe('git routes', () => {
       ]),
       [['web', 'default']]
     );
+  });
+
+  it("draws a device sign-in's link as a QR code for the one who started it, never cached", async () => {
+    const started = await call('/git/device', {
+      method: 'POST',
+      body: {
+        label: 'lab',
+        host: 'gitlab.example.com',
+        hostType: 'gitlab',
+        clientId: 'app',
+      },
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const path = `/api/v1/git/device/${started.body.id}/qr`;
+    const own = await d.adminFetch(path);
+    assert.equal(own.status, 200);
+    assert.equal(own.headers.get('cache-control'), 'no-store');
+    const drawn = await own.json();
+    // The link that holds the code, when the host gives one.
+    const complete =
+      'https://gitlab.example.com/oauth/device?user_code=ABCD1234';
+    const svg = await drawQr(complete, 'svg');
+    assert.deepEqual(drawn, { url: complete, svg });
+    const terminal = await call(
+      `/git/device/${started.body.id}/qr?format=terminal`
+    );
+    assert.match(terminal.body.terminal, /▄/);
+
+    const other = await d.services.tokens.create({
+      label: 'another-admin',
+      role: 'admin',
+    });
+    const foreign = await d.httpFetch(path, { token: other.token });
+    assert.equal(foreign.status, 404);
+    assert.equal(foreign.headers.get('cache-control'), 'no-store');
+
+    await call(`/git/device/${started.body.id}`, { method: 'DELETE' });
+    const ended = await d.adminFetch(path);
+    assert.equal(ended.status, 409);
+
+    // Another site, and a subdomain on another port of the account's host.
+    for (const { label, on, shown } of [
+      { label: 'odd', on: 'git.example.net', shown: /elsewhere/ },
+      { label: 'sub', on: 'git.example.org', shown: /login\.git|8443/ },
+    ]) {
+      const device = await call('/git/device', {
+        method: 'POST',
+        body: { label, host: on, hostType: 'github', clientId: 'app' },
+      });
+      const refused = await d.adminFetch(
+        `/api/v1/git/device/${device.body.id}/qr`
+      );
+      assert.equal(refused.status, 409, on);
+      const answer = await refused.text();
+      assert.ok(answer.includes(`not on ${on}:`), answer);
+      assert.doesNotMatch(answer, shown);
+      await call(`/git/device/${device.body.id}`, { method: 'DELETE' });
+    }
   });
 
   it('gives gh in jobs only short-lived tokens', async () => {

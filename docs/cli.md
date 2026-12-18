@@ -92,8 +92,9 @@ The rest are groups of subcommands:
   `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
   through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`
-  ([providers.md](providers.md#signing-in-on-a-headless-server)); `--print` only prints the command
-  to run by hand, `--cancel` stops the account's running sign-in, whoever started it.
+  ([providers.md](providers.md#signing-in-on-a-headless-server)); `--qr` also draws the link as a
+  QR code, `--print` only prints the command to run by hand, `--cancel` stops the account's running
+  sign-in, whoever started it.
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, and `models` for a local runtime's models
@@ -200,6 +201,7 @@ vespiary integrations add ollama qwen3-coder:30b     # config set providers.olla
 vespiary integrations test git:work
 vespiary integrations login agent:codex/default     # accounts login
 vespiary integrations login git:app --scope "repo read:org"  # a git account's device sign-in
+vespiary integrations login git:app --qr             # the link as a QR code too, for a phone
 vespiary integrations repos git:work --search site   # projects repos
 vespiary integrations repos file:web public          # projects sources browse
 vespiary integrations pin file:web           # projects sources pin
@@ -209,16 +211,17 @@ vespiary integrations rm git:work --force
 `add <kind>` runs the group's own command (`accounts add`, `git accounts add`, `projects sources
 add`, `runners add github`, `messaging add`, or `config set` for a local runtime's model) with the
 arguments given, adding the kind's host, type or remote kind when they are left out. `login`,
-`repos` and `pin` hand off the same way, over the same connection to the daemon, so `--token -`
-is read once. A git account's `login` keeps the client secret it has unless `--client-secret`
-gives another, and `--scope` asks for other scopes than the default. `test` runs the group's own
-test (the provider's account
-check, the git host, a listing of the remote's root, the runner pool's GitHub credential and
-permissions, or a test message to the channel's group, which only the cluster leader can send) and
-keeps the outcome, which `ls` shows as the status: `ok`, `failing`, `untested` or `disabled`. A
-kept test stops counting once what it checked changes, however that happened: a new key or token,
-a re-pinned host key, a local runtime's new model, or a channel made again under the same id. A
-file remote whose server showed another host key since its pin and its last test is `failing`.
+`repos` and `pin` hand off the same way, over the same connection to the daemon, so `--token -` is
+read once. A git account's `login` keeps the client secret it has unless `--client-secret` gives
+another, and `--scope` asks for other scopes than the default. `--qr` draws the sign-in's link as a
+QR code too, as `accounts login --qr` and `git accounts login --qr` do. `test` runs the group's own
+test (the provider's account check, the git host, a listing of the remote's root, the runner pool's
+GitHub credential and permissions, or a test message to the channel's group, which only the cluster
+leader can send) and keeps the outcome, which `ls` shows as the status: `ok`, `failing`, `untested`
+or `disabled`. A kept test stops counting once what it checked changes, however that happened: a new
+key or token, a re-pinned host key, a local runtime's new model, or a channel made again under the
+same id. A file remote whose server showed another host key since its pin and its last test is
+`failing`.
 
 `rm` is refused while something uses the integration, and names what. `--force` first detaches
 what can be detached: projects mapped to a git account fall back to their host's default account,
@@ -347,7 +350,8 @@ vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-gla
 vespiary git accounts add deploy --host git.example.com --type generic --method ssh --generate
 
 # The OAuth device flow, with the client id of an App you registered; signed in again
-# without --client-secret, the account keeps the client secret it has
+# without --client-secret, the account keeps the client secret it has; --qr draws the link as a
+# QR code too
 vespiary git accounts login me --host github.com --client-id Iv1.0123456789abcdef
 
 vespiary git accounts test work     # who it is, scopes, expiry, push access per repository

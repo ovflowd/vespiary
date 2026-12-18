@@ -1,7 +1,6 @@
-import { toString as qrToString } from 'qrcode';
-
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { audit, validate } from '#api/helpers.mjs';
+import { drawQr } from '#core/qr.mjs';
 
 import { channelParams, pairBody, qrQuery, testBody } from './schemas.mjs';
 
@@ -23,15 +22,11 @@ const renderPairing = async (info, format) => {
     return info;
   }
 
-  if (format === 'svg') {
-    const svg = await qrToString(info.qr, { type: 'svg', margin: 2 });
+  const drawing = await drawQr(info.qr, format);
 
-    return { ...info, svg };
-  }
-
-  const terminal = await qrToString(info.qr, { type: 'terminal', small: true });
-
-  return { ...info, terminal };
+  return format === 'svg'
+    ? { ...info, svg: drawing }
+    : { ...info, terminal: drawing };
 };
 
 /**

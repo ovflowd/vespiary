@@ -43,6 +43,29 @@ export const isLoopbackAddress = address => {
 };
 
 /**
+ * Whether a link is one Vespiary may pass on from a vendor's CLI or API:
+ * https, without a user name or password, on one of the vendor's hosts or a
+ * subdomain of one. Any other link could send people to another site. With
+ * `exact`, only the hosts themselves count, on their own port: each is then
+ * a host name with its port unless that is 443, as `URL.host` writes it.
+ *
+ * @param {URL} url - The parsed link
+ * @param {readonly string[]} hosts - The vendor's hosts
+ * @param {{ exact?: boolean }} [options] - Whether subdomains and other ports
+ * are refused
+ * @returns {boolean} True when it may be shown
+ */
+export const isVendorUrl = (url, hosts, { exact = false } = {}) =>
+  url.protocol === 'https:' &&
+  !url.username &&
+  !url.password &&
+  hosts.some(host =>
+    exact
+      ? url.host === host
+      : url.hostname === host || url.hostname.endsWith(`.${host}`)
+  );
+
+/**
  * The URL a process on this machine uses to reach an API listening on
  * `host:port`: a wildcard bind is reached over loopback.
  *

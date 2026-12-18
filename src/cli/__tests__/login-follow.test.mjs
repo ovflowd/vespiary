@@ -166,6 +166,75 @@ describe('runGuidedLogin', () => {
     assert.deepEqual(codes, ['good-code#state']);
   });
 
+  it('draws the link as a QR code with --qr, only on a terminal wide enough', async () => {
+    const url = 'https://auth.openai.com/codex/device';
+    const waiting = {
+      id: 'login_1',
+      state: 'waiting_for_user',
+      method: 'device',
+      url,
+      userCode: 'ABCD-12345',
+    };
+
+    /**
+     * Follows a device sign-in with --qr in a terminal that wide, or off a
+     * terminal.
+     *
+     * @param {number} columns - The terminal's width
+     * @param {boolean} [tty] - Whether stdout is a terminal
+     * @returns {Promise<{ text: string, asked: string[] }>} What it printed
+     * and the QR codes it asked for
+     */
+    const follow = async (columns, tty = true) => {
+      /** @type {string[]} */
+      const asked = [];
+      /** @type {any} */
+      const client = {
+        describe: () => 'the test daemon',
+        post: async () => waiting,
+        /**
+         * @param {string} path - The path
+         * @param {any} query - The query
+         */
+        get: async (path, query) => {
+          if (path.endsWith('/qr')) {
+            asked.push(`${path} ${query.format}`);
+
+            return { url, terminal: '\u001b[47m ▄▄ \u001b[0m\n' };
+          }
+
+          return { ...waiting, state: 'done', url: null, userCode: null };
+        },
+        delete: async () => assert.fail('nothing is cancelled'),
+      };
+      /** @type {string[]} */
+      const printed = [];
+      const ctx = context(printed);
+      ctx.opts.qr = true;
+      ctx.io.stdout.columns = columns;
+      ctx.io.stdout.isTTY = tty;
+      await runGuidedLogin(ctx, client, { id: 'acc_1' });
+
+      return { text: printed.join(''), asked };
+    };
+
+    const wide = await follow(80);
+    assert.deepEqual(wide.asked, ['/login-sessions/login_1/qr terminal']);
+    assert.match(
+      wide.text,
+      /ABCD-12345[\s\S]*Or scan the link with a phone:\n.*▄▄/
+    );
+    const narrow = await follow(3);
+    assert.doesNotMatch(narrow.text, /▄/);
+    assert.match(narrow.text, /needs a terminal 4 columns wide/);
+    // ANSI colours are noise in a file or a pipe: nothing is drawn there.
+    const piped = await follow(80, false);
+    assert.deepEqual(piped.asked, []);
+    assert.doesNotMatch(piped.text, /▄/);
+    assert.ok(!piped.text.includes('\u001b'));
+    assert.match(piped.text, /ABCD-12345[\s\S]*no QR code: it is drawn only/);
+  });
+
   it('cancels the sign-in when sending the code fails otherwise', async () => {
     prompt = async () => 'good-code#state';
     const { client, calls } = daemon(() => {
