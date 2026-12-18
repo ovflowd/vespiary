@@ -103,8 +103,8 @@ const knownFailure = (text, flow) =>
 
 /**
  * Reads what a sign-in's CLI printed so far: the link, the code, whether it
- * waits for a pasted code, success, a token and known failures. Nothing else
- * is taken from the text.
+ * waits for a pasted code or asks its consent question, success, a token and
+ * known failures. Nothing else is taken from the text.
  *
  * @param {LoginFlow} flow - The flow being run
  * @param {string} raw - Everything the CLI printed
@@ -118,6 +118,7 @@ export const readLoginOutput = (flow, raw) => {
     url: verificationUrl(text, flow.urlHosts),
     userCode: deviceCode(text, flow),
     wantsCode: flow.pastePrompt ? flow.pastePrompt.test(text) : false,
+    wantsConsent: flow.consent ? flow.consent.prompt.test(text) : false,
     succeeded: flow.success.test(text),
     token,
     failure: knownFailure(text, flow),

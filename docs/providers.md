@@ -10,6 +10,7 @@ CLI's tools, sandbox and session handling, and the vendor's terms apply.
 | `codex`      | Codex (`@openai/codex`)                                           | yes                        | yes   | no   | yes              | API key, login                         |
 | `opencode`   | OpenCode (`@opencode/cli`, or v1 `opencode-ai`)                   | yes                        | yes   | no   | no               | API key of the model's provider, login |
 | `grok`       | Grok Build (`@xai-official/grok`), or OpenCode with `xai/` models | yes                        | yes   | no   | permission modes | API key, login                         |
+| `copilot`    | GitHub Copilot CLI (`@github/copilot`)                            | headless only              | yes   | no   | no               | GitHub token, login                    |
 | `perplexity` | OpenCode with Perplexity models                                   | Agent API models only      | yes   | no   | no               | API key                                |
 | `ollama`     | OpenCode with a model in Ollama on the node                       | yes (weak models struggle) | yes   | no   | no               | none                                   |
 | `mlx`        | OpenCode with a model in `mlx_lm.server` (Apple silicon)          | yes (weak models struggle) | yes   | no   | no               | none                                   |
@@ -51,7 +52,7 @@ vespiary accounts test <id>
 - **OAuth token** (Claude Code): a Claude subscription token from `claude setup-token`, passed as
   `CLAUDE_CODE_OAUTH_TOKEN`.
 - **CLI login:** the CLI's own login, in a folder per account (`$VESPIARY_HOME/accounts/<id>`)
-  passed as `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Two subscriptions never share state,
+  passed as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME` or `COPILOT_HOME`. Two subscriptions never share state,
   and the login in your own home is never touched.
 - **Logging in:** `vespiary accounts login <id>` and the dashboard's **Sign in** button run the
   provider's own login on the node for you and show its link and code
@@ -137,7 +138,7 @@ vespiary accounts login codex/me --url https://vespiary.example --token @~/.conf
 ```
 
 The daemon that answers starts the provider's own login command as its own user, in the account's
-home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`), with a minimal environment. It reads only
+home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME` or `COPILOT_HOME`), with a minimal environment. It reads only
 the link, the code and the outcome from the CLI's output, and shows them to you. The CLI prints them
 and waits; it opens nothing, so the link works from your laptop or phone. The dashboard also shows
 the link as a QR code to scan with a phone, and `--qr` draws one in the terminal; a Claude link is
@@ -158,6 +159,7 @@ pointing `--url` at it or running the command there.
 | Claude Code | `setup-token` (`claude setup-token`), for OAuth token accounts       | The same; the printed one-year token becomes the account's key   |
 | Codex       | `device` (`codex login --device-auth`)                               | Open the link and enter the code                                 |
 | Grok        | `device` (`grok login --device-auth`)                                | Open the link and enter the code                                 |
+| Copilot     | `device` (`copilot login --device-code`)                             | Open the link and enter the code                                 |
 | OpenCode    | None: its login is an interactive provider picker, per OS user       | Run `opencode auth login` on the node (`accounts login --print`) |
 | Perplexity  | None: API keys only                                                  | Add an API key account                                           |
 
@@ -271,6 +273,47 @@ login without Vespiary's MCP tools.
 With Grok Build, only the orchestrator runs with `--trust`, so only it reads `AGENTS.md`. In a job,
 trust would also load the checkout's own MCP servers, hooks and permission rules, so Grok Build jobs
 ignore a repository's `AGENTS.md`.
+
+## GitHub Copilot
+
+```sh
+vespiary install agents copilot
+vespiary accounts add copilot --label me --cli-login --login
+vespiary swarm use copilot
+```
+
+Jobs run `copilot` with the prompt on stdin and `--output-format=json`, and the orchestrator runs it
+the same way in headless turns (`vespiary orchestrator use copilot --mode headless`), resuming its
+session with `--resume`. Copilot has a TUI, but the tmux driver doesn't know its screens yet, so
+Vespiary refuses `--mode tmux`. Instructions go in `AGENTS.md`. Set a model in
+`providers.copilot.model` (for example `gpt-5.3-codex` or `claude-sonnet-4.5`), or leave it empty
+for Copilot's default.
+
+Nobody can answer a permission prompt in a headless run, so runs get `--allow-all-tools`,
+`--no-ask-user` and `--add-dir` for the job's extra writable folders; Vespiary's own approvals and
+isolation gate the job. Read-only jobs get `--deny-tool=write`, which stops file edits but not the
+shell. URLs stay behind Copilot's prompt, so the URL fetch tool is refused unless you add
+`--allow-all-urls` or `--allow-url` in `providers.copilot.extraArgs`. Copilot's built-in MCP servers
+are off (`--disable-builtin-mcps`): its GitHub server acts as the signed-in user, past Vespiary's
+approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in the environment.
+
+- A **GitHub token** account (`--api-key -`) takes a fine-grained token with the "Copilot Requests"
+  permission, passed as `COPILOT_GITHUB_TOKEN`. Classic `ghp_` tokens don't work. `accounts test`
+  checks it against `api.github.com/user`, which doesn't prove a Copilot plan.
+- A **login** account signs in with `copilot login --device-code` in the account's `COPILOT_HOME`.
+  Without a system keychain, which is usual on a server, Copilot asks before it keeps the token in
+  `config.json`; the sign-in answers yes, since the account's home is Vespiary's own and isolated
+  jobs get their login from that file. With a keychain the token goes there instead, and isolated
+  jobs can't use it: use a token account. A job's changes to its copy of `config.json` never go
+  back to the account, since the file also holds the folders Copilot trusts. Copilot has no login
+  status command, so Vespiary reads `logged_in_users` in `config.json`, or counts a token in
+  `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` as signed in.
+
+Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so
+on such projects a login account runs as the grant's token: use a token account there, since
+`COPILOT_GITHUB_TOKEN` comes first. Copilot's JSON output has no token counts, so its runs show no
+usage or windows. Flags and events were checked against GitHub's CLI reference and the changelog of
+`@github/copilot` 1.0.128, not against a real run.
 
 ## Perplexity
 

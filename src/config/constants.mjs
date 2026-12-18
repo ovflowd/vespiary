@@ -3,6 +3,7 @@ export const PROVIDER_IDS = /** @type {const} */ ([
   'codex',
   'opencode',
   'grok',
+  'copilot',
   'perplexity',
   'ollama',
   'mlx',

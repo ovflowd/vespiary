@@ -95,6 +95,17 @@ export const PROVIDERS = [
     },
   },
   {
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    site: 'https://docs.github.com/copilot/concepts/agents/about-copilot-cli',
+    auth: {
+      api_key:
+        'A fine-grained GitHub token (COPILOT_GITHUB_TOKEN) with the "Copilot Requests" permission, from github.com → Settings → Developer settings.',
+      cli_login:
+        'A GitHub login with Copilot on each node. After you add the account, sign in from the dashboard with a device code.',
+    },
+  },
+  {
     id: 'perplexity',
     label: 'Perplexity',
     site: 'https://docs.perplexity.ai/',
@@ -129,7 +140,13 @@ export const ACCOUNT_PROVIDERS = PROVIDERS.filter(
  * Agent CLIs `vespiary install agents` can install (AGENT_NAMES in
  * src/cli/installers.mjs; a test checks).
  */
-export const INSTALLABLE_AGENTS = ['claude', 'codex', 'opencode', 'grok'];
+export const INSTALLABLE_AGENTS = [
+  'claude',
+  'codex',
+  'opencode',
+  'grok',
+  'copilot',
+];
 
 /** How each credential kind reads in the dashboard. */
 export const AUTH_KIND_LABELS = /** @type {Record<string, string>} */ ({

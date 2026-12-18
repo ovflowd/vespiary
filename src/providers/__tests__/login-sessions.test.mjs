@@ -85,6 +85,7 @@ const providers = async () => ({
   claude: { command: FAKE_LOGIN },
   codex: { command: FAKE_LOGIN },
   grok: { command: FAKE_LOGIN, via: 'cli' },
+  copilot: { command: FAKE_LOGIN },
 });
 
 const TMUX_SOCKET = `vespiary-login-test-${process.pid}`;
@@ -211,6 +212,24 @@ describe('guided sign-in', () => {
       ]
     );
     assert.doesNotMatch(JSON.stringify(t.audits), /openai|ABCD/);
+  });
+
+  it("answers Copilot's plain-text storage question once, then runs its device flow", async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const started = await t.start(account);
+    const waiting = await t.until(started.id, ['waiting_for_user', 'failed']);
+    assert.equal(waiting.state, 'waiting_for_user', waiting.detail ?? '');
+    assert.equal(waiting.url, 'https://github.com/login/device');
+    assert.equal(waiting.userCode, 'WXYZ-1234');
+
+    await writeFile(join(accountHome(home, account.id), 'approved'), '');
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+    assert.equal(done.detail, 'logged in');
   });
 
   it('takes the pasted code of a paste flow', async () => {

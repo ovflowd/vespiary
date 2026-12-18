@@ -35,7 +35,7 @@ LockPersonality=yes
 InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm
 InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts
 # The daemon user's own dotfiles: a umask of 0007 creates them group-writable, and the daemon runs what they configure.
-InaccessiblePaths=-/var/lib/vespiary/.claude -/var/lib/vespiary/.claude.json -/var/lib/vespiary/.codex -/var/lib/vespiary/.grok -/var/lib/vespiary/.config -/var/lib/vespiary/.gitconfig -/var/lib/vespiary/.git-credentials -/var/lib/vespiary/.ssh -/var/lib/vespiary/.gnupg -/var/lib/vespiary/.npmrc -/var/lib/vespiary/.bashrc -/var/lib/vespiary/.profile
+InaccessiblePaths=-/var/lib/vespiary/.claude -/var/lib/vespiary/.claude.json -/var/lib/vespiary/.codex -/var/lib/vespiary/.grok -/var/lib/vespiary/.copilot -/var/lib/vespiary/.config -/var/lib/vespiary/.gitconfig -/var/lib/vespiary/.git-credentials -/var/lib/vespiary/.ssh -/var/lib/vespiary/.gnupg -/var/lib/vespiary/.npmrc -/var/lib/vespiary/.bashrc -/var/lib/vespiary/.profile
 # Only the daemon talks to the launcher.
 InaccessiblePaths=-/run/vespiary-agent
 # The agent CLIs: agents run them, and so does the daemon, as itself.

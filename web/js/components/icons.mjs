@@ -192,6 +192,13 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M1 9h3',
     'M1 14h3',
   ],
+  sparkles: [
+    'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
+    'M19 3v4',
+    'M17 5h4',
+    'M5 17v4',
+    'M3 19h4',
+  ],
 });
 
 /** The names of every icon, for pickers and the component catalog. */

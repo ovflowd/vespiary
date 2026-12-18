@@ -29,7 +29,7 @@ export const REASONS = Object.freeze({
 });
 
 const SECRET_ENV =
-  '(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY|' +
+  '(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|COPILOT_GITHUB_TOKEN|OPENAI_API_KEY|CODEX_API_KEY|' +
   'XAI_API_KEY|PERPLEXITY_API_KEY|OPENROUTER_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|AWS_SECRET_ACCESS_KEY|' +
   'AWS_SESSION_TOKEN|VESPIARY_[A-Z_]+|[A-Z0-9_]*(?:TOKEN|API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY)[A-Z0-9_]*)';
 
@@ -41,6 +41,7 @@ export const SENSITIVE_PATH = new RegExp(
     String.raw`/\.netrc\b`,
     String.raw`\.credentials\.json`,
     String.raw`/\.codex/auth\.json`,
+    String.raw`/\.copilot/config\.json`,
     String.raw`/opencode/auth\.json`,
     String.raw`/\.docker/config\.json`,
     String.raw`/\.aws/credentials`,
@@ -179,6 +180,8 @@ export const ASK = [
 const EDIT_ASK_SOURCES = [
   String.raw`/\.claude/settings(?:\.local)?\.json$`,
   String.raw`/\.codex/config\.toml$`,
+  String.raw`/\.copilot/(?:settings|mcp-config|permissions-config|config)\.json$`,
+  String.raw`/\.copilot/hooks/`,
   String.raw`/opencode/opencode\.jsonc?$`,
   String.raw`/etc/sudoers`,
   String.raw`/etc/systemd/`,

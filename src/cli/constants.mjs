@@ -226,6 +226,7 @@ export const AGENT_HIDDEN_DOTFILES = Object.freeze([
   '.claude.json',
   '.codex',
   '.grok',
+  '.copilot',
   '.config',
   '.gitconfig',
   '.git-credentials',

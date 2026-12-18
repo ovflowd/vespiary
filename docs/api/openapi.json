@@ -874,6 +874,7 @@
                       "codex",
                       "opencode",
                       "grok",
+                      "copilot",
                       "perplexity",
                       "ollama",
                       "mlx"
@@ -3022,6 +3023,7 @@
                           "codex",
                           "opencode",
                           "grok",
+                          "copilot",
                           "perplexity",
                           "ollama",
                           "mlx"
@@ -3141,6 +3143,7 @@
                                 "codex",
                                 "opencode",
                                 "grok",
+                                "copilot",
                                 "perplexity",
                                 "ollama",
                                 "mlx"
@@ -3213,6 +3216,7 @@
                           "codex",
                           "opencode",
                           "grok",
+                          "copilot",
                           "perplexity",
                           "ollama",
                           "mlx"
@@ -3274,6 +3278,7 @@
                                   "codex",
                                   "opencode",
                                   "grok",
+                                  "copilot",
                                   "perplexity",
                                   "ollama",
                                   "mlx"
@@ -3467,6 +3472,52 @@
                               "cli",
                               "opencode"
                             ]
+                          },
+                          "model": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "copilot": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "extraArgs": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "env": {
+                            "default": {},
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "command": {
+                            "default": "copilot",
+                            "type": "string",
+                            "minLength": 1
                           },
                           "model": {
                             "default": null,
@@ -7421,6 +7472,7 @@
                       "codex",
                       "opencode",
                       "grok",
+                      "copilot",
                       "perplexity",
                       "ollama",
                       "mlx"
@@ -8263,6 +8315,7 @@
                       "codex",
                       "opencode",
                       "grok",
+                      "copilot",
                       "perplexity",
                       "ollama",
                       "mlx"
@@ -8364,6 +8417,7 @@
                       "codex",
                       "opencode",
                       "grok",
+                      "copilot",
                       "perplexity",
                       "ollama",
                       "mlx"

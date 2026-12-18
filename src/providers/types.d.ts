@@ -116,7 +116,10 @@ export interface AccountCredential {
   id: string;
   authKind: AuthKind;
   secret: string | null;
-  /** Per-account config directory (CODEX_HOME, GROK_HOME, CLAUDE_CONFIG_DIR) */
+  /**
+   * Per-account config directory (CODEX_HOME, GROK_HOME, COPILOT_HOME,
+   * CLAUDE_CONFIG_DIR)
+   */
   home: string;
 }
 
@@ -367,6 +370,11 @@ export interface ProviderAdapter {
    * job's own home gets of it, and all it returns
    */
   loginFiles: string[];
+  /**
+   * False when the CLI never refreshes its login files, so nothing a job writes
+   * to them comes back to the account home (default true)
+   */
+  refreshesLogin?: boolean;
   /**
    * How a person signs the CLI in for a `cli_login` account (run with
    * `credentialEnvFor('cli_login', …)` set), or null when the provider has no

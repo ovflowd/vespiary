@@ -152,6 +152,13 @@ export const providersSchema = z
         model: z.string().min(1).nullable().default(null),
       })
       .prefault({}),
+    copilot: z
+      .strictObject({
+        ...providerCommon,
+        command: z.string().min(1).default('copilot'),
+        model: z.string().min(1).nullable().default(null),
+      })
+      .prefault({}),
     perplexity: z
       .strictObject({
         ...providerCommon,

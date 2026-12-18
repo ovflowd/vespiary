@@ -80,6 +80,7 @@ export const KEY_CHECKS = Object.freeze({
   },
   codex: { url: 'https://api.openai.com/v1/models', headers: bearerHeaders },
   grok: { url: 'https://api.x.ai/v1/models', headers: bearerHeaders },
+  copilot: { url: 'https://api.github.com/user', headers: bearerHeaders },
   perplexity: {
     url: 'https://api.perplexity.ai/v1/models',
     headers: bearerHeaders,

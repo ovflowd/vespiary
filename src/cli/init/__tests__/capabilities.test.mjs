@@ -66,6 +66,7 @@ describe('the capability question', () => {
       'codex',
       'opencode',
       'grok',
+      'copilot',
     ]);
     assert.deepEqual(jobAgents('win32'), []);
   });

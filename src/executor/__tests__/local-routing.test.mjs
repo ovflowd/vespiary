@@ -63,6 +63,7 @@ describe('local model routing', () => {
       codex: 0,
       opencode: 0,
       grok: 0,
+      copilot: 0,
       perplexity: 0,
       ollama: 1,
       mlx: 1,
