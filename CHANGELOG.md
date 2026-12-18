@@ -5,6 +5,13 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+## 0.3.0-rc.2 (2026-12-18)
+
+The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its
+SQLite locks, so another program opening `vespiary.db` could damage it or lose its newest writes.
+Upgrade an rc.1 node as [bare-metal.md](docs/deployment/bare-metal.md#upgrades) says (stop the daemon
+before copying the database), and back up with `vespiary backup` from then on.
+
 - MLX jobs can run now: a Mac can have the `agents` capability, which was Linux-only, so no node
   could take an `mlx` job. It is off unless the Mac's config or an admin turns it on
   (`init --join ... --capabilities agents`, `vespiary nodes capabilities <id> --enable agents`). A
