@@ -451,8 +451,11 @@ advertised default are protected. Add names or trailing-star prefixes in the pro
 `providerOverrides.protectedBranches` array. Matching ignores case. Configure the default
 before requesting a named branch on a git project or a project with pushing enabled.
 The executor skips pushes without a current push policy or an identifiable remote default.
-Keep server-side branch protection enabled. These checks cover executor pushes and cannot
-restrict separate credentials or prevent concurrent changes on the server.
+Before each push the executor rejects advertised symbolic destinations and leases the
+full branch ref against its advertised commit (or absence). A lease checks the commit ID,
+so it cannot detect an alias pointing to the same commit. **Enable server-side branch
+protection** for all protected branches. Hosts that hide aliases require this protection,
+as do aliases introduced after inspection and pushes made with separate credentials.
 
 ## Secrets
 

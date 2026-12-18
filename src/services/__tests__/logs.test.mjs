@@ -9,6 +9,24 @@ import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
+it('strips through the last authority @, including malformed URLs', () => {
+  for (const info of [
+    'test@example.org:dummysecret',
+    'test@example.org:dummy@secret',
+  ]) {
+    assert.equal(
+      scrubText(
+        `fetch https://${info}@host.invalid/repo@ref ssh://${info}@host:bad/path`
+      ),
+      'fetch https://host.invalid/repo@ref ssh://host:bad/path'
+    );
+  }
+  assert.equal(
+    scrubText('https://host?user=a@b https://host#x@y'),
+    'https://host https://host'
+  );
+});
+
 describe('log levels', () => {
   it('reads a level from the type, or from an alert or channel', () => {
     assert.equal(levelOf('job.progress'), LOG_LEVELS.debug);

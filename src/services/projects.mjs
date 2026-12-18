@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { redactUrl } from '#core/url.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
@@ -137,6 +138,28 @@ export const updateSchema = z.strictObject({
 });
 
 /**
+ * Preserve the SSH login used by git, but remove legacy embedded credentials.
+ * @param {string} source - Stored git source
+ */
+const cleanSource = source => {
+  const url = URL.parse(source);
+  return url?.protocol === 'ssh:' && !url.password ? source : redactUrl(source);
+};
+
+/**
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<string[]>} Project names for doctor, never raw URLs
+ */
+const credentialProjects = async ({ store }) => {
+  const rows = await store.all(
+    "SELECT name, source FROM projects WHERE source_kind = 'git'"
+  );
+  return rows
+    .filter(row => cleanSource(row.source) !== row.source)
+    .map(row => row.name);
+};
+
+/**
  * Maps a `projects` row.
  *
  * @param {Row} row - The row
@@ -146,7 +169,7 @@ const toProject = row => ({
   id: row.id,
   name: row.name,
   sourceKind: row.source_kind,
-  source: row.source,
+  source: row.source_kind === 'git' ? cleanSource(row.source) : row.source,
   defaultBranch: row.default_branch ?? null,
   setupCommand: row.setup_command ?? null,
   pushBranches: fromFlag(row.push_branches),
@@ -473,4 +496,12 @@ const remove = (deps, idOrName) =>
  * @returns The projects service
  */
 export const createProjectsService = deps =>
-  bindOperations(deps, { list, get, find, create, update, remove });
+  bindOperations(deps, {
+    credentialProjects,
+    list,
+    get,
+    find,
+    create,
+    update,
+    remove,
+  });

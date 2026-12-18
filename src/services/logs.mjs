@@ -1,4 +1,5 @@
 import { redactDeep } from '#core/logger.mjs';
+import { redactUserinfo } from '#core/url.mjs';
 
 import {
   CLAIMED_PREFIXES,
@@ -48,8 +49,6 @@ const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
   'auth.login.failed': LOG_LEVELS.warning,
 });
 
-/** A URL's `user:password@`, and its query and fragment. */
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
 const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
 const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 
@@ -76,8 +75,7 @@ const KNOWN_TOKENS =
  * @returns {string} The clean text
  */
 export const scrubText = (text, max = MAX_LOG_TEXT) => {
-  const clean = text
-    .replaceAll(URL_USERINFO, '$1')
+  const clean = redactUserinfo(text)
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
     .replaceAll(KNOWN_TOKENS, '[redacted]')

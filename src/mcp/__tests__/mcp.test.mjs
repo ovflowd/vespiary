@@ -821,7 +821,8 @@ describe('MCP server', () => {
     t.mock.method(d.services.projects, 'list', async () => [
       {
         ...legacy,
-        source: 'https://user:hunter2@git.example.com/org/repo.git',
+        source:
+          'https://user@example.org:dummy@hunter2@git.example.com/org/repo.git',
       },
     ]);
     const projects = await ok(clients.observer, 'list_projects');

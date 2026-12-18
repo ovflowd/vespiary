@@ -145,10 +145,11 @@ const commitLeftovers = async (context, input, options) => {
  * @param {FinalizeInput} input - The workspace and the environment pushes run
  * with
  * @param {GitOptions} options - git options for the worktree
+ * @param {string} commit - Exact job commit to push
  * @returns {Promise<string | null>} Why the push was skipped, or null once it
  * went through
  */
-const pushBranch = async (context, input, options) => {
+const pushBranch = async (context, input, options, commit) => {
   const branch = input.workspace.branch ?? '';
   assertJobBranch(branch, input.branchRules);
   const pushOptions = {
@@ -163,8 +164,9 @@ const pushBranch = async (context, input, options) => {
   if (!remote?.trim() || remote.trim().includes('\n')) {
     return 'push skipped: expected one origin push URL';
   }
+  const destination = `refs/heads/${branch}`;
   const refs = await context.run(
-    ['ls-remote', '--symref', '--', remote.trim(), 'HEAD'],
+    ['ls-remote', '--symref', '--', remote.trim(), destination, 'HEAD'],
     pushOptions
   );
   const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
@@ -172,14 +174,35 @@ const pushBranch = async (context, input, options) => {
     return 'push skipped: unknown remote default branch';
   }
   assertJobBranch(branch, [...(input.branchRules ?? []), head[1]]);
+  let expected = '';
+  for (const line of refs.split('\n')) {
+    const [value, name] = line.split('\t');
+    if (name !== destination) {
+      continue;
+    }
+    if (value.startsWith('ref: ')) {
+      return 'push skipped: symbolic remote branch';
+    }
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) || expected) {
+      return 'push skipped: ambiguous remote branch';
+    }
+    expected = value;
+  }
+  // An explicit lease alone would allow overwriting divergent history.
+  if (expected) {
+    await context.run(
+      ['merge-base', '--is-ancestor', expected, commit],
+      options
+    );
+  }
   await context.run(
     [
       'push',
       '--quiet',
       '--no-follow-tags',
-      '--set-upstream',
+      `--force-with-lease=${destination}:${expected}`,
       'origin',
-      `HEAD:refs/heads/${branch}`,
+      `${commit}:${destination}`,
     ],
     pushOptions
   );
@@ -230,7 +253,7 @@ export const finalizeWorkspace = async (context, input) => {
     }
 
     if (input.push && result.commits > 0) {
-      result.error = await pushBranch(context, input, options);
+      result.error = await pushBranch(context, input, options, result.commit);
       result.pushed = result.error === null;
     }
   } catch (error) {

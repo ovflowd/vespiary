@@ -44,9 +44,16 @@ describe('gitConfigEnv', () => {
 
 it('scrubs credentials from git diagnostics before reporting them', async () => {
   await assert.rejects(
-    git(['-C', 'https://user:password@example.invalid/repo', 'status'], {
-      env: gitEnv(process.env),
-    }),
+    git(
+      [
+        '-C',
+        'https://test@example.org:password@example.invalid/repo',
+        'status',
+      ],
+      {
+        env: gitEnv(process.env),
+      }
+    ),
     error => {
       assert.match(String(error), /failed/);
       assert.doesNotMatch(String(error), /password/);

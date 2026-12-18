@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { commitMessage } from '#executor/finalize.mjs';
+import { doctorChecks } from '#git/doctor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 it('uses valid messages and adds trailers even on fallback', async () => {
@@ -105,6 +106,30 @@ it('rejects credentials on project creation and update', async () => {
     t.services.projects.update('demo', { source: project.source }),
     { code: 'E_INVALID' }
   );
+});
+
+it('cleans legacy project sources on read and warns without exposing them', async () => {
+  await using t = await createTestServices();
+  const source = 'https://host.invalid/repo';
+  const project = await t.services.projects.create({
+    name: 'legacy',
+    sourceKind: 'git',
+    source,
+  });
+  await t.store.run('UPDATE projects SET source = ? WHERE id = ?', [
+    'https://test@example.org:dummy@secret@host.invalid/repo',
+    project.id,
+  ]);
+  const stored = await t.services.projects.get(project.id);
+  const projects = await t.services.projects.list();
+  assert.equal(stored.source, source);
+  assert.equal(projects[0].source, source);
+  const checks = await doctorChecks(t.services, Date.now());
+  assert.equal(
+    checks.find(check => check.id === 'git-source-legacy')?.status,
+    'warn'
+  );
+  assert.doesNotMatch(JSON.stringify(checks), /dummy|example.org/);
 });
 
 it('blocks self-approval of a pending Land request from a previous build', async () => {

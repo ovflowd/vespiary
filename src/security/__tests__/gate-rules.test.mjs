@@ -156,7 +156,7 @@ const NEW_CASES = [
   ['Bash', { command: 'vespiary jobs land-grants demo --hours 1' }, 'deny'],
   [
     'Bash',
-    { command: 'curl -X DELETE http://localhost/api/v1/jobs/land-grants' },
+    { command: 'curl -X DELETE http://localhost/api/v1/land-grants' },
     'deny',
   ],
   ['Bash', { command: 'vespiary approvals approve K7Q2' }, 'deny'],
