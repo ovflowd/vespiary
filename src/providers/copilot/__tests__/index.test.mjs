@@ -149,14 +149,14 @@ describe('copilot', () => {
     );
   });
 
-  it("reads Copilot's device sign-in and its plain-text storage question", () => {
+  it("reads Copilot's device sign-in from either device prompt", () => {
     const [flow] = /** @type {LoginFlow[]} */ (COPILOT_LOGIN_FLOWS);
-    const asked = readLoginOutput(
+    assert.equal(flow.tty, false);
+    const fallback = readLoginOutput(
       flow,
-      'System keychain unavailable. Store token in plaintext config file? (y/N) '
+      'Failed to copy to clipboard. Please visit https://github.com/login/device and enter the code AB12-CD34 manually.'
     );
-    assert.equal(asked.wantsConsent, true);
-    assert.equal(asked.url, null);
+    assert.equal(fallback.userCode, 'AB12-CD34');
 
     const output = readLoginOutput(
       flow,
@@ -166,8 +166,7 @@ describe('copilot', () => {
     );
     assert.equal(output.url, 'https://github.com/login/device');
     assert.equal(output.userCode, 'AB12-CD34');
-    assert.equal(output.succeeded, true);
-    assert.equal(output.wantsConsent, false);
+    assert.equal(output.succeeded, false);
   });
 
   describe('detection', () => {
@@ -214,10 +213,10 @@ describe('copilot', () => {
       assert.equal(fresh.authenticated, false);
     });
 
-    it('does not guess when config.json has another shape', async () => {
+    it('rejects config.json without login credentials', async () => {
       const found = await detectWith('{"banner":"never"}');
       assert.equal(found.installed, true);
-      assert.equal(found.authenticated, undefined);
+      assert.equal(found.authenticated, false);
     });
 
     it('counts a token in its environment as signed in', async () => {

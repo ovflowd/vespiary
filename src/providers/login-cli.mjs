@@ -104,11 +104,12 @@ export const startCli = async (deps, account, flow) => {
   await mkdir(home, { recursive: true, mode: ACCOUNT_HOME_MODE });
 
   try {
+    const overrides = await flow.prepare?.(home);
     const terminal = await deps.terminals({
       name: `vespiary-login-${account.id}`,
       command: settings.command ?? adapter.id,
       args: flow.args,
-      env: loginEnv(deps, adapter, home),
+      env: { ...loginEnv(deps, adapter, home), ...overrides },
       cwd: home,
       tty: flow.tty,
     });

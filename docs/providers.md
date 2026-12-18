@@ -301,19 +301,18 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
   permission, passed as `COPILOT_GITHUB_TOKEN`. Classic `ghp_` tokens don't work. `accounts test`
   checks it against `api.github.com/user`, which doesn't prove a Copilot plan.
 - A **login** account signs in with `copilot login --device-code` in the account's `COPILOT_HOME`.
-  Without a system keychain, which is usual on a server, Copilot asks before it keeps the token in
-  `config.json`; the sign-in answers yes, since the account's home is Vespiary's own and isolated
-  jobs get their login from that file. With a keychain the token goes there instead, and isolated
-  jobs can't use it: use a token account. A job's changes to its copy of `config.json` never go
-  back to the account, since the file also holds the folders Copilot trusts. Copilot has no login
-  status command, so Vespiary reads `logged_in_users` in `config.json`, or counts a token in
-  `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` as signed in.
+  In **Connect GitHub Copilot**, scan the QR code or open the GitHub link and enter the device
+  code. The CLI polls GitHub until you approve. Vespiary points `HOME` at the account directory
+  and sets `storeTokenPlaintext: true` in its `settings.json` before login so the CLI can save the
+  token without a terminal or system keychain. After the CLI exits, Vespiary checks for a token
+  in `config.json` under `authTokens`. Isolated jobs get a copy of that file. Their changes never
+  go back to the account because the file also holds the folders Copilot trusts.
 
 Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so
 on such projects a login account runs as the grant's token: use a token account there, since
 `COPILOT_GITHUB_TOKEN` comes first. Copilot's JSON output has no token counts, so its runs show no
 usage or windows. Flags and events were checked against GitHub's CLI reference and the changelog of
-`@github/copilot` 1.0.128, not against a real run.
+`@github/copilot` 1.0.128. The device flow was checked with that CLI against a local mock server.
 
 ## Perplexity
 

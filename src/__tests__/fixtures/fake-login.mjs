@@ -11,7 +11,7 @@
 //   --version                       prints a version
 //   auth status | login status      exit 0 when the home holds a login
 //   login --device-auth             Codex's device flow; finishes once `approved` appears in the home
-//   login --device-code             Copilot's: asks to store the token in plain text, then the device flow
+//   login --device-code             Copilot's device flow
 //   auth login [--claudeai]         Claude Code's paste flow; reads the code from stdin
 //   setup-token                     the paste flow, then prints a long-lived token
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -99,24 +99,20 @@ const deviceFlow = async () => {
 };
 
 /**
- * Copilot's `login --device-code` without a system keychain: it asks before
- * it stores the token in plain text, and gives up on any answer but yes.
+ * Simulates Copilot 1.0.128 with no credential store or terminal.
  *
  * @returns {Promise<number>} The exit code
  */
 const copilotDeviceFlow = async () => {
-  print(
-    'System keychain unavailable. Store token in plaintext config file? (y/N) '
+  const settings = JSON.parse(
+    readFileSync(join(home, 'settings.json'), 'utf8')
   );
-
-  const answer = await readLine();
-
-  if (answer !== 'y') {
+  if (env.HOME !== env.COPILOT_HOME || settings.storeTokenPlaintext !== true) {
     return 1;
   }
 
   print(
-    'To authenticate, visit https://github.com/login/device and enter code WXYZ-1234.\n' +
+    'To authenticate, visit https://github.com/login/device and enter code WXYZ-1234\n' +
       'Waiting for authorization...\n'
   );
 
@@ -124,9 +120,18 @@ const copilotDeviceFlow = async () => {
     await sleep(50);
   }
 
+  const state = {
+    loggedInUsers: [{ host: 'https://github.com', login: 'octocat' }],
+    authTokens:
+      mode === 'fail'
+        ? {}
+        : {
+            'https://github.com:octocat:github': { token: 'gho_fake' },
+          },
+  };
   writeFileSync(
     join(home, 'config.json'),
-    '{"logged_in_users":[{"host":"https://github.com","login":"octocat"}]}\n',
+    `// User settings belong in settings.json.\n// This file is managed automatically.\n${JSON.stringify(state)}`,
     { mode: 0o600 }
   );
   print('Signed in successfully as octocat.\n');

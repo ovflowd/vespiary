@@ -28,12 +28,12 @@ export interface LoginFlow {
   pastePrompt?: RegExp;
   /** What a pasted code may look like */
   pasteCode?: RegExp;
-  /** The CLI's success line */
-  success: RegExp;
+  /** Without a success line, wait for a clean exit */
+  success?: RegExp;
   /** The long-lived token a `token` flow prints */
   token?: RegExp;
-  /** A yes/no question the CLI asks on the way, and the answer it gets once */
-  consent?: { prompt: RegExp; reply: string };
+  /** Configure the private home and return login-only environment overrides */
+  prepare?: (home: string) => Promise<Record<string, string>>;
   /** Known failure lines and the message shown for each */
   failures: { pattern: RegExp; message: string }[];
 }
@@ -55,8 +55,6 @@ export interface LoginOutput {
   userCode: string | null;
   /** The CLI waits for a pasted code */
   wantsCode: boolean;
-  /** The CLI asks the flow's `consent` question */
-  wantsConsent: boolean;
   succeeded: boolean;
   token: string | null;
   /** A known failure's message */
