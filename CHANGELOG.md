@@ -129,6 +129,11 @@ Each release's notes are its section of this file (see
 - The dashboard's hints, notices and confirmations say things in plain, shorter sentences, and
   the same thing is worded the same way on every page: empty lists read "No … yet", a secret
   shown once says it won't be shown again, and roles say what someone can do.
+- Table cells that explained a state in a sentence now show a short badge, with the explanation
+  in its tooltip: the agent CLI table (installed, logged in, roles), gh/glab on the Repositories
+  tab, shared roots, write-back outcomes, an account's last error and a project's setup command.
+- A missing agent CLI or local runtime has a button beside its badge that copies the command
+  that installs it.
 
 - The Orchestrator page's pane shows only the conversation, without Claude Code's or Codex's input
   box, status line, hints and spinner; **Show the full screen** brings them back, and the pane

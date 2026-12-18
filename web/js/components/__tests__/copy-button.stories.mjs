@@ -1,7 +1,7 @@
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { CopyButton, CopyValue, SecretOnce } from '../buttons.mjs';
+import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -9,7 +9,7 @@ import { CopyButton, CopyValue, SecretOnce } from '../buttons.mjs';
 export default {
   title: 'Actions/CopyButton',
   component: CopyButton,
-  subcomponents: { CopyValue, SecretOnce },
+  subcomponents: { CopyCommand, CopyValue, SecretOnce },
   args: { text: 'vespiary status' },
 };
 
@@ -50,4 +50,32 @@ export const Link = {
 /** @type {StoryObj<typeof CopyButton>} */
 export const ShownOnce = {
   render: () => html`<${SecretOnce} value="example-value-shown-once" />`,
+};
+
+/**
+ * An icon button for a command, as a table cell puts beside a badge: its
+ * tooltip shows what it copies.
+ *
+ * @type {StoryObj<typeof CopyButton>}
+ */
+export const Command = {
+  render: () =>
+    html`<${CopyCommand}
+      command="vespiary install agents codex"
+      name="Copy the install command for Codex"
+    />`,
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', {
+      name: 'Copy the install command for Codex',
+    });
+    await expect(button).toHaveAccessibleDescription(
+      'vespiary install agents codex'
+    );
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    const tip = /** @type {HTMLElement} */ (
+      document.getElementById(button.getAttribute('aria-describedby') ?? '')
+    );
+    await waitFor(() => expect(tip).toBeVisible());
+  },
 };

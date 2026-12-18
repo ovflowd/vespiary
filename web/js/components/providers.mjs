@@ -5,18 +5,19 @@ import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { DASH, providerLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Badge, Card, DataTable, ErrorNotice, Loading } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
 /**
- * The roles a provider could take but does not, with why not.
+ * The roles a provider can take, and those it could take but not here, with
+ * why not.
  *
  * @param {any} provider - An entry of GET /providers
- * @returns {{ roles: string[], problems: string[] }} Roles it can take, and the
- * reasons it cannot take the others
+ * @returns {{ roles: string[], blocked: { role: string, why: string }[] }}
+ * Roles it can take, and the others with the reason
  */
 const rolesOf = provider => {
   const blocked = provider.roles ?? {};
@@ -26,9 +27,88 @@ const rolesOf = provider => {
     !blocked.swarm && capable.swarm && 'swarm worker',
     !blocked.research && 'research',
   ].filter(role => typeof role === 'string');
-  const problems = [blocked.orchestrator, blocked.swarm].filter(Boolean);
 
-  return { roles, problems };
+  return {
+    roles,
+    blocked: [
+      { role: 'orchestrator', why: blocked.orchestrator },
+      { role: 'swarm worker', why: blocked.swarm },
+    ].filter(entry => Boolean(entry.why)),
+  };
+};
+
+/**
+ * The commands that install what a provider is missing on this node: its
+ * CLI, or a local runtime and OpenCode, which runs it.
+ *
+ * @param {any} provider - An entry of GET /providers
+ * @param {boolean} [opencodeMissing] - Whether OpenCode is missing here, as
+ * its own entry says
+ * @returns {string[]} The commands, none when nothing is missing or nothing
+ * can install it here
+ */
+export const installCommands = (provider, opencodeMissing = false) => {
+  const detect = provider.detected ?? {};
+  if (detect.installed) {
+    return [];
+  }
+
+  const local = detect.local;
+  if (!local) {
+    return INSTALLABLE_AGENTS.includes(provider.id)
+      ? [`vespiary install agents ${provider.id}`]
+      : [];
+  }
+
+  if (!local.supported) {
+    return [];
+  }
+
+  return [
+    !local.installed && `vespiary install runtime ${provider.id}`,
+    // Both installed would make the provider installed, so OpenCode is not.
+    (local.installed || opencodeMissing) && 'vespiary install agents opencode',
+  ].filter(command => typeof command === 'string');
+};
+
+/**
+ * Whether a provider is installed here, as a badge whose tooltip has the
+ * detail, with a button that copies the install command when one helps.
+ *
+ * @param {{ provider: any, opencodeMissing?: boolean }} props - An entry of
+ * GET /providers, and whether OpenCode is missing here
+ * @returns {Markup} The badge, and the copy button
+ */
+export const InstalledBadge = ({ provider, opencodeMissing }) => {
+  const detect = provider.detected ?? {};
+  const label = provider.label ?? providerLabel(provider.id);
+
+  if (detect.installed) {
+    const tone = detect.local?.modelPulled === false ? 'warn' : 'ok';
+
+    return html`<${Badge} tone=${tone} detail=${detect.detail}
+      >${detect.version ?? 'yes'}<//
+    >`;
+  }
+
+  if (detect.local && !detect.local.supported) {
+    return html`<${Badge} detail=${detect.detail}>unsupported<//>`;
+  }
+
+  const command = installCommands(provider, opencodeMissing).join(' && ');
+
+  return html`<span class="nowrap"
+    ><${Badge} tone="warn" detail=${detect.detail}
+      >${detect.local?.installed ? 'needs OpenCode' : 'not found'}<//
+    >${
+      command
+        ? html`<${CopyCommand}
+            command=${command}
+            name=${`Copy the install command for ${label}`}
+          />`
+        : null
+    }</span
+  >`;
 };
 
 /**
@@ -39,20 +119,21 @@ const rolesOf = provider => {
  */
 const ServerBadge = ({ local }) => {
   if (local.running) {
-    return html`<${Badge} tone="ok">server up<//>
-      <div class="muted small">no login needed</div>`;
+    return html`<${Badge} tone="ok" detail="No login needed">server up<//>`;
   }
 
   return local.installed
-    ? html`<${Badge} tone="warn">server down<//>`
+    ? html`<${Badge} tone="warn" detail=${`Nothing answers at ${local.url}`}
+        >server down<//
+      >`
     : html`<span class="muted">no login needed</span>`;
 };
 
 /**
- * The models a local runtime has, under its installed cell.
+ * The models a local runtime has, as a badge that lists them in its tooltip.
  *
  * @param {{ local: any }} props - `detected.local` of the provider
- * @returns {Markup} The model list, or nothing without models
+ * @returns {Markup} The badge, or nothing without models
  */
 const LocalModels = ({ local }) => {
   if (!local?.running || local.models.length === 0) {
@@ -61,17 +142,16 @@ const LocalModels = ({ local }) => {
 
   const names = local.models.map((/** @type {any} */ model) => model.name);
 
-  return html`<div class="muted small" title=${names.join('\n')}>
-    ${names.length} model${names.length === 1 ? '' : 's'}:
-    ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}
-  </div>`;
+  return html`<${Badge} plain=${true} detail=${names.join(', ')}
+    >${names.length} model${names.length === 1 ? '' : 's'}<//
+  >`;
 };
 
 /**
  * Whether a CLI is logged in on this node, when the daemon can tell: through
  * its default home or an enabled account. A missing login this node does not
- * need (it runs no jobs, and does not run the provider as orchestrator) is
- * not a warning.
+ * need (it runs none of the provider's jobs, and does not use it as
+ * orchestrator) is not a warning.
  *
  * @param {{ provider: any }} props - An entry of GET /providers
  * @returns {Markup} A badge, or "unknown"
@@ -86,15 +166,22 @@ export const LoginBadge = ({ provider }) => {
   const login = provider.login ?? {};
 
   if (authenticated === true) {
-    return html`<${Badge} tone="ok">yes<//>
-      ${login.account ? html`<div class="muted small">account ${login.account.label}</div>` : null}`;
+    return html`<${Badge}
+      tone="ok"
+      detail=${login.account ? `Through the account ${login.account.label}` : undefined}
+      >yes<//
+    >`;
   }
 
   if (authenticated === false && login.needed === false) {
-    return html`<span class="muted">no</span>
-      <div class="muted small">
-        ${provider.enabled ? 'not needed on this node' : 'provider disabled'}
-      </div>`;
+    return provider.enabled
+      ? html`<${Badge}
+          detail="Not logged in. This node runs none of its jobs and doesn’t use it as orchestrator, so it needs no login."
+          >not needed<//
+        >`
+      : html`<${Badge} detail="Not logged in. The provider is disabled."
+          >disabled<//
+        >`;
   }
 
   if (authenticated === false) {
@@ -107,28 +194,27 @@ export const LoginBadge = ({ provider }) => {
 /**
  * One provider row: installed version, login, and the roles it can take.
  *
- * @param {{ provider: any }} props - An entry of GET /providers
+ * @param {{ provider: any, opencodeMissing: boolean }} props - An entry of
+ * GET /providers, and whether OpenCode is missing here
  * @returns {Markup} The table row
  */
-const ProviderRow = ({ provider }) => {
-  const detect = provider.detected ?? {};
-  const { roles, problems } = rolesOf(provider);
-  // An installed CLI's detail says what is wrong with it, and a local
-  // runtime's what it still needs; only why a CLI is missing can wait in a
-  // tooltip, since the install hint under the table gives the fix.
-  const inline = Boolean(detect.installed || detect.local);
+const ProviderRow = ({ provider, opencodeMissing }) => {
+  const { roles, blocked } = rolesOf(provider);
 
   return html`<tr>
     <th scope="row">${provider.label ?? providerLabel(provider.id)}</th>
     <td>
-      ${detect.installed ? html`<${Badge} tone="ok">${detect.version ?? 'yes'}<//>` : html`<${Badge} tone="warn" detail=${inline ? undefined : detect.detail}>not found<//>`}
-      ${inline && detect.detail ? html`<div class="muted small">${detect.detail}</div>` : null}
-      <${LocalModels} local=${detect.local} />
+      <${InstalledBadge}
+        provider=${provider}
+        opencodeMissing=${opencodeMissing}
+      />
+      <${LocalModels} local=${provider.detected?.local} />
     </td>
     <td><${LoginBadge} provider=${provider} /></td>
-    <td class="small">
-      ${roles.join(', ') || DASH}
-      ${problems.length > 0 ? html`<div class="muted" title=${problems.join('\n')}>${problems[0]}</div>` : null}
+    <td>
+      ${roles.length > 0 ? html`<span class="small">${roles.join(', ')}</span> ` : null}
+      ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>no ${entry.role}<//>`)}
+      ${roles.length === 0 && blocked.length === 0 ? DASH : null}
     </td>
   </tr>`;
 };
@@ -139,7 +225,7 @@ const ProviderRow = ({ provider }) => {
  * @param {{ list: any[] }} props - Entries of GET /providers
  * @returns {Markup} The table and hint, or nothing for an empty list
  */
-const ProviderTable = ({ list }) => {
+export const ProviderTable = ({ list }) => {
   if (list.length === 0) {
     return null;
   }
@@ -151,6 +237,8 @@ const ProviderTable = ({ list }) => {
         INSTALLABLE_AGENTS.includes(provider.id)
     )
     .map(provider => provider.id);
+  const opencode = list.find(provider => provider.id === 'opencode');
+  const opencodeMissing = Boolean(opencode && !opencode.detected?.installed);
   const missingRuntimes = list
     .filter(
       provider =>
@@ -164,23 +252,23 @@ const ProviderTable = ({ list }) => {
       caption="Agent CLIs"
       columns=${['Provider', 'Installed', 'Logged in', 'Can be']}
     >
-      ${list.map(provider => html`<${ProviderRow} provider=${provider} />`)}
+      ${list.map(provider => html`<${ProviderRow} provider=${provider} opencodeMissing=${opencodeMissing} />`)}
     <//>
     ${
       notInstalled.length > 0
         ? html`<p class="muted small">
-            Install the missing CLIs on every node with
-            <code>vespiary install agents ${notInstalled.join(',')}</code>.
+            Missing CLIs, on every node:
+            <code>vespiary install agents ${notInstalled.join(',')}</code>
           </p>`
         : null
     }
     ${
       missingRuntimes.length > 0
         ? html`<p class="muted small">
-            To run models on this node's own GPU, install a runtime with
+            To run models on this node’s GPU:
             <code
               >${`vespiary install runtime ${missingRuntimes[0]} --model <model>`}</code
-            >.
+            >
           </p>`
         : null
     }`;

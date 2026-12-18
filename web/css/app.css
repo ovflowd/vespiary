@@ -708,6 +708,18 @@ button.badge {
 button.badge.neutral:hover {
   background: var(--neutral-soft);
 }
+/* The copy button beside a badge. Its negative margin keeps the line, and
+   so the table row, as tall as a badge's alone. The selector outranks
+   button.small and button.icon.small. */
+button.icon.small.copy-icon {
+  width: 1.6rem;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  min-height: 0;
+  margin-block: -0.5rem;
+  padding: 0;
+  vertical-align: middle;
+}
 
 /* Tooltips. They sit in the top layer where the browser has popovers, and
    fixed above the page otherwise; tooltip.mjs sets the position. The colors
@@ -739,6 +751,11 @@ button.badge.neutral:hover {
   text-transform: none;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* The page's code background would sit dark on dark in a tooltip. */
+.tooltip code {
+  padding: 0;
+  background: none;
 }
 @media (forced-colors: active) {
   .tooltip {

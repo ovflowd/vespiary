@@ -276,16 +276,11 @@ describe('gh/glab option in the project forms', () => {
       text(JobToolsBadge({ tools: true, jobTools: lab.jobTools })),
       'glab'
     );
-    const [badge, reason] = /** @type {any} */ (
+    const badge = /** @type {any} */ (
       JobToolsBadge({ tools: true, jobTools: pat.jobTools })
     );
     assert.equal(text(badge), 'gh/glab off');
     assert.equal(badge.props.tone, 'warn');
-    assert.equal(reason.props.class, 'muted small');
-    assert.match(
-      text(reason),
-      /^pat is a personal access token/,
-      'the reason is text, not only a tooltip'
-    );
+    assert.match(badge.props.detail, /^pat is a personal access token/);
   });
 });

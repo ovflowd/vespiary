@@ -214,7 +214,8 @@ export const JobToolsField = ({ tools, checked, onChange }) => {
 
 /**
  * The Tools cell of a project row: the CLI its jobs get, or a warning with
- * the reason when gh/glab are on but its account cannot mint their token.
+ * the reason in its tooltip when gh/glab are on but its account cannot mint
+ * their token.
  *
  * @param {{ tools: boolean, jobTools: JobTools }} props - Whether gh/glab
  * are on, and what the daemon says its jobs can get
@@ -227,6 +228,5 @@ export const JobToolsBadge = ({ tools, jobTools }) => {
 
   return jobTools.cli
     ? html`<${Badge} tone="ok">${jobTools.cli}<//>`
-    : html`<${Badge} tone="warn">gh/glab off<//>
-        <div class="muted small">${jobTools.reason}</div>`;
+    : html`<${Badge} tone="warn" detail=${jobTools.reason}>gh/glab off<//>`;
 };

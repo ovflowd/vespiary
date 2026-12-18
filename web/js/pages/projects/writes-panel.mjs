@@ -1,6 +1,7 @@
 import { ChangeList, writeLines } from '../../components/change-list.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
+  Badge,
   Card,
   CliHint,
   DataTable,
@@ -22,26 +23,28 @@ const COLUMNS = ['State', 'Project', 'Job', 'Files', 'Outcome', 'Updated'];
 const SHOWN_CONFLICTS = 5;
 
 /**
- * What a write found or why it stopped: its conflicting paths, its error,
- * or the files it left out.
+ * What a write found or why it stopped: its conflicting paths or its error
+ * in a badge's tooltip, or the files it left out.
  *
  * @param {{ write: any }} props - The write
  * @returns {Markup} The cell
  */
 const OutcomeCell = ({ write }) => {
   if (write.conflicts.length > 0) {
-    const more = write.conflicts.length - SHOWN_CONFLICTS;
+    const count = write.conflicts.length;
+    const more = count - SHOWN_CONFLICTS;
     /** @type {string[]} */
     const shown = write.conflicts.slice(0, SHOWN_CONFLICTS);
+    const detail = html`Changed on the remote:
+    ${shown.map(path => html` <code>${path}</code>`)}${more > 0 ? ` and ${more} more` : ''}`;
 
-    return html`<div class="small">
-      Changed on the remote: ${shown.map(path => html` <code>${path}</code>`)}
-      ${more > 0 ? ` and ${more} more` : ''}
-    </div>`;
+    return html`<${Badge} tone="warn" detail=${detail}
+      >${count} conflict${count === 1 ? '' : 's'}<//
+    >`;
   }
 
   if (write.error) {
-    return html`<span class="small">${write.error}</span>`;
+    return html`<${Badge} tone="danger" detail=${write.error}>error<//>`;
   }
 
   return write.skipped.length > 0

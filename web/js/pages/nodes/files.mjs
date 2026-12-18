@@ -215,13 +215,13 @@ const RootsTable = ({ roots, open, onOpen }) =>
           <td>
             <${Badge}
               tone=${MODE_TONES[root.mode]}
-              title=${MODE_HINTS[/** @type {keyof typeof MODE_HINTS} */ (root.mode)]}
+              detail=${MODE_HINTS[/** @type {keyof typeof MODE_HINTS} */ (root.mode)]}
               >${root.mode}<//
             >
           </td>
           <td class="nowrap">${bytes(root.maxFileBytes)}</td>
-          <td class="small">
-            ${root.problem ? html`<span class="error">${root.problem}</span>` : 'ready'}
+          <td>
+            ${root.problem ? html`<${Badge} tone="danger" detail=${root.problem}>unavailable<//>` : 'ready'}
           </td>
           <${ActionsCell}>
             <button
