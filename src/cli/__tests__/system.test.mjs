@@ -507,13 +507,18 @@ describe('install agents', () => {
       '--prefix',
       '/p',
     ]);
-    // npm 12 blocks install scripts; OpenCode's fetches its binary, so only
-    // its own are allowed.
+    // npm 12 blocks install scripts; each agent's own package may run its
+    // (Claude Code, Grok and OpenCode fetch their binary there), no others.
     assert.deepEqual(
       npm.map(step =>
         step.args.filter(arg => arg.startsWith('--allow-scripts'))
       ),
-      [[], [], ['--allow-scripts=@opencode/cli'], []]
+      [
+        ['--allow-scripts=@anthropic-ai/claude-code'],
+        ['--allow-scripts=@openai/codex'],
+        ['--allow-scripts=@opencode/cli'],
+        ['--allow-scripts=@xai-official/grok'],
+      ]
     );
     const native = planAgentInstall(parseAgentList(['claude@2.1.346']), {
       method: 'native',
@@ -556,7 +561,7 @@ describe('install agents', () => {
     assert.equal(result.code, 0, result.stderr);
     assert.match(
       result.stdout,
-      /npm install --global --prefix \S+ --no-fund --no-audit @anthropic-ai\/claude-code@latest/
+      /npm install --global --prefix \S+ --no-fund --no-audit --allow-scripts=@anthropic-ai\/claude-code @anthropic-ai\/claude-code@latest/
     );
     assert.match(result.stdout, /@xai-official\/grok@latest/);
     const json = await cli(

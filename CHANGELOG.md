@@ -216,8 +216,9 @@ Each release's notes are its section of this file (see
   `/usr/local` shows the commands to update it by hand, and one from nvm, fnm, Volta, asdf or mise
   names that manager. The helper's protocol is now 2: run `sudo vespiary install system-updates`
   again to keep using it.
-- Fixed: `vespiary install agents opencode` left a placeholder that failed with `spawn ENOEXEC` under
-  npm 12, which blocks install scripts. It now allows OpenCode's own install script, and only that.
+- Fixed: `vespiary install agents` left a placeholder that failed with `spawn ENOEXEC` for Claude Code,
+  Grok and OpenCode under npm 12, which blocks install scripts. It now allows each agent package's own
+  install script, and no dependency's.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
