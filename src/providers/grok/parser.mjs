@@ -1,41 +1,43 @@
 import { parseOpencodeLine } from '../opencode/parser.mjs';
 import {
   messageUsageFields,
-  modelUsageEntries,
-  money,
   parseJsonLine,
+  runTotalUsage,
   usageEntry,
 } from '../utils.mjs';
+import { GROK_SUCCESS_STOP_REASONS } from './constants.mjs';
 
-/** @import { ProviderEvent, UsageReport } from '../types.d.ts' */
+/** @import { ProviderEvent } from '../types.d.ts' */
 
 /**
- * The run's totals from an `end` event: per model when it has `modelUsage`,
- * else one entry from its `usage` and total cost.
+ * A stop reason in snake_case: older builds sent PascalCase names
+ * (`EndTurn`), as an older guide that 1.0.112 still embeds shows, and
+ * Vespiary turns Grok's auto-update off.
+ *
+ * @param {unknown} reason - The `end` event's `stopReason`
+ * @returns {string} The reason, such as `end_turn`
+ */
+const snakeCase = reason =>
+  String(reason)
+    .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase();
+
+/**
+ * Whether a run's `end` reports a failure: a hook stopped it (`error`), or
+ * its turn stopped for a reason `GROK_SUCCESS_STOP_REASONS` lacks. An `end`
+ * without a reason (absent or null), from an older build, counts as a
+ * success.
  *
  * @param {Record<string, any>} end - The end event
- * @returns {UsageReport | undefined} The total report, if the event has usage
+ * @returns {boolean} True when the run did not finish its turn
  */
-const endUsage = end => {
-  const perModel = modelUsageEntries(end.modelUsage);
-  if (perModel) {
-    return { scope: 'total', entries: perModel };
-  }
+const endFailed = end => {
+  const reason = end.stopReason ?? null;
 
-  if (!end.usage) {
-    return undefined;
-  }
-
-  return {
-    scope: 'total',
-    entries: [
-      usageEntry({
-        ...messageUsageFields(end.usage),
-        reasoningTokens: end.usage.reasoning_tokens,
-        costUsd: money(end.total_cost_usd),
-      }),
-    ],
-  };
+  return (
+    Boolean(end.error) ||
+    (reason !== null && !GROK_SUCCESS_STOP_REASONS.has(snakeCase(reason)))
+  );
 };
 
 /**
@@ -48,10 +50,28 @@ const parseEnd = end => {
   /** @type {ProviderEvent} */
   const event = {
     type: 'result',
-    isError: end.stopReason === 'refusal' || end.stopReason === 'cancelled',
+    isError: endFailed(end),
     sessionId: end.sessionId,
   };
-  const usage = endUsage(end);
+  const usage = runTotalUsage(end);
+  if (usage) {
+    event.usage = usage;
+  }
+
+  return event;
+};
+
+/**
+ * A failed run's last event, with the spend it reports so a failed run still
+ * counts what it used.
+ *
+ * @param {Record<string, any>} error - The error event
+ * @returns {ProviderEvent} An error event
+ */
+const parseError = error => {
+  /** @type {ProviderEvent} */
+  const event = { type: 'error', message: String(error.message ?? 'error') };
+  const usage = runTotalUsage(error);
   if (usage) {
     event.usage = usage;
   }
@@ -86,7 +106,10 @@ const parseUsage = event => {
 /**
  * Parses Grok `--output-format streaming-json`: text/thought chunks,
  * tool_call(_update), one `usage` line per model response, and a final `end`
- * with the run's totals and cost.
+ * with the run's totals and cost, or `error` when the run failed. On Grok's
+ * daemon route a response sends a `usage` line with zero counts before its
+ * tool calls and the turn one with its total at the end; summed by message
+ * id they give the same totals, and the `end` replaces them anyway.
  *
  * @param {string} line - One line of the stream
  * @returns {ProviderEvent | null} The event, or null for lines Vespiary ignores
@@ -109,7 +132,7 @@ export const parseGrokCliLine = line => {
     case 'end':
       return parseEnd(event);
     case 'error':
-      return { type: 'error', message: String(event.message ?? 'error') };
+      return parseError(event);
     default:
       return null;
   }

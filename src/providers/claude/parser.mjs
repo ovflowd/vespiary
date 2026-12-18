@@ -1,13 +1,12 @@
 import { claudeRateLimitWindow } from '../usage-windows.mjs';
 import {
   messageUsageFields,
-  modelUsageEntries,
-  money,
   parseJsonLine,
+  runTotalUsage,
   usageEntry,
 } from '../utils.mjs';
 
-/** @import { ProviderEvent, UsageReport } from '../types.d.ts' */
+/** @import { ProviderEvent } from '../types.d.ts' */
 
 /**
  * An assistant message: its text, or its first tool call when it has no text,
@@ -46,34 +45,6 @@ const parseAssistant = message => {
 };
 
 /**
- * The whole session's usage from a result: per model when it has
- * `modelUsage`, else one entry from its `usage` and total cost.
- *
- * @param {Record<string, any>} result - The result event
- * @returns {UsageReport | undefined} The total report, if the result has usage
- */
-const resultUsage = result => {
-  const perModel = modelUsageEntries(result.modelUsage);
-  if (perModel) {
-    return { scope: 'total', entries: perModel };
-  }
-
-  if (!result.usage) {
-    return undefined;
-  }
-
-  return {
-    scope: 'total',
-    entries: [
-      {
-        ...usageEntry(messageUsageFields(result.usage)),
-        costUsd: money(result.total_cost_usd),
-      },
-    ],
-  };
-};
-
-/**
  * The final result of a run.
  *
  * @param {Record<string, any>} result - The result event
@@ -89,7 +60,7 @@ const parseResult = result => {
       (typeof result.subtype === 'string' && result.subtype !== 'success'),
     sessionId: result.session_id,
   };
-  const usage = resultUsage(result);
+  const usage = runTotalUsage(result);
   if (usage) {
     event.usage = usage;
   }

@@ -238,7 +238,16 @@ vespiary config set providers.grok.via cli
 
 `providers.grok.via` picks how Grok runs:
 
-- `cli`: xAI's Grok Build, with Vespiary's MCP server in the account's `GROK_HOME`.
+- `cli`: xAI's Grok Build, with Vespiary's MCP server in the account's `GROK_HOME`. Vespiary reads
+  Grok's own `streaming-json` events and fails a job whose turn did not finish (out of turns,
+  refused, cancelled, blocked or stopped by a hook, or a stop reason Vespiary doesn't know). Its
+  flags and events were checked against the guide built into the npm build that
+  `vespiary install agents grok` installs (`@xai-official/grok` 1.0.112). Grok Build 2, the new CLI
+  that combines the Grok CLI and the `agent` CLI (`grok --version` starts with `2.`), has not been
+  checked: its public CLI reference lists neither `--prompt-file`, `--permission-mode` nor
+  `--trust`, which Vespiary passes, so it may refuse Vespiary's jobs.
+  `vespiary install agents grok --method native` runs xAI's install script, which installs Grok
+  Build 2.
 - `opencode`: OpenCode. It needs a model in `providers.grok.model` (for example `grok-4.7`), sent
   as `xai/<model>`.
 - `auto` (default): Grok Build when it is installed, OpenCode otherwise.
