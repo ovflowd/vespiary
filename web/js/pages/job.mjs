@@ -142,7 +142,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       }
       <${JobApprovals} jobId=${job.id} />
       <${PushNotice} reason=${job.pushError} />
-      <div class="grid wide">
+      <div class="grid pair">
         <${JobDetails} job=${job} />
         <${JobTimeline} job=${job} />
       </div>

@@ -119,6 +119,9 @@ Each release's notes are its section of this file (see
   until it expires; a node keeps at most 500 fetches waiting for its person. A drop queued by a
   member that left the cluster expires on any member after its week, and a queued file no drop
   names is removed after an hour.
+- Side-by-side panels on the Orchestrator, Requests and Job pages now share the page's width
+  instead of leaving an empty column beside them, and an empty list's message sits in the middle
+  of its card.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

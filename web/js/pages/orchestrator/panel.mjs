@@ -91,7 +91,7 @@ const OwnerPanel = ({ item, fleet, board }) => {
   };
 
   return html`<div class="stack">
-    <div class="grid wide">
+    <div class="grid pair">
       <${StateCard}
         state=${state}
         actions=${html`<${Controls}

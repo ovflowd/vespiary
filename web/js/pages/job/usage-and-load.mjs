@@ -94,7 +94,7 @@ export const UsageAndLoad = ({ jobId, active }) => {
   );
   const totals = usage.data?.totals;
 
-  return html`<div class="grid wide">
+  return html`<div class="grid pair">
     <${Card} title="Tokens">
       <${ErrorNotice} error=${usage.error} />
       ${totals ? html`<${TokenTotals} totals=${totals} byModel=${usage.data?.byModel ?? []} />` : html`<${Loading} />`}
