@@ -583,6 +583,7 @@ export const createApprovalsService = (deps, { settings }, options = {}) =>
       waitFor,
       addMessage,
       findByMessage,
+      projectOf,
       countPending,
     }
   );

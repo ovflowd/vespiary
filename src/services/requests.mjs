@@ -476,12 +476,15 @@ const unanswered = async ({ store, clock }, olderThanMs) => {
  * request's routing fields.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number, source?: string }} [options] - How many at most,
- * and the source of their requests
+ * @param {{ limit?: number, source?: string, includeDashboard?: boolean }} [options] - How many at most,
+ * their source, and whether to also relay replies to dashboard posters
  * @returns {Promise<UndeliveredReply[]>} The replies
  */
 const undeliveredReplies = async ({ store }, options = {}) => {
-  const bySource = options.source ? 'AND r.source = ?' : '';
+  const dashboard = options.includeDashboard
+    ? " OR (r.source = 'web' AND r.person_id IS NOT NULL)"
+    : '';
+  const bySource = options.source ? `AND (r.source = ?${dashboard})` : '';
   const rows = await store.all(
     `SELECT p.*, r.source, r.channel_id, r.chat_kind, r.chat_id, r.person_id
      FROM replies p JOIN requests r ON r.id = p.request_id

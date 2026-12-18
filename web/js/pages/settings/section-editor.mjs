@@ -7,6 +7,7 @@ import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
 import { TabPanel } from '../../components/tabs.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
+import { plural } from '../../lib/format.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
@@ -343,6 +344,24 @@ const SectionFields = ({ section, tabs, draft, edit, matches }) => {
 };
 
 /**
+ * Counts notification channels in the draft, including the built-in chat
+ * when no saved channel already has its id.
+ *
+ * @param {{channels: {id:string,enabled:boolean}[], web:{enabled:boolean}}} draft - Messaging settings
+ * @returns {Markup} The count
+ */
+const notificationReach = ({ channels, web }) => {
+  const builtIn =
+    web.enabled && !channels.some(channel => channel.id === 'web');
+  const count =
+    channels.filter(channel => channel.enabled).length + Number(builtIn);
+  return html`<p>
+    Notifications reach
+    ${plural(count, 'chat channel')}${builtIn ? ', including the dashboard chat' : ''}.
+  </p>`;
+};
+
+/**
  * Edits one settings section with the form generated from its schema. A
  * section with several groups shows one tab per group and saves as a whole.
  *
@@ -380,6 +399,7 @@ export const SectionEditor = ({ section, tabs, matches }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
+    ${section === 'messaging' ? notificationReach(draft) : null}
     <${SectionFields}
       section=${section}
       tabs=${tabs}

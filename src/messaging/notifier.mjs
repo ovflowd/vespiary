@@ -1,14 +1,15 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
+import { may } from '#services/permissions.mjs';
 
 import {
   DELIVERY_RETRY_MS,
   DM_CONTEXT_NAMESPACE,
   DM_CONTEXT_STORED_CHARS,
-  WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { identityOn } from './model.mjs';
-import { retryAt, sendToGroup } from './notifier-group.mjs';
+import { retryAt, sendToGroup, takeBudget } from './notifier-group.mjs';
+import { canUseWebChat } from './web-chat.mjs';
 
 /** @import { Person, Services } from '#services/types.d.ts' */
 /**
@@ -112,6 +113,10 @@ const dmOn = async (deps, runtime, person, message) => {
     return 'failed';
   }
 
+  if (runtime.platform.platform === 'web' && !canUseWebChat(person)) {
+    return 'skip';
+  }
+
   const plain = message.kind === 'info' && !message.title;
   const text = deps.hub.format(runtime, { ...message, header: !plain });
   let sent;
@@ -158,7 +163,9 @@ const dmOn = async (deps, runtime, person, message) => {
  * @returns {ChannelRuntime[]} Those to try
  */
 const privateRoutes = (person, runtimes) => {
-  const apps = runtimes.filter(runtime => runtime.id !== WEB_CHANNEL_ID);
+  const apps = runtimes.filter(
+    runtime => String(runtime.config.platform) !== 'web'
+  );
   const reached = apps.some(runtime =>
     identityOn(person, runtime.config.platform)
   );
@@ -194,24 +201,26 @@ const dmPerson = async (deps, person, message, runtimes) => {
 };
 
 /**
- * Delivers a private message (`dm: true`) to every recipient.
+ * Delivers a private message to every recipient.
  *
  * @param {HubDeps} deps - Notifier dependencies
  * @param {Delivery} delivery - What, to whom, and the outcome so far
+ * @param {string} [target] - Separate retry keys for web copies and explicit DMs
  * @returns {Promise<void>}
  */
-const deliverPrivately = async (deps, delivery) => {
+const deliverPrivately = async (deps, delivery, target = 'dm') => {
   const { message, done, runtimes, people, result } = delivery;
 
   for (const person of people) {
-    if (done.has(`dm:${person.id}`)) {
+    const key = `${target}:${person.id}`;
+    if (done.has(key)) {
       continue;
     }
 
     const outcome = await dmPerson(deps, person, message, runtimes);
 
     if (outcome === 'sent') {
-      done.add(`dm:${person.id}`);
+      done.add(key);
       result.sent += 1;
     } else if (outcome === 'failed') {
       retryAt(result, deps.clock.now() + DELIVERY_RETRY_MS);
@@ -264,6 +273,61 @@ const deliverToPreferrers = async (deps, delivery) => {
 };
 
 /**
+ * The web channel has no group. Addressed notices go only to those threads.
+ * Instance-wide updates can contain data from every project, so only owners
+ * receive them. A group outcome belongs to its original channels.
+ *
+ * @param {HubDeps} deps - Notifier dependencies
+ * @param {Delivery} delivery - The notification and its progress
+ * @param {ChannelRuntime} runtime - The dashboard channel
+ * @returns {Promise<void>}
+ */
+const deliverWeb = async (deps, delivery, runtime) => {
+  const { message, people, done, result } = delivery;
+  if (
+    Object.keys(message.replyTo).length ||
+    (message.kind === 'approval' && !people.length)
+  ) {
+    return;
+  }
+
+  let recipients = people;
+  if (!message.to.length) {
+    recipients = await resolveRecipients(deps.services, ['owner']);
+  }
+  if (message.kind === 'approval' && message.ref) {
+    const approval = await deps.services.approvals.get(message.ref);
+    const project = await deps.services.approvals.projectOf(approval);
+    recipients = recipients.filter(person =>
+      may(person, 'approve', { project })
+    );
+  }
+  const waiting = recipients.filter(
+    person => !done.has(`web:${person.id}`) && canUseWebChat(person)
+  );
+  if (!waiting.length) {
+    return;
+  }
+
+  const { budget, nextAt } = takeBudget(deps, message, runtime);
+  if (nextAt !== null) {
+    retryAt(result, nextAt);
+    return;
+  }
+
+  const before = result.sent;
+  await deliverPrivately(
+    deps,
+    { ...delivery, runtimes: [runtime], people: waiting },
+    'web'
+  );
+
+  if (budget && result.sent === before) {
+    deps.hub.limiter.release(budget);
+  }
+};
+
+/**
  * Creates the notifier, which fans one message out to the channels: groups get
  * it with @-mentions of only the named people; DMs go to a person once (on the
  * first channel that reaches them). A question for someone who prefers DMs is
@@ -303,10 +367,18 @@ export const createNotifier = deps => ({
       return delivery.result;
     }
 
+    const web = runtimes.find(
+      runtime => String(runtime.config.platform) === 'web'
+    );
+    if (web) {
+      await deliverWeb(deps, delivery, web);
+      delivery.runtimes = runtimes.filter(runtime => runtime !== web);
+    }
+
     const privately = await deliverToPreferrers(deps, delivery);
     const rest = people.filter(person => !privately.includes(person));
 
-    for (const runtime of runtimes) {
+    for (const runtime of delivery.runtimes) {
       await sendToGroup(deps, { delivery, runtime, privately, rest });
     }
 

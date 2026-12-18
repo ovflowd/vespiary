@@ -6,9 +6,11 @@ import {
   REPLY_BATCH,
   REPLY_MAX_AGE_MS,
   REQUEST_MESSAGE_NAMESPACE,
+  WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { identityOn } from './model.mjs';
 import { createCoalescedRunner } from './utils.mjs';
+import { canUseWebChat } from './web-chat.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Person, Services } from '#services/types.d.ts' */
@@ -155,6 +157,12 @@ const deliver = async (deps, reply) => {
   }
 
   const person = await personOf(services, reply.personId);
+  if (reply.source === 'web' && platform.platform !== 'web') {
+    return 'later';
+  }
+  if (platform.platform === 'web' && (!person || !canUseWebChat(person))) {
+    return 'drop';
+  }
   const target = {
     runtime,
     platform,
@@ -224,6 +232,7 @@ const sweepOnce = async deps => {
   const { services, hub, clock, log } = deps;
   const replies = await services.requests.undeliveredReplies({
     source: 'chat',
+    includeDashboard: hub.runtime(WEB_CHANNEL_ID)?.platform?.platform === 'web',
     limit: REPLY_BATCH,
   });
   /**
@@ -234,7 +243,12 @@ const sweepOnce = async deps => {
   const blocked = new Set();
 
   for (const reply of replies) {
-    if (reply.source !== 'chat' || !reply.channelId) {
+    if (reply.source === 'web') {
+      reply.channelId = WEB_CHANNEL_ID;
+      reply.chatKind = 'dm';
+    }
+
+    if (!reply.channelId) {
       continue;
     }
 

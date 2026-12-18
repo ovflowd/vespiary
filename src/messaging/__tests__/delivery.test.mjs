@@ -136,6 +136,13 @@ describe('notifications', () => {
     await h.hub.drainOutbox();
     assert.equal(groups(h, 'wa').length, 1);
     assert.equal(groups(h, 'wa2').length, 1);
+    const owner = await h.services.people.get('Alice');
+    const thread = await h.services.webChat.list(owner.id);
+    assert.equal(
+      thread.length,
+      1,
+      'a group retry does not repeat the web notice'
+    );
     const remaining = await h.services.kv.keys(OUTBOX_NAMESPACE);
     assert.deepEqual(remaining, []);
   });

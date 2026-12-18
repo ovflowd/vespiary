@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { channelsWithWeb } from '#messaging/web-chat.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
 import {
@@ -166,7 +167,9 @@ export const peopleTools = [
       }
 
       const messaging = await call.services.settings.get('messaging');
-      const enabled = messaging.channels.filter(channel => channel.enabled);
+      const enabled = channelsWithWeb(messaging).filter(
+        channel => channel.enabled
+      );
       if (
         args.channel &&
         !enabled.some(channel => channel.id === args.channel)

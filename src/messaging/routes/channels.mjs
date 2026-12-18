@@ -2,6 +2,7 @@ import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
+import { channelsWithWeb } from '../web-chat.mjs';
 import {
   describeChannel,
   findChannel,
@@ -72,7 +73,7 @@ const listChannels = async ctx => {
   const messaging = await ctx.services.settings.get('messaging');
   const channels = [];
 
-  for (const config of messaging.channels) {
+  for (const config of channelsWithWeb(messaging)) {
     const described = await describeChannel(ctx, config);
 
     channels.push({

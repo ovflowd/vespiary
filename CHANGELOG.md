@@ -418,6 +418,9 @@ Each release's notes are its section of this file (see
 - Systemd jobs default to 6 GiB and 2,048 tasks. The Job page and `jobs show` display usage and
   limits, and say when a job is waiting for memory. Reinstall the agent service to apply the limits.
 
+- Notifications now reach the built-in dashboard chat. The chat button counts unread messages,
+  and you can approve or deny requests in the thread.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

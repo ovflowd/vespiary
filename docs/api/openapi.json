@@ -9170,7 +9170,7 @@
           "Chat"
         ],
         "summary": "List chat channels",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach with its status, its secret references (never their values) and options.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIncludes the built-in web chat when enabled. Each channel has its status, secret references (never their values) and options. The built-in channel is managed through messaging.web settings.",
         "responses": {
           "200": {
             "description": "OK",

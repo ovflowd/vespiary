@@ -117,7 +117,7 @@ const wantsMessage = (message, runtime, done) => {
  * @returns {{ budget: string | null, nextAt: number | null }} The budget a slot
  * was taken from, or when one frees up
  */
-const takeBudget = ({ hub }, message, runtime) => {
+export const takeBudget = ({ hub }, message, runtime) => {
   if (!LIMITED_KINDS.has(message.kind)) {
     return { budget: null, nextAt: null };
   }

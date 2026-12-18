@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
+import { listensTo, may } from '#services/permissions.mjs';
 
 import { discardFile } from './attachments.mjs';
 import { WEB_CHANNEL_ID, WEB_UPLOAD_PENDING_MS } from './constants.mjs';
@@ -32,12 +33,22 @@ const WEB_CHANNEL = Object.freeze({
   enabled: true,
   label: 'Vespiary (web)',
   group: null,
-  progress: false,
+  progress: true,
   commands: true,
   dm: true,
   secrets: {},
   options: {},
 });
+
+/**
+ * Whether a person can use their dashboard thread.
+ *
+ * @param {Person} person - The person
+ * @returns {boolean} Whether the thread is accessible
+ */
+export const canUseWebChat = person =>
+  listensTo(person, { chatKind: 'dm', channelId: WEB_CHANNEL_ID }) &&
+  (may(person, 'ask') || may(person, 'request'));
 
 /**
  * Whether a configured channel took the dashboard chat's id: one saved before

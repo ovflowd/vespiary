@@ -478,7 +478,7 @@ export class Hub {
    * @returns {ChannelView[]} The channel views
    */
   list() {
-    return this.#messaging.channels.map(config => this.describe(config.id));
+    return channelsWithWeb(this.#messaging).map(c => this.describe(c.id));
   }
 
   /**
@@ -488,7 +488,7 @@ export class Hub {
    * @returns {ChannelView} Its view
    */
   describe(id) {
-    const config = this.#messaging.channels.find(channel => channel.id === id);
+    const config = channelsWithWeb(this.#messaging).find(c => c.id === id);
 
     if (!config) {
       throw notFound(`messaging channel ${id} not found`);

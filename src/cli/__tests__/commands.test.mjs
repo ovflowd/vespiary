@@ -858,7 +858,7 @@ describe('messaging', () => {
     const status = await json(['messaging', 'status', 'telegram']);
     assert.equal(status.status, 'disabled');
     const list = await json(['messaging', 'ls']);
-    assert.equal(list.channels.length, 1);
+    assert.equal(list.channels.length, 2);
     const person = await ok([
       'people',
       'add',
@@ -899,8 +899,9 @@ describe('messaging', () => {
     assert.equal(messaging.voice.transcriber, 'openai');
     assert.match(messaging.voice.openai.apiKey, /^secret:/);
     await ok(['messaging', 'rm', 'telegram', '--yes']);
-    const empty = await json(['messaging', 'ls']);
-    assert.equal(empty.channels.length, 0);
+    const remaining = await json(['messaging', 'ls']);
+    assert.equal(remaining.channels.length, 1);
+    assert.equal(remaining.channels[0].platform, 'web');
   });
 
   it('says what a channel needs first, as the daemon words it', async () => {

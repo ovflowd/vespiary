@@ -166,6 +166,77 @@ before(async () => {
 after(() => d.stop());
 
 describe('dashboard chat', () => {
+  it('routes notices by person, counts unread and attaches live approval refs', async () => {
+    const reviewer = await signIn('Reviewer', { roles: ['approver'] });
+    const member = await signIn('Reader', { roles: ['member'] });
+    const scoped = await signIn('ScopedReviewer', {
+      roles: ['member'],
+      permissions: { actions: ['ask', 'approve'], projects: [] },
+    });
+    const restricted = await signIn('Restricted', {
+      roles: ['member'],
+      permissions: { actions: ['ask'], channels: ['other'] },
+    });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({
+      kind: 'alert',
+      text: 'Low disk',
+      to: ['Reviewer', 'Restricted'],
+    });
+    await hub.notifyNow({
+      kind: 'info',
+      text: 'Elsewhere',
+      to: ['Reviewer'],
+      channel: 'other',
+    });
+    const approval = await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'Ship it?',
+      requestedBy: 'orchestrator',
+    });
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const read = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(read.body.unread, 2);
+    assert.match(read.body.messages[0].text, /Low disk/);
+    const card = read.body.messages[1];
+    assert.deepEqual(card.parts, [{ type: 'approval', ref: approval.ref }]);
+    const marked = await send(reviewer.headers, 'POST', '/read', {
+      json: { messageId: card.id },
+    });
+    assert.equal(marked.body.unread, 0);
+    for (const person of [member, restricted, scoped]) {
+      const messages = await d.services.webChat.list(person.id);
+      assert.deepEqual(messages, []);
+    }
+  });
+
+  it('routes instance updates to owners and dashboard replies only to their poster', async () => {
+    const owner = await signIn('Operator', { roles: ['owner'] });
+    const poster = await signIn('Poster', { roles: ['member'] });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({ kind: 'progress', text: 'Failed build' });
+    const request = await d.services.requests.post({
+      source: 'web',
+      personId: poster.id,
+      fromLabel: 'Poster',
+      text: 'What happened?',
+    });
+    await d.services.requests.reply(request.id, 'Timed out', {
+      by: 'orchestrator',
+    });
+    await hub.sweepReplies();
+    await hub.sweepReplies();
+    const updates = await d.services.webChat.list(owner.id);
+    assert.equal(updates.length, 1);
+    assert.match(updates[0]?.text ?? '', /Failed build/);
+    const replies = await d.services.webChat.list(poster.id);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0]?.requestId, request.id);
+  });
+
   it('is for dashboard sessions only, and for people who may ask', async () => {
     const anonymous = await send({}, 'GET', '/messages');
     assert.equal(anonymous.status, 401);

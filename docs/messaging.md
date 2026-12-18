@@ -169,7 +169,7 @@ vespiary messaging approvals --in-dm on --timeout 30m --reactions off
 vespiary messaging brief                          # preview the brief; --send posts it now
 ```
 
-`messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per group.
+`messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per channel.
 The rest wait for a free slot. Progress has its own budget of the same size, so it never crowds out
 questions. Approvals and alerts are never held back.
 
@@ -190,14 +190,18 @@ request, and the answer comes back to the thread, with a link to the request. Ap
 by typing `yes K7Q2` or `no K7Q2`. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
 
+Notifications addressed to you appear in this thread. Owners also receive instance-wide updates,
+including job failures and alerts. Replies to requests you posted on the dashboard come here too.
+The chat button counts unread messages. Use **Approve** or **Deny** on an approval card just as
+on the Approvals page.
+
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
 `$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
 hour is deleted at the next cleanup.
 
-Notices reach the dashboard chat only for someone no chat app reaches: a person with an identity on
-any running channel gets them there, as before. An approval notice in the thread shows the approval
-itself, with Approve and Deny for whoever may decide it.
+An explicit private message goes to one channel. Vespiary tries your chat apps first and uses
+the dashboard when you have no identity on a running app or the sender selects `web`.
 
 The chat runs on the cluster leader, which keeps its files. The dashboard of another node hides the
 button. Behind a load balancer, send the dashboard to the leader.

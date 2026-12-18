@@ -16,7 +16,7 @@ import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
 import { WebChatCard } from '../chat/web-card.mjs';
-import { Modal } from '../dialog.mjs';
+import { ConfirmHost, Modal } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ChatFile, ChatMessage } from '../../types.d.ts' */
@@ -207,21 +207,27 @@ const REFUSED_FILES = [
 ];
 
 /**
- * Answers the dashboard's reads for the approval card: the approval itself,
- * and nothing for its projects and jobs.
+ * Serves a pending approval and reflects decisions on the next read.
  *
  * @returns {() => void} Puts the real fetch back
  */
 const fakeApprovals = () => {
   const real = globalThis.fetch;
 
-  globalThis.fetch = async input => {
+  let approval = PENDING_DEPLOY;
+  globalThis.fetch = async (input, init) => {
     const url = String(input);
     /** @type {unknown} */
     let body = { jobs: [] };
 
     if (url.includes('/approvals/')) {
-      body = PENDING_DEPLOY;
+      if (init?.method === 'POST' && /R2DN\/(approve|deny)$/.test(url)) {
+        approval = {
+          ...approval,
+          state: url.endsWith('/approve') ? 'approved' : 'denied',
+        };
+      }
+      body = approval;
     } else if (url.includes('/projects')) {
       body = { projects: [{ id: 'p_demo', name: 'acme-web' }] };
     }
@@ -290,9 +296,63 @@ export const Member = { args: { canAttach: false } };
 export const ProgressAndNotice = { args: { messages: PROGRESS } };
 
 /** @type {StoryObj<typeof ChatPanel>} */
+export const Notification = {
+  args: {
+    messages: [
+      message(1, {
+        kind: 'notice',
+        text: '**Alert** — The nightly backup failed on node-2.',
+      }),
+    ],
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
 export const PendingApproval = {
   args: { messages: APPROVAL },
   beforeEach: fakeApprovals,
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const ApproveNotification = {
+  ...PendingApproval,
+  decorators: [Story => html`<${Story} /><${ConfirmHost} />`],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const approve = await canvas.findByRole('button', { name: 'Approve R2DN' });
+    await userEvent.click(approve);
+    const dialog = await within(document.body).findByRole('dialog', {
+      name: 'Approve R2DN?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Approve' })
+    );
+    await canvas.findByText(/Approved by/);
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const DenyNotification = {
+  ...PendingApproval,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const deny = await canvas.findByRole('button', { name: 'Deny R2DN' });
+    await userEvent.click(deny);
+    await canvas.findByText(/Denied by/);
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const NotificationWithoutPermission = {
+  ...PendingApproval,
+  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['Approve R2DN', 'Deny R2DN']) {
+      const button = await canvas.findByRole('button', { name });
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+    }
+  },
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
@@ -361,14 +421,21 @@ export const Phone = {
 /** @type {StoryObj<typeof ChatPanel>} */
 export const ButtonWithUnread = {
   beforeEach: () => {
-    chatMessages.value = CONVERSATION;
-    chatReadId.value = 2;
+    chatMessages.value = APPROVAL;
+    chatReadId.value = 0;
     chatOpen.value = false;
 
     return () => {
       chatMessages.value = [];
       chatReadId.value = 0;
     };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Chat, 1 unread' });
+    chatReadId.value = 1;
+    await canvas.findByRole('button', { name: 'Chat' });
+    chatReadId.value = 0;
   },
   render: () => html`<${ChatButton} />`,
 };

@@ -695,7 +695,7 @@ describe('MCP server', () => {
       kind: 'blocked',
       to: ['Alice', 'approver'],
     });
-    assert.match(sent.text, /No messaging channel is enabled/);
+    assert.match(sent.text, /Queued for delivery \(web\)/);
     const event = await d.services.eventsLog.latest('messaging.notify');
     assert.deepEqual(event?.data, {
       kind: 'blocked',
