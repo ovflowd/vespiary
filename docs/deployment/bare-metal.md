@@ -195,6 +195,11 @@ Add `--print` to see the unit first, and `--print socket` for its socket. It run
   and that setting makes every isolated job fail with `EPERM` on `fchmod`.
 - `KillMode=process` keeps jobs and the orchestrator's tmux session running when the daemon stops
   or restarts. The daemon finds them again when it starts.
+- `NoNewPrivileges=yes` also keeps tmux's utmp helper (`utempter`, which Debian's and Ubuntu's tmux
+  run for every new pane) from gaining the `utmp` group, so the journal shows
+  `utempter: pututline: Permission denied` when the orchestrator's session starts. It is harmless:
+  the session is only missing from `who`. On systemd 253 or later, `systemctl edit vespiary` with
+  `LogFilterPatterns=~pututline` under `[Service]` hides it.
 
 Without the agent user, run `loginctl enable-linger vespiary`. Jobs then run as transient units of
 the `vespiary` user's service manager (`executor.launcher: auto` or `systemd`), with per-job CPU
