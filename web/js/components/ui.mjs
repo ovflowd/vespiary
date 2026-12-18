@@ -3,6 +3,7 @@ import { useId } from 'preact/hooks';
 import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { Icon } from './icons.mjs';
 import { Notice } from './notice.mjs';
 import { Tooltip } from './tooltip.mjs';
 
@@ -198,22 +199,32 @@ export const Loaded = ({ loading, empty, fallback, children }) => {
  * the detail in a tooltip on hover, keyboard focus or a tap, and screen readers
  * read it as the badge's description: use it for what explains the state but
  * would make a table cell tall. `title` is the browser's own tooltip, which
- * only a mouse reaches.
+ * only a mouse reaches. An `icon` takes the dot's place, so a state reads
+ * without its colour.
  *
  * @param
- * {{ tone?: Tone, plain?: boolean, children: Markup, detail?: Markup, title?: string }}
- * props - Tone, `plain` for an outline, text, the detail and a native tooltip
+ * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, title?: string }}
+ * props - Tone, `plain` for an outline, an icon, text, the detail and a native
+ * tooltip
  * @returns {Markup} The badge
  */
-export const Badge = ({ tone = 'neutral', plain, children, detail, title }) => {
-  const names = classes('badge', tone, plain && 'plain');
+export const Badge = ({
+  tone = 'neutral',
+  plain,
+  icon,
+  children,
+  detail,
+  title,
+}) => {
+  const names = classes('badge', tone, plain && 'plain', icon && 'iconic');
+  const content = icon ? html`<${Icon} name=${icon} />${children}` : children;
   if (detail) {
     return html`<${Tooltip} content=${detail}>
-      <button type="button" class=${names}>${children}</button>
+      <button type="button" class=${names}>${content}</button>
     <//>`;
   }
 
-  return html`<span class=${names} title=${title}>${children}</span>`;
+  return html`<span class=${names} title=${title}>${content}</span>`;
 };
 
 /**

@@ -1,25 +1,31 @@
+import { expect, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import {
   connectedStatus,
   INTEGRATION_KINDS,
   INTEGRATION_STATUSES,
 } from '../../lib/integration-kinds.mjs';
-import { IntegrationCard } from '../integration-card.mjs';
+import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
+import { InlineCode } from '../markdown.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /**
  * The details and actions the Integrations page puts below the tags.
  *
- * @param {{ signIn?: boolean }} props - Whether it has a sign-in
+ * @param {{ signIn?: boolean, step?: 'pair' | 'setup' }} props - Whether it
+ * has a sign-in, and the step it has left
  * @returns The details and actions
  */
-const Body = ({ signIn = false }) =>
+const Body = ({ signIn = false, step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
     <div class="row integration-actions">
+      ${step === 'pair' ? html`<button type="button" class="small primary">Pair</button>` : null}
+      ${step === 'setup' ? html`<a class="button small primary" href="#/integrations/files">Set up</a>` : null}
       ${signIn ? html`<button type="button" class="small">Sign in</button>` : null}
       <button type="button" class="small">Test</button>
-      <a class="button small" href="#/integrations/git">Manage</a>
+      ${step === 'setup' ? null : html`<a class="button small" href="#/integrations/git">Manage</a>`}
       <button type="button" class="small danger">Disconnect</button>
     </div>`;
 
@@ -27,6 +33,7 @@ const Body = ({ signIn = false }) =>
 export default {
   title: 'Layout/IntegrationCard',
   component: IntegrationCard,
+  subcomponents: { EmptyIntegrationCard },
   args: {
     kind: 'github',
     group: 'git',
@@ -59,6 +66,83 @@ export const Failing = {
     html`<div class="integration-grid">
       <${IntegrationCard} ...${args}><${Body} signIn=${true} /><//>
     </div>`,
+};
+
+/**
+ * A WhatsApp channel with no phone linked yet: a step left, not an error, so
+ * its own tag and icon, and Pair right on the card.
+ *
+ * @type {StoryObj<typeof IntegrationCard>}
+ */
+export const NeedsPairing = {
+  args: {
+    kind: 'whatsapp',
+    group: 'chat',
+    name: 'Team',
+    description: 'WhatsApp · no group yet · no phone linked yet',
+    tags: ['Chat'],
+    status: INTEGRATION_STATUSES.needs_pairing,
+  },
+  render: args =>
+    html`<div class="integration-grid">
+      <${IntegrationCard} ...${args}><${Body} step="pair" /><//>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement);
+    await expect(card.getByText('Needs pairing')).toBeVisible();
+    await expect(card.queryByText('Error')).toBeNull();
+    await expect(card.getByRole('button', { name: 'Pair' })).toBeVisible();
+  },
+};
+
+/**
+ * An SFTP remote whose host key is not pinned yet: Set up instead of Manage,
+ * and the command in its detail as code, not backticks.
+ *
+ * @type {StoryObj<typeof IntegrationCard>}
+ */
+export const NeedsSetup = {
+  args: {
+    kind: 'sftp',
+    group: 'file',
+    name: 'web',
+    description: html`<${InlineCode}
+      text="SFTP · deploy@files.example.com:22 · host key not pinned yet: \`vespiary integrations pin file:web\`"
+    />`,
+    tags: ['File remote'],
+    status: INTEGRATION_STATUSES.needs_setup,
+  },
+  render: args =>
+    html`<div class="integration-grid">
+      <${IntegrationCard} ...${args}><${Body} step="setup" /><//>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const code = canvasElement.querySelector('.integration-description code');
+    await expect(code).toHaveTextContent('vespiary integrations pin file:web');
+    await expect(canvasElement.textContent).not.toContain('`');
+  },
+};
+
+/**
+ * A group with nothing in it yet: one box in the same grid, with Connect.
+ *
+ * @type {StoryObj<typeof IntegrationCard>}
+ */
+export const EmptyGroup = {
+  render: () =>
+    html`<div class="integration-grid">
+      <${EmptyIntegrationCard}
+        group="git"
+        text="No git accounts: jobs use the daemon user’s own git credentials."
+        label="Connect a git host"
+        onConnect=${() => {}}
+      />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', { name: 'Connect a git host' })
+    ).toBeVisible();
+  },
 };
 
 /**

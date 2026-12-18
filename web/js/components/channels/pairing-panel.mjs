@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
 import { TextField } from '../fields.mjs';
 import { Notice } from '../notice.mjs';
+import { QrCode } from '../qr-code.mjs';
 import { ErrorNotice, Loading } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -146,12 +147,10 @@ const PairingCode = ({ info, error }) => {
   }
 
   if (info?.svg) {
-    return html`<div class="qr">
-        <img
-          src=${`data:image/svg+xml;charset=utf-8,${encodeURIComponent(info.svg)}`}
-          alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
-        />
-      </div>
+    return html`<${QrCode}
+        svg=${info.svg}
+        alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
+      />
       <p class="muted small">
         The code refreshes by itself. Scan it with the phone that should be
         Vespiary's number.

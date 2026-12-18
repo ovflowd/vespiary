@@ -1,5 +1,6 @@
 import { h } from 'preact';
 
+import { parseCodeSpans } from '../lib/markdown/inline.mjs';
 import { MAX_MARKDOWN_CHARS, parseMarkdown } from '../lib/markdown/parse.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -190,5 +191,24 @@ export const Markdown = ({ text, class: extra }) => {
     'div',
     { class: ['markdown', extra].filter(Boolean).join(' ') },
     renderBlocks(parseMarkdown(source))
+  );
+};
+
+/**
+ * One line of server text, such as an integration's detail, with its
+ * `code` spans shown as code and every other character as written: no links,
+ * no emphasis, never HTML. A line too long to parse cheaply stays plain text.
+ *
+ * @param {{ text: string | null | undefined }} props - The line
+ * @returns {Markup} The line's nodes, without a wrapper
+ */
+export const InlineCode = ({ text }) => {
+  const source = text ?? '';
+  if (source.length > MAX_MARKDOWN_CHARS) {
+    return source;
+  }
+
+  return parseCodeSpans(source).map(node =>
+    typeof node === 'string' ? node : h('code', null, node.text)
   );
 };

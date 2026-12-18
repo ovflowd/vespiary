@@ -20,8 +20,14 @@ import {
  * } from '../types.d.ts'
  */
 
-/** Channel states the leader reports when a channel does not work. */
-const FAILING_STATES = new Set(['error', 'needs_pairing']);
+/**
+ * A channel's state as the leader reports it, in the shape the dashboard's
+ * channel actions read: `reason` is `pairing` while a pairing window is open,
+ * `logged_out` once WhatsApp dropped the link, `credentials` for a refused
+ * token.
+ *
+ * @typedef {{ state: string | null, detail: string | null, reason: string | null }} Report
+ */
 
 /**
  * What the leader last reported of a channel: the leader alone connects
@@ -29,8 +35,8 @@ const FAILING_STATES = new Set(['error', 'needs_pairing']);
  *
  * @param {Services} services - The events log
  * @param {string} id - The channel
- * @returns {Promise<{ state: string | null, detail: string | null, at: number | null }>}
- * The state, its detail and when it was reported
+ * @returns {Promise<Report & { at: number | null }>} The state, its detail,
+ * its reason and when it was reported
  */
 const reported = async (services, id) => {
   const event = await services.eventsLog.latest('messaging.status', {
@@ -41,30 +47,41 @@ const reported = async (services, id) => {
   return {
     state: typeof data.status === 'string' ? data.status : null,
     detail: typeof data.detail === 'string' ? data.detail : null,
+    reason: typeof data.reason === 'string' ? data.reason : null,
     at: event?.at ?? null,
   };
 };
 
 /**
- * Whether a channel works: the leader's report, else the last test.
+ * Whether a channel works: the leader's report, else the last test. A phone
+ * not linked yet, linked again after a logout, or in the middle of pairing,
+ * and a group not picked yet are steps left to do, not errors.
  *
- * @param {ChannelConfig} channel - The channel
- * @param {{ state: string | null, detail: string | null }} report - What the
- * leader reported
+ * @param {Pick<ChannelConfig, 'enabled' | 'group'>} channel - The channel
+ * @param {Report} report - What the leader reported
  * @param {LastTest | undefined} last - Its last test
  * @returns {{ status: IntegrationStatus, detail: string | null }} The status
  */
-const channelStatus = (channel, report, last) => {
+export const channelStatus = (channel, report, last) => {
   if (!channel.enabled) {
     return { status: 'disabled', detail: null };
   }
 
-  if (report.state && FAILING_STATES.has(report.state)) {
+  // A pairing window opens a socket for each QR code, so the channel
+  // connects again in between: it still pairs.
+  if (
+    report.state === 'needs_pairing' ||
+    (report.state === 'connecting' && report.reason === 'pairing')
+  ) {
+    return { status: 'needs_pairing', detail: report.detail };
+  }
+
+  if (report.state === 'error') {
     return { status: 'failing', detail: report.detail ?? report.state };
   }
 
   if (report.state === 'connected') {
-    return { status: 'ok', detail: null };
+    return { status: channel.group ? 'ok' : 'needs_setup', detail: null };
   }
 
   return testedStatus(last) ?? { status: 'untested', detail: report.state };

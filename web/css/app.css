@@ -678,8 +678,14 @@ td.num > .badge {
   background: currentColor;
   opacity: 0.85;
 }
-.badge.plain::before {
+.badge.plain::before,
+.badge.iconic::before {
   display: none;
+}
+.badge > svg.icon {
+  width: 0.95em;
+  height: 0.95em;
+  stroke-width: 2.4;
 }
 .badge.ok {
   background: var(--ok-soft);
@@ -2517,4 +2523,30 @@ svg.brand-icon {
 .integration-card > .integration-actions {
   margin-top: auto;
   padding-top: 0.25rem;
+}
+/* Every box of a group as tall as its tallest, rows included, so a group
+   reads as one even grid and its actions line up. A phone's single column
+   keeps each box to its own height. */
+@media (min-width: 601px) {
+  .integration-grid:not(.picker) {
+    grid-auto-rows: 1fr;
+  }
+}
+/* A group with nothing in it: a box like the others, dashed and flat, so it
+   reads as a place to fill and not as an integration. */
+.integration-card.integration-empty {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+/* The All section: each group's heading close to its boxes, the groups
+   apart. */
+.integration-group {
+  gap: 0.75rem;
+}
+.integration-group > h2 {
+  margin: 0;
+}
+.integration-group + .integration-group {
+  margin-top: 0.75rem;
 }

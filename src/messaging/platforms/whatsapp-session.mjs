@@ -36,7 +36,9 @@ const FATAL = new Map([
   [440, 'another WhatsApp Web client replaced this session'],
   [403, 'WhatsApp refused this account'],
 ]);
-const PAIR_HINT = 'pair from the dashboard or with `vespiary messaging pair`';
+// The status itself says to pair, and where depends on who reads it: the
+// dashboard's Pair button or `messaging pair`.
+const NOT_LINKED = 'no phone linked yet';
 const LOGGED_OUT = 'logged out by WhatsApp; pair again';
 // While a pairing window is open, the status reason is `pairing`, so the
 // dashboard keeps the QR code at hand from one socket to the next.
@@ -409,7 +411,7 @@ export class WhatsAppSession {
     this.#lastQr = qr;
 
     if (!this.#pairingOpen()) {
-      this.#platform.setStatus('needs_pairing', PAIR_HINT);
+      this.#platform.setStatus('needs_pairing', NOT_LINKED);
       await this.#sock?.end(undefined);
 
       return false;
@@ -491,7 +493,7 @@ export class WhatsAppSession {
     }
 
     this.#lastQr = null;
-    this.#platform.setStatus('needs_pairing', PAIR_HINT);
+    this.#platform.setStatus('needs_pairing', NOT_LINKED);
   }
 
   /**

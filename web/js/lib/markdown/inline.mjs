@@ -485,28 +485,19 @@ const READERS = [
 ];
 
 /**
- * Parses inline Markdown: code spans, emphasis, strikethrough, links,
- * autolinks and line breaks. Raw HTML is not special: it stays text.
+ * Runs readers over a text: the first that applies at an index reads there,
+ * and a character none reads stays text.
  *
- * @param {string} text - The text of one block
- * @param {number} depth - How deeply this text is nested in emphasis or links
- * @param {boolean} [inLink] - Inside a link's text, where links stay text
+ * @param {MdScan} scan - The parse
+ * @param {((scan: MdScan, index: number) => number)[]} readers - The readers
  * @returns {MdInline[]} The inline nodes
  */
-export const parseInline = (text, depth, inLink = false) => {
-  /** @type {MdScan} */
-  const scan = {
-    text,
-    depth,
-    inLink,
-    out: [],
-    buffer: '',
-    unmatched: new Map(),
-  };
+const scanWith = (scan, readers) => {
+  const { text } = scan;
   let index = 0;
   while (index < text.length) {
     let next = -1;
-    for (const read of READERS) {
+    for (const read of readers) {
       next = read(scan, index);
       if (next !== -1) {
         break;
@@ -525,3 +516,41 @@ export const parseInline = (text, depth, inLink = false) => {
 
   return scan.out;
 };
+
+/**
+ * Parses inline Markdown: code spans, emphasis, strikethrough, links,
+ * autolinks and line breaks. Raw HTML is not special: it stays text.
+ *
+ * @param {string} text - The text of one block
+ * @param {number} depth - How deeply this text is nested in emphasis or links
+ * @param {boolean} [inLink] - Inside a link's text, where links stay text
+ * @returns {MdInline[]} The inline nodes
+ */
+export const parseInline = (text, depth, inLink = false) =>
+  scanWith(
+    { text, depth, inLink, out: [], buffer: '', unmatched: new Map() },
+    READERS
+  );
+
+/**
+ * Parses code spans only: every other character stays as written, so a
+ * line from a server keeps its asterisks, underscores, backslashes and
+ * addresses, and never becomes a link.
+ *
+ * @param {string} text - The line
+ * @returns {(string | { type: 'code', text: string })[]} Text and code spans
+ */
+export const parseCodeSpans = text =>
+  /** @type {(string | { type: 'code', text: string })[]} */ (
+    scanWith(
+      {
+        text,
+        depth: 0,
+        inLink: false,
+        out: [],
+        buffer: '',
+        unmatched: new Map(),
+      },
+      [readCode]
+    )
+  );

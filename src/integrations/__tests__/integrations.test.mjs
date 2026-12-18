@@ -233,8 +233,11 @@ describe('integrations', () => {
     );
     assert.equal(all.get(`ci:${made.pool.id}`).status, 'disabled');
     const web = all.get(`file:${made.remote.id}`);
-    assert.equal(web.status, 'failing');
-    assert.match(web.detail, /host key not pinned/);
+    assert.equal(web.status, 'needs_setup', 'a pin is a step, not an error');
+    assert.match(
+      web.detail,
+      /host key not pinned yet: `vespiary integrations pin file:web`/
+    );
     assert.equal(all.get('chat:tg').name, 'Team chat');
     assert.doesNotMatch(
       JSON.stringify([...all.values()]),
@@ -521,6 +524,79 @@ describe('integrations', () => {
     const back = await runTest(`file:${site.id}`);
     assert.equal(back.integration.status, 'ok', 'a later test wins');
     await remove(`file:${site.id}`);
+  });
+
+  it('tells a step left to do from an error', async () => {
+    await d.services.settings.update('messaging', {
+      channels: [
+        { id: 'wa', platform: 'whatsapp' },
+        { id: 'gone', platform: 'whatsapp' },
+        { id: 'tg2', platform: 'telegram', group: '-100' },
+        { id: 'nogroup', platform: 'telegram' },
+        { id: 'broken', platform: 'telegram', group: '-100' },
+      ],
+    });
+    /**
+     * Reports a channel's state, as the leader does.
+     *
+     * @param {string} id - The channel
+     * @param {string} status - Its state
+     * @param {string | null} [detail] - Its detail
+     */
+    const report = (id, status, detail = null) =>
+      d.services.eventsLog.append('messaging.status', {
+        subject: { kind: 'channel', id },
+        data: { channelId: id, status, detail },
+      });
+    await report('wa', 'needs_pairing', 'no phone linked yet');
+    await report('gone', 'needs_pairing', 'logged out by WhatsApp; pair again');
+    await report('tg2', 'connected');
+    await report('nogroup', 'connected');
+    await report('broken', 'error', 'the bot token was refused');
+    const chat = await listed('chat');
+    const statusOf = (/** @type {string} */ id) =>
+      chat.get(`chat:${id}`).status;
+    assert.equal(statusOf('wa'), 'needs_pairing');
+    assert.equal(
+      chat.get('chat:wa').detail,
+      'no group yet · no phone linked yet'
+    );
+    assert.equal(statusOf('gone'), 'needs_pairing');
+    assert.match(chat.get('chat:gone').detail, /logged out by WhatsApp/);
+    assert.equal(statusOf('tg2'), 'ok');
+    assert.equal(
+      statusOf('nogroup'),
+      'needs_setup',
+      'its group is left to pick'
+    );
+    assert.equal(statusOf('broken'), 'failing', 'an error stays an error');
+    assert.match(chat.get('chat:broken').detail, /token was refused/);
+    await d.services.settings.update('messaging', { channels: [] });
+
+    const pool = await d.services.runners.addPool({
+      node: 'n_ci',
+      kind: 'github',
+      name: 'fresh',
+      instances: 1,
+      options: { scope: 'repo:acme/api' },
+    });
+    await d.services.runners.setDesired(pool.id, { desired: 'running' });
+    const poolStatus = async (/** @type {string} */ state) => {
+      await d.services.runners.recordStatus(pool.id, { state }, []);
+      const ci = await listed('ci');
+
+      return ci.get(`ci:${pool.id}`);
+    };
+    const fresh = await poolStatus('not-installed');
+    assert.equal(fresh.status, 'needs_setup');
+    assert.match(fresh.detail, /`vespiary install runners --kind github`/);
+    const failed = await poolStatus('failed');
+    assert.equal(failed.status, 'failing');
+    const degraded = await poolStatus('degraded');
+    assert.equal(degraded.status, 'failing');
+    await d.services.runners.setDesired(pool.id, { desired: 'stopped' });
+    await d.services.runners.recordStatus(pool.id, { state: 'stopped' }, []);
+    await d.services.runners.removePool(pool.id);
   });
 
   it('lets readers list, without runner pools, but not test or remove', async () => {

@@ -17,7 +17,7 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { describeIntegration, IntegrationItem } =
+const { describeIntegration, IntegrationItem, pairsHere } =
   await import('../integrations/card.mjs');
 const { countByKind } = await import('../integrations/picker.mjs');
 
@@ -71,7 +71,7 @@ const texts = node => {
     return text ? [text] : [];
   }
 
-  if (node.type?.name === 'RemoveAction') {
+  if (node.type?.name === 'RemoveAction' || node.type?.name === 'NextStep') {
     return texts(node.type(node.props));
   }
 
@@ -104,8 +104,20 @@ const card = fields =>
       },
       reload: () => {},
       onSignIn: () => {},
+      onPair: () => {},
     })
   );
+
+/** An unpaired WhatsApp channel, as the server lists it. */
+const UNPAIRED = {
+  id: 'chat:wa',
+  ref: 'wa',
+  group: 'chat',
+  kind: 'whatsapp',
+  name: 'Team',
+  status: 'needs_pairing',
+  detail: 'no group yet · no phone linked yet',
+};
 
 describe('integration card', () => {
   it('offers Sign in wherever a sign-in exists, git accounts too', () => {
@@ -132,6 +144,41 @@ describe('integration card', () => {
     });
     assert.ok(!runtime.includes('Disconnect'));
     assert.ok(runtime.includes('Settings'));
+  });
+});
+
+describe('a step left to do', () => {
+  it('pairs a channel that pairs by QR code right on its card', () => {
+    assert.ok(pairsHere(UNPAIRED));
+    /** @type {string[]} */
+    const text = card(UNPAIRED);
+    assert.ok(text.includes('Pair'));
+    assert.ok(
+      text.indexOf('Pair') < text.indexOf('Test'),
+      'the step comes first'
+    );
+    assert.ok(text.includes('Manage'));
+  });
+
+  it('pairs nothing that does not pair by QR code, or is not unpaired', () => {
+    assert.ok(!pairsHere({ ...UNPAIRED, kind: 'telegram' }));
+    assert.ok(!pairsHere({ ...UNPAIRED, status: 'failing' }));
+    assert.ok(!pairsHere({ ...UNPAIRED, status: 'ok' }));
+    assert.ok(!card({ ...UNPAIRED, status: 'failing' }).includes('Pair'));
+  });
+
+  it('sets up in its section instead of managing it', () => {
+    const text = card({
+      id: 'file:web',
+      ref: 'web',
+      group: 'file',
+      kind: 'sftp',
+      status: 'needs_setup',
+    });
+    assert.ok(text.includes('Set up'));
+    assert.ok(text.indexOf('Set up') < text.indexOf('Test'));
+    assert.ok(!text.includes('Manage'));
+    assert.ok(!card({}).includes('Set up'));
   });
 });
 

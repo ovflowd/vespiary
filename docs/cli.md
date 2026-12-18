@@ -255,7 +255,9 @@ leader can send) and keeps the outcome, which `ls` shows as the status: `ok`, `f
 or `disabled`. A kept test stops counting once what it checked changes, however that happened: a new
 key or token, a re-pinned host key, a local runtime's new model, or a channel made again under the
 same id. A file remote whose server showed another host key since its pin and its last test is
-`failing`.
+`failing`. A step left to do is no failure: a WhatsApp channel with no phone linked yet is
+`needs_pairing`, and an SFTP or SCP remote whose host key is not pinned yet, a connected channel with
+no group yet or a runner pool whose slots are not installed on its node is `needs_setup`.
 
 `rm` is refused while something uses the integration, and names what. `--force` first detaches
 what can be detached: projects mapped to a git account fall back to their host's default account,

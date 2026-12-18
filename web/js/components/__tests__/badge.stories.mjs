@@ -47,6 +47,23 @@ export const Plain = {
     </div>`,
 };
 
+/**
+ * A badge with an icon in the dot's place, as an integration's status shows,
+ * so the state reads without its colour.
+ *
+ * @type {StoryObj<typeof Badge>}
+ */
+export const WithIcon = {
+  render: () =>
+    html`<div class="row">
+      <${Badge} tone="ok" icon="check">Connected<//>
+      <${Badge} tone="danger" icon="alert">Error<//>
+      <${Badge} tone="info" icon="qr">Needs pairing<//>
+      <${Badge} tone="info" icon="wrench">Needs setup<//>
+      <${Badge} tone="warn" icon="clock" detail="never tested">Not tested<//>
+    </div>`,
+};
+
 /** @type {StoryObj<typeof Badge>} */
 export const States = {
   render: () =>

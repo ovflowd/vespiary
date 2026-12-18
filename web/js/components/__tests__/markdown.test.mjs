@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { MAX_MARKDOWN_CHARS } from '../../lib/markdown/parse.mjs';
-import { Markdown } from '../markdown.mjs';
+import { InlineCode, Markdown } from '../markdown.mjs';
 
 /** Props the renderer may set; anything else would be a way in. */
 const ALLOWED_PROPS = new Set([
@@ -178,5 +178,54 @@ describe('Markdown', () => {
     assert.equal(node.type, 'pre');
     assert.equal(node.props.class, 'prose');
     assert.equal(node.props.children, text);
+  });
+});
+
+/**
+ * Renders one line of server text to HTML.
+ *
+ * @param {string | null} text - The line
+ * @returns {string} The HTML
+ */
+const line = text => toHtml(InlineCode({ text }));
+
+describe('InlineCode', () => {
+  it('shows code spans as code instead of backticks', () => {
+    assert.equal(
+      line('host key not pinned yet: `vespiary integrations pin file:web`'),
+      'host key not pinned yet: <code>vespiary integrations pin file:web</code>'
+    );
+    assert.equal(line('a ``b ` c`` d'), 'a <code>b ` c</code> d');
+  });
+
+  it('keeps every other character as written', () => {
+    const text =
+      'see https://example.com/x_y *not* [a](javascript:alert(1)) C:\\tmp\\ __b__ ~~c~~ an `open';
+    assert.equal(
+      line(text),
+      text
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+    );
+  });
+
+  it('never makes HTML or links of server text', () => {
+    const tree = InlineCode({
+      text: '<img src=x onerror=alert(1)> `<script>alert(1)</script>` [x](https://evil.example)',
+    });
+    const found = elements(tree);
+    assert.deepEqual(
+      found.map(element => element.type),
+      ['code']
+    );
+    assert.deepEqual(Object.keys(found[0].props), ['children']);
+    assert.equal(found[0].props.children, '<script>alert(1)</script>');
+  });
+
+  it('treats a missing line as empty and a huge one as plain text', () => {
+    assert.equal(line(null), '');
+    const text = `\`${'a'.repeat(MAX_MARKDOWN_CHARS)}\``;
+    assert.equal(InlineCode({ text }), text);
   });
 });

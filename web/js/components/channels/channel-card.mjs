@@ -277,7 +277,7 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
   const state = channel.status ?? (channel.enabled ? 'unknown' : 'disabled');
   const actions = channelActions(channel);
   // The hint says what the next step does, which the status detail (such
-  // as "pair from the dashboard") only repeats. An error's detail stays, and
+  // as "no phone linked yet") only repeats. An error's detail stays, and
   // so does an open pairing window's, which says how far it got.
   const note = actions.hint ?? channel.detail;
   /** Closes the open dialog. */

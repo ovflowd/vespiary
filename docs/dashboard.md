@@ -37,19 +37,26 @@ say: hover, focus or tap it to read it.
 The Integrations page (`#/integrations`) lists everything Vespiary connects to, each a connection
 with a credential: provider accounts and the local model runtimes in use (Agents), git accounts
 (Git), SFTP, SCP and Samba remotes (File remotes), GitHub Actions runner pools (CI) and chat
-channels (Chat). The All section shows each one as a box: its kind's icon, its name, what it is
-(the kind, then its credential, host or group), its status (**Connected**, **Error**, **Not
-tested** or **Disabled**, which the API and `integrations ls` call `ok`, `failing`, `untested` and
-`disabled`) and category as tags, what uses it, an agent account's usage windows, and **Test**,
-**Sign in** (an agent's login, or a device sign-in git account's code, its host and client id
-filled in), **Manage** and **Disconnect**. A local model runtime has no record to disconnect: its
-card links to Settings → Providers, where it is turned off. Each other section is that group's own
-management, with the forms and sign-ins it had on its own page. Add integration shows every kind
-as the same kind of box, with how many of it are connected, and picking one opens its form.
+channels (Chat). The All section shows each one as a box: its kind's icon, its name, what it is (the
+kind, then its credential, host or group, with any command in it as code), its status
+(**Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or **Disabled**, which
+the API and `integrations ls` call `ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and
+`disabled`, each with an icon of its own) and category as tags, what uses it, an agent account's
+usage windows, and **Test**, **Sign in** (an agent's login, or a device sign-in git account's code,
+its host and client id filled in), **Manage** and **Disconnect**. Needs pairing and needs setup are
+steps left to do, not errors: a WhatsApp channel with no phone linked yet has **Pair**, which shows
+its QR code in a dialog right there, and the others **Set up**, which opens their section. Each
+group lists its boxes by name, so a box never moves when its status changes, and on a wider screen
+every box of a group is as tall as the tallest, its buttons lined up. A group with nothing in it yet
+is one box too, with **Connect**, which opens Add integration at that group's kinds. A local model
+runtime has no record to disconnect: its card links to Settings → Providers, where it is turned off.
+Each other section is that group's own management, with the forms and sign-ins it had on its own
+page. Add integration shows every kind as the same kind of box, with how many of it are connected,
+and picking one opens its form.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes for a Claude Code, an OpenAI Codex and a Perplexity account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
+  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes by name for an OpenAI Codex, a Perplexity and a Claude Code account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status (with an icon) and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
 </picture>
 
 <picture>
@@ -198,7 +205,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes for a Claude Code, an OpenAI Codex and a Perplexity account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
+        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page: tabs for all, agents, git, file remotes, CI and chat, then boxes by name for an OpenAI Codex, a Perplexity and a Claude Code account and a GitHub, a GitLab and a Gitea account, each with its kind's icon, its name, what it is, its status (with an icon) and category as tags, what uses it, and Test, Manage and Disconnect; the two subscription accounts also show their usage limits and Sign in, and the Gitea account reads Error with its whole reason, a refused token">
       </picture>
       <p align="center">Integrations</p>
     </td>
