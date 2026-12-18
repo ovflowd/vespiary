@@ -5,6 +5,7 @@ import { minimalEnv, runCommand } from '#core/process.mjs';
 import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
 import { apiBase } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
+import { accountView, assertJobTools } from '#git/job-tools.mjs';
 import {
   appJwt,
   mintInstallationToken,
@@ -12,7 +13,6 @@ import {
 } from '#git/minting.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
-import { publicView } from '#services/git.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -172,14 +172,14 @@ const fetchRepos = async (deps, account) => {
  * The Git accounts a project can be imported from, without secrets.
  *
  * @param {GitImportDeps} deps - Services
- * @returns {Promise<unknown[]>} Each account and whether it lists
- * repositories
+ * @returns {Promise<unknown[]>} Each account, whether it lists repositories,
+ * and what gh or glab its projects' jobs can get
  */
 export const gitSources = async deps => {
   const accounts = await deps.services.git.listAccounts();
 
   return accounts.map(account => ({
-    ...publicView(account),
+    ...accountView(account),
     lists: listingKind(account) !== null,
   }));
 };
@@ -416,7 +416,9 @@ const cloneUrl = async (deps, account, repo) => {
 /**
  * Creates a git project from a Git account's repository, and maps it to that
  * account (and a profile, and gh/glab for its jobs, when asked), so clones,
- * fetches and pushes use the account's credential.
+ * fetches and pushes use the account's credential. gh/glab are refused, before
+ * anything is created, unless the account mints their token for the
+ * repository.
  *
  * @param {GitImportDeps} deps - Services and host access
  * @param {z.input<typeof importSchema>} input - The account, the repository
@@ -427,6 +429,10 @@ export const importGitProject = async (deps, input) => {
   const data = parseInput(importSchema, input, 'import');
   const account = await deps.services.git.getAccount(data.account);
   const source = await cloneUrl(deps, account, data.repo);
+  if (data.tools) {
+    assertJobTools({ account, repo: parseRemote(source) });
+  }
+
   const project = await deps.services.projects.create({
     name: data.name,
     sourceKind: 'git',

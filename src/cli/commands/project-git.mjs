@@ -1,5 +1,6 @@
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { jobToolsCell } from './git-accounts.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -37,6 +38,7 @@ const ACCOUNT_COLUMNS = [
   { key: 'type', from: 'hostType' },
   { key: 'method' },
   { key: 'lists', format: 'yesNo' },
+  { key: 'tools', get: jobToolsCell },
 ];
 
 /**

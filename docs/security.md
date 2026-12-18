@@ -697,9 +697,17 @@ Who sees what:
     branches through the API. Protect the default branch, and turn `tools` on only for projects
     whose jobs should open merge requests.
 
-  `tools` is refused at `git map set` unless the account the project resolves to (its own, or its
-  host's default) is a GitHub App or a GitLab token or OAuth account. If the host default changes
-  later to another method, jobs run without gh/glab and their log says why.
+  `tools` is refused at `git map set` and at a Git import unless the project has a remote
+  repository and the account it resolves to (its own, or its host's default) is a GitHub App or a
+  GitLab token or OAuth account on that repository's host, and unless that account's last test
+  found the App's Pull requests permission or the token's `api` scope, when it recorded them. A
+  GitLab OAuth account also needs a test that read its scopes: a device sign-in asks for
+  `read_user write_repository` unless `--scope` says otherwise, so it has no `api` by default. The
+  dashboard offers gh or glab by the account picked and clears the option whenever a change of
+  account changes the CLI, so going from gh to glab, whose token can write to unprotected branches,
+  is never carried over. Each job checks the same rule again: if the host default changes later,
+  or a test finds the scope or permission gone, jobs run without gh/glab, their log says why, and
+  the dashboard's Repositories tab and `git map ls` mark the project `gh/glab off`.
 
 - **Signing**: `ssh` and `gpg` profiles keep their private key in the store. A job's git runs
   `vespiary git-sign`, which sends the commit to `POST /api/v1/git/sign` with the job's own token

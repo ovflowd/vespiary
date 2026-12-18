@@ -183,12 +183,13 @@ export const useSubmit = (action, options = {}) => {
 };
 
 /**
- * Form state as one object, with a change-handler factory per field.
+ * Form state as one object, with a change-handler factory per field, and an
+ * update of the whole draft for a change that moves several fields at once.
  *
  * @template {Record<string, unknown>} T
  * @param {T} initial - The starting values
- * @returns {[T, <K extends keyof T>(key: K) => (value: T[K]) => void]} The
- * values, and a factory of field change handlers
+ * @returns {[T, <K extends keyof T>(key: K) => (value: T[K]) => void, (change: (current: T) => T) => void]}
+ * The values, a factory of field change handlers, and the update
  */
 export const useDraft = initial => {
   const [draft, setDraft] = useState(initial);
@@ -202,5 +203,5 @@ export const useDraft = initial => {
   const set = key => value =>
     setDraft(current => ({ ...current, [key]: value }));
 
-  return [draft, set];
+  return [draft, set, setDraft];
 };

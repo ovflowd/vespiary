@@ -241,7 +241,8 @@ vespiary projects import git:work octo/site --branch main --push --profile bot
 ```
 
 The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
-URL for a key) and is mapped to it, with the profile and `--tools` given. Token and OAuth accounts
+URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything is
+created, unless the account can give jobs gh or glab, as for `git map set`). Token and OAuth accounts
 list what the credential reaches on GitHub, GitLab (projects with Developer access) and Gitea or
 Forgejo; a GitHub App lists every installation's repositories, with a read-only token minted for the
 listing and revoked right after. The list is cached ten minutes per account (`--refresh` asks
@@ -361,8 +362,15 @@ vespiary git map ls
 
 `git accounts test` and `git profiles check` exit 1 when the check fails and list the permissions
 missing for that host and method. `git doctor` shows the stored results without asking the hosts.
-`--tools` needs the project's account (its own or its host's default) to be a GitHub App or a
-GitLab token or OAuth account, and signs gh or glab in only for read-write jobs.
+`--tools` needs the project's account (its own or its host's default) to be a GitHub App, which
+gives jobs gh, or a GitLab token or OAuth account, which gives them glab, on the host of the
+project's repository: the `tools` column of `git accounts ls` says which. Any other account is
+refused with the reason, and so is one whose last test found it without the App's Pull requests
+permission or the token's `api` scope. A GitLab OAuth account needs `git accounts test` first, to
+read its scopes, and for glab a sign-in with `git accounts login --scope "api read_user
+write_repository"`. The `tools` column of `git map ls` shows the CLI a project's jobs get, or
+`gh/glab off` when its account cannot mint the token. gh or glab are signed in only for read-write
+jobs.
 
 ## `vespiary init`
 

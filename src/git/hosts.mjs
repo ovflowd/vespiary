@@ -110,29 +110,62 @@ const githubExpiry = header => {
 };
 
 /**
- * Who a GitLab token belongs to, with its scopes and expiry.
+ * The scopes and expiry of a GitLab token. An OAuth token is described by
+ * the host's `/oauth/token/info`, not by `/personal_access_tokens/self`,
+ * which answers for personal, group and project access tokens only. An OAuth
+ * token's expiry stays the one its sign-in recorded.
  *
  * @param {HostDeps} deps - fetch
- * @param {string} base - The API base
+ * @param {GitAccount} account - The account
  * @param {string} token - The token
- * @returns {Promise<Whoami>} The user
+ * @returns {Promise<Pick<Whoami, 'scopes' | 'expiresAt'>>} What the host
+ * says, null where it says nothing
  */
-const gitlabWhoami = async (deps, base, token) => {
-  const user = await hostRequest(deps.fetch, `${base}/user`, { token });
-  expectOk(user, 'GET /user');
+const gitlabTokenInfo = async (deps, account, token) => {
+  if (account.method === 'oauth') {
+    const info = await hostRequest(
+      deps.fetch,
+      `${webBase(account)}/oauth/token/info`,
+      { token }
+    );
+    const scopes = info.status === 200 ? info.body?.scope : null;
+
+    return { scopes: Array.isArray(scopes) ? scopes : null, expiresAt: null };
+  }
+
   const self = await hostRequest(
     deps.fetch,
-    `${base}/personal_access_tokens/self`,
+    `${requireApi(account)}/personal_access_tokens/self`,
     { token }
   );
   const known = self.status === 200;
   const expires = known ? self.body?.expires_at : null;
 
   return {
-    login: String(user.body?.username ?? ''),
-    userId: user.body?.id === undefined ? null : String(user.body.id),
     scopes: known ? (self.body?.scopes ?? null) : null,
     expiresAt: expires ? Date.parse(`${expires}T00:00:00Z`) : null,
+  };
+};
+
+/**
+ * Who a GitLab token belongs to, with its scopes and expiry.
+ *
+ * @param {HostDeps} deps - fetch
+ * @param {GitAccount} account - The account
+ * @param {string} token - The token
+ * @returns {Promise<Whoami>} The user
+ */
+const gitlabWhoami = async (deps, account, token) => {
+  const user = await hostRequest(deps.fetch, `${requireApi(account)}/user`, {
+    token,
+  });
+  expectOk(user, 'GET /user');
+  const info = await gitlabTokenInfo(deps, account, token);
+
+  return {
+    login: String(user.body?.username ?? ''),
+    userId: user.body?.id === undefined ? null : String(user.body.id),
+    ...info,
   };
 };
 
@@ -147,7 +180,7 @@ const gitlabWhoami = async (deps, base, token) => {
 export const whoami = async (deps, account, token) => {
   const base = requireApi(account);
   if (account.hostType === 'gitlab') {
-    const user = await gitlabWhoami(deps, base, token);
+    const user = await gitlabWhoami(deps, account, token);
 
     return user;
   }

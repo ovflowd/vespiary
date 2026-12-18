@@ -1,17 +1,17 @@
 import { z } from 'zod';
 
 import { audit, authOf, validate } from '#api/helpers.mjs';
-import { invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { checkProfile, testAccount } from './checks.mjs';
-import { resolveProject, toolsMintable } from './grant.mjs';
+import { resolveAccount, resolveProject } from './grant.mjs';
 import {
   accountInput,
   deviceBody,
   hostTypeOf,
   profileInput,
 } from './inputs.mjs';
+import { accountView, assertJobTools, projectJobTools } from './job-tools.mjs';
 import { keyTools } from './keys.mjs';
 import { parseRemote } from './remote.mjs';
 
@@ -70,7 +70,8 @@ const checkDeps = ctx => ({
 });
 
 /**
- * Every project with the account and profile it resolves to, and why.
+ * Every project with the account and profile it resolves to, and why, and
+ * what gh or glab its jobs can get with that account.
  *
  * @param {GitRouteContext} ctx - The route context
  * @returns {Promise<unknown[]>} One row per project
@@ -91,6 +92,7 @@ export const projectRows = async ctx => {
       profileId: resolution.profile?.id ?? null,
       profileFrom: resolution.profileFrom,
       tools: resolution.tools,
+      jobTools: projectJobTools(resolution),
     });
   }
 
@@ -118,7 +120,7 @@ const addAccount = async (ctx, request, reply) => {
   });
   reply.status(201);
 
-  return publicView(account);
+  return accountView(account);
 };
 
 /**
@@ -138,7 +140,7 @@ const updateAccount = async (ctx, request) => {
     data: { fields: Object.keys(patch) },
   });
 
-  return publicView(account);
+  return accountView(account);
 };
 
 /**
@@ -316,18 +318,12 @@ const setMapping = async (ctx, request) => {
     // default, as the grant resolves it.
     const repo =
       project.sourceKind === 'git' ? parseRemote(project.source) : null;
-    let account = null;
-    if (body.account) {
-      account = await ctx.services.git.getAccount(body.account);
-    } else if (repo) {
-      account = await ctx.services.git.defaultAccount(repo.host);
-    }
-
-    if (!account || !toolsMintable(account)) {
-      throw invalid(
-        'gh/glab in jobs get only short-lived tokens: map a GitHub App account, or a GitLab token that can mint project access tokens'
-      );
-    }
+    const { account } = await resolveAccount(
+      ctx.services,
+      { accountId: body.account },
+      repo
+    );
+    assertJobTools({ account, repo });
   }
 
   const mapping = await ctx.services.git.setMapping(project.id, {
@@ -376,7 +372,7 @@ const removeMapping = async (ctx, request, reply) => {
 const listAccounts = async ctx => {
   const accounts = await ctx.services.git.listAccounts();
 
-  return { accounts: accounts.map(publicView) };
+  return { accounts: accounts.map(accountView) };
 };
 
 /**

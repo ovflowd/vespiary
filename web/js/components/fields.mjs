@@ -139,14 +139,14 @@ export const SelectField = props =>
   <//>`;
 
 /**
- * A checkbox with its label and hint.
+ * A checkbox with its label and hint. A disabled one says why in its hint.
  *
  * @param
- * {{ label: Markup, hint?: Markup, checked: boolean, onChange: (checked: boolean) => void }}
- * props - Label, hint, state and change handler
+ * {{ label: Markup, hint?: Markup, checked: boolean, onChange: (checked: boolean) => void, disabled?: boolean }}
+ * props - Label, hint, state, change handler and whether it can be changed
  * @returns {Markup} The field
  */
-export const CheckField = ({ label, hint, checked, onChange }) => {
+export const CheckField = ({ label, hint, checked, onChange, disabled }) => {
   const id = usePrefixedId('check');
 
   return html`<div class="field">
@@ -155,6 +155,7 @@ export const CheckField = ({ label, hint, checked, onChange }) => {
         id=${id}
         type="checkbox"
         checked=${checked}
+        disabled=${disabled}
         aria-describedby=${hint ? `${id}-hint` : undefined}
         onChange=${(/** @type {Event} */ event) => onChange(/** @type {HTMLInputElement} */ (event.currentTarget).checked)}
       />

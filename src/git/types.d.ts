@@ -69,6 +69,22 @@ export interface GitProfileRecord extends GitProfile {
   secretRef: string | null;
 }
 
+/**
+ * What would let jobs get gh or glab: another account (one that can mint
+ * their token, on the repository's host), granting the account what its last
+ * test found missing, or a test that reads its scopes.
+ */
+export type JobToolsFix = 'connect' | 'grant' | 'test';
+
+/**
+ * What gh or glab the jobs of a project cloned with an account can get: the
+ * CLI whose token the account mints, or why it mints none and what would fix
+ * that (null when no account can, as for a project without a remote).
+ */
+export type JobTools =
+  | { cli: 'gh' | 'glab'; reason: null; fix: null }
+  | { cli: null; reason: string; fix: JobToolsFix | null };
+
 export interface GitMapping {
   projectId: string;
   accountId: string | null;

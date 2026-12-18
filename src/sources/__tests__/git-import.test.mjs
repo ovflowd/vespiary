@@ -73,8 +73,9 @@ describe('importing from Git accounts', () => {
       secret: 'github_pat_x',
     });
 
-    const sources = await gitSources(deps);
-    assert.equal(/** @type {any} */ (sources[0]).lists, true);
+    const sources = /** @type {any[]} */ (await gitSources(deps));
+    assert.equal(sources[0].lists, true);
+    assert.equal(sources[0].jobTools.cli, null, 'a token gives jobs nothing');
     assert.doesNotMatch(JSON.stringify(sources), /github_pat_x|secretRef/);
 
     const all = await accountRepos(deps, 'pat');
@@ -98,17 +99,28 @@ describe('importing from Git accounts', () => {
       defaultBranch: 'main',
     });
 
+    await assert.rejects(
+      importGitProject(deps, {
+        account: 'pat',
+        repo: 'octo/site',
+        name: 'site',
+        tools: true,
+      }),
+      /GitHub App, or a GitLab token .*: pat is a personal access token/
+    );
+    const before = await t.services.projects.list();
+    assert.deepEqual(before, [], 'a refused import creates no project');
     const project = await importGitProject(deps, {
       account: 'pat',
       repo: 'octo/site',
       name: 'site',
       branch: 'next',
-      tools: true,
     });
     assert.equal(project.source, 'https://github.com/octo/site.git');
     assert.equal(project.defaultBranch, 'next');
     const mapping = await t.services.git.getMapping(project.id);
-    assert.equal(mapping?.tools, true);
+    assert.equal(mapping?.accountId, sources[0]?.id);
+    assert.equal(mapping?.tools, false);
     await assert.rejects(
       importGitProject(deps, { account: 'pat', repo: 'octo/gone', name: 'x' }),
       /does not reach octo\/gone/
@@ -159,6 +171,26 @@ describe('importing from Git accounts', () => {
     assert.deepEqual(minted[0]?.body, { permissions: { metadata: 'read' } });
     const revoked = host.calls.filter(call => call.method === 'DELETE');
     assert.equal(revoked.length, 2);
+
+    const project = await importGitProject(depsWith(host), {
+      account: 'app',
+      repo: 'org/one',
+      name: 'one',
+      tools: true,
+    });
+    const mapping = await t.services.git.getMapping(project.id);
+    assert.equal(mapping?.tools, true, 'an App gives jobs gh');
+    await assert.rejects(
+      importGitProject(depsWith(host), {
+        account: 'app',
+        repo: 'https://gitlab.com/org/other.git',
+        name: 'other',
+        tools: true,
+      }),
+      /app is an account on github\.com, and the repository is on gitlab\.com/
+    );
+    const other = await t.services.projects.list();
+    assert.ok(!other.some(item => item.name === 'other'), 'nothing created');
   });
 
   it('asks for a URL from accounts without a listing', async () => {

@@ -384,6 +384,45 @@ describe('git grants', () => {
     assert.ok(lifetime > 24 * 60 * 60 * 1000, `lifetime ${lifetime} ms`);
   });
 
+  it('mints nothing for an account the settings would refuse now, and says why', async () => {
+    await using t = await createTestServices();
+    const project = await t.services.projects.create({
+      name: 'lab',
+      sourceKind: 'git',
+      source: 'https://gitlab.com/group/lab.git',
+    });
+    const host = createFakeHost({});
+    await t.services.git.createAccount({
+      label: 'signin',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'oauth',
+      clientId: 'c',
+      secret: JSON.stringify({
+        accessToken: 'gloas-x',
+        refreshToken: null,
+        clientSecret: null,
+      }),
+      isDefault: true,
+    });
+    await t.services.git.setMapping(project.id, { tools: true });
+    const grant = await buildGrant(
+      {
+        services: t.services,
+        host: { fetch: host.fetch, now: Date.now },
+        log: silent,
+      },
+      { jobId: 'j_signin', projectId: project.id, purpose: 'job', mode: 'rw' }
+    );
+    assert.equal(grant.tools, null);
+    assert.equal(grant.transport?.kind, 'https', 'the clone still works');
+    assert.match(
+      grant.notes[0] ?? '',
+      /GitLab token .*: signin is a GitLab sign-in, and no test has shown it has the api scope/
+    );
+    assert.equal(host.calls.length, 0, 'no token was minted');
+  });
+
   it('runs the job without glab when the host refuses to mint its token', async () => {
     await using t = await createTestServices();
     const project = await t.services.projects.create({
