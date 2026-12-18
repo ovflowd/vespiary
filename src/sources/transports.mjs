@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
+import { formatHost } from '#core/net.mjs';
 
 import { INSPECT_BATCH, PROBE_TIMEOUT_MS } from './constants.mjs';
 import { parseLongLines, parseLongListing } from './listing.mjs';
@@ -33,14 +34,6 @@ import {
  */
 
 /**
- * The host as ssh tools take it: an IPv6 literal in brackets.
- *
- * @param {string} host - The host
- * @returns {string} The destination
- */
-const destination = host => (host.includes(':') ? `[${host}]` : host);
-
-/**
  * Runs an sftp batch file against the remote.
  *
  * @param {RemoteOp} op - The tools, the remote and the run files
@@ -61,7 +54,7 @@ const sftpBatch = async (op, lines, call) => {
       '-b',
       batch,
       '--',
-      destination(op.remote.host),
+      formatHost(op.remote.host),
     ],
     env: sshEnv(op.tools, op.files),
     timeoutMs: call.timeoutMs,
@@ -226,7 +219,7 @@ const remoteShell = async (op, command, call) => {
       ...sshOptions(op.remote, op.files),
       '-T',
       '--',
-      destination(op.remote.host),
+      formatHost(op.remote.host),
       command,
     ],
     env: sshEnv(op.tools, op.files),
@@ -266,7 +259,7 @@ const scpCopy = async (op, paths, call) => {
  * @returns {string} `host:'path'`
  */
 const scpTarget = (op, path) =>
-  `${destination(op.remote.host)}:${quoteShellArg(path)}`;
+  `${formatHost(op.remote.host)}:${quoteShellArg(path)}`;
 
 /**
  * SCP, for servers without the SFTP subsystem: the remote shell lists,

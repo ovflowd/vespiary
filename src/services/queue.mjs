@@ -38,7 +38,7 @@ import { bindOperations } from './utils.mjs';
  * @param {number} attempt - The attempts made so far
  * @returns {number} The delay in ms
  */
-export const defaultBackoffMs = attempt =>
+const defaultBackoffMs = attempt =>
   Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempt - 1), BACKOFF_MAX_MS);
 
 /**

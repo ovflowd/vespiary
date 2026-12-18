@@ -117,7 +117,7 @@ export const formatPercent = value =>
  * @param {unknown} value - The flag
  * @returns {string} `yes` or `no`
  */
-export const formatYesNo = value => (value ? 'yes' : 'no');
+const formatYesNo = value => (value ? 'yes' : 'no');
 
 /**
  * A flag that only shows when it is set.
@@ -125,7 +125,7 @@ export const formatYesNo = value => (value ? 'yes' : 'no');
  * @param {unknown} value - The flag
  * @returns {string} `yes`, or empty
  */
-export const formatFlag = value => (value ? 'yes' : '');
+const formatFlag = value => (value ? 'yes' : '');
 
 /**
  * A provider with its model, as `--provider` takes it.

@@ -33,7 +33,7 @@ const STATIC_ROUTE = { config: { rateLimit: false } };
  * @param {string} source - The source to allow, e.g. `'sha256-…'`
  * @returns {string} The policy with the source allowed
  */
-export const allowScriptHash = (policy, source) =>
+const allowScriptHash = (policy, source) =>
   allowSource(policy, 'script-src', source);
 
 /**

@@ -112,7 +112,7 @@ export const messageUsageFields = usage => ({
  * @returns {UsageEntry[] | null} One entry per model, or null when the map is
  * absent or empty
  */
-export const modelUsageEntries = modelUsage => {
+const modelUsageEntries = modelUsage => {
   if (!modelUsage || typeof modelUsage !== 'object') {
     return null;
   }

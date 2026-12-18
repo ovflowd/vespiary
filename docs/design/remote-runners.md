@@ -205,5 +205,4 @@ an OS upgrade or a separate 24.04 VM first.
 | Store and service         | `src/store/migrations/004_runners.mjs`, `src/services/runners.mjs`                                                                                                 |
 | MCP                       | `src/mcp/tools/runners.mjs`, the `own`, `ask` and `runner` access classes                                                                                          |
 | CLI and dashboard         | `src/cli/commands/runners.mjs`, `vespiary install runners`, `web/js/pages/runners.mjs`                                                                             |
-| Node capability hook      | `src/runners/capability.mjs`: a node's pools, state and size for the nodes view                                                                                    |
 | Tests                     | `src/runners/__tests__`, `src/services/__tests__/runners.test.mjs`, `src/mcp/__tests__/runner-role.test.mjs`, fake runner `src/__tests__/fixtures/fake-runner.mjs` |

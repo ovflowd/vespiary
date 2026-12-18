@@ -55,7 +55,7 @@ export const nodeTag = name =>
  * @param {{ arch: string, node: string }} host - The architecture and node
  * @returns {string[]} The labels
  */
-export const runnerLabels = (options, host) => [
+const runnerLabels = (options, host) => [
   ...new Set([
     ...BASE_LABELS,
     host.arch === 'x64' ? 'X64' : 'ARM64',

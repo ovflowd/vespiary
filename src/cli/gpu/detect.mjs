@@ -1,6 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
-
-import { pathExists } from '#core/fs.mjs';
+import { gidOrNull, pathExists, readFileOrNull } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
@@ -41,39 +39,6 @@ const probe = (command, args, env) =>
     env: minimalEnv(env),
     timeoutMs: GPU_DETECT_TIMEOUT_MS,
   });
-
-/**
- * A file's text, or null when it cannot be read. Follows links:
- * /etc/os-release is usually one.
- *
- * @param {string} path - The file
- * @returns {Promise<string | null>} The text
- */
-const readOrNull = async path => {
-  try {
-    const text = await readFile(path, 'utf8');
-
-    return text;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * The gid that owns a path, or null when it is missing.
- *
- * @param {string} path - The path
- * @returns {Promise<number | null>} The gid
- */
-const gidOrNull = async path => {
-  try {
-    const info = await stat(path);
-
-    return info.gid;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * One key of /etc/os-release, unquoted.
@@ -237,7 +202,9 @@ const NO_CGROUPS = /^\s*no-cgroups\s*=\s*true\s*$/m;
  */
 const nvidiaHost = async (deps, { smi, pci }) => {
   const ctk = await probe('nvidia-ctk', ['--version'], deps.env);
-  const config = await (deps.readText ?? readOrNull)(NVIDIA_TOOLKIT.ctkConfig);
+  const config = await (deps.readText ?? readFileOrNull)(
+    NVIDIA_TOOLKIT.ctkConfig
+  );
 
   return {
     vendor: 'nvidia',
@@ -292,7 +259,7 @@ export const detectGpuHost = async deps => {
     return host;
   }
 
-  const readText = deps.readText ?? readOrNull;
+  const readText = deps.readText ?? readFileOrNull;
   const exists = deps.exists ?? pathExists;
   const osRelease = await readText('/etc/os-release');
   host.distro = parseOsRelease(osRelease);

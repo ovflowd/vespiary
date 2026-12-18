@@ -26,8 +26,7 @@ const DRIVE = /^[A-Za-z]:/;
  * @param {NodeJS.Platform} platform - The platform
  * @returns {boolean} True on win32 and darwin
  */
-export const foldsCase = platform =>
-  platform === 'win32' || platform === 'darwin';
+const foldsCase = platform => platform === 'win32' || platform === 'darwin';
 
 /**
  * The path module of a platform, so Windows rules can be tested anywhere.

@@ -6,6 +6,7 @@ import {
   FILE_MODES,
   MAX_FILE_BYTES,
 } from '#cluster/files/constants.mjs';
+import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
 import { STORE_DRIVERS } from '#store/constants.mjs';
 
 import {
@@ -72,7 +73,7 @@ const executorSchema = z
       .max(32)
       .nullable()
       .default(null),
-    agentSocket: z.string().min(1).default('/run/vespiary-agent/launch.sock'),
+    agentSocket: z.string().min(1).default(DEFAULT_AGENT_SOCKET),
   })
   .prefault({});
 

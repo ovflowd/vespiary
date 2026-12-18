@@ -96,7 +96,7 @@ export const commandSegments = parts =>
  * @param {string} segment - A trimmed segment
  * @returns {boolean} Whether it only reads text
  */
-export const readonlyTextSegment = segment => {
+const readonlyTextSegment = segment => {
   if (EXEC_CONSTRUCT.test(segment)) {
     return false;
   }

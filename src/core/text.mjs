@@ -24,3 +24,17 @@ export const truncate = (text, limit) =>
  */
 export const namesById = items =>
   new Map(items.map(item => [item.id, item.name]));
+
+/**
+ * Parses JSON, or gives null for an empty or non-JSON string.
+ *
+ * @param {string} text - The text, such as a response body
+ * @returns {any} The parsed value, or null
+ */
+export const parseJsonOrNull = text => {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+};

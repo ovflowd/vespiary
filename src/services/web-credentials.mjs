@@ -21,7 +21,7 @@ export const credentialSchema = z.strictObject({
   aaguid: z.string().min(1).max(64).nullable().optional(),
 });
 
-export const credentialUpdateSchema = z
+const credentialUpdateSchema = z
   .strictObject({
     userLabel: passkeyLabel.optional(),
     personId: personId.optional(),
@@ -213,7 +213,7 @@ export const touchCredential = async ({ store, clock }, id, counter) => {
  * and the command that may remove it anyway
  * @returns {Promise<void>}
  */
-export const assertPasskeysLeft = async ({ store }, removing, message) => {
+const assertPasskeysLeft = async ({ store }, removing, message) => {
   const row = await store.get('SELECT COUNT(*) AS n FROM webauthn_credentials');
 
   if (removing > 0 && Number(row?.n) <= removing) {

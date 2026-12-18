@@ -36,7 +36,7 @@ import {
  * @param {Row} row - The row
  * @returns {VespiaryEvent} The event
  */
-export const toEvent = row => ({
+const toEvent = row => ({
   id: Number(row.id),
   at: Number(row.at),
   type: row.type,

@@ -14,7 +14,7 @@ import { orchestratorOf, runnerLayout } from '../manifest.mjs';
 export const RUNNER_CREDENTIALS_DIR = '/run/vespiary-runners';
 
 /** The largest secret or work order root accepts: both are a few kB. */
-export const CREDENTIAL_MAX_BYTES = 65_536;
+const CREDENTIAL_MAX_BYTES = 65_536;
 
 /**
  * The orchestrator's copy of its kind's environment secret.
@@ -24,15 +24,6 @@ export const CREDENTIAL_MAX_BYTES = 65_536;
  */
 export const orchestratorSecretFile = kind =>
   join(RUNNER_CREDENTIALS_DIR, `${kind}.secret`);
-
-/**
- * A slot's copy of its work order.
- *
- * @param {number | string} n - The slot, or `%i` in a unit
- * @returns {string} The file
- */
-export const slotOrderFile = n =>
-  join(RUNNER_CREDENTIALS_DIR, `slot-${n}.order`);
 
 /**
  * The common part of `runner-credential`: arguments, the root-only spool

@@ -32,7 +32,7 @@ export const sshPublicKey = z
     'an SSH public key line'
   );
 
-export const accountFields = {
+const accountFields = {
   label,
   host: hostName,
   hostType: z.enum(HOST_TYPES),
@@ -91,7 +91,7 @@ export const githubUser = z
     'a GitHub username: letters, digits and hyphens (an Enterprise Managed User, whose login has an underscore, cannot be checked without a token)'
   );
 
-export const profileFields = {
+const profileFields = {
   name: label,
   userName: z.string().trim().min(1).max(200),
   userEmail: email,

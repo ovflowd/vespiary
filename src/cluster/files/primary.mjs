@@ -26,10 +26,10 @@ import {
  */
 
 /** Where the primary keeps each node's narrowing of what it shares. */
-export const FILES_POLICY_NS = 'node-files';
+const FILES_POLICY_NS = 'node-files';
 
 /** @type {FilesPolicy} */
-export const DEFAULT_FILES_POLICY = Object.freeze({
+const DEFAULT_FILES_POLICY = Object.freeze({
   readFetch: 'ask',
   outboxFetch: 'auto',
   writes: 'ask',

@@ -58,7 +58,7 @@ const NOT_INSTALLED = {
  * pool, the instance and the MCP endpoint
  * @returns {string} The file
  */
-export const renderCodexConfig = ({ pool, n, mcpUrl }) =>
+const renderCodexConfig = ({ pool, n, mcpUrl }) =>
   [
     `# Written by Vespiary for ${pool.name}/${n}; replaced on every start.`,
     'cli_auth_credentials_store = "file"',

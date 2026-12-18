@@ -16,7 +16,7 @@ import { waitingFileRoutes } from './waiting-routes.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 /** The largest file an admin uploads to drop on a node, in one request. */
-export const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 const rootName = z.string().min(1).max(32);
 const relPath = z.string().max(1024);
@@ -221,7 +221,7 @@ const setPolicy = async (ctx, request) => {
  *
  * @returns {RouteSpec<ModuleContext>[]} The routes
  */
-export const nodeFileRoutes = () => {
+const nodeFileRoutes = () => {
   const admin = requireAdmin();
 
   return [

@@ -25,7 +25,7 @@ import { orchestratorOfActor } from './instances.mjs';
  * @param {string} id - Its id
  * @returns {string} The lease name
  */
-export const claimName = (kind, id) => `${CLAIM_PREFIX}${kind}:${id}`;
+const claimName = (kind, id) => `${CLAIM_PREFIX}${kind}:${id}`;
 
 /**
  * The pause every eligible orchestrator is in, the one that resets first; null

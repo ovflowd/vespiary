@@ -11,7 +11,7 @@ import { codexLayout } from './manifest.mjs';
 export const CODEX_CREDENTIALS_DIR = '/run/vespiary-codex';
 
 /** The largest token file root accepts: one line of a few hundred bytes. */
-export const CODEX_TOKEN_MAX_BYTES = 4096;
+const CODEX_TOKEN_MAX_BYTES = 4096;
 
 /**
  * Runs as root first (ExecStartPre=+) and gives systemd the instance's MCP

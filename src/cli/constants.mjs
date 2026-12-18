@@ -253,7 +253,7 @@ export const SYSTEM_BIN_DIRS = Object.freeze([
   '/bin',
 ]);
 
-export const SANDBOX = Object.freeze([
+const SANDBOX = Object.freeze([
   'NoNewPrivileges=yes',
   'ProtectSystem=full',
   'ProtectKernelTunables=yes',

@@ -18,7 +18,7 @@ export const SHORT_RATE_LIMIT_PATTERN =
  * Failures that last until the account's quota resets: Claude's weekly and
  * 5-hour limits, Codex's usage limit, an exhausted quota.
  */
-export const USAGE_LIMIT_PATTERN =
+const USAGE_LIMIT_PATTERN =
   /usage limit|(?:weekly|5-hour|session|opus|daily|monthly) limit|hit your (?:\w+ )?limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota/i;
 
 /** How long a usage limit is assumed to last when its notice gives no reset. */

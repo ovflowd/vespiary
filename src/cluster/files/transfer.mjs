@@ -30,7 +30,7 @@ import { sha256File } from './roots.mjs';
  * @param {string} name - The name the node gave
  * @returns {string} The safe name, at most 100 characters
  */
-export const safeName = name => {
+const safeName = name => {
   const cleaned = basename(name)
     .replaceAll(/[^A-Za-z0-9._ -]/g, '_')
     .replace(/^\.+/, '_')

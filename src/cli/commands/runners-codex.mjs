@@ -5,6 +5,7 @@ import { unavailable } from '#core/errors.mjs';
 import { enc, examples, intArg } from '../arguments.mjs';
 import { LOGIN_POLL_MS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { tell } from '../output.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -29,22 +30,6 @@ const parseInstance = target => {
   return match
     ? { pool: String(match[1]), slot: Number(match[2]) }
     : { pool: target, slot: undefined };
-};
-
-/**
- * Writes a line that is not the result: to stderr under `--json`, so stdout
- * stays one JSON document.
- *
- * @param {CommandContext} ctx - The command context
- * @param {string} text - The line
- * @returns {void}
- */
-const tell = (ctx, text) => {
-  if (ctx.out.json) {
-    ctx.io.stderr.write(`${text}\n`);
-  } else {
-    ctx.out.line(text);
-  }
 };
 
 /**

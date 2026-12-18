@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -213,7 +213,23 @@ describe('system package updates', () => {
     );
     assert.equal(approval.detail.node, nodeId);
 
-    await new Promise(resolve => setTimeout(resolve, 150));
+    let checked = 0;
+    const get = daemon.services.approvals.get.bind(daemon.services.approvals);
+    const spy = mock.method(
+      daemon.services.approvals,
+      'get',
+      async (/** @type {string} */ id) => {
+        const found = await get(id);
+        if (id === request.approval.id) {
+          checked += 1;
+        }
+        return found;
+      }
+    );
+    await waitUntil(() => checked >= 2 || deps.started.length > 0, {
+      what: 'two work rounds that see the pending approval',
+    });
+    spy.mock.restore();
     assert.equal(deps.started.length, 0, 'the helper waits for the approval');
     const waiting = await daemon.services.nodes.get(nodeId);
     assert.equal(waiting.draining, false, 'nor is the node drained yet');

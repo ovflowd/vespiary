@@ -1,14 +1,13 @@
 import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { lstatOrNull, pathExists } from '#core/fs.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 
 import {
   inUse,
   isDirectory,
   listDirs,
-  lstatOrNull,
   newestMtime,
   safeRemoveTree,
   treeSize,

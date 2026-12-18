@@ -284,7 +284,7 @@ export const agentGit = grant => ({
  * @param {GitGrant} grant - The job's grant
  * @returns {GitConfigPair[]} `user.name` and `user.email`, or none
  */
-export const identityConfig = grant =>
+const identityConfig = grant =>
   grant.identity
     ? [
         ['user.name', grant.identity.name],

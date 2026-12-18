@@ -92,7 +92,7 @@ const usable = name =>
  * @param {string} letters - The nine permission letters
  * @returns {number} The mode, 0 to 0o777
  */
-export const permissionBits = letters =>
+const permissionBits = letters =>
   PERMISSION_BITS.reduce((mode, bit, index) => {
     const letter = letters[index] ?? '-';
 

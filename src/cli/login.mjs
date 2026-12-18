@@ -5,6 +5,7 @@ import { LOGIN_POLL_MS } from './constants.mjs';
 import { readSecret } from './input.mjs';
 import { onInterrupt } from './interrupt.mjs';
 import { isInteractive } from './io.mjs';
+import { tell } from './output.mjs';
 import { CliExit } from './prompts.mjs';
 import { printSignInQr } from './sign-in-qr.mjs';
 
@@ -15,22 +16,6 @@ const FINAL_STATES = new Set(['done', 'failed', 'expired', 'cancelled']);
 
 /** Exit code of a command stopped with Ctrl-C. */
 const INTERRUPTED = 130;
-
-/**
- * Prints a line meant for the person signing in: stdout normally, stderr with
- * `--json` so stdout stays one JSON document.
- *
- * @param {CommandContext} ctx - The command context
- * @param {string} text - The line
- * @returns {void}
- */
-const tell = (ctx, text) => {
-  if (ctx.out.json) {
-    ctx.io.stderr.write(`${text}\n`);
-  } else {
-    ctx.out.line(text);
-  }
-};
 
 /** States in which a sign-in waits for the person. */
 const WAITING_STATES = new Set(['waiting_for_user', 'waiting_for_code']);

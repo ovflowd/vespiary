@@ -55,7 +55,7 @@ const lastTest = z.object({
  * @returns {{ group: IntegrationGroup, ref: string }} Its parts
  * @throws {VespiaryError} E_INVALID for anything else
  */
-export const parseIntegrationId = id => {
+const parseIntegrationId = id => {
   const match = INTEGRATION_ID.exec(id);
 
   if (!match) {

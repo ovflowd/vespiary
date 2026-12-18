@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   mkdtempDisposable,
+  readdir,
   readFile,
   realpath,
   stat,
@@ -252,10 +253,19 @@ describe('claude first-run seeding', () => {
   });
 
   it('does nothing without HOME or CLAUDE_CONFIG_DIR', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
+    const dirs = await layout(temp.path);
     await seedClaudeInteractive({
-      cwd: '/srv/orchestrator',
+      cwd: dirs.cwd,
       env: {},
-      vespiaryHome: '/srv',
+      vespiaryHome: dirs.vespiaryHome,
     });
+    const files = await readdir(temp.path, { recursive: true });
+    assert.deepEqual(files.toSorted(), [
+      'home',
+      'vespiary',
+      join('vespiary', 'accounts'),
+      join('vespiary', 'accounts', 'acc_1'),
+    ]);
   });
 });

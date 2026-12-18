@@ -155,7 +155,7 @@ export const parseCredential = secret => {
  * @param {GithubCredential} credential - The credential
  * @returns {boolean} True for a classic token
  */
-export const isClassicToken = credential =>
+const isClassicToken = credential =>
   credential.type === 'token' && /^gh[po]_/.test(credential.token);
 
 /**

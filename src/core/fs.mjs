@@ -1,6 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import {
+  access,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  stat,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
@@ -12,6 +21,7 @@ import {
   TEXT_FILE_MAX_BYTES,
 } from './constants.mjs';
 
+/** @import { Stats } from 'node:fs' */
 /**
  * @import {
  *   ChunkResult,
@@ -146,6 +156,73 @@ export const pathExists = async path => {
     }
 
     throw error;
+  }
+};
+
+/**
+ * Whether a path exists and this process can use it as asked. Any failure,
+ * a permission error included, counts as no.
+ *
+ * @param {string} path - The path
+ * @param {number} [mode] - The access to check, `F_OK` for existence
+ * @returns {Promise<boolean>} True when it can
+ */
+export const isAccessible = async (path, mode = constants.F_OK) => {
+  try {
+    await access(path, mode);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A file's text, or null when it cannot be read. Follows links, unlike
+ * `readTextFile`: files under /etc, /sys and /proc often are ones.
+ *
+ * @param {string} path - The file
+ * @returns {Promise<string | null>} The text
+ */
+export const readFileOrNull = async path => {
+  try {
+    const text = await readFile(path, 'utf8');
+
+    return text;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The `lstat` of a path, or null when it cannot be read.
+ *
+ * @param {string} path - Any path
+ * @returns {Promise<Stats | null>} Its stats
+ */
+export const lstatOrNull = async path => {
+  try {
+    const info = await lstat(path);
+
+    return info;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The gid that owns a path (following links), or null when it is missing.
+ *
+ * @param {string} path - The path
+ * @returns {Promise<number | null>} The gid
+ */
+export const gidOrNull = async path => {
+  try {
+    const info = await stat(path);
+
+    return info.gid;
+  } catch {
+    return null;
   }
 };
 

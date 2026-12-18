@@ -46,7 +46,7 @@ export const tokenScope = clientId => `${OAUTH_SCOPE_PREFIX}${clientId}`;
  * @param {OAuthClient} client - The client
  * @returns {string} The label
  */
-export const accessLabel = client => `oauth:${client.name} (${client.id})`;
+const accessLabel = client => `oauth:${client.name} (${client.id})`;
 
 /** What a token request for a client removed meanwhile is told. */
 const REMOVED = 'the client was removed: register again';

@@ -2,7 +2,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { DAY_MS, HOUR_MS, ID_PREFIX } from '#core/constants.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound, lstatOrNull } from '#core/fs.mjs';
 
 import {
   GZIP_MIN_BYTES,
@@ -15,7 +15,6 @@ import {
   gzipFile,
   inUse,
   listDirs,
-  lstatOrNull,
   newestMtime,
   safeRemoveTree,
   treeSize,

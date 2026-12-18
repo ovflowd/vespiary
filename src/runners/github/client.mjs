@@ -1,6 +1,7 @@
 import { createSign } from 'node:crypto';
 
 import { VespiaryError } from '#core/errors.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
   API_TIMEOUT_MS,
@@ -25,14 +26,6 @@ const MAX_MESSAGE = 300;
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 
 /**
- * Base64url of a string or buffer.
- *
- * @param {string | Buffer} value - The value
- * @returns {string} The encoding
- */
-const b64url = value => Buffer.from(value).toString('base64url');
-
-/**
  * A GitHub App's JWT: RS256, issued a minute in the past for clock skew and
  * valid for nine minutes, as GitHub allows ten at most.
  *
@@ -42,10 +35,12 @@ const b64url = value => Buffer.from(value).toString('base64url');
  */
 export const appJwt = (app, now) => {
   const iat = Math.floor(now / 1000) - 60;
-  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const payload = b64url(
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'RS256', typ: 'JWT' })
+  ).toString('base64url');
+  const payload = Buffer.from(
     JSON.stringify({ iat, exp: iat + 600 - 60, iss: String(app.appId) })
-  );
+  ).toString('base64url');
   const signer = createSign('RSA-SHA256');
 
   signer.update(`${header}.${payload}`);
@@ -158,20 +153,6 @@ const apiError = (what, response, { need, now }) => {
 };
 
 /**
- * A JSON body, or null when there is none or it is not JSON.
- *
- * @param {string} text - The body
- * @returns {any} The value
- */
-const parseBody = text => {
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
  * Sends one request and reads its JSON body. Network failures become
  * `E_UNAVAILABLE`; the credential is never part of a message.
  *
@@ -221,7 +202,7 @@ const send = async (deps, request) => {
   }
 
   const text = await response.text();
-  const body = parseBody(text);
+  const body = parseJsonOrNull(text);
 
   return { status: response.status, headers: response.headers, body };
 };

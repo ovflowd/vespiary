@@ -33,7 +33,7 @@ const ONE_SHOT_TTL_MS = 400 * DAY_MS;
  * @param {Approval} approval - The approval to spend
  * @returns {Promise<void>}
  */
-export const consume = async (call, approval) => {
+const consume = async (call, approval) => {
   const claim = await call.services.leases.acquire(
     `approval-use:${approval.id}`,
     randomToken(12),

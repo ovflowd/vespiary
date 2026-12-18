@@ -1,24 +1,11 @@
-import { lstat, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { lstatOrNull } from '#core/fs.mjs';
 
 import { MAX_WALK_ENTRIES, STAT_BLOCK_BYTES } from './constants.mjs';
 
 /** @import { Stats } from 'node:fs' */
-
-/**
- * Stats a path without following links.
- *
- * @param {string} path - The path
- * @returns {Promise<Stats | null>} Its stats, or null when it is gone or
- * unreadable
- */
-const tryLstat = async path => {
-  try {
-    return await lstat(path);
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The names in a directory, or none when it cannot be read.
@@ -50,7 +37,7 @@ export const directorySize = async dir => {
   const stack = [dir];
   while (stack.length > 0 && seen < MAX_WALK_ENTRIES) {
     const current = /** @type {string} */ (stack.pop());
-    const info = await tryLstat(current);
+    const info = await lstatOrNull(current);
     if (!info) {
       continue;
     }

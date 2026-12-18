@@ -62,7 +62,7 @@ export const parseProcStat = text => {
  * @param {string} [procRoot] - Where proc is mounted
  * @returns {Promise<ProcStat | null>} Its stat, or null when it does not exist
  */
-export const readProcStat = async (pid, procRoot = '/proc') => {
+const readProcStat = async (pid, procRoot = '/proc') => {
   try {
     const text = await readFile(join(procRoot, String(pid), 'stat'), 'utf8');
 
@@ -80,7 +80,7 @@ let procAvailable;
  *
  * @returns {Promise<boolean>} True when /proc/self/stat can be read
  */
-export const procSupported = () => {
+const procSupported = () => {
   procAvailable ??= (async () => {
     const stat = await readProcStat(process.pid);
 

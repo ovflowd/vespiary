@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { unavailable } from '#core/errors.mjs';
+
 import {
   MAX_LISTED_MODELS,
   MLX_DEFAULT_URL,
@@ -49,7 +51,7 @@ const getJson = async (fetcher, url, schema) => {
     signal: AbortSignal.timeout(RUNTIME_PROBE_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`${url}: HTTP ${response.status}`);
+    throw unavailable(`${url}: HTTP ${response.status}`);
   }
 
   const body = await response.json();

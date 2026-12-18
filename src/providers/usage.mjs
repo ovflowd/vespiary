@@ -85,7 +85,7 @@ const addCosts = (left, right) =>
  * @param {UsageEntry[]} entries - Entries in report order
  * @returns {UsageEntry[]} One entry per model, models in first-seen order
  */
-export const sumByModel = entries => {
+const sumByModel = entries => {
   /** @type {Map<string | null, UsageEntry>} */
   const byModel = new Map();
   for (const entry of entries) {

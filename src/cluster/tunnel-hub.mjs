@@ -2,6 +2,7 @@ import { WebSocketServer } from 'ws';
 
 import { createFailureThrottle } from '#api/auth/throttle.mjs';
 import { conflict, isVespiaryError, unavailable } from '#core/errors.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
   STALE_AFTER_MS,
@@ -102,20 +103,6 @@ const send = (ws, frame) => {
 };
 
 /**
- * Parses an API answer's body.
- *
- * @param {string} text - The body
- * @returns {any} The value, or null for an empty or non-JSON body
- */
-const parseBody = text => {
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
  * The frame answering a node's API call with what the API said.
  *
  * @param {number} id - The request id
@@ -123,7 +110,7 @@ const parseBody = text => {
  * @returns {Record<string, unknown>} The response frame
  */
 const apiAnswer = (id, response) => {
-  const payload = parseBody(response.body);
+  const payload = parseJsonOrNull(response.body);
 
   if (response.statusCode < 400) {
     return { type: 'response', id, ok: true, result: payload };

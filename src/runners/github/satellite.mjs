@@ -55,7 +55,7 @@ const UNREACHABLE_STATE = {
  * @returns {Promise<CiHost | null>} The host, or null when root installed
  * no GitHub slots there
  */
-export const remoteCiHost = async (tunnel, node, slots) => {
+const remoteCiHost = async (tunnel, node, slots) => {
   const since = tunnel.info?.(node.id).since ?? null;
   const seen = await tunnel.call(node.id, 'ci.observe', {
     passId: randomUUID(),

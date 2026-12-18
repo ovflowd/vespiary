@@ -22,7 +22,7 @@ import { runAfter } from './utils.mjs';
  *
  * @returns {ChannelStats} Every counter at zero
  */
-export const emptyStats = () => ({
+const emptyStats = () => ({
   received: 0,
   droppedUnknown: 0,
   requests: 0,

@@ -17,7 +17,7 @@ import {
  * @param {number | undefined} instances - The size asked for
  * @returns {Promise<boolean>} Whether the change needs `force`
  */
-export const confirmShrink = async (ctx, pool, instances) => {
+const confirmShrink = async (ctx, pool, instances) => {
   const kind = runnerKind(pool.kind);
 
   if (

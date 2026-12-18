@@ -4,7 +4,10 @@ import { stringify as stringifyYaml } from 'yaml';
 
 import { COLUMN_FORMATS, formatCell, humanTimes } from './format.mjs';
 
-/** @import { Column, Io, Output, StyleFormat } from './types.d.ts' */
+/**
+ * @import { Column, CommandContext, Io, Output, StyleFormat }
+ * from './types.d.ts'
+ */
 
 /**
  * The text of one table cell: the column's getter, field and formatter
@@ -32,7 +35,7 @@ const cellText = (row, column) => {
  * @returns {{ header: string, lines: string[] }} The header line and the row
  * lines
  */
-export const tableLines = (rows, columns) => {
+const tableLines = (rows, columns) => {
   const matrix = rows.map(row => columns.map(column => cellText(row, column)));
   const headers = columns.map(column =>
     (column.label ?? column.key).toUpperCase()
@@ -244,4 +247,20 @@ export const createOutput = (io, options = {}) => {
       printPairs({ line, style }, pairs);
     },
   };
+};
+
+/**
+ * Writes a line that is not the result: stdout normally, stderr with
+ * `--json` so stdout stays one JSON document.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} text - The line
+ * @returns {void}
+ */
+export const tell = (ctx, text) => {
+  if (ctx.out.json) {
+    ctx.io.stderr.write(`${text}\n`);
+  } else {
+    ctx.out.line(text);
+  }
 };

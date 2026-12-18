@@ -41,7 +41,7 @@ import {
  * @param {string} home - The user's home
  * @returns {string} The absolute path
  */
-export const expandHome = (path, home) =>
+const expandHome = (path, home) =>
   path === '~' || path.startsWith('~/') || path.startsWith('~\\')
     ? resolve(home, path.slice(2))
     : resolve(path);

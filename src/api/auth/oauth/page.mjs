@@ -9,7 +9,7 @@ import { CONTENT_SECURITY_POLICY } from '../../constants.mjs';
  * `same-origin` keeps the Origin on that POST and still sends no referrer
  * to the client the answer redirects to.
  */
-export const PAGE_REFERRER_POLICY = 'same-origin';
+const PAGE_REFERRER_POLICY = 'same-origin';
 
 /** @type {Record<string, string>} */
 const ENTITIES = {

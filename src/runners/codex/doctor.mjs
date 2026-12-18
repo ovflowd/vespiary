@@ -1,7 +1,7 @@
-import { access, constants, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readTextFile } from '#core/fs.mjs';
+import { isAccessible, readTextFile } from '#core/fs.mjs';
 
 import { kindOptions } from '../kinds.mjs';
 import {
@@ -14,22 +14,6 @@ import { CODEX_POLKIT_RULE } from './install.mjs';
 import { codexLayout, readCodexManifest } from './manifest.mjs';
 
 /** @import { CodexManifest, DoctorCheck, RunnerPool } from '../types.d.ts' */
-
-/**
- * Whether a path exists.
- *
- * @param {string} path - The path
- * @returns {Promise<boolean>} True when it does
- */
-const exists = async path => {
-  try {
-    await access(path, constants.F_OK);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * A check whose detail depends on the outcome.
@@ -120,14 +104,14 @@ const installChecks = async (manifest, where) => {
   checks.push(serverUnitCheck(server));
 
   for (const unit of [CODEX_PAIR_UNIT, CODEX_LOGIN_UNIT, CODEX_RESET_UNIT]) {
-    const present = await exists(join(systemdDir, `${unit}@.service`));
+    const present = await isAccessible(join(systemdDir, `${unit}@.service`));
 
     checks.push(
       check(`unit ${unit}@.service`, present, ['installed', 'missing'])
     );
   }
 
-  const ruled = await exists(rule);
+  const ruled = await isAccessible(rule);
 
   checks.push(check('codex polkit rule', ruled, [rule, `${rule} is missing`]));
 

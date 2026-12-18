@@ -88,7 +88,7 @@ const commitConfig = () => [
  * @param {string} repoDir - The repository
  * @returns {Promise<void>}
  */
-export const ensureSnapshotRepo = async (git, repoDir) => {
+const ensureSnapshotRepo = async (git, repoDir) => {
   const gitDir = join(repoDir, '.git');
   const exists = await pathExists(gitDir);
 

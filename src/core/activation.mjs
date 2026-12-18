@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { invalid } from './errors.mjs';
 
 /** The first descriptor systemd passes (SD_LISTEN_FDS_START). */
-export const LISTEN_FDS_START = 3;
+const LISTEN_FDS_START = 3;
 
 /** The variables of the sd_listen_fds protocol. */
 const LISTEN_VARS = ['LISTEN_PID', 'LISTEN_FDS', 'LISTEN_FDNAMES'];

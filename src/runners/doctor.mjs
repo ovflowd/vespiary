@@ -1,7 +1,7 @@
-import { access, constants, realpath, stat } from 'node:fs/promises';
+import { constants, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readTextFile } from '#core/fs.mjs';
+import { isAccessible, readTextFile } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { claudeKind } from './claude/kind.mjs';
@@ -34,23 +34,6 @@ const MIN_SYSTEMD = 250;
  * older) it ignores the rule, and only a grant on every unit would work.
  */
 const MIN_POLKIT_MINOR = 106;
-
-/**
- * Whether a path exists and the daemon can use it as asked.
- *
- * @param {string} path - The path
- * @param {number} [mode] - The access to check
- * @returns {Promise<boolean>} True when it can
- */
-const can = async (path, mode = constants.F_OK) => {
-  try {
-    await access(path, mode);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * The major version of the running systemd, from `systemctl --version`.
@@ -203,9 +186,12 @@ const installChecks = async (manifest, options) => {
     checks.push(unitCheck(unit, text));
   }
 
-  const ruled = await can(rule);
-  const hooked = await can(hook, constants.X_OK);
-  const docker = await can('/usr/bin/dockerd-rootless.sh', constants.X_OK);
+  const ruled = await isAccessible(rule);
+  const hooked = await isAccessible(hook, constants.X_OK);
+  const docker = await isAccessible(
+    '/usr/bin/dockerd-rootless.sh',
+    constants.X_OK
+  );
 
   checks.push(
     check('polkit rule', ruled, [rule, `${rule} is missing`]),

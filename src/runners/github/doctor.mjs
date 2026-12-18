@@ -1,7 +1,7 @@
-import { access, constants } from 'node:fs/promises';
+import { constants } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readTextFile } from '#core/fs.mjs';
+import { isAccessible, readTextFile } from '#core/fs.mjs';
 
 import { CREDENTIAL_MARK } from '../credential-shell.mjs';
 import { runnerLayout } from '../manifest.mjs';
@@ -37,23 +37,6 @@ const REACH_TIMEOUT_MS = 5000;
 const check = (name, ok, detail) => ({ name, ok, detail });
 
 /**
- * Whether a path exists.
- *
- * @param {string} path - The path
- * @param {number} [mode] - The access to check
- * @returns {Promise<boolean>} True when it does
- */
-const can = async (path, mode = constants.F_OK) => {
-  try {
-    await access(path, mode);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
  * Whether a URL answers at all: any HTTP status means the network path is
  * open.
  *
@@ -83,8 +66,11 @@ const reach = async (deps, url) => {
  * @returns {Promise<DoctorCheck>} The check
  */
 const dockerCheck = async () => {
-  const rootless = await can('/usr/bin/dockerd-rootless.sh', constants.X_OK);
-  const rootful = await can('/var/run/docker.sock');
+  const rootless = await isAccessible(
+    '/usr/bin/dockerd-rootless.sh',
+    constants.X_OK
+  );
+  const rootful = await isAccessible('/var/run/docker.sock');
 
   if (!rootless) {
     return check(
@@ -157,8 +143,13 @@ export const githubInstallChecks = async (manifest, options) => {
   }
 
   const layout = runnerLayout(manifest);
-  const unit = await can(join(options.systemdDir, `${CI_UNIT}@.service`));
-  const cleanup = await can(join(layout.ciBin, 'slot-cleanup'), constants.X_OK);
+  const unit = await isAccessible(
+    join(options.systemdDir, `${CI_UNIT}@.service`)
+  );
+  const cleanup = await isAccessible(
+    join(layout.ciBin, 'slot-cleanup'),
+    constants.X_OK
+  );
   const credential = await readTextFile(join(layout.ciBin, 'slot-credential'));
   const unitText = await readTextFile(
     join(options.systemdDir, `${CI_UNIT}@.service`)

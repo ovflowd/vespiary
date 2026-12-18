@@ -2,7 +2,7 @@ import { hash } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isVespiaryError } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { accountCredential, accountHome } from '#providers/accounts.mjs';
 import { getProvider } from '#providers/registry.mjs';
@@ -67,7 +67,7 @@ const lendAccount = async (runtime, item, { credential, loginFiles }) => {
   await mkdir(home, { recursive: true, mode: 0o700 });
   const owned = await chmodNoFollow(home, 0o2770);
   if (!owned) {
-    throw new Error(`${home} is not a directory of the daemon's`);
+    throw conflict(`${home} is not a directory of the daemon's`);
   }
 
   /** @type {Record<string, string>} */

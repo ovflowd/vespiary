@@ -58,7 +58,7 @@ const MANIFEST = '/etc/vespiary/runners.json';
  * @param {string} [arch] - `process.arch`
  * @returns {'x64' | 'arm64'} The architecture
  */
-export const runnerArch = (arch = process.arch) => {
+const runnerArch = (arch = process.arch) => {
   if (arch === 'x64' || arch === 'arm64') {
     return arch;
   }

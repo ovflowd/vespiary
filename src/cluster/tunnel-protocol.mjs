@@ -22,7 +22,7 @@ import {
  * calls over HTTPS, and nothing else. The tunnel is no generic proxy, so a
  * node token can reach exactly what it reaches today.
  */
-export const TUNNEL_REQUESTS = Object.freeze({
+const TUNNEL_REQUESTS = Object.freeze({
   GET: ['/cluster/info', '/cluster/leased'],
   POST: [
     '/cluster/join',

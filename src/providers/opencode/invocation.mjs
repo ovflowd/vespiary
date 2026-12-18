@@ -64,7 +64,7 @@ const runArgs = (opts, run, v1) => [
  * run
  * @returns {Invocation} The invocation
  */
-export const buildOpencodeInvocation = (opts, run) => {
+const buildOpencodeInvocation = (opts, run) => {
   const version = opts.detected?.version;
   const v1 = isOpencodeV1(version);
   const interactive = run.kind === 'interactive';

@@ -22,10 +22,7 @@ import { CODEX_MIN_VERSION } from './constants.mjs';
  * documented foreground mode. Its socket is private, so `pair` cannot reach
  * it, and SIGINT ends running turns at once.
  */
-export const CODEX_LAUNCHES = /** @type {const} */ ([
-  'app-server',
-  'foreground',
-]);
+const CODEX_LAUNCHES = /** @type {const} */ (['app-server', 'foreground']);
 
 const codexOptions = z.strictObject({
   launch: z.enum(CODEX_LAUNCHES).default('app-server'),

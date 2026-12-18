@@ -61,7 +61,7 @@ const repoSchema = z.looseObject({
  * @param {'read' | 'write'} level - Read or write
  * @returns {string} The permission
  */
-export const runnerPermission = (scope, level) =>
+const runnerPermission = (scope, level) =>
   scope.kind === 'org'
     ? `"Self-hosted runners: ${level}" (organization)`
     : `"Administration: ${level}" (repository)`;

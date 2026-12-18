@@ -5,7 +5,7 @@ export const HOURS_PER_DAY = 24;
 export const MINUTE_MS = SECONDS_PER_MINUTE * SECOND_MS;
 export const HOUR_MS = MINUTES_PER_HOUR * MINUTE_MS;
 export const DAY_MS = HOURS_PER_DAY * HOUR_MS;
-export const WEEK_MS = 7 * DAY_MS;
+const WEEK_MS = 7 * DAY_MS;
 
 /** Upper bounds, exclusive, after which `ago` moves to the next unit. */
 export const AGO_SECONDS = 90;

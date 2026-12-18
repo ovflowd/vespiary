@@ -7,7 +7,7 @@ import { isVendorUrl } from './net.mjs';
 /** @import { VespiaryError } from './errors.mjs' */
 
 /** How a QR code is drawn: SVG for the dashboard, text for a terminal. */
-export const QR_FORMATS = /** @type {const} */ (['svg', 'terminal']);
+const QR_FORMATS = /** @type {const} */ (['svg', 'terminal']);
 
 /** @typedef {(typeof QR_FORMATS)[number]} QrFormat */
 

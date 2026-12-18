@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { runnerCapability } from '#runners/capability.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -135,20 +134,6 @@ for (const driver of DRIVERS) {
         node: 'n1',
         kind: 'claude',
         instances: 1,
-      });
-      const before = await runnerCapability(t.services, 'n1');
-      assert.deepEqual(before, {
-        enabled: false,
-        pools: [
-          {
-            name: 'claude-box',
-            kind: 'claude',
-            experimental: false,
-            state: 'unknown',
-            busy: 0,
-            slots: 1,
-          },
-        ],
       });
       const bigger = await t.services.runners.updatePool(pool.id, {
         instances: 2,
