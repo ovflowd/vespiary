@@ -71,6 +71,9 @@ Known issue: writing a job's changes back to a Samba project can still follow a 
   link still shows at once, but the code box, and `accounts login`'s paste prompt, wait until the
   CLI asks for the code. Sign-ins and orchestrators now each paste through a tmux buffer of their
   own, so two pasting at the same time can't swap texts.
+- `orchestrator.statusLine` (default `true`): set it to `false` to keep your own Claude Code status
+  line in the orchestrator's session; its usage windows then come from jobs and headless turns
+  only.
 
 ## 0.2.0 (2026-12-17)
 

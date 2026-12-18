@@ -111,10 +111,13 @@ For the orchestrator's Claude Code TUI, Vespiary's `--settings` file sets a `sta
 (`node <vespiary>/src/providers/claude/status-line-entry.mjs --out
 <orchestrator>/.vespiary/status-line.json`), a small script that skips loading the CLI. It shows the
 two windows in the pane and saves them for the daemon, and replaces any status line of your own in
-that session only. Claude Code runs no status line when `disableAllHooks` is `true` in your own
-settings and the gate is off (with the gate on, Vespiary pins it to `false`); the windows then come
-only from jobs and headless turns. The file is deleted before each new session, so a session never
-reads the last one's windows.
+that session only. To keep your own status line there, turn it off with
+`vespiary config set orchestrator.statusLine false`, which every orchestrator shares (it applies
+from each one's next session, or now with `vespiary orchestrator restart` or
+`vespiary orchestrators restart <id>`); their windows then come only from jobs and headless turns.
+Claude Code also runs no status line when `disableAllHooks` is `true` in your own settings and the
+gate is off (with the gate on, Vespiary pins it to `false`). The file is deleted before each new
+session, so a session never reads the last one's windows.
 
 ### Signing in on a headless server
 

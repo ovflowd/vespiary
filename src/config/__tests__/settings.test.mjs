@@ -37,6 +37,7 @@ describe('settings schema', () => {
       mode: 'tmux',
       enabled: true,
       promptAppend: '',
+      statusLine: true,
       guard: {
         nudgeAfterIdleSec: 300,
         nudgeCooldownSec: 900,

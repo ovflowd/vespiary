@@ -1334,6 +1334,23 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.equal(usage[0]?.inputTokens, 60);
   });
 
+  it("keeps the owner's status line when orchestrator.statusLine is off", async () => {
+    await open({}, 'tmux');
+    await h.orchestrator.tick();
+    const file = h.provider.builds.at(-1)?.statusLine?.file;
+    assert.ok(file, 'on by default');
+    await writeFile(file, '{}');
+
+    await h.services.settings.update('orchestrator', { statusLine: false });
+    await h.orchestrator.restart({ by: 'user:admin' });
+    assert.equal(h.provider.builds.at(-1)?.statusLine, null);
+    await assert.rejects(
+      stat(file),
+      { code: 'ENOENT' },
+      'the last status line file is gone'
+    );
+  });
+
   it("never records the last session's status line under the next session's account", async () => {
     await open({ readUsageWindows: readStatusLineWindows }, 'tmux');
     const first = await addAccount(h, 'a');
