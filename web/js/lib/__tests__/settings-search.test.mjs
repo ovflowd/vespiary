@@ -69,8 +69,25 @@ describe('entryKeys', () => {
     assert.deepEqual(entryKeys(SECTIONS.providers), ['claude', 'codex']);
   });
 
-  it('keeps one form for groups of different kinds', () => {
-    assert.equal(entryKeys(SECTIONS.messaging), null);
+  it('links different groups and standalone settings to their tabs', () => {
+    const messaging = object({
+      ...SECTIONS.messaging.properties,
+      channels: list,
+    });
+    assert.deepEqual(entryKeys(SECTIONS.messaging), ['progress', 'voice']);
+    assert.deepEqual(entryKeys(messaging), ['progress', 'voice', 'general']);
+    const items = settingsIndex({ messaging });
+    for (const [query, tab] of [
+      ['transcriber', 'voice'],
+      ['channels', 'general'],
+    ]) {
+      const result = searchSettings(items, ['messaging'], query);
+      assert.deepEqual(
+        [...(result?.sections.get('messaging')?.entries ?? [])],
+        [[tab, 1]]
+      );
+    }
+    assert.equal(items.at(-1)?.path, 'messaging.channels');
   });
 
   it('keeps one form for sections with plain fields', () => {

@@ -3904,12 +3904,18 @@ button.filter-chip.danger {
   align-items: start;
 }
 /* The All section: each kind is a cell, so kinds with one card or none sit
-   side by side; a kind with several cards takes the whole row. */
+   side by side; a kind with several cards takes the whole row. A kind spans
+   two rows of the grid, its heading and its boxes, so the kinds of a row
+   share the heading's height and their boxes are as tall as each other. */
 .integration-groups {
   display: grid;
   gap: 1.5rem var(--gap);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  align-items: start;
+}
+.integration-groups > .integration-group {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
 }
 .integration-groups
   > .integration-group:has(.integration-card + .integration-card) {
@@ -4062,16 +4068,12 @@ svg.brand-icon {
   background: transparent;
   box-shadow: none;
 }
-/* The All section: each group's heading close to its boxes, the groups
-   apart. */
+/* The All section: each group's heading close to its boxes. */
 .integration-group {
   gap: 0.75rem;
 }
 .integration-group > h2 {
   margin: 0;
-}
-.integration-group + .integration-group {
-  margin-top: 0.75rem;
 }
 
 /* Job page (pages/job.mjs). The title, then one line with the breadcrumb

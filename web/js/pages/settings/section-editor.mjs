@@ -16,7 +16,11 @@ import {
 } from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { humanize, MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
-import { entryKeys, settingsPath } from '../../lib/settings-search.mjs';
+import {
+  entryForm,
+  entryKeys,
+  settingsPath,
+} from '../../lib/settings-search.mjs';
 import { loadSection, needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 
@@ -137,20 +141,6 @@ const saveSection = async (section, patch, stored) => {
     await patchSection(section, patch, stored?.version, { force: true });
   }
 };
-
-/**
- * Who changed a section last, and the CLI commands that read and change it.
- *
- * @param {{ path: string, entry: any }} props - The section, or the entry
- * shown, and its GET /settings/:section
- * @returns {Markup} The note
- */
-const SectionNote = ({ path, entry }) =>
-  html`<p class="muted small">
-    ${entry?.updatedBy ? html`Changed by ${entry.updatedBy} <${Time} at=${entry.updatedAt} />. ` : null}From
-    the CLI: <code>vespiary config get ${path}</code>,
-    <code>vespiary config set ${path}.${'<key> <value>'}</code>.
-  </p>`;
 
 /**
  * One tab per entry of a section edited per entry, such as per provider,
@@ -296,13 +286,12 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
  * none, unless the path or the search leads to it; its settings stay stored.
  *
  * @param
- * {{ section: string, schema: any, tab?: string, matches?: SectionMatches }}
+ * {{ section: string, schema: any, tab?: string, query: string, matches?: SectionMatches }}
  * props - The section, its JSON Schema, the tab the path names and what the
  * search matched in the section
- * @returns {{ nodes: any[] | null, entries: string[] | null }} The cluster's
- * nodes, and the entries, or null for a section without tabs
+ * @returns The visible tabs and the form and CLI path for the active tab
  */
-const useEntries = ({ section, schema, tab, matches }) => {
+export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
   const nodes = useNodes(section === 'providers');
   const entries =
     entryKeys(schema)?.filter(
@@ -310,37 +299,34 @@ const useEntries = ({ section, schema, tab, matches }) => {
         key === tab || matches?.entries.has(key) || providerShown(key, nodes)
     ) ?? null;
 
-  return { nodes, entries };
+  const open = useOpenTab({ section, entries, tab, query, matches });
+
+  const target = entryForm(schema, open);
+  const path = target.key ? `${section}.${target.key}` : section;
+
+  return { nodes, entries, open, query, target, path };
 };
 
 /**
  * The fields of a section, or of its open entry behind one tab per entry.
  *
  * @param
- * {{ section: string, schema: any, draft: any, edit: (next: any) => void, open: string | null, entries: string[] | null, query: string, matches?: SectionMatches, nodes: any[] | null }}
- * props - The section, its schema, the edited values and their change
- * handler, the open entry, every entry shown, the search, its matches here
- * and the cluster's nodes
+ * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, draft: any, edit: (next: any) => void, matches?: SectionMatches }}
+ * props - The section, tab state, edited values, change handler and matches
  * @returns {Markup} The fields
  */
-const SectionFields = ({
-  section,
-  schema,
-  draft,
-  edit,
-  open,
-  entries,
-  query,
-  matches,
-  nodes,
-}) => {
+const SectionFields = ({ section, tabs, draft, edit, matches }) => {
+  const { open, entries, query, nodes, target, path } = tabs;
+  const { key } = target;
+  const fields = html`<${SchemaForm}
+    key=${open}
+    section=${path}
+    schema=${target.schema}
+    value=${key ? draft[key] : draft}
+    onChange=${key ? (/** @type {any} */ next) => edit({ ...draft, [key]: next }) : edit}
+  />`;
   if (!open || !entries) {
-    return html`<${SchemaForm}
-      section=${section}
-      schema=${schema}
-      value=${draft}
-      onChange=${edit}
-    />`;
+    return fields;
   }
 
   return html`<div>
@@ -352,38 +338,20 @@ const SectionFields = ({
       query=${query}
       nodes=${nodes}
     />
-    <${TabPanel} id=${`${section}-${open}`}>
-      <${SchemaForm}
-        key=${open}
-        section=${`${section}.${open}`}
-        schema=${schema.properties[open]}
-        value=${draft[open]}
-        onChange=${(/** @type {any} */ next) => edit({ ...draft, [open]: next })}
-      />
-    <//>
+    <${TabPanel} id=${`${section}-${open}`}> ${fields} <//>
   </div>`;
 };
 
 /**
  * Edits one settings section with the form generated from its schema. A
- * section made of entries of one kind, such as providers, shows one tab per
- * entry; the section is still saved as a whole.
+ * section with several groups shows one tab per group and saves as a whole.
  *
  * @param
- * {{ section: string, schema: any, tab?: string, query?: string, matches?: SectionMatches }}
- * props - The section, its JSON Schema, the entry tab the path names, the
- * search, and what it matched in the section
+ * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, matches?: SectionMatches }}
+ * props - The section, its tab state and its search matches
  * @returns {Markup} The form
  */
-export const SectionEditor = ({
-  section,
-  schema,
-  tab,
-  query = '',
-  matches,
-}) => {
-  const { nodes, entries } = useEntries({ section, schema, tab, matches });
-  const open = useOpenTab({ section, entries, tab, query, matches });
+export const SectionEditor = ({ section, tabs, matches }) => {
   const { entry, draft, dirty, edit, discard, saved } =
     useSectionDraft(section);
   const form = useSubmit(
@@ -411,20 +379,13 @@ export const SectionEditor = ({
   };
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${SectionNote}
-      path=${open ? `${section}.${open}` : section}
-      entry=${entry.data}
-    />
+    ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
     <${SectionFields}
       section=${section}
-      schema=${schema}
+      tabs=${tabs}
       draft=${draft}
       edit=${edit}
-      open=${open}
-      entries=${entries}
-      query=${query}
       matches=${matches}
-      nodes=${nodes}
     />
     <${FormError} message=${form.error} />
     <${SectionActions}
