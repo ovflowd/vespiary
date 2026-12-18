@@ -83,15 +83,19 @@ const readPaneState = async (run, pane) => {
  * Pastes text through a tmux buffer, bracketed when the program asked for it,
  * so newlines stay in the text instead of pressing Enter. The buffer is loaded
  * from stdin, since a command argument is limited in size, and deleted after.
+ * Buffers belong to the whole tmux server, so each session pastes through a
+ * buffer of its own: two sessions pasting at once would otherwise send each
+ * other's text.
  *
  * @param {TmuxRunner} run - The runner
- * @param {string} pane - The target pane
+ * @param {{ pane: string, buffer: string }} target - The pane, and the
+ * session's buffer
  * @param {string} text - The text
  * @returns {Promise<void>}
  */
-const pasteThrough = async (run, pane, text) => {
-  await run(['load-buffer', '-b', TMUX_PASTE_BUFFER, '-'], text);
-  await run(['paste-buffer', '-p', '-d', '-b', TMUX_PASTE_BUFFER, '-t', pane]);
+const pasteThrough = async (run, { pane, buffer }, text) => {
+  await run(['load-buffer', '-b', buffer, '-'], text);
+  await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
 };
 
 /**
@@ -108,6 +112,7 @@ export const createTmux = (options = {}) => {
   // `=` makes tmux match the session name exactly instead of as a prefix.
   const target = `=${session}`;
   const pane = `${target}:`;
+  const buffer = `${TMUX_PASTE_BUFFER}-${session}`;
 
   return {
     socket,
@@ -198,7 +203,7 @@ export const createTmux = (options = {}) => {
      * @param {string} text - The text
      * @returns {Promise<void>}
      */
-    pasteText: text => pasteThrough(run, pane, text),
+    pasteText: text => pasteThrough(run, { pane, buffer }, text),
 
     /**
      * Presses keys by name (`Enter`, `C-u`).

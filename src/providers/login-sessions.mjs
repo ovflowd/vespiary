@@ -252,7 +252,29 @@ const exitDetail = exit =>
     : `the CLI exited with code ${exit.code} before the sign-in finished`;
 
 /**
- * Moves a waiting session on with what the CLI showed.
+ * What a session that shows its link waits for. A device link shows even
+ * before its code is read: device links often carry the code, and a code
+ * printed in an unexpected shape must not hide the link for the whole
+ * sign-in. A flow that takes a pasted code waits for it only once the CLI
+ * asks for it, since a code typed before its input field is drawn is lost;
+ * until then the person can already open the link.
+ *
+ * @param {LoginFlow} flow - The flow
+ * @param {LoginOutput} output - What the CLI showed
+ * @returns {LoginState} `waiting_for_user` or `waiting_for_code`
+ */
+const waitingState = (flow, output) => {
+  if (flow.kind === 'device' || (flow.pastePrompt && !output.wantsCode)) {
+    return 'waiting_for_user';
+  }
+
+  return 'waiting_for_code';
+};
+
+/**
+ * Moves a waiting session on with what the CLI showed. Once it waits for a
+ * code it keeps waiting: each tick reads only the screen as drawn now, and a
+ * redraw or a partly captured frame can hide the CLI's prompt for a moment.
  *
  * @param {LoginSession} session - The session
  * @param {LoginOutput} output - What it showed
@@ -262,15 +284,15 @@ const advance = (session, output) => {
   session.url = output.url ?? session.url;
   session.userCode = output.userCode ?? session.userCode;
 
-  if (session.codeSent || !session.url) {
+  if (
+    session.codeSent ||
+    !session.url ||
+    session.state === 'waiting_for_code'
+  ) {
     return;
   }
 
-  // A device link shows even before its code is read: device links often
-  // carry the code, and a code printed in an unexpected shape must not hide
-  // the link for the whole sign-in.
-  session.state =
-    session.flow.kind === 'device' ? 'waiting_for_user' : 'waiting_for_code';
+  session.state = waitingState(session.flow, output);
 };
 
 /**

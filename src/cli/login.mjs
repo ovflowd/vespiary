@@ -31,8 +31,11 @@ const tell = (ctx, text) => {
   }
 };
 
+/** States in which a sign-in waits for the person. */
+const WAITING_STATES = new Set(['waiting_for_user', 'waiting_for_code']);
+
 /**
- * Shows what the person has to do in their browser, once per link and code.
+ * Shows the link to open in a browser and the code to enter there, if any.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} session - The sign-in
@@ -46,8 +49,18 @@ const showSteps = (ctx, session) => {
     tell(ctx, 'and enter this code:');
     tell(ctx, `  ${ctx.out.style('bold', session.userCode)}`);
   }
+};
 
-  if (session.state === 'waiting_for_code') {
+/**
+ * Says what the sign-in waits for: a code to paste, or the person finishing
+ * in the browser.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} state - A waiting state
+ * @returns {void}
+ */
+const showWaiting = (ctx, state) => {
+  if (state === 'waiting_for_code') {
     tell(ctx, 'Sign in, then paste the code the page shows.');
   } else {
     tell(ctx, ctx.out.style('dim', 'Waiting for you to finish there…'));
@@ -107,8 +120,9 @@ const sendCode = async (ctx, client, { path, session }) => {
 };
 
 /**
- * Follows a sign-in until it ends: shows the link and code, takes a pasted
- * code, polls the state.
+ * Follows a sign-in until it ends: shows the link and code once each, says
+ * what it waits for whenever that changes (a paste flow shows its link before
+ * the CLI asks for the code), takes a pasted code, polls the state.
  *
  * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
@@ -120,13 +134,22 @@ const follow = async (ctx, client, started, signal) => {
   const path = `/login-sessions/${enc(started.id)}`;
   let session = started;
   let shown = '';
+  let told = '';
 
   while (!FINAL_STATES.has(session.state)) {
     const steps = `${session.url}\n${session.userCode}`;
 
     if (session.url && steps !== shown) {
       shown = steps;
+      told = '';
       showSteps(ctx, session);
+    }
+
+    const waiting = WAITING_STATES.has(session.state);
+
+    if (session.url && waiting && session.state !== told) {
+      told = session.state;
+      showWaiting(ctx, session.state);
     }
 
     if (session.state === 'waiting_for_code') {
