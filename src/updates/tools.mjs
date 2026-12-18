@@ -1,7 +1,7 @@
 import { minimalEnv } from '#core/process.mjs';
 
 import { QUERY_TIMEOUT_MS } from './constants.mjs';
-import { cachedLatest, nodeLatest } from './latest.mjs';
+import { cachedLatest, githubLatest, nodeLatest } from './latest.mjs';
 import { installCommand, queryPackage, upgradeCommand } from './system.mjs';
 import { extractVersion, stateOf } from './versions.mjs';
 
@@ -124,6 +124,40 @@ const unmanagedNode = async (scan, base, version) => {
 };
 
 /**
+ * A tool installed outside a package manager that publishes GitHub releases
+ * (Ollama from its install script or app): its latest release, and no
+ * command, since only the way it was installed can update it.
+ *
+ * @param {ScanContext} scan - The scan
+ * @param {ItemBase} base - The item's identity
+ * @param {{ version: string | null, repo: string }} found - The installed
+ * version and the repository
+ * @returns {Promise<UpdateItem>} The item
+ */
+const releasedTool = async (scan, base, { version, repo }) => {
+  const latest = await cachedLatest(
+    scan.latest,
+    { key: `github:${repo}`, now: scan.now, force: scan.force },
+    () => githubLatest(scan.deps, scan.now, repo)
+  );
+  const notes = [
+    'not from a package manager: update it the way you installed it',
+    latest.error ? `latest unknown: ${latest.error}` : null,
+  ].filter(Boolean);
+
+  return {
+    ...base,
+    installed: version,
+    latest: latest.version,
+    source: `GitHub releases ${repo}`,
+    state: stateOf(version, latest.version),
+    install: 'other',
+    command: null,
+    note: notes.join('; '),
+  };
+};
+
+/**
  * A tool whose latest version Vespiary cannot tell: in the image, or from an
  * unknown source.
  *
@@ -188,6 +222,30 @@ const packageManaged = async (deps, path) => {
 };
 
 /**
+ * The package a tool came from, when the host's package manager installed
+ * it: never in a container, nor for a binary outside the system's folders.
+ *
+ * @param {UpdatesDeps} deps - The system
+ * @param {SystemTool} tool - The tool
+ * @param {{ host: Host, managed: boolean }} where - The host, and whether the
+ * binary is where packages install theirs
+ * @returns
+ * {Promise<{ manager: PackageManager, name: string, installed: string, candidate: string | null } | null>}
+ * The package and its manager, or null
+ */
+const packageOf = async (deps, tool, { host, managed }) => {
+  const { manager } = host;
+
+  if (host.container || !manager || !managed) {
+    return null;
+  }
+
+  const found = await queryPackage(deps, manager, tool.packages[manager]);
+
+  return found ? { manager, ...found } : null;
+};
+
+/**
  * One system tool: its version from the package manager that installed it
  * (installed and candidate), or from the tool itself.
  *
@@ -218,24 +276,21 @@ export const systemItem = async (scan, tool, host) => {
     LC_ALL: 'C',
   });
   const managed = await packageManaged(deps, path);
-
-  if (host.container || !host.manager || !managed) {
-    return tool.id === 'node' && !host.container
-      ? unmanagedNode(scan, base, version)
-      : untrackedTool(base, version, host.container);
-  }
-
-  const found = await queryPackage(
-    deps,
-    host.manager,
-    tool.packages[host.manager]
-  );
+  const found = await packageOf(deps, tool, { host, managed });
 
   if (found) {
-    return packagedTool(base, host.manager, found);
+    return packagedTool(base, found.manager, found);
   }
 
-  return tool.id === 'node'
-    ? unmanagedNode(scan, base, version)
+  if (host.container) {
+    return untrackedTool(base, version, true);
+  }
+
+  if (tool.id === 'node') {
+    return unmanagedNode(scan, base, version);
+  }
+
+  return 'releases' in tool && tool.releases
+    ? releasedTool(scan, base, { version, repo: tool.releases })
     : untrackedTool(base, version, false);
 };

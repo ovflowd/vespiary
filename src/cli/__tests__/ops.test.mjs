@@ -14,6 +14,7 @@ import {
   fakeSystem,
 } from '#updates/__tests__/fake-system.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
+import { listedUpdate } from '#updates/versions.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
 
@@ -299,6 +300,24 @@ describe('security, signer, janitor and MCP', () => {
       env: { VESPIARY_SOCKET: d.socket },
     });
     assert.match(human.stdout, /vespiary updates apply agent:claude/);
+    assert.match(
+      human.stdout,
+      /^system:tmux\s.*apt-get install -y tmux$/m,
+      'a tool Vespiary needs, with its install command'
+    );
+    const current = items.filter(
+      (/** @type {any} */ item) => !listedUpdate(item)
+    );
+    assert.ok(current.length > 0, 'the fake host has something up to date');
+    for (const item of current) {
+      assert.doesNotMatch(human.stdout, new RegExp(`^${item.id}\\s`, 'm'));
+    }
+    const all = await cli(['updates', 'ls', '--all'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    for (const item of items) {
+      assert.match(all.stdout, new RegExp(`^${item.id}\\s`, 'm'));
+    }
     const refused = await cli(['updates', 'apply', 'system:git', '--yes'], {
       env: { VESPIARY_SOCKET: d.socket },
     });

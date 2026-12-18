@@ -16,14 +16,20 @@ import {
   VESPIARY_RELEASES,
   VESPIARY_REPO,
 } from './constants.mjs';
-import { cachedLatest, npmLatest, vespiaryLatest } from './latest.mjs';
+import {
+  cachedLatest,
+  npmLatest,
+  vespiaryLatest,
+  vespiaryLineLatest,
+} from './latest.mjs';
 import { findPackageManager, inContainer } from './system.mjs';
 import { binaryVersion, systemItem } from './tools.mjs';
-import { stateOf } from './versions.mjs';
+import { isPrerelease, lineOf, stateOf } from './versions.mjs';
 
 /**
  * @import {
  *   InstallKind,
+ *   LatestVersion,
  *   ScanContext,
  *   UpdateItem,
  *   UpdatesDeps,
@@ -384,6 +390,45 @@ const vespiaryInstall = async (scan, { container, version }) => {
 };
 
 /**
+ * The version Vespiary can move to. A release follows the latest release; a
+ * prerelease also follows the newer prereleases of its own line, so
+ * `0.3.0-rc.1` is offered `0.3.0-rc.2` before `0.3.0` is out.
+ *
+ * @param {ScanContext} scan - The scan
+ * @param {string} installed - The version on disk
+ * @returns {Promise<LatestVersion>} The target, and for a prerelease the
+ * latest release beside it
+ */
+const vespiaryLatestFor = (scan, installed) => {
+  const { deps, now, force } = scan;
+
+  if (!isPrerelease(installed)) {
+    return cachedLatest(scan.latest, { key: 'vespiary', now, force }, () =>
+      vespiaryLatest(deps, now)
+    );
+  }
+
+  const line = lineOf(installed);
+
+  return cachedLatest(
+    scan.latest,
+    { key: `vespiary:${line}`, now, force },
+    () => vespiaryLineLatest(deps, now, line)
+  );
+};
+
+/**
+ * What a prerelease newer than every release is next to the releases.
+ *
+ * @param {string | null | undefined} stable - The latest release
+ * @returns {string} The note
+ */
+const prereleaseNote = stable =>
+  stable
+    ? `newer than the latest release ${stable}`
+    : 'no release is out yet, only pre-releases';
+
+/**
  * Vespiary itself: the running version, the one on disk (a restart pending
  * when they differ) and the latest release.
  *
@@ -393,28 +438,27 @@ const vespiaryInstall = async (scan, { container, version }) => {
  */
 const vespiaryItem = async (scan, container) => {
   const { deps } = scan;
-  const latest = await cachedLatest(
-    scan.latest,
-    { key: 'vespiary', now: scan.now, force: scan.force },
-    () => vespiaryLatest(deps, scan.now)
-  );
   const text = await deps.readText(join(deps.packageRoot, 'package.json'));
   const onDisk = packageJson.parse(JSON.parse(text)).version;
   const running = deps.runningVersion;
+  const restartPending = onDisk !== running;
+  const latest = await vespiaryLatestFor(scan, onDisk);
   const how = await vespiaryInstall(scan, {
     container,
     version: latest.version,
   });
-  const restartPending = onDisk !== running;
+  const state = stateOf(onDisk, latest.version);
   const notes = [
     restartPending
       ? `${onDisk} is installed: restart the daemon to run it`
       : null,
     latest.error ? `latest unknown: ${latest.error}` : null,
     !latest.version && !latest.error ? 'no release published yet' : null,
+    state === 'current' && !restartPending && isPrerelease(onDisk)
+      ? prereleaseNote(latest.stable)
+      : null,
   ].filter(Boolean);
 
-  const state = stateOf(restartPending ? onDisk : running, latest.version);
   // The newest version is already on disk: only the restart is left.
   const onlyRestart = restartPending && state === 'current' && !container;
 

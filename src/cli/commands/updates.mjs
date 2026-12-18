@@ -1,6 +1,7 @@
 import { InvalidArgumentError } from 'commander';
 
 import { SYSTEM_TOOLS } from '#updates/constants.mjs';
+import { aheadOfRelease, listedUpdate, unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -27,8 +28,8 @@ const SYSTEM_SHORTHANDS = new Set(SYSTEM_TOOLS.map(tool => tool.id));
  * @returns {string} The action
  */
 export const actionCell = (row, node) => {
-  if (row.state === 'current') {
-    return '';
+  if (row.state === 'current' && !row.restartPending) {
+    return aheadOfRelease(row) ? (row.note ?? '') : '';
   }
 
   if (row.applicable) {
@@ -59,11 +60,20 @@ const itemColumns = node => {
     { key: 'id' },
     { key: 'installed' },
     { key: 'latest' },
-    { key: 'state' },
+    { key: 'state', get: stateCell },
     { key: 'install', label: 'how' },
     { key: 'action', get: action, max: 90 },
   ];
 };
+
+/**
+ * The state of an item, with a Vespiary prerelease ahead of every release
+ * shown as such rather than as current.
+ *
+ * @param {any} row - The item
+ * @returns {string} The state
+ */
+const stateCell = row => (aheadOfRelease(row) ? 'pre-release' : row.state);
 
 /**
  * The full id of a target: `claude` means `agent:claude` and `git` means
@@ -82,22 +92,13 @@ export const targetId = target => {
 };
 
 /**
- * Prints one node's report and its pending request.
+ * Prints a node's pending update and the outcome of its last one.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} node - A row of `GET /updates`
  * @returns {void}
  */
-const printNode = (ctx, node) => {
-  const { out } = ctx;
-  const checked = node.report
-    ? `checked ${formatTime(node.report.checkedAt)}`
-    : 'not checked yet';
-
-  out.line(
-    `${node.name} (${node.id}${node.self ? ', this node' : ''}), ${checked}`
-  );
-
+const printUpdateState = ({ out }, node) => {
   if (node.request) {
     const detail = node.request.detail ? `: ${node.request.detail}` : '';
     const state = node.request.cancelling ? 'cancelling' : node.request.state;
@@ -109,20 +110,106 @@ const printNode = (ctx, node) => {
 
   const last = node.report?.last;
 
-  if (last) {
-    const text = `last update: ${last.target} ${last.from ?? '?'} -> ${last.to ?? '?'}`;
-
-    if (last.ok) {
-      out.success(text);
-    } else {
-      out.warn(`${text} failed: ${last.error ?? 'unknown error'}`);
-    }
+  if (!last) {
+    return;
   }
 
-  out.table(node.report?.items ?? [], itemColumns(node), {
-    empty: 'run vespiary updates check',
+  const text = `last update: ${last.target} ${last.from ?? '?'} -> ${last.to ?? '?'}`;
+
+  if (last.ok) {
+    out.success(text);
+  } else {
+    out.warn(`${text} failed: ${last.error ?? 'unknown error'}`);
+  }
+};
+
+/**
+ * Prints one node's report and its pending request: every component with
+ * `all`, else only those with an update.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} node - A row of `GET /updates`
+ * @param {{ all: boolean }} [options] - Whether to list every component
+ * @returns {void}
+ */
+const printNode = (ctx, node, { all } = { all: true }) => {
+  const { out } = ctx;
+  const checked = node.report
+    ? `checked ${formatTime(node.report.checkedAt)}`
+    : 'not checked yet';
+
+  out.line(
+    `${node.name} (${node.id}${node.self ? ', this node' : ''}), ${checked}`
+  );
+
+  printUpdateState(ctx, node);
+
+  /** @type {any[]} */
+  const items = node.report?.items ?? [];
+
+  out.table(all ? items : items.filter(listedUpdate), itemColumns(node), {
+    empty: node.report ? 'nothing to update' : 'run vespiary updates check',
   });
   out.line();
+};
+
+/**
+ * The components no node could check, named with their node.
+ *
+ * @param {any[]} nodes - The rows of `GET /updates`
+ * @returns {string[]} Such as `git on mac-mini`
+ */
+export const uncheckedNames = nodes =>
+  nodes.flatMap(node =>
+    (node.report?.items ?? [])
+      .filter(unchecked)
+      .map((/** @type {any} */ item) => `${item.id} on ${node.name}`)
+  );
+
+/**
+ * Prints the nodes with something to update, or that everything is up to
+ * date and since when. A component whose latest version could not be told
+ * is named instead, since it may be out of date.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any[]} nodes - The rows of `GET /updates`
+ * @returns {void}
+ */
+const printAvailable = (ctx, nodes) => {
+  const due = nodes.filter(
+    node =>
+      !node.report ||
+      node.request ||
+      node.report.items.some((/** @type {any} */ item) => listedUpdate(item))
+  );
+  const unknown = uncheckedNames(nodes);
+  const why = `could not check the latest version of ${unknown.join(', ')} (vespiary updates ls --all says why)`;
+
+  for (const node of due) {
+    printNode(ctx, node, { all: false });
+  }
+
+  if (due.length > 0) {
+    if (unknown.length > 0) {
+      ctx.out.warn(why);
+    }
+
+    return;
+  }
+
+  const checked = formatTime(
+    Math.min(...nodes.map(node => node.report.checkedAt))
+  );
+
+  if (unknown.length > 0) {
+    ctx.out.warn(`nothing to update (checked ${checked}), but ${why}`);
+
+    return;
+  }
+
+  ctx.out.success(
+    `everything is up to date (checked ${checked}); vespiary updates ls --all lists every version`
+  );
 };
 
 /**
@@ -157,13 +244,20 @@ const registerReading = (io, updates) => {
     .command('ls')
     .alias('list')
     .option('--node <id>', NODE)
-    .description('installed and latest versions on every node');
+    .option('--all', 'every component with its version, not only updates')
+    .description('the updates available on every node');
 
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();
     const nodes = await loadNodes(client, ctx.opts.node);
 
     ctx.out.result({ nodes }, data => {
+      if (!ctx.opts.all) {
+        printAvailable(ctx, data.nodes);
+
+        return;
+      }
+
       for (const node of data.nodes) {
         printNode(ctx, node);
       }

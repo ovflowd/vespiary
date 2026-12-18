@@ -5,6 +5,19 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- `vespiary updates ls` lists only what can be updated, node by node: a newer version, one waiting
+  for a restart, or a tool Vespiary needs that is not installed. It names the components whose
+  latest version could not be checked rather than calling their node up to date, and says when
+  everything is; `--all` lists every component as before (`--json` always has them all).
+- A node running a Vespiary pre-release follows its own line: it reads the GitHub releases (one
+  call, as before) and is offered a newer pre-release of its line (`0.3.0-rc.2`) or its release
+  (`0.3.0`), never another line's, and skips a release whose tag is no version. While nothing newer
+  is out it shows as a pre-release, newer than the latest release, rather than up to date, unless a
+  newer version waits on disk for a restart. Pre-release numbers now compare as semver does, so
+  `rc.10` is newer than `rc.2`.
+- Updates also report Ollama when a node has it: from the package manager, else against its latest
+  GitHub release, with a note to update it the way it was installed.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

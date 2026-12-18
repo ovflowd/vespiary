@@ -3,7 +3,16 @@ import { describe, it } from 'node:test';
 
 import { inspectNode } from '../inspect.mjs';
 import { cachedLatest, githubRetryAt, vespiaryLatest } from '../latest.mjs';
-import { compareVersions, extractVersion, stateOf } from '../versions.mjs';
+import {
+  aheadOfRelease,
+  compareVersions,
+  extractVersion,
+  hasUpdate,
+  isPrerelease,
+  listedUpdate,
+  stateOf,
+  unchecked,
+} from '../versions.mjs';
 import {
   CLAUDE_BIN,
   CLAUDE_REAL,
@@ -12,6 +21,10 @@ import {
   REGISTRY,
   RELEASE_URL,
 } from './fake-system.mjs';
+
+/** Where a prerelease node reads the releases. */
+const RELEASES_URL =
+  'https://api.github.com/repos/ovflowd/vespiary/releases?per_page=100';
 
 /** @import { UpdateItem } from '../types.d.ts' */
 
@@ -52,6 +65,63 @@ describe('versions', () => {
     assert.ok(compareVersions('2.10.0', '2.9.9') > 0);
     assert.ok(compareVersions('1.0.0-beta', '1.0.0') < 0);
     assert.equal(compareVersions('v1.2', '1.2.0'), 0);
+  });
+
+  it('orders prereleases by their numbers, as semver does', () => {
+    assert.ok(compareVersions('0.3.0-rc.10', '0.3.0-rc.2') > 0);
+    assert.ok(compareVersions('0.3.0-rc.2', '0.3.0-rc.1') > 0);
+    assert.ok(compareVersions('1.0.0-alpha', '1.0.0-alpha.1') < 0);
+    assert.ok(compareVersions('1.0.0-1', '1.0.0-alpha') < 0, 'numbers first');
+    assert.ok(compareVersions('1.0.0-beta', '1.0.0-alpha.9') > 0);
+    assert.equal(compareVersions('0.3.0-rc.1', '0.3.0-rc.1'), 0);
+  });
+
+  it('tells what can be updated, and a prerelease ahead of every release', () => {
+    assert.equal(hasUpdate({ state: 'outdated' }), true);
+    assert.equal(hasUpdate({ state: 'current', restartPending: true }), true);
+    assert.equal(hasUpdate({ state: 'current' }), false);
+    assert.equal(hasUpdate({ state: 'missing' }), false);
+    assert.equal(
+      listedUpdate({ kind: 'system', state: 'missing' }),
+      true,
+      'a tool Vespiary needs, not installed'
+    );
+    assert.equal(
+      listedUpdate({ kind: 'agent', state: 'missing' }),
+      false,
+      'an agent CLI is a choice'
+    );
+    assert.equal(listedUpdate({ kind: 'agent', state: 'outdated' }), true);
+    assert.equal(
+      unchecked({ kind: 'system', state: 'unknown', install: 'other' }),
+      true
+    );
+    assert.equal(
+      unchecked({ kind: 'vespiary', state: 'unknown', install: 'image' }),
+      true,
+      'the image itself may be out of date'
+    );
+    assert.equal(
+      unchecked({ kind: 'system', state: 'unknown', install: 'image' }),
+      false,
+      "the image's update brings its tools"
+    );
+    assert.equal(
+      unchecked({ kind: 'system', state: 'current', install: 'package' }),
+      false
+    );
+    /** @type {Pick<UpdateItem, 'kind' | 'state' | 'installed' | 'restartPending'>} */
+    const rc = { kind: 'vespiary', state: 'current', installed: '0.3.0-rc.1' };
+    assert.equal(aheadOfRelease(rc), true);
+    assert.equal(aheadOfRelease({ ...rc, installed: '0.3.0' }), false);
+    assert.equal(aheadOfRelease({ ...rc, kind: 'system' }), false);
+    assert.equal(
+      aheadOfRelease({ ...rc, restartPending: true }),
+      false,
+      'what runs is not what the state is about'
+    );
+    assert.equal(isPrerelease('0.3.0-rc.1'), true);
+    assert.equal(isPrerelease(null), false);
   });
 
   it('compares package manager versions only for equality', () => {
@@ -189,6 +259,167 @@ describe('inspectNode', () => {
       );
     });
     assert.deepEqual(fromNpm, []);
+  });
+
+  it('offers a prerelease the newer prereleases of its own line, and says when it is ahead of every release', async () => {
+    const releases = (/** @type {string[][]} */ ...tags) => ({
+      [RELEASES_URL]: tags.map(([tag, kind]) => ({
+        tag_name: tag,
+        prerelease: kind === 'pre',
+        draft: kind === 'draft',
+      })),
+    });
+    const behind = fakeSystem({
+      ...debianHost(),
+      packageRoot: '/home/v/.local/lib/node_modules/vespiary',
+      diskVersion: '0.3.0-rc.1',
+      registry: {
+        ...REGISTRY,
+        ...releases(
+          ['v0.4.0-rc.1', 'pre'],
+          ['v0.3.0-rc.3', 'draft'],
+          ['v0.3.0-rc.2', 'pre'],
+          ['v0.3.0-rc.1', 'pre'],
+          ['v0.2.0', 'release']
+        ),
+      },
+    });
+    behind.runningVersion = '0.3.0-rc.1';
+    const offeredItems = await scan(behind);
+    const offered = offeredItems.get('vespiary');
+    assert.equal(offered?.latest, '0.3.0-rc.2', 'not another line, no draft');
+    assert.equal(offered?.state, 'outdated');
+    assert.match(String(offered?.command), /vespiary-0\.3\.0-rc\.2\.tgz/);
+    assert.ok(behind.fetched.includes(RELEASES_URL));
+    assert.ok(!behind.fetched.includes(RELEASE_URL), 'one call, not two');
+
+    const ahead = fakeSystem({
+      ...debianHost(),
+      diskVersion: '0.3.0-rc.1',
+      registry: {
+        ...REGISTRY,
+        ...releases(['v0.3.0-rc.1', 'pre'], ['v0.2.0', 'release']),
+      },
+    });
+    ahead.runningVersion = '0.3.0-rc.1';
+    const currentItems = await scan(ahead);
+    const current = currentItems.get('vespiary');
+    assert.equal(current?.state, 'current');
+    assert.equal(current?.note, 'newer than the latest release 0.2.0');
+    assert.ok(current && aheadOfRelease(current));
+
+    const released = fakeSystem({
+      ...debianHost(),
+      diskVersion: '0.3.0-rc.1',
+      registry: {
+        ...REGISTRY,
+        ...releases(['v0.3.0', 'release'], ['v0.3.0-rc.1', 'pre']),
+      },
+    });
+    released.runningVersion = '0.3.0-rc.1';
+    const finalItems = await scan(released);
+    const final = finalItems.get('vespiary');
+    assert.equal(final?.latest, '0.3.0', 'the release of its line');
+    assert.equal(final?.state, 'outdated');
+
+    const none = fakeSystem({
+      ...debianHost(),
+      diskVersion: '0.3.0-rc.1',
+      registry: { ...REGISTRY, ...releases(['v0.3.0-rc.1', 'pre']) },
+    });
+    none.runningVersion = '0.3.0-rc.1';
+    const onlyItems = await scan(none);
+    const only = onlyItems.get('vespiary');
+    assert.equal(only?.note, 'no release is out yet, only pre-releases');
+
+    const odd = fakeSystem({
+      ...debianHost(),
+      diskVersion: '0.3.0-rc.1',
+      registry: {
+        ...REGISTRY,
+        [RELEASES_URL]: [
+          { tag_name: 'nightly', prerelease: true },
+          { tag_name: 'v0.3.0-rc.2', prerelease: true },
+          { tag_name: 'v0.2.0', prerelease: false },
+        ],
+      },
+    });
+    odd.runningVersion = '0.3.0-rc.1';
+    const oddItems = await scan(odd);
+    assert.equal(
+      oddItems.get('vespiary')?.latest,
+      '0.3.0-rc.2',
+      'a tag that is no version is skipped, not the lookup failed'
+    );
+
+    const waiting = fakeSystem({
+      ...debianHost(),
+      diskVersion: '0.3.0-rc.2',
+      registry: {
+        ...REGISTRY,
+        ...releases(['v0.3.0-rc.2', 'pre'], ['v0.2.0', 'release']),
+      },
+    });
+    waiting.runningVersion = '0.3.0-rc.1';
+    const waitingItems = await scan(waiting);
+    const restart = waitingItems.get('vespiary');
+    assert.equal(restart?.restartPending, true);
+    assert.equal(
+      restart?.note,
+      '0.3.0-rc.2 is installed: restart the daemon to run it'
+    );
+    assert.ok(restart && !aheadOfRelease(restart), 'a restart, not ahead');
+  });
+
+  it('reports Ollama when it is there: its package, else its GitHub releases', async () => {
+    const host = debianHost();
+    const without = await scan(fakeSystem(host));
+    assert.equal(without.has('system:ollama'), false);
+    const scripted = fakeSystem({
+      ...host,
+      bins: { ...host.bins, ollama: '/usr/local/bin/ollama' },
+      commands: {
+        ...host.commands,
+        '/usr/local/bin/ollama --version': {
+          stdout: 'ollama version is 0.13.0\n',
+        },
+      },
+      registry: {
+        ...host.registry,
+        'https://api.github.com/repos/ollama/ollama/releases/latest': {
+          tag_name: 'v0.13.4',
+        },
+      },
+    });
+    const ollamaItems = await scan(scripted);
+    const ollama = ollamaItems.get('system:ollama');
+    assert.equal(ollama?.installed, '0.13.0');
+    assert.equal(ollama?.latest, '0.13.4');
+    assert.equal(ollama?.state, 'outdated');
+    assert.equal(ollama?.command, null);
+    assert.equal(
+      ollama?.note,
+      'not from a package manager: update it the way you installed it'
+    );
+    const packaged = fakeSystem({
+      ...host,
+      bins: { ...host.bins, ollama: '/usr/bin/ollama' },
+      commands: {
+        ...host.commands,
+        '/usr/bin/ollama --version': { stdout: 'ollama version is 0.13.0\n' },
+        'apt-cache policy ollama': {
+          stdout: 'ollama:\n  Installed: 0.13.0-1\n  Candidate: 0.13.4-1\n',
+        },
+      },
+    });
+    const fromAptItems = await scan(packaged);
+    const fromApt = fromAptItems.get('system:ollama');
+    assert.equal(fromApt?.source, 'apt');
+    assert.equal(fromApt?.latest, '0.13.4-1');
+    assert.match(
+      String(fromApt?.command),
+      /apt-get install --only-upgrade -y ollama/
+    );
   });
 
   it('says when nothing is released yet, and shows no install command', async () => {

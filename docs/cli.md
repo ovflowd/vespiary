@@ -161,7 +161,8 @@ The rest are groups of subcommands:
 - `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
   pass `--apply`
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
-  ([updates.md](updates.md)): `ls`, `check`, `apply`, `cancel`
+  ([updates.md](updates.md)): `ls` (the updates available, and what could not be checked; `--all`
+  for every version), `check`, `apply`, `cancel`
 - `mcp`: `tools [--role <role>]` lists the MCP tools a token role can call (`--json` with their
   input schemas), `serve --stdio [--role <role>]` is a local MCP server for clients that start one
   (an `operator` unless asked otherwise), and `clients` (`ls`, `rm`) the MCP clients that signed in
