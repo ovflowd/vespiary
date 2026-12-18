@@ -54,16 +54,20 @@ export const profileBody = z.strictObject({
   isDefault: z.boolean().default(false),
 });
 
-/** `POST /git/device`. */
+/**
+ * `POST /git/device`: Vespiary's own device flow with an app's client id, or
+ * gh or glab's (`method: 'cli'`), which needs none.
+ */
 export const deviceBody = z.strictObject({
   label: z.string().trim().min(1).max(64),
   host: hostName,
   hostType: z.enum(['github', 'gitlab']).optional(),
+  method: z.enum(['oauth', 'cli']).default('oauth'),
   apiUrl: z
     .url({ protocol: /^https?$/ })
     .nullable()
     .optional(),
-  clientId: z.string().trim().min(1).max(200),
+  clientId: z.string().trim().min(1).max(200).optional(),
   clientSecret: z.string().min(1).max(500).nullable().optional(),
   scope: z.string().trim().min(1).max(500).nullable().optional(),
   isDefault: z.boolean().default(false),
@@ -114,6 +118,10 @@ export const accountInput = async (tools, body) => {
     }
   } else if (generate) {
     throw invalid('only SSH accounts can generate their key');
+  } else if (data.method === 'cli') {
+    throw invalid(
+      'gh and glab accounts are added by signing in: vespiary git accounts add <label> --host <host> --cli-login'
+    );
   }
 
   return { ...data, hostType, secret, publicKey };

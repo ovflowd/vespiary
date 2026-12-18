@@ -10058,7 +10058,8 @@
                       "github-app",
                       "token",
                       "oauth",
-                      "ssh"
+                      "ssh",
+                      "cli"
                     ]
                   },
                   "username": {
@@ -10337,8 +10338,8 @@
         "tags": [
           "Git"
         ],
-        "summary": "Start an OAuth device sign-in",
-        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. Only the token or session that started it reads it.",
+        "summary": "Start a device sign-in",
+        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10360,6 +10361,14 @@
                     "enum": [
                       "github",
                       "gitlab"
+                    ]
+                  },
+                  "method": {
+                    "default": "oauth",
+                    "type": "string",
+                    "enum": [
+                      "oauth",
+                      "cli"
                     ]
                   },
                   "apiUrl": {
@@ -10409,8 +10418,7 @@
                 },
                 "required": [
                   "label",
-                  "host",
-                  "clientId"
+                  "host"
                 ],
                 "additionalProperties": false
               }
@@ -10441,7 +10449,7 @@
         "tags": [
           "Git"
         ],
-        "summary": "Poll an OAuth device sign-in once",
+        "summary": "Poll a device sign-in once",
         "description": "Roles: `admin`.\n\nOnly the token or session that started it reads it.",
         "parameters": [
           {
@@ -10530,7 +10538,7 @@
         "tags": [
           "Git"
         ],
-        "summary": "Cancel an OAuth device sign-in",
+        "summary": "Cancel a device sign-in",
         "description": "Roles: `admin`.\n\nOnly the token or session that started it reads it.",
         "parameters": [
           {

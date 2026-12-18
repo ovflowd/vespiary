@@ -296,6 +296,19 @@ Each release's notes are its section of this file (see
 - A guided sign-in can answer a yes/no question its CLI asks on the way, once: Copilot asks before
   it keeps its token in plain text on a node without a keychain.
 
+- Git accounts can sign in with gh or glab, as agent accounts do with their CLIs:
+  `vespiary git accounts add <label> --host github.com --cli-login`, `POST /api/v1/git/device`
+  with `method: cli`, or **Sign in with a code** on the Git page, which now offers gh or glab
+  first. The daemon runs `gh auth login --web` or `glab auth login --device` (GitLab 17.9 or
+  later) with a home of its own under `$VESPIARY_HOME/git/cli-logins/`, away from the daemon
+  user's own logins and keyring, and shows the CLI's code and link, with its QR code, in the same
+  Sign in dialog. Add integration offers the same sign-in, and an app's device flow, for GitHub
+  and GitLab. The new `cli` account method reads its token from that login, so the CLI refreshes
+  it, and keeps a copy for nodes without it. A self-managed GitLab needs glab's OAuth application
+  there or `--client-id`. `vespiary install tools gh,glab` installs both with Homebrew or winget,
+  or else from the vendor's checksummed release into `~/.local/bin`. The store migrates to
+  `014_git_cli_accounts`.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

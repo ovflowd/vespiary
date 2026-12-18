@@ -10,6 +10,7 @@ import * as personPasskeys from './009_person_passkeys.mjs';
 import * as gitProfileGithubUser from './010_git_profile_github_user.mjs';
 import * as eventLevels from './011_event_levels.mjs';
 import * as requestClosed from './012_request_closed.mjs';
+import * as gitCliAccounts from './014_git_cli_accounts.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -27,4 +28,5 @@ export const MIGRATIONS = [
   gitProfileGithubUser,
   eventLevels,
   requestClosed,
+  gitCliAccounts,
 ];

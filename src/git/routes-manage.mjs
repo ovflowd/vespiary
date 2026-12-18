@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
 import { audit, authOf, validate } from '#api/helpers.mjs';
+import { invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { checkProfile, testAccount } from './checks.mjs';
+import { cliLoginDir, cliLoginName, removeCliLoginDir } from './cli-login.mjs';
 import { resolveAccount, resolveProject } from './grant.mjs';
 import {
   accountInput,
@@ -136,6 +138,15 @@ const addAccount = async (ctx, request, reply) => {
 const updateAccount = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const patch = validate(accountPatch, request.body, 'body');
+  if (patch.secret !== undefined) {
+    const current = await ctx.services.git.getAccount(id);
+    if (current.method === 'cli') {
+      throw invalid(
+        `${current.label} holds a gh or glab sign-in: sign it in again instead`
+      );
+    }
+  }
+
   const account = await ctx.services.git.updateAccount(id, patch);
   await audit(ctx.services, request, {
     action: 'git.account.update',
@@ -147,7 +158,8 @@ const updateAccount = async (ctx, request) => {
 };
 
 /**
- * Removes an account and its secret (admin).
+ * Removes an account and its secret (admin), and a gh or glab account's
+ * login.
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -156,7 +168,12 @@ const updateAccount = async (ctx, request) => {
  */
 const removeAccount = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
+  const account = await ctx.services.git.getAccount(id);
+  const login = await cliLoginName(ctx.services, account);
   await ctx.services.git.removeAccount(id);
+  if (login) {
+    await removeCliLoginDir(cliLoginDir(ctx.paths.home, login));
+  }
   await audit(ctx.services, request, {
     action: 'git.account.delete',
     target: id,
@@ -179,7 +196,7 @@ const testAccountRoute = async (ctx, request) => {
 };
 
 /**
- * Starts an OAuth device sign-in (admin).
+ * Starts a device sign-in (admin): Vespiary's own, or gh or glab's.
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request

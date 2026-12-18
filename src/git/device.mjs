@@ -2,11 +2,19 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import {
+  accountNamed,
+  checkCliLogin,
+  openCliLogin,
+  releaseCli,
+} from './cli-sessions.mjs';
+import {
+  CLI_LOGIN_POLL_MS,
+  CLI_LOGIN_TIMEOUT_MS,
   DEVICE_DEFAULT_INTERVAL_SEC,
   DEVICE_MAX_ACTIVE,
   DEVICE_RETAIN_MS,
 } from './constants.mjs';
-import { accountSecret, parseOauthSecret } from './credentials.mjs';
+import { assertOauthLabel, storeToken } from './device-accounts.mjs';
 import { webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
@@ -14,6 +22,7 @@ import { expectOk, hostRequest } from './http.mjs';
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { SignInLink } from '#core/qr.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
+/** @import { CliRun } from './cli-login.mjs' */
 /**
  * @import { DeviceSessionView, GitAccountRecord, HostDeps } from './types.d.ts'
  */
@@ -23,8 +32,10 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {string} label - The account to create (or sign in again)
  * @property {string} host - The host
  * @property {'github' | 'gitlab'} hostType - Its type
+ * @property {'oauth' | 'cli'} [method] - Vespiary's own device flow with
+ * an app's client id (the default), or gh or glab's
  * @property {string | null} [apiUrl] - Its API, when not the default
- * @property {string} clientId - The OAuth or GitHub App client id
+ * @property {string | null} [clientId] - The OAuth or GitHub App client id
  * @property {string | null} [clientSecret] - Kept to refresh expiring tokens
  * @property {string | null} [scope] - The scopes to ask for
  * @property {boolean} [isDefault] - Make it the host's default
@@ -44,6 +55,7 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {string | null} accountId - The account, once signed in
  * @property {string | null} detail - Why it failed
  * @property {NodeJS.Timeout | null} timer - The next poll
+ * @property {CliRun | null} cli - gh or glab, while it runs
  */
 
 /**
@@ -53,6 +65,8 @@ import { expectOk, hostRequest } from './http.mjs';
  * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
  * @property {Pick<Logger, 'warn'>} log - Where poll failures go
+ * @property {number} [cliCodeWaitMs] - How long gh or glab may take to show
+ * its code
  */
 
 /** The default scopes asked for: enough to clone, push and see the user. */
@@ -99,6 +113,7 @@ const isHttps = value =>
 const viewOf = session => ({
   id: session.id,
   host: session.input.host,
+  method: session.input.method ?? 'oauth',
   state: session.state,
   userCode: session.state === 'waiting' ? session.userCode : null,
   verificationUri: session.state === 'waiting' ? session.verificationUri : null,
@@ -123,6 +138,11 @@ const finish = (manager, session, { state, detail }) => {
 
   session.state = state;
   session.detail = detail;
+  if (session.cli) {
+    void releaseCli(manager.log, session.cli, { keep: state === 'done' });
+    session.cli = null;
+  }
+
   session.timer = setTimeout(
     () => manager.sessions.delete(session.id),
     DEVICE_RETAIN_MS
@@ -131,77 +151,49 @@ const finish = (manager, session, { state, detail }) => {
 };
 
 /**
- * The client secret an `oauth` account kept, for a sign-in again that gives
- * none: the person rarely has it at hand, and GitHub refreshes need it.
+ * Records a finished sign-in and ends its session.
  *
- * @param {Pick<Services, 'secrets'>} services - The secrets
- * @param {GitAccountRecord} account - The account signed in again
- * @returns {Promise<string | null>} The client secret, or null
+ * @param {Manager} manager - The services
+ * @param {DeviceSession} session - The session
+ * @param {string} accountId - The account it signed in
+ * @returns {Promise<void>}
  */
-const keptClientSecret = async (services, account) => {
-  if (account.method !== 'oauth') {
-    return null;
-  }
-
-  try {
-    const value = await accountSecret(services, account);
-
-    return parseOauthSecret(value).clientSecret;
-  } catch {
-    // An unreadable old secret must not stop the new sign-in.
-    return null;
-  }
+const signedIn = async (manager, session, accountId) => {
+  session.accountId = accountId;
+  await manager.services.audit.record({
+    actor: session.owner,
+    via: session.cli ? 'cli-login' : 'device-flow',
+    action: 'git.account.signin',
+    target: accountId,
+    data: { host: session.input.host, method: session.input.method ?? 'oauth' },
+  });
+  finish(manager, session, { state: 'done', detail: null });
 };
 
 /**
- * Stores the token as an account: a new one, or the one of that label signed
- * in again, which keeps its client secret unless the sign-in gave another.
+ * Checks on a waiting gh or glab sign-in, and ends it once the CLI did.
  *
- * @param {Manager} manager - The services and the clock
+ * @param {Manager} manager - The sessions and services
  * @param {DeviceSession} session - The session
- * @param {any} body - The token response
- * @returns {Promise<string>} The account id
+ * @param {CliRun} run - Its CLI
+ * @returns {Promise<void>}
  */
-const storeToken = async (manager, session, body) => {
-  const { services, host } = manager;
-  const { input } = session;
-  const accounts = await services.git.listAccounts();
-  const existing = accounts.find(account => account.label === input.label);
-  let clientSecret = input.clientSecret ?? null;
-  if (!clientSecret && existing) {
-    clientSecret = await keptClientSecret(services, existing);
+const pollCli = async (manager, session, run) => {
+  const outcome = await checkCliLogin(
+    manager,
+    session.input,
+    run,
+    () => session.state === 'waiting'
+  );
+  if (session.state !== 'waiting') {
+    return;
   }
 
-  const secret = JSON.stringify({
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token ?? null,
-    clientSecret,
-  });
-  const expiresAt = body.expires_in
-    ? host.now() + Number(body.expires_in) * 1000
-    : null;
-  if (existing) {
-    const updated = await services.git.updateAccount(existing.id, {
-      secret,
-      expiresAt,
-    });
-
-    return updated.id;
+  if (outcome.state === 'done') {
+    await signedIn(manager, session, outcome.accountId);
+  } else if (outcome.state === 'failed') {
+    finish(manager, session, { state: 'failed', detail: outcome.detail });
   }
-
-  const created = await services.git.createAccount({
-    label: input.label,
-    host: input.host,
-    hostType: input.hostType,
-    apiUrl: input.apiUrl ?? null,
-    method: 'oauth',
-    clientId: input.clientId,
-    secret,
-    expiresAt,
-    isDefault: input.isDefault ?? false,
-  });
-
-  return created.id;
 };
 
 /**
@@ -214,15 +206,8 @@ const storeToken = async (manager, session, body) => {
  */
 const handleAnswer = async (manager, session, { status, body }) => {
   if (typeof body.access_token === 'string') {
-    session.accountId = await storeToken(manager, session, body);
-    await manager.services.audit.record({
-      actor: session.owner,
-      via: 'device-flow',
-      action: 'git.account.signin',
-      target: session.accountId,
-      data: { host: session.input.host },
-    });
-    finish(manager, session, { state: 'done', detail: null });
+    const accountId = await storeToken(manager, session.input, body);
+    await signedIn(manager, session, accountId);
   } else if (body.error === 'slow_down') {
     session.intervalMs += 5000;
   } else if (body.error === 'expired_token') {
@@ -259,6 +244,13 @@ const poll = async (manager, session) => {
     return;
   }
 
+  if (session.cli) {
+    await pollCli(manager, session, session.cli);
+    schedule(manager, session);
+
+    return;
+  }
+
   try {
     const response = await hostRequest(
       manager.host.fetch,
@@ -266,7 +258,7 @@ const poll = async (manager, session) => {
       {
         method: 'POST',
         form: {
-          client_id: session.input.clientId,
+          client_id: session.input.clientId ?? '',
           device_code: session.deviceCode,
           grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
         },
@@ -306,11 +298,11 @@ const schedule = (manager, session) => {
 };
 
 /**
- * Asks the host for a device code and starts polling for the token.
+ * Starts a device sign-in, Vespiary's own or gh or glab's.
  *
  * @param {Manager} manager - The sessions and host access
  * @param {string} owner - Who starts it
- * @param {DeviceStart} input - The host, client id and account to create
+ * @param {DeviceStart} input - The host, method and account to create
  * @returns {Promise<DeviceSessionView>} The code to show
  */
 const start = async (manager, owner, input) => {
@@ -326,6 +318,28 @@ const start = async (manager, owner, input) => {
       'too many device sign-ins are waiting; finish or cancel one'
     );
   }
+
+  const begin = input.method === 'cli' ? startCli : startOauth;
+  const session = await begin(manager, owner, input);
+
+  return session;
+};
+
+/**
+ * Asks the host for a device code and starts polling for the token.
+ *
+ * @param {Manager} manager - The sessions and host access
+ * @param {string} owner - Who starts it
+ * @param {DeviceStart} input - The host, client id and account to create
+ * @returns {Promise<DeviceSessionView>} The code to show
+ */
+const startOauth = async (manager, owner, input) => {
+  if (!input.clientId) {
+    throw invalid('the device flow needs the client id of an app');
+  }
+
+  const existing = await accountNamed(manager.services, input.label);
+  assertOauthLabel(existing, input.label);
 
   const response = await hostRequest(
     manager.host.fetch,
@@ -372,6 +386,41 @@ const start = async (manager, owner, input) => {
     accountId: null,
     detail: null,
     timer: null,
+    cli: null,
+  };
+  manager.sessions.set(session.id, session);
+  schedule(manager, session);
+
+  return viewOf(session);
+};
+
+/**
+ * Starts gh or glab's own device sign-in on this node, in a directory of
+ * its own, and shows the code it prints.
+ *
+ * @param {Manager} manager - The sessions and host access
+ * @param {string} owner - Who starts it
+ * @param {DeviceStart} input - The host and account to create
+ * @returns {Promise<DeviceSessionView>} The code to show
+ */
+const startCli = async (manager, owner, input) => {
+  const shown = await openCliLogin(manager, input, manager.cliCodeWaitMs);
+  const now = manager.host.now();
+  /** @type {DeviceSession} */
+  const session = {
+    id: randomToken(16),
+    owner,
+    input,
+    state: 'waiting',
+    deviceCode: '',
+    userCode: shown.userCode,
+    verificationUri: shown.url,
+    intervalMs: CLI_LOGIN_POLL_MS,
+    expiresAt: now + CLI_LOGIN_TIMEOUT_MS,
+    accountId: null,
+    detail: null,
+    timer: null,
+    cli: shown.run,
   };
   manager.sessions.set(session.id, session);
   schedule(manager, session);
@@ -468,6 +517,11 @@ const stop = manager => {
     if (session.timer) {
       clearTimeout(session.timer);
     }
+
+    if (session.cli) {
+      void releaseCli(manager.log, session.cli, { keep: false });
+      session.cli = null;
+    }
   }
 
   manager.sessions.clear();
@@ -476,7 +530,9 @@ const stop = manager => {
 /**
  * Signs git accounts in with the OAuth device flow: Vespiary asks the host
  * for a code, the person enters it in a browser, and Vespiary polls for the
- * token and stores it as an `oauth` account. Sessions live in this process.
+ * token and stores it as an `oauth` account. With `method: 'cli'`, gh or
+ * glab runs the flow instead and the account reads its token from that
+ * login. Sessions live in this process.
  *
  * @param {Omit<Manager, 'sessions'>} deps - Services, host access and the
  * logger

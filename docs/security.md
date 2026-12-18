@@ -988,11 +988,24 @@ Who sees what:
   or a test finds the scope or permission gone, jobs run without gh/glab, their log says why, and
   the dashboard's Repositories tab and `git map ls` mark the project `gh/glab off`.
 
-- **Device sign-ins** (`git accounts login`, the dashboard's device sign-in) answer only the person
-  or token that started them. The host's link is shown as it gives it, and its QR code
+- **Device sign-ins** (`git accounts login`, `git accounts add --cli-login`, the dashboard's device
+  sign-in) answer only the person or token that started them. The host's link is shown as it gives it, and its QR code
   (`GET /git/device/:id/qr`, sent with `Cache-Control: no-store`) is drawn only for an https link
   on the account's own host and port, not a subdomain of it: a link to anywhere else is shown as
   text, without a QR code.
+- **gh and glab sign-ins** (`--cli-login`, method `cli`) run the CLI as the daemon's user with a
+  home of its own, `$VESPIARY_HOME/git/cli-logins/<name>/` (0700): `HOME`, the XDG directories,
+  `GH_CONFIG_DIR`, `GLAB_CONFIG_DIR` and `GIT_CONFIG_GLOBAL` all point inside it, and the session
+  bus points nowhere, so the CLI stores its token in plain text there (`--insecure-storage`)
+  instead of the desktop keyring, and never reads or changes the daemon user's own logins. Only
+  the link and the code are taken from its output; the token is read with `gh auth token` or
+  glab's credential helper, never logged, and kept encrypted as the account's secret for nodes that
+  do not hold the login. Anyone who can read `$VESPIARY_HOME` can read the token, as with the
+  master key. A gh token carries gh's default scopes (`repo`, `read:org`, `gist`), so like other
+  GitHub sign-ins it is never handed to jobs. Logins that no account uses are removed when the
+  daemon starts and when their account is removed; while any `cli` account's record cannot be
+  read, the daemon removes none. `vespiary install tools` installs a release archive only when it
+  matches the SHA-256 the release lists, fetched over https on every redirect.
 - **Signing**: `ssh` and `gpg` profiles keep their private key in the store. A job's git runs
   `vespiary git-sign`, which sends the commit to `POST /api/v1/git/sign` with the job's own token
   and gets the signature back. Only a read-write job that is leased or running can sign; a

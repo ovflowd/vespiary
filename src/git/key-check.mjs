@@ -1,4 +1,4 @@
-import { accountSecret, parseOauthSecret } from './credentials.mjs';
+import { accountSecret, httpsToken, parseOauthSecret } from './credentials.mjs';
 import { whoami } from './hosts.mjs';
 import { findGithubLogin, findSigningKey } from './key-listing.mjs';
 import { gpgFingerprints, keyTools, sshKeyBody } from './keys.mjs';
@@ -192,7 +192,11 @@ export const keySource = async (services, profile) => {
     return github;
   }
 
-  if (known?.method === 'token' || known?.method === 'oauth') {
+  if (
+    known?.method === 'token' ||
+    known?.method === 'oauth' ||
+    known?.method === 'cli'
+  ) {
     return {
       host: known,
       login: null,
@@ -213,6 +217,27 @@ export const keySource = async (services, profile) => {
   }
 
   return `${uncheckable(profile, known)}${unusedGithubUser(profile, known)}`;
+};
+
+/**
+ * The token an account asks its host who it is with.
+ *
+ * @param {KeyCheckDeps} deps - Services and host access
+ * @param {GitAccountRecord} account - A `token`, `oauth` or `cli` account
+ * @returns {Promise<string>} The token
+ */
+const bearerToken = async (deps, account) => {
+  if (account.method === 'cli') {
+    const { token } = await httpsToken(deps, account);
+
+    return token;
+  }
+
+  const secret = await accountSecret(deps.services, account);
+
+  return account.method === 'oauth'
+    ? parseOauthSecret(secret).accessToken
+    : secret;
 };
 
 /**
@@ -242,9 +267,7 @@ const signerOf = async (deps, source) => {
   }
 
   const account = /** @type {GitAccountRecord} */ (source.account);
-  const secret = await accountSecret(deps.services, account);
-  const token =
-    account.method === 'oauth' ? parseOauthSecret(secret).accessToken : secret;
+  const token = await bearerToken(deps, account);
   const user = await whoami(deps.host, account, token);
 
   return { login: user.login, userId: user.userId };

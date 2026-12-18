@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { parseInput } from '#services/utils.mjs';
 
+import { cliAccountToken } from './cli-login.mjs';
 import {
   APP_TRANSPORT_PERMISSIONS,
   HTTPS_USERNAMES,
@@ -124,8 +125,9 @@ const refreshed = async (deps, account, secret) => {
 };
 
 /**
- * An HTTPS token for an account: the stored one, a refreshed OAuth token, or
- * a GitHub App installation token minted for the one repository.
+ * An HTTPS token for an account: the stored one, a refreshed OAuth token,
+ * the one its gh or glab holds, or a GitHub App installation token minted
+ * for the one repository.
  *
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
@@ -139,6 +141,12 @@ export const httpsToken = async (deps, account, scope = {}) => {
   const secret = await accountSecret(deps.services, account);
   if (account.method === 'token') {
     return { token: secret, expiresAt: account.expiresAt, minted: false };
+  }
+
+  if (account.method === 'cli') {
+    const token = await cliAccountToken(deps, account, secret);
+
+    return { token, expiresAt: account.expiresAt, minted: false };
   }
 
   if (account.method === 'oauth') {

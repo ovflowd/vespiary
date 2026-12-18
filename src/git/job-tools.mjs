@@ -25,18 +25,26 @@ const GRANTS = Object.freeze({
   },
 });
 
+/** What a GitHub account that is not an App or a token is, in words. */
+const GITHUB_KINDS = /** @type {Record<string, string>} */ ({
+  oauth: 'a GitHub sign-in',
+  cli: 'a gh sign-in',
+});
+
 /**
  * Whether an account is of a kind that can mint the short-lived token gh or
  * glab get in a job.
  *
  * @param {GitAccount} account - The account
- * @returns {boolean} True for a GitHub App, or a GitLab token or OAuth
- * account
+ * @returns {boolean} True for a GitHub App, or a GitLab token, OAuth or
+ * glab account
  */
 export const toolsMintable = account =>
   account.method === 'github-app' ||
   (account.hostType === 'gitlab' &&
-    (account.method === 'token' || account.method === 'oauth'));
+    (account.method === 'token' ||
+      account.method === 'oauth' ||
+      account.method === 'cli'));
 
 /**
  * Why an account of a kind that mints no token cannot give jobs gh or glab.
@@ -50,10 +58,7 @@ const kindReason = account => {
   }
 
   if (account.hostType === 'github') {
-    const what =
-      account.method === 'oauth'
-        ? 'a GitHub sign-in'
-        : 'a personal access token';
+    const what = GITHUB_KINDS[account.method] ?? 'a personal access token';
 
     return `${account.label} is ${what}, which would give jobs all of its access`;
   }
@@ -93,7 +98,10 @@ export const jobTools = account => {
 
   // A device sign-in asks for no api scope unless told to, so only a test
   // that read the token's scopes shows it can create the token.
-  if (!Array.isArray(scopes) && account.method === 'oauth') {
+  if (
+    !Array.isArray(scopes) &&
+    (account.method === 'oauth' || account.method === 'cli')
+  ) {
     return {
       cli: null,
       reason: `${account.label} is a GitLab sign-in, and no test has shown it has the api scope`,

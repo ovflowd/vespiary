@@ -18,6 +18,7 @@ const METHOD_TEXT = /** @type {Record<string, string>} */ ({
   token: 'token',
   oauth: 'device sign-in',
   ssh: 'SSH key',
+  cli: 'CLI sign-in',
 });
 
 /**
@@ -136,7 +137,9 @@ const list = async (services, { now }) => {
       ]),
       users: users.get(account.id) ?? [],
       checkedAt: account.lastCheck?.at ?? null,
-      signIn: account.method === 'oauth' && Boolean(account.clientId),
+      signIn:
+        account.method === 'cli' ||
+        (account.method === 'oauth' && Boolean(account.clientId)),
       // The account keeps its own last check, which a new secret clears.
       stamp: stampOf([account.updatedAt]),
     });

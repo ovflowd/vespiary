@@ -11,11 +11,27 @@ import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  ClientIdField,
+  DeviceProgress,
+  ready,
+  SIGN_IN_HINTS,
+  startBody,
+} from './device-sign-in.mjs';
 import { PublicKey } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 const HOST_TYPES = ['github', 'gitlab', 'gitea', 'generic'];
+
+/** Ways to sign in with a code, on GitHub and GitLab only. */
+const SIGN_IN_METHODS = [
+  { value: 'cli', label: 'Sign in with gh or glab (enter a code)' },
+  { value: 'oauth', label: 'Sign in with your own app (client id)' },
+];
+
+/** Methods that sign in with a code instead of taking a secret. */
+const SIGN_IN = new Set(SIGN_IN_METHODS.map(method => method.value));
 
 const METHODS = [
   {
@@ -33,14 +49,40 @@ const HINTS = /** @type {Record<string, string>} */ ({
   token:
     'GitHub: a fine-grained token with Contents (read and write) on the repositories. GitLab: write_repository, plus api to give jobs glab. Gitea: write:repository.',
   ssh: 'Generate a key and add its public key as a deploy key with write access, or import an existing key that has no passphrase.',
+  ...SIGN_IN_HINTS,
 });
+
+/**
+ * The methods a host type offers.
+ *
+ * @param {string} hostType - The host type
+ * @returns {{ value: string, label: string }[]} The methods
+ */
+const methodsFor = hostType =>
+  hostType === 'github' || hostType === 'gitlab'
+    ? [...SIGN_IN_METHODS, ...METHODS]
+    : METHODS;
+
+/**
+ * The draft with a method its host type offers, since changing the type
+ * can leave a sign-in picked where there is none.
+ *
+ * @param {AccountDraft} draft - The form
+ * @returns {AccountDraft} The draft
+ */
+const withValidMethod = draft =>
+  methodsFor(draft.hostType).some(method => method.value === draft.method)
+    ? draft
+    : { ...draft, method: 'token' };
 
 /**
  * @typedef {object} AccountDraft
  * @property {string} label - Its name
  * @property {string} host - The host
  * @property {string} hostType - github, gitlab, gitea or generic
- * @property {string} method - github-app, token or ssh
+ * @property {string} method - cli or oauth (sign in with a code),
+ * github-app, token or ssh
+ * @property {string} clientId - The app's client id, for a sign-in
  * @property {string} username - HTTPS username
  * @property {string} appId - The GitHub App id
  * @property {string} secret - The token or key
@@ -73,6 +115,15 @@ const bodyOf = draft => ({
  * @returns {Markup} The fields
  */
 const CredentialFields = ({ draft, set }) => {
+  if (SIGN_IN.has(draft.method)) {
+    return html`<${ClientIdField}
+      method=${draft.method}
+      hostType=${draft.hostType}
+      value=${draft.clientId}
+      onInput=${set('clientId')}
+    />`;
+  }
+
   const keyed = draft.method !== 'token';
 
   return html`${draft.method === 'github-app' ? html`<${TextField} label="App id" value=${draft.appId} onInput=${set('appId')} required=${true} />` : null}
@@ -128,7 +179,7 @@ const AccountFields = ({ draft, set, errors }) =>
       label="Method"
       value=${draft.method}
       onChange=${set('method')}
-      options=${METHODS}
+      options=${methodsFor(draft.hostType)}
       hint=${HINTS[draft.method]}
     />
     <${CredentialFields} draft=${draft} set=${set} />
@@ -145,7 +196,26 @@ const DEFAULT_HOSTS = /** @type {Record<string, string>} */ ({
 });
 
 /**
- * Adds a git account; an SSH account then shows its public key.
+ * Adds the account, or starts its sign-in.
+ *
+ * @param {AccountDraft} draft - The form
+ * @returns {Promise<any>} The account, or the started sign-in
+ */
+const send = async draft => {
+  if (SIGN_IN.has(draft.method)) {
+    const started = await api.post('/git/device', startBody(draft));
+
+    return started;
+  }
+
+  const account = await api.post('/git/accounts', bodyOf(draft));
+
+  return account;
+};
+
+/**
+ * Adds a git account; an SSH account then shows its public key, and a
+ * sign-in the code to enter.
  *
  * @param {{ onDone: () => void, onCancel?: () => void, hostType?: string }}
  * props - Called when finished, on cancel (`onDone` by default), and the
@@ -157,28 +227,35 @@ export const AccountForm = ({
   onCancel = onDone,
   hostType = 'github',
 }) => {
-  const [draft, set] = useDraft(
+  const [raw, set] = useDraft(
     /** @type {AccountDraft} */ ({
       label: '',
       host: DEFAULT_HOSTS[hostType] ?? '',
       hostType,
-      method: hostType === 'github' ? 'github-app' : 'token',
+      method: DEFAULT_HOSTS[hostType] ? 'cli' : 'token',
       username: '',
       appId: '',
       secret: '',
+      clientId: '',
       generate: true,
       isDefault: true,
     })
   );
+  const draft = withValidMethod(raw);
+  const signIn = SIGN_IN.has(draft.method);
   const [created, setCreated] = useState(/** @type {any} */ (null));
   const submit = useSubmit(async () => {
-    const account = await api.post('/git/accounts', bodyOf(draft));
-    if (account.publicKey) {
-      setCreated(account);
+    const added = await send(draft);
+    if (signIn || added.publicKey) {
+      setCreated(added);
     } else {
       onDone();
     }
   });
+  if (created && signIn) {
+    return html`<${DeviceProgress} session=${created} onDone=${onDone} />`;
+  }
+
   if (created) {
     return html`<${PublicKey}
         value=${created.publicKey}
@@ -194,8 +271,10 @@ export const AccountForm = ({
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onCancel}>Cancel</button>
-      <${SubmitButton} busy=${submit.busy} disabled=${!draft.label.trim()}
-        >Add<//
+      <${SubmitButton}
+        busy=${submit.busy}
+        disabled=${signIn ? !ready(draft) : !draft.label.trim()}
+        >${signIn ? 'Get a code' : 'Add'}<//
       >
     <//>
   </form>`;

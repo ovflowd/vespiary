@@ -126,8 +126,8 @@ const AgentCards = props => {
 };
 
 /**
- * Signs a device sign-in git account in again, with its host and client id
- * filled in.
+ * Signs a git account in again with a code, gh or glab's or its app's, with
+ * its host filled in.
  *
  * @param {{ id: string, onDone: () => void }} props - The account id, and
  * what is called when finished

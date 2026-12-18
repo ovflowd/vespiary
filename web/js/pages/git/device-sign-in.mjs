@@ -23,6 +23,12 @@ import { toastError } from '../../lib/toast.mjs';
 
 const POLL_MS = 3000;
 
+/** How a sign-in runs: gh or glab on the node, or an app's device flow. */
+const SIGN_IN_METHODS = [
+  { value: 'cli', label: 'gh or glab on the node' },
+  { value: 'oauth', label: 'Your own app (client id)' },
+];
+
 /**
  * Polls a waiting sign-in until it ends.
  *
@@ -111,19 +117,70 @@ const Waiting = ({ session, onDone }) => {
     <//>`;
 };
 
+/** What each way of signing in needs, in a line. */
+export const SIGN_IN_HINTS = /** @type {Record<string, string>} */ ({
+  cli: "The node runs gh (GitHub) or glab (GitLab 17.9 or later) with a login of its own. Install them with vespiary install tools gh,glab. A self-managed GitLab needs glab's OAuth application there, or the client id of one of its own.",
+  oauth:
+    'Enter the client id of a GitHub App or OAuth app with device flow enabled. On GitLab 17.3 or later, use an OAuth application. GitHub App tokens expire after eight hours.',
+});
+
 /**
- * The fields of a device sign-in.
+ * The client id field: required for an app's device flow, optional for
+ * glab on a self-managed GitLab, absent for gh.
  *
- * @param {{ draft: DeviceDraft, set: (key: keyof DeviceDraft) => (value: any) => void }}
- * props - The form and its setter factory
+ * @param {{ method: string, hostType: string, value: string, onInput: (value: string) => void }}
+ * props - The method, the host type, the value and its setter
+ * @returns {Markup} The field
+ */
+export const ClientIdField = ({ method, hostType, value, onInput }) => {
+  if (method === 'cli' && hostType !== 'gitlab') {
+    return null;
+  }
+
+  return html`<${TextField}
+    label=${method === 'cli' ? 'Client id (optional)' : 'Client id'}
+    value=${value}
+    onInput=${onInput}
+    required=${method !== 'cli'}
+    mono=${true}
+  />`;
+};
+
+/**
+ * A started sign-in, followed until it ends: the code to enter, then how it
+ * ended.
+ *
+ * @param {{ session: any, onDone: () => void }} props - The started session
+ * and the close handler
+ * @returns {Markup} The status
+ */
+export const DeviceProgress = ({ session, onDone }) => {
+  const [current, setCurrent] = useState(session);
+  useFollow(current, setCurrent);
+
+  return html`<${Waiting} session=${current} onDone=${onDone} />`;
+};
+
+/**
+ * The fields of a device sign-in. An account signed in again keeps its
+ * method.
+ *
+ * @param {{ draft: DeviceDraft, set: (key: keyof DeviceDraft) => (value: any) => void, again: boolean }}
+ * props - The form, its setter factory and whether an account signs in again
  * @returns {Markup} The fields
  */
-const DeviceFields = ({ draft, set }) =>
-  html`<p class="small">
-      Enter the client id of a GitHub App or OAuth app with device flow enabled.
-      On GitLab 17.3 or later, use an OAuth application. GitHub App tokens
-      expire after eight hours.
-    </p>
+const DeviceFields = ({ draft, set, again }) =>
+  html`${
+      again
+        ? null
+        : html`<${SelectField}
+            label="Sign in with"
+            value=${draft.method}
+            onChange=${set('method')}
+            options=${SIGN_IN_METHODS}
+          />`
+    }
+    <p class="small">${SIGN_IN_HINTS[draft.method]}</p>
     <${TextField}
       label="Label"
       value=${draft.label}
@@ -144,12 +201,11 @@ const DeviceFields = ({ draft, set }) =>
         options=${['github', 'gitlab']}
       />
     </div>
-    <${TextField}
-      label="Client id"
+    <${ClientIdField}
+      method=${draft.method}
+      hostType=${draft.hostType}
       value=${draft.clientId}
       onInput=${set('clientId')}
-      required=${true}
-      mono=${true}
     />
     <${CheckField}
       label="Default account for this host"
@@ -162,55 +218,93 @@ const DeviceFields = ({ draft, set }) =>
  * @property {string} label - The account's label
  * @property {string} host - The host
  * @property {string} hostType - github or gitlab
+ * @property {string} method - cli (gh or glab) or oauth (an app)
  * @property {string} clientId - The app's client id
  * @property {boolean} isDefault - The host's default
  */
 
 /**
- * Signs an account in with the OAuth device flow: Vespiary shows a code, the
- * person enters it at the host, and the token is stored without anyone
- * pasting it. Given an account, it signs that one in again; the account keeps
- * the client secret it has.
+ * The draft a sign-in starts from: the account's own fields when it signs
+ * in again, gh or glab otherwise.
+ *
+ * @param {any} account - The account to sign in again, if any
+ * @returns {DeviceDraft} The draft
+ */
+const initialDraft = account => ({
+  label: account?.label ?? '',
+  host: account?.host ?? 'github.com',
+  hostType: account?.hostType ?? 'github',
+  method: account?.method === 'oauth' ? 'oauth' : 'cli',
+  clientId: account?.method === 'oauth' ? (account.clientId ?? '') : '',
+  isDefault: account?.isDefault ?? true,
+});
+
+/**
+ * What `POST /git/device` gets for a draft.
+ *
+ * @param {DeviceDraft} draft - The form
+ * @param {string | null} [apiUrl] - The account's API, when not the default
+ * @returns {Record<string, unknown>} The body
+ */
+export const startBody = (draft, apiUrl = null) => {
+  const clientId =
+    draft.method === 'cli' && draft.hostType !== 'gitlab'
+      ? ''
+      : draft.clientId.trim();
+
+  return {
+    label: draft.label.trim(),
+    host: draft.host.trim(),
+    hostType: draft.hostType,
+    method: draft.method,
+    ...(clientId ? { clientId } : {}),
+    ...(apiUrl ? { apiUrl } : {}),
+    isDefault: draft.isDefault,
+  };
+};
+
+/**
+ * Whether a draft has what its sign-in needs.
+ *
+ * @param {Pick<DeviceDraft, 'label' | 'method' | 'clientId'>} draft - The
+ * form
+ * @returns {boolean} True when it can start
+ */
+export const ready = draft =>
+  Boolean(draft.label.trim()) &&
+  (draft.method !== 'oauth' || Boolean(draft.clientId.trim()));
+
+/**
+ * Signs an account in with a device code: gh or glab's on the node, or the
+ * OAuth device flow of an app. Vespiary shows a code, the person enters it at
+ * the host, and the token is stored without anyone pasting it. Given an
+ * account, it signs that one in again; the account keeps the client secret it
+ * has.
  *
  * @param {{ account?: any, onDone: () => void }} props - The account to sign
  * in again, if any, and what is called when finished
  * @returns {Markup} The form, then the code
  */
 export const DeviceSignIn = ({ account, onDone }) => {
-  const [draft, set] = useDraft(
-    /** @type {DeviceDraft} */ ({
-      label: account?.label ?? '',
-      host: account?.host ?? 'github.com',
-      hostType: account?.hostType ?? 'github',
-      clientId: account?.clientId ?? '',
-      isDefault: account?.isDefault ?? true,
-    })
-  );
+  const [draft, set] = useDraft(initialDraft(account));
   const [session, setSession] = useState(/** @type {any} */ (null));
-  useFollow(session, setSession);
   const submit = useSubmit(async () => {
-    const started = await api.post('/git/device', {
-      label: draft.label.trim(),
-      host: draft.host.trim(),
-      hostType: draft.hostType,
-      clientId: draft.clientId.trim(),
-      ...(account?.apiUrl ? { apiUrl: account.apiUrl } : {}),
-      isDefault: draft.isDefault,
-    });
+    const started = await api.post(
+      '/git/device',
+      startBody(draft, account?.apiUrl)
+    );
     setSession(started);
   });
   if (session) {
-    return html`<${Waiting} session=${session} onDone=${onDone} />`;
+    return html`<${DeviceProgress} session=${session} onDone=${onDone} />`;
   }
 
   return html`<form class="stack" onSubmit=${submit.onSubmit}>
-    <${DeviceFields} draft=${draft} set=${set} />
+    <${DeviceFields} draft=${draft} set=${set} again=${Boolean(account)} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
-      <${SubmitButton}
-        busy=${submit.busy}
-        disabled=${!draft.label.trim() || !draft.clientId.trim()}
+      <${SubmitButton} busy=${submit.busy} disabled=${!ready(draft)}
         >Get a code<//
       >
     <//>

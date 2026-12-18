@@ -122,7 +122,7 @@ const githubExpiry = header => {
  * says, null where it says nothing
  */
 const gitlabTokenInfo = async (deps, account, token) => {
-  if (account.method === 'oauth') {
+  if (account.method === 'oauth' || account.method === 'cli') {
     const info = await hostRequest(
       deps.fetch,
       `${webBase(account)}/oauth/token/info`,

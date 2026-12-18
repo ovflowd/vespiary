@@ -271,16 +271,16 @@ const isHttps = url => URL.parse(String(url))?.protocol === 'https:';
 const MAX_INSTALLER_REDIRECTS = 5;
 
 /**
- * Downloads an install script, following redirects by hand. fetch's own
+ * Downloads a file over https, following redirects by hand. fetch's own
  * `redirect: 'follow'` reports only the last URL, so a chain that dipped
  * through plain http and came back to https would pass a check of the start
  * and final URLs; here every hop is checked before it is requested.
  *
- * @param {string} url - The script URL
- * @returns {Promise<{ text: string } | { error: string }>} The script, or why
+ * @param {string} url - The URL
+ * @returns {Promise<{ bytes: Buffer } | { error: string }>} The file, or why
  * it was refused
  */
-const downloadScript = async url => {
+export const downloadHttps = async url => {
   // A download that hangs must not hold the install (and a drained node)
   // forever, so one deadline covers the whole redirect chain.
   const signal = AbortSignal.timeout(INSTALL_TIMEOUT_MS);
@@ -304,9 +304,9 @@ const downloadScript = async url => {
         return { error: `download ${url}: ${response.status}` };
       }
 
-      const text = await response.text();
+      const body = await response.arrayBuffer();
 
-      return { text };
+      return { bytes: Buffer.from(body) };
     }
 
     await response.body?.cancel();
@@ -330,13 +330,13 @@ const downloadScript = async url => {
  * @returns {Promise<CommandResult>} The outcome of the script
  */
 export const runInstallerScript = async (url, args, env) => {
-  const download = await downloadScript(url);
+  const download = await downloadHttps(url);
 
   if ('error' in download) {
     return failedDownload(download.error);
   }
 
-  const script = download.text;
+  const script = download.bytes.toString('utf8');
 
   if (!script.startsWith('#!')) {
     return failedDownload(`${url} did not return a shell script`);

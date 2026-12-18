@@ -1,5 +1,5 @@
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
-export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh';
+export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
 export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
 export type GrantPurpose = 'job' | 'push';
 /** `info`: nothing to fix, such as a profile check that cannot run. */
@@ -202,6 +202,10 @@ export interface HostDeps {
   git?: string;
   gpg?: string;
   sshKeygen?: string;
+  gh?: string;
+  glab?: string;
+  /** VESPIARY_HOME, where gh and glab sign-ins keep their logins. */
+  home?: string;
   /** Where temporary key files go (0700). */
   tmpDir?: string;
 }
@@ -210,6 +214,8 @@ export interface HostDeps {
 export interface DeviceSessionView {
   id: string;
   host: string;
+  /** `oauth`: Vespiary's own device flow; `cli`: gh or glab runs it. */
+  method: 'oauth' | 'cli';
   state: 'waiting' | 'done' | 'failed' | 'expired' | 'cancelled';
   userCode: string | null;
   verificationUri: string | null;
