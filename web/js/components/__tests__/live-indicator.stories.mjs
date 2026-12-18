@@ -14,11 +14,26 @@ export default {
 
 /**
  * The stream is open: the dot pulses gently, and stands still when the
- * system asks for reduced motion.
+ * system asks for reduced motion. It reads as a plain label, not underlined
+ * like a link, and still names its tooltip as its description.
  *
  * @type {StoryObj<typeof LiveIndicator>}
  */
-export const Live = {};
+export const Live = {
+  play: async ({ canvasElement }) => {
+    const indicator = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.live-indicator')
+    );
+    await expect(getComputedStyle(indicator).textDecorationLine).toBe('none');
+    const tip = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tooltip"]')
+    );
+    await expect(indicator).toHaveAttribute('aria-describedby', tip.id);
+    await expect(indicator).toHaveAccessibleDescription(
+      /appear as they happen/
+    );
+  },
+};
 
 /** @type {StoryObj<typeof LiveIndicator>} */
 export const Reconnecting = { args: { state: 'connecting' } };

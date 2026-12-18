@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/security?tab=signer' },
+  location: { hash: '#/integrations/git?tab=signing' },
   addEventListener() {},
   history: { replaceState() {} },
 });

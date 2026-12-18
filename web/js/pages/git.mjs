@@ -8,12 +8,15 @@ import { AccountsPanel } from './git/accounts-panel.mjs';
 import { ChecksPanel } from './git/checks-panel.mjs';
 import { ProfilesPanel } from './git/profiles-panel.mjs';
 import { ProjectsPanel } from './git/projects-panel.mjs';
+import { SignerPanel } from './git/signer-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-const TABS = [
+/** The tabs of the Git section, each at `?tab=<id>`. */
+export const TABS = [
   { id: 'accounts', label: 'Accounts' },
   { id: 'profiles', label: 'Profiles' },
+  { id: 'signing', label: 'Commit signing' },
   { id: 'projects', label: 'Repositories' },
   { id: 'checks', label: 'Checks' },
 ];
@@ -22,14 +25,16 @@ const TABS = [
 const PANELS = /** @type {Record<string, (props: any) => Markup>} */ ({
   accounts: AccountsPanel,
   profiles: ProfilesPanel,
+  signing: SignerPanel,
   projects: ProjectsPanel,
   checks: ChecksPanel,
 });
 
 /**
  * How agents reach git hosts and who their commits are from: accounts,
- * commit profiles, and which repository uses which. The Git section of the
- * Integrations page; its own tabs keep `?tab=` as the old Git page did.
+ * commit profiles, the commit signer, and which repository uses which. The
+ * Git section of the Integrations page; its own tabs keep `?tab=` as the old
+ * Git page did.
  *
  * @returns {Markup} The panel
  */
@@ -43,9 +48,9 @@ export const GitPanel = () => {
 
   return html`<div class="stack">
     <p class="muted">
-      How agents reach your git hosts and who their commits are from. Tokens and
-      keys stay in the daemon: jobs get short-lived tokens and signatures, never
-      the secrets.
+      How agents reach your git hosts, who their commits are from and how they
+      are signed. Tokens and keys stay in the daemon: jobs get short-lived
+      tokens and signatures, never the secrets.
     </p>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${Tabs}
