@@ -1,6 +1,16 @@
 import { withThemeByDataAttribute } from '@storybook/addon-themes';
 
+import { authState } from '../web/js/lib/session.mjs';
+
 /** @import { Preview } from '@storybook/preact-vite' */
+/** @import { AuthState, Rights } from '../web/js/types.d.ts' */
+
+/** An owner's rights: everything, as the dashboard shows it to its owner. */
+const OWNER = /** @type {Rights} */ ({
+  admin: true,
+  actions: ['ask', 'request', 'approve', 'queue'],
+  projects: null,
+});
 
 /**
  * The toolbar's theme switch sets `data-theme` on the root element, as the
@@ -42,4 +52,34 @@ export const parameters = {
       },
     },
   },
+};
+
+/**
+ * Stories render as the owner signed in, as the dashboard most often is, so a
+ * component that hides or disables what a person may not do shows it all. A
+ * story about someone with fewer rights sets `parameters.rights`.
+ *
+ * @type {Preview['beforeEach']}
+ */
+export const beforeEach = story => {
+  const previous = authState.value;
+
+  authState.value = /** @type {AuthState} */ ({
+    setup: { completed: true, codeActive: false },
+    authenticated: true,
+    user: {
+      actor: 'passkey:story',
+      via: 'web',
+      role: 'admin',
+      credentialId: null,
+      person: { id: 'person_story', name: 'Claudio' },
+      rights: story.parameters.rights ?? OWNER,
+    },
+    session: null,
+    instance: { name: 'hive', rpName: 'Vespiary' },
+  });
+
+  return () => {
+    authState.value = previous;
+  };
 };
