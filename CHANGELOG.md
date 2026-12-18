@@ -408,6 +408,8 @@ Each release's notes are its section of this file (see
 
 - Updated the dashboard and setup guides and added a [comparison](docs/comparison.md) with
   other self-hosted agent orchestrators.
+- Web chat handles pasted screenshots and files, and turns long pastes into text attachments
+  you can preview, remove or edit in the message.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

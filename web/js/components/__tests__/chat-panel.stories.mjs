@@ -1,8 +1,17 @@
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+
 import { ApiError } from '../../lib/api.mjs';
-import { chatMessages, chatOpen, chatReadId } from '../../lib/chat.mjs';
+import {
+  chatCommands,
+  chatDraft,
+  chatMessages,
+  chatOpen,
+  chatReadId,
+} from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
+import { FileChip } from '../chat/file-chip.mjs';
 import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
@@ -233,6 +242,7 @@ export default {
   component: ChatPanel,
   subcomponents: {
     Composer,
+    FileChip,
     ChatMessageItem,
     ChatDock,
     ChatButton,
@@ -396,4 +406,226 @@ export const BuiltInChannelOff = {
     };
   },
   render: () => html`<div class="grid wide"><${WebChatCard} /></div>`,
+};
+
+/** @type {NonNullable<Parameters<typeof ChatPanel>[0]['composer']>} */
+const pasteComposer = {
+  initialText: 'Review ',
+  upload: async file => ({
+    id: file.name,
+    kind: file.type.startsWith('image/') ? 'image' : 'file',
+    name: file.name,
+    mime: file.type,
+    size: file.size,
+  }),
+  discard: async () => {},
+};
+
+/**
+ * Paste into the draft without needing browser clipboard permission.
+ *
+ * @param {HTMLElement} canvas - Story root
+ * @param {string | File[]} content - Clipboard contents
+ */
+const paste = (canvas, content) => {
+  const clipboardData = new DataTransfer();
+  if (typeof content === 'string') {
+    clipboardData.setData('text/plain', content);
+  } else {
+    for (const file of content) {
+      clipboardData.items.add(file);
+    }
+  }
+  const box = within(canvas).getByRole('textbox');
+  box.focus();
+  box.dispatchEvent(
+    new ClipboardEvent('paste', {
+      clipboardData,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const PastedImage = {
+  args: { composer: pasteComposer },
+  play: async ({ canvasElement }) => {
+    paste(canvasElement, [
+      new File(['image'], 'screenshot.png', { type: 'image/png' }),
+    ]);
+    const notice = await within(canvasElement).findByText(
+      'screenshot.png attached.'
+    );
+    await expect(notice).toBeInTheDocument();
+    await expect(canvasElement.querySelector('.chat-chip img')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const PastedFiles = {
+  args: { composer: pasteComposer },
+  play: async ({ canvasElement }) => {
+    paste(canvasElement, [
+      new File(['notes'], 'notes.txt'),
+      new File(['a,b'], 'data.csv'),
+    ]);
+    const canvas = within(canvasElement);
+    const notes = await canvas.findByText('notes.txt');
+    await expect(notes).toBeVisible();
+    await expect(canvas.getByText('data.csv')).toBeVisible();
+    await expect(
+      canvas.getByText('notes.txt attached. data.csv attached.')
+    ).toBeInTheDocument();
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const LongSnippet = {
+  args: { composer: pasteComposer },
+  play: async ({ canvasElement }) => {
+    const code = Array.from({ length: 84 }, (_, i) => `  log(${i});`).join(
+      '\n'
+    );
+    const canvas = within(canvasElement);
+    paste(canvasElement, code);
+    const preview = await canvas.findByRole('button', {
+      name: 'Preview Pasted text, 84 lines',
+    });
+    const box = /** @type {HTMLTextAreaElement} */ (
+      canvas.getByRole('textbox')
+    );
+    await expect(box).toHaveValue('Review ');
+    box.setSelectionRange(7, 7);
+    preview.focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await canvas.findByRole('dialog');
+    await expect(dialog.querySelector('pre')?.textContent).toBe(code);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Edit in message' })
+    );
+    await expect(box).toHaveValue(`Review ${code}`);
+    await expect(box).toHaveFocus();
+    await expect(preview).not.toBeInTheDocument();
+    box.value = 'Review ';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    paste(canvasElement, code);
+  },
+};
+
+/**
+ * Opens a pasted snippet and inserts it into the draft.
+ *
+ * @param {HTMLElement} root - Story root
+ */
+const editSnippet = async root => {
+  const canvas = within(root);
+  const preview = await canvas.findByRole('button', {
+    name: /Preview Pasted text/,
+  });
+  await userEvent.click(preview);
+  const edit = await canvas.findByRole('button', { name: 'Edit in message' });
+  await userEvent.click(edit);
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const SnippetCaret = {
+  args: { composer: { ...pasteComposer, initialText: 'startXYZ' } },
+  play: async ({ canvasElement }) => {
+    const box = /** @type {HTMLTextAreaElement} */ (
+      within(canvasElement).getByRole('textbox')
+    );
+    const snippet = `${'  x \t\r\n'.repeat(21)}\ty\r  `;
+    const inline = `${'  x \t\n'.repeat(21)}\ty\n  `;
+    paste(canvasElement, snippet);
+    box.setSelectionRange(5, 5);
+    await editSnippet(canvasElement);
+    await expect(box).toHaveValue(`start${inline}XYZ`);
+    await expect(box.selectionStart).toBe(5 + inline.length);
+    await expect(box.selectionEnd).toBe(5 + inline.length);
+  },
+};
+
+const delayedSend = fn(async () => {});
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const PasteDuringSend = {
+  args: { composer: pasteComposer, onSend: delayedSend },
+  play: async ({ canvasElement }) => {
+    const pending = /** @type {PromiseWithResolvers<void>} */ (
+      Promise.withResolvers()
+    );
+    delayedSend.mockReturnValueOnce(pending.promise);
+    const canvas = within(canvasElement);
+    const box = canvas.getByRole('textbox');
+    const send = canvas.getByRole('button', { name: 'Send' });
+    paste(canvasElement, [new File(['first'], 'first.txt')]);
+    await canvas.findByText('first.txt attached.');
+    await userEvent.click(send);
+    await expect(delayedSend).toHaveBeenCalledWith('Review', ['first.txt']);
+    await userEvent.type(box, 'next');
+    const snippet = 'x\n'.repeat(21);
+    paste(canvasElement, snippet);
+    await editSnippet(canvasElement);
+    paste(canvasElement, [new File(['second'], 'second.txt')]);
+    await canvas.findByText('second.txt attached.');
+    paste(canvasElement, snippet);
+    await canvas.findByText('Pasted text, 22 lines attached.');
+    pending.resolve();
+    await waitFor(() => expect(send).toBeEnabled());
+    await expect(box).toHaveValue(`Review next${snippet}`);
+    await expect(canvas.queryByText('first.txt')).toBeNull();
+    await expect(canvas.getByText('second.txt')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /Preview Pasted text/ })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const ReopenDuringSend = {
+  beforeEach: () => {
+    chatCommands.value = COMMANDS;
+    chatDraft.value = 'first';
+    chatOpen.value = true;
+    return () => {
+      chatCommands.value = null;
+      chatDraft.value = '';
+      chatOpen.value = false;
+      chatMessages.value = [];
+    };
+  },
+  render: () => html`<${ChatDock} />`,
+  play: async ({ canvasElement }) => {
+    const real = globalThis.fetch;
+    const pending = /** @type {PromiseWithResolvers<Response>} */ (
+      Promise.withResolvers()
+    );
+    const request = fn(() => pending.promise);
+    globalThis.fetch = request;
+    const canvas = within(canvasElement);
+    try {
+      const initial = await canvas.findByRole('button', { name: 'Send' });
+      await userEvent.click(initial);
+      chatOpen.value = false;
+      await waitFor(() => expect(canvas.queryByRole('textbox')).toBeNull());
+      chatOpen.value = true;
+      const box = await canvas.findByRole('textbox');
+      const send = canvas.getByRole('button', { name: 'Send' });
+      await expect(send).toBeDisabled();
+      await userEvent.type(box, '{Enter}');
+      await expect(request).toHaveBeenCalledTimes(1);
+      await userEvent.clear(box);
+      await userEvent.type(box, 'second');
+      pending.resolve(
+        Response.json({
+          message: message(1, { direction: 'in', text: 'first' }),
+        })
+      );
+      await waitFor(() => expect(send).toBeEnabled());
+      await expect(box).toHaveValue('second');
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
 };

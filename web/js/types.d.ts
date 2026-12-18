@@ -382,6 +382,7 @@ export interface ChatCommand {
 
 /** A file attached in the composer. */
 export interface ChatFile {
+  snippet?: string;
   key: number;
   name: string;
   state: 'uploading' | 'ready' | 'failed';
