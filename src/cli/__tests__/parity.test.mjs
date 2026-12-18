@@ -594,6 +594,7 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
       await run(['people', 'link-code', 'alice'], { check: true });
+      await run(['people', 'names', 'alice', '--force'], { check: true });
 
       const job = await json(
         ['queue', 'add', '--project', 'demo', '--title', 'parity', '-'],

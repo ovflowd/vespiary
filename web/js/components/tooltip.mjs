@@ -348,3 +348,55 @@ export const Tooltip = ({ content, children }) => {
       >${content}</span
     >`;
 };
+
+/**
+ * A button that opens a small panel beside it, for content a tooltip cannot
+ * hold, such as buttons. Unlike a tooltip it opens only on a click, tap,
+ * Enter or Space, and the keyboard tabs on into it. Escape closes it and
+ * returns focus to the button; so does a press elsewhere, without moving
+ * focus.
+ *
+ * @param
+ * {{ label: string, icon: Markup, children: Markup, class?: string }}
+ * props - The button's accessible name and title, its icon, the panel, and
+ * the panel's classes
+ * @returns {Markup} The button and its panel
+ */
+export const Toggletip = ({ label, icon, children, class: extra }) => {
+  const id = `toggletip-${useId()}`;
+  const anchor = useRef(/** @type {HTMLElement | null} */ (null));
+  const tip = useRef(/** @type {HTMLElement | null} */ (null));
+  const [open, setOpen] = useState(false);
+  /** Closes the panel, giving focus back to the button when it was inside. */
+  const close = () => {
+    if (tip.current?.contains(document.activeElement)) {
+      anchor.current?.focus();
+    }
+    setOpen(false);
+  };
+  usePlacement(open, close, anchor, tip);
+  useDismiss(open, close, anchor, tip);
+
+  return html`<button
+      ref=${anchor}
+      type="button"
+      class="small icon ghost"
+      title=${label}
+      aria-expanded=${open ? 'true' : 'false'}
+      aria-controls=${id}
+      onClick=${() => setOpen(!open)}
+    >
+      ${icon}<span class="sr-only">${label}</span>
+    </button>
+    <div
+      ref=${tip}
+      id=${id}
+      role="group"
+      aria-label=${label}
+      class=${['toggletip', extra].filter(Boolean).join(' ')}
+      popover="manual"
+      hidden=${!open}
+    >
+      ${children}
+    </div>`;
+};

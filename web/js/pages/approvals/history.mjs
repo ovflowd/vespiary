@@ -4,16 +4,16 @@ import {
   ApprovalKind,
   ApprovalState,
 } from '../../components/approval-card.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SearchField, SelectField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import {
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
   Loaded,
+  Spinner,
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -22,7 +22,7 @@ import {
   approvalPath,
   decidedWhere,
   headline,
-  matchesSearch,
+  kindsLabelled,
   stateLabel,
 } from '../../lib/approvals.mjs';
 import { DECIDED_APPROVAL_STATES } from '../../lib/constants.mjs';
@@ -30,11 +30,9 @@ import { plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, setQuery } from '../../lib/router.mjs';
+import { toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-/** Most decided approvals the history loads. */
-const HISTORY_LIMIT = 200;
 
 const COLUMNS = [
   'Decision',
@@ -98,48 +96,117 @@ const HistoryRow = ({ approval }) => {
   </tr>`;
 };
 
-/**
- * Asks for the newest approvals, of one state or of all.
- *
- * @param {string} state - The decision filter, empty for any
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<{ approvals: any[] }>} The response
- */
-const fetchHistory = (state, signal) =>
-  state
-    ? api.get(`/approvals?state=${state}&limit=${HISTORY_LIMIT}`, { signal })
-    : api.get(`/approvals?limit=${HISTORY_LIMIT}`, { signal });
+/** How many decided approvals a page of the history holds. */
+const PAGE = 50;
 
 /**
- * Loads decided approvals, of one state or of all. Without a state the
- * newest approvals are loaded and the pending ones dropped, so fewer than the
- * limit may be left even when older decisions exist.
+ * Asks for a page of decided approvals, newest first.
  *
- * @param {string} state - The decision filter, empty for any
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<{ items: any[], full: boolean }>} The newest decided
- * approvals, and whether the limit cut older ones off
+ * @param {{ state: string, search: string, before?: string }} query - The
+ * decision filter (empty for any), the search text and the id of the last
+ * approval already shown
+ * @param {AbortSignal} [signal] - Cancels the request
+ * @returns {Promise<any[]>} The page
  */
-const loadHistory = async (state, signal) => {
-  const { approvals } = await fetchHistory(state, signal);
+const fetchPage = async ({ state, search, before }, signal) => {
+  const params = new URLSearchParams({
+    state: state || 'decided',
+    limit: String(PAGE),
+  });
+  if (search) {
+    params.set('q', search);
+    const kinds = kindsLabelled(search);
+    if (kinds.length > 0) {
+      params.set('kinds', kinds.join(','));
+    }
+  }
 
-  return {
-    items: approvals.filter(item => item.state !== 'pending'),
-    full: approvals.length >= HISTORY_LIMIT,
-  };
+  if (before) {
+    params.set('before', before);
+  }
+
+  const { approvals } = await api.get(`/approvals?${params}`, { signal });
+
+  return approvals;
 };
 
 /**
- * What the history shows, at the end of the filter row.
+ * Decided approvals: the newest page, kept fresh, and the older pages read
+ * with "Load older". A change of filters starts over.
  *
- * @param {{ shown: number, loaded: number, full: boolean }} props - How many
- * match, how many were loaded, and whether older ones were left out
+ * @param {string} state - The decision filter, empty for any
+ * @param {string} search - The search text, as of the last pause in typing
+ * @returns {{ history: ReturnType<typeof useResource<any[]>>, items: any[], more: boolean, older: boolean, loadOlder: () => Promise<void> }}
+ * The first page's resource, every approval shown, whether older ones may
+ * exist, whether they are loading, and what loads them
+ */
+const useHistory = (state, search) => {
+  const history = useResource(
+    signal => fetchPage({ state, search }, signal),
+    [state, search],
+    { events: ['approval.*'] }
+  );
+  const [pages, setPages] = useState(
+    /** @type {{ key: string, items: any[], more: boolean }} */ ({
+      key: '',
+      items: [],
+      more: true,
+    })
+  );
+  const [older, setOlder] = useState(false);
+  const key = `${state}\n${search}`;
+  const first = history.data ?? [];
+  const extra = pages.key === key ? pages : { key, items: [], more: true };
+  const seen = new Set(first.map(item => item.id));
+  const items = [...first, ...extra.items.filter(item => !seen.has(item.id))];
+  const more = extra.items.length > 0 ? extra.more : first.length >= PAGE;
+
+  /** Reads the page after the last approval shown. */
+  const loadOlder = async () => {
+    setOlder(true);
+
+    try {
+      const page = await fetchPage({ state, search, before: items.at(-1)?.id });
+      setPages({
+        key,
+        items: [...extra.items, ...page],
+        more: page.length >= PAGE,
+      });
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setOlder(false);
+    }
+  };
+
+  return { history, items, more, older, loadOlder };
+};
+
+/**
+ * How many decisions the history shows, at the end of the filter row.
+ *
+ * @param {{ shown: number, more: boolean }} props - How many are shown, and
+ * whether older ones may exist
  * @returns {Markup} The count
  */
-const Count = ({ shown, loaded, full }) =>
+const Count = ({ shown, more }) =>
   html`<span class="muted small" aria-live="polite"
-    >${shown === loaded ? plural(shown, 'decision') : `${shown} of ${plural(loaded, 'decision')}`}${full ? ', the latest only' : ''}</span
+    >${plural(shown, 'decision')}${more ? ' so far' : ''}</span
   >`;
+
+/**
+ * The button that reads the next page of older decisions.
+ *
+ * @param {{ busy: boolean, onClick: () => void }} props - Whether it is
+ * reading, and what reads
+ * @returns {Markup} The button in its row
+ */
+const LoadOlder = ({ busy, onClick }) =>
+  html`<div class="row">
+    <button type="button" class="small" disabled=${busy} onClick=${onClick}>
+      ${busy ? html`<${Spinner} />` : html`<${Icon} name="down" />`} Load older
+    </button>
+  </div>`;
 
 /**
  * The history's empty state: none decided yet, or none matching.
@@ -174,12 +241,10 @@ const NoDecisions = ({ filtered, onClear }) =>
  */
 export const HistoryView = ({ state }) => {
   const [search, setSearch] = useState('');
-  const history = useResource(signal => loadHistory(state, signal), [state], {
-    events: ['approval.*'],
-  });
-  /** @type {any[]} */
-  const loaded = history.data?.items ?? [];
-  const shown = loaded.filter(item => matchesSearch(item, search));
+  const { history, items, more, older, loadOlder } = useHistory(
+    state,
+    search.trim()
+  );
   /** Clears both filters. */
   const clear = () => {
     setSearch('');
@@ -188,11 +253,7 @@ export const HistoryView = ({ state }) => {
 
   return html`<${FilterBar}
       label="Filter decisions"
-      summary=${html`<${Count}
-        shown=${shown.length}
-        loaded=${loaded.length}
-        full=${history.data?.full ?? false}
-      />`}
+      summary=${html`<${Count} shown=${items.length} more=${more} />`}
     >
       <${SelectField}
         label="Decision"
@@ -200,18 +261,18 @@ export const HistoryView = ({ state }) => {
         onChange=${(/** @type {string} */ value) => setQuery({ state: value })}
         options=${DECISION_OPTIONS}
       />
-      <${TextField}
+      <${SearchField}
         label="Search"
-        type="search"
         value=${search}
-        onInput=${setSearch}
+        onChange=${setSearch}
         placeholder="Ref, kind, summary or person"
+        maxLength=${200}
       />
     <//>
     <${ErrorNotice} error=${history.error} retry=${history.reload} />
     <${Loaded}
       loading=${history.loading}
-      empty=${shown.length === 0}
+      empty=${items.length === 0}
       fallback=${html`<${NoDecisions}
         filtered=${Boolean(state || search.trim())}
         onClear=${clear}
@@ -222,8 +283,8 @@ export const HistoryView = ({ state }) => {
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >
-        ${shown.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
+        ${items.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
       <//>
-    <//>
-    <${CliHint} cli="vespiary approvals ls --all" />`;
+      ${more ? html`<${LoadOlder} busy=${older} onClick=${loadOlder} />` : null}
+    <//>`;
 };

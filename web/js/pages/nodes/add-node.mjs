@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import {
   CheckField,
@@ -11,7 +12,7 @@ import {
 } from '../../components/fields.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Snippet } from '../../components/snippet.mjs';
-import { CliHint, FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DOCS_URL } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
@@ -216,7 +217,9 @@ export const AddNodeDialog = ({ open, onClose }) =>
     title="Add a node"
     onClose=${onClose}
     wide=${true}
+    actions=${html`<${CliCommands}
+      commands=${['vespiary nodes add <name> --capabilities agents']}
+    />`}
   >
     <${AddNodeFlow} onClose=${onClose} />
-    <${CliHint} cli="vespiary nodes add <name> --capabilities agents" />
   <//>`;

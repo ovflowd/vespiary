@@ -126,6 +126,7 @@ export const normalizeMessage = async (message, context) => {
         message.author.globalName ??
         message.author.username ??
         null,
+      username: message.author.username ?? null,
     },
     text: String(message.content ?? '').replace(leadingMention, ''),
     attachments: attachmentsOf(message, context.voice),

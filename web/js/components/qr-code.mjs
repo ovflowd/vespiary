@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { CopyButton } from './buttons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -23,6 +24,21 @@ export const QrCode = ({ svg, alt }) =>
       src=${`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
       alt=${alt}
     />
+  </div>`;
+
+/**
+ * A code to type on another device, such as a sign-in's device code or a
+ * pairing code: large and bold so it reads from across a desk, with its copy
+ * button.
+ *
+ * @param {{ code: string, label?: string }} props - The code, and what the
+ * copy button copies, for its accessible name
+ * @returns {Markup} The code and its button
+ */
+export const DeviceCode = ({ code, label = 'code' }) =>
+  html`<div class="device-code">
+    <code>${code}</code>
+    <${CopyButton} text=${code} label="Copy" name=${`Copy ${label} ${code}`} />
   </div>`;
 
 /**

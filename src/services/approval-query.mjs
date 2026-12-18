@@ -1,0 +1,66 @@
+import { jobInProjects, textSearch } from './utils.mjs';
+
+/** @import { Approval, SqlCondition } from './types.d.ts' */
+
+/** The columns a search of approvals looks in. */
+const SEARCH_COLUMNS = [
+  'ref',
+  'kind',
+  'summary',
+  'requested_by',
+  "COALESCE(decided_by, '')",
+];
+
+/**
+ * @typedef {object} ApprovalQuery
+ * @property {Approval['state'] | 'decided'} [state] - One state, or
+ * `decided` for any but pending
+ * @property {string} [q] - Text to find in the ref, kind, summary or either
+ * person
+ * @property {readonly string[]} [kinds] - Kinds that match `q` too, such as
+ * those whose name in the dashboard contains it
+ * @property {string} [before] - The id of the last approval of the page
+ * before
+ * @property {number} [limit] - How many at most
+ * @property {readonly string[] | null} [projectIds] - The projects a person
+ * may read: an approval tied to no job is of no project
+ */
+
+/**
+ * A condition keeping approvals whose columns contain `q`, or whose kind is
+ * one of `kinds`.
+ *
+ * @param {string | undefined} q - The search text
+ * @param {readonly string[] | undefined} kinds - Kinds that match it too
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+const approvalSearch = (q, kinds) => {
+  const text = textSearch(SEARCH_COLUMNS, q);
+
+  if (!text || !kinds?.length) {
+    return text;
+  }
+
+  const [sql, ...params] = text;
+
+  return [
+    `(${sql} OR kind IN (${kinds.map(() => '?').join(', ')}))`,
+    ...params,
+    ...kinds,
+  ];
+};
+
+/**
+ * The conditions of a listing of approvals.
+ *
+ * @param {ApprovalQuery} query - The filters
+ * @returns {SqlCondition[]} The conditions, for `whereClause`
+ */
+export const approvalConditions = query => [
+  query.state === 'decided'
+    ? ["state <> 'pending'"]
+    : query.state && ['state = ?', query.state],
+  approvalSearch(query.q, query.kinds),
+  query.before && ['id < ?', query.before],
+  jobInProjects('job_id', query.projectIds),
+];

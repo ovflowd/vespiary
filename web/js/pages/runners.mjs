@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
 
 import { ChecksList } from '../components/checks-list.mjs';
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import {
   Card,
-  CliHint,
   Empty,
   ErrorNotice,
   Loaded,
@@ -53,14 +53,16 @@ const DoctorCard = () => {
   /** @type {any[]} */
   const checks = doctor.data?.checks ?? [];
 
-  return html`<${Card} title="Checks on this node">
+  return html`<${Card}
+    title="Checks on this node"
+    actions=${html`<${CliCommands} commands=${['vespiary runners doctor']} />`}
+  >
     <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
     <${ChecksList}
       checks=${checks.map(runnerCheck)}
       label="Runner checks on this node"
       loading=${doctor.loading}
     />
-    <${CliHint} cli="vespiary runners doctor" />
   <//>`;
 };
 
@@ -83,8 +85,8 @@ const NoPools = ({ add }) =>
         <button type="button" class="primary" onClick=${add}>
           <${Icon} name="plus" />Add pool
         </button>
+        <${CliCommands} commands=${['sudo vespiary install runners --help']} />
       </div>
-      <${CliHint} cli="sudo vespiary install runners --help" />
     <//>
   <//>`;
 

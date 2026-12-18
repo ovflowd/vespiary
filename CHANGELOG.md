@@ -318,6 +318,53 @@ Each release's notes are its section of this file (see
   from the amdgpu driver. The same is `vespiary models ls|search|pull|rm`, the `/models` API and
   the `search_models` MCP tool; the catalogue refreshes with `scripts/refresh-model-catalogue.mjs`.
 
+- Sign-in dialogs (agent accounts, git device sign-in, WhatsApp pairing) centre the QR code, show
+  the code large and bold with its copy button, and open on their title instead of the link.
+
+- The "From the CLI" lines at the bottom of pages, cards and dialogs are now a terminal button in
+  their header. It opens a small panel, reachable by keyboard, with each command and a copy button.
+
+- The Updates page is compact: one header line per node with when it last checked, a warning badge
+  for what could not be checked and Check now as an icon button; one line per component with its
+  versions; and a short badge (manual, helper needed, restart pending) with the details in a
+  tooltip where Vespiary does not update it itself. Advisories open in a row of their own across
+  the table, one line each. Badges say "3 advisories", Security only counts advisories, long
+  versions wrap, and nodes with nothing to update are one slim line each. The node Info dialog
+  uses the same rows.
+
+- The approval history loads 50 decisions at a time, with Load older, and its decision and search
+  filters ask the daemon, so they find older decisions too; the search also matches the kind's
+  name as the table shows it. `GET /approvals` takes `state=decided`, `q`, `kinds` and `before`.
+
+- Node cards line their sections up across a row, show their actions as icon buttons with
+  tooltips (Remove stays a text button), say in a header badge why an action cannot open from
+  here, link a runner node's pools with an icon next to Runners, and label the disk bar just Disk,
+  with its mount point and free space in a tooltip.
+
+- People's chat identities show the names behind them: display names and usernames are learned
+  from the messages people send, and looked up with the connected Telegram, Discord or Slack bot
+  (once a day at most, also for a user the bot cannot see, and never without a connected
+  channel), with the id in a tooltip to copy and a button on each person to look them up again.
+  `POST /people/identity-names` and `vespiary people names` run the lookup. Migration 013 adds
+  `people.identity_names`.
+
+- Projects show a git source as its host's icon and `owner/repo`, linking to the repository's
+  page, with the clone URL in a tooltip to copy; a file project shows its server and folder. A new
+  Account column, there and under Git → Repositories, shows the account each project uses, its
+  own or its host's default. Editing a git project, or adding one by URL, picks its account from
+  the accounts on the URL's host. Git accounts show as cards with the login they sign in as, their
+  host and a "default for github.com" badge, and a host's default account lists the projects that
+  fall back to it among its users, without them stopping its removal.
+
+- Adding an agent from Integrations shows the provider's accounts first, as cards with their
+  status and Sign in, and keeps the form behind "Add another account". A new account's label
+  suggestion clashes with no other account, and the credential hints for signing in on the node
+  are plainer.
+
+- The bare-metal guide sets `VESPIARY_HOME` in both `~/.profile` and `~/.bash_profile`, since
+  Arch and CachyOS give a new user a `.bash_profile` and a login shell then skips `.profile`, and
+  says that `vespiary install agents` needs no extra npm 12 flags.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

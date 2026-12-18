@@ -2,7 +2,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { TunnelBadge } from '../../components/tunnel-status.mjs';
-import { CliHint, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
+import { ErrorNotice, Loading, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -86,7 +86,6 @@ export const NodeUpdatesPanel = ({ node }) => {
       Installed versions are under Info. Updates for every node are on the
       <a href=${href('/updates')}>Updates</a> page.
     </p>
-    <${CliHint} cli=${`vespiary updates ls --node ${node.id}`} />
   </div>`;
 };
 
@@ -141,6 +140,5 @@ export const NodeInfo = ({ node }) => {
         ? html`<${CheckedLine} node=${row} /><${ComponentsTable} node=${row} />`
         : null
     }
-    <${CliHint} cli=${`vespiary updates ls --all --node ${node.id}`} />
   </div>`;
 };

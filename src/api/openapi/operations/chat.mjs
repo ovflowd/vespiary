@@ -1,4 +1,5 @@
 import { notifySchema } from '#messaging/model.mjs';
+import { identityNamesBody } from '#messaging/routes/identity-names.mjs';
 import {
   channelParams,
   createBody,
@@ -44,6 +45,19 @@ const connection = (action, summary, refusals) => ({
 
 /** @type {Operation[]} */
 export const CHAT_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/people/identity-names`,
+    id: 'lookUpIdentityNames',
+    tag: 'People',
+    summary: 'Look up the names behind chat identities',
+    description:
+      "Asks the connected Telegram, Discord and Slack bots what they call one person's identities (`person`) or everyone's, " +
+      'those not looked up in the last day, or all of them with `force`. Names also come from the messages people send. ' +
+      'A platform without a connected channel is skipped, and so is everything on a node that does not run messaging.',
+    roles: ADMIN,
+    body: identityNamesBody,
+  },
   {
     method: 'GET',
     path: `${V1}/messaging/platforms`,

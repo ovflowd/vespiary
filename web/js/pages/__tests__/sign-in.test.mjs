@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CopyValue } from '../../components/buttons.mjs';
-import { QrCode, SIGN_IN_QR_ALT } from '../../components/qr-code.mjs';
+import {
+  DeviceCode,
+  QrCode,
+  SIGN_IN_QR_ALT,
+} from '../../components/qr-code.mjs';
 import {
   isGone,
   LoginProgress,
@@ -35,6 +39,10 @@ const texts = node => {
   // A copyable value shows its value as text and hands it to its button.
   if (node.type === CopyValue) {
     return texts(CopyValue(node.props));
+  }
+
+  if (node.type === DeviceCode) {
+    return texts(DeviceCode(node.props));
   }
 
   const own = [node.props?.href, node.props?.text].filter(Boolean);

@@ -181,8 +181,18 @@ export interface Person {
   /** The person's own permissions, or null for what their roles give. */
   permissions: PersonPermissions | null;
   identities: Identities;
+  /** The names behind identities, by `platform:id`. */
+  identityNames: Record<string, IdentityName>;
   preferDm: boolean;
   createdAt: number;
+}
+
+/** What a chat platform calls one of a person's identities. */
+export interface IdentityName {
+  displayName: string | null;
+  username: string | null;
+  /** When it was last learned. */
+  at: number;
 }
 
 export interface Approval {

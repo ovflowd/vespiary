@@ -248,6 +248,7 @@ export const normalizeMessage = (message, { me, source }) => {
     sender: {
       platformId: String(message.from.id),
       displayName: displayName(message.from),
+      username: message.from.username ?? null,
     },
     ...textOf(message, me),
     attachments: attachmentsOf(source, message),

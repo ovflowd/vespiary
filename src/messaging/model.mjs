@@ -16,6 +16,7 @@ const PLATFORM_LABELS = Object.freeze({
 const sender = z.strictObject({
   platformId: z.string().trim().min(1).max(200),
   displayName: z.string().max(200).nullable(),
+  username: z.string().max(200).nullable().optional(),
 });
 
 const platformAttachment = z.strictObject({

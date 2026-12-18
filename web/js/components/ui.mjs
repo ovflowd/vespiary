@@ -279,7 +279,7 @@ export const Time = ({ at }) => {
  * A labelled progress bar that turns high above 90 %.
  *
  * @param
- * {{ label: string, value: number | null | undefined, detail?: string, max?: number }}
+ * {{ label: string, value: number | null | undefined, detail?: Markup, max?: number }}
  * props - Label, value out of `max`, and text instead of the percentage
  * @returns {Markup} The meter
  */
@@ -390,12 +390,3 @@ export const DataTable = ({
 // Moved to its own module with KeyValues; pages written before still import it
 // from here.
 export { Entry } from './key-values.mjs';
-
-/**
- * Points to the CLI command that does the same as a panel.
- *
- * @param {{ cli: string }} props - The command
- * @returns {Markup} A small note
- */
-export const CliHint = ({ cli }) =>
-  html`<p class="muted small">From the CLI: <code>${cli}</code></p>`;

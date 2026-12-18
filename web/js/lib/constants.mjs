@@ -59,7 +59,7 @@ export const PROVIDERS = [
       oauth_token:
         'A long-lived token for a Claude subscription (CLAUDE_CODE_OAUTH_TOKEN). Run `claude setup-token` on any machine and paste the result.',
       cli_login:
-        'Sign Claude Code in on each node. After you add the account, the dashboard shows the command to run.',
+        'Your Claude subscription, signed in on the node. Add the account, then Sign in gives you a link to open.',
     },
   },
   {
@@ -70,7 +70,7 @@ export const PROVIDERS = [
       api_key:
         'An OpenAI API key (OPENAI_API_KEY) from platform.openai.com → API keys.',
       cli_login:
-        'A ChatGPT login on each node. After you add the account, the dashboard shows the `codex login` command to run.',
+        'Your ChatGPT plan, signed in on the node. Add the account, then Sign in gives you a link and a code.',
     },
   },
   {
@@ -80,8 +80,7 @@ export const PROVIDERS = [
     auth: {
       api_key:
         'An API key for the model provider OpenCode should use, like OPENROUTER_API_KEY or ANTHROPIC_API_KEY.',
-      cli_login:
-        'Use the credentials stored by `opencode auth login` on each node.',
+      cli_login: 'Whatever `opencode auth login` saved on the node.',
     },
   },
   {
@@ -91,7 +90,7 @@ export const PROVIDERS = [
     auth: {
       api_key: 'An xAI API key (XAI_API_KEY) from console.x.ai.',
       cli_login:
-        'An xAI Grok CLI login on each node. After you add the account, the dashboard shows the command to run.',
+        'Your xAI account, signed in on the node. Add the account, then Sign in gives you a link to open.',
     },
   },
   {
@@ -152,7 +151,7 @@ export const INSTALLABLE_AGENTS = [
 export const AUTH_KIND_LABELS = /** @type {Record<string, string>} */ ({
   api_key: 'API key',
   oauth_token: 'OAuth token',
-  cli_login: 'CLI login on the node',
+  cli_login: 'Sign in on the node',
 });
 
 /** @type {PlatformInfo[]} */

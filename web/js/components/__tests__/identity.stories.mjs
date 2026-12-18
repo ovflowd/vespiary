@@ -1,3 +1,5 @@
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import { loadPhoneNumbers } from '../../lib/identities.mjs';
 import { Identity, PlatformIcon } from '../identity.mjs';
@@ -84,4 +86,46 @@ export const PlatformIcons = {
           </li>`
       )}
     </ul>`,
+};
+
+/**
+ * Names the platform gave: the display name, then the `@username`, muted.
+ * The id as stored is in a tooltip, and the copy button copies it.
+ *
+ * @type {StoryObj<typeof Identity>}
+ */
+export const Named = {
+  args: {
+    platform: 'telegram',
+    id: '123456789',
+    names: { displayName: 'Ana Clara', username: 'anaclara' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const name = canvas.getByRole('button', { name: /Ana Clara/ });
+    await expect(name).toHaveTextContent('@anaclara');
+    name.focus();
+    const tip = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tooltip"]')
+    );
+    await waitFor(() => expect(tip).toBeVisible());
+    await expect(tip).toHaveTextContent('ID 123456789');
+    await userEvent.tab();
+    await expect(document.activeElement).toBe(
+      canvas.getByRole('button', { name: 'Copy Telegram ID 123456789' })
+    );
+  },
+};
+
+/**
+ * A username alone, when the platform gave no display name.
+ *
+ * @type {StoryObj<typeof Identity>}
+ */
+export const NamedUsernameOnly = {
+  args: {
+    platform: 'discord',
+    id: '80351110224678912',
+    names: { displayName: null, username: 'casey' },
+  },
 };

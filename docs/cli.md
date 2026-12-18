@@ -135,7 +135,8 @@ The rest are groups of subcommands:
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
-  `link`, `unlink`, `link-code`, `rm` (their passkeys and invites go too), and their dashboard
+  `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
+  connected bots), `rm` (their passkeys and invites go too), and their dashboard
   passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's and their
   open invites, `invite <name>` makes a one-time link that adds a passkey for them (`--role` adds
   them first, `--ttl`, `--label`)

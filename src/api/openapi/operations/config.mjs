@@ -244,7 +244,8 @@ const PEOPLE = [
     summary: 'List people',
     description:
       'With their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). ' +
-      'Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets ' +
+      'Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, ' +
+      'the display name and username behind each by `platform:id`; anyone else gets ' +
       '`platforms`, the chat platforms that reach the person.',
     roles: READ,
     projects: 'whole',

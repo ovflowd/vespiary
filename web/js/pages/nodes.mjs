@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
 
 import { LineChart } from '../components/chart.mjs';
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import {
+  Badge,
   Card,
   Empty,
   ErrorNotice,
@@ -25,6 +27,7 @@ import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { NodeFiles } from './nodes/files.mjs';
 import { Housekeeping } from './nodes/housekeeping.mjs';
 import { NodeActions } from './nodes/node-actions.mjs';
+import { reachBadge } from './nodes/reach.mjs';
 import { NodeTunnel } from './nodes/tunnel.mjs';
 import { NodeInfo, NodeUpdatesPanel } from './nodes/versions.mjs';
 
@@ -115,6 +118,30 @@ const DIALOG_TITLES = {
 };
 
 /**
+ * The CLI commands of a node dialog.
+ *
+ * @param {NodeDialogKind} kind - Which dialog
+ * @param {any} node - Its node
+ * @returns {string[]} The commands
+ */
+const dialogCommands = (kind, node) => {
+  switch (kind) {
+    case 'housekeeping':
+      return [`vespiary janitor run --node ${node.id}`];
+    case 'update':
+      return [`vespiary updates ls --node ${node.id}`];
+    case 'files':
+      return (node.capabilities ?? []).includes('files')
+        ? [`vespiary nodes files ls ${node.name} <root>`]
+        : [`vespiary nodes capabilities ${node.id} --enable files`];
+    case 'tunnel':
+      return [`vespiary nodes tunnel ${node.id}`];
+    default:
+      return [`vespiary updates ls --all --node ${node.id}`];
+  }
+};
+
+/**
  * What a node dialog holds.
  *
  * @param
@@ -158,9 +185,27 @@ const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
     onClose=${onClose}
     wide=${true}
+    actions=${dialog ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
   >
     ${dialog ? html`<${DialogBody} ...${dialog} selfId=${selfId} reload=${reload} />` : null}
   <//>`;
+
+/**
+ * Why this dashboard cannot reach a node, as a badge whose tooltip says why.
+ *
+ * @param {{ node: any, selfId: string | undefined }} props - The node and
+ * the node serving the dashboard
+ * @returns {Markup} The badge, or nothing when it can
+ */
+const ReachBadge = ({ node, selfId }) => {
+  const badge = reachBadge(node, selfId);
+
+  return badge
+    ? html`<${Badge} tone=${badge.tone} detail=${badge.detail}
+        >${badge.text}<//
+      >`
+    : null;
+};
 
 /**
  * How many components can be updated on each node.
@@ -189,10 +234,14 @@ const useUpdateCounts = () => {
 const NodeGrid = ({ nodes, selfId, open, reload }) => {
   const counts = useUpdateCounts();
 
-  return html`<div class="grid">
+  return html`<div class="grid node-grid">
     ${nodes.map(
       node =>
-        html`<${NodeCard} key=${node.id} node=${node}>
+        html`<${NodeCard}
+          key=${node.id}
+          node=${node}
+          status=${html`<${ReachBadge} node=${node} selfId=${selfId} />`}
+        >
           <${CpuHistory} nodeId=${node.id} />
           <${NodeCapabilities} node=${node} reload=${reload} />
           <${NodeActions}

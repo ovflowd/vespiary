@@ -8,7 +8,6 @@ import { Snippet } from '../../components/snippet.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
-  CliHint,
   DataTable,
   ErrorNotice,
   Loading,
@@ -422,9 +421,6 @@ const FilesOff = ({ node, reload }) => {
         </div>
       </li>
     </ol>
-    <${CliHint}
-      cli=${`vespiary nodes capabilities ${node.id} --enable files`}
-    />
   </div>`;
 };
 
@@ -456,6 +452,5 @@ export const NodeFiles = ({ node, selfId, reload }) => {
         : html`<${NodeShare} node=${node} />`
     }
     ${node.id === selfId ? html`<${HeldFiles} node=${node} />` : null}
-    <${CliHint} cli=${`vespiary nodes files ls ${node.name} <root>`} />
   </div>`;
 };

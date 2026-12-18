@@ -1,5 +1,5 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
-import { CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -66,6 +66,5 @@ export const SingleView = ({ ref }) => {
     </nav>
     <${ErrorNotice} error=${approval.error} retry=${approval.reload} />
     ${approval.loading ? html`<${Loading} />` : null}
-    ${approval.data ? html`<${OneCard} approval=${approval.data} reload=${approval.reload} />` : null}
-    <${CliHint} cli=${`vespiary approvals show ${ref}`} />`;
+    ${approval.data ? html`<${OneCard} approval=${approval.data} reload=${approval.reload} />` : null}`;
 };

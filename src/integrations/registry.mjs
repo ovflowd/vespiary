@@ -317,21 +317,20 @@ const inUseMessage = (found, blocking, force) => {
  */
 export const removeIntegration = async (services, id, options) => {
   const found = await getIntegration(services, id, options.now);
-  const blocking = found.users.filter(
-    user => !options.force || !user.detachable
-  );
+  const attached = found.users.filter(user => !user.fallback);
+  const blocking = attached.filter(user => !options.force || !user.detachable);
 
   if (blocking.length > 0) {
     throw conflict(inUseMessage(found, blocking, options.force), {
       code: IN_USE_CODE,
-      users: found.users,
+      users: attached,
     });
   }
 
   const adapter = ADAPTERS[found.group];
 
-  if (found.users.length > 0) {
-    await adapter.detach(services, found.users, options);
+  if (attached.length > 0) {
+    await adapter.detach(services, attached, options);
   }
 
   await adapter.remove(services, found.ref, options);
@@ -340,6 +339,6 @@ export const removeIntegration = async (services, id, options) => {
   return {
     removed: found,
     action: adapter.removeAction,
-    detached: found.users,
+    detached: attached,
   };
 };

@@ -640,4 +640,32 @@ describe('integrations', () => {
     );
     assert.equal(tested.status, 403);
   });
+  it("lists a project that falls back to its host's default account, without it stopping the removal", async () => {
+    const fallback = await d.services.git.createAccount({
+      label: 'forge',
+      host: 'forge.example.org',
+      hostType: 'gitea',
+      method: 'token',
+      secret: 'x',
+      isDefault: true,
+    });
+    const project = await d.services.projects.create({
+      name: 'docs-site',
+      sourceKind: 'git',
+      source: 'git@forge.example.org:acme/docs.git',
+    });
+
+    const git = await listed('git');
+    assert.equal(git.get(`git:${fallback.id}`).usedBy, 1);
+    assert.deepEqual(
+      git
+        .get(`git:${fallback.id}`)
+        .users.map((/** @type {any} */ user) => user.name),
+      ['docs-site']
+    );
+
+    const removed = await remove(`git:${fallback.id}`);
+    assert.deepEqual(removed.detached, []);
+    await d.services.projects.remove(project.id);
+  });
 });

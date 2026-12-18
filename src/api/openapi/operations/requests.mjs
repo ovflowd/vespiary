@@ -108,7 +108,8 @@ export const REQUEST_OPERATIONS = [
     id: 'listApprovals',
     tag: 'Approvals',
     summary: 'List approvals',
-    description: 'By state, newest first.',
+    description:
+      'By state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`.',
     roles: READ,
     projects: 'scoped',
     query: approvalsQuery,

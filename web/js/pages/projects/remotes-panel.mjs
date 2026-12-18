@@ -1,13 +1,13 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
@@ -206,6 +206,7 @@ export const RemotesPanel = () => {
     <${SectionHeader}
       description="SFTP servers, SCP servers and Samba shares to import folders from."
     >
+      <${CliCommands} commands=${['vespiary projects sources ls']} />
       <${AddButton} label="Add remote" onClick=${() => setAdding(true)} />
     <//>
     <${ErrorNotice} error=${remotes.error} retry=${remotes.reload} />
@@ -228,7 +229,6 @@ export const RemotesPanel = () => {
         ${list.map(remote => html`<${RemoteRow} remote=${remote} reload=${remotes.reload} />`)}
       <//>
     <//>
-    <${CliHint} cli="vespiary projects sources ls" />
     <${Modal}
       open=${adding}
       title="Add a file remote"

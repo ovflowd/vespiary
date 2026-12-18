@@ -1,10 +1,11 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import {
   AdvisoryCheckFailed,
-  AdvisoryList,
-  SecurityBadge,
+  AdvisoryRow,
+  AdvisoryToggle,
 } from '../advisories.mjs';
 import { Card } from '../ui.mjs';
 
@@ -47,23 +48,56 @@ const item = advisories => ({
 });
 
 /**
- * The badge beside a component's name, and its folded list, as a row of the
- * Updates page shows them.
+ * A component's row as the Updates page shows it: the toggle beside its
+ * name, and its advisories in a row of their own across the table once
+ * shown.
  *
- * @param {{ item: any, open?: boolean }} props - The component
- * @returns {import('../../types.d.ts').Markup} The row's cells
+ * @param {{ item: any, open?: boolean }} props - The component, and whether
+ * its advisories start shown
+ * @returns {import('../../types.d.ts').Markup} The table
  */
-const Row = ({ item: component, open }) =>
-  html`<${Card} title="build-1">
-    <p>${component.label} <${SecurityBadge} item=${component} /></p>
-    <${AdvisoryList} item=${component} open=${open} />
+const Row = ({ item: component, open: initial = false }) => {
+  const [open, setOpen] = useState(initial);
+
+  return html`<${Card} title="build-1" flush=${true}>
+    <div class="table-wrap updates-table">
+      <table>
+        <caption class="sr-only">
+          Updates for build-1
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Component</th>
+            <th scope="col">Version</th>
+            <th scope="col">How to update</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              ${component.label}
+              <${AdvisoryToggle}
+                item=${component}
+                open=${open}
+                controls="advisories-story"
+                onToggle=${() => setOpen(!open)}
+              />
+            </th>
+            <td class="version-cell">${component.installed}</td>
+            <td></td>
+          </tr>
+          ${open ? html`<${AdvisoryRow} item=${component} id="advisories-story" columns=${3} />` : null}
+        </tbody>
+      </table>
+    </div>
   <//>`;
+};
 
 /** @type {Meta<typeof Row>} */
 export default {
   title: 'Data/SecurityAdvisories',
   component: Row,
-  subcomponents: { SecurityBadge, AdvisoryList, AdvisoryCheckFailed },
+  subcomponents: { AdvisoryToggle, AdvisoryRow, AdvisoryCheckFailed },
 };
 
 /**
@@ -76,18 +110,21 @@ export const Fixable = {
   args: { item: item([GHSA]) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const badge = canvas.getByRole('button', { name: /1 security/ });
+    const toggle = canvas.getByRole('button', { name: '1 advisory' });
 
-    await expect(badge).toHaveClass('danger');
-    await userEvent.hover(badge);
-    await waitFor(() =>
-      expect(
-        within(document.body).getByText(
-          '1 known advisory affects the installed version; a newer version fixes it.'
-        )
-      ).toBeVisible()
+    await expect(toggle).toHaveClass('danger');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      canvas.getByText(
+        '1 known advisory affects the installed version; a newer version fixes it.'
+      )
+    ).toBeVisible();
+    const cell = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.advisory-row td')
     );
-    await expect(canvas.getByText('Security advisory')).toBeVisible();
+    await expect(cell).toHaveAttribute('colspan', '3');
   },
 };
 
@@ -121,7 +158,7 @@ export const NoFixYet = {
   args: { item: item([UBUNTU]) },
   play: async ({ canvasElement }) => {
     const badge = within(canvasElement).getByRole('button', {
-      name: /1 security/,
+      name: '1 advisory',
     });
 
     await expect(badge).toHaveClass('neutral');
@@ -157,7 +194,7 @@ export const None = {
     const canvas = within(canvasElement);
 
     await expect(canvas.queryByRole('button')).toBeNull();
-    await expect(canvas.queryByText(/Security advisor/)).toBeNull();
+    await expect(canvas.queryByText(/advisor/)).toBeNull();
   },
 };
 

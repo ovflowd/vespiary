@@ -328,6 +328,12 @@ describe('slack platform', () => {
     ]);
   });
 
+  it('looks a user up in the workspace directory', async () => {
+    const { platform } = await setup();
+    const names = await platform.describeUser('U1');
+    assert.equal(names?.displayName, 'Alice');
+  });
+
   it('forwards follow-ups in a thread the bot answered in, also after a restart', async () => {
     const first = await setup();
     await first.platform.sendGroup({

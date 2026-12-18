@@ -1,11 +1,10 @@
 import { useState } from 'preact/hooks';
 
-import { AdvisoryCheckFailed } from '../components/advisories.mjs';
 import { ActionButton } from '../components/buttons.mjs';
+import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import {
   Card,
-  CliHint,
   Empty,
   ErrorNotice,
   Loaded,
@@ -21,9 +20,9 @@ import { toast } from '../lib/toast.mjs';
 import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
 import { SecurityFilter, SecurityView } from './updates/advisories.mjs';
 import {
+  CurrentNode,
   NodeUpdatesCard,
   requestCheck,
-  UncheckedLine,
 } from './updates/node-updates.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -61,71 +60,18 @@ const checkAll = async (nodes, reload) => {
 };
 
 /**
- * Where the Updates page sends people to read why a check failed.
- *
- * @returns {Markup} The words and link
- */
-const WhereWhy = () =>
-  html`See each node's Info on the <a href=${href('/nodes')}>Nodes</a> page for
-    the reason`;
-
-/**
- * Whether a node with nothing to update may be called up to date: every
- * latest version and its security advisories could be checked.
- *
- * @param {any} node - A row of GET /updates
- * @returns {boolean} True when it may
- */
-const certain = node =>
-  uncheckedItems(node).length === 0 && !advisoryError(node);
-
-/**
- * The nodes with nothing to update whose advisory lookup failed, one line
- * each.
- *
- * @param {{ nodes: any[] }} props - The nodes with nothing to update
- * @returns {Markup} The lines
- */
-const AdvisoryFailedLines = ({ nodes }) =>
-  html`${nodes
-    .filter(node => advisoryError(node))
-    .map(
-      node =>
-        html`<${AdvisoryCheckFailed}
-          key=${node.id}
-          name=${node.name}
-          error=${advisoryError(node)}
-        />`
-    )}`;
-
-/**
- * The nodes with nothing to update and nothing left unchecked, named in one
- * line under the ones that have something.
- *
- * @param {{ nodes: any[] }} props - The nodes with nothing to update
- * @returns {Markup} The line, or nothing
- */
-const UpToDateLine = ({ nodes }) => {
-  const sure = nodes.filter(certain);
-
-  return sure.length > 0
-    ? html`<p class="muted small">
-        Up to date: ${sure.map(node => node.name).join(', ')}.
-      </p>`
-    : null;
-};
-
-/**
- * What the page shows when no node has anything to update: when they last
- * looked, and where every installed version is. Only when every component
- * could be checked is it everything up to date.
+ * What the page shows when no node has anything to update: since when, and
+ * where every installed version is. Only when every component could be
+ * checked is it everything up to date.
  *
  * @param {{ nodes: any[] }} props - The rows of GET /updates, all checked
  * @returns {Markup} The card
  */
 const AllCurrent = ({ nodes }) => {
   const oldest = Math.min(...nodes.map(node => node.report.checkedAt));
-  const sure = nodes.every(certain);
+  const sure = nodes.every(
+    node => uncheckedItems(node).length === 0 && !advisoryError(node)
+  );
 
   return html`<${Card}>
     <${Empty} title=${sure ? 'Everything is up to date' : 'Nothing to update'}>
@@ -135,16 +81,13 @@ const AllCurrent = ({ nodes }) => {
         Each node's installed versions are under Info on the
         <a href=${href('/nodes')}>Nodes</a> page.
       </p>
-      <${UncheckedLine} nodes=${nodes} where=${html`<${WhereWhy} />`} />
-      <${AdvisoryFailedLines} nodes=${nodes} />
     <//>
   <//>`;
 };
 
 /**
- * Every node with something to update, then the nodes that are up to date
- * and what could not be checked; or, when none has anything, since when all
- * are.
+ * Every node with something to update, then one slim line for each node
+ * with nothing; when none has anything, since when all are, first.
  *
  * @param {{ due: any[], current: any[], nodes: any[], reload: () => Promise<void> }}
  * props - The nodes with and without something to update, all of them, and
@@ -152,18 +95,12 @@ const AllCurrent = ({ nodes }) => {
  * @returns {Markup} The cards
  */
 const AllUpdates = ({ due, current, nodes, reload }) =>
-  due.length === 0
-    ? html`<${AllCurrent} nodes=${nodes} />`
-    : html`${due.map(
-          node =>
-            html`<${NodeUpdatesCard}
-              key=${node.id}
-              node=${node}
-              reload=${reload}
-            />`
-        )} <${UpToDateLine} nodes=${current} />
-        <${UncheckedLine} nodes=${current} where=${html`<${WhereWhy} />`} />
-        <${AdvisoryFailedLines} nodes=${current} />`;
+  html`${due.length === 0 ? html`<${AllCurrent} nodes=${nodes} />` : null}
+  ${due.map(
+    node =>
+      html`<${NodeUpdatesCard} key=${node.id} node=${node} reload=${reload} />`
+  )}
+  ${current.length > 0 ? html`<div class="stack slim-rows">${current.map(node => html`<${CurrentNode} key=${node.id} node=${node} reload=${reload} />`)}</div>` : null}`;
 
 /**
  * The updates available across every node, grouped by node, with the ones
@@ -187,6 +124,7 @@ export const UpdatesPage = () => {
       title="Updates"
       description="Available updates on each node. Vespiary updates the agent CLIs itself and gives you the commands for the rest."
     >
+      <${CliCommands} commands=${['vespiary updates ls']} />
       ${
         nodes.length > 0
           ? html`<${ActionButton}
@@ -213,6 +151,5 @@ export const UpdatesPage = () => {
               reload=${updates.reload}
             />`
       }
-    <//>
-    <${CliHint} cli="vespiary updates ls" />`;
+    <//>`;
 };

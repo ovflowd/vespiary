@@ -47,13 +47,20 @@ Then, as `vespiary`:
 
 ```sh
 sudo -iu vespiary
-echo 'export VESPIARY_HOME=/var/lib/vespiary' >> ~/.profile && . ~/.profile
+for f in ~/.profile ~/.bash_profile; do echo 'export VESPIARY_HOME=/var/lib/vespiary' >> "$f"; done
+. ~/.profile
 vespiary install agents claude,codex         # into ~/.local
 vespiary init                                # answer No to the service: the system unit comes next
 ```
 
 `init` writes `config.yaml` and `master.key` to `/var/lib/vespiary`. `VESPIARY_HOME` also lets the
-CLI find the daemon's socket.
+CLI find the daemon's socket. It goes in both files because a login shell reads only the first of
+`~/.bash_profile` and `~/.profile` it finds: `useradd --create-home` copies a `.bash_profile` from
+`/etc/skel` on Arch and CachyOS, and none on Debian and Ubuntu. The service itself takes it from its
+unit, not from either file.
+
+`vespiary install agents` works with npm 12 as is: it lets each agent's package run its own install
+script, which npm 12 otherwise blocks, and no other.
 
 ## Codex's sandbox on Ubuntu
 

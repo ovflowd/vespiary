@@ -13,7 +13,7 @@ import {
   decisionText,
   headline,
   kindLabel,
-  matchesSearch,
+  kindsLabelled,
   stateLabel,
   summaryVoice,
   vespiaryWorded,
@@ -52,6 +52,8 @@ describe('approval kinds', () => {
     assert.equal(kindLabel('queue.clear'), 'Clear the queue');
     assert.equal(kindLabel('deploy'), 'deploy');
     assert.equal(kindLabel('db_migration'), 'db_migration');
+    assert.deepEqual(kindsLabelled('write BACK'), ['source.write']);
+    assert.deepEqual(kindsLabelled('  '), []);
   });
 
   it("never puts a requester's kind into Vespiary's words", () => {
@@ -337,17 +339,6 @@ describe('approval lists', () => {
       ['A', 'C', 'B']
     );
     assert.equal(list[0]?.ref, 'B', 'the list itself is left as it was');
-  });
-
-  it('searches the ref, kind, words, requester and decider', () => {
-    const decided = approval({ state: 'denied', decidedBy: 'Robin' });
-    assert.ok(matchesSearch(decided, ''));
-    assert.ok(matchesSearch(decided, 'r2dn'));
-    assert.ok(matchesSearch(decided, 'ACME'));
-    assert.ok(matchesSearch(decided, 'east'));
-    assert.ok(matchesSearch(decided, 'robin'));
-    assert.ok(matchesSearch(approval({ kind: 'source.write' }), 'write back'));
-    assert.ok(!matchesSearch(decided, 'billing'));
   });
 
   it('links one approval on its own', () => {

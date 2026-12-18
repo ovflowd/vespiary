@@ -1,13 +1,8 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
-import {
-  Badge,
-  Card,
-  CliHint,
-  ErrorNotice,
-  Loading,
-} from '../../components/ui.mjs';
+import { Badge, Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -69,7 +64,10 @@ export const SignerPanel = () => {
   }
 
   return html`<div class="stack">
-    <${Card} title="Commit signer">
+    <${Card}
+      title="Commit signer"
+      actions=${html`<${CliCommands} commands=${['vespiary signer status']} />`}
+    >
       <p class="muted">
         Profiles set to sign with the commit signer use it on each node. It
         holds the signing key, so agents get signatures but never the key.
@@ -82,6 +80,5 @@ export const SignerPanel = () => {
         >
       </div>
     <//>
-    <${CliHint} cli="vespiary signer status" />
   </div>`;
 };

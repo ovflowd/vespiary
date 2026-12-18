@@ -4,6 +4,7 @@ import { DISCORD_CONTENT_LIMIT, DISCORD_CANNOT_DM } from '../constants.mjs';
 import { runAfter } from '../utils.mjs';
 import { PlatformBase } from './base.mjs';
 import {
+  describeDiscordUser,
   discordCode,
   listChannelMembers,
   listGuildChannels,
@@ -33,6 +34,7 @@ import { normalizeMessage, normalizeReaction } from './discord-events.mjs';
  *   PlatformOptions,
  *   ReactionRequest,
  *   SentMessage,
+ *   UserNames,
  * } from '../types.d.ts'
  */
 
@@ -270,6 +272,16 @@ export class DiscordPlatform extends PlatformBase {
     }
 
     return listChannelMembers(target, this.#library);
+  }
+
+  /**
+   * What Discord calls a user.
+   *
+   * @param {string} platformId - The user id
+   * @returns {Promise<UserNames | null>} The names, or null when not connected
+   */
+  async describeUser(platformId) {
+    return this.#client ? describeDiscordUser(this.#client, platformId) : null;
   }
 
   /**

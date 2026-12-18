@@ -1,6 +1,9 @@
+import { expect, waitFor, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import { CopyValue } from '../buttons.mjs';
-import { QrCode, SIGN_IN_QR_ALT } from '../qr-code.mjs';
+import { Modal } from '../dialog.mjs';
+import { DeviceCode, QrCode, SIGN_IN_QR_ALT } from '../qr-code.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -45,6 +48,7 @@ const SVG =
 export default {
   title: 'Data/QrCode',
   component: QrCode,
+  subcomponents: { DeviceCode },
   args: { svg: SVG, alt: SIGN_IN_QR_ALT },
 };
 
@@ -66,4 +70,51 @@ export const WithLink = {
       <${CopyValue} value=${LINK} label="Copy link" link=${true} />
       <${QrCode} ...${args} />
     </div>`,
+};
+
+/**
+ * A device sign-in in its dialog: the code centred under it, large, with its
+ * copy button. The dialog opens on its title, not on the link.
+ *
+ * @type {StoryObj<typeof QrCode>}
+ */
+export const SignInDialog = {
+  render: args =>
+    html`<${Modal}
+      open=${true}
+      title="Sign in with a device code"
+      onClose=${() => {}}
+      focusTitle=${true}
+    >
+      <p>
+        Open
+        <a href=${LINK} target="_blank" rel="noopener noreferrer">${LINK}</a>,
+        or scan its QR code with a phone:
+      </p>
+      <${QrCode} ...${args} />
+      <p>Then enter this code:</p>
+      <${DeviceCode} code="WDJB-MJHT" />
+    <//>`,
+  play: async ({ canvasElement }) => {
+    const dialog = await within(canvasElement).findByRole('dialog');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole('heading', {
+          name: 'Sign in with a device code',
+        })
+      )
+    );
+    await expect(
+      within(dialog).getByRole('button', { name: 'Copy code WDJB-MJHT' })
+    ).toBeVisible();
+    const qr = /** @type {HTMLElement} */ (dialog.querySelector('.qr'));
+    const body = /** @type {HTMLElement} */ (
+      dialog.querySelector('.dialog-body')
+    );
+    const box = qr.getBoundingClientRect();
+    const outer = body.getBoundingClientRect();
+    await expect(
+      Math.abs(box.left - outer.left - (outer.right - box.right))
+    ).toBeLessThan(2);
+  },
 };

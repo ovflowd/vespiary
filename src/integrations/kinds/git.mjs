@@ -1,4 +1,5 @@
 import { testAccount } from '#git/checks.mjs';
+import { parseRemote } from '#git/remote.mjs';
 
 import { integration, joinDetail, stampOf, usersOfKind } from '../shared.mjs';
 
@@ -36,9 +37,44 @@ const addUser = (users, accountId, user) => {
 };
 
 /**
+ * The projects that use their host's default account, for want of one of
+ * their own.
+ *
+ * @param {Services} services - Git and projects
+ * @param {GitMapping[]} mappings - Every mapping
+ * @returns {Promise<{ accountId: string, projectId: string, name: string }[]>}
+ * Each project and its default account
+ */
+const defaultUsers = async (services, mappings) => {
+  const accounts = await services.git.listAccounts();
+  const projects = await services.projects.list();
+  const mapped = new Set(
+    mappings.filter(mapping => mapping.accountId).map(item => item.projectId)
+  );
+  const defaults = new Map(
+    accounts
+      .filter(account => account.isDefault)
+      .map(account => [account.host.toLowerCase(), account.id])
+  );
+
+  return projects.flatMap(project => {
+    const repo =
+      project.sourceKind === 'git' && !mapped.has(project.id)
+        ? parseRemote(project.source)
+        : null;
+    const accountId = repo ? defaults.get(repo.host.toLowerCase()) : undefined;
+
+    return accountId
+      ? [{ accountId, projectId: project.id, name: project.name }]
+      : [];
+  });
+};
+
+/**
  * What uses each account: projects mapped to it and profiles tied to it,
- * which `--force` unties, and GitHub runner pools registering with it, which
- * must be removed or moved first.
+ * which `--force` unties, GitHub runner pools registering with it, which must
+ * be removed or moved first, and projects that fall back to it as their
+ * host's default, which never stop its removal.
  *
  * @param {Services} services - Git, projects and runners
  * @returns {Promise<Map<string, IntegrationUser[]>>} Users by account id
@@ -58,6 +94,18 @@ const usersByAccount = async services => {
       id: mapping.projectId,
       name: names.get(mapping.projectId) ?? mapping.projectId,
       detachable: true,
+    });
+  }
+
+  const fallbacks = await defaultUsers(services, mappings);
+
+  for (const used of fallbacks) {
+    addUser(users, used.accountId, {
+      kind: 'project',
+      id: used.projectId,
+      name: used.name,
+      detachable: true,
+      fallback: true,
     });
   }
 

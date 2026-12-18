@@ -1,7 +1,8 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { ChecksList } from '../../components/checks-list.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { Card, CliHint, ErrorNotice } from '../../components/ui.mjs';
+import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { checkStatus, splitFix } from '../../lib/checks.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -40,9 +41,11 @@ export const ChecksPanel = () => {
   return html`<div class="stack">
     <${Card}
       title="Git checks"
-      actions=${html`<${ActionButton} class="small" onClick=${doctor.reload}
-        ><${Icon} name="refresh" />Check again<//
-      >`}
+      actions=${html`<${CliCommands}
+          commands=${['vespiary git doctor']}
+        /><${ActionButton} class="small" onClick=${doctor.reload}
+          ><${Icon} name="refresh" />Check again<//
+        >`}
     >
       <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
       ${
@@ -55,6 +58,5 @@ export const ChecksPanel = () => {
           : null
       }
     <//>
-    <${CliHint} cli="vespiary git doctor" />
   </div>`;
 };

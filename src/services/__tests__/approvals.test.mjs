@@ -219,5 +219,58 @@ for (const driver of DRIVERS) {
       const count = await t.services.approvals.countPending();
       assert.equal(count, 0);
     });
+
+    it('lists decided approvals a page at a time, filtered by text', async () => {
+      const first = await request();
+      const second = await t.services.approvals.create({
+        kind: 'files.write',
+        summary: 'write 100% of report_v2',
+        requestedBy: 'token:orch',
+      });
+      const third = await request();
+      await t.services.approvals.cancel(first.ref, { by: 'admin' });
+      await t.services.approvals.cancel(second.ref, { by: 'Alice' });
+
+      const decided = await t.services.approvals.list({ state: 'decided' });
+      assert.deepEqual(
+        decided.map(item => item.id),
+        [second.id, first.id]
+      );
+
+      const page = await t.services.approvals.list({ limit: 2 });
+      assert.deepEqual(
+        page.map(item => item.id),
+        [third.id, second.id]
+      );
+      const older = await t.services.approvals.list({
+        limit: 2,
+        before: page.at(-1)?.id,
+      });
+      assert.deepEqual(
+        older.map(item => item.id),
+        [first.id]
+      );
+
+      const byPerson = await t.services.approvals.list({ q: 'alice' });
+      assert.deepEqual(
+        byPerson.map(item => item.id),
+        [second.id]
+      );
+      const literal = await t.services.approvals.list({ q: '100%' });
+      assert.deepEqual(
+        literal.map(item => item.id),
+        [second.id]
+      );
+      const none = await t.services.approvals.list({ q: '_v3' });
+      assert.equal(none.length, 0);
+      const byLabel = await t.services.approvals.list({
+        q: 'Write back',
+        kinds: ['files.write'],
+      });
+      assert.deepEqual(
+        byLabel.map(item => item.id),
+        [second.id]
+      );
+    });
   });
 }

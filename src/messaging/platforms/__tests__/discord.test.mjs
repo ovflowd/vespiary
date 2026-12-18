@@ -11,6 +11,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 
+import { describeDiscordUser } from '../discord-directory.mjs';
 import { createPlatform } from '../discord.mjs';
 import {
   EventEmitter,
@@ -442,5 +443,21 @@ describe('discord platform', () => {
       code: 'E_INVALID',
       message: /Server Members intent/,
     });
+  });
+});
+
+describe('discord directory', () => {
+  it('looks a user up by id', async () => {
+    const client = /** @type {any} */ ({
+      users: {
+        fetch: async (/** @type {string} */ id) => ({
+          id,
+          username: 'alice',
+          globalName: 'Alice A',
+        }),
+      },
+    });
+    const names = await describeDiscordUser(client, '7');
+    assert.deepEqual(names, { displayName: 'Alice A', username: 'alice' });
   });
 });

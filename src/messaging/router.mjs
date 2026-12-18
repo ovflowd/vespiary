@@ -1,3 +1,4 @@
+import { nameUpdate } from '#services/identity-names.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 
 import { tryApproval } from './chat-approvals.mjs';
@@ -23,6 +24,7 @@ import { platformMessageSchema } from './model.mjs';
  *   PlatformMessage,
  *   Router,
  *   RouterDeps,
+ *   Sender,
  * } from './types.d.ts'
  */
 
@@ -143,6 +145,34 @@ const addressed = message =>
   Boolean(message.quoted?.fromBot);
 
 /**
+ * Remembers the name a sender's message carries for their identity, so the
+ * dashboard can show it. A failed write only loses the name.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {Person} person - Who sent it
+ * @param {ChannelRuntime} runtime - The channel it came in on
+ * @param {Sender} sender - The sender, as the platform described them
+ * @returns {Promise<void>}
+ */
+const learnName = async (deps, person, runtime, sender) => {
+  const seen = {
+    platform: /** @type {PersonPlatform} */ (runtime.config.platform),
+    id: sender.platformId,
+    displayName: sender.displayName,
+    username: sender.username ?? null,
+  };
+  if (!nameUpdate(person.identityNames ?? {}, seen, deps.clock.now())) {
+    return;
+  }
+
+  try {
+    await deps.services.people.learnIdentityName(person.id, seen);
+  } catch (error) {
+    deps.log.debug({ err: error }, 'could not store a sender name');
+  }
+};
+
+/**
  * Handles one platform message. Answers, commands and links are handled at
  * once; a message for the orchestrator comes back as the work still to do
  * (downloads, transcription, the request), which the hub runs off the channel's
@@ -174,6 +204,8 @@ const handleMessage = async (deps, runtime, raw) => {
 
     return undefined;
   }
+
+  await learnName(deps, person, runtime, message.sender);
 
   if (message.chatKind === 'dm' && !runtime.config.dm) {
     return undefined;

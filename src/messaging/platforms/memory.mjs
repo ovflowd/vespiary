@@ -23,6 +23,7 @@ import { PLATFORM_SPECS } from './index.mjs';
  *   ReactionRequest,
  *   SentMessage,
  *   StatusReason,
+ *   UserNames,
  * } from '../types.d.ts'
  */
 
@@ -403,6 +404,16 @@ export class MemoryPlatform extends PlatformBase {
    */
   async listMembers() {
     return this.#options.members ?? [];
+  }
+
+  /**
+   * A configured user's names.
+   *
+   * @param {string} platformId - The user id
+   * @returns {Promise<UserNames | null>} The names, or null for none
+   */
+  async describeUser(platformId) {
+    return this.#options.users?.[platformId] ?? null;
   }
 
   /**

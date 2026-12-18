@@ -16,8 +16,8 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { unreachable } = await import('../nodes/reach.mjs');
-const { blockedActions } = await import('../nodes/node-actions.mjs');
+const { blockedActions, reachBadge, unreachable } =
+  await import('../nodes/reach.mjs');
 const { AddNodeDialog } = await import('../nodes/add-node.mjs');
 const { AvailableUpdates, ComponentsTable, UncheckedLine } =
   await import('../updates/node-updates.mjs');
@@ -268,6 +268,33 @@ describe('reaching a node from the dashboard', () => {
     version: '0.3.0-rc.1',
     tunnel: { connected: true, ops: ['janitor.report', 'janitor.run'] },
   };
+
+  it('badges a node this dashboard cannot reach, with why as its tooltip', () => {
+    assert.equal(reachBadge(satellite, 'n_self'), null);
+    const down = reachBadge(
+      { ...satellite, tunnel: { connected: false, ops: null } },
+      'n_self'
+    );
+    assert.equal(down?.text, 'tunnel down');
+    assert.match(String(down?.detail), /gpu-box is offline/);
+    assert.equal(
+      reachBadge(
+        { ...satellite, tunnel: { connected: true, ops: [] } },
+        'n_self'
+      )?.text,
+      'update needed'
+    );
+    const member = { ...satellite, role: 'member', tunnel: null };
+    assert.equal(
+      reachBadge(member, 'n_self'),
+      null,
+      'every action of a member without file sharing opens here'
+    );
+    assert.equal(
+      reachBadge({ ...member, capabilities: ['files'] }, 'n_self')?.text,
+      'own dashboard'
+    );
+  });
 
   it('reaches itself, and a satellite whose tunnel is up and knows the op', () => {
     assert.equal(unreachable({ ...satellite, id: 'n_self' }, 'n_self'), null);

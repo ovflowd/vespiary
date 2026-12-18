@@ -742,4 +742,23 @@ describe('messaging router', () => {
       );
     });
   });
+  it("remembers the name a known sender's message carries, not a stranger's", async () => {
+    await h.receive({ from: PHONES.alice, name: 'Alice W', text: 'hello' });
+    await h.receive({ from: '15555550199', name: 'Mallory', text: 'hi' });
+    await h.settle();
+
+    const alice = await h.services.people.get('Alice');
+    assert.equal(
+      alice.identityNames[`whatsapp:${PHONES.alice}`]?.displayName,
+      'Alice W'
+    );
+    const everyone = await h.services.people.list();
+    assert.ok(
+      everyone.every(person =>
+        Object.values(person.identityNames).every(
+          name => name.displayName !== 'Mallory'
+        )
+      )
+    );
+  });
 });

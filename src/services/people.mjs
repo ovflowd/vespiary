@@ -12,6 +12,7 @@ import {
   PERSON_DESCRIPTION_MAX,
   PERSON_ROLES,
 } from './constants.mjs';
+import { learnIdentityName, namesOf, normalizeId } from './identity-names.mjs';
 import {
   assertAliasesFree,
   assertOwnerLeft,
@@ -110,22 +111,10 @@ const toPerson = row => ({
   description: row.description ?? '',
   permissions: fromJson(row.permissions, null),
   identities: fromJson(row.identities, {}),
+  identityNames: namesOf(row),
   preferDm: fromFlag(row.prefer_dm),
   createdAt: Number(row.created_at),
 });
-
-/**
- * Writes an id the way the platform reports senders: WhatsApp gives bare
- * digits, so `+49 151 1234` is stored as `491511234` and matches.
- *
- * @param {string} platform - The chat platform
- * @param {string} id - The id as typed
- * @returns {string} The id as stored
- */
-const normalizeId = (platform, id) =>
-  platform === 'whatsapp' && /^\+?[\d\s().-]+$/.test(id)
-    ? id.replaceAll(/\D/g, '')
-    : id;
 
 /**
  * Drops repeated ids and platforms left without any.
@@ -627,6 +616,7 @@ export const createPeopleService = deps =>
     link,
     unlink,
     findByIdentity,
+    learnIdentityName,
     withRoles,
     authorize,
     createLinkCode,

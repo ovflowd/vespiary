@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
@@ -6,7 +7,6 @@ import {
   ACTIONS_COLUMN,
   Badge,
   Card,
-  CliHint,
   DataTable,
   Empty,
   ErrorNotice,
@@ -96,6 +96,9 @@ export const SessionsPanel = () => {
 
   return html`<div class="stack">
     <div class="row end">
+      <${CliCommands}
+        commands=${['vespiary auth sessions', 'vespiary auth logout-all']}
+      />
       <${ActionButton} class="danger" onClick=${revokeAllSessions}
         ><${Icon} name="logout" />Sign out everywhere<//
       >
@@ -114,6 +117,5 @@ export const SessionsPanel = () => {
         ${list.map(session => html`<${SessionRow} session=${session} onRevoke=${revoke} />`)}
       <//>
     <//>
-    <${CliHint} cli="vespiary auth sessions · vespiary auth logout-all" />
   </div>`;
 };

@@ -67,6 +67,23 @@ const QUOTING_KINDS = new Set([
 export const kindLabel = kind => KIND_LABELS[kind] ?? kind;
 
 /**
+ * Vespiary's kinds whose name in words contains `text`, ignoring case, so a
+ * search of the history finds what its table shows.
+ *
+ * @param {string} text - The search text
+ * @returns {string[]} The kinds
+ */
+export const kindsLabelled = text => {
+  const needle = text.trim().toLowerCase();
+
+  return needle
+    ? Object.keys(KIND_LABELS).filter(kind =>
+        KIND_LABELS[kind]?.toLowerCase().includes(needle)
+      )
+    : [];
+};
+
+/**
  * Whether Vespiary wrote an approval's summary: a kind only it files. Any
  * other summary is the requester's own words, which Vespiary does not check.
  *
@@ -380,31 +397,6 @@ export const approvalEffect = (approval, context = {}) => {
  */
 export const byDeadline = approvals =>
   approvals.toSorted((a, b) => a.expiresAt - b.expiresAt);
-
-/**
- * Whether an approval matches a search: its ref, kind, summary, requester or
- * decider contain the text, in any case.
- *
- * @param {{ ref: string, kind: string, summary: string, requestedBy: string, decidedBy: string | null }}
- * approval - The approval
- * @param {string} search - What was typed
- * @returns {boolean} True when it matches, or nothing was typed
- */
-export const matchesSearch = (approval, search) => {
-  const wanted = search.trim().toLowerCase();
-  if (!wanted) {
-    return true;
-  }
-
-  return [
-    approval.ref,
-    approval.kind,
-    kindLabel(approval.kind),
-    approval.summary,
-    approval.requestedBy,
-    approval.decidedBy ?? '',
-  ].some(text => text.toLowerCase().includes(wanted));
-};
 
 /**
  * Where to read one approval on its own.

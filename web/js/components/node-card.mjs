@@ -1,8 +1,9 @@
-import { bytes, DASH, duration } from '../lib/format.mjs';
+import { bytes, DASH, duration, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
 
@@ -18,6 +19,32 @@ import { Badge, Meter, Time } from './ui.mjs';
  */
 const usedOf = (used, total) =>
   total ? `${bytes(used)} of ${bytes(total)}` : undefined;
+
+/**
+ * The disk's share in use, with its mount point and space in a tooltip.
+ *
+ * @param {{ metrics: NodeMetrics }} props - The node's metrics
+ * @returns {Markup} The percentage
+ */
+const DiskDetail = ({ metrics }) => {
+  if (metrics.diskPct === null || metrics.diskPct === undefined) {
+    return DASH;
+  }
+
+  const free =
+    metrics.diskTotal && metrics.diskUsed !== null
+      ? `${bytes(metrics.diskTotal - metrics.diskUsed)} free of ${bytes(metrics.diskTotal)}`
+      : null;
+  const where = [metrics.diskMount, free].filter(Boolean).join(' · ');
+
+  return where
+    ? html`<${Tooltip} content=${where}>
+        <button type="button" class="meter-detail">
+          ${pct(metrics.diskPct)}
+        </button>
+      <//>`
+    : pct(metrics.diskPct);
+};
 
 /**
  * Whether a node runs no jobs by design: an admin left `agents` out of its
@@ -70,13 +97,16 @@ const TunnelEntry = ({ tunnel, health }) => {
 };
 
 /**
- * Leader, draining and reachability badges of a node.
+ * Leader, draining and reachability badges of a node, after any its page
+ * adds.
  *
- * @param {{ node: any }} props - The node
+ * @param {{ node: any, status?: Markup }} props - The node, and badges of
+ * the page's own
  * @returns {Markup} The badges
  */
-const NodeBadges = ({ node }) =>
+const NodeBadges = ({ node, status }) =>
   html`<div class="row node-badges">
+    ${status}
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
     ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="No agents capability">no jobs<//>` : null}
@@ -143,14 +173,16 @@ const NodeJobs = ({ node, jobs }) => {
 /**
  * Host metrics of one node (CPU, memory, disk, load, temperature) and the jobs
  * it holds. `node` is a /cluster/status entry with its `jobs` attached (see
- * loadCluster).
+ * loadCluster). The header and the stats are the card's first two rows, and
+ * each child one more, so that in a `.node-grid` the same sections of the
+ * cards in a row line up.
  *
- * @param {{ node: any, children?: Markup }} props - The node, and content
- * pinned to the bottom of the card (chart, actions) so it lines up across a row
- * of cards whatever their facts
+ * @param {{ node: any, status?: Markup, children?: Markup }} props - The
+ * node, badges of the page's own for its header, and the sections below the
+ * stats (chart, capabilities, actions)
  * @returns {Markup} The card
  */
-export const NodeCard = ({ node, children }) => {
+export const NodeCard = ({ node, status, children }) => {
   const metrics = nodeMetrics(node.stats);
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
@@ -161,28 +193,30 @@ export const NodeCard = ({ node, children }) => {
   >
     <div class="node-card-head">
       <h3 id=${`node-${node.id}`}>${node.name}</h3>
-      <${NodeBadges} node=${node} />
+      <${NodeBadges} node=${node} status=${status} />
       <span class="muted small node-card-sub"
         >${node.role}${node.address ? ` · ${node.address}` : ''} ·
         v${node.version}</span
       >
     </div>
-    <${Meter}
-      label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
-      value=${metrics.cpuPct}
-    />
-    <${Meter}
-      label="Memory"
-      value=${metrics.memPct}
-      detail=${usedOf(metrics.memUsed, metrics.memTotal)}
-    />
-    <${Meter}
-      label=${metrics.diskMount ? `Disk (${metrics.diskMount})` : 'Disk'}
-      value=${metrics.diskPct}
-      detail=${usedOf(metrics.diskUsed, metrics.diskTotal)}
-    />
-    <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
-    <${NodeJobs} node=${node} jobs=${jobs} />
-    ${children ? html`<div class="node-card-foot">${children}</div>` : null}
+    <div class="stack node-card-stats">
+      <${Meter}
+        label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
+        value=${metrics.cpuPct}
+      />
+      <${Meter}
+        label="Memory"
+        value=${metrics.memPct}
+        detail=${usedOf(metrics.memUsed, metrics.memTotal)}
+      />
+      <${Meter}
+        label="Disk"
+        value=${metrics.diskPct}
+        detail=${html`<${DiskDetail} metrics=${metrics} />`}
+      />
+      <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
+      <${NodeJobs} node=${node} jobs=${jobs} />
+    </div>
+    ${children}
   </article>`;
 };

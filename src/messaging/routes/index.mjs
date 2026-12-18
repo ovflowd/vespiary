@@ -2,6 +2,7 @@ import { mountRoutes } from '#api/helpers.mjs';
 import { unavailable } from '#core/errors.mjs';
 
 import { CHANNEL_ROUTES } from './channels.mjs';
+import { IDENTITY_NAME_ROUTES } from './identity-names.mjs';
 import { LIVE_ROUTES } from './live.mjs';
 import { NOTIFY_ROUTES } from './notify.mjs';
 
@@ -47,6 +48,7 @@ export const registerMessagingRoutes = async (app, ctx, getHub) => {
 
   mountRoutes(app, routeCtx, [
     ...CHANNEL_ROUTES,
+    ...IDENTITY_NAME_ROUTES,
     ...LIVE_ROUTES,
     ...NOTIFY_ROUTES,
   ]);

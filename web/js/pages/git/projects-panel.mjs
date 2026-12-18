@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton, SubmitButton } from '../../components/buttons.mjs';
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { FormActions, SelectField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -8,7 +9,6 @@ import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Card,
-  CliHint,
   DataTable,
   Empty,
   FormError,
@@ -33,6 +33,13 @@ import { choices } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
+/** Why an account or profile applies, as people read it. */
+const FROM_TEXT = /** @type {Record<string, string>} */ ({
+  mapping: 'chosen',
+  'host-default': 'default for the host',
+  default: 'default',
+});
+
 /**
  * The name of an account or profile by id, with why it applies.
  *
@@ -47,7 +54,7 @@ const Chosen = ({ items, id, from, name }) => {
   }
 
   return html`${name(item)}
-    <div class="muted small">${from}</div>`;
+    <div class="muted small">${FROM_TEXT[from ?? ''] ?? from}</div>`;
 };
 
 /**
@@ -194,6 +201,9 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
     <${SectionHeader}
       description="Which account and profile each project's repository uses."
     >
+      <${CliCommands}
+        commands=${['vespiary git map ls', 'vespiary git map set web --account work --profile bot --tools']}
+      />
       <${ImportLink} />
     <//>
     <${Loaded}
@@ -216,9 +226,6 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         ${rows.map(row => html`<${ProjectRow} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
-    <${CliHint}
-      cli="vespiary git map set web --account work --profile bot --tools"
-    />
     <${Modal}
       open=${Boolean(editing)}
       title=${`Git for ${editing?.project ?? ''}`}

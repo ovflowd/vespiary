@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { SearchField, SelectField } from '../../components/fields.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
@@ -8,13 +9,7 @@ import {
   InstalledModels,
   ModelCard,
 } from '../../components/model-catalogue.mjs';
-import {
-  Card,
-  CliHint,
-  Empty,
-  ErrorNotice,
-  Loaded,
-} from '../../components/ui.mjs';
+import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
@@ -340,7 +335,12 @@ export const ModelsPanel = () => {
   return html`<div class="stack">
     <${ErrorNotice} error=${answer.error} retry=${answer.reload} />
     <section class="stack" aria-label="Installed models">
-      <h2>Installed</h2>
+      <div class="row between">
+        <h2>Installed</h2>
+        <${CliCommands}
+          commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
+        />
+      </div>
       <${Loaded}
         loading=${answer.loading}
         empty=${nodes.length === 0}
@@ -353,6 +353,5 @@ export const ModelsPanel = () => {
       <h2>Catalogue</h2>
       <${Catalogue} nodes=${nodes} reload=${reload} />
     </section>
-    <${CliHint} cli="vespiary models search coder" />
   </div>`;
 };

@@ -5,6 +5,7 @@ import { trimOldest } from '../utils.mjs';
 import { PlatformBase } from './base.mjs';
 import {
   BoltLogger,
+  describeSlackUser,
   listChannelMembers,
   listChannels,
 } from './slack-directory.mjs';
@@ -32,6 +33,7 @@ import {
  *   ReactionRequest,
  *   ScopedKv,
  *   SentMessage,
+ *   UserNames,
  * } from '../types.d.ts'
  */
 /** @import { BotContext, SlackMessage } from './slack-events.mjs' */
@@ -259,6 +261,16 @@ export class SlackPlatform extends PlatformBase {
     }
 
     return listChannelMembers(this.#app.client, group, this.#botUserId);
+  }
+
+  /**
+   * What Slack calls a user.
+   *
+   * @param {string} platformId - The user id
+   * @returns {Promise<UserNames | null>} The names, or null when not connected
+   */
+  async describeUser(platformId) {
+    return this.#app ? describeSlackUser(this.#app.client, platformId) : null;
   }
 
   /**

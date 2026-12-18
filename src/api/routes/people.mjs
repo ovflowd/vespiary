@@ -27,19 +27,20 @@ export const linkCodeBody = z.strictObject({
 
 /**
  * A person as a caller may see them. Chat identities are phone numbers and
- * account ids, so, as over MCP, only an admin sees them; anyone else sees
- * which platforms reach the person.
+ * account ids, so, as over MCP, only an admin sees them and the names behind
+ * them; anyone else sees which platforms reach the person.
  *
  * @param {Auth} auth - The caller
  * @param {Person} person - The person
- * @returns {unknown} The person, or the person without `identities`
+ * @returns {unknown} The person, or the person without `identities` and
+ * `identityNames`
  */
 const personView = (auth, person) => {
   if (auth.role === 'admin') {
     return person;
   }
 
-  const { identities, ...rest } = person;
+  const { identities, identityNames: _names, ...rest } = person;
 
   return { ...rest, platforms: Object.keys(identities) };
 };

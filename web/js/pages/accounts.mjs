@@ -91,6 +91,7 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
       open=${Boolean(loggingIn)}
       title=${`Sign ${loggingIn?.label ?? ''} in`}
       onClose=${close}
+      focusTitle=${true}
     >
       ${loggingIn ? html`<${SignIn} account=${loggingIn} onClose=${close} onDone=${() => void reload()} />` : null}
     <//>`;
@@ -130,7 +131,7 @@ export const AccountsPanel = () => {
     <${Loaded}
       loading=${accounts.loading}
       empty=${sorted.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key, an OAuth token, or use a CLI login on the nodes.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
       <${DataTable}
         class="card flush table-wrap"

@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { DENIED, isAdmin } from '../../lib/rights.mjs';
@@ -30,16 +32,18 @@ const confirmNoAgents = node =>
   });
 
 /**
- * Where a runner node's pools are managed. How instances that sign in one by
- * one (Codex) do it is there, with the pool.
+ * A link to where a runner node's pools are managed, beside its Runners box.
+ * How instances that sign in one by one (Codex) do it is there, with the
+ * pool.
  *
- * @returns {Markup} The note
+ * @returns {Markup} The link
  */
-const RunnersNote = () =>
-  html`<p class="muted small">
-    Manage its pools under
-    <a href=${href('/integrations/runners')}>Integrations → Runners</a>.
-  </p>`;
+const RunnersLink = () =>
+  html`<${Tooltip} content="Manage its pools under Integrations → Runners">
+    <a class="icon-link" href=${href('/integrations/runners')}
+      ><${Icon} name="link" /><span class="sr-only">Runner pools</span></a
+    >
+  <//>`;
 
 /**
  * What a capability's box says on hover: what it does, or why the node can't
@@ -115,23 +119,22 @@ export const NodeCapabilities = ({ node, reload }) => {
         const available = supported.includes(capability);
 
         return html`<label
-          class="check"
-          title=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
-        >
-          <input
-            type="checkbox"
-            checked=${current.includes(capability)}
-            disabled=${!admin || busy || (!available && !current.includes(capability))}
-            onChange=${(/** @type {Event} */ event) =>
-              void change(
-                capability,
-                /** @type {HTMLInputElement} */ (event.currentTarget)
-              )}
-          />
-          <span>${label}</span>
-        </label>`;
+            class="check"
+            title=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
+          >
+            <input
+              type="checkbox"
+              checked=${current.includes(capability)}
+              disabled=${!admin || busy || (!available && !current.includes(capability))}
+              onChange=${(/** @type {Event} */ event) =>
+                void change(
+                  capability,
+                  /** @type {HTMLInputElement} */ (event.currentTarget)
+                )}
+            />
+            <span>${label}</span> </label
+          >${capability === 'runners' && current.includes('runners') ? html`<${RunnersLink} />` : null}`;
       })}
     </div>
-    ${current.includes('runners') ? html`<${RunnersNote} />` : null}
   </fieldset>`;
 };

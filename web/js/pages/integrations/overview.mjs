@@ -3,13 +3,7 @@ import { useState } from 'preact/hooks';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
-import {
-  Card,
-  CliHint,
-  Empty,
-  ErrorNotice,
-  Loaded,
-} from '../../components/ui.mjs';
+import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -193,6 +187,7 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
     open=${Boolean(item)}
     title=${`Pair ${item?.name ?? ''}`}
     onClose=${onClose}
+    focusTitle=${true}
   >
     ${item ? html`<${PairingPanel} channelId=${item.ref} onPaired=${onPaired} />` : null}
   <//>`;
@@ -245,11 +240,11 @@ export const IntegrationsList = ({ group, onConnect }) => {
         )}
       </div>
     <//>
-    <${CliHint} cli="vespiary integrations ls" />
     <${Modal}
       open=${Boolean(signing)}
       title=${`Sign ${signing?.name ?? ''} in`}
       onClose=${() => setSigning(null)}
+      focusTitle=${true}
     >
       ${
         signing

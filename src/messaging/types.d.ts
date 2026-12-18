@@ -62,6 +62,8 @@ export interface Sender {
   /** The id people.identities stores for this platform (WhatsApp: phone digits). */
   platformId: string;
   displayName: string | null;
+  /** The sender's handle, without `@`, where the platform has one. */
+  username?: string | null;
 }
 
 export interface QuotedMessage {
@@ -124,6 +126,13 @@ export interface GroupInfo {
   id: string;
   name: string;
   size: number | null;
+}
+
+/** What a platform's directory calls a user. */
+export interface UserNames {
+  displayName: string | null;
+  /** The handle, without `@`, where the platform has one. */
+  username: string | null;
 }
 
 export interface MemberInfo {
@@ -199,6 +208,8 @@ export interface Platform {
   react(reaction: ReactionRequest): Promise<boolean>;
   listGroups(): Promise<GroupInfo[]>;
   listMembers(): Promise<MemberInfo[]>;
+  /** Looks a user up in the platform's directory; null when it cannot. */
+  describeUser?(platformId: string): Promise<UserNames | null>;
   /** Opens a pairing window and waits briefly for a QR (or a phone-number code). */
   pairing?(options?: { phone?: string | null }): Promise<PairingInfo>;
   /** The current QR or code, without side effects. */

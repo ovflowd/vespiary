@@ -1,0 +1,149 @@
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { html } from '../../lib/html.mjs';
+import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
+import { NodeActions } from '../../pages/nodes/node-actions.mjs';
+import { reachBadge } from '../../pages/nodes/reach.mjs';
+import { NodeCard } from '../node-card.mjs';
+import { Badge } from '../ui.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+const GIB = 1024 ** 3;
+
+/**
+ * A node as /cluster/status lists it.
+ *
+ * @param {Record<string, any>} overrides - What differs from the primary
+ * @returns {any} The node
+ */
+const node = overrides => ({
+  id: 'n_primary',
+  name: 'angelthesis',
+  role: 'primary',
+  leader: true,
+  draining: false,
+  health: 'ok',
+  address: '10.0.0.2',
+  version: '0.3.0-rc.3',
+  platform: 'linux',
+  capabilities: ['agents', 'runners'],
+  supported: ['agents', 'runners', 'files'],
+  jobCapacity: 4,
+  labels: [],
+  lastSeenAt: Date.now(),
+  tunnel: null,
+  jobs: [],
+  stats: {
+    cpu: { pct: 23, cores: 16 },
+    memory: { used: 12 * GIB, total: 64 * GIB },
+    dataDisk: { mount: '/var/lib/vespiary', used: 410 * GIB, size: 930 * GIB },
+    load: [1.2, 1.1, 0.9],
+    uptimeSec: 86_400,
+  },
+  ...overrides,
+});
+
+const NODES = [
+  node({}),
+  node({
+    id: 'n_sat',
+    name: 'node-2',
+    role: 'satellite',
+    leader: false,
+    capabilities: ['agents'],
+    tunnel: { connected: false, ops: null },
+    jobs: [
+      {
+        id: 'j_1',
+        title: 'Fix the flaky lock test',
+        provider: 'codex',
+        startedAt: Date.now() - 60_000,
+      },
+    ],
+  }),
+];
+
+/**
+ * Where a card's CPU chart starts on the page.
+ *
+ * @param {HTMLElement} card - A node card
+ * @returns {number} Its top, in CSS pixels
+ */
+const chartTop = card =>
+  /** @type {HTMLElement} */ (
+    card.querySelector('.chart-empty')
+  ).getBoundingClientRect().top;
+
+/** @type {Meta<typeof NodeCard>} */
+export default {
+  title: 'Pages/NodeCards',
+  component: NodeCard,
+  render: () =>
+    html`<div class="grid node-grid">
+      ${NODES.map(item => {
+        const badge = reachBadge(item, 'n_primary');
+
+        return html`<${NodeCard}
+          node=${item}
+          status=${badge ? html`<${Badge} tone=${badge.tone} detail=${badge.detail}>${badge.text}<//>` : null}
+        >
+          <p class="chart-empty muted small">CPU history</p>
+          <${NodeCapabilities} node=${item} reload=${async () => {}} />
+          <${NodeActions}
+            node=${item}
+            selfId="n_primary"
+            updates=${item.id === 'n_primary' ? 3 : 0}
+            open=${() => {}}
+            reload=${async () => {}}
+          />
+        <//>`;
+      })}
+    </div>`,
+};
+
+/**
+ * Two nodes side by side: their sections line up whatever each holds, the
+ * actions are named icon buttons, and an unreachable satellite says why in a
+ * badge.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const Grid = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'Update angelthesis (3 available)' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Drain node-2' })
+    ).toBeInTheDocument();
+    const files = canvas.getByRole('button', {
+      name: 'Housekeeping on node-2',
+    });
+    await expect(files).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.getByRole('button', { name: 'Remove' })).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Runner pools' })
+    ).toBeInTheDocument();
+
+    const tunnel = canvas.getByRole('button', { name: 'tunnel down' });
+    await userEvent.click(tunnel);
+    await waitFor(() =>
+      expect(
+        canvas
+          .getAllByRole('tooltip')
+          .some(tip => /is offline/.test(tip.textContent ?? ''))
+      ).toBe(true)
+    );
+
+    const [first, second] = /** @type {HTMLElement[]} */ ([
+      ...canvasElement.querySelectorAll('.node-card'),
+    ]);
+    if (first && second && first.offsetTop === second.offsetTop) {
+      await expect(Math.abs(chartTop(first) - chartTop(second))).toBeLessThan(
+        1
+      );
+    }
+  },
+};

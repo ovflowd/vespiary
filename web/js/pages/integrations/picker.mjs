@@ -1,10 +1,11 @@
 import { useRef, useState } from 'preact/hooks';
 
+import { CopyValue } from '../../components/buttons.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
-import { AccountForm } from '../../components/forms/account-form.mjs';
+import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
-import { CliHint, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -55,7 +56,7 @@ const AddedElsewhere = ({ kind, onDone }) =>
             >.
           </p>`
     }
-    <${CliHint} cli=${kind.add} />
+    <${CopyValue} value=${kind.add} />
     <div class="actions">
       <button type="button" onClick=${onDone}>Done</button>
     </div>
@@ -72,8 +73,9 @@ const AddedElsewhere = ({ kind, onDone }) =>
  */
 
 /**
- * The kind's own form, as its group's page has it; an account that signs in
- * through its CLI goes on to the sign-in.
+ * The kind's own form, as its group's page has it. An agent lists the
+ * provider's accounts first, with the form behind "Add another account"; an
+ * account that signs in through its CLI goes on to the sign-in.
  *
  * @param {ConnectProps} props - The kind, the channel ids and the close
  * handlers
@@ -95,8 +97,9 @@ const ConnectForm = ({ kind, channelIds, onDone, onCancel, onAdded }) => {
   }
 
   if (kind.group === 'agent') {
-    return html`<${AccountForm}
+    return html`<${ProviderAccounts}
       provider=${kind.kind}
+      onSignIn=${setAccount}
       onCancel=${onCancel}
       onDone=${(/** @type {any} */ added) => {
         if (added?.authKind === 'cli_login' && canSignIn(added)) {
@@ -198,7 +201,6 @@ const KindList = ({ kinds, counts, group: only, onPick }) =>
             </div>
           </section>`
       )}
-    <${CliHint} cli="vespiary integrations kinds" />
   </div>`;
 
 /**

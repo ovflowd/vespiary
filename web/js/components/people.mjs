@@ -15,6 +15,7 @@ import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Notice } from './notice.mjs';
 import { AccessDialogs } from './people/dialogs.mjs';
+import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
 
@@ -127,7 +128,11 @@ const Identities = ({ person, onUnlink }) => {
     ${identities.map(
       ([platform, platformId]) =>
         html`<li class="chip">
-          <${Identity} platform=${platform} id=${platformId} />
+          <${Identity}
+            platform=${platform}
+            id=${platformId}
+            names=${person.identityNames?.[`${platform}:${platformId}`]}
+          />
           <${ActionButton}
             label=${`Unlink ${identityName(platform, platformId)}`}
             onClick=${() => onUnlink(platform, platformId)}
@@ -209,6 +214,7 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
   };
 
   return html`<div class="row end">
+    <${LookUpNamesButton} person=${person} reload=${actions.reload} />
     <${ActionButton} class="small" onClick=${createCode}
       ><${Icon} name="link" />Link code<//
     >
@@ -457,6 +463,7 @@ const PeopleList = ({ people, access, actions, compact }) => {
 export const PeoplePanel = ({ compact, platforms, chatSetup }) => {
   const people = useResource(signal => api.get('/people', { signal }), []);
   const { access, reload } = useAccess(people);
+  useNameLookup(reload);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [adding, setAdding] = useState(false);
   const [linkCode, setLinkCode] = useState(

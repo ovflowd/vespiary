@@ -6,7 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
 import { TextField } from '../fields.mjs';
 import { Notice } from '../notice.mjs';
-import { QrCode } from '../qr-code.mjs';
+import { DeviceCode, QrCode } from '../qr-code.mjs';
 import { ErrorNotice, Loading } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -138,7 +138,7 @@ const usePairing = (channelId, onPaired) => {
 const PairingCode = ({ info, error }) => {
   if (info?.code) {
     return html`<${Notice} title="Pairing code">
-      <p class="mono big">${info.code}</p>
+      <${DeviceCode} code=${info.code} label="pairing code" />
       <p class="small">
         On the phone: WhatsApp → Linked devices → Link a device → Link with
         phone number instead, and type this code.
