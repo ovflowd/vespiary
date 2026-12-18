@@ -189,4 +189,61 @@ describe('git device sign-in', () => {
     assert.deepEqual(accounts, []);
     devices.stop();
   });
+
+  it('refuses a host whose sign-in link is not https', async () => {
+    await using t = await createTestServices();
+    for (const link of ['javascript:alert(1)', 'http://github.com/login', '']) {
+      const host = createFakeHost({
+        'POST https://github.com/login/device/code': {
+          body: {
+            device_code: 'dev-123',
+            user_code: 'ABCD-1234',
+            verification_uri: link,
+          },
+        },
+      });
+      const devices = createDeviceFlows({
+        services: t.services,
+        host: { fetch: host.fetch, now: () => NOW },
+        log: { warn() {} },
+      });
+      await assert.rejects(
+        devices.start('admin', {
+          label: 'me',
+          host: 'github.com',
+          hostType: 'github',
+          clientId: 'x',
+        }),
+        { code: 'E_INVALID', message: /no https link/ }
+      );
+      devices.stop();
+    }
+  });
+
+  it('falls back to the plain link when the one with the code is not https', async () => {
+    await using t = await createTestServices();
+    const host = createFakeHost({
+      'POST https://github.com/login/device/code': {
+        body: {
+          device_code: 'dev-123',
+          user_code: 'ABCD-1234',
+          verification_uri: 'https://github.com/login/device',
+          verification_uri_complete: 'javascript:alert(1)',
+        },
+      },
+    });
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    const start = await devices.start('admin', {
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: 'x',
+    });
+    assert.equal(start.verificationUri, 'https://github.com/login/device');
+    devices.stop();
+  });
 });

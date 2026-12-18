@@ -147,11 +147,16 @@ const DEFAULT_HOSTS = /** @type {Record<string, string>} */ ({
 /**
  * Adds a git account; an SSH account then shows its public key.
  *
- * @param {{ onDone: () => void, hostType?: string }} props - Called when
- * finished, and the host type picked first
+ * @param {{ onDone: () => void, onCancel?: () => void, hostType?: string }}
+ * props - Called when finished, on cancel (`onDone` by default), and the
+ * host type picked first
  * @returns {Markup} The form
  */
-export const AccountForm = ({ onDone, hostType = 'github' }) => {
+export const AccountForm = ({
+  onDone,
+  onCancel = onDone,
+  hostType = 'github',
+}) => {
   const [draft, set] = useDraft(
     /** @type {AccountDraft} */ ({
       label: '',
@@ -188,7 +193,7 @@ export const AccountForm = ({ onDone, hostType = 'github' }) => {
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
-      <button type="button" onClick=${onDone}>Cancel</button>
+      <button type="button" onClick=${onCancel}>Cancel</button>
       <${SubmitButton} busy=${submit.busy} disabled=${!draft.label.trim()}
         >Add<//
       >

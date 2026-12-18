@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
@@ -62,7 +62,10 @@ const AddedElsewhere = ({ kind, onDone }) =>
  * @typedef {object} ConnectProps
  * @property {any} kind - The kind picked
  * @property {string[]} channelIds - Chat channel ids already taken
- * @property {() => void} onDone - Closes the dialog and reloads
+ * @property {() => void} onDone - Closes the dialog once something was added
+ * @property {() => void} onCancel - Closes it with nothing added
+ * @property {() => void} onAdded - Notes an addition the dialog stays open
+ * after, so closing it later still reloads
  */
 
 /**
@@ -70,10 +73,10 @@ const AddedElsewhere = ({ kind, onDone }) =>
  * through its CLI goes on to the sign-in.
  *
  * @param {ConnectProps} props - The kind, the channel ids and the close
- * handler
+ * handlers
  * @returns {Markup} The form
  */
-const ConnectForm = ({ kind, channelIds, onDone }) => {
+const ConnectForm = ({ kind, channelIds, onDone, onCancel, onAdded }) => {
   const [account, setAccount] = useState(/** @type {any} */ (null));
 
   if (account) {
@@ -85,17 +88,21 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
   }
 
   if (kind.group === 'ci' || LOCAL_KINDS.has(kind.kind)) {
-    return html`<${AddedElsewhere} kind=${kind} onDone=${onDone} />`;
+    return html`<${AddedElsewhere} kind=${kind} onDone=${onCancel} />`;
   }
 
   if (kind.group === 'agent') {
     return html`<${AccountForm}
       provider=${kind.kind}
-      onCancel=${onDone}
-      onDone=${(/** @type {any} */ added) =>
-        added?.authKind === 'cli_login' && canSignIn(added)
-          ? setAccount(added)
-          : onDone()}
+      onCancel=${onCancel}
+      onDone=${(/** @type {any} */ added) => {
+        if (added?.authKind === 'cli_login' && canSignIn(added)) {
+          onAdded();
+          setAccount(added);
+        } else {
+          onDone();
+        }
+      }}
     />`;
   }
 
@@ -103,6 +110,7 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
     return html`<${GitAccountForm}
       hostType=${kind.kind === 'git' ? 'generic' : kind.kind}
       onDone=${onDone}
+      onCancel=${onCancel}
     />`;
   }
 
@@ -110,7 +118,7 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
     return html`<${RemoteForm}
       kind=${kind.kind}
       onDone=${onDone}
-      onCancel=${onDone}
+      onCancel=${onCancel}
     />`;
   }
 
@@ -118,7 +126,7 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
     platform=${kind.kind}
     existingIds=${channelIds}
     onDone=${onDone}
-    onCancel=${onDone}
+    onCancel=${onCancel}
   />`;
 };
 
@@ -195,7 +203,9 @@ const KindList = ({ kinds, counts, group: only, onPick }) =>
  * @property {any} kind - The kind picked, or null to pick one
  * @property {string | null} group - Only this group's kinds, or null
  * @property {(kind: any) => void} onPick - Picks a kind
- * @property {() => void} onDone - Closes the dialog
+ * @property {() => void} onDone - Closes the dialog once something was added
+ * @property {() => void} onCancel - Closes it with nothing added
+ * @property {() => void} onAdded - Notes an addition it stays open after
  */
 
 /**
@@ -206,7 +216,7 @@ const KindList = ({ kinds, counts, group: only, onPick }) =>
  * @param {AddBodyProps} props - The kind picked, the pick and close handlers
  * @returns {Markup} The picker or the form
  */
-const AddBody = ({ kind, group, onPick, onDone }) => {
+const AddBody = ({ kind, group, onPick, onDone, onCancel, onAdded }) => {
   const kinds = useResource(
     signal => api.get('/integrations/kinds', { signal }),
     []
@@ -231,6 +241,8 @@ const AddBody = ({ kind, group, onPick, onDone }) => {
               kind=${kind}
               channelIds=${channelIds}
               onDone=${onDone}
+              onCancel=${onCancel}
+              onAdded=${onAdded}
             />`
           : html`<${KindList}
               kinds=${kinds.data?.kinds ?? []}
@@ -247,7 +259,8 @@ const AddBody = ({ kind, group, onPick, onDone }) => {
  * @property {boolean} open - Whether the dialog is open
  * @property {string | null} [group] - Only this group's kinds, as an empty
  * group's Connect opens it
- * @property {() => void} onClose - Closes it, reloading what it changed
+ * @property {(changed: boolean) => void} onClose - Closes it, saying
+ * whether anything was added
  */
 
 /**
@@ -260,10 +273,22 @@ const AddBody = ({ kind, group, onPick, onDone }) => {
  */
 export const AddIntegration = ({ open, group = null, onClose }) => {
   const [kind, setKind] = useState(/** @type {any} */ (null));
+  const added = useRef(false);
   /** Closes the dialog and starts over at the picker. */
   const close = () => {
+    const changed = added.current;
+    added.current = false;
     setKind(null);
-    onClose();
+    onClose(changed);
+  };
+  /** Closes the dialog after an addition. */
+  const done = () => {
+    added.current = true;
+    close();
+  };
+  /** Notes an addition the dialog stays open after. */
+  const markAdded = () => {
+    added.current = true;
   };
 
   return html`<${Modal}
@@ -272,6 +297,13 @@ export const AddIntegration = ({ open, group = null, onClose }) => {
     onClose=${close}
     wide=${true}
   >
-    <${AddBody} kind=${kind} group=${group} onPick=${setKind} onDone=${close} />
+    <${AddBody}
+      kind=${kind}
+      group=${group}
+      onPick=${setKind}
+      onDone=${done}
+      onCancel=${close}
+      onAdded=${markAdded}
+    />
   <//>`;
 };

@@ -13,7 +13,7 @@ import {
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
 import { kindLabel, sourceIcon } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -99,7 +99,7 @@ const WriteRow = ({ write, projects }) =>
       />
     </th>
     <td>
-      <a href=${href(`/jobs/${encodeURIComponent(write.jobId)}`)}
+      <a href=${href(jobPath(write.jobId))}
         ><code class="small">${write.jobId}</code></a
       >
     </td>

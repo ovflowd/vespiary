@@ -64,7 +64,7 @@ const secretsToSend = (info, typed, channel) => {
  * @param {{ platform: string }} props - Platform id
  * @returns {Markup} The steps, or nothing for an unknown platform
  */
-export const PlatformGuide = ({ platform }) => {
+const PlatformGuide = ({ platform }) => {
   const info = PLATFORMS.find(item => item.id === platform);
   if (!info) {
     return null;

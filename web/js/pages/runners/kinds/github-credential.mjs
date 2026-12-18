@@ -3,6 +3,7 @@ import {
   SelectField,
   TextField,
 } from '../../../components/fields.mjs';
+import { ErrorNotice } from '../../../components/ui.mjs';
 import { api } from '../../../lib/api.mjs';
 import { useResource } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
@@ -43,8 +44,8 @@ const runnerAccount = account =>
 /**
  * The git accounts a pool may use, as select options.
  *
- * @returns {{ options: { value: string, label: string }[], loading: boolean }}
- * The options
+ * @returns {{ options: { value: string, label: string }[], loading: boolean, error: Error | null }}
+ * The options, and why they could not be loaded
  */
 const useRunnerAccounts = () => {
   const git = useResource(signal => api.get('/git', { signal }), []);
@@ -53,6 +54,7 @@ const useRunnerAccounts = () => {
 
   return {
     loading: git.loading,
+    error: git.error,
     options: accounts.filter(runnerAccount).map(account => ({
       value: account.id,
       label: `${account.label} (${account.method === 'github-app' ? 'GitHub App' : 'token'})`,
@@ -99,41 +101,86 @@ const AppInputs = ({ credential, setCredential, errors }) =>
     />`;
 
 /**
+ * @typedef {object} AccountSelectProps
+ * @property {string} value - The chosen account id
+ * @property {(value: string) => void} onChange - Takes another
+ * @property {string | undefined} error - The server's refusal of it
+ * @property {{ value: string, label: string }[]} accounts - The usable accounts
+ * @property {Error | null} accountsError - Why they could not be loaded
+ */
+
+/**
+ * The git account a pool registers runners with. It is required with no
+ * value to choose while no account can register runners, so the form cannot
+ * add a pool without a credential; a failed load says so, not that there is
+ * no account.
+ *
+ * @param {AccountSelectProps} props - The choice, the accounts and their
+ * load error
+ * @returns {Markup} The select, after the load error if any
+ */
+const AccountSelect = ({ value, onChange, error, accounts, accountsError }) => {
+  let empty = 'None yet';
+  if (accounts.length) {
+    empty = 'Choose one';
+  } else if (accountsError) {
+    empty = 'Not loaded';
+  }
+
+  const select = html`<${SelectField}
+    label="Git account"
+    value=${value}
+    onChange=${onChange}
+    options=${[{ value: '', label: empty }, ...accounts]}
+    error=${error}
+    required=${true}
+    hint=${
+      accounts.length || accountsError
+        ? html`A github.com GitHub App or token account from
+            <a href=${href('/integrations/git')}>Integrations → Git</a>.`
+        : html`No git account can register runners yet: add a GitHub App or a
+            token account for github.com under
+            <a href=${href('/integrations/git')}>Integrations → Git</a>, or give
+            the pool an App or token of its own.`
+    }
+  />`;
+
+  return accountsError
+    ? html`<${ErrorNotice}
+          error=${accountsError}
+          title="The git accounts did not load"
+        />${select}`
+    : select;
+};
+
+/**
  * The inputs of the chosen source: an account, an App's id and key, or a
  * token. Secrets are write-only: nothing stored is shown. The server names
  * a refused credential's parts as its JSON does (`appId`, `privateKey`,
  * `installationId`, `token`), and a secret too long for any as `secret`.
  *
- * @param {KindFieldsProps & { accounts: { value: string, label: string }[] }}
- * props - The form, its setters and the usable accounts
+ * @param {KindFieldsProps & { accounts: { value: string, label: string }[], accountsError?: Error | null }}
+ * props - The form, its setters, the usable accounts and why they could not
+ * be loaded
  * @returns {Markup} The inputs
  */
-export const SourceInputs = ({ draft, setCredential, errors, accounts }) => {
+export const SourceInputs = ({
+  draft,
+  setCredential,
+  errors,
+  accounts,
+  accountsError = null,
+}) => {
   const { credential } = draft;
 
   switch (credential.source) {
     case 'account':
-      // Required with no value to choose while no account can register
-      // runners, so the form cannot add a pool without a credential.
-      return html`<${SelectField}
-        label="Git account"
+      return html`<${AccountSelect}
         value=${credential.account ?? ''}
         onChange=${setCredential('account')}
-        options=${[
-          { value: '', label: accounts.length ? 'Choose one' : 'None yet' },
-          ...accounts,
-        ]}
         error=${errors['options.account']}
-        required=${true}
-        hint=${
-          accounts.length
-            ? html`A github.com GitHub App or token account from
-                <a href=${href('/integrations/git')}>Integrations → Git</a>.`
-            : html`No git account can register runners yet: add a GitHub App or
-                a token account for github.com under
-                <a href=${href('/integrations/git')}>Integrations → Git</a>, or
-                give the pool an App or token of its own.`
-        }
+        accounts=${accounts}
+        accountsError=${accountsError}
       />`;
     case 'app':
       return html`<${AppInputs}
@@ -181,7 +228,11 @@ export const GithubCredentialFields = props => {
               pool's credential and permissions.`
       }
     />
-    <${SourceInputs} ...${props} accounts=${accounts.options} />
+    <${SourceInputs}
+      ...${props}
+      accounts=${accounts.options}
+      accountsError=${accounts.error}
+    />
   <//>`;
 };
 

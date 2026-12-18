@@ -25,13 +25,23 @@ const PALETTE_SIZE = 5;
  */
 
 /**
- * The value of a CSS custom property of the document.
+ * A colour token of the stylesheet as the canvas can draw it. The tokens are
+ * `light-dark()` pairs, which only an element's `color` resolves, so a
+ * hidden probe reads it in the theme in use.
  *
  * @param {string} name - e.g. `--muted`
- * @returns {string} Its computed value
+ * @returns {string} The colour, e.g. `rgb(89, 84, 72)`
  */
-const cssVar = name =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export const cssColor = name => {
+  const probe = document.createElement('span');
+  probe.hidden = true;
+  probe.style.color = `var(${name})`;
+  document.documentElement.append(probe);
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+
+  return color;
+};
 
 /**
  * The two axes of a full chart, in the theme's colours.
@@ -41,8 +51,8 @@ const cssVar = name =>
  * @returns {uPlot.Axis[]} The x and y axes
  */
 const axes = format => {
-  const stroke = cssVar('--muted');
-  const gridColor = cssVar('--border');
+  const stroke = cssColor('--muted');
+  const gridColor = cssColor('--border');
   const style = {
     stroke,
     grid: { stroke: gridColor, width: 1 },
@@ -80,7 +90,7 @@ const chartOptions = (
   width
 ) => {
   const colors = Array.from({ length: PALETTE_SIZE }, (_, index) =>
-    cssVar(`--chart-${index + 1}`)
+    cssColor(`--chart-${index + 1}`)
   );
   const fixedRange = min !== undefined || max !== undefined;
 

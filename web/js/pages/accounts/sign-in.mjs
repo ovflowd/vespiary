@@ -19,7 +19,7 @@ import {
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
+import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { loginEnded, loginStatus } from '../../lib/login.mjs';
 
@@ -84,18 +84,21 @@ const useFollow = (session, update, fail) => {
   const live = useRef(session);
   live.current = session;
 
-  useEffect(() => {
-    if (!id || ended) {
-      return undefined;
-    }
-
-    const timer = setInterval(async () => {
+  usePoll(
+    async signal => {
       try {
-        const next = await api.get(`/login-sessions/${encodeURIComponent(id)}`);
+        const next = await api.get(
+          `/login-sessions/${encodeURIComponent(/** @type {string} */ (id))}`,
+          { signal }
+        );
         update(next);
       } catch (error) {
-        if (isGone(error)) {
-          clearInterval(timer);
+        if (signal.aborted) {
+          return false;
+        }
+
+        const gone = isGone(error);
+        if (gone) {
           update({
             ...live.current,
             state: 'failed',
@@ -106,11 +109,15 @@ const useFollow = (session, update, fail) => {
         }
 
         fail(/** @type {Error} */ (error));
-      }
-    }, LOGIN_POLL_MS);
 
-    return () => clearInterval(timer);
-  }, [id, ended]);
+        return !gone;
+      }
+
+      return true;
+    },
+    id && !ended ? LOGIN_POLL_MS : null,
+    [id]
+  );
 
   useEffect(() => {
     /** Cancels the running sign-in when the tab closes or reloads. */

@@ -239,7 +239,7 @@ export const PersonPasskeys = ({
  * @param {{ onAdded: () => Promise<void> }} props - Called once it is added
  * @returns {Markup} The button
  */
-export const AddPasskeyHere = ({ onAdded }) => {
+const AddPasskeyHere = ({ onAdded }) => {
   const problem = passkeySupportProblem();
   const [busy, setBusy] = useState(false);
   /** Asks the browser for a new passkey, named after this kind of device. */

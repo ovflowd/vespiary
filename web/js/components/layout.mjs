@@ -42,7 +42,7 @@ const openRequests = current => current.requests.open;
 const pendingApprovals = current => current.approvals.pending;
 
 /** @type {NavItem[]} */
-export const NAV = [
+const NAV = [
   { path: '/', label: 'Overview', icon: 'overview', group: 'Operate' },
   {
     path: '/queue',

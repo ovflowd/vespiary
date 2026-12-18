@@ -183,7 +183,7 @@ const TimelineItem = ({ entry }) => {
           : html`<span class="timeline-label">${entry.label}</span>`
       }
       ${entry.text ? text : null}
-      ${entry.note ? html`<span class="timeline-note" title=${entry.note}>${entry.note}</span>` : null}
+      ${entry.note ? html`<span class="timeline-note muted small" title=${entry.note}>${entry.note}</span>` : null}
       ${folded || entry.text || entry.note ? html`<${EntryDetails} entry=${entry} steps=${steps} />` : null}
     </div>
   </li>`;

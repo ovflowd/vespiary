@@ -29,7 +29,7 @@ const restarts = (pool, action) =>
  * @param {number} [slot] - One slot
  * @returns {number} The live slots
  */
-export const liveSlots = (pool, kind, slot) =>
+const liveSlots = (pool, kind, slot) =>
   (pool.slots ?? []).filter(
     (/** @type {any} */ item) =>
       (slot === undefined || item.n === slot) &&

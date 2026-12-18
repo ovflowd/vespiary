@@ -1,4 +1,6 @@
-import { LineChart } from '../chart.mjs';
+import { expect } from 'storybook/test';
+
+import { cssColor, LineChart } from '../chart.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -31,8 +33,20 @@ export default {
   },
 };
 
-/** @type {StoryObj<typeof LineChart>} */
-export const OneSeries = {};
+/**
+ * The canvas draws the theme's colour, resolved from the stylesheet's
+ * `light-dark()` pair.
+ *
+ * @type {StoryObj<typeof LineChart>}
+ */
+export const OneSeries = {
+  play: async () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    await expect(cssColor('--chart-1')).toBe(
+      dark ? 'rgb(242, 181, 68)' : 'rgb(178, 111, 0)'
+    );
+  },
+};
 
 /** @type {StoryObj<typeof LineChart>} */
 export const SeveralSeries = {

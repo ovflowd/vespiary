@@ -9,9 +9,9 @@ import { onUnauthenticated } from './lib/api.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
 import { pageRefusal } from './lib/rights.mjs';
-import { location, match, navigate } from './lib/router.mjs';
+import { href, location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
-import { trackStatus } from './lib/status.mjs';
+import { stopStatus, trackStatus } from './lib/status.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
@@ -154,7 +154,7 @@ const resolve = path => {
     title: 'Not found',
     view: html`<${PageHeader} title="Not found" />
       <${Empty} title="This page does not exist"
-        ><p><a href="#/">Back to the overview</a></p><//
+        ><p><a href=${href('/')}>Back to the overview</a></p><//
       >`,
   };
 };
@@ -180,7 +180,10 @@ const SignedIn = () => {
     connectLive({ dropped: recheckSession });
     trackStatus();
 
-    return () => disconnectLive();
+    return () => {
+      disconnectLive();
+      stopStatus();
+    };
   }, []);
   const { title, view } = resolve(location.value.path);
   useEffect(() => {

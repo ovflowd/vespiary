@@ -195,6 +195,31 @@ const linksOf = node => {
   return [...own, ...linksOf(props.hint), ...linksOf(props.children)];
 };
 
+/**
+ * What the credential inputs show for a pool picking a git account.
+ *
+ * @param {{ value: string, label: string }[]} accounts - The usable accounts
+ * @param {Error | null} [accountsError] - Why they did not load
+ * @returns {any} The account select as rendered
+ */
+const accountInputs = (accounts, accountsError = null) => {
+  const shown = /** @type {any} */ (
+    SourceInputs({
+      draft: { ...draftFor('github'), credential: { source: 'account' } },
+      set: noop,
+      setOption: noop,
+      setCredential: noop,
+      pool: null,
+      kind: undefined,
+      errors: {},
+      accounts,
+      accountsError,
+    })
+  );
+
+  return shown.type(shown.props);
+};
+
 describe('runner pool forms', () => {
   it("shows the server's refusal of an option next to its field", () => {
     const github = formErrors(
@@ -250,32 +275,14 @@ describe('runner pool forms', () => {
 
   it('points to Integrations → Git for the git accounts a GitHub pool uses', () => {
     for (const accounts of [[], [{ value: 'ga_1', label: 'ci (token)' }]]) {
-      const shown = SourceInputs({
-        draft: { ...draftFor('github'), credential: { source: 'account' } },
-        set: noop,
-        setOption: noop,
-        setCredential: noop,
-        pool: null,
-        kind: undefined,
-        errors: {},
-        accounts,
-      });
-      assert.deepEqual(linksOf(shown), ['#/integrations/git']);
+      assert.deepEqual(linksOf(accountInputs(accounts)), [
+        '#/integrations/git',
+      ]);
     }
   });
 
   it('cannot add a GitHub pool by git account while none can register runners', () => {
-    const shown = SourceInputs({
-      draft: { ...draftFor('github'), credential: { source: 'account' } },
-      set: noop,
-      setOption: noop,
-      setCredential: noop,
-      pool: null,
-      kind: undefined,
-      errors: {},
-      accounts: [],
-    });
-    const { props } = /** @type {any} */ (shown);
+    const { props } = accountInputs([]);
 
     // A required select whose only option is empty: the browser refuses
     // the form, where it used to add a pool without a credential.
@@ -285,6 +292,16 @@ describe('runner pool forms', () => {
       props.options.map((/** @type {any} */ option) => option.value),
       ['']
     );
+  });
+
+  it('says the git accounts did not load rather than that there are none', () => {
+    const shown = /** @type {any[]} */ (
+      accountInputs([], new Error('offline'))
+    ).filter(node => node && typeof node === 'object');
+    const [notice, select] = shown;
+    assert.equal(notice.props.error.message, 'offline');
+    assert.equal(select.props.options[0].label, 'Not loaded');
+    assert.match(String(select.props.hint), /github\.com GitHub App/);
   });
 
   it('clears a GitHub limit with null, which the server reads as its default', () => {

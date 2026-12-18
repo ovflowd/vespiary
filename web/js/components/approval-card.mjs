@@ -11,7 +11,7 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
+import { href, jobPath } from '../lib/router.mjs';
 import { ActionButton } from './buttons.mjs';
 import { ChangeList, changeCounts, writeLines } from './change-list.mjs';
 import { Deadline } from './deadline.mjs';
@@ -140,7 +140,7 @@ const Asked = ({ approval, write }) => {
 const Facts = ({ approval, facts }) => {
   const { job, projectName, nodeName } = facts;
   const jobLink = approval.jobId
-    ? html`<a href=${href(`/jobs/${encodeURIComponent(approval.jobId)}`)}
+    ? html`<a href=${href(jobPath(approval.jobId))}
         >${job?.title ?? html`<code>${approval.jobId}</code>`}</a
       >`
     : null;

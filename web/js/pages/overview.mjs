@@ -31,7 +31,7 @@ import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
-import { href } from '../lib/router.mjs';
+import { href, jobPath } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';
@@ -237,7 +237,7 @@ const RunningJobs = () => {
             ${jobs.slice(0, RUNNING_SHOWN).map(
               job =>
                 html`<li class="row between small">
-                  <a href=${href(`/jobs/${job.id}`)}>${job.title}</a>
+                  <a href=${href(jobPath(job.id))}>${job.title}</a>
                   <span class="muted"
                     >${job.provider} · <${Time} at=${job.startedAt}
                   /></span>

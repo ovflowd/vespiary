@@ -14,6 +14,7 @@ import {
 } from '../../../components/ui.mjs';
 import { api } from '../../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
+import { usePoll } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
 import { LoginSteps } from '../../accounts/sign-in.mjs';
 import { DrainButton } from '../slots.mjs';
@@ -52,21 +53,30 @@ const PairBody = ({ pool, slot }) => {
   const [error, setError] = useState(/** @type {Error | null} */ (null));
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     /** Asks once; the code is never fetched again. */
     const ask = async () => {
       try {
         const body = await api.post(
           `/runners/${encodeURIComponent(pool.name)}/pair`,
-          { slot }
+          { slot },
+          { signal }
         );
 
-        setResult(body);
+        if (!signal.aborted) {
+          setResult(body);
+        }
       } catch (caught) {
-        setError(/** @type {Error} */ (caught));
+        if (!signal.aborted) {
+          setError(/** @type {Error} */ (caught));
+        }
       }
     };
 
     void ask();
+
+    return () => controller.abort();
   }, [pool.name, slot]);
 
   if (error) {
@@ -102,49 +112,54 @@ const LoginBody = ({ pool, slot, onDone }) => {
   const [error, setError] = useState(/** @type {Error | null} */ (null));
 
   /**
-   * Starts the sign-in, or reads where it is, into the view.
+   * Starts the sign-in, or reads where it is, into the view; nothing once
+   * `signal` aborts.
    *
    * @param {boolean} start - Start it rather than read it
-   * @returns {Promise<void>}
+   * @param {AbortSignal} signal - Ends interest in the answer
+   * @returns {Promise<boolean>} Whether the sign-in still runs
    */
-  const load = async start => {
-    try {
-      let body;
+  const load = async (start, signal) => {
+    const name = encodeURIComponent(pool.name);
 
-      if (start) {
-        body = await api.post(
-          `/runners/${encodeURIComponent(pool.name)}/login`,
-          { slot }
-        );
-      } else {
-        body = await api.get(
-          `/runners/${encodeURIComponent(pool.name)}/login?slot=${slot}`
-        );
+    try {
+      const request = start
+        ? api.post(`/runners/${name}/login`, { slot }, { signal })
+        : api.get(`/runners/${name}/login?slot=${slot}`, { signal });
+      const body = await request;
+
+      if (!signal.aborted) {
+        setView(body);
       }
 
-      setView(body);
+      return !FINAL.has(body?.state);
     } catch (caught) {
-      setError(/** @type {Error} */ (caught));
+      if (!signal.aborted) {
+        setError(/** @type {Error} */ (caught));
+      }
+
+      return false;
     }
   };
 
   useEffect(() => {
-    void load(true);
+    const controller = new AbortController();
+    void load(true, controller.signal);
+
+    return () => controller.abort();
   }, [pool.name, slot]);
 
+  const running = Boolean(view) && !FINAL.has(view.state);
+  usePoll(signal => load(false, signal), running ? LOGIN_POLL_MS : null, [
+    pool.name,
+    slot,
+  ]);
+
   useEffect(() => {
-    if (!view || FINAL.has(view.state)) {
-      if (view?.state === 'done') {
-        onDone();
-      }
-
-      return undefined;
+    if (view?.state === 'done') {
+      onDone();
     }
-
-    const timer = setTimeout(() => void load(false), LOGIN_POLL_MS);
-
-    return () => clearTimeout(timer);
-  }, [view]);
+  }, [view?.state]);
 
   if (error) {
     return html`<${ErrorNotice} error=${error} />`;

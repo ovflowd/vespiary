@@ -5,6 +5,7 @@ import { PROVIDERS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
@@ -185,18 +186,21 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       errors=${form.errors}
     />
     <${JobOptions} draft=${draft} set=${set} errors=${form.errors} />
-    <${ChipsField}
-      label="Labels"
-      values=${labels}
-      onChange=${setLabels}
-      hint="Only nodes with these labels pick it up."
-    />
-    <${CheckField}
-      label="GPU"
-      checked=${gpu}
-      onChange=${setGpu}
-      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-    />
+    ${
+      isAdmin() &&
+      html`<${ChipsField}
+          label="Labels"
+          values=${labels}
+          onChange=${setLabels}
+          hint="Only nodes with these labels pick it up."
+        />
+        <${CheckField}
+          label="GPU"
+          checked=${gpu}
+          onChange=${setGpu}
+          hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
+        />`
+    }
     <${FormFooter}
       busy=${form.busy}
       label="Queue job"

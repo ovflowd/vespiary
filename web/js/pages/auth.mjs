@@ -8,7 +8,7 @@ import { ErrorNotice, FormError, Loading, Spinner } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { navigate } from '../lib/router.mjs';
+import { href, navigate } from '../lib/router.mjs';
 import {
   authState,
   describePasskeyError,
@@ -182,16 +182,30 @@ export const InvitePage = ({ code }) => {
   );
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setInvite(null);
+    setCheckError(null);
     /** Checks the invite before offering to use it. */
     const check = async () => {
       try {
-        const checked = await api.post('/auth/invites/check', { code });
-        setInvite(checked);
+        const checked = await api.post(
+          '/auth/invites/check',
+          { code },
+          { signal }
+        );
+        if (!signal.aborted) {
+          setInvite(checked);
+        }
       } catch (caught) {
-        setCheckError(/** @type {Error} */ (caught));
+        if (!signal.aborted) {
+          setCheckError(/** @type {Error} */ (caught));
+        }
       }
     };
     void check();
+
+    return () => controller.abort();
   }, [code]);
 
   /** @type {Markup} */
@@ -201,7 +215,7 @@ export const InvitePage = ({ code }) => {
         error=${checkError}
         title="This invite cannot be used"
       />
-      <a class="button" href="#/">Go to sign in</a>`;
+      <a class="button" href=${href('/')}>Go to sign in</a>`;
   } else if (invite) {
     body = html`<${InviteForm} code=${code} invite=${invite} />`;
   }

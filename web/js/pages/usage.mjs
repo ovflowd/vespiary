@@ -1,4 +1,5 @@
 import { LineChart } from '../components/chart.mjs';
+import { SelectField } from '../components/fields.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import {
   Card,
@@ -24,7 +25,7 @@ import {
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isProjectLimited } from '../lib/rights.mjs';
-import { location, setQuery } from '../lib/router.mjs';
+import { href, jobPath, location, setQuery } from '../lib/router.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -167,7 +168,7 @@ const Limits = () => {
 const UsageRow = ({ row, by, total }) =>
   html`<tr>
     <th scope="row">
-      ${by === 'job' && row.key ? html`<a href=${`#/jobs/${row.key}`}>${row.key}</a>` : (row.key ?? 'unknown')}
+      ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${row.key}</a>` : (row.key ?? 'unknown')}
     </th>
     <td>
       <${ShareBar}
@@ -192,24 +193,21 @@ const UsageRow = ({ row, by, total }) =>
  * @returns {Markup} The two selects
  */
 const UsagePickers = ({ by, since }) =>
-  html`<label class="row small">
-      Group by
-      <select
-        value=${by}
-        onChange=${(/** @type {any} */ event) => setQuery({ by: event.currentTarget.value })}
-      >
-        ${USAGE_GROUPS.map(group => html`<option value=${group}>${GROUP_LABELS[group] ?? group}</option>`)}
-      </select>
-    </label>
-    <label class="row small">
-      Period
-      <select
-        value=${since}
-        onChange=${(/** @type {any} */ event) => setQuery({ since: event.currentTarget.value })}
-      >
-        ${RANGES.map(range => html`<option value=${range.value}>${range.label}</option>`)}
-      </select>
-    </label>`;
+  html`<${SelectField}
+      label="Group by"
+      value=${by}
+      onChange=${(/** @type {string} */ value) => setQuery({ by: value })}
+      options=${USAGE_GROUPS.map(group => ({
+        value: group,
+        label: GROUP_LABELS[group] ?? group,
+      }))}
+    />
+    <${SelectField}
+      label="Period"
+      value=${since}
+      onChange=${(/** @type {string} */ value) => setQuery({ since: value })}
+      options=${RANGES}
+    />`;
 
 /**
  * Tokens and cost by provider, account, model, day, job or node.

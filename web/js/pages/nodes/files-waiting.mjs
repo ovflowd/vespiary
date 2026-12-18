@@ -1,6 +1,11 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import { ACTIONS_COLUMN, DataTable, Time } from '../../components/ui.mjs';
+import {
+  ACTIONS_COLUMN,
+  DataTable,
+  ErrorNotice,
+  Time,
+} from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -34,7 +39,8 @@ export const dropMessage = (node, landed) => {
  * They go to the node once its tunnel is back, for up to a week.
  *
  * @param {{ node: any }} props - The node
- * @returns {Markup} The list, or nothing while none waits
+ * @returns {Markup} The list, why it did not load, or nothing while none
+ * waits
  */
 export const QueuedDrops = ({ node }) => {
   const queue = useResource(
@@ -46,9 +52,14 @@ export const QueuedDrops = ({ node }) => {
   );
   /** @type {any[]} */
   const drops = queue.data?.drops ?? [];
+  const failed = html`<${ErrorNotice}
+    error=${queue.error}
+    retry=${queue.reload}
+    title="The queued drops did not load"
+  />`;
 
   if (drops.length === 0) {
-    return null;
+    return queue.error ? failed : null;
   }
 
   /**
@@ -71,6 +82,7 @@ export const QueuedDrops = ({ node }) => {
 
   return html`<section class="stack">
     <h3>Waiting for ${node.name} to wake up</h3>
+    ${failed}
     <${DataTable}
       caption="Queued drops"
       columns=${['File', 'Root', 'Size', 'Expires', ACTIONS_COLUMN]}
@@ -105,20 +117,57 @@ const holdLabel = hold =>
     : `Fetch ${hold.root}/${hold.path}${hold.allowedUntil ? ' (allowed)' : ''}`;
 
 /**
+ * One held drop or fetch, with its buttons; one already allowed can only be
+ * rejected.
+ *
+ * @param {{ hold: any, decide: (hold: any, decision: 'accept' | 'reject') => void }}
+ * props - The hold and what the buttons do
+ * @returns {Markup} The row
+ */
+const HoldRow = ({ hold, decide }) =>
+  html`<tr>
+    <td class="small">${holdLabel(hold)}</td>
+    <td class="nowrap">${bytes(hold.size)}</td>
+    <td class="nowrap"><${Time} at=${hold.at} /></td>
+    <${ActionsCell}>
+      ${
+        hold.allowedUntil
+          ? null
+          : html`<${ActionButton}
+              class="small primary"
+              onClick=${() => decide(hold, 'accept')}
+              >Accept<//
+            >`
+      }
+      <${ActionButton}
+        class="small danger"
+        onClick=${() => decide(hold, 'reject')}
+        >Reject<//
+      >
+    <//>
+  </tr>`;
+
+/**
  * Drops and fetches this node holds for the person at it, to accept or
  * reject. Only this node's own dashboard and CLI see them: its primary can't
  * answer for the person sitting here.
  *
  * @param {{ node: any }} props - This node
- * @returns {Markup} The list, or nothing while none waits
+ * @returns {Markup} The list, why it did not load, or nothing while none
+ * waits
  */
 export const HeldFiles = ({ node }) => {
   const held = useResource(signal => api.get('/files/held', { signal }), []);
   /** @type {any[]} */
   const holds = held.data?.holds ?? [];
+  const failed = html`<${ErrorNotice}
+    error=${held.error}
+    retry=${held.reload}
+    title="The held drops and fetches did not load"
+  />`;
 
   if (holds.length === 0) {
-    return null;
+    return held.error ? failed : null;
   }
 
   /**
@@ -144,6 +193,7 @@ export const HeldFiles = ({ node }) => {
 
   return html`<section class="stack">
     <h3>Waiting for you on ${node.name}</h3>
+    ${failed}
     <p class="muted small">
       ${node.name} asks before it lands a drop (and, if its config says so,
       before it serves a fetch from a read root). Its primary can't answer this
@@ -153,30 +203,7 @@ export const HeldFiles = ({ node }) => {
       caption="Held drops and fetches"
       columns=${['What', 'Size', 'Asked', ACTIONS_COLUMN]}
     >
-      ${holds.map(
-        hold =>
-          html`<tr>
-            <td class="small">${holdLabel(hold)}</td>
-            <td class="nowrap">${bytes(hold.size)}</td>
-            <td class="nowrap"><${Time} at=${hold.at} /></td>
-            <${ActionsCell}>
-              ${
-                hold.allowedUntil
-                  ? null
-                  : html`<${ActionButton}
-                      class="small primary"
-                      onClick=${() => decide(hold, 'accept')}
-                      >Accept<//
-                    >`
-              }
-              <${ActionButton}
-                class="small danger"
-                onClick=${() => decide(hold, 'reject')}
-                >Reject<//
-              >
-            <//>
-          </tr>`
-      )}
+      ${holds.map(hold => html`<${HoldRow} hold=${hold} decide=${decide} />`)}
     <//>
   </section>`;
 };

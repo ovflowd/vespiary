@@ -158,7 +158,7 @@ export const parentPath = path => path.split('/').slice(0, -1).join('/');
  * @param {string} text - The field
  * @returns {string[]} The globs
  */
-export const splitList = text =>
+const splitList = text =>
   text
     .split(',')
     .map(item => item.trim())

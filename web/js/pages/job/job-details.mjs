@@ -6,7 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
@@ -55,12 +55,12 @@ export const JobDetails = ({ job }) =>
     <${KeyValues}>
       <${Entry} term="Project"><${ProjectName} id=${job.projectId} /><//>
       <${Entry} term="Kind">
-        ${job.kind}${job.parentId ? html` of <a href=${href(`/jobs/${job.parentId}`)}>${job.parentId}</a>` : null}
+        ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>` : null}
       <//>
       ${
         job.metadata?.rerunOf
           ? html`<${Entry} term="Rerun of"
-              ><a href=${href(`/jobs/${job.metadata.rerunOf}`)}
+              ><a href=${href(jobPath(job.metadata.rerunOf))}
                 ><code>${job.metadata.rerunOf}</code></a
               ><//
             >`

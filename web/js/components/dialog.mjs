@@ -153,13 +153,23 @@ const TypedConfirmation = ({ text, value, onInput }) => {
  */
 export const ConfirmHost = () => {
   const request = pending.value;
-  const [typed, setTyped] = useState('');
+  // What was typed belongs to the request it was typed for: one that
+  // replaces it starts empty.
+  const [entry, setEntry] = useState(
+    /** @type {{ request: ConfirmRequest | null, text: string }} */ ({
+      request: null,
+      text: '',
+    })
+  );
+  const typed = entry.request === request ? entry.text : '';
+  /** @param {string} text - What is typed now */
+  const setTyped = text => setEntry({ request, text });
 
   /** @param {boolean} ok - The answer */
   const finish = ok => {
     request?.resolve(ok);
     pending.value = null;
-    setTyped('');
+    setEntry({ request: null, text: '' });
   };
 
   const blocked = Boolean(request?.typed) && typed.trim() !== request?.typed;

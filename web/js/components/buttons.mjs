@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
+import { safeHref } from '../lib/markdown/inline.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
@@ -147,7 +148,8 @@ export const CopyButton = ({ text, label = 'Copy', name }) => {
 /**
  * A value to copy (a command, a code, a link) with a copy button beside it.
  * `link` shows a URL as a link that opens in a new tab, without handing the
- * page a window reference or this page's address.
+ * page a window reference or this page's address; one `safeHref` refuses,
+ * such as a URL that would run script, stays plain text.
  *
  * @param
  * {{ value: string, label?: string, name?: string, link?: boolean }}
@@ -155,13 +157,15 @@ export const CopyButton = ({ text, label = 'Copy', name }) => {
  * not enough, and whether the value is a link
  * @returns {Markup} The value and its button
  */
-export const CopyValue = ({ value, label = 'Copy', name, link }) =>
-  html`<div class="secret-once">
+export const CopyValue = ({ value, label = 'Copy', name, link }) => {
+  const target = link ? safeHref(value ?? '') : null;
+
+  return html`<div class="secret-once">
     ${
-      link
+      target
         ? html`<a
             class="mono"
-            href=${value}
+            href=${target}
             target="_blank"
             rel="noopener noreferrer"
             >${value}</a
@@ -169,6 +173,7 @@ export const CopyValue = ({ value, label = 'Copy', name, link }) =>
         : html`<code>${value}</code>`
     }<${CopyButton} text=${value} label=${label} name=${name} />
   </div>`;
+};
 
 /**
  * A value shown once (new API token, invite link): copy it now, it is not

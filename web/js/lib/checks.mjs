@@ -3,7 +3,7 @@ import { num, plural } from './format.mjs';
 /** @import { CheckAction, CheckItem, CheckStatus } from '../types.d.ts' */
 
 /** Every status, worst first: the order a list of checks is shown in. */
-export const CHECK_STATUSES = /** @type {readonly CheckStatus[]} */ (
+const CHECK_STATUSES = /** @type {readonly CheckStatus[]} */ (
   Object.freeze(['fail', 'warn', 'info', 'skip', 'ok'])
 );
 
@@ -39,7 +39,7 @@ export const sortChecks = checks =>
  * @param {CheckItem[]} checks - The checks
  * @returns {Record<CheckStatus, number>} The count of each status
  */
-export const checkCounts = checks => {
+const checkCounts = checks => {
   const counts = { fail: 0, warn: 0, info: 0, skip: 0, ok: 0 };
   for (const check of checks) {
     counts[checkStatus(check.status)] += 1;
