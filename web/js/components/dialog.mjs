@@ -79,7 +79,7 @@ export const Modal = ({
     ${actions ? html`<div class="row">${actions}</div>` : null}
     <button
       type="button"
-      class="ghost icon"
+      class="small icon ghost"
       aria-label="Close"
       onClick=${onClose}
     >

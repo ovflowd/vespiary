@@ -381,6 +381,8 @@ Each release's notes are its section of this file (see
   app's client id, is a method in its form, so the separate **Sign in with a code** button is gone.
 - A git account's code sign-in reads **Sign in with device code** for GitHub and GitLab; that it runs
   gh or glab underneath is in its hint, not its name.
+- Node cards are a little wider, the update count sits on the Update button's corner instead of over
+  its icon, and a dialog's CLI and close buttons are the same size and centred on its title.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
