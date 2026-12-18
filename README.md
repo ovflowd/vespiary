@@ -36,7 +36,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/overview-dark.png">
-  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: counts of running, queued, parked and failed jobs, open requests, pending approvals and tokens today, the running orchestrator with its usage limits, the running jobs, live activity and the nodes">
+  <img src="docs/assets/screenshots/overview-light.png" alt="The Overview page: counts of running, queued, parked and failed jobs, open requests, pending approvals and tokens today, the running orchestrator with its usage limits, the running jobs, a timeline of the live activity and the nodes">
 </picture>
 
 ## Features

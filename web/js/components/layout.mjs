@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { actorLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { connection } from '../lib/live.mjs';
+import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
 import { href, location } from '../lib/router.mjs';
 import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
@@ -109,11 +109,6 @@ export const NAV = [
 
 const NAV_GROUPS = Object.entries(Object.groupBy(NAV, item => item.group));
 
-const CONNECTION_TEXT = {
-  connecting: 'Reconnecting…',
-  open: 'Live',
-  offline: 'Offline',
-};
 /** @type {Record<string, Tone>} */
 const CONNECTION_TONES = { connecting: 'warn', open: 'ok', offline: 'danger' };
 const THEME_TEXT = {

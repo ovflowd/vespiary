@@ -10,6 +10,15 @@ import { ALERTS_KEPT, EVENT_TYPES, LIVE_RETRY_MS } from './constants.mjs';
  * browser gave up.
  */
 export const connection = signal(/** @type {ConnectionState} */ ('connecting'));
+/**
+ * How each state of the stream reads, in the same words wherever the
+ * dashboard shows it.
+ */
+export const CONNECTION_TEXT = Object.freeze({
+  connecting: 'Reconnecting…',
+  open: 'Live',
+  offline: 'Offline',
+});
 /** The most recent `alert` events, newest first. */
 export const alerts = signal(/** @type {LiveEvent[]} */ ([]));
 
