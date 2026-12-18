@@ -10,7 +10,7 @@ import { Tooltip } from './tooltip.mjs';
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
 
 /** Share of a meter above which it shows as high. */
-const METER_HIGH = 0.9;
+export const METER_HIGH = 0.9;
 
 /**
  * Badge tone of each state of jobs, approvals, requests, the orchestrator and
@@ -297,7 +297,8 @@ export const Meter = ({ label, value, detail, max = 100 }) => {
     </div>
     <progress
       max=${max}
-      value=${known ? value : 0}
+      value=${known ? value : undefined}
+      aria-valuetext=${known ? undefined : 'unknown'}
       aria-label=${label}
     ></progress>
   </div>`;

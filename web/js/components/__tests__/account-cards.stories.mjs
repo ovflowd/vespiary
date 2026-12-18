@@ -18,7 +18,7 @@ const ACCOUNTS = [
     authKind: 'cli_login',
     enabled: true,
     secret: { set: false },
-    lastUsedAt: Date.now() - 60_000,
+    lastVerifiedAt: Date.now() - 60_000,
     lastError: null,
   },
   {
@@ -53,7 +53,7 @@ export default {
   title: 'Forms/AccountCards',
   component: AccountCards,
   subcomponents: { AddAccount, ProviderAccounts },
-  args: { accounts: ACCOUNTS, onSignIn: fn() },
+  args: { accounts: ACCOUNTS, reload: fn(), onSignIn: fn() },
   beforeEach: () => {
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
@@ -95,7 +95,7 @@ export const Existing = {
     await expect(canvas.getAllByText('needs sign-in')).toHaveLength(1);
     await userEvent.click(
       canvas.getByRole('button', {
-        name: 'Sign OpenAI Codex Sign in on the node in',
+        name: 'Sign in to OpenAI Codex Sign in on the node',
       })
     );
     await expect(args.onSignIn).toHaveBeenCalledWith(ACCOUNTS[1]);

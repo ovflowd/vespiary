@@ -231,14 +231,8 @@ const verify = async (manager, session) => {
     const detail =
       result.detail ?? (result.ok ? 'signed in' : 'the account test failed');
     await finish(manager, session, result.ok ? 'done' : 'failed', detail);
-  } catch (error) {
-    const reason = /** @type {Error} */ (error).message;
-    await finish(
-      manager,
-      session,
-      'failed',
-      `could not check the sign-in: ${reason}`
-    );
+  } catch {
+    await finish(manager, session, 'failed', 'could not check the sign-in');
   }
 };
 

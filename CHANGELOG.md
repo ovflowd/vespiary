@@ -417,6 +417,10 @@ Each release's notes are its section of this file (see
 
 - Systemd jobs default to 6 GiB and 2,048 tasks. The Job page and `jobs show` display usage and
   limits, and say when a job is waiting for memory. Reinstall the agent service to apply the limits.
+- Account rows show compact usage meters with timestamps in tooltips. Sign in appears only when
+  needed, with an icon to sign in again on connected accounts.
+- Failing accounts now show the error, its time and a suggested fix in the status tooltip.
+  Last used shows only the time.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

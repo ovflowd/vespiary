@@ -235,7 +235,9 @@ export interface Account {
   createdAt: number;
   lastUsedAt: number | null;
   lastError: string | null;
+  lastErrorClass: AccountFailure | null;
   lastErrorAt: number | null;
+  lastVerifiedAt: number | null;
   /** Ruled out until then: a usage limit that resets at that time. */
   cooldownUntil: number | null;
 }
@@ -257,10 +259,20 @@ export interface ExhaustedProvider {
   until: number;
 }
 
+export type AccountFailure = 'auth' | 'limit' | 'network' | 'cli' | 'other';
+
+export interface AccountTestResult {
+  ok: boolean;
+  detail?: string;
+  status?: number;
+  code?: string;
+  failure?: AccountFailure;
+}
+
 export type AccountTester = (
   account: Account,
   credential: string | null
-) => Promise<{ ok: boolean; detail?: string }>;
+) => Promise<AccountTestResult>;
 
 export interface PickOptions {
   /** An account the run must use. */

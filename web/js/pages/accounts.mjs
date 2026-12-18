@@ -25,7 +25,7 @@ import { SignIn } from './accounts/sign-in.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-const COLUMNS = [
+export const ACCOUNT_COLUMNS = [
   'Account',
   'Provider',
   'Credential',
@@ -136,7 +136,7 @@ export const AccountsPanel = () => {
       <${DataTable}
         class="card flush table-wrap"
         caption="Accounts"
-        columns=${COLUMNS}
+        columns=${ACCOUNT_COLUMNS}
       >
         ${sorted.map(
           account =>

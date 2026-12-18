@@ -40,7 +40,8 @@ const testLogin = async (adapter, deps, account) => {
   if (!result.installed) {
     return {
       ok: false,
-      detail: result.detail ?? `${adapter.label} CLI is not installed`,
+      failure: 'cli',
+      detail: `${adapter.label} CLI is not installed`,
     };
   }
 
@@ -51,6 +52,7 @@ const testLogin = async (adapter, deps, account) => {
 
     return {
       ok: false,
+      failure: 'auth',
       detail: `not logged in: run the CLI's login with ${vars || 'its default home'}`,
     };
   }
@@ -78,6 +80,7 @@ const testOauthToken = token =>
       }
     : {
         ok: false,
+        failure: 'auth',
         detail:
           'not a Claude Code OAuth token (create one with `claude setup-token`)',
       };
@@ -99,6 +102,9 @@ const testApiKey = async (adapter, doFetch, key) => {
     };
   }
 
+  if (/[\r\n]/.test(key)) {
+    return { ok: false, failure: 'auth', detail: 'Invalid key format' };
+  }
   const host = new URL(check.url).host;
   try {
     const response = await doFetch(check.url, {
@@ -112,17 +118,23 @@ const testApiKey = async (adapter, doFetch, key) => {
     }
 
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, detail: `key rejected (HTTP ${response.status})` };
+      return {
+        ok: false,
+        status: response.status,
+        detail: `key rejected (HTTP ${response.status})`,
+      };
     }
 
     return {
       ok: false,
+      status: response.status,
       detail: `unexpected HTTP ${response.status} from ${host}`,
     };
-  } catch (error) {
+  } catch {
     return {
       ok: false,
-      detail: `could not reach ${host}: ${/** @type {Error} */ (error).message}`,
+      failure: 'network',
+      detail: `could not reach ${host}`,
     };
   }
 };
@@ -141,7 +153,7 @@ export const createAccountTester =
     }
 
     if (!credential) {
-      return { ok: false, detail: 'no credential stored' };
+      return { ok: false, failure: 'auth', detail: 'no credential stored' };
     }
 
     if (account.authKind === 'oauth_token') {

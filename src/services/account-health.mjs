@@ -1,0 +1,207 @@
+import { hash } from 'node:crypto';
+
+import { scrubText } from '#core/scrub.mjs';
+
+import { classifyFailure } from './account-failure.mjs';
+import { ACCOUNT_ERROR_MAX } from './constants.mjs';
+import { forUpdate, fromFlag, fromJson, num } from './utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Account, AccountsDeps, AccountTester, AccountTestResult } from './types.d.ts' */
+
+/**
+ * Old fetch diagnostics can quote a truncated credential.
+ * @param {string} text - Provider diagnostic
+ * @param {string|null} secret - Known credential
+ * @returns {string} Safe account detail
+ */
+const accountDetail = (text, secret) =>
+  /Headers\.(?:append|set)|invalid header value|could not reach [^:]+:/i.test(
+    text
+  )
+    ? 'Credential check failed'
+    : scrubText(text, ACCOUNT_ERROR_MAX, secret);
+
+/**
+ * Maps an `accounts` row; the secret shows only whether it is set and its
+ * fingerprint.
+ *
+ * @param {AccountsDeps} deps - The secrets service
+ * @param {Row} row - The row
+ * @returns {Promise<Account>} The account
+ */
+export const toAccount = async ({ secretsService, secrets }, row) => {
+  /** @type {Account['secret']} */
+  let secretState = { set: false };
+
+  let value = null;
+  if (row.secret_id) {
+    try {
+      value = await secretsService.reveal(row.secret_id);
+      secretState = { set: true, fingerprint: secrets.fingerprint(value) };
+    } catch {
+      // A dangling secret id reads as no secret.
+    }
+  }
+
+  let lastError = null;
+  if (row.last_error) {
+    // Without the credential we cannot safely display a legacy error.
+    lastError =
+      row.secret_id && !secretState.set
+        ? 'Credential check failed'
+        : accountDetail(row.last_error, value);
+  }
+
+  return {
+    id: row.id,
+    provider: row.provider,
+    label: row.label,
+    authKind: row.auth_kind,
+    secret: secretState,
+    enabled: fromFlag(row.enabled),
+    weight: Number(row.weight),
+    limits: fromJson(row.limits, {}),
+    createdAt: Number(row.created_at),
+    lastUsedAt: num(row.last_used_at),
+    lastVerifiedAt: num(row.last_verified_at),
+    lastError,
+    lastErrorClass: lastError
+      ? (row.last_error_class ?? classifyFailure(lastError))
+      : null,
+    lastErrorAt: num(row.last_error_at),
+    cooldownUntil: num(row.cooldown_until),
+  };
+};
+
+/**
+ * Lock the account until its health update commits. Secret replacements
+ * can reuse both the secret id and the value.
+ * @param {AccountsDeps} deps - Services
+ * @param {string} id - Account id
+ * @returns {Promise<{value:string|null, revision:number}|undefined>} Locked credential state
+ */
+const lockedCredential = async ({ store, secretsService }, id) => {
+  const row = await store.get(
+    `SELECT secret_id, credential_revision FROM accounts WHERE id = ?${forUpdate(store)}`,
+    [id]
+  );
+  if (!row) {
+    return undefined;
+  }
+  let value = null;
+  if (row.secret_id) {
+    value = await secretsService.reveal(row.secret_id);
+  }
+  return { value, revision: row.credential_revision };
+};
+
+/**
+ * Record an error, optionally with a usage reset.
+ * @param {AccountsDeps} deps - Services
+ * @param {string} id - Account id
+ * @param {string|null} error - Message or null to clear
+ * @param {number} [until] - Usage reset
+ * @returns {Promise<void>}
+ */
+const recordError = (deps, id, error, until) =>
+  deps.tx.run(async () => {
+    const secret = await lockedCredential(deps, id);
+    if (secret === undefined) {
+      return;
+    }
+    const detail = error === null ? null : accountDetail(error, secret.value);
+    const failure =
+      until === undefined ? classifyFailure(error ?? '') : 'limit';
+    await deps.store.run(
+      `UPDATE accounts SET last_error = ?, last_error_at = ?, last_error_class = ?,
+       cooldown_until = COALESCE(?, cooldown_until) WHERE id = ?`,
+      [
+        detail,
+        error === null ? null : deps.clock.now(),
+        error === null ? null : failure,
+        until ?? null,
+        id,
+      ]
+    );
+  });
+
+/**
+ * @param {AccountsDeps} deps - Services
+ * @param {string} id - Account id
+ * @param {string|null} error - Message or null to clear
+ * @returns {Promise<void>}
+ */
+export const setError = (deps, id, error) => recordError(deps, id, error);
+
+/**
+ * @param {AccountsDeps} deps - Services
+ * @param {string} id - Account id
+ * @param {{until:number,error:string}} cooldown - Usage reset and reason
+ * @returns {Promise<void>}
+ */
+export const setCooldown = (deps, id, { until, error }) =>
+  recordError(deps, id, error, until);
+
+/**
+ * @param {string|null} value - Credential or CLI login
+ * @returns {string|null} Full digest, independent of the short display fingerprint
+ */
+const digest = value => (value === null ? null : hash('sha256', value));
+
+/**
+ * Record verification separately from job usage and provider cooldowns.
+ * @param {AccountsDeps} deps - Store and clock
+ * @param {Account} account - Account being checked
+ * @param {AccountTester} tester - Provider check
+ * @param {{value:string|null, revision:number}} credential - Credential before the check
+ * @returns {Promise<{ok:boolean,detail?:string}>} Safe response
+ */
+export const verify = async (
+  deps,
+  account,
+  tester,
+  { value: secretValue, revision: testedRevision }
+) => {
+  const { id } = account;
+  const tested = digest(secretValue);
+  /** @type {AccountTestResult} */
+  let result;
+  try {
+    result = await tester(account, secretValue);
+  } catch (error) {
+    result = {
+      ok: false,
+      detail: 'Credential check failed',
+      code: /** @type {NodeJS.ErrnoException|null} */ (error)?.code,
+    };
+  }
+  const { ok, detail } = result;
+  const safe = detail && accountDetail(detail, secretValue);
+  await deps.tx.run(async () => {
+    const current = await lockedCredential(deps, id);
+    if (
+      current?.revision !== testedRevision ||
+      digest(current.value) !== tested
+    ) {
+      return;
+    }
+    if (ok) {
+      await deps.store.run(
+        'UPDATE accounts SET last_verified_at = ?, last_error = NULL, last_error_at = NULL, last_error_class = NULL WHERE id = ?',
+        [deps.clock.now(), id]
+      );
+    } else {
+      await deps.store.run(
+        'UPDATE accounts SET last_error = ?, last_error_at = ?, last_error_class = ? WHERE id = ?',
+        [
+          safe || 'test failed',
+          deps.clock.now(),
+          classifyFailure(detail ?? '', result),
+          id,
+        ]
+      );
+    }
+  });
+  return safe ? { ok, detail: safe } : { ok };
+};

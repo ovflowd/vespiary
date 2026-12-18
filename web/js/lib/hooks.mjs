@@ -141,6 +141,9 @@ export const useDebounced = (value, ms) => {
   return settled;
 };
 
+/** @type {Map<number,{listeners:Set<()=>void>,timer:ReturnType<typeof setInterval>}>} */
+const clocks = new Map();
+
 /**
  * Re-renders every `ms` so relative times ("3 min ago") stay right.
  *
@@ -150,9 +153,28 @@ export const useDebounced = (value, ms) => {
 export const useTick = (ms = TICK_MS) => {
   const [, setTick] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setTick(value => value + 1), ms);
-
-    return () => clearInterval(timer);
+    let clock = clocks.get(ms);
+    if (!clock) {
+      const listeners = new Set();
+      const timer = setInterval(() => {
+        for (const notify of listeners) {
+          notify();
+        }
+      }, ms);
+      clock = { listeners, timer };
+      clocks.set(ms, clock);
+    }
+    const { listeners, timer } = clock;
+    /** Refresh this subscriber on the shared interval. */
+    const update = () => setTick(value => value + 1);
+    listeners.add(update);
+    return () => {
+      listeners.delete(update);
+      if (!listeners.size) {
+        clearInterval(timer);
+        clocks.delete(ms);
+      }
+    };
   }, [ms]);
 };
 

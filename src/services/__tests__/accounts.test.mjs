@@ -11,6 +11,195 @@ beforeEach(async () => {
 afterEach(() => t.cleanup());
 
 describe('accounts service', () => {
+  it('hides multiline headers and encoded credentials on write and legacy reads', async () => {
+    const { accounts } = t.services;
+    const secret = 'fake+/key\nsecond';
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'fake',
+      authKind: 'api_key',
+      secret,
+    });
+    for (const header of [
+      'x-api-key:',
+      'api-key:',
+      'anthropic-api-key:',
+      'openai-api-key:',
+      'x-goog-api-key:',
+      'Authorization: Bearer',
+      'Proxy-Authorization:',
+      'Cookie:',
+      'Bearer',
+    ]) {
+      const error = `failed: ${header} fake-first\r\n fake-second\nthird-line`;
+      await accounts.setCooldown(id, { until: t.clock.now() + 1000, error });
+      const row = await t.store.get('SELECT last_error FROM accounts');
+      assert.doesNotMatch(row?.last_error, /fake-first|fake-second|third-line/);
+      await t.store.run('UPDATE accounts SET last_error = ?', [error]);
+      const listed = await accounts.list();
+      assert.doesNotMatch(
+        JSON.stringify(listed),
+        /fake-first|fake-second|third-line/
+      );
+    }
+    const bytes = Buffer.from(secret);
+    for (const value of [
+      secret,
+      JSON.stringify(secret).slice(1, -1),
+      encodeURIComponent(secret),
+      bytes.toString('base64'),
+      bytes.toString('base64url'),
+      bytes.toString('hex'),
+    ]) {
+      const error = `echo: ${value}`;
+      accounts.registerTester('codex', async () => ({
+        ok: false,
+        detail: error,
+      }));
+      const response = await accounts.test(id);
+      assert.ok(!response.detail?.includes(value));
+      await accounts.setError(id, error);
+      const row = await t.store.get('SELECT last_error FROM accounts');
+      assert.ok(!row?.last_error.includes(value));
+      await t.store.run('UPDATE accounts SET last_error = ?', [error]);
+      const saved = await accounts.get(id);
+      assert.ok(!saved.lastError?.includes(value));
+    }
+  });
+
+  it('masks encoded credentials in cooldown storage, legacy reads and verification', async () => {
+    const { accounts } = t.services;
+    const secret = 'fake+/key';
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'encoded',
+      authKind: 'api_key',
+      secret,
+    });
+    for (const [value, masked] of [
+      ['fake%2B%2fkey', '[redacted]'],
+      ['fake%2b%2Fkey', '[redacted]'],
+      [encodeURIComponent(encodeURIComponent(secret)), '[redacted]'],
+      [Buffer.from(secret).toString('base64'), '[redacted]'],
+      [String.raw`"fake+\/key"`, '"[redacted]"'],
+      [String.raw`"fake\u002B/key"`, '"[redacted]"'],
+      ['fake+\n/key', '[redacted]'],
+      [Buffer.from(`x${secret}!`).toString('base64'), 'eG[redacted]SE='],
+    ]) {
+      const error = `rejected ${value}`;
+      const expected = `rejected ${masked}`;
+      await accounts.setCooldown(id, { until: t.clock.now() + 1000, error });
+      const row = await t.store.get('SELECT last_error FROM accounts');
+      assert.equal(row?.last_error, expected);
+      await t.store.run('UPDATE accounts SET last_error = ?', [error]);
+      const saved = await accounts.get(id);
+      const listed = await accounts.list();
+      assert.equal(saved.lastError, expected);
+      assert.equal(listed[0]?.lastError, expected);
+      accounts.registerTester('codex', async () => ({
+        ok: false,
+        detail: error,
+      }));
+      const response = await accounts.test(id);
+      assert.equal(response.detail, expected);
+    }
+  });
+
+  it('preserves ordinary words containing a short credential', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'short',
+      authKind: 'api_key',
+      secret: 'k',
+    });
+    await accounts.setError(id, 'invalid key');
+    const saved = await accounts.get(id);
+    assert.equal(saved.lastError, 'invalid key');
+  });
+
+  it('classifies login paths independently of digits and prefers structured failures', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    await accounts.setError(
+      id,
+      'not logged in: CODEX_HOME=/accounts/acc_429abc'
+    );
+    const login = await accounts.get(id);
+    assert.equal(login.lastErrorClass, 'auth');
+    for (const detail of [
+      'connection reset by peer',
+      'ECONNRESET',
+      'ETIMEDOUT',
+      'ENOTFOUND',
+      'EAI_AGAIN',
+    ]) {
+      await accounts.setError(id, detail);
+      const network = await accounts.get(id);
+      assert.equal(network.lastErrorClass, 'network');
+    }
+    for (const detail of [
+      'HTTP 429',
+      'status 429',
+      '429 Too Many Requests',
+      'rate limit',
+    ]) {
+      await accounts.setError(id, detail);
+      const limit = await accounts.get(id);
+      assert.equal(limit.lastErrorClass, 'limit');
+    }
+    accounts.registerTester('codex', async () => ({
+      ok: false,
+      detail: 'rate limit',
+      status: 401,
+    }));
+    await accounts.test(id);
+    const rejected = await accounts.get(id);
+    assert.equal(rejected.lastErrorClass, 'auth');
+    accounts.registerTester('codex', async () => ({
+      ok: false,
+      detail: 'login required',
+      code: 'EAI_AGAIN',
+    }));
+    await accounts.test(id);
+    const offline = await accounts.get(id);
+    assert.equal(offline.lastErrorClass, 'network');
+  });
+
+  it('discards late successes and failures after a credential replacement', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'race',
+      authKind: 'api_key',
+      secret: 'fake-original',
+    });
+    for (const { ok, secret } of [
+      { ok: true, secret: 'fake-original' },
+      { ok: false, secret: 'fake-original' },
+      { ok: true, secret: 'fake-replacement-true' },
+      { ok: false, secret: 'fake-replacement-false' },
+    ]) {
+      accounts.registerTester('codex', async () => {
+        await accounts.update(id, { secret });
+        await accounts.setCooldown(id, {
+          until: t.clock.now() + 1000,
+          error: 'new limit',
+        });
+        return { ok, detail: 'old result' };
+      });
+      await accounts.test(id);
+      const saved = await accounts.get(id);
+      assert.equal(saved.lastVerifiedAt, null);
+      assert.equal(saved.lastError, 'new limit');
+      assert.equal(saved.cooldownUntil, t.clock.now() + 1000);
+    }
+  });
+
   it('stores the credential encrypted and exposes only whether it is set', async () => {
     const account = await t.services.accounts.create({
       provider: 'claude',
@@ -24,6 +213,48 @@ describe('accounts service', () => {
     assert.equal(JSON.stringify(listed).includes('sk-ant-oat-123'), false);
     const credential = await t.services.accounts.credential(account.id);
     assert.equal(credential, 'sk-ant-oat-123');
+  });
+
+  it('scrubs test responses, stored cooldowns and legacy diagnostics', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    const detail = 'Bearer sk-private123456';
+    accounts.registerTester('codex', async () => ({ ok: false, detail }));
+    const result = await accounts.test(id);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+    await accounts.setCooldown(id, {
+      until: t.clock.now() + 1000,
+      error: detail,
+    });
+    const rows = await t.store.all('SELECT last_error FROM accounts');
+    assert.doesNotMatch(JSON.stringify(rows), /private/);
+    await t.store.run('UPDATE accounts SET last_error = ?', [
+      'Headers.append: "private\nvalue" is an invalid header value.',
+    ]);
+    const list = await accounts.list();
+    assert.doesNotMatch(JSON.stringify(list), /private|value/);
+  });
+
+  it('records verification without consuming usage or clearing cooldown', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    const until = t.clock.now() + 1000;
+    await accounts.setCooldown(id, { until, error: 'limit' });
+    accounts.registerTester('codex', async () => ({ ok: true }));
+    await accounts.test(id);
+    const saved = await accounts.get(id);
+    assert.equal(saved.lastVerifiedAt, t.clock.now());
+    assert.equal(saved.lastUsedAt, null);
+    assert.equal(saved.cooldownUntil, until);
+    assert.equal(saved.lastError, null);
   });
 
   it('validates input', async () => {
@@ -144,7 +375,7 @@ describe('accounts service', () => {
         provider: 'claude',
         label,
         authKind: 'api_key',
-        secret: label,
+        secret: `fake-limit-${label}`,
       });
     const a = await make('a');
     const b = await make('b');
@@ -202,7 +433,7 @@ describe('accounts service', () => {
       provider: 'codex',
       label: 'a',
       authKind: 'api_key',
-      secret: 'k',
+      secret: 'fake-tester-key',
     });
     await assert.rejects(t.services.accounts.test(account.id), {
       code: 'E_UNAVAILABLE',
@@ -218,7 +449,7 @@ describe('accounts service', () => {
     );
     const result = await t.services.accounts.test(account.id);
     assert.deepEqual(result, { ok: false, detail: 'invalid key' });
-    assert.deepEqual(seen, ['k']);
+    assert.deepEqual(seen, ['fake-tester-key']);
     const after = await t.services.accounts.get(account.id);
     assert.equal(after.lastError, 'invalid key');
   });
