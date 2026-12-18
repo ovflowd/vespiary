@@ -402,8 +402,6 @@ Each release's notes are its section of this file (see
 - Settings groups now have tabs with direct links. Search opens the matching tab, and the
   terminal button beside the section title shows its CLI commands.
 - Integration cards in the same row now line up on the All page.
-- Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
-  checks that Copilot saved the token before reporting success.
 - Nodes now links to tunnel settings and explains where satellite tunnel status appears.
 
 - Updated the dashboard and setup guides and added a [comparison](docs/comparison.md) with
@@ -468,6 +466,8 @@ Each release's notes are its section of this file (see
   file remotes redact credentials in diagnostics. Stored checks and failure records are also
   scrubbed when read. Repository imports reject credential-bearing clone URLs, and Git signing
   validates the signature and status before forwarding them.
+- Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
+  checks that Copilot saved the token before reporting success.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

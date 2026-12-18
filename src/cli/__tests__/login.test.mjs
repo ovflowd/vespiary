@@ -70,7 +70,7 @@ const addAccount = async (provider, behaviour) => {
   assert.equal(added.code, 0, added.stderr);
   const { id } = added.json();
   const home = join(d.home, 'accounts', id);
-  await mkdir(home, { recursive: true });
+  await mkdir(home, { recursive: true, mode: 0o700 });
   await writeFile(join(home, 'fake-login.json'), JSON.stringify(behaviour));
 
   return id;

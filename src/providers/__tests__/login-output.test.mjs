@@ -7,7 +7,11 @@ import {
   COPILOT_LOGIN_FLOWS,
   GROK_LOGIN_FLOWS,
 } from '../login-flows.mjs';
-import { plainText, readLoginOutput } from '../login-output.mjs';
+import {
+  plainText,
+  readLoginOutput,
+  stripTerminalStrings,
+} from '../login-output.mjs';
 import { startTmuxTerminal } from '../login-terminal.mjs';
 
 /** @import { LoginFlow } from '../types.d.ts' */
@@ -33,6 +37,33 @@ describe('reading sign-in output', () => {
       plainText('\u001b[94mhttps://x\u001b[0m\r\n\u001b]0;title\u0007a\u0008b'),
       'https://x\nab'
     );
+  });
+
+  it('strips C1 colours and both forms of terminal strings', () => {
+    assert.equal(plainText('\u009b31mred\u009b0m'), 'red');
+    for (const start of [
+      '\u001bP',
+      '\u001bX',
+      '\u001b^',
+      '\u001b_',
+      '\u0090',
+      '\u0098',
+      '\u009d',
+      '\u009e',
+      '\u009f',
+    ]) {
+      assert.equal(plainText(`a${start}hidden\ntext\u009cb`), 'ab');
+      assert.equal(plainText(`a${start}hidden`), 'a');
+    }
+  });
+
+  it('keeps split terminal strings hidden and fails closed on corrupt text', () => {
+    const strip = stripTerminalStrings();
+    assert.equal(strip('a\u001b'), 'a');
+    assert.equal(strip(']hidden\u001b'), '');
+    assert.equal(strip('\\b\u0090hidden'), 'b');
+    assert.equal(strip('\ufffd\u009c'), '');
+    assert.equal(strip('untrusted'), '');
   });
 
   it('takes only links on the flow hosts, without userinfo', () => {

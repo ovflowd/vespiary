@@ -146,8 +146,8 @@ export const createProvidersModule = (options = {}) => {
           loginSettings(ctx, options.env)
         );
         /** @type {AccountTester} */
-        const tester = async (account, credential) => {
-          const result = await test(account, credential);
+        const tester = async (account, credential, stage) => {
+          const result = await test(account, credential, stage);
 
           // A login done since the last look shows up on the next one,
           // instead of after the detection cache runs out.
