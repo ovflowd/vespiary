@@ -181,6 +181,7 @@ const ACTIONS = {
   'POST /api/v1/jobs/:id/retry': 'queue',
   'POST /api/v1/jobs/:id/rerun': 'queue',
   'POST /api/v1/jobs/:id/move': 'queue',
+  'POST /api/v1/jobs/:id/model': 'queue',
   'POST /api/v1/jobs/:id/priority': 'queue',
   'POST /api/v1/approvals/:ref/approve': 'approve',
   'POST /api/v1/approvals/:ref/deny': 'approve',

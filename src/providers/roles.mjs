@@ -131,7 +131,7 @@ const swarmProblems = all => {
   const problems = [];
   const problem = roleProblem(swarm.provider, {
     role: 'swarm',
-    model: swarm.model,
+    model: providers[swarm.provider].preferredModels[0] ?? swarm.model,
     jobMode: swarm.defaultMode,
     providers,
   });
@@ -146,7 +146,9 @@ const swarmProblems = all => {
   const reviewer = swarm.review.provider ?? swarm.provider;
   const reviewProblem = roleProblem(reviewer, {
     role: 'review',
-    model: reviewer === swarm.provider ? swarm.model : null,
+    model:
+      providers[reviewer].preferredModels[0] ??
+      (reviewer === swarm.provider ? swarm.model : null),
     jobMode: 'ro',
     providers,
   });

@@ -273,6 +273,11 @@ describe('API server', () => {
       body: { to: 'top' },
     });
     await expectJson(moved, 200);
+    const model = await d.adminFetch(`/api/v1/jobs/${ids[0]}/model`, {
+      method: 'POST',
+      body: { provider: 'ollama', model: 'qwen3:8b' },
+    });
+    await expectJson(model, 200);
     const priority = await d.adminFetch(`/api/v1/jobs/${ids[0]}/priority`, {
       method: 'POST',
       body: { priority: 5 },

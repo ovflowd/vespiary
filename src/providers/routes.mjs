@@ -119,7 +119,9 @@ const describeProvider = (adapter, all, { detected, login }, node) => {
     all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
   const orchestratorModel =
     all.orchestrator.provider === adapter.id ? all.orchestrator.model : null;
-  const swarmModel = all.swarm.provider === adapter.id ? all.swarm.model : null;
+  const swarmModel =
+    settings.preferredModels[0] ??
+    (all.swarm.provider === adapter.id ? all.swarm.model : null);
   const providers = all.providers;
 
   return {
@@ -210,11 +212,30 @@ const modelsRoute = async (ctx, detector, request) => {
   const { refresh } = validate(detectQuery, request.query);
   const adapter = getProvider(id);
   const all = await ctx.services.settings.getAll();
+  const settings =
+    all.providers[/** @type {keyof Settings['providers']} */ (id)];
+  const { preferredModels } = settings;
+  if (!(id in LOCAL_RUNTIMES)) {
+    const known = new Set(preferredModels);
+    if ('model' in settings && settings.model) {
+      known.add(settings.model);
+    }
+    for (const role of [all.swarm, all.orchestrator]) {
+      if (role.provider === id && role.model) {
+        known.add(role.model);
+      }
+    }
+    return {
+      provider: id,
+      preferredModels,
+      models: Array.from(known, name => ({ name })),
+    };
+  }
   const detected = await detector.detect(adapter.id, all.providers, {
     force: refresh && authOf(request).role === 'admin',
   });
 
-  return localModels(adapter, all, detected);
+  return { ...localModels(adapter, all, detected), preferredModels };
 };
 
 /**

@@ -1,0 +1,58 @@
+import { fromJson } from '../utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+
+/**
+ * Only queue operations may supply scheduling history.
+ * @param {Row} input - Client metadata
+ */
+export const initialMetadata = input => {
+  const metadata = { ...input };
+  delete metadata.providerCooldowns;
+  delete metadata.attemptedTargets;
+  delete metadata.usageLimitUntil;
+  delete metadata.usageLimitRequeues;
+  delete metadata.fallback;
+  delete metadata.runnerHold;
+  delete metadata.parkReason;
+  return metadata;
+};
+
+/**
+ * Older jobs may contain arbitrary client JSON. Preserve valid entries even
+ * alongside malformed ones. Only a target can be permanently rejected.
+ * @param {unknown} value - Stored history
+ * @param {boolean} targets - Allow the rejection sentinel
+ */
+const history = (value, targets) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(
+          ([, until]) => Number.isFinite(until) || (targets && until === null)
+        )
+      )
+    : {};
+
+/**
+ * @param {Row} row - Job from SQLite or PostgreSQL
+ * @returns {Row} Metadata with validated scheduling fields
+ */
+export const schedulingMetadata = row => {
+  const raw = fromJson(row.metadata, {});
+  const metadata =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+  if (Object.hasOwn(metadata, 'providerCooldowns')) {
+    metadata.providerCooldowns = history(metadata.providerCooldowns, false);
+  }
+  if (Object.hasOwn(metadata, 'attemptedTargets')) {
+    metadata.attemptedTargets = history(metadata.attemptedTargets, true);
+  }
+  if (!Number.isFinite(metadata.usageLimitUntil)) {
+    delete metadata.usageLimitUntil;
+  }
+  const count = metadata.usageLimitRequeues;
+  if (!Number.isSafeInteger(count) || count < 0) {
+    delete metadata.usageLimitRequeues;
+  }
+  return metadata;
+};

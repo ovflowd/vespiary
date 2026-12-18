@@ -630,6 +630,8 @@ describe('queue, jobs, requests, approvals and board', () => {
     );
     const moved = await json(['queue', 'ls']);
     assert.equal(moved.jobs[0].id, second.id);
+    const changed = await json(['queue', 'model', first.id, 'ollama:qwen3:8b']);
+    assert.equal(changed.model, 'qwen3:8b');
     await ok(['queue', 'prio', first.id, '10']);
     const shown = await json(['queue', 'show', first.id]);
     assert.equal(shown.priority, 10);
@@ -796,12 +798,26 @@ describe('queue, jobs, requests, approvals and board', () => {
 
 describe('swarm and orchestrator settings', () => {
   it('changes swarm settings with dedicated commands', async () => {
+    await ok([
+      'swarm',
+      'fallbacks',
+      'set',
+      'codex:gpt-5.5',
+      'grok',
+      'ollama:qwen3:8b',
+    ]);
     await ok(['swarm', 'use', 'codex:gpt-5.5']);
     await ok(['swarm', 'max-jobs', '4']);
     await ok(['swarm', 'review', 'on']);
     await ok(['swarm', 'review', 'rounds', '2']);
     const { value: swarm } = await json(['swarm', 'show']);
     assert.equal(swarm.provider, 'codex');
+    assert.deepEqual(swarm.fallbacks, [
+      'codex:gpt-5.5',
+      'grok',
+      'ollama:qwen3:8b',
+    ]);
+    await ok(['swarm', 'fallbacks', 'set']);
     assert.equal(swarm.model, 'gpt-5.5');
     assert.equal(swarm.maxConcurrentJobs, 4);
     assert.deepEqual(swarm.review, {

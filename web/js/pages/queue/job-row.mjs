@@ -66,7 +66,9 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       />
     </td>
     <td class="small">
-      ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}
+      ${job.provider}
+      <div class="muted">${job.model ?? 'Provider default'}</div>
+      ${typeof job.metadata?.fallback?.reason === 'string' ? html`<div>${job.metadata.fallback.reason}</div>` : null}
     </td>
     <td class="small nowrap">
       <${Time} at=${active ? job.createdAt : job.finishedAt} />

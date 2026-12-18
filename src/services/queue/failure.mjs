@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { MODEL_REJECTION } from '#providers/limits.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import {
@@ -6,7 +7,9 @@ import {
   JOB_ERROR_MAX,
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
-import { fromJson, toJson } from '../utils.mjs';
+import { toJson } from '../utils.mjs';
+import { rejectModel } from './fallbacks.mjs';
+import { schedulingMetadata } from './metadata.mjs';
 import { jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -15,6 +18,7 @@ import { jobSubject } from './rows.mjs';
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {boolean} [modelRejected] - Confirmed by the agent
  * @property {boolean} retryable - Whether another attempt may succeed
  * @property {number | null} [exitCode] - The agent's exit code
  * @property {JobFailure['usageLimited']} [usageLimited] - Its account hit a
@@ -60,7 +64,7 @@ const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -80,7 +84,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
   }
 
   if (outcome === 'parked') {
-    const metadata = { ...fromJson(row.metadata, {}), parkReason: 'attempts' };
+    const metadata = { ...schedulingMetadata(row), parkReason: 'attempts' };
 
     return {
       set: `state = 'parked', attempts = ?, error = ?, exit_code = ?, finished_at = ?, updated_at = ?,
@@ -91,12 +95,26 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     };
   }
 
-  const availableAt = usageLimited
-    ? usageLimited.availableAt
-    : now + backoffMs(attempts);
-  const metadata = fromJson(row.metadata, {});
+  const availableAt =
+    usageLimited?.availableAt ??
+    (failure.modelRejected ? now : now + backoffMs(attempts));
+  let reason = failure.modelRejected ? 'model_rejected' : 'retry';
+  const metadata = schedulingMetadata(row);
+  delete metadata.usageLimitUntil;
   if (usageLimited) {
-    metadata.usageLimitRequeues = Number(metadata.usageLimitRequeues ?? 0) + 1;
+    reason = 'usage_limit';
+    if (availableAt > now) {
+      metadata.providerCooldowns = {
+        ...metadata.providerCooldowns,
+        [row.provider]: availableAt,
+      };
+      metadata.attemptedTargets = {
+        ...metadata.attemptedTargets,
+        [JSON.stringify([row.provider, row.model])]: availableAt,
+      };
+      metadata.usageLimitUntil = availableAt;
+    }
+    metadata.usageLimitRequeues = (metadata.usageLimitRequeues ?? 0) + 1;
   }
 
   return {
@@ -104,7 +122,10 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
       lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL, metadata = ?`,
     params: [...common, availableAt, now, toJson(metadata)],
     event: 'job.requeued',
-    extra: { reason: usageLimited ? 'usage_limit' : 'retry', availableAt },
+    extra: {
+      reason,
+      availableAt,
+    },
   };
 };
 
@@ -118,14 +139,25 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const requeues = Number(fromJson(row.metadata, {}).usageLimitRequeues ?? 0);
+  const requeues = schedulingMetadata(row).usageLimitRequeues ?? 0;
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
   const error = scrubText(failure.error, Infinity).slice(0, JOB_ERROR_MAX);
-  const outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
+  const modelRejected =
+    !usageLimited &&
+    failure.retryable &&
+    (failure.modelRejected ?? MODEL_REJECTION.test(failure.error));
+  let outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
+  if (modelRejected && outcome === 'requeued') {
+    const next = await rejectModel(deps, row);
+    if (!next) {
+      outcome = 'failed';
+    }
+  }
   const change = failureChange(deps, row, {
     outcome,
+    modelRejected,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
     usageLimited,

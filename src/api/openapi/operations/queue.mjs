@@ -8,6 +8,7 @@ import {
   rerunBody,
 } from '#api/routes/queue.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
+import { modelSchema } from '#services/queue/model.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
@@ -120,6 +121,17 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     action: 'queue',
     params: idParams,
     body: moveBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/model`,
+    id: 'setJobModel',
+    tag: 'Queue',
+    summary: "Set a job's model",
+    roles: ADMIN,
+    action: 'queue',
+    params: idParams,
+    body: modelSchema,
   },
   {
     method: 'POST',

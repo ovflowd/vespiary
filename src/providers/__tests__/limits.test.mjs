@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   cooldownUntil,
   describeReset,
+  MODEL_REJECTION,
   parseResetsAt,
   SHORT_RATE_LIMIT_PATTERN,
   USAGE_LIMIT_FALLBACK_MS,
@@ -12,6 +13,13 @@ import {
 
 const HOUR = 60 * 60_000;
 const NOW = Date.UTC(2026, 11, 17, 10, 0);
+
+it('recognizes model rejection diagnostics at the start of a line', () => {
+  assert.match("model 'foo' not found", MODEL_REJECTION);
+  assert.match('invalid model: foo', MODEL_REJECTION);
+  assert.match('output\nError: model_not_found', MODEL_REJECTION);
+  assert.doesNotMatch('expected unknown model message', MODEL_REJECTION);
+});
 
 describe('usage-limit resets', () => {
   it('reads a date and a time in the zone the notice names', () => {

@@ -5,7 +5,7 @@ import { toJob } from '../job-model.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, ServiceDeps, Subject } from '../types.d.ts' */
+/** @import { Job, ServiceDeps, Subject, QueueDeps } from '../types.d.ts' */
 
 /**
  * The event subject of a job.
@@ -126,4 +126,24 @@ export const unparkedMetadata = row => {
   const { parkReason: _parkReason, ...metadata } = fromJson(row.metadata, {});
 
   return metadata;
+};
+
+/**
+ * Reject a stale candidate if another node claimed it or its provider changed.
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Candidate
+ * @param {{nodeId:string,token:string,now:number}} lease - Lease details
+ * @returns {Promise<boolean>} True when claimed
+ */
+export const claim = async (
+  { store, leaseTtlMs },
+  row,
+  { nodeId, token, now }
+) => {
+  const result = await store.run(
+    `UPDATE jobs SET state = 'leased', lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
+     WHERE id = ? AND state = 'queued' AND provider = ? AND updated_at = ?`,
+    [nodeId, token, now + leaseTtlMs, now, row.id, row.provider, row.updated_at]
+  );
+  return result.changes === 1;
 };

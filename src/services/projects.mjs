@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -87,7 +88,12 @@ const fields = {
   reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: z.record(z.string(), z.unknown()).optional(),
+  providerOverrides: z
+    .record(
+      z.string(),
+      z.union([modelId, z.looseObject({ model: modelId.nullish() }), z.null()])
+    )
+    .optional(),
 };
 
 export const createSchema = z.discriminatedUnion('sourceKind', [

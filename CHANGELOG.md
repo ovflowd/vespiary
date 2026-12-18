@@ -450,6 +450,10 @@ Each release's notes are its section of this file (see
   standalone settings by their General tab name.
 - Account cards and sign-in dialogs show missing CLIs on the node. Owners can install them
   there and continue signing in.
+- Pick a model when queuing a job or starting an orchestrator, and change it while queued.
+  Preferred models appear first and set the default for new jobs. Set a fallback order for
+  unavailable accounts or rejected models. The queue shows why a job switched, and reruns
+  keep the original model.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { DialogActions, Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
+import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
@@ -9,6 +10,7 @@ import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
+const INITIAL = { id: '', provider: 'claude', model: '', mode: 'tmux' };
 const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux (long-lived session)' },
   { value: 'headless', label: 'headless (one turn per wake-up)' },
@@ -22,18 +24,18 @@ const MODE_OPTIONS = [
  * @returns {Markup} The dialog
  */
 export const AddDialog = ({ open, onClose, onAdded }) => {
-  const [draft, setDraft] = useState({
-    id: '',
-    provider: 'claude',
-    model: '',
-    mode: 'tmux',
-  });
+  const [draft, setDraft] = useState(INITIAL);
   const nodes = useNodes();
   /**
    * @param {string} key - The field
    * @param {string} value - Its new value
    */
-  const set = (key, value) => setDraft({ ...draft, [key]: value });
+  const set = (key, value) =>
+    setDraft({
+      ...draft,
+      ...(key === 'provider' ? { model: '' } : {}),
+      [key]: value,
+    });
   /** Sends the new orchestrator. */
   const add = async () => {
     try {
@@ -71,11 +73,11 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       onChange=${(/** @type {string} */ value) => set('provider', value)}
       options=${providerOptions(nodes, draft.provider)}
     />
-    <${TextField}
+    <${ModelPicker}
+      provider=${draft.provider}
       label="Model"
       value=${draft.model}
       onInput=${(/** @type {string} */ value) => set('model', value)}
-      placeholder="provider default"
     />
     <${SelectField}
       label="Mode"

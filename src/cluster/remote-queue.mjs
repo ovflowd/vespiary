@@ -235,6 +235,8 @@ export const createRemoteQueueClient = options => {
         gpuCapacity: request.gpuCapacity ?? null,
         labels: request.labels,
         projects: request.projects,
+        unavailable: request.unavailable,
+        signedOut: request.signedOut,
         providerLimits: request.providerLimits,
       });
 

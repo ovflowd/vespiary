@@ -108,6 +108,7 @@ const WhereItRuns = ({ job, nodeName }) =>
       ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
     <//>
     <${JobResources} job=${job} />
+    ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
     <${Entry} term="Branch">
       ${

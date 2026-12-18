@@ -8,6 +8,9 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 /** @import { UsageLimit } from './types.d.ts' */
 
+export const MODEL_REJECTION =
+  /^[ \t]*(?:error:[ \t]*)?(?:unknown[ _-]model|model[ _-]not[ _-]found|invalid[ _-]model|model[ \t]+\S+[ \t]+(?:does not exist|is not supported|(?:was )?not found))\b/im;
+
 /**
  * Failures that pass within minutes: an HTTP 429, an overloaded API.
  */

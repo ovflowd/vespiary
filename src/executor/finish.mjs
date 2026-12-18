@@ -1,6 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
+  MODEL_REJECTION,
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
@@ -387,10 +388,8 @@ const fail = async (runtime, item, status) => {
   const failure = scrubText(resource ?? diagnosis + context, Infinity);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
-  const limit =
-    !resource && status && item.stopping === null
-      ? usageLimitOf(output, now)
-      : null;
+  const agentFailed = !resource && status && item.stopping === null;
+  const limit = agentFailed ? usageLimitOf(output, now) : null;
   if (!resource) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
@@ -398,6 +397,11 @@ const fail = async (runtime, item, status) => {
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
       error: failure,
+      modelRejected: Boolean(
+        agentFailed &&
+        status.reason !== 'setup-error' &&
+        MODEL_REJECTION.test(output)
+      ),
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&
