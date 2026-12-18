@@ -100,12 +100,14 @@ The rest are groups of subcommands:
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `rerun`, `move`, `prio`,
-  `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is
+  `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
+  and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
+  ignoring case
 - `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
   branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`. `ls` pages
-  with `--before <id>` and `--after <id>` and says where the page sits. `rm <id>...` deletes
-  succeeded, failed or cancelled jobs (and says how many it skipped), and
-  `rm --all [--project <name>] [--state <states>]` every one that matches
+  with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
+  does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
+  and `rm --all [--project <name>] [--state <states>]` every one that matches
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`

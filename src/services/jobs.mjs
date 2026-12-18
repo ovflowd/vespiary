@@ -21,6 +21,7 @@ import {
   forUpdate,
   fromJson,
   inProjects,
+  jobSearch,
   parseInput,
   sqlList,
   toJson,
@@ -62,7 +63,7 @@ const get = async ({ store }, id) => {
 
 /**
  * The WHERE conditions of a job query: states, projects, ids, parent,
- * creator and the page cursors.
+ * creator, search text and the page cursors.
  *
  * @param {JobsDeps} deps - The projects
  * @param {JobQuery} query - The filters and cursors
@@ -94,6 +95,7 @@ const conditionsOf = async ({ projects }, query) => {
     query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
     query.parentId && ['parent_id = ?', query.parentId],
     query.createdBy && ['created_by = ?', query.createdBy],
+    jobSearch(query.q),
     query.before && ['id < ?', query.before],
     query.after && ['id > ?', query.after],
   ];

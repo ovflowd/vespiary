@@ -618,6 +618,11 @@ describe('queue, jobs, requests, approvals and board', () => {
       listed.jobs.map((/** @type {any} */ job) => job.id),
       [first.id, second.id]
     );
+    const found = await json(['queue', 'ls', '--search', 'DOCS']);
+    assert.deepEqual(
+      found.jobs.map((/** @type {any} */ job) => job.id),
+      [second.id]
+    );
     const movedText = await ok(['queue', 'move', second.id, 'top']);
     assert.match(
       movedText.stdout,
@@ -697,6 +702,18 @@ describe('queue, jobs, requests, approvals and board', () => {
       second.id,
     ]);
     assert.match(bothWays, /not both/);
+    const searched = await json([
+      'jobs',
+      'ls',
+      '--state',
+      'cancelled',
+      '--search',
+      first.id.toUpperCase(),
+    ]);
+    assert.deepEqual(
+      searched.jobs.map((/** @type {any} */ job) => job.id),
+      [first.id]
+    );
 
     const rerun = await json(['queue', 'rerun', first.id]);
     assert.equal(rerun.metadata.rerunOf, first.id);

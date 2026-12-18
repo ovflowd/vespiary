@@ -16,6 +16,10 @@ export const HISTORY_PAGE = 50;
 /** The states of the history: jobs that finished and left the queue. */
 export const HISTORY_STATES = ['succeeded', 'failed', 'cancelled'];
 
+/** Why deleting all matching jobs is off while a search narrows the list. */
+export const SEARCH_BLOCKS_DELETE =
+  'Clear the search first: this deletes every finished job of the project and state, not only the ones found.';
+
 /**
  * @typedef {object} HistoryPage
  * @property {any[]} jobs - The jobs on the page, newest first
@@ -102,11 +106,14 @@ const deleteJobs = async ({ ids, project, state, count }) => {
  * @property {number} total - How many finished jobs match the filters
  * @property {string} project - The project filter
  * @property {string} state - The state filter
+ * @property {boolean} [searching] - Whether a search narrows the list, which
+ * a delete of all matching jobs would not honour
  * @property {() => void} onDeleted - Clears the selection and reloads
  */
 
 /**
- * The history's delete buttons: the picked jobs, or all that match.
+ * The history's delete buttons: the picked jobs, or all that match the
+ * project and state, which is off while a search narrows the list.
  *
  * @param {DeleteButtonsProps} props - The selection, the filters and what to
  * do after deleting
@@ -117,6 +124,7 @@ export const DeleteButtons = ({
   total,
   project,
   state,
+  searching = false,
   onDeleted,
 }) => {
   /**
@@ -149,6 +157,7 @@ export const DeleteButtons = ({
       class="danger"
       onClick=${remove(false)}
       disabled=${total === 0}
+      denied=${searching ? SEARCH_BLOCKS_DELETE : null}
     >
       Delete all matching
     <//>`;

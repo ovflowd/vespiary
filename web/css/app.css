@@ -478,6 +478,27 @@ form.row {
 .row.filters {
   align-items: flex-end;
 }
+.row.filters > .field:has(.search-input) {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+/* The clear button sits inside the input's right end, over the room the
+   input's padding leaves for it. */
+.search-input {
+  position: relative;
+}
+.search-input > input {
+  padding-right: calc(var(--control-sm) + 0.4rem);
+}
+.search-input > input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search-input > button {
+  position: absolute;
+  top: 50%;
+  right: 0.2rem;
+  transform: translateY(-50%);
+}
 .pager {
   display: flex;
   align-items: center;
@@ -866,12 +887,93 @@ textarea {
 .priority-input {
   width: 5.5rem;
 }
-input[type='checkbox'],
 input[type='radio'] {
   width: 1.1rem;
   height: 1.1rem;
   min-height: 0;
   accent-color: var(--accent);
+}
+/* Drawn by hand to match the theme. The empty box's edge is the muted text
+   colour thinned towards the surface, which keeps the 3:1 a control's
+   boundary needs in both themes, where --border would not. */
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 75%, var(--surface));
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: var(--surface);
+  vertical-align: middle;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+input[type='checkbox']::before {
+  content: '';
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent-contrast);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: scale(0);
+  transition: transform 0.12s ease;
+}
+input[type='checkbox']:indeterminate::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+input[type='checkbox']:checked,
+input[type='checkbox']:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type='checkbox']:checked:hover:not(:disabled),
+input[type='checkbox']:indeterminate:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+input[type='checkbox']:checked::before,
+input[type='checkbox']:indeterminate::before {
+  transform: scale(1);
+}
+input[type='checkbox']:disabled {
+  border-color: var(--border);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+input[type='checkbox']:disabled:checked,
+input[type='checkbox']:disabled:indeterminate {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+}
+/* Forced colours paint the box and the masked mark the same Canvas, which
+   would hide the check and the dash. */
+@media (forced-colors: active) {
+  input[type='checkbox']::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  input[type='checkbox']:checked,
+  input[type='checkbox']:indeterminate {
+    border-color: Highlight;
+  }
+  input[type='checkbox']:disabled,
+  input[type='checkbox']:disabled:checked,
+  input[type='checkbox']:disabled:indeterminate {
+    border-color: GrayText;
+  }
+  input[type='checkbox']:disabled::before {
+    background: GrayText;
+  }
 }
 input[aria-invalid='true'],
 select[aria-invalid='true'],

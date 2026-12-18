@@ -10,6 +10,7 @@ import {
   confirmInput,
   confirmsDestructive,
 } from './confirm.mjs';
+import { searchInput } from './history.mjs';
 import { queueClearTool } from './queue-clear.mjs';
 import { queueControlTools } from './queue-controls.mjs';
 import {
@@ -53,17 +54,36 @@ const jobAction = async (call, verb, id) => {
   return `${verb} job ${job.id} (${job.state}), titled "${clip(job.title, 120)}"`;
 };
 
+/**
+ * What `queue_list` says when no job is listed: that the queue is empty only
+ * when nothing narrowed it.
+ *
+ * @param {{ state?: string[], project?: string, search?: string }} args - The
+ * filters asked for
+ * @returns {string} The text
+ */
+const emptyQueueText = args => {
+  if (args.search) {
+    return `No jobs match the search "${args.search}".`;
+  }
+
+  return args.state || args.project
+    ? 'No jobs match these filters.'
+    : 'The queue is empty.';
+};
+
 export const queueTools = [
   defineTool({
     name: 'queue_list',
     title: 'Queue',
     description:
       'The job queue in scheduling order (priority, then rank). Defaults to queued, leased, running and parked jobs; ' +
-      'pass state to see others (succeeded, failed, cancelled).',
+      'pass state to see others (succeeded, failed, cancelled), and search to narrow by text.',
     access: 'read',
     input: z.strictObject({
       state: z.array(z.enum(JOB_STATES)).min(1).optional(),
       project: z.string().min(1).max(100).optional(),
+      search: searchInput,
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
@@ -77,11 +97,12 @@ export const queueTools = [
       const jobs = await call.services.queue.list({
         state: args.state,
         project: args.project,
+        q: args.search,
       });
       const names = await projectNames(call.services);
       const lines = jobs.map(job => jobLine(job, names));
 
-      return result(lines.join('\n') || 'The queue is empty.', {
+      return result(lines.join('\n') || emptyQueueText(args), {
         jobs: jobs.map(jobSummary),
       });
     },

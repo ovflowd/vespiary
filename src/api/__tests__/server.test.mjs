@@ -306,6 +306,25 @@ describe('API server', () => {
       `/api/v1/jobs?before=${ids[1]}&after=${ids[0]}`
     );
     await expectJson(both, 400);
+    const searched = await d.adminFetch(
+      `/api/v1/jobs?project=hist&q=${encodeURIComponent(` ${ids[1]?.toLowerCase()} `)}`
+    );
+    const found = await expectJson(searched, 200);
+    assert.deepEqual(
+      found.jobs.map((/** @type {any} */ job) => job.id),
+      [ids[1]]
+    );
+    assert.equal(found.total, 1);
+    const queueSearch = await d.adminFetch(
+      `/api/v1/queue?state=cancelled&q=${ids[2]}`
+    );
+    const inQueue = await expectJson(queueSearch, 200);
+    assert.deepEqual(
+      inQueue.jobs.map((/** @type {any} */ job) => job.id),
+      [ids[2]]
+    );
+    const long = await d.adminFetch(`/api/v1/jobs?q=${'x'.repeat(201)}`);
+    await expectJson(long, 400);
 
     const observer = await d.services.tokens.create({
       label: 'hist-viewer',

@@ -134,6 +134,12 @@ Each release's notes are its section of this file (see
   box, status line, hints and spinner; **Show the full screen** brings them back, and the pane
   route takes `view=chat` for the same view.
 
+- The Queue page searches its Active and History lists by a job's title, prompt, id or branch,
+  and so do `GET /jobs` and `GET /queue` (`q`), `vespiary queue ls --search` and
+  `jobs ls --search`, and the `jobs_list` and `queue_list` MCP tools.
+- Checkboxes are drawn in the dashboard's colours, with a clear checked, partial and disabled look
+  in both themes.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

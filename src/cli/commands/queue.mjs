@@ -149,6 +149,10 @@ export const registerQueueCommands = (io, program) => {
       choice(JOB_STATES, 'state')
     )
     .option('--project <name>', 'only this project')
+    .option(
+      '--search <text>',
+      'only jobs whose title, prompt, id or branch contains this'
+    )
     .description('list waiting, running and parked jobs in scheduling order');
 
   bind(io, clientOptions(ls), async ctx => {
@@ -156,6 +160,7 @@ export const registerQueueCommands = (io, program) => {
     const body = await client.get('/queue', {
       state: ctx.opts.state,
       project: ctx.opts.project,
+      q: ctx.opts.search,
     });
     const names = await fetchProjectNames(client);
 

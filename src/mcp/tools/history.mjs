@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
-import { HISTORY_STATES, JOB_STATES } from '#services/constants.mjs';
+import {
+  HISTORY_STATES,
+  JOB_STATES,
+  MAX_JOB_SEARCH,
+} from '#services/constants.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
 import {
@@ -16,6 +20,14 @@ import {
 /** @import { removeSchema } from '#services/jobs.mjs' */
 
 const jobId = z.string().min(1).max(100);
+
+/** Text a job's title, prompt, id or branch contains, ignoring case. */
+export const searchInput = z
+  .string()
+  .trim()
+  .max(MAX_JOB_SEARCH)
+  .optional()
+  .describe('only jobs whose title, prompt, id or branch contains this');
 
 /** The most jobs one page of `jobs_list` holds. */
 const MAX_PAGE = 200;
@@ -82,13 +94,14 @@ export const historyTools = [
     name: 'jobs_list',
     title: 'Jobs in every state',
     description:
-      'Jobs in any state, newest first, paged: filter by state, project and parent job; pass the last id as before ' +
+      'Jobs in any state, newest first, paged: filter by state, project, parent job and search text; pass the last id as before ' +
       'for older jobs, or the first as after for newer. Says how many match and where the page sits.',
     access: 'observe',
     input: z.strictObject({
       state: z.array(z.enum(JOB_STATES)).min(1).optional(),
       project: z.string().min(1).max(100).optional(),
       parent: jobId.optional().describe('only the children of this job'),
+      search: searchInput,
       before: jobId.optional().describe('only jobs older than this one'),
       after: jobId.optional().describe('only jobs newer than this one'),
       limit: z.number().int().min(1).max(MAX_PAGE).default(50),
@@ -110,6 +123,7 @@ export const historyTools = [
         state: args.state,
         project: args.project,
         parentId: args.parent,
+        q: args.search,
         before: args.before,
         after: args.after,
         limit: args.limit,

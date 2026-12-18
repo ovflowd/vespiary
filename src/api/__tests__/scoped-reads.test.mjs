@@ -544,6 +544,14 @@ describe('reads of a person limited to some projects', () => {
     );
     assert.equal(filtered.status, 404);
     assert.equal(filtered.body.error.code, 'E_NOT_FOUND');
+    for (const path of ['/api/v1/jobs', '/api/v1/queue']) {
+      const searched = await get(sessions.scoped, `${path}?q=job+title`);
+      assert.deepEqual(
+        searched.body.jobs.map((/** @type {any} */ job) => job.id),
+        [ids.alphaJob],
+        `${path} searches only the person's projects`
+      );
+    }
   });
 
   it('hears only of the events about their projects', async () => {
