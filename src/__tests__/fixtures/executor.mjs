@@ -162,9 +162,11 @@ const configureSwarm = async (services, { linesFile, options }) => {
       env: { FAKE_AGENT_LINES_FILE: linesFile, ...options.agentEnv },
     },
   });
+  // A small budget keeps memory admission from depending on the test host.
   await services.settings.update('executor', {
     launcher: 'detached',
     gitUser: { name: 'Vespiary Test' },
+    limits: { memoryMax: '64M' },
   });
   await services.settings.update('swarm', {
     maxConcurrentJobs: options.maxConcurrentJobs ?? 2,
