@@ -1,0 +1,113 @@
+import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
+import { removeSchema } from '#services/jobs.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, READ, READ_OR_OWN_JOB } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const OWN_JOB = "A job's own `agent` token may read it too.";
+
+/**
+ * The output and the log share their shape.
+ *
+ * @param {'output' | 'log'} file - Which file
+ * @param {string} summary - What it reads
+ * @returns {Operation} The operation
+ */
+const jobFile = (file, summary) => ({
+  method: 'GET',
+  path: `${V1}/jobs/:id/${file}`,
+  id: file === 'output' ? 'getJobOutput' : 'getJobLog',
+  tag: 'Jobs',
+  summary,
+  description: `The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
+  roles: READ_OR_OWN_JOB,
+  params: idParams,
+  query: tailQuery,
+  produces: ['text', 'sse'],
+});
+
+/** @type {Operation[]} */
+export const JOB_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/jobs`,
+    id: 'listJobs',
+    tag: 'Jobs',
+    summary: 'List jobs in every state',
+    description: `Newest first, a page at a time. \`before=<id>\` gives the jobs older than that one, \`after=<id>\` the newer ones. \`total\` is how many jobs match the filters and \`offset\` how many of those are newer than the page, so a page shows jobs \`offset + 1\` to \`offset + jobs.length\`.
+
+Counting costs one extra query per call, and a second one for a page asked for with \`before\` or \`after\`.`,
+    roles: READ,
+    query: listQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id`,
+    id: 'getJob',
+    tag: 'Jobs',
+    summary: 'Read a job',
+    description: `\`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
+    roles: READ_OR_OWN_JOB,
+    params: idParams,
+  },
+  jobFile('output', "Read a job's output"),
+  jobFile('log', "Read a job's stderr log"),
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id/result`,
+    id: 'getJobResult',
+    tag: 'Jobs',
+    summary: "Read a job's result report",
+    description: `The agent's \`result.md\`. Any node serves a succeeded job's result, up to 64 KB. ${OWN_JOB}`,
+    roles: READ_OR_OWN_JOB,
+    params: idParams,
+    produces: 'markdown',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id/usage`,
+    id: 'getJobUsage',
+    tag: 'Jobs',
+    summary: "Report a job's token usage",
+    description: `In total and per model. ${OWN_JOB}`,
+    roles: READ_OR_OWN_JOB,
+    params: idParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id/samples`,
+    id: 'getJobSamples',
+    tag: 'Jobs',
+    summary: "Read a job's CPU and memory samples",
+    description: OWN_JOB,
+    roles: READ_OR_OWN_JOB,
+    params: idParams,
+    query: samplesQuery,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/jobs/:id`,
+    id: 'deleteJob',
+    tag: 'Jobs',
+    summary: 'Delete a finished job from the history',
+    description:
+      'A succeeded, failed or cancelled job. See `POST /jobs/delete`.',
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/delete`,
+    id: 'deleteJobs',
+    tag: 'Jobs',
+    summary: 'Delete finished jobs from the history',
+    description: `\`{ "ids": [...] }\` (at most 1000) deletes the jobs named; \`{ "all": true, "project", "state" }\` deletes every one that matches, where \`all\` must be there so an empty body cannot delete the whole history, and \`state\` is one or more of \`succeeded\`, \`failed\` and \`cancelled\` (all three by default). Queued, running and parked jobs are never deleted. The answer is \`{ "deleted", "ids" }\`, with at most 1000 of the deleted ids.
+
+A deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's \`parentId\` or a rerun's \`metadata.rerunOf\` that named a deleted job then names a job that is not found.`,
+    roles: ADMIN,
+    body: removeSchema,
+  },
+];

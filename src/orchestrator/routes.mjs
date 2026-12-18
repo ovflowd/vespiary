@@ -37,15 +37,15 @@ import {
 
 const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
 
-const nudgeBody = z.strictObject({
+export const nudgeBody = z.strictObject({
   text: z.string().trim().min(1).max(4000).optional(),
 });
-const paneQuery = z.object({
+export const paneQuery = z.object({
   lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
 });
-const idParams = z.object({ id: orchestratorId });
-const addBody = orchestratorInstanceSchema;
-const updateBody = z.strictObject({
+export const idParams = z.object({ id: orchestratorId });
+export const addBody = orchestratorInstanceSchema;
+export const updateBody = z.strictObject({
   provider: providerId.optional(),
   model: z.string().min(1).nullable().optional(),
   account: z.string().min(1).nullable().optional(),

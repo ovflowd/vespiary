@@ -9,7 +9,7 @@ import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const boardBody = z.strictObject({ text: boardTextSchema });
+export const boardBody = z.strictObject({ text: boardTextSchema });
 
 /**
  * Reads the orchestrator's board.

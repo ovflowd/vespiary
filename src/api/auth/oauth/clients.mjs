@@ -22,7 +22,7 @@ import { digest } from './store.mjs';
  * Client metadata (RFC 7591 §2). Fields Vespiary does not use are accepted
  * and ignored, as the RFC asks.
  */
-const metadataSchema = z.looseObject({
+export const metadataSchema = z.looseObject({
   redirect_uris: z.array(z.string().min(1).max(2000)).min(1).max(10),
   client_name: z.string().trim().min(1).max(200).optional(),
   // RFC 7591 §2: omitted means client_secret_basic.

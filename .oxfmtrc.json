@@ -27,7 +27,9 @@
     "package-lock.json",
     ".build/**",
     "coverage/**",
-    "deploy/helm/vespiary/templates/**"
+    "deploy/helm/vespiary/templates/**",
+    "docs/api/openapi.json",
+    "web/vendor/**"
   ],
   "overrides": [
     {

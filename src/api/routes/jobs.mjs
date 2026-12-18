@@ -36,7 +36,7 @@ import { openSse } from '../sse.mjs';
 
 const FINISHED = new Set(/** @type {readonly string[]} */ (FINISHED_STATES));
 
-const listQuery = z
+export const listQuery = z
   .object({
     state: z
       .union([z.enum(JOB_STATES), z.array(z.enum(JOB_STATES))])
@@ -52,7 +52,7 @@ const listQuery = z
     message: 'pass before or after, not both',
   });
 
-const tailQuery = z.object({
+export const tailQuery = z.object({
   tail: z.coerce.number().int().min(0).max(MAX_TAIL_LINES).optional(),
   follow: queryFlag,
 });

@@ -1,0 +1,12 @@
+{
+  "package": "redoc",
+  "version": "3.4.1",
+  "integrity": "sha512-ft9XKPfRgR7Bfr1w9U6mmDO5aKjr/SIqTWTR0Qb5TlmAE1wk/Qa8uINPi3WgfguNxABhzDauQOzSlcJO5boqLg==",
+  "patched": [
+    "the sidebar's Redocly logo from cdn.redoc.ly is the word Redocly"
+  ],
+  "sha256": {
+    "redoc.standalone.js": "9d39bf4ceefb7b4e0bf06650a83dfaeeb9b71d65d5d018f8060bd9584707935a",
+    "LICENSE": "02c01d2ca84c2e845a48602cbb51c82b4fa25120b30b7e85045d940db50d15eb"
+  }
+}

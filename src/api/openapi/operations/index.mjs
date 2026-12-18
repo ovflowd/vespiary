@@ -1,0 +1,46 @@
+import { ACCESS_OPERATIONS } from './access.mjs';
+import { CHAT_OPERATIONS } from './chat.mjs';
+import { CLUSTER_OPERATIONS } from './cluster.mjs';
+import { CONFIG_OPERATIONS } from './config.mjs';
+import { GIT_OPERATIONS } from './git.mjs';
+import { INTEGRATION_OPERATIONS } from './integrations.mjs';
+import { JOB_OPERATIONS } from './jobs.mjs';
+import { MCP_OPERATIONS } from './mcp.mjs';
+import { NODE_OPERATIONS } from './nodes.mjs';
+import { ORCHESTRATOR_OPERATIONS } from './orchestrators.mjs';
+import { PROVIDER_OPERATIONS } from './providers.mjs';
+import { QUEUE_OPERATIONS } from './queue.mjs';
+import { REQUEST_OPERATIONS } from './requests.mjs';
+import { ROOT_OPERATIONS } from './root.mjs';
+import { RUNNER_OPERATIONS } from './runners.mjs';
+import { SOURCE_OPERATIONS } from './sources.mjs';
+import { STATUS_OPERATIONS } from './status.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+/**
+ * Every route the daemon registers, with what the reference says of it. A
+ * new route needs an entry here: the tests in `../__tests__` fail until it
+ * has one, and until `docs/api/openapi.json` is generated again.
+ *
+ * @type {Operation[]}
+ */
+export const OPERATIONS = [
+  ...STATUS_OPERATIONS,
+  ...QUEUE_OPERATIONS,
+  ...JOB_OPERATIONS,
+  ...REQUEST_OPERATIONS,
+  ...CONFIG_OPERATIONS,
+  ...SOURCE_OPERATIONS,
+  ...PROVIDER_OPERATIONS,
+  ...ORCHESTRATOR_OPERATIONS,
+  ...CHAT_OPERATIONS,
+  ...INTEGRATION_OPERATIONS,
+  ...GIT_OPERATIONS,
+  ...NODE_OPERATIONS,
+  ...CLUSTER_OPERATIONS,
+  ...RUNNER_OPERATIONS,
+  ...ACCESS_OPERATIONS,
+  ...ROOT_OPERATIONS,
+  ...MCP_OPERATIONS,
+];

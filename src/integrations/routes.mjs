@@ -25,9 +25,11 @@ import {
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { IntegrationsRouteContext } from './types.d.ts' */
 
-const idParams = z.strictObject({ id: z.string().min(1).max(120) });
-const listQuery = z.object({ group: z.enum(INTEGRATION_GROUPS).optional() });
-const removeQuery = z.object({ force: queryFlag });
+export const idParams = z.strictObject({ id: z.string().min(1).max(120) });
+export const listQuery = z.object({
+  group: z.enum(INTEGRATION_GROUPS).optional(),
+});
+export const removeQuery = z.object({ force: queryFlag });
 
 /**
  * Every integration, or one group's.

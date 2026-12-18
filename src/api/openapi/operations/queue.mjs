@@ -1,0 +1,126 @@
+import { idParams } from '#api/helpers.mjs';
+import {
+  cancelBody,
+  clearBody,
+  listQuery,
+  moveBody,
+  priorityBody,
+  rerunBody,
+} from '#api/routes/queue.mjs';
+import { enqueueSchema } from '#services/queue/manage.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+const HELD =
+  'A job the orchestrator queues while a remote runner\'s request is open is parked behind a `runner.job` approval (see "Jobs that follow a runner\'s request need approval" in the runners guide).';
+
+/**
+ * Parking, resuming and retrying share their shape, and read no body.
+ *
+ * @param {'park' | 'resume' | 'retry'} action - The control
+ * @param {string} summary - What it does
+ * @param {string} [description] - What else to know
+ * @returns {Operation} The operation
+ */
+const control = (action, summary, description) => ({
+  method: 'POST',
+  path: `${V1}/jobs/:id/${action}`,
+  id: `${action}Job`,
+  tag: 'Queue',
+  summary,
+  ...(description ? { description } : {}),
+  roles: ADMIN,
+  params: idParams,
+  body: 'none',
+});
+
+const RELEASES = 'It also releases a job held for a runner approval.';
+
+/** @type {Operation[]} */
+export const QUEUE_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/queue`,
+    id: 'listQueue',
+    tag: 'Queue',
+    summary: 'List the queue',
+    description:
+      'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age.',
+    roles: READ,
+    query: listQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/queue`,
+    id: 'enqueueJob',
+    tag: 'Queue',
+    summary: 'Queue a job',
+    description: HELD,
+    roles: ORCHESTRATOR,
+    body: enqueueSchema,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/queue/clear`,
+    id: 'clearQueue',
+    tag: 'Queue',
+    summary: 'Cancel every queued or parked job',
+    description: 'Of one project, or of one of the two states, when asked.',
+    roles: ADMIN,
+    body: clearBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/cancel`,
+    id: 'cancelJob',
+    tag: 'Queue',
+    summary: 'Cancel a job',
+    description: 'A queued, leased, running or parked job.',
+    roles: ADMIN,
+    params: idParams,
+    body: cancelBody,
+  },
+  control('park', 'Park a job'),
+  control('resume', 'Resume a parked or cancelled job', RELEASES),
+  control('retry', 'Retry a job', RELEASES),
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/rerun`,
+    id: 'rerunJob',
+    tag: 'Queue',
+    summary: 'Queue a finished job again as a new job',
+    description: `Copies the project, title, prompt, kind, parent, provider, model, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` leaves the account pin out, as \`queue_enqueue\` cannot set one.
+
+${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
+    roles: ORCHESTRATOR,
+    params: idParams,
+    body: rerunBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/move`,
+    id: 'moveJob',
+    tag: 'Queue',
+    summary: 'Move a job up or down the queue',
+    description:
+      'Moving a job past a job of another priority gives it that priority.',
+    roles: ADMIN,
+    params: idParams,
+    body: moveBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/priority`,
+    id: 'setJobPriority',
+    tag: 'Queue',
+    summary: "Set a job's priority",
+    roles: ADMIN,
+    params: idParams,
+    body: priorityBody,
+  },
+];

@@ -22,7 +22,7 @@
     "DisposableStack": "readonly",
     "SuppressedError": "readonly"
   },
-  "ignorePatterns": ["node_modules", "coverage", ".build"],
+  "ignorePatterns": ["node_modules", "coverage", ".build", "web/vendor"],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",

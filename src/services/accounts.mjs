@@ -44,7 +44,7 @@ const limits = z.record(z.string(), z.unknown());
 const secret = z.string().min(1).max(SECRET_MAX_BYTES).nullable().optional();
 const weight = z.number().int().min(1).max(MAX_ACCOUNT_WEIGHT);
 
-const createSchema = z
+export const createSchema = z
   .strictObject({
     provider: accountProviderId,
     label,
@@ -59,7 +59,7 @@ const createSchema = z
     path: ['secret'],
   });
 
-const updateSchema = z.strictObject({
+export const updateSchema = z.strictObject({
   label: label.optional(),
   secret,
   enabled: z.boolean().optional(),

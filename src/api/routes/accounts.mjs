@@ -6,7 +6,7 @@ import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const listQuery = z.object({ provider: z.string().min(1).optional() });
+export const listQuery = z.object({ provider: z.string().min(1).optional() });
 
 /**
  * Lists provider accounts, optionally of one provider.

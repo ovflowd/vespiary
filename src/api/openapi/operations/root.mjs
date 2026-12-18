@@ -1,0 +1,72 @@
+import { DOCUMENT_PATH, REDOC_PATH, REFERENCE_PATH } from '../constants.mjs';
+import { PUBLIC, READ } from '../roles.mjs';
+
+/** @import { Operation } from '../types.d.ts' */
+
+/**
+ * A route outside the reference.
+ *
+ * @param {Operation['method']} method - Its method
+ * @param {string} path - Its path
+ * @param {string} summary - What it serves
+ * @param {Operation['roles']} roles - Who may call it
+ * @returns {Operation} The operation
+ */
+export const hidden = (method, path, summary, roles) => ({
+  method,
+  path,
+  id: `hidden:${method} ${path}`,
+  tag: 'Health',
+  summary,
+  roles,
+  ...(method === 'POST' ? { body: /** @type {const} */ ('none') } : {}),
+  hidden: true,
+});
+
+/** @type {Operation[]} */
+export const ROOT_OPERATIONS = [
+  {
+    method: 'GET',
+    path: '/healthz',
+    id: 'getHealth',
+    tag: 'Health',
+    summary: 'Check that the daemon is alive',
+    description: 'Answers `{ "ok": true }` as long as it serves requests.',
+    roles: PUBLIC,
+  },
+  {
+    method: 'GET',
+    path: '/readyz',
+    id: 'getReadiness',
+    tag: 'Health',
+    summary: 'Check that the daemon is ready',
+    description:
+      'Answers `{ "ok": true, "leader": <bool> }` once the store answers, and 503 with `{ "ok": false, "error": "E_UNAVAILABLE" }` until then. The daemon\'s log has the cause; the answer never does.',
+    roles: PUBLIC,
+    status: [200, 503],
+  },
+  {
+    method: 'GET',
+    path: '/metrics',
+    id: 'getMetrics',
+    tag: 'Health',
+    summary: 'Read the Prometheus metrics',
+    description:
+      'Needs a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets.',
+    roles: READ,
+    loopback: true,
+    produces: 'prometheus',
+  },
+  hidden('GET', '/', 'The dashboard', PUBLIC),
+  hidden('GET', '/ui/*', "The dashboard's modules and styles", PUBLIC),
+  hidden('GET', '/vendor/*', "The dashboard's browser packages", PUBLIC),
+  hidden('GET', REFERENCE_PATH, 'This API reference', READ),
+  hidden(
+    'GET',
+    `${REFERENCE_PATH}/reference.mjs`,
+    "The reference's script",
+    READ
+  ),
+  hidden('GET', DOCUMENT_PATH, 'This OpenAPI document', READ),
+  hidden('GET', REDOC_PATH, 'Redoc, which renders the reference', READ),
+];

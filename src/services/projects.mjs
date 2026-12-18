@@ -86,7 +86,7 @@ const fields = {
   providerOverrides: z.record(z.string(), z.unknown()).optional(),
 };
 
-const createSchema = z.discriminatedUnion('sourceKind', [
+export const createSchema = z.discriminatedUnion('sourceKind', [
   z.strictObject({
     name: projectName,
     sourceKind: z.literal('git'),
@@ -115,7 +115,7 @@ const createSchema = z.discriminatedUnion('sourceKind', [
   ),
 ]);
 
-const updateSchema = z.strictObject({
+export const updateSchema = z.strictObject({
   source: z.string().min(1).max(4000).optional(),
   sync: syncSchema.optional(),
   ...fields,

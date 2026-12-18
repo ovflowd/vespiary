@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { notFound } from '#core/errors.mjs';
 
+import { allowSource } from '../csp.mjs';
+import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
 import {
   IMPORT_MAP_MARKER,
   importMapJson,
@@ -31,23 +33,8 @@ const STATIC_ROUTE = { config: { rateLimit: false } };
  * @param {string} source - The source to allow, e.g. `'sha256-…'`
  * @returns {string} The policy with the source allowed
  */
-export const allowScriptHash = (policy, source) => {
-  const directives = policy
-    .split(';')
-    .map(part => part.trim())
-    .filter(Boolean);
-  const index = directives.findIndex(directive =>
-    /^script-src(\s|$)/.test(directive)
-  );
-
-  if (index === -1) {
-    directives.push(`script-src 'self' ${source}`);
-  } else {
-    directives[index] = `${directives[index]} ${source}`;
-  }
-
-  return directives.join(';');
-};
+export const allowScriptHash = (policy, source) =>
+  allowSource(policy, 'script-src', source);
 
 /**
  * Sends an asset, or 304 when the client's copy is current.
@@ -98,7 +85,8 @@ const serve = (assets, cacheControl) =>
  * The dashboard: `/` (the single page, with the import map inlined and
  * allowed by hash so the CSP needs no `unsafe-inline`), `/ui/*` (its modules
  * and styles) and `/vendor/*` (Preact, htm, signals, uPlot and SimpleWebAuthn
- * straight from node_modules). Files are read once at start.
+ * straight from node_modules). Files are read once at start. The API
+ * reference at `/api/docs` comes with it.
  *
  * @param {FastifyInstance} app - The root scope
  * @returns {Promise<void>}
@@ -133,4 +121,5 @@ export const registerWebRoutes = async app => {
 
   app.get('/ui/*', STATIC_ROUTE, serve(ui, 'no-cache'));
   app.get('/vendor/*', STATIC_ROUTE, serve(vendor, 'no-cache'));
+  await registerApiReferenceRoutes(app);
 };

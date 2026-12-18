@@ -8,14 +8,14 @@ orchestrator agent and starts one process per job.
 `vespiary daemon` listens in two places:
 
 - **TCP** on `listen.host:listen.port` (default `127.0.0.1:7700`): the REST API at `/api/v1`, its
-  event stream at `/api/v1/events`, MCP at `/mcp`, the dashboard at `/`, health checks at
-  `/healthz` and `/readyz`, and Prometheus metrics at `/metrics`. The API, the events and MCP need a
-  passkey session or a bearer token. The health checks and the dashboard's files are open, and so
-  are the OAuth endpoints MCP clients sign in through ([mcp.md](mcp.md#oauth)): the metadata under
-  `/.well-known/`, client registration (rate limited, at most 200 clients), the token and
-  revocation endpoints, and the consent page at `/oauth/authorize`, which approves only for a
-  passkey session. `/metrics` is open to requests made directly from this host and needs a read
-  token from anywhere else.
+  event stream at `/api/v1/events`, MCP at `/mcp`, the dashboard at `/`, the [API reference](api.md)
+  at `/api/docs`, health checks at `/healthz` and `/readyz`, and Prometheus metrics at `/metrics`.
+  The API, the events, MCP and the reference need a passkey session or a bearer token. The health
+  checks and the dashboard's files are open, and so are the OAuth endpoints MCP clients sign in
+  through ([mcp.md](mcp.md#oauth)): the metadata under `/.well-known/`, client registration (rate
+  limited, at most 200 clients), the token and revocation endpoints, and the consent page at
+  `/oauth/authorize`, which approves only for a passkey session. `/metrics` is open to requests made
+  directly from this host and needs a read token from anywhere else.
 - **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
   open it is the admin, with no password or token.
 

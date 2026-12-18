@@ -9,12 +9,12 @@ import { openSse } from '../sse.mjs';
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
-const streamQuery = z.object({
+export const streamQuery = z.object({
   since: z.coerce.number().int().min(0).optional(),
   types: queryList,
 });
 
-const recentQuery = z.object({
+export const recentQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   types: queryList,
 });

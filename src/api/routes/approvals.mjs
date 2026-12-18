@@ -14,18 +14,18 @@ import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
+export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
-const createBody = createApprovalSchema.omit({ requestedBy: true });
+export const createBody = createApprovalSchema.omit({ requestedBy: true });
 
-const listQuery = z.object({
+export const listQuery = z.object({
   state: z
     .enum(['pending', 'approved', 'denied', 'expired', 'cancelled'])
     .optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
-const waitQuery = z.object({
+export const waitQuery = z.object({
   wait: z.coerce.number().int().min(0).max(MAX_APPROVAL_WAIT_SEC).optional(),
 });
 

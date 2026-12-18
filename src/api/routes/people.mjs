@@ -9,18 +9,18 @@ import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const identityBody = z.strictObject({
+export const identityBody = z.strictObject({
   platform: z.enum(PLATFORMS),
   id: z.string().trim().min(1).max(200),
 });
 
-const identityParams = z.strictObject({
+export const identityParams = z.strictObject({
   id: z.string().min(1),
   platform: z.enum(PLATFORMS),
   platformId: z.string().min(1).max(200),
 });
 
-const linkCodeBody = z.strictObject({
+export const linkCodeBody = z.strictObject({
   ttlSec: z.number().int().min(60).max(MAX_LINK_CODE_TTL_SEC).optional(),
 });
 

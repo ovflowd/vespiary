@@ -74,6 +74,14 @@ built into page elements, never as HTML: raw HTML stays text, only `http`, `http
 in-app `#/` links are kept (never web addresses with a user name or password in them), hovering a
 link shows its real address, and images become links.
 
+The dashboard's Content-Security-Policy takes scripts, styles and connections from the daemon only.
+The [API reference](api.md) at `/api/docs` loosens it for that page alone: Redoc's styles are
+allowed by a nonce that changes with every response. Scripts stay `'self'`, with no
+`'unsafe-inline'` or `'unsafe-eval'`. The page, its OpenAPI document and Redoc's own script,
+`/api/docs/redoc.standalone.js`, need a read role. Redoc is exempt from the rate limit, as the
+dashboard's files are, and loads nothing from other sites: vendoring replaced the logo it would
+fetch from `cdn.redoc.ly` with text.
+
 The first passkey needs a one-time setup code, valid for 30 minutes. Only an admin can get one,
 with `vespiary setup-code`, and the daemon logs one when it starts until setup is done. Setup closes
 once the first passkey exists. More passkeys come from a signed-in session or an invite link, which

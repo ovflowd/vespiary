@@ -15,20 +15,20 @@ import {
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const listQuery = z.object({
+export const listQuery = z.object({
   status: z.enum(['open', 'closed']).optional(),
   before: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
-const postBody = postSchema.pick({
+export const postBody = postSchema.pick({
   title: true,
   text: true,
   priority: true,
   sessionId: true,
 });
 
-const replyBody = z.strictObject({
+export const replyBody = z.strictObject({
   text: requestTextSchema,
   close: z.boolean().optional(),
 });

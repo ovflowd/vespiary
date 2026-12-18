@@ -25,7 +25,7 @@ import { signerStatus } from './signer.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
-const checkBody = z.union([
+export const checkBody = z.union([
   z.strictObject({
     tool: z.literal('Bash').default('Bash'),
     command: z.string().min(1).max(20_000),
@@ -36,7 +36,7 @@ const checkBody = z.union([
   }),
 ]);
 
-const auditQuery = z.object({
+export const auditQuery = z.object({
   tail: z.coerce
     .number()
     .int()

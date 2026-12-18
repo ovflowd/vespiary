@@ -42,6 +42,8 @@ const PUBLIC = {
   'GET /oauth/authorize': 'the consent page; approving needs a signed-in admin',
   'GET /mcp': 'answers 405: MCP takes POST only',
   'DELETE /mcp': 'answers 405: MCP takes POST only',
+  'GET /api/docs':
+    'redirects a caller without a session or token to sign in, no data; a token needs a read role',
 };
 
 /**
@@ -80,6 +82,9 @@ const OBSERVER = {
  * observer may see what it serves.
  */
 const READS = new Set([
+  'GET /api/docs/openapi.json',
+  'GET /api/docs/redoc.standalone.js',
+  'GET /api/docs/reference.mjs',
   'GET /api/v1/accounts',
   'GET /api/v1/accounts/:id',
   'GET /api/v1/accounts/:id/login',

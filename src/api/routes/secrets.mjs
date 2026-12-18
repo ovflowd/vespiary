@@ -6,13 +6,13 @@ import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const createBody = z.strictObject({
+export const createBody = z.strictObject({
   kind: z.string().min(1).max(64).optional(),
   label: z.string().max(200).optional(),
   value: z.string().min(1),
 });
 
-const rotateBody = z.strictObject({ value: z.string().min(1) });
+export const rotateBody = z.strictObject({ value: z.string().min(1) });
 
 /**
  * Lists secrets (metadata only).

@@ -17,25 +17,27 @@ import {
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const listQuery = z.object({
+export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
 });
 
-const clearBody = z.strictObject({
+export const clearBody = z.strictObject({
   project: z.string().min(1).optional(),
   state: z.enum(['queued', 'parked']).optional(),
 });
 
-const cancelBody = z.strictObject({ reason: z.string().max(500).optional() });
+export const cancelBody = z.strictObject({
+  reason: z.string().max(500).optional(),
+});
 
-const rerunBody = z.strictObject({});
+export const rerunBody = z.strictObject({});
 
-const moveBody = z.strictObject({
+export const moveBody = z.strictObject({
   to: z.enum(['up', 'down', 'top', 'bottom']),
 });
 
-const priorityBody = z.strictObject({ priority: prioritySchema });
+export const priorityBody = z.strictObject({ priority: prioritySchema });
 
 /**
  * The queue in scheduling order, each job with its position.

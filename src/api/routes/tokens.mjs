@@ -14,14 +14,14 @@ import {
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
-const createBody = z.strictObject({
+export const createBody = z.strictObject({
   label: z.string().trim().min(1).max(200),
   role: z.enum(TOKEN_ROLES),
   ttlSec: z.number().int().min(60).nullable().optional(),
   scope: z.string().min(1).max(200).optional(),
 });
 
-const listQuery = z.object({ all: queryFlag });
+export const listQuery = z.object({ all: queryFlag });
 
 /**
  * Lists API tokens (never their plaintext).

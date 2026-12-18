@@ -18,13 +18,15 @@ import {
 
 const IF_MATCH = /^(?:W\/)?"?(\d+)"?$/;
 
-const sectionParams = z.strictObject({ section: z.string().min(1).max(64) });
+export const sectionParams = z.strictObject({
+  section: z.string().min(1).max(64),
+});
 
-const objectBody = z.record(z.string(), z.unknown());
+export const objectBody = z.record(z.string(), z.unknown());
 
 // A write that would end live work, such as turning Codex runners off
 // while they run, needs `?force=true`; the CLI and the dashboard ask first.
-const writeQuery = z.object({ force: queryFlag });
+export const writeQuery = z.object({ force: queryFlag });
 
 /**
  * Reads the expected settings version from `If-Match`: `"3"`, `W/"3"` or

@@ -19,26 +19,29 @@ export const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 const rootName = z.string().min(1).max(32);
 const relPath = z.string().max(1024);
 
-const lsQuery = z.strictObject({
+export const lsQuery = z.strictObject({
   root: rootName,
   path: relPath.optional(),
   depth: z.coerce.number().int().min(1).max(MAX_LS_DEPTH).optional(),
 });
 
-const statQuery = z.strictObject({
+export const statQuery = z.strictObject({
   root: rootName,
   path: relPath,
   hash: queryFlag,
 });
 
-const contentQuery = z.strictObject({ root: rootName, path: relPath.min(1) });
+export const contentQuery = z.strictObject({
+  root: rootName,
+  path: relPath.min(1),
+});
 
-const putQuery = z.strictObject({
+export const putQuery = z.strictObject({
   root: rootName,
   name: z.string().min(1).max(200),
 });
 
-const policyBody = z.strictObject({
+export const policyBody = z.strictObject({
   readFetch: z.enum(['ask', 'deny']).optional(),
   outboxFetch: z.enum(['auto', 'ask', 'deny']).optional(),
   writes: z.enum(['ask', 'deny']).optional(),

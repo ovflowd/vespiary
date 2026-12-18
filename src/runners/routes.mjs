@@ -59,21 +59,23 @@ const ACTION_VERB = {
   restart: 'restarting',
 };
 
-const poolParams = z.strictObject({
+export const poolParams = z.strictObject({
   pool: z.string().min(1).max(MAX_ID_LENGTH),
 });
 const actionParams = poolParams.extend({ action: z.enum(RUNNER_ACTIONS) });
-const actionBody = z.strictObject({
+export const actionBody = z.strictObject({
   slot: z.number().int().min(1).optional(),
   force: z.boolean().default(false),
 });
 const secretBody = z.strictObject({ secret: z.string().min(1).max(16_384) });
-const removeQuery = z.object({ deleteSecret: queryFlag });
-const updateQuery = z.object({ force: queryFlag });
-const logsQuery = z.object({
+export const removeQuery = z.object({ deleteSecret: queryFlag });
+export const updateQuery = z.object({ force: queryFlag });
+export const logsQuery = z.object({
   slot: z.coerce.number().int().min(1).optional(),
   lines: z.coerce.number().int().min(1).max(MAX_TAIL_LINES).optional(),
 });
+
+export { actionParams, secretBody };
 
 /**
  * What a pool's options loosen, by its kind. A pool of a kind this
