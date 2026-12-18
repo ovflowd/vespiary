@@ -40,6 +40,26 @@ Each release's notes are its section of this file (see
   primary drops names it does not know rather than refusing the hello. `/cluster/status` lists each
   tunnel's `ops`.
 
+- Nodes page: **Add node** in the header replaces the Add a node card. It creates the node's token,
+  with what the node does and an optional expiry, and shows the whole join command once, with a
+  copy button and a link to running members on PostgreSQL instead. A satellite's dashboard has no
+  Add node.
+- Every node card has the same actions: **Info** (its facts and every component with its
+  installed and latest version), **Update** (its available updates, with a count), **Housekeeping**,
+  **Files**, **Drain** and **Remove**, the primary's own card included. The page-level Disk cleanup
+  and Shared files cards are gone: **Housekeeping** shows a node's last janitor pass, the Full pass
+  option, Dry run and Clean up now, and **Files** its roots, budgets, a browser for read and outbox
+  roots, the inbox, the approvals its files wait on and the orchestrator's access, or, on a node
+  without `files`, how to turn sharing on with a config snippet to copy, and who asked for each
+  approval. A satellite's are reached over its tunnel; when it is offline or too old, or the node is
+  another member, the buttons that cannot work are disabled and the card says why. Node cards drop
+  the long runner sign-in note, which the Runners page has.
+- The Updates page lists only what can be updated, across all nodes and grouped by node, each with
+  its update or command and note; with nothing to update it says everything is up to date, with
+  when the nodes checked, and **Check all now** (one notice for all of them). A component whose
+  latest version could not be checked is named under the list, and keeps its node from being
+  called up to date. Installed versions moved to each node's Info.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

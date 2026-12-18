@@ -87,11 +87,13 @@ export const withJobs = (nodes, jobs) => {
 /**
  * Every node with its health and leader flag from /cluster/status (derived from
  * the lease row, so it reads the same from any member, not only from the
- * leader), plus the jobs it holds.
+ * leader), plus the jobs it holds, and which node and mode serve the
+ * dashboard.
  *
  * @param {AbortSignal} signal - Aborts the requests
- * @returns {Promise<{ leader: any, nodes: any[] }>} The leader and the nodes
- * with their jobs
+ * @returns
+ * {Promise<{ leader: any, nodes: any[], selfId: string, mode: string }>}
+ * The leader, the nodes with their jobs, and the node answering
  */
 export const loadCluster = async signal => {
   const cluster = await api.get('/cluster/status', { signal });
@@ -102,7 +104,12 @@ export const loadCluster = async signal => {
     jobs.push(...page.jobs);
   }
 
-  return { leader: cluster.leader, nodes: withJobs(cluster.nodes, jobs) };
+  return {
+    leader: cluster.leader,
+    nodes: withJobs(cluster.nodes, jobs),
+    selfId: cluster.nodeId,
+    mode: cluster.mode,
+  };
 };
 
 /**

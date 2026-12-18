@@ -1,6 +1,8 @@
-import { ActionButton, CopyValue } from '../components/buttons.mjs';
+import { useState } from 'preact/hooks';
+
 import { LineChart } from '../components/chart.mjs';
-import { confirmAction } from '../components/dialog.mjs';
+import { Modal } from '../components/dialog.mjs';
+import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import {
   Card,
@@ -16,12 +18,16 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { status } from '../lib/status.mjs';
-import { toast } from '../lib/toast.mjs';
+import { availableUpdates } from '../lib/updates.mjs';
+import { AddNodeDialog } from './nodes/add-node.mjs';
 import { NodeCapabilities } from './nodes/capabilities.mjs';
-import { FilesCard } from './nodes/files-card.mjs';
-import { JanitorCard } from './nodes/janitor-card.mjs';
+import { NodeFiles } from './nodes/files.mjs';
+import { Housekeeping } from './nodes/housekeeping.mjs';
+import { NodeActions } from './nodes/node-actions.mjs';
+import { NodeInfo, NodeUpdatesPanel } from './nodes/versions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+/** @import { NodeDialogKind } from './nodes/node-actions.mjs' */
 
 const HOUR_MS = 3_600_000;
 
@@ -97,118 +103,109 @@ const CpuHistory = ({ nodeId }) => {
   />`;
 };
 
-/**
- * Drains a node (after a confirmation) or takes it back into service.
- *
- * @param {any} node - The node
- * @returns {Promise<boolean>} False when the user backed out
- */
-const toggleDrain = async node => {
-  const id = encodeURIComponent(node.id);
-  if (node.draining) {
-    await api.post(`/nodes/${id}/undrain`, {});
-    toast(`${node.name} takes jobs again.`, 'ok');
-
-    return true;
-  }
-
-  const ok = await confirmAction({
-    title: `Drain ${node.name}?`,
-    body: 'It finishes the jobs it is running and takes no new ones until you undrain it.',
-    confirmLabel: 'Drain',
-  });
-  if (ok) {
-    await api.post(`/nodes/${id}/drain`, {});
-    toast(`${node.name} is draining.`, 'ok');
-  }
-
-  return ok;
+/** The title of each node dialog. */
+const DIALOG_TITLES = {
+  housekeeping: 'Housekeeping on',
+  update: 'Updates on',
+  files: 'Files on',
+  info: '',
 };
 
 /**
- * Removes a node after a typed confirmation.
+ * What a node dialog holds.
  *
- * @param {any} node - The node
- * @returns {Promise<boolean>} False when the user backed out
+ * @param
+ * {{ kind: NodeDialogKind, node: any, selfId: string | undefined, reload: () => Promise<void> }}
+ * props - Which dialog, its node, the node serving the dashboard and a reload
+ * of the page
+ * @returns {Markup} The dialog's content
  */
-const removeNode = async node => {
-  const ok = await confirmAction({
-    title: `Remove ${node.name}?`,
-    body: 'Only for nodes that are gone for good. A node that is still running registers itself again.',
-    confirmLabel: 'Remove node',
-    danger: true,
-    typed: node.name,
-  });
-  if (ok) {
-    await api.del(`/nodes/${encodeURIComponent(node.id)}`);
-    toast(`${node.name} removed.`, 'ok');
+const DialogBody = ({ kind, node, selfId, reload }) => {
+  switch (kind) {
+    case 'housekeeping':
+      return html`<${Housekeeping} node=${node} selfId=${selfId} />`;
+    case 'update':
+      return html`<${NodeUpdatesPanel} node=${node} />`;
+    case 'files':
+      return html`<${NodeFiles}
+        node=${node}
+        selfId=${selfId}
+        reload=${reload}
+      />`;
+    default:
+      return html`<${NodeInfo} node=${node} />`;
   }
-
-  return ok;
 };
 
 /**
- * Drain and remove buttons of a node; the node serving the dashboard cannot be
- * removed.
+ * The open dialog of one node: its housekeeping, updates, shared files or
+ * info.
  *
- * @param {{ node: any, self: boolean, reload: () => Promise<void> }} props
- * - The node, whether it serves the dashboard, and a reload
- * @returns {Markup} The button row
+ * @param
+ * {{ dialog: { kind: NodeDialogKind, node: any } | null, selfId: string | undefined, onClose: () => void, reload: () => Promise<void> }}
+ * props - The dialog and its node (null when none is open), the node serving
+ * the dashboard, how to close it and a reload of the page
+ * @returns {Markup} The dialog
  */
-const NodeControls = ({ node, self, reload }) => {
-  /** @param {(node: any) => Promise<boolean>} action - What to do with the node */
-  const run = async action => {
-    const done = await action(node);
-    if (done) {
-      await reload();
-    }
-  };
+const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
+  html`<${Modal}
+    open=${Boolean(dialog)}
+    title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
+    onClose=${onClose}
+    wide=${true}
+  >
+    ${dialog ? html`<${DialogBody} ...${dialog} selfId=${selfId} reload=${reload} />` : null}
+  <//>`;
 
-  return html`<div class="row end">
-    <${ActionButton} class="small" onClick=${() => run(toggleDrain)}
-      >${node.draining ? 'Undrain' : 'Drain'}<//
-    >
-    ${self ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}>Remove<//>`}
+/**
+ * How many components can be updated on each node.
+ *
+ * @returns {Map<string, number>} Node id to its count
+ */
+const useUpdateCounts = () => {
+  const updates = useResource(signal => api.get('/updates', { signal }), [], {
+    events: ['node.*'],
+  });
+  /** @type {any[]} */
+  const nodes = updates.data?.nodes ?? [];
+
+  return new Map(nodes.map(node => [node.id, availableUpdates(node).length]));
+};
+
+/**
+ * Every node's card, with its CPU history, capabilities and actions.
+ *
+ * @param
+ * {{ nodes: any[], selfId: string | undefined, open: (kind: NodeDialogKind, nodeId: string) => void, reload: () => Promise<void> }}
+ * props - The nodes, the node serving the dashboard, how to open a node's
+ * dialog, and a reload of the page
+ * @returns {Markup} The grid
+ */
+const NodeGrid = ({ nodes, selfId, open, reload }) => {
+  const counts = useUpdateCounts();
+
+  return html`<div class="grid">
+    ${nodes.map(
+      node =>
+        html`<${NodeCard} key=${node.id} node=${node}>
+          <${CpuHistory} nodeId=${node.id} />
+          <${NodeCapabilities} node=${node} reload=${reload} />
+          <${NodeActions}
+            node=${node}
+            selfId=${selfId}
+            updates=${counts.get(node.id) ?? 0}
+            open=${(/** @type {NodeDialogKind} */ kind) => open(kind, node.id)}
+            reload=${reload}
+          />
+        <//>`
+    )}
   </div>`;
 };
 
 /**
- * How to join a satellite node, with the join command ready to copy.
- *
- * @returns {Markup} The card
- */
-const AddNodeCard = () => {
-  const join = `vespiary init --join ${window.location.origin} --token <token>`;
-
-  return html`<${Card} title="Add a node">
-    <div class="card-flow">
-      <p>
-        Other machines join this node over HTTPS with a <code>node</code>
-        token. Running agents is optional: a node can only host runners or share
-        files.
-      </p>
-      <ol class="guide">
-        <li>
-          Create a token with role <code>node</code> under Security → API tokens
-          (or <code>vespiary tokens create --role node</code>).
-        </li>
-        <li>
-          On the new machine, with that token in place of
-          <code>${'<token>'}</code>:
-          <${CopyValue} value=${join} />
-          Add <code>--capabilities files</code> for a node that runs no jobs.
-        </li>
-      </ol>
-      <p class="muted small">
-        For failover of the orchestrator, run members against a shared
-        PostgreSQL instead (see the cluster docs).
-      </p>
-    </div>
-  <//>`;
-};
-
-/**
- * The machines of this Vespiary, their load and jobs, and disk cleanup.
+ * The machines of this Vespiary: their load and jobs, and on each its
+ * housekeeping, updates, shared files and info. New ones join with a token
+ * from Add node.
  *
  * @returns {Markup} The page
  */
@@ -217,8 +214,18 @@ export const NodesPage = () => {
     events: CLUSTER_EVENTS,
     intervalMs: CLUSTER_REFRESH_MS,
   });
+  const [adding, setAdding] = useState(false);
+  const [dialog, setDialog] = useState(
+    /** @type {{ kind: NodeDialogKind, nodeId: string } | null} */ (null)
+  );
+  /** @type {any[]} */
   const list = nodes.data?.nodes ?? [];
   const current = status.value;
+  // Which node answers comes with the nodes, so nothing is judged before it
+  // is known; a satellite takes no nodes of its own.
+  const selfId = nodes.data?.selfId;
+  const mode = nodes.data?.mode ?? current?.node.mode;
+  const open = list.find(node => node.id === dialog?.nodeId);
 
   return html`<${PageHeader}
       title="Nodes"
@@ -227,29 +234,40 @@ export const NodesPage = () => {
           ? `Cluster mode: ${current.node.mode}. This dashboard is served by ${current.node.name}${current.node.leader ? ', the leader' : ''}.`
           : 'Machines in this Vespiary.'
       }
-    />
+    >
+      ${
+        mode && mode !== 'satellite'
+          ? html`<button
+              type="button"
+              class="primary"
+              onClick=${() => setAdding(true)}
+            >
+              <${Icon} name="plus" />Add node
+            </button>`
+          : null
+      }
+    <//>
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
     <${Loaded}
       loading=${nodes.loading}
       empty=${list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes registered" /><//>`}
     >
-      <div class="grid">
-        ${list.map(
-          node =>
-            html`<${NodeCard} node=${node}>
-              <${CpuHistory} nodeId=${node.id} />
-              <${NodeCapabilities} node=${node} reload=${nodes.reload} />
-              <${NodeControls}
-                node=${node}
-                self=${node.id === current?.node.id}
-                reload=${nodes.reload}
-              />
-            <//>`
-        )}
-      </div>
+      <${NodeGrid}
+        nodes=${list}
+        selfId=${selfId}
+        open=${(
+          /** @type {NodeDialogKind} */ kind,
+          /** @type {string} */ nodeId
+        ) => setDialog({ kind, nodeId })}
+        reload=${nodes.reload}
+      />
     <//>
-    <${FilesCard} />
-    <${JanitorCard} nodeName=${current?.node.name} />
-    <${AddNodeCard} />`;
+    <${NodeDialog}
+      dialog=${open && dialog ? { kind: dialog.kind, node: open } : null}
+      selfId=${selfId}
+      onClose=${() => setDialog(null)}
+      reload=${nodes.reload}
+    />
+    <${AddNodeDialog} open=${adding} onClose=${() => setAdding(false)} />`;
 };

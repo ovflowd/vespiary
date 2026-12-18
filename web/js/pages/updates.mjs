@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/buttons.mjs';
 import {
   Card,
   CliHint,
@@ -5,11 +6,19 @@ import {
   ErrorNotice,
   Loaded,
   PageHeader,
+  Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { NodeUpdates } from './updates/node-updates.mjs';
+import { href } from '../lib/router.mjs';
+import { toast } from '../lib/toast.mjs';
+import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
+import {
+  NodeUpdatesCard,
+  requestCheck,
+  UncheckedLine,
+} from './updates/node-updates.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -17,9 +26,88 @@ import { NodeUpdates } from './updates/node-updates.mjs';
 const REFRESH_MS = 5000;
 
 /**
- * Versions of the agent CLIs, the system tools and Vespiary on every node,
- * against the latest releases, with the updates Vespiary can apply and the
- * commands for the rest.
+ * Asks every node to check, this one at once and the others on their next
+ * round, and says so once.
+ *
+ * @param {any[]} nodes - The rows of GET /updates
+ * @param {() => Promise<void>} reload - Reloads the page
+ * @returns {Promise<void>}
+ */
+const checkAll = async (nodes, reload) => {
+  let queued = 0;
+
+  for (const node of nodes) {
+    const result = await requestCheck(node);
+
+    queued += result.queued ? 1 : 0;
+  }
+
+  const later = queued === 1 ? 'one node checks' : `${queued} nodes check`;
+
+  toast(
+    queued > 0
+      ? `Checked this node; ${later} on the next round.`
+      : 'Checked for updates.',
+    'ok'
+  );
+  await reload();
+};
+
+/**
+ * Where the Updates page sends people to read why a check failed.
+ *
+ * @returns {Markup} The words and link
+ */
+const WhereWhy = () =>
+  html`each node's Info, on the <a href=${href('/nodes')}>Nodes</a> page, says
+    why`;
+
+/**
+ * The nodes with nothing to update and nothing left unchecked, named in one
+ * line under the ones that have something.
+ *
+ * @param {{ nodes: any[] }} props - The nodes with nothing to update
+ * @returns {Markup} The line, or nothing
+ */
+const UpToDateLine = ({ nodes }) => {
+  const sure = nodes.filter(node => uncheckedItems(node).length === 0);
+
+  return sure.length > 0
+    ? html`<p class="muted small">
+        Up to date: ${sure.map(node => node.name).join(', ')}.
+      </p>`
+    : null;
+};
+
+/**
+ * What the page shows when no node has anything to update: when they last
+ * looked, and where every installed version is. Only when every component
+ * could be checked is it everything up to date.
+ *
+ * @param {{ nodes: any[] }} props - The rows of GET /updates, all checked
+ * @returns {Markup} The card
+ */
+const AllCurrent = ({ nodes }) => {
+  const oldest = Math.min(...nodes.map(node => node.report.checkedAt));
+  const sure = nodes.every(node => uncheckedItems(node).length === 0);
+
+  return html`<${Card}>
+    <${Empty} title=${sure ? 'Everything is up to date' : 'Nothing to update'}>
+      <p class="muted small">
+        Checked <${Time} at=${oldest} /> on
+        ${nodes.length === 1 ? 'the only node' : `all ${nodes.length} nodes`}.
+        Each node's installed versions are under Info on the
+        <a href=${href('/nodes')}>Nodes</a> page.
+      </p>
+      <${UncheckedLine} nodes=${nodes} where=${html`<${WhereWhy} />`} />
+    <//>
+  <//>`;
+};
+
+/**
+ * The updates available across every node, grouped by node, with the ones
+ * Vespiary applies itself and the commands for the rest. Up-to-date
+ * components are not listed: each node's Info, on the Nodes page, has them.
  *
  * @returns {Markup} The page
  */
@@ -30,25 +118,44 @@ export const UpdatesPage = () => {
   });
   /** @type {any[]} */
   const nodes = updates.data?.nodes ?? [];
+  const due = nodes.filter(needsUpdate);
+  const current = nodes.filter(node => !needsUpdate(node));
 
   return html`<${PageHeader}
       title="Updates"
-      description="Installed and latest versions on each node. Vespiary updates the agent CLIs it can write to itself; for system packages and Vespiary, which need root or a restart, it shows the command to run."
-    />
+      description="What can be updated on each node: the agent CLIs Vespiary updates itself, and the commands to run for the rest."
+    >
+      ${
+        nodes.length > 0
+          ? html`<${ActionButton}
+              onClick=${() => checkAll(nodes, updates.reload)}
+              >Check all now<//
+            >`
+          : null
+      }
+    <//>
     <${ErrorNotice} error=${updates.error} retry=${updates.reload} />
     <${Loaded}
       loading=${updates.loading}
       empty=${nodes.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes registered" /><//>`}
     >
-      ${nodes.map(
-        node =>
-          html`<${NodeUpdates}
-            key=${node.id}
-            node=${node}
-            reload=${updates.reload}
-          />`
-      )}
+      ${
+        due.length === 0
+          ? html`<${AllCurrent} nodes=${nodes} />`
+          : html`${due.map(
+                node =>
+                  html`<${NodeUpdatesCard}
+                    key=${node.id}
+                    node=${node}
+                    reload=${updates.reload}
+                  />`
+              )} <${UpToDateLine} nodes=${current} />
+              <${UncheckedLine}
+                nodes=${current}
+                where=${html`<${WhereWhy} />`}
+              />`
+      }
     <//>
     <${CliHint} cli="vespiary updates ls" />`;
 };

@@ -1,17 +1,17 @@
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Notice } from '../../components/notice.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  Card,
-  DataTable,
-  Time,
-} from '../../components/ui.mjs';
+import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import {
+  aheadOfRelease,
+  availableUpdates,
+  uncheckedItems,
+} from '../../lib/updates.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 
@@ -117,31 +117,61 @@ const ItemAction = ({ node, item, busy, reload }) => {
 };
 
 /**
- * One row of the components table.
+ * The status badge of a component, a Vespiary prerelease ahead of every
+ * release included, with its note below.
+ *
+ * @param {{ item: any }} props - The component
+ * @returns {Markup} The badge and note
+ */
+const ItemStatus = ({ item }) => {
+  const ahead = aheadOfRelease(item);
+
+  return html`<${Badge}
+      tone=${ahead ? 'info' : (STATE_TONES[item.state] ?? 'neutral')}
+      >${ahead ? 'pre-release' : (STATE_LABELS[item.state] ?? item.state)}<//
+    >
+    ${item.restartPending ? html` <${Badge} tone="info">restart pending<//>` : null}
+    ${item.note ? html`<div class="muted small">${item.note}</div>` : null}`;
+};
+
+/**
+ * One component with an update, and what to do about it.
  *
  * @param {{ node: any, item: any, busy: boolean, reload: () => Promise<void> }}
  * props - The node, the component, whether an update is pending, and a
  * reload
  * @returns {Markup} The row
  */
-const ItemRow = ({ node, item, busy, reload }) =>
+const UpdateRow = ({ node, item, busy, reload }) =>
   html`<tr>
     <th scope="row">
       ${item.label}
       ${item.source ? html`<div class="muted small">${item.source}</div>` : null}
     </th>
-    <td class="nowrap">${item.installed ?? DASH}</td>
+    <td class="nowrap">
+      ${item.state === 'missing' ? STATE_LABELS.missing : (item.installed ?? DASH)}
+    </td>
     <td class="nowrap">${item.latest ?? DASH}</td>
     <td>
-      <${Badge} tone=${STATE_TONES[item.state] ?? 'neutral'}
-        >${STATE_LABELS[item.state] ?? item.state}<//
-      >
-      ${item.restartPending ? html` <${Badge} tone="info">restart pending<//>` : null}
+      <${ItemAction} node=${node} item=${item} busy=${busy} reload=${reload} />
       ${item.note ? html`<div class="muted small">${item.note}</div>` : null}
     </td>
-    <td>
-      <${ItemAction} node=${node} item=${item} busy=${busy} reload=${reload} />
-    </td>
+  </tr>`;
+
+/**
+ * One component with its installed and latest versions, where the latest
+ * came from and its status.
+ *
+ * @param {{ item: any }} props - The component
+ * @returns {Markup} The row
+ */
+const InfoRow = ({ item }) =>
+  html`<tr>
+    <th scope="row">${item.label}</th>
+    <td class="nowrap">${item.installed ?? DASH}</td>
+    <td class="nowrap">${item.latest ?? DASH}</td>
+    <td class="small">${item.source ?? DASH}</td>
+    <td><${ItemStatus} item=${item} /></td>
   </tr>`;
 
 /**
@@ -213,53 +243,93 @@ const LastResult = ({ last }) => {
 };
 
 /**
- * One node: when it last checked, its pending and last update, and every
- * component with its installed and latest version.
+ * Asks a node to check now (this one) or on its next round (another).
  *
- * @param {{ node: any, reload: () => Promise<void> }} props - The node row of
- * GET /updates, and a reload
- * @returns {Markup} The card
+ * @param {any} node - The node row of GET /updates
+ * @returns {Promise<{ queued: boolean }>} Whether it checks later
  */
-export const NodeUpdates = ({ node, reload }) => {
-  const report = node.report;
-  /** Checks the node (this one now, another on its next round). */
-  const check = async () => {
-    const result = await api.post('/updates/check', { node: node.id });
-    toast(
-      result.queued
-        ? `${node.name} checks on its next round.`
-        : 'Checked for updates.',
-      'ok'
-    );
-    await reload();
-  };
-  const title = `${node.name}${node.self ? ' (this node)' : ''}`;
+export const requestCheck = async node => {
+  const result = await api.post('/updates/check', { node: node.id });
 
-  return html`<${Card}
-    title=${title}
-    actions=${html`<${ActionButton} class="small" onClick=${check}>Check now<//>`}
-  >
-    <p class="muted small">
-      ${report ? html`Checked <${Time} at=${report.checkedAt} />` : 'Not checked yet.'}
-      ${node.role === 'satellite' ? ' Satellites report every 30 seconds.' : ''}
-    </p>
-    <${PendingRequest} node=${node} reload=${reload} />
-    <${LastResult} last=${report?.last ?? null} />
+  return { queued: Boolean(result.queued) };
+};
+
+/**
+ * Checks a node now (this one) or on its next round (another), and says so.
+ *
+ * @param {any} node - The node row of GET /updates
+ * @returns {Promise<void>}
+ */
+export const checkNode = async node => {
+  const { queued } = await requestCheck(node);
+
+  toast(
+    queued
+      ? `${node.name} checks on its next round.`
+      : `Checked ${node.name} for updates.`,
+    'ok'
+  );
+};
+
+/**
+ * The components whose latest version could not be told, which may be out of
+ * date, so no node with one is called up to date.
+ *
+ * @param {{ nodes: any[], where?: Markup }} props - The rows of GET /updates,
+ * and where to read why
+ * @returns {Markup} The line, or nothing
+ */
+export const UncheckedLine = ({ nodes, where = 'Info says why' }) => {
+  const names = nodes.flatMap(node =>
+    uncheckedItems(node).map(item =>
+      nodes.length > 1 ? `${item.label} on ${node.name}` : item.label
+    )
+  );
+
+  return names.length > 0
+    ? html`<p class="muted small">
+        Could not check the latest version of ${names.join(', ')}: ${where}.
+      </p>`
+    : null;
+};
+
+/**
+ * When a node last checked, and how often a satellite reports.
+ *
+ * @param {{ node: any }} props - The node row of GET /updates
+ * @returns {Markup} The line
+ */
+export const CheckedLine = ({ node }) =>
+  html`<p class="muted small">
+    ${node.report ? html`Checked <${Time} at=${node.report.checkedAt} />.` : 'Not checked yet.'}
+    ${node.role === 'satellite' ? ' Satellites report every 30 seconds.' : ''}
+  </p>`;
+
+/**
+ * What can be updated on one node: its pending and last update, and each
+ * component with a newer version, with the update Vespiary applies itself or
+ * the command to run, then what could not be checked.
+ *
+ * @param {{ node: any, reload: () => Promise<void>, where?: Markup }} props
+ * - The node row of GET /updates, a reload, and where to read why a check
+ * failed
+ * @returns {Markup} The notices and the table
+ */
+export const AvailableUpdates = ({ node, reload, where }) => {
+  const items = availableUpdates(node);
+
+  return html`<${PendingRequest} node=${node} reload=${reload} />
+    <${LastResult} last=${node.report?.last ?? null} />
     ${
-      report
+      items.length > 0
         ? html`<${DataTable}
-            caption=${`Components of ${node.name}`}
-            columns=${[
-              { label: 'Component' },
-              { label: 'Installed' },
-              { label: 'Latest' },
-              { label: 'Status' },
-              ACTIONS_COLUMN,
-            ]}
+            caption=${`Updates for ${node.name}`}
+            class="table-wrap updates-table"
+            columns=${['Component', 'Installed', 'Latest', 'How to update']}
           >
-            ${report.items.map(
-              (/** @type {any} */ item) =>
-                html`<${ItemRow}
+            ${items.map(
+              item =>
+                html`<${UpdateRow}
                   key=${item.id}
                   node=${node}
                   item=${item}
@@ -268,7 +338,79 @@ export const NodeUpdates = ({ node, reload }) => {
                 />`
             )}
           <//>`
-        : null
+        : html`<p>${upToDate(node)}</p>`
     }
+    <${UncheckedLine} nodes=${[node]} where=${where} />`;
+};
+
+/**
+ * What a node with nothing listed is: up to date only when every component
+ * could be checked.
+ *
+ * @param {any} node - The node row of GET /updates
+ * @returns {string} The sentence
+ */
+const upToDate = node => {
+  if (!node.report) {
+    return 'Not checked yet.';
+  }
+
+  return uncheckedItems(node).length > 0
+    ? 'Nothing to update.'
+    : 'Everything is up to date.';
+};
+
+/**
+ * Every component of a node with its installed and latest version, where
+ * the latest came from and its status: the node's Info, where up-to-date
+ * components are listed too.
+ *
+ * @param {{ node: any }} props - The node row of GET /updates
+ * @returns {Markup} The table, or a note before the first check
+ */
+export const ComponentsTable = ({ node }) => {
+  if (!node.report) {
+    return html`<p class="muted small">Not checked yet.</p>`;
+  }
+
+  return html`<${DataTable}
+    caption=${`Components of ${node.name}`}
+    columns=${['Component', 'Installed', 'Latest', 'Source', 'Status']}
+  >
+    ${node.report.items.map(
+      (/** @type {any} */ item) =>
+        html`<${InfoRow} key=${item.id} item=${item} />`
+    )}
+  <//>`;
+};
+
+/**
+ * One node on the Updates page: when it last checked, and what can be
+ * updated there.
+ *
+ * @param {{ node: any, reload: () => Promise<void> }} props - The node row of
+ * GET /updates, and a reload
+ * @returns {Markup} The card
+ */
+export const NodeUpdatesCard = ({ node, reload }) => {
+  /** Checks the node and reloads. */
+  const check = async () => {
+    await checkNode(node);
+    await reload();
+  };
+
+  return html`<${Card}
+    title=${`${node.name}${node.self ? ' (this node)' : ''}`}
+    actions=${html`<${ActionButton} class="small" onClick=${check}>Check now<//>`}
+  >
+    <div class="card-flow">
+      <${CheckedLine} node=${node} />
+      <${AvailableUpdates}
+        node=${node}
+        reload=${reload}
+        where=${html`its Info, on the <a href=${href('/nodes')}>Nodes</a> page,
+          says why`}
+      />
+    </div>
   <//>`;
 };
