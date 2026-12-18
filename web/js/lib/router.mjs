@@ -4,6 +4,9 @@ import { signal } from '@preact/signals';
  * @typedef {object} Route
  * @property {string} path - e.g. `/jobs/j_123`
  * @property {URLSearchParams} query - The query string after the path
+ * @property {boolean} [keepFocus] - Set by a move that stays on the page,
+ * such as to another of its tabs kept in the path: the shell leaves focus
+ * where it is instead of moving it to the page heading
  */
 
 /**
@@ -35,15 +38,16 @@ window.addEventListener('hashchange', () => {
  * Goes to another page of the dashboard.
  *
  * @param {string} path - Target path, query included
- * @param {{ replace?: boolean }} [options] - `replace` swaps the history entry
- * instead of adding one
+ * @param {{ replace?: boolean, keepFocus?: boolean }} [options] - `replace`
+ * swaps the history entry instead of adding one; `keepFocus`, with `replace`,
+ * says the page stays, so focus stays where it is
  * @returns {void}
  */
 export const navigate = (path, options = {}) => {
   const target = `#${path}`;
   if (options.replace) {
     window.history.replaceState(null, '', target);
-    location.value = read();
+    location.value = { ...read(), keepFocus: options.keepFocus === true };
   } else if (window.location.hash !== target) {
     window.location.hash = path;
   }

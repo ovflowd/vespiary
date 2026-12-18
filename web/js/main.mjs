@@ -63,6 +63,11 @@ const ROUTES = [
   ['/queue', 'Queue', () => html`<${QueuePage} />`],
   ['/jobs/:id', 'Job', params => html`<${JobPage} id=${params.id} />`],
   ['/orchestrator', 'Orchestrator', () => html`<${OrchestratorPage} />`],
+  [
+    '/orchestrator/:id',
+    'Orchestrator',
+    params => html`<${OrchestratorPage} id=${params.id} />`,
+  ],
   ['/requests', 'Requests', () => html`<${RequestsPage} />`],
   [
     '/requests/:id',

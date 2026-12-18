@@ -5,7 +5,7 @@ import { invalid } from '#core/errors.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { bindOperations, parseInput } from './utils.mjs';
 
-/** @import { Actor, Board, BoardService, ServiceDeps } from './types.d.ts' */
+/** @import { Actor, Board, BoardSection, BoardService, ServiceDeps } from './types.d.ts' */
 
 /** The longest board, whole or joined from the orchestrators' sections. */
 const BOARD_MAX = 100_000;
@@ -15,6 +15,9 @@ export const boardTextSchema = z.string().max(BOARD_MAX);
 
 /** Where each orchestrator's section of a shared board is kept. */
 const SECTIONS = { namespace: 'board', key: 'sections' };
+
+/** When each orchestrator last wrote its section, by id. */
+const SECTION_TIMES = { namespace: 'board', key: 'sectionTimes' };
 
 /** The section that comes first: the orchestrator a single one always was. */
 const FIRST_SECTION = 'main';
@@ -183,6 +186,7 @@ const setBoard = async (deps, text, actor, options = {}) => {
   return deps.tx.run(async () => {
     if (!section) {
       await setValue(deps, { ...SECTIONS, value: {} });
+      await setValue(deps, { ...SECTION_TIMES, value: {} });
 
       return writeBoard(deps, body, actor);
     }
@@ -191,13 +195,70 @@ const setBoard = async (deps, text, actor, options = {}) => {
     const sections = { ...saved, [section]: body };
     assertSectionFits(body, Object.keys(sections));
     await setValue(deps, { ...SECTIONS, value: sections });
-
-    return writeBoard(
+    const board = await writeBoard(
       deps,
       parseInput(boardTextSchema, composeSections(sections), 'board'),
       actor
     );
+    const times = await getValue(
+      deps,
+      SECTION_TIMES.namespace,
+      SECTION_TIMES.key
+    );
+    await setValue(deps, {
+      ...SECTION_TIMES,
+      value: { ...times, [section]: board.updatedAt },
+    });
+
+    return board;
   }, SERIALIZABLE);
+};
+
+/**
+ * Each orchestrator's own section of the board, in board order, so the
+ * dashboard can show an orchestrator its part alone. Empty when the board was
+ * written whole, as a human's write does.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<BoardSection[]>} The sections and when each was written
+ */
+const listSections = async deps => {
+  /** @type {Record<string, string> | undefined} */
+  const saved = await getValue(deps, SECTIONS.namespace, SECTIONS.key);
+  /** @type {Record<string, number> | undefined} */
+  const times = await getValue(
+    deps,
+    SECTION_TIMES.namespace,
+    SECTION_TIMES.key
+  );
+
+  return sectionOrder(Object.keys(saved ?? {})).map(id => ({
+    id,
+    text: saved?.[id] ?? '',
+    updatedAt: times?.[id] ?? null,
+  }));
+};
+
+/**
+ * Forgets when the sections no longer kept were written.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} kept - The sections left
+ * @returns {Promise<void>}
+ */
+const keepTimes = async (deps, kept) => {
+  /** @type {Record<string, number> | undefined} */
+  const times = await getValue(
+    deps,
+    SECTION_TIMES.namespace,
+    SECTION_TIMES.key
+  );
+  if (!times) {
+    return;
+  }
+
+  const left = Object.entries(times).filter(([id]) => kept.includes(id));
+  await setValue(deps, { ...SECTION_TIMES, value: Object.fromEntries(left) });
 };
 
 /**
@@ -217,6 +278,7 @@ const dropSection = (deps, section, actor) =>
 
     const { [section]: _dropped, ...sections } = saved;
     await setValue(deps, { ...SECTIONS, value: sections });
+    await keepTimes(deps, Object.keys(sections));
     await writeBoard(deps, composeSections(sections), actor);
   }, SERIALIZABLE);
 
@@ -242,6 +304,7 @@ const pruneSections = (deps, keep, actor) =>
       Object.entries(saved).filter(([id]) => kept.has(id))
     );
     await setValue(deps, { ...SECTIONS, value: sections });
+    await keepTimes(deps, Object.keys(sections));
     await writeBoard(deps, composeSections(sections), actor);
 
     return gone;
@@ -257,6 +320,7 @@ export const createBoardService = deps =>
   bindOperations(deps, {
     get: getBoard,
     set: setBoard,
+    sections: listSections,
     dropSection,
     pruneSections,
   });

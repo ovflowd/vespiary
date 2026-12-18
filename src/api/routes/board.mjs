@@ -12,12 +12,17 @@ import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
 export const boardBody = z.strictObject({ text: boardTextSchema });
 
 /**
- * Reads the orchestrator's board.
+ * Reads the board, with each orchestrator's own section of it.
  *
  * @param {RouteContext} ctx - The route context
- * @returns {Promise<unknown>} The board
+ * @returns {Promise<unknown>} The board and its sections
  */
-const getBoard = ctx => ctx.services.board.get();
+const getBoard = async ctx => {
+  const board = await ctx.services.board.get();
+  const sections = await ctx.services.board.sections();
+
+  return { ...board, sections };
+};
 
 /**
  * Replaces the board's text: an orchestrator's token writes its own section.
