@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ChecksList } from '../components/checks-list.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import {
@@ -9,20 +10,34 @@ import {
   ErrorNotice,
   Loaded,
   PageHeader,
-  StateBadge,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
+import { splitFix } from '../lib/checks.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
 import { PoolCard } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { CheckItem, Markup } from '../types.d.ts' */
 /** @import { RunnerKind } from './runners/types.d.ts' */
 
 /** How often pools reload besides live events. */
 const RUNNERS_REFRESH_MS = 15_000;
+
+/**
+ * A check of `runners doctor` as a row of the checks list: it passed or
+ * failed, and a command its detail names is offered to copy.
+ *
+ * @param {{ name: string, ok: boolean, detail: string }} check - The check
+ * @returns {CheckItem} The row
+ */
+const runnerCheck = check => ({
+  key: check.name,
+  name: check.name,
+  status: check.ok ? 'ok' : 'fail',
+  ...splitFix(check.detail),
+});
 
 /**
  * The results of `runners doctor` on the node serving the dashboard.
@@ -39,15 +54,11 @@ const DoctorCard = () => {
 
   return html`<${Card} title="Checks on this node">
     <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
-    <ul class="bar-list">
-      ${checks.map(
-        check =>
-          html`<li>
-            <${StateBadge} state=${check.ok ? 'connected' : 'error'} />
-            <strong>${check.name}</strong>: ${check.detail}
-          </li>`
-      )}
-    </ul>
+    <${ChecksList}
+      checks=${checks.map(runnerCheck)}
+      label="Runner checks on this node"
+      loading=${doctor.loading}
+    />
     <${CliHint} cli="vespiary runners doctor" />
   <//>`;
 };

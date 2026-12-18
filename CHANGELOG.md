@@ -105,6 +105,12 @@ Each release's notes are its section of this file (see
   open it there. The LIVE label beside the Overview's live activity is no longer underlined, so it
   no longer reads as a link; its tooltip is still there.
 
+- The checks on the Runners page and under Integrations, Git, Checks share one list: a summary
+  line such as "1 failure, 2 warnings, 4 passed", then every check with problems first, each with
+  a status icon, its name and what it found, and the command its message names (`vespiary git
+  accounts test …`, `sudo vespiary install runners`) as code with a copy button. Long messages
+  wrap, and the list has a loading and an empty state.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its
