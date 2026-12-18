@@ -1,5 +1,5 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -8,6 +8,7 @@ import { every } from '#core/schedule.mjs';
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
 import { DELIVER_EVERY_MS, FILES_QUEUE_NS, QUEUE_MS } from './constants.mjs';
+import { pinDirectory } from './directory.mjs';
 import { requesterAllowed } from './requester.mjs';
 import { keepStaged, queuedFile } from './transfer.mjs';
 
@@ -138,7 +139,10 @@ const removeQueued = async (ctx, entry) => {
   );
 
   if (removed) {
-    await rm(queuedFile(ctx, entry.id), { force: true });
+    const file = queuedFile(ctx, entry.id);
+    await using stack = new AsyncDisposableStack();
+    const dir = await pinDirectory(stack, dirname(file), true);
+    await rm(join(dir, basename(file)), { force: true });
   }
 
   return removed;
@@ -281,7 +285,13 @@ const deliverOne = async (ctx, entry, deliver) => {
  * @returns {Promise<void>}
  */
 const removeOrphans = async (ctx, drops) => {
-  const dir = dirname(queuedFile(ctx, 'x'));
+  await using stack = new AsyncDisposableStack();
+  const dir = await pinDirectory(stack, dirname(queuedFile(ctx, 'x'))).catch(
+    () => null
+  );
+  if (!dir) {
+    return;
+  }
   const names = await readdir(dir).catch(() => []);
   const queued = new Set(drops.map(entry => entry.id));
 
@@ -290,10 +300,10 @@ const removeOrphans = async (ctx, drops) => {
       continue;
     }
 
-    const info = await lstat(queuedFile(ctx, name)).catch(() => null);
+    const info = await lstat(join(dir, name)).catch(() => null);
 
     if (info?.isFile() && ctx.clock.now() - info.mtimeMs > ORPHAN_MS) {
-      await rm(queuedFile(ctx, name), { force: true });
+      await rm(join(dir, name), { force: true });
     }
   }
 };

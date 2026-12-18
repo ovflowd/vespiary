@@ -102,6 +102,7 @@ const testApiKey = async (adapter, doFetch, key) => {
   const host = new URL(check.url).host;
   try {
     const response = await doFetch(check.url, {
+      redirect: 'error',
       headers: check.headers(key),
       signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
     });

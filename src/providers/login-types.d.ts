@@ -21,6 +21,7 @@ export interface LoginFlow {
   tty: boolean;
   /** Hosts a verification link may point at; any other link is ignored */
   urlHosts: string[];
+  exactHost?: boolean;
   /** Text the code follows (device flows), and the code itself */
   userCodeAfter?: RegExp;
   userCode?: RegExp;

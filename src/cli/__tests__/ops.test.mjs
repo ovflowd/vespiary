@@ -73,6 +73,7 @@ before(async () => {
       people: [],
       accounts: [],
       settings: {
+        executor: { signing: { socket: join(scratch.dir, 'missing.sock') } },
         providers: {
           claude: { command: '/nonexistent/claude' },
           codex: { command: '/nonexistent/codex' },

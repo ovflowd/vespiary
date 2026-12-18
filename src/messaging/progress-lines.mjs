@@ -2,6 +2,7 @@ import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
 import { orchestratorOf } from '#services/events-log.mjs';
+import { publicEventData } from '#services/logs.mjs';
 
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
@@ -184,7 +185,7 @@ const jobTitle = async (services, id) => {
  * job
  */
 const jobLabel = async (services, event) => {
-  const data = /** @type {EventData} */ (event.data);
+  const data = /** @type {EventData} */ (publicEventData(event.data));
   const jobId = typeof data.jobId === 'string' ? data.jobId : null;
 
   if (
@@ -228,7 +229,7 @@ export const createLineWriter = services => {
    * @returns {ProgressLine | null} The line, or null for a repeat
    */
   const orchestratorState = event => {
-    const data = /** @type {EventData} */ (event.data);
+    const data = /** @type {EventData} */ (publicEventData(event.data));
     const state = String(data.state ?? 'unknown');
     const id = orchestratorOf(event);
 
@@ -250,7 +251,7 @@ export const createLineWriter = services => {
   };
 
   return async event => {
-    const data = /** @type {EventData} */ (event.data);
+    const data = /** @type {EventData} */ (publicEventData(event.data));
 
     if (event.type === 'orchestrator.state') {
       return orchestratorState(event);

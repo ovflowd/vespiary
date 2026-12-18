@@ -40,6 +40,7 @@ const postApproval = ({ url, token, approval, fetch: fetchImpl }) => {
   endpoint.searchParams.set('wait', String(approval.timeoutSec));
 
   return fetchImpl(endpoint, {
+    redirect: 'error',
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,

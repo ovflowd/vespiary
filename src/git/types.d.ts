@@ -163,6 +163,7 @@ export type FetchLike = (
   url: string,
   init?: {
     method?: string;
+    redirect?: RequestRedirect;
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;

@@ -196,6 +196,18 @@ const testAccountRoute = async (ctx, request) => {
 };
 
 /**
+ * Labels can be shared by tokens and passkeys. Bind sign-ins to the caller
+ * that started them and keep the label for the audit log.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} The sign-in owner key
+ */
+const deviceOwner = request => {
+  const auth = authOf(request);
+  return `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`;
+};
+
+/**
  * Starts a device sign-in (admin): Vespiary's own, or gh or glab's.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -208,10 +220,14 @@ const startDevice = async (ctx, request, reply) => {
   const hostType = /** @type {'github' | 'gitlab'} */ (
     hostTypeOf(body.host, body.hostType)
   );
-  const session = await ctx.devices.start(authOf(request).actor, {
-    ...body,
-    hostType,
-  });
+  reply.header('cache-control', 'no-store');
+  const session = await ctx.devices.start(
+    { key: deviceOwner(request), actor: authOf(request).actor },
+    {
+      ...body,
+      hostType,
+    }
+  );
   reply.status(201);
 
   return session;
@@ -222,12 +238,14 @@ const startDevice = async (ctx, request, reply) => {
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
  * @returns {Promise<unknown>} The session
  */
-const pollDevice = (ctx, request) => {
+const pollDevice = (ctx, request, reply) => {
+  reply.header('cache-control', 'no-store');
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.devices.pollNow(id, authOf(request).actor);
+  return ctx.devices.pollNow(id, deviceOwner(request));
 };
 
 /**
@@ -244,7 +262,7 @@ const deviceQr = (ctx, request, reply) => {
   const { format } = validate(signInQrQuery, request.query, 'query');
   reply.header('cache-control', 'no-store');
 
-  return signInQr(ctx.devices.link(id, authOf(request).actor), format);
+  return signInQr(ctx.devices.link(id, deviceOwner(request)), format);
 };
 
 /**
@@ -257,7 +275,7 @@ const deviceQr = (ctx, request, reply) => {
 const cancelDevice = (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.devices.cancel(id, authOf(request).actor);
+  return ctx.devices.cancel(id, deviceOwner(request));
 };
 
 /**

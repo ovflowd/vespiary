@@ -76,6 +76,7 @@ const getJson = async (api, path) => {
 
   try {
     response = await api.fetch(`${api.base}${path}`, {
+      redirect: 'error',
       method: 'GET',
       headers: {
         accept: 'application/json',

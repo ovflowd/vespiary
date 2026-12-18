@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden, notFound } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { openNoFollow, isNotFound } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 
 import {
@@ -15,6 +14,12 @@ import {
   MAX_LS_DEPTH,
   MAX_LS_ENTRIES,
 } from './constants.mjs';
+import {
+  pinChild,
+  pinDirectory,
+  requireAnchoredWalk,
+  supportsAnchoredWalk,
+} from './directory.mjs';
 import {
   deniedBy,
   isInside,
@@ -63,19 +68,71 @@ const realOrSelf = async path => {
 };
 
 /**
- * The sha256 of a file, read as a stream.
+ * The sha256 of an open file, read from its start.
  *
- * @param {string} path - The file
+ * @param {import('node:fs/promises').FileHandle} handle - The file
  * @returns {Promise<string>} The hex digest
  */
-export const sha256File = async path => {
+export const sha256Of = async handle => {
   const hash = createHash('sha256');
 
-  for await (const chunk of createReadStream(path)) {
+  for await (const chunk of handle.createReadStream({
+    start: 0,
+    autoClose: false,
+  })) {
     hash.update(chunk);
   }
 
   return hash.digest('hex');
+};
+
+/**
+ * Opens only the regular file that was inspected.
+ *
+ * @param {string} path - Path to open
+ * @param {import('node:fs').Stats} [expected] - Earlier inspection
+ * @returns {Promise<import('node:fs/promises').FileHandle>} Owned handle
+ */
+export const openRegular = async (path, expected) => {
+  await using stack = new AsyncDisposableStack();
+  let before = expected;
+  if (!before) {
+    before = await lstat(path);
+  }
+  if (!before.isFile()) {
+    throw forbidden('not a regular file');
+  }
+  const opened = await openNoFollow(path, 'file');
+  if (!opened) {
+    throw forbidden('not a regular file');
+  }
+  const handle = stack.use(opened.handle);
+  const info = await handle.stat();
+  if (
+    before.dev !== info.dev ||
+    before.ino !== info.ino ||
+    before.size !== info.size ||
+    before.mtimeMs !== info.mtimeMs
+  ) {
+    throw conflict('file changed while opening');
+  }
+  stack.move();
+  return handle;
+};
+
+/**
+ * Hashes a regular file without following a replacement link.
+ *
+ * @param {string} path - File path
+ * @returns {Promise<string>} Digest
+ */
+export const sha256File = async path => {
+  await using stack = new AsyncDisposableStack();
+  const parent = await pinDirectory(stack, dirname(path));
+  await using file = await openRegular(join(parent, basename(path)));
+  const digest = await sha256Of(file);
+
+  return digest;
 };
 
 /**
@@ -197,6 +254,14 @@ export const describeRoot = async (state, root) => {
     state.limits.maxFileBytes
   );
   const base = { name: root.name, mode: root.mode, maxFileBytes };
+  if (!supportsAnchoredWalk()) {
+    return {
+      ...base,
+      real: null,
+      problem: 'shared roots require Linux with /proc/self/fd',
+    };
+  }
+
   let real;
 
   try {
@@ -230,6 +295,7 @@ export const describeRoot = async (state, root) => {
  * @returns {Promise<SharedRoot & { real: string }>} The root
  */
 export const rootFor = async (state, name, modes) => {
+  requireAnchoredWalk();
   const configured = state.config.roots.find(root => root.name === name);
 
   if (!configured) {
@@ -256,10 +322,11 @@ export const rootFor = async (state, name, modes) => {
  * @param {ShareState} state - The share
  * @param {SharedRoot & { real: string }} root - The root
  * @param {string} path - The path relative to it
- * @returns {Promise<{ real: string, rel: string }>} The resolved path and
- * the relative one
+ * @param {AsyncDisposableStack} stack - Lifetime of the lookup
+ * @returns {Promise<{ real: string, rel: string, atRoot: boolean, info: import('node:fs').Stats }>}
+ * The pinned lookup and its metadata
  */
-export const resolveIn = async (state, root, path) => {
+export const resolveIn = async (state, root, path, stack) => {
   const { paths, platform, deny } = state;
   const segments = relativeSegments(path, platform);
   const pattern = deniedBy(segments, deny, platform);
@@ -268,6 +335,7 @@ export const resolveIn = async (state, root, path) => {
     throw forbidden(`the path matches the deny pattern ${pattern}`);
   }
 
+  let parent = await pinDirectory(stack, root.real);
   let real;
 
   try {
@@ -280,12 +348,13 @@ export const resolveIn = async (state, root, path) => {
     throw error;
   }
 
-  if (!isInside(root.real, real, platform)) {
+  const relative = paths.relative(root.real, real);
+  const names = relative.split(paths.sep).filter(Boolean);
+  if (names.includes('..') || paths.isAbsolute(relative)) {
     throw forbidden('the path leads outside its root');
   }
 
-  const realSegments = paths.relative(root.real, real).split(paths.sep);
-  const linked = deniedBy(realSegments.filter(Boolean), deny, platform);
+  const linked = deniedBy(names, deny, platform);
 
   if (linked) {
     throw forbidden(`the path matches the deny pattern ${linked}`);
@@ -297,7 +366,15 @@ export const resolveIn = async (state, root, path) => {
     throw forbidden("the path leads to Vespiary's own files");
   }
 
-  return { real, rel: segments.join('/') };
+  const leaf = names.pop();
+  for (const name of names) {
+    parent = await pinChild(stack, paths.join(parent, name));
+  }
+  const target = leaf ? paths.join(parent, leaf) : parent;
+  // Only the pinned root itself can be a procfs descriptor link.
+  const inspect = !leaf && process.platform === 'linux' ? stat : lstat;
+  const info = await inspect(target);
+  return { real: target, atRoot: !leaf, info, rel: segments.join('/') };
 };
 
 /**
@@ -336,8 +413,10 @@ export const walk = async (state, { dir, rel, depth, entries }) => {
     entries.push({ path, type, size: info.size, mtime: info.mtimeMs });
 
     if (type === 'dir' && depth > 1) {
+      await using stack = new AsyncDisposableStack();
+      const child = await pinChild(stack, full, info);
       const more = await walk(state, {
-        dir: full,
+        dir: child,
         rel: path,
         depth: depth - 1,
         entries,

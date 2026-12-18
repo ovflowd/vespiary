@@ -151,11 +151,11 @@ const runSetup = async (run, supervisor) => {
 };
 
 /**
- * Records the agent's pid next to the wrapper's at once: if the wrapper dies,
- * the daemon needs it to stop the agent.
+ * Records the agent group leader so the daemon can also reap a verified
+ * group after wrapper failure.
  *
  * @param {WrapperRun} run - The launch
- * @param {ChildProcess} child - The agent
+ * @param {ChildProcess} child - The agent group leader
  * @returns {Promise<void>}
  */
 const writeAgentPid = async (run, child) => {

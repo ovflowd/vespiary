@@ -1,18 +1,12 @@
 import { createHash } from 'node:crypto';
-import {
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 
 import { conflict, invalid, notFound } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound, readTextFile } from '#core/fs.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { ALLOWED_FETCH_MS, HOLD_MS, MAX_FETCH_HOLDS } from './constants.mjs';
+import { pinDirectory } from './directory.mjs';
 import { INBOX, landDrop, openCheckedPart } from './drops.mjs';
 import { checkDropName } from './guard.mjs';
 import { refund, rootFor, spend, usedBytes } from './roots.mjs';
@@ -56,7 +50,10 @@ const expired = (hold, now) =>
  */
 const readRecord = async path => {
   try {
-    const text = await readFile(path, 'utf8');
+    const text = await readTextFile(path);
+    if (text === null) {
+      return null;
+    }
 
     return JSON.parse(text);
   } catch (error) {
@@ -172,6 +169,18 @@ const currentDrops = async state => {
 };
 
 /**
+ * Keeps the same private directory through claim, decision and cleanup.
+ *
+ * @param {AsyncDisposableStack} stack - Lifetime of the operation
+ * @param {ShareState} state - The share
+ * @returns {Promise<ShareState>} Per-operation paths with shared locks
+ */
+const pinHolds = async (stack, state) => {
+  const heldDir = await pinDirectory(stack, state.options.heldDir, true);
+  return { ...state, options: { ...state.options, heldDir } };
+};
+
+/**
  * Every hold still current, oldest first; the ones that are over are
  * removed on the way.
  *
@@ -179,9 +188,11 @@ const currentDrops = async state => {
  * @returns {Promise<Hold[]>} The holds
  */
 export const listHolds = async state => {
-  const drops = await currentDrops(state);
+  await using stack = new AsyncDisposableStack();
+  const pinned = await pinHolds(stack, state);
+  const drops = await currentDrops(pinned);
 
-  return [...drops, ...currentFetches(state)].toSorted((a, b) => a.at - b.at);
+  return [...drops, ...currentFetches(pinned)].toSorted((a, b) => a.at - b.at);
 };
 
 /**
@@ -194,15 +205,18 @@ export const listHolds = async state => {
  * @returns {Promise<Hold>} The hold
  */
 const keepDrop = async (state, drop) => {
-  const drops = await currentDrops(state);
+  await using stack = new AsyncDisposableStack();
+  const pinned = await pinHolds(stack, state);
+  const drops = await currentDrops(pinned);
   const waiting = drops.reduce((sum, hold) => sum + hold.size, 0);
-  const used = await usedBytes(state, drop.root.real);
+  const inbox = await pinDirectory(stack, drop.root.real);
+  const used = await usedBytes(pinned, inbox);
 
-  if (used + waiting + drop.size > state.limits.inboxQuotaBytes) {
+  if (used + waiting + drop.size > pinned.limits.inboxQuotaBytes) {
     throw conflict(`root ${drop.root.name} is over its quota`);
   }
 
-  spend(state, drop.size);
+  spend(pinned, drop.size);
 
   /** @type {Hold} */
   const hold = {
@@ -213,19 +227,19 @@ const keepDrop = async (state, drop) => {
     size: drop.size,
     sha256: drop.sha256,
     mtime: null,
-    at: state.clock.now(),
+    at: pinned.clock.now(),
     allowedUntil: null,
   };
 
   try {
-    await mkdir(state.options.heldDir, { recursive: true, mode: 0o700 });
-    await rename(drop.part, holdFile(state, hold.id, 'part'));
-    await writeFile(holdFile(state, hold.id, 'json'), JSON.stringify(hold), {
+    await rename(drop.part, holdFile(pinned, hold.id, 'part'));
+    await writeFile(holdFile(pinned, hold.id, 'json'), JSON.stringify(hold), {
+      flag: 'wx',
       mode: 0o600,
     });
   } catch (error) {
-    refund(state, drop.size);
-    await removeDrop(state, hold.id);
+    refund(pinned, drop.size);
+    await removeDrop(pinned, hold.id);
 
     throw error;
   }
@@ -450,8 +464,10 @@ export const acceptHold = async (state, id) => {
     return allowed;
   }
 
-  const hold = await claimDrop(state, id);
-  const landed = await landHeld(state, hold);
+  await using stack = new AsyncDisposableStack();
+  const pinned = await pinHolds(stack, state);
+  const hold = await claimDrop(pinned, id);
+  const landed = await landHeld(pinned, hold);
 
   return landed;
 };
@@ -473,9 +489,11 @@ export const rejectHold = async (state, id) => {
     return claimFetch(state, id);
   }
 
-  const hold = await claimDrop(state, id);
+  await using stack = new AsyncDisposableStack();
+  const pinned = await pinHolds(stack, state);
+  const hold = await claimDrop(pinned, id);
 
-  await removeDrop(state, id);
+  await removeDrop(pinned, id);
 
   return hold;
 };

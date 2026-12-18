@@ -170,7 +170,7 @@ const sendTo = async (target, { method, path, options }) => {
     headers.authorization = `Bearer ${target.token}`;
   }
 
-  return fetch(`${target.url}${full}`, init);
+  return fetch(`${target.url}${full}`, { ...init, redirect: 'error' });
 };
 
 /**

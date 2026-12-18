@@ -6,6 +6,7 @@ import {
   levelName,
   levelOf,
 } from '#services/log-levels.mjs';
+import { publicEventData } from '#services/logs.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
@@ -71,7 +72,9 @@ const frame = event => ({
     subject: event.subjectKind
       ? { kind: event.subjectKind, id: event.subjectId }
       : null,
-    data: event.data,
+    data: event.type.startsWith(PRIVATE_PREFIX)
+      ? event.data
+      : publicEventData(event.data),
     level: levelName(event.level ?? levelOf(event.type, event.data)),
     category: categoryOf(event.type),
   },

@@ -10681,7 +10681,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -10990,7 +10990,7 @@
           "Git"
         ],
         "summary": "Start a device sign-in",
-        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
+        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11005,7 +11005,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -11343,7 +11343,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {

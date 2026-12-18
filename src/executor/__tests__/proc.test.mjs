@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  verifiedProcess,
   isProcessAlive,
   parseProcStat,
   processStartTime,
@@ -67,15 +68,17 @@ describe('processTree', () => {
 });
 
 describe('isProcessAlive', () => {
-  it('tells a live process from a recycled pid', async t => {
-    const start = await processStartTime(process.pid);
-    if (start === null) {
-      t.skip('no /proc');
-      return;
+  it('never verifies a persisted pid with a missing start time', async () => {
+    for (const start of [null, undefined]) {
+      const verified = await verifiedProcess(process.pid, start);
+      assert.equal(verified, false);
     }
+  });
+  it('tells a live process from a recycled pid', async () => {
+    const start = await processStartTime(process.pid);
     const self = await isProcessAlive(process.pid, start);
     assert.equal(self, true);
-    const reused = await isProcessAlive(process.pid, start + 1);
+    const reused = await isProcessAlive(process.pid, (start ?? 0) + 1);
     assert.equal(reused, false);
     const none = await isProcessAlive(0, null);
     assert.equal(none, false);

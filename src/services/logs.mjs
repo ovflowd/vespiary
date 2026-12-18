@@ -1,3 +1,4 @@
+import { MAX_REDACT_DEPTH } from '#core/constants.mjs';
 import { redactDeep } from '#core/logger.mjs';
 
 import {
@@ -49,8 +50,8 @@ const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
 });
 
 /** A URL's `user:password@`, and its query and fragment. */
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
-const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
+const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#]+@/gi;
+const URL_QUERY = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s?#]+)[?#]\S*/gi;
 const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 
 /** `token <value>`, as GitHub's authorization header has it. */
@@ -58,14 +59,14 @@ const TOKEN_HEADER = /\b(token)\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi;
 
 /** `NAME=value` where the name looks like a credential's. */
 const SECRET_ASSIGNMENT =
-  /\b(\w*(?:token|secret|key|password|passwd|credential)\w*)=[^\s&;,]+/gi;
+  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&;,]+)/gi;
 
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
-/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
+/** Token formats known by their prefix, including Vespiary bearer tokens. */
 const KNOWN_TOKENS =
-  /\b(?:(?:gh[pousr]_|github_pat_)\w+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|gh[pousr]_|github_pat_|glpat-|gloas-|hf_)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
 
 /**
  * A string with credentials in URLs, authorization headers, credential-like
@@ -77,6 +78,11 @@ const KNOWN_TOKENS =
  */
 export const scrubText = (text, max = MAX_LOG_TEXT) => {
   const clean = text
+    .replaceAll(
+      /\b(authorization|cookie)["']?[ \t]*:[^\r\n]*/gi,
+      '$1: [redacted]'
+    )
+    .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
@@ -89,32 +95,50 @@ export const scrubText = (text, max = MAX_LOG_TEXT) => {
 };
 
 /**
+ * Scrubs the label separately to preserve token and passkey actor prefixes.
+ *
+ * @param {string} actor - Audit identity
+ * @returns {string} The identity with its label scrubbed
+ */
+export const scrubActor = actor => {
+  const prefix = /^(?:token|passkey):/.exec(actor)?.[0] ?? '';
+
+  return prefix + scrubText(actor.slice(prefix.length), Infinity);
+};
+
+/**
  * Bounds a value for the log: strings scrubbed and clipped, arrays and depth
  * cut short.
  *
  * @param {unknown} value - The value, redacted already
  * @param {number} [depth] - How deep the recursion already is
+ * @param {boolean} [clip] - Limit the size of new log records only
  * @returns {unknown} The bounded copy
  */
-const bound = (value, depth = 0) => {
+const bound = (value, depth = 0, clip = true) => {
   if (typeof value === 'string') {
-    return scrubText(value);
+    return scrubText(value, clip ? MAX_LOG_TEXT : Infinity);
   }
 
   if (value === null || typeof value !== 'object') {
     return value;
   }
 
-  if (depth >= MAX_LOG_DEPTH) {
+  if (depth >= (clip ? MAX_LOG_DEPTH : MAX_REDACT_DEPTH)) {
     return '[…]';
   }
 
   if (Array.isArray(value)) {
-    return value.slice(0, MAX_LOG_ITEMS).map(item => bound(item, depth + 1));
+    return (clip ? value.slice(0, MAX_LOG_ITEMS) : value).map(item =>
+      bound(item, depth + 1, clip)
+    );
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, bound(item, depth + 1)])
+    Object.entries(value).map(([key, item]) => [
+      key,
+      bound(item, depth + 1, clip),
+    ])
   );
 };
 
@@ -127,6 +151,33 @@ const bound = (value, depth = 0) => {
  */
 export const safeLogData = data =>
   /** @type {Record<string, unknown>} */ (bound(redactDeep(data)));
+
+/**
+ * Scrubs existing events without truncating lists used for project filtering.
+ *
+ * @param {Record<string, unknown>} data - Stored or live data
+ * @returns {Record<string, unknown>} Safe fields
+ */
+export const publicEventData = data =>
+  /** @type {Record<string, unknown>} */ (bound(redactDeep(data), 0, false));
+
+/**
+ * Protects free text on the event bus and when replaying old rows.
+ *
+ * @param {string} type - Event name
+ * @param {Record<string, unknown>} data - Event payload
+ * @returns {Record<string, unknown>} The payload for delivery
+ */
+export const deliveryData = (type, data) =>
+  [
+    'job.progress',
+    'alert',
+    'job.failed',
+    'job.requeued',
+    'job.parked',
+  ].includes(type)
+    ? publicEventData(data)
+    : data;
 
 /**
  * Records an event written for the log alone (a tunnel going down, a janitor
@@ -310,7 +361,7 @@ const fromEvent = row => {
       ? { kind: row.subject_kind, id: row.subject_id ?? '' }
       : null,
     actor: null,
-    data: fromJson(row.data, {}),
+    data: publicEventData(fromJson(row.data, {})),
   };
 };
 
@@ -328,14 +379,14 @@ const fromAudit = row => {
     source: 'audit',
     sourceId: row.id,
     at: Number(row.at),
-    type: row.action,
+    type: scrubText(row.action, Infinity),
     category: 'admin',
     level: levelName(level),
     severity: level,
     nodeId: null,
-    subject: row.target ? { kind: 'target', id: row.target } : null,
-    actor: { name: row.actor, via: row.via },
-    data: fromJson(row.data, {}),
+    subject: row.target ? { kind: 'target', id: scrubText(row.target) } : null,
+    actor: { name: scrubActor(row.actor), via: scrubText(row.via, Infinity) },
+    data: publicEventData(fromJson(row.data, {})),
   };
 };
 
@@ -480,17 +531,42 @@ const newestFirst = (one, other) => {
  */
 const list = async (deps, query = {}) => {
   const limit = clampLimit(query.limit, LOG_PAGE, MAX_LOG_PAGE);
-  const cursor = parseCursor(query.before);
-  const events = await readEvents(deps, query, cursor, limit + 1);
-  const audit = await readAudit(deps, query, cursor, limit + 1);
-  const merged = [...events, ...audit].toSorted(newestFirst);
-  const entries = merged.slice(0, limit);
-  const last = entries.at(-1);
+  let cursor = parseCursor(query.before);
+  const text = query.q?.toLowerCase();
+  const batch = text ? MAX_LOG_PAGE : limit + 1;
+  /** @type {LogEntry[]} */
+  const entries = [];
 
-  return {
-    entries,
-    next: merged.length > limit && last ? cursorOf(last) : null,
-  };
+  // A raw match inside a secret must not produce an entry or a next cursor.
+  for (;;) {
+    const events = await readEvents(deps, query, cursor, batch);
+    const audit = await readAudit(deps, query, cursor, batch);
+    const merged = [...events, ...audit].toSorted(newestFirst);
+    const page = merged.slice(0, batch);
+    for (const entry of page) {
+      if (
+        text &&
+        ![
+          entry.type,
+          JSON.stringify(entry.data),
+          entry.actor?.name,
+          entry.source === 'audit' ? entry.subject?.id : null,
+        ].some(field => field?.toLowerCase().includes(text))
+      ) {
+        continue;
+      }
+      const last = entries.at(-1);
+      if (last && entries.length === limit) {
+        return { entries, next: cursorOf(last) };
+      }
+      entries.push(entry);
+    }
+    const last = page.at(-1);
+    if (!last || page.length < batch) {
+      return { entries, next: null };
+    }
+    cursor = parseCursor(cursorOf(last));
+  }
 };
 
 /**

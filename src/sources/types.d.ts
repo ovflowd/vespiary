@@ -296,6 +296,7 @@ export type FetchLike = (
     method?: string;
     headers?: Record<string, string>;
     body?: string;
+    redirect?: RequestRedirect;
     signal?: AbortSignal;
   }
 ) => Promise<Response>;

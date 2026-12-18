@@ -228,6 +228,29 @@ describe('model manager', () => {
     hanging.stop();
   });
 
+  it('blocks redirects on runtime reads, pulls and deletes and scrubs failures', async () => {
+    /** @type {Array<RequestRedirect | undefined>} */
+    const redirects = [];
+    const models = manager({
+      platform: 'darwin',
+      arch: 'arm64',
+      fetch: async (_url, init) => {
+        redirects.push(init?.redirect);
+        return new Response('Bearer hidden123', { status: 500 });
+      },
+    });
+    const input = { runtime: /** @type {const} */ ('ollama'), model: 'a:1b' };
+    await models.pull(input);
+    await new Promise(resolve => setImmediate(resolve));
+    const listed = await models.list();
+    await assert.rejects(
+      models.remove(input),
+      error => !String(error).includes('hidden123')
+    );
+    assert.doesNotMatch(JSON.stringify(listed), /hidden123/);
+    assert.deepEqual(redirects, ['error', 'error', 'error', 'error']);
+  });
+
   it('says a runtime is down instead of failing the list', async () => {
     const models = manager({
       fetch: async () => {

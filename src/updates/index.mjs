@@ -60,6 +60,7 @@ const KEPT_HEADERS = [
  */
 const fetchJson = async url => {
   const response = await fetch(url, {
+    redirect: 'error',
     headers: LOOKUP_HEADERS,
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
@@ -83,6 +84,7 @@ const fetchJson = async url => {
  */
 const fetchResponse = async url => {
   const response = await fetch(url, {
+    redirect: 'error',
     headers: LOOKUP_HEADERS,
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
@@ -119,6 +121,7 @@ const fetchResponse = async url => {
  */
 const postJson = async (url, body) => {
   const response = await fetch(url, {
+    redirect: 'error',
     method: 'POST',
     headers: { ...LOOKUP_HEADERS, 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -198,7 +201,7 @@ const removeFile = path => rm(path, { force: true });
  *
  * @returns {UpdatesDeps} The dependencies
  */
-const defaultUpdatesDeps = () => ({
+export const defaultUpdatesDeps = () => ({
   env: process.env,
   execPath: process.execPath,
   argv0: process.argv0,

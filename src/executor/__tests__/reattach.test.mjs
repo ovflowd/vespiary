@@ -12,7 +12,7 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { isProcessAlive, processStartTime } from '../proc.mjs';
+import { processStartTime } from '../proc.mjs';
 import { stateFile } from '../state.mjs';
 
 /** @import { PidInfo } from '../types.d.ts' */
@@ -251,8 +251,10 @@ describe('executor restart', () => {
       },
       { what: 'the stale job to be cleaned up and released' }
     );
-    const alive = await isProcessAlive(pid, reused);
-    assert.ok(alive, 'a process that only reuses the pid is left alone');
+    // /proc can belong to a different PID namespace. Check the actual child.
+    assert.equal(bystander.exitCode, null);
+    assert.equal(bystander.signalCode, null);
+    assert.ok(isAlive(pid), 'a process that only reuses the pid is left alone');
   });
 
   it('requeues a job the daemon was still preparing when it stopped', async t => {

@@ -69,6 +69,7 @@ const requestSignature = async (options, request) => {
 
   const fetchFn = options.fetch ?? ((target, init) => fetch(target, init));
   const response = await fetchFn(`${url.replace(/\/+$/, '')}/api/v1/git/sign`, {
+    redirect: 'error',
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,

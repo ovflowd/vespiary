@@ -1,5 +1,6 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { every } from '#core/schedule.mjs';
+import { deliveryData } from '#services/logs.mjs';
 
 import {
   EVENT_LIST_LIMIT,
@@ -44,7 +45,7 @@ const toEvent = row => ({
   nodeId: row.node_id,
   subjectKind: row.subject_kind ?? null,
   subjectId: row.subject_id ?? null,
-  data: fromJson(row.data, {}),
+  data: deliveryData(row.type, fromJson(row.data, {})),
   level: num(row.level),
 });
 

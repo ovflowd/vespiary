@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 
@@ -383,6 +383,15 @@ describe('dashboard chat', () => {
     const stray = join(webUploadDir(d.daemon.ctx.paths), 'stray.png');
     await writeFile(stray, PNG);
 
+    await unlink(stored.path);
+    await symlink(stray, stored.path);
+    const replaced = await send(
+      owner.headers,
+      'GET',
+      `/uploads/${upload.body.id}`
+    );
+    assert.equal(replaced.status, 404);
+
     const later = Date.now() + 2 * 3_600_000;
     const messaging = await d.services.settings.get('messaging');
     await pruneWebChat(
@@ -559,6 +568,55 @@ describe('dashboard chat', () => {
         ?.runtimes()
         .map(runtime => runtime.id) ?? [];
     assert.equal(ids.at(-1), WEB_CHANNEL_ID);
+  });
+
+  it('keeps global approval details out of project-limited private chats', async () => {
+    await d.services.projects.create({
+      name: 'alpha',
+      sourceKind: 'path',
+      source: '/srv/alpha',
+    });
+    const limited = await signIn('Lia', {
+      roles: ['approver'],
+      permissions: { actions: ['ask', 'approve'], projects: ['alpha'] },
+    });
+    const group = await signIn('Gina', {
+      roles: ['approver'],
+      permissions: { actions: ['approve'], chats: ['group'] },
+    });
+    const channel = await signIn('Chan', {
+      roles: ['approver'],
+      permissions: { actions: ['approve'], channels: ['wa'] },
+    });
+    const owner = await signIn('Oli', { roles: ['owner'] });
+    const approval = await d.services.approvals.create({
+      kind: 'command',
+      summary: 'private command',
+      requestedBy: 'orchestrator',
+    });
+    await module.hub()?.notifyNow({
+      kind: 'approval',
+      ref: approval.ref,
+      text: approval.summary,
+      to: ['Lia', 'Oli', 'Gina', 'Chan'],
+      dm: true,
+    });
+    for (const person of [group, channel]) {
+      const messages = await d.services.webChat.list(person.id);
+      assert.deepEqual(messages, []);
+    }
+    const mine = await d.services.webChat.list(limited.id);
+    const theirs = await d.services.webChat.list(owner.id);
+    assert.equal(theirs.length, 1);
+    assert.deepEqual(mine, []);
+    await send(limited.headers, 'POST', '/messages', {
+      json: { text: `/approve ${approval.ref}` },
+    });
+    const reply = await threadUntil(
+      limited.id,
+      messages => messages.length > 1
+    );
+    assert.match(reply.at(-1).text, /no pending approval/);
   });
 
   it('sends chat events to their own person only, owners included', async () => {

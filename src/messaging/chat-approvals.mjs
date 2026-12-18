@@ -1,4 +1,5 @@
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
+import { effectivePermissions, may } from '#services/permissions.mjs';
 
 import {
   acknowledge,
@@ -110,11 +111,33 @@ export const decide = async (deps, who, approval, approve) => {
 };
 
 /**
+ * A private answer must not confirm refs outside the sender's projects.
+ *
+ * @param {HubDeps} deps - Services
+ * @param {Inbound & {person: Person}} inbound - Sender and channel
+ * @param {Approval | null | undefined} approval - The referenced approval
+ * @returns {Promise<boolean>} Whether this chat may reveal the ref
+ */
+const canReveal = async ({ services }, { message, person }, approval) => {
+  if (!approval) {
+    return false;
+  }
+  if (
+    message.chatKind !== 'dm' ||
+    effectivePermissions(person).projects === null
+  ) {
+    return true;
+  }
+  const project = await services.approvals.projectOf(approval);
+  return may(person, 'approve', { project });
+};
+
+/**
  * Explains an answer that matched no pending approval, when it is clearly meant
  * as one.
  *
  * @param {HubDeps} deps - Services and hub
- * @param {Inbound} inbound - Channel and message
+ * @param {Inbound & {person: Person}} inbound - Channel, sender and message
  * @param {Answer} answer - The answer
  * @returns {Promise<boolean>} True when it was explained, false when the text
  * was ordinary
@@ -126,7 +149,8 @@ const explainMissing = async (deps, inbound, answer) => {
     known = await firstKnown(deps, answer.candidates);
   }
 
-  if (known) {
+  const visible = await canReveal(deps, inbound, known);
+  if (known && visible) {
     await replyTo(deps, inbound, notOpen(known));
 
     return true;
@@ -259,7 +283,8 @@ export const tryApproval = async (deps, inbound, command) => {
     read.candidates.map(ref => byRef.get(ref)).find(Boolean) ??
     (quoted ? byRef.get(quoted.ref) : undefined);
 
-  if (!target) {
+  const visible = await canReveal(deps, inbound, target);
+  if (!target || !visible) {
     return explainMissing(deps, inbound, { ...read, quoted });
   }
 

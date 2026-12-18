@@ -257,6 +257,7 @@ export const downloadFile = async (url, path, maxBytes) => {
 
   try {
     response = await fetch(url, {
+      redirect: 'error',
       signal: AbortSignal.timeout(NODE_DOWNLOAD_TIMEOUT_MS),
     });
   } catch (error) {

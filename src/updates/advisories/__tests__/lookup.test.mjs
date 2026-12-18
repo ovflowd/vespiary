@@ -53,7 +53,7 @@ const online = (options = {}) =>
     posts: {
       [BATCH]: body => {
         if (options.osvDown) {
-          throw new Error('503 Service Unavailable');
+          throw new Error('503 Service Unavailable Bearer hidden123');
         }
 
         return {
@@ -140,7 +140,10 @@ describe('advisory lookup', () => {
     const deps = online({ osvDown: true });
     const cache = await lookUp(deps, { entries: {} }, { now: 0 });
 
-    assert.equal(cache.error, 'api.osv.dev: 503 Service Unavailable');
+    assert.equal(
+      cache.error,
+      'api.osv.dev: 503 Service Unavailable Bearer [redacted]'
+    );
     assert.equal(cache.failedAt, 0);
     assert.equal(cache.entries[CLAUDE.key], undefined);
     assert.equal(cache.entries[NODE.key]?.advisories.length, 2);

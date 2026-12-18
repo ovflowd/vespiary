@@ -43,10 +43,10 @@ export const plainText = text =>
  * that was tampered with cannot send people elsewhere.
  *
  * @param {string} text - The plain output
- * @param {string[]} hosts - The allowed hosts
+ * @param {LoginFlow} flow - The allowed hosts and matching rule
  * @returns {string | null} The link, or null when there is none
  */
-const verificationUrl = (text, hosts) => {
+const verificationUrl = (text, flow) => {
   let found = null;
 
   for (const match of text.matchAll(URL_PATTERN)) {
@@ -58,7 +58,7 @@ const verificationUrl = (text, hosts) => {
 
     const url = URL.parse(candidate);
 
-    if (url && isVendorUrl(url, hosts)) {
+    if (url && isVendorUrl(url, flow.urlHosts, { exact: flow.exactHost })) {
       found = url.href;
     }
   }
@@ -115,7 +115,7 @@ export const readLoginOutput = (flow, raw) => {
   const token = flow.token ? (flow.token.exec(text)?.[1] ?? null) : null;
 
   return {
-    url: verificationUrl(text, flow.urlHosts),
+    url: verificationUrl(text, flow),
     userCode: deviceCode(text, flow),
     wantsCode: flow.pastePrompt ? flow.pastePrompt.test(text) : false,
     succeeded: flow.success?.test(text) ?? false,

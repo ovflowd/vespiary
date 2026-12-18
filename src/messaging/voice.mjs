@@ -79,6 +79,7 @@ const viaOpenAi = async (deps, config, { path, mime }) => {
 
   const base = (config.baseUrl ?? VOICE_OPENAI_BASE).replace(/\/+$/, '');
   const response = await deps.fetch(`${base}/audio/transcriptions`, {
+    redirect: 'error',
     method: 'POST',
     headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
     body: form,

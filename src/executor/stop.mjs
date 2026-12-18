@@ -4,7 +4,7 @@ import { writeFileAtomic } from '#core/fs.mjs';
 
 import { KILL_SLACK_MS, STOP_FILE } from './constants.mjs';
 import { readPid } from './job-files.mjs';
-import { isProcessAlive, signalGroup } from './proc.mjs';
+import { verifiedProcess, signalGroup } from './proc.mjs';
 import { bestEffort, hold, track } from './runtime.mjs';
 
 /** @import { ExecutorRuntime, StopReason, TrackedJob } from './types.d.ts' */
@@ -21,14 +21,14 @@ import { bestEffort, hold, track } from './runtime.mjs';
  * @returns {Promise<void>}
  */
 const signalAlive = async (leader, leaderStart, signal) => {
-  const alive = await isProcessAlive(leader, leaderStart);
+  const alive = await verifiedProcess(leader, leaderStart);
   if (alive) {
     signalGroup(leader, signal);
   }
 };
 
 /**
- * Isolated, the daemon may not signal the agent's processes: it leaves a stop
+ * In isolation or without a verified start time, the daemon leaves a stop
  * request the wrapper polls for (the wrapper escalates to SIGKILL itself, and
  * the unit's cgroup goes when the wrapper exits). Otherwise SIGTERM to the
  * wrapper (it forwards to the agent's group and writes the status), SIGKILL to
@@ -42,7 +42,10 @@ export const signalStop = (runtime, item) => {
     return;
   }
 
-  if (runtime.isolated) {
+  if (
+    runtime.isolated ||
+    (item.pid && !Number.isSafeInteger(item.pid.startTime))
+  ) {
     item.signalled = true;
     const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
     void hold(

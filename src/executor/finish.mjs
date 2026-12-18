@@ -5,6 +5,7 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
@@ -310,7 +311,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setCooldown(accountId, {
           until: cooldownUntil(limit, now),
-          error: `usage limit: ${limit.text.slice(0, RATE_LIMIT_NOTE_CHARS)}`,
+          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS)}`,
         })
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
@@ -358,7 +359,7 @@ const fail = async (runtime, item, status) => {
     : [...events].find(event => causedExit(event, status, stderrTail, killed));
   const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
   const diagnosis = describeFailure(item, status, stderrTail);
-  const failure = resource ?? diagnosis + context;
+  const failure = scrubText(resource ?? diagnosis + context, Infinity);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const limit =

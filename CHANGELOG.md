@@ -418,6 +418,14 @@ Each release's notes are its section of this file (see
 - Systemd jobs default to 6 GiB and 2,048 tasks. The Job page and `jobs show` display usage and
   limits, and say when a job is waiting for memory. Reinstall the agent service to apply the limits.
 
+- Fixed several security issues. Private approval notices respect project permissions and chat
+  limits. Dashboard downloads reject symbolic links, and node transfers reject replaced links.
+  Logs, live events, alerts, audit entries, model errors and tunnel status hide more credentials.
+  Git and Copilot device links must match the sign-in host. Git sign-ins reject mismatched accounts,
+  and cancelling a pending sign-in prevents account storage. Sensitive requests, including update
+  checks and Node.js downloads, refuse redirects. The executor skips signals when it cannot verify
+  a recorded process identity.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
