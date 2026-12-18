@@ -81,10 +81,12 @@ export const SelectedOutOfView = {
     const selected = /** @type {HTMLElement} */ (
       list.querySelector('[aria-selected="true"]')
     );
-    await waitFor(() => expect(list.scrollLeft).toBeGreaterThan(0));
-    const shown = list.getBoundingClientRect();
-    const tab = selected.getBoundingClientRect();
-    await expect(tab.left).toBeGreaterThanOrEqual(shown.left - 1);
-    await expect(tab.right).toBeLessThanOrEqual(shown.right + 1);
+    await waitFor(() => {
+      expect(list.scrollLeft).toBeGreaterThan(0);
+      const shown = list.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      expect(tab.left).toBeGreaterThanOrEqual(shown.left - 1);
+      expect(tab.right).toBeLessThanOrEqual(shown.right + 1);
+    });
   },
 };
