@@ -1,11 +1,10 @@
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-/** @import { StepState } from './steps.mjs' */
 
 /**
- * The drawings of the setup wizard: honeycomb cells that fill as setup
- * progresses, and a small scene per step. They only decorate: every one is
+ * The drawings of the setup wizard: a small scene of honeycomb cells per
+ * step. They only decorate: every one is
  * hidden from assistive technology, and the text says it all. Colours come from
  * the theme through classes in app.css; the CSP allows no style attributes.
  */
@@ -154,64 +153,6 @@ const code = () =>
  */
 const Glyph = ({ glyph, scale, x = 0, y = 0 }) =>
   html`<g transform=${`translate(${x} ${y}) scale(${scale})`}>${glyph}</g>`;
-
-/** Where each step's cell sits in the nest: the done cell in the middle. */
-const NEST = [
-  ['passkey', -120],
-  ['providers', -60],
-  ['accounts', 0],
-  ['project', 60],
-  ['messaging', 120],
-  ['people', 180],
-];
-
-/** Distance between the centres of two neighbouring nest cells. */
-const NEST_STEP = 34;
-
-/**
- * The nest's cells: one per step around the done cell in the middle, each in
- * its step's state.
- *
- * @param {Record<string, StepState>} states - Each step's state
- * @param {(id: string, index: number) => Partial<CellProps>} more - What else
- * a step's cell gets, by its id and place
- * @returns {Markup[]} The cells
- */
-const nestCells = (states, more) => [
-  ...NEST.map(([id, degrees], index) => {
-    const angle = (Number(degrees) * Math.PI) / 180;
-
-    return html`<${Cell}
-      x=${round(NEST_STEP * Math.cos(angle))}
-      y=${round(NEST_STEP * Math.sin(angle))}
-      r=${16}
-      state=${states[id]}
-      ...${more(String(id), index)}
-    />`;
-  }),
-  html`<${Cell}
-    x=${0}
-    y=${0}
-    r=${16}
-    state=${states.done}
-    ...${more('done', NEST.length)}
-  >
-    ${states.done === 'done' ? check() : null}
-  <//>`,
-];
-
-/**
- * The wizard's progress as a nest: one cell per step, filled with honey once
- * the step is done.
- *
- * @param {{ states: Record<string, StepState>, current: string }} props - Each
- * step's state, and the step open now, which a ring marks
- * @returns {Markup} The drawing
- */
-export const Nest = ({ states, current }) =>
-  html`<${Art} name="nest" viewBox="-56 -52 112 108">
-    ${nestCells(states, (id, i) => ({ i, ring: id === current }))}
-  <//>`;
 
 /** The welcome comb's cells: centre, state and place in the loop. */
 const COMB = [
@@ -473,15 +414,13 @@ export const PeopleArt = () =>
 const RAYS = [0, 45, 90, 135, 180, 225, 270, 315];
 
 /**
- * The end of setup: the nest as it stands, lit from the middle out, and a
- * short burst once the hive can run jobs.
+ * The end of setup: once the hive can run jobs, the last cell full of honey
+ * with a check and a short burst; before that, the cell ringed and empty.
  *
- * @param
- * {{ states?: Record<string, StepState>, burst?: boolean }}
- * props - Each step's state, and whether to burst
+ * @param {{ burst?: boolean }} [props] - Whether to burst
  * @returns {Markup} The drawing
  */
-export const DoneArt = ({ states = {}, burst = true }) =>
+export const DoneArt = ({ burst = true } = {}) =>
   html`<${Art} name="done">
     <g transform="translate(100 58)">
       ${(burst ? RAYS : []).map(degrees => {
@@ -492,50 +431,52 @@ export const DoneArt = ({ states = {}, burst = true }) =>
         return html`<path
           class="art-ray"
           pathLength="1"
-          d=${`M${round(54 * cos)} ${round(50 * sin)}L${round(66 * cos)} ${round(60 * sin)}`}
+          d=${`M${round(42 * cos)} ${round(40 * sin)}L${round(54 * cos)} ${round(50 * sin)}`}
         />`;
       })}
-      ${nestCells(states, id => ({
-        i: id === 'done' ? 0 : 1,
-        ring: false,
-        class: 'art-wave',
-      }))}
+      <${Cell}
+        x=${0}
+        y=${0}
+        r=${32}
+        state=${burst ? 'done' : 'current'}
+        class="art-pop"
+      >
+        ${burst ? html`<${Glyph} glyph=${check()} scale=${2.4} />` : null}
+      <//>
     </g>
   <//>`;
 
 /**
- * The end of setup while jobs cannot run yet: the nest, without the burst.
+ * The end of setup while jobs cannot run yet: the cell, empty, without the
+ * burst.
  *
- * @param {{ states?: Record<string, StepState> }} props - Each step's state
  * @returns {Markup} The drawing
  */
-const AlmostArt = ({ states }) => DoneArt({ states, burst: false });
+const AlmostArt = () => DoneArt({ burst: false });
 
 /** The scene of each step. */
-const SCENES =
-  /** @type {Record<string, (props: { states?: Record<string, StepState> }) => Markup>} */ ({
-    welcome: WelcomeArt,
-    code: CodeArt,
-    passkey: PasskeyArt,
-    providers: AgentsArt,
-    accounts: AccountsArt,
-    project: ProjectArt,
-    messaging: ChatArt,
-    people: PeopleArt,
-    done: DoneArt,
-    almost: AlmostArt,
-  });
+const SCENES = /** @type {Record<string, () => Markup>} */ ({
+  welcome: WelcomeArt,
+  code: CodeArt,
+  passkey: PasskeyArt,
+  providers: AgentsArt,
+  accounts: AccountsArt,
+  project: ProjectArt,
+  messaging: ChatArt,
+  people: PeopleArt,
+  done: DoneArt,
+  almost: AlmostArt,
+});
 
 /**
  * The scene of a step, or of a part of the first one.
  *
- * @param {{ scene: string, states?: Record<string, StepState> }} props - The
- * step's id, or `welcome`, `code` or `almost`, and each step's state, which
- * the last step draws
+ * @param {{ scene: string }} props - The step's id, or `welcome`, `code` or
+ * `almost`
  * @returns {Markup} The drawing, or nothing for an unknown scene
  */
-export const StepArt = ({ scene, states }) => {
+export const StepArt = ({ scene }) => {
   const Scene = SCENES[scene];
 
-  return Scene ? html`<${Scene} states=${states} />` : null;
+  return Scene ? html`<${Scene} />` : null;
 };

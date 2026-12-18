@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { DoneArt, hexPoints, Nest, StepArt } from '../art.mjs';
+import { DoneArt, hexPoints, StepArt } from '../art.mjs';
 
 /**
  * Expands a tree of the html tag's output: calls every function component, so
@@ -25,6 +25,27 @@ const elements = node => {
 
   return [node, ...elements(node.props?.children)];
 };
+
+/**
+ * The states of the last step's cells.
+ *
+ * @param {{ burst?: boolean }} props - The drawing's props
+ * @returns {string[]} Each cell's state
+ */
+const doneStates = props =>
+  elements(DoneArt(props))
+    .filter(element => element.props?.class?.split(' ').includes('art-cell'))
+    .map(cell => cell.props['data-state']);
+
+/**
+ * How many rays the last step's drawing bursts with.
+ *
+ * @param {{ burst?: boolean }} props - The drawing's props
+ * @returns {number} The rays
+ */
+const doneRays = props =>
+  elements(DoneArt(props)).filter(element => element.props?.class === 'art-ray')
+    .length;
 
 const SCENES = [
   'welcome',
@@ -60,66 +81,10 @@ describe('setup drawings', () => {
     assert.equal(StepArt({ scene: 'nope' }), null);
   });
 
-  it('gives the nest one cell per step, in each step’s state', () => {
-    const states = /** @type {const} */ ({
-      passkey: 'done',
-      providers: 'done',
-      accounts: 'skipped',
-      project: 'current',
-      messaging: 'todo',
-      people: 'todo',
-      done: 'todo',
-    });
-    const cells = elements(Nest({ states, current: 'project' })).filter(
-      element => element.props?.class?.split(' ').includes('art-cell')
-    );
-    assert.deepEqual(
-      cells.map(cell => cell.props['data-state']),
-      ['done', 'done', 'skipped', 'current', 'todo', 'todo', 'todo']
-    );
-  });
-
-  it('rings only the current step’s cell, done or not', () => {
-    const states = /** @type {const} */ ({
-      passkey: 'done',
-      providers: 'done',
-      accounts: 'done',
-      project: 'todo',
-      messaging: 'todo',
-      people: 'todo',
-      done: 'todo',
-    });
-    const rings = elements(Nest({ states, current: 'accounts' })).filter(
-      element => element.props?.class === 'art-ring'
-    );
-    assert.equal(rings.length, 1);
-  });
-
-  it('draws the last step as setup stands, bursting only when asked', () => {
-    const states = /** @type {const} */ ({
-      passkey: 'done',
-      providers: 'skipped',
-      accounts: 'done',
-      project: 'done',
-      messaging: 'todo',
-      people: 'todo',
-      done: 'current',
-    });
-    const drawn = elements(DoneArt({ states, burst: false }));
-    const cells = drawn.filter(element =>
-      element.props?.class?.split(' ').includes('art-cell')
-    );
-    assert.deepEqual(
-      cells.map(cell => cell.props['data-state']),
-      ['done', 'skipped', 'done', 'done', 'todo', 'todo', 'current']
-    );
-    assert.equal(
-      drawn.filter(element => element.props?.class === 'art-ray').length,
-      0
-    );
-    const rays = elements(DoneArt({ states })).filter(
-      element => element.props?.class === 'art-ray'
-    );
-    assert.equal(rays.length, 8);
+  it('fills the last cell and bursts only when asked', () => {
+    assert.deepEqual(doneStates({}), ['done']);
+    assert.equal(doneRays({}), 8);
+    assert.deepEqual(doneStates({ burst: false }), ['current']);
+    assert.equal(doneRays({ burst: false }), 0);
   });
 });
