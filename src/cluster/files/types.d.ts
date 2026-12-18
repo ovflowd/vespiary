@@ -123,6 +123,11 @@ export interface ShareState {
    * user could write.
    */
   fetchHolds: Map<string, Hold>;
+  /**
+   * Held drops this daemon claimed for a decision: a claimed record that is
+   * not here was left by a daemon that stopped mid-decision.
+   */
+  claims: Set<string>;
   /** The drop being held, so two drops never pass the quota together. */
   holding: ReturnType<typeof import('#core/schedule.mjs').createKeyedLocks>;
   confirm: { drops: boolean; fetches: boolean };

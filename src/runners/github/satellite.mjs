@@ -262,6 +262,26 @@ export const satelliteCiHost = async (ctx, deps, { pool, notInstalled }) => {
 };
 
 /**
+ * Drops the memos (client, runner list) of pools removed since: the
+ * satellites' timer sees every pool, and a memo would otherwise stay
+ * forever.
+ *
+ * @param {Pick<ModuleContext, 'services'>} ctx - The module context
+ * @param {Map<string, unknown>} memos - The memos, by pool id
+ * @returns {Promise<void>}
+ */
+export const forgetRemovedPools = async (ctx, memos) => {
+  const pools = await ctx.services.runners.listPools();
+  const ids = new Set(pools.map(pool => pool.id));
+
+  for (const id of memos.keys()) {
+    if (!ids.has(id)) {
+      memos.delete(id);
+    }
+  }
+};
+
+/**
  * The GitHub pools of satellites. Their slots are driven from here over the
  * satellite's tunnel: the GitHub credential never leaves this store.
  *

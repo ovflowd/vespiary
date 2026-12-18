@@ -171,6 +171,19 @@ describe('sources manager', () => {
 
     const denied = await job('j1', 'denied\n');
     const approval = await t.services.approvals.get(String(denied.approvalId));
+    // A finish that runs again after a crash, before the job settled.
+    const reopened = await proposeWrite(deps, {
+      project,
+      jobId: denied.jobId,
+      title: 'j1',
+      baseCommit: denied.baseCommit,
+      headCommit: denied.headCommit,
+    });
+    assert.equal(reopened?.id, denied.id);
+    const writes = await t.services.sourceWrites.list({
+      projectId: project.id,
+    });
+    assert.equal(writes.length, 1, 'no second write or approval');
     assert.equal(approval.kind, 'source.write');
     assert.match(approval.summary, /Write back to `web:www` for project site/);
     assert.match(approval.summary, /change: `index\.html`/);

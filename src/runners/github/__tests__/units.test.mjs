@@ -87,7 +87,13 @@ describe('GitHub runner units', () => {
     assert.deepEqual(pre, [
       '+/var/lib/vespiary-runners/ci/bin/slot-credential %i',
       '/var/lib/vespiary-runners/ci/bin/slot-prepare %i',
+      // A persistent registration token is gone before any job runs.
+      '+/bin/rm -f -- /run/vespiary-ci/%i.register',
     ]);
+    assert.match(
+      unit,
+      /^Environment=VESPIARY_CI_REGISTER=\/run\/vespiary-ci\/%i\.register$/m
+    );
     assert.match(
       unit,
       /^Environment=VESPIARY_CI_START=\/run\/vespiary-ci\/%i\.start$/m
@@ -194,6 +200,21 @@ describe('GitHub runner units', () => {
       assert.equal(existsSync(given), false);
       const copied = await readFile(join(out, '1.start'), 'utf8');
       assert.equal(copied, 'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n');
+      assert.equal(existsSync(join(out, '1.register')), false);
+
+      // A registration goes to its own file, which the unit deletes before
+      // the listener, and the JIT file from an earlier start is gone.
+      await writeFile(
+        given,
+        'VESPIARY_CI_PERSISTENT=1\nACTIONS_RUNNER_INPUT_TOKEN=AREG\n',
+        { mode: 0o600 }
+      );
+      const registered = run();
+      assert.equal(registered.status, 0, registered.stderr);
+      assert.equal(existsSync(join(out, '1.start')), false);
+      const registration = await readFile(join(out, '1.register'), 'utf8');
+      assert.match(registration, /^ACTIONS_RUNNER_INPUT_TOKEN=AREG$/m);
+      await rm(join(out, '1.register'));
 
       await symlink(secret, given);
       const linked = run();
@@ -260,6 +281,7 @@ describe('GitHub runner units', () => {
       const runner = join(ci, 'cache', '2.339.1');
       const credentials = join(root, 'creds');
       const startFile = join(credentials, 'ci-start');
+      const registerFile = join(credentials, 'ci-register');
       await mkdir(join(runner, 'bin'), { recursive: true });
       await mkdir(join(ci, 'slots', '1'), { recursive: true });
       await mkdir(join(ci, 'events', '1'), { recursive: true });
@@ -272,7 +294,11 @@ describe('GitHub runner units', () => {
       await writeFile(join(runner, 'config.sh'), record, { mode: 0o755 });
       const run = (/** @type {string} */ script) =>
         spawnSync('bash', ['-c', script, 'x', '1'], {
-          env: { PATH: process.env.PATH, VESPIARY_CI_START: startFile },
+          env: {
+            PATH: process.env.PATH,
+            VESPIARY_CI_START: startFile,
+            VESPIARY_CI_REGISTER: registerFile,
+          },
           encoding: 'utf8',
         });
 
@@ -300,8 +326,10 @@ describe('GitHub runner units', () => {
       assert.equal(listenerArgs, 'run\n');
       assert.equal(existsSync(join(root, 'config.sh.env')), false);
 
+      // Root's slot-credential hands a registration as N.register only.
+      await rm(startFile);
       await writeFile(
-        startFile,
+        registerFile,
         renderCiEnv({
           persistent: {
             url: 'https://github.com/acme',

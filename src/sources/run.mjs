@@ -2,6 +2,7 @@ import { VespiaryError } from '#core/errors.mjs';
 import { commandFailure } from '#core/process.mjs';
 
 import { isHostKeyFailure } from './ssh.mjs';
+import { watchPull } from './usage.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { RemoteOp, RunToolOptions } from './types.d.ts' */
@@ -11,7 +12,8 @@ const ERROR_CHARS = 500;
 /**
  * Runs one file-remote tool and throws a VespiaryError when it fails: a
  * changed host key is E_CONFLICT with `details.reason: 'host_key_changed'`,
- * anything else E_UNAVAILABLE with the tool's stderr.
+ * anything else E_UNAVAILABLE with the tool's stderr. With `watch`, a
+ * pull that passes its limits is killed and fails E_INVALID.
  *
  * @param {RemoteOp} op - The tools, the remote and the run files
  * @param {string[]} command - The executable and its leading arguments
@@ -22,19 +24,34 @@ const ERROR_CHARS = 500;
 export const runTool = async (op, command, options) => {
   const [bin = '', ...lead] = command;
   const argv = [...lead, ...options.args];
-  const result = await (options.outFile
-    ? op.tools.stream(bin, argv, {
-        env: options.env,
-        timeoutMs: options.timeoutMs,
-        cwd: op.files.dir,
-        outFile: options.outFile,
-      })
-    : op.tools.run(bin, argv, {
-        env: options.env,
-        input: options.input,
-        timeoutMs: options.timeoutMs,
-        cwd: op.files.dir,
-      }));
+  const watch = options.watch
+    ? watchPull(options.watch, options.watch.limits)
+    : null;
+  const signal = watch?.signal;
+  let result;
+
+  try {
+    result = await (options.outFile
+      ? op.tools.stream(bin, argv, {
+          env: options.env,
+          timeoutMs: options.timeoutMs,
+          cwd: op.files.dir,
+          outFile: options.outFile,
+          signal,
+        })
+      : op.tools.run(bin, argv, {
+          env: options.env,
+          input: options.input,
+          timeoutMs: options.timeoutMs,
+          cwd: op.files.dir,
+          signal,
+        }));
+  } finally {
+    watch?.stop();
+  }
+
+  watch?.check();
+
   const failed = options.failed?.(result) ?? result.code !== 0;
 
   if (!failed) {

@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
@@ -76,6 +83,41 @@ const smbAuthText = (remote, credentials) => {
   }
 
   return `${lines.join('\n')}\n`;
+};
+
+/**
+ * Removes what a run that ended without its `finally` (a crash, a kill)
+ * left: the plaintext keys and passwords in `sources/run/op-*`, and the
+ * trees in `sources/pulls/pull-*`. Only entries last changed before
+ * `before`, the daemon's start, so an operation already under way keeps its
+ * files.
+ *
+ * @param {string} home - The Vespiary home
+ * @param {number} before - The daemon's start, in ms
+ * @returns {Promise<number>} How many entries it removed
+ */
+export const wipeLeftoverRunFiles = async (home, before) => {
+  let removed = 0;
+
+  for (const [folder, prefix] of [
+    ['run', 'op-'],
+    ['pulls', 'pull-'],
+  ]) {
+    const base = join(sourcesDir(home), folder);
+    const names = await readdir(base).catch(() => []);
+
+    for (const name of names) {
+      const full = join(base, name);
+      const info = await lstat(full).catch(() => null);
+
+      if (name.startsWith(prefix) && info && info.mtimeMs < before) {
+        await rm(full, { recursive: true, force: true });
+        removed += 1;
+      }
+    }
+  }
+
+  return removed;
 };
 
 /**

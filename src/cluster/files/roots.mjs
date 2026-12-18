@@ -119,6 +119,7 @@ export const shareState = options => {
     budget: { day: -1, bytes: 0 },
     commits: new Map(),
     fetchHolds: new Map(),
+    claims: new Set(),
     holding: createKeyedLocks(),
     confirm: { ...CONFIRM_DEFAULTS, ...config.confirm },
   };

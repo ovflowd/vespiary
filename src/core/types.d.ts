@@ -69,6 +69,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Written to the command's stdin, which is then closed. */
   input?: string;
+  /** Kills the command when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface OpenedEntry {

@@ -99,6 +99,7 @@ export const runCommand = (command, args, options = {}) => {
       timeout: timeoutMs,
       maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
       windowsHide: true,
+      signal: options.signal,
     },
     (error, stdout, stderr) =>
       resolve(

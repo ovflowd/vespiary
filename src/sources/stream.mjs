@@ -30,6 +30,7 @@ export const runToFile = async (command, args, options) => {
       env: options.env,
       stdio: ['ignore', out.fd, 'pipe'],
       windowsHide: true,
+      signal: options.signal,
     });
     const timer = setTimeout(() => {
       timedOut = true;

@@ -90,11 +90,15 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
-  /** `auth` is added to the environment of clone and fetch. */
+  /**
+   * `auth` is added to the environment of clone and fetch; `before` runs
+   * first, under the project's lock (a file project's snapshot).
+   */
   prepare(
     job: Job,
     project: Project,
-    auth?: Record<string, string>
+    auth?: Record<string, string>,
+    before?: () => Promise<void>
   ): Promise<Workspace>;
   snapshot(commonDir: string | null): Promise<GuardSnapshot | null>;
   repair(input: RepairInput): Promise<string[]>;

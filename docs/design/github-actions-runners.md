@@ -27,10 +27,11 @@ The code is `src/runners/github/`; the user docs are
   checks the Claude and Codex scripts share. Not `LoadCredential=`:
   systemd reads its source as root, following links, from a directory the daemon writes. `slot-run`
   exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener. Persistent runners
-  get `config.sh` inputs from the same credential in `slot-prepare`, and the listener never gets the
-  token. Not an `EnvironmentFile=`: systemd reloads one for every command, so `ExecStopPost=` failed
-  to spawn once the file was deleted, and a daemon-written one would reach root's commands
-  (`LD_PRELOAD`).
+  get `config.sh` inputs in `/run/vespiary-ci/<n>.register` instead, which `slot-prepare` reads and
+  a root `ExecStartPre=+rm` deletes right after, so neither the listener nor any job step can read
+  the registration token. Not an `EnvironmentFile=`: systemd reloads one for every command, so
+  `ExecStopPost=` failed to spawn once the file was deleted, and a daemon-written one would reach
+  root's commands (`LD_PRELOAD`).
 - **Manifest:** `/etc/vespiary/runners.json` gained an optional `github` block (slots, Docker
   mode, architecture, limits), and the Claude orchestrator and slots became optional, so a node can
   run only CI. Each install keeps the other kind's part.

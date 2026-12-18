@@ -5,6 +5,7 @@ import {
   mkdtempDisposable,
   readFile,
   readdir,
+  rename,
   stat as statFile,
   symlink,
   utimes,
@@ -16,7 +17,13 @@ import { describe, it } from 'node:test';
 
 import { createManualClock } from '#test/clock.mjs';
 
-import { ALLOWED_FETCH_MS, FILE_LIMITS, HOLD_MS } from '../constants.mjs';
+import {
+  ALLOWED_FETCH_MS,
+  FILE_LIMITS,
+  HOLD_MS,
+  MAX_FETCH_HOLDS,
+} from '../constants.mjs';
+import { requireAllowedFetch } from '../held.mjs';
 import { createFileHolds, createFileShare, shareState } from '../share.mjs';
 
 /** @import { FileHolds, FileShare, FilesConfig } from '../types.d.ts' */
@@ -804,6 +811,53 @@ describe('file share holds', () => {
     const inbox = await readdir(node.inbox);
 
     assert.deepEqual(inbox, []);
+  });
+
+  it('lists again a drop a stopped daemon left claimed mid-decision', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+
+    await drop(node.share, { name: 'left.txt', data: Buffer.from('left') });
+    const heldDir = join(node.vespiary, 'files', 'staging', 'held');
+    const names = await readdir(heldDir);
+    const [record] = names.filter(name => name.endsWith('.json'));
+    const id = String(record).replace(/\.json$/, '');
+
+    await rename(join(heldDir, `${id}.json`), join(heldDir, `${id}.claimed`));
+    const [listed] = await node.holds.list();
+
+    assert.equal(listed?.id, id);
+    await node.holds.accept(id);
+    const inbox = await readdir(node.inbox);
+
+    assert.deepEqual(inbox, ['left.txt']);
+  });
+
+  it('keeps at most MAX_FETCH_HOLDS fetches waiting, dropping the oldest', async () => {
+    const clock = createManualClock(Date.now());
+    const state = /** @type {any} */ ({ clock, fetchHolds: new Map() });
+
+    for (let i = 0; i <= MAX_FETCH_HOLDS; i += 1) {
+      clock.advance(1);
+      await rejectsWith(
+        requireAllowedFetch(state, {
+          root: 'papers',
+          rel: `f${i}`,
+          size: 1,
+          mtime: 0,
+        }),
+        'E_CONFLICT'
+      );
+    }
+
+    assert.equal(state.fetchHolds.size, MAX_FETCH_HOLDS);
+    const paths = new Set(
+      [...state.fetchHolds.values()].map(hold => hold.path)
+    );
+
+    assert.ok(!paths.has('f0'), 'the oldest went');
+    assert.ok(paths.has(`f${MAX_FETCH_HOLDS}`));
   });
 
   it('decides a drop once when two decisions race', async () => {

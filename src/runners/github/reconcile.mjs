@@ -15,7 +15,11 @@ import {
 } from './constants.mjs';
 import { optionWarnings } from './options.mjs';
 import { backoff, GithubPass, newGithubMemo } from './pass.mjs';
-import { satelliteCiHost, satellitePools } from './satellite.mjs';
+import {
+  forgetRemovedPools,
+  satelliteCiHost,
+  satellitePools,
+} from './satellite.mjs';
 import {
   applyEvents,
   nodeTag,
@@ -587,7 +591,7 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
     /**
      * The pools of satellites whose tunnels this node holds, side by side:
      * one slow satellite does not hold up another's pools. A satellite holds
-     * no tunnels and skips this.
+     * no tunnels and skips this. Memos of pools removed since are dropped.
      *
      * @returns {Promise<void>}
      */
@@ -596,6 +600,7 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
         return;
       }
 
+      await forgetRemovedPools(ctx, memos);
       const pools = await satellitePools(ctx);
       const passes = pools.map(async pool => {
         try {

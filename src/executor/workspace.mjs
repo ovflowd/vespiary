@@ -217,10 +217,15 @@ export const createWorkspaceManager = deps => {
      * @param {Project} project - Its project
      * @param {Record<string, string>} [auth] - The job's git credential, as
      * environment for clone and fetch
+     * @param {() => Promise<void>} [before] - Runs first under the
+     * project's lock: a file project's snapshot commit never races another
+     * job's worktree add
      * @returns {Promise<Workspace>} Where the agent runs
      */
-    prepare(job, project, auth = {}) {
-      return locks.run(project.id, () => {
+    prepare(job, project, auth = {}, before) {
+      return locks.run(project.id, async () => {
+        await before?.();
+
         if (project.sourceKind === 'git') {
           return gitWorkspace(context, job, project, auth);
         }

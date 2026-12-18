@@ -365,7 +365,7 @@ Samba share. What holds:
 - **Credentials stay with the daemon.** Keys and passwords are [secrets](#secrets). For each
   operation the daemon writes the key, an askpass helper for a password, or smbclient's `-A`
   authentication file to a fresh 0600 file under `$VESPIARY_HOME/sources/run/` and removes it when
-  the operation ends; no password is ever in argv or an environment variable. Satellites hold no
+  the operation ends, or at the next start after a crash; no password is ever in argv or an environment variable. Satellites hold no
   secrets, so jobs of file projects run only on standalone and member nodes.
 - **Remote content is untrusted.** Names with `..`, absolute paths, control characters, line or
   paragraph separators, bidi controls, quotes, backslashes or a `.git` component are dropped, as are

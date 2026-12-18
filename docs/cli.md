@@ -323,9 +323,9 @@ from the snapshot, so a file project has no default branch. A snapshot younger t
 `sync.maxAgeMin` (default 5 minutes) is reused; `vespiary projects pull site` pulls now and
 `vespiary projects snapshot site` shows the last pull and what it left out. Symbolic links, unsafe
 names and excluded paths are not kept (sftp never copies a link, so it is not even listed), and a
-pull over `sync.maxBytes` (1 GiB) or `sync.maxFiles` (100,000) is refused once its copy is down; the
-copy itself, excluded paths included, is bounded only by `sync.timeoutSec` (600 seconds), which
-also bounds a write back. Change them with `projects set`, which keeps the other sync options:
+pull over `sync.maxBytes` (1 GiB) or `sync.maxFiles` (100,000) is refused. The copy is stopped as
+soon as what it downloaded, excluded paths included, passes those limits (plus a KiB a file for tar
+headers), and is bounded by `sync.timeoutSec` (600 seconds), which also bounds a write back. Change them with `projects set`, which keeps the other sync options:
 
 ```sh
 vespiary projects set site maxAge 30               # sync.maxAgeMin

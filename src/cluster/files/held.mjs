@@ -12,7 +12,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { randomToken } from '#core/ids.mjs';
 
-import { ALLOWED_FETCH_MS, HOLD_MS } from './constants.mjs';
+import { ALLOWED_FETCH_MS, HOLD_MS, MAX_FETCH_HOLDS } from './constants.mjs';
 import { INBOX, landDrop, openCheckedPart } from './drops.mjs';
 import { checkDropName } from './guard.mjs';
 import { refund, rootFor, spend, usedBytes } from './roots.mjs';
@@ -76,6 +76,8 @@ const readRecord = async path => {
  * @returns {Promise<void>}
  */
 const removeDrop = async (state, id) => {
+  state.claims.delete(id);
+
   for (const ext of /** @type {const} */ (['part', 'json', 'claimed'])) {
     await rm(holdFile(state, id, ext), { force: true });
   }
@@ -100,8 +102,35 @@ const currentFetches = state => {
 };
 
 /**
+ * Puts a claimed record back for the person to decide again, when no
+ * decision of this daemon holds it: a daemon stopped mid-decision left it.
+ *
+ * @param {ShareState} state - The share
+ * @param {string} id - The hold
+ * @returns {Promise<boolean>} True when it is listed again
+ */
+const releaseStaleClaim = async (state, id) => {
+  if (state.claims.has(id)) {
+    return false;
+  }
+
+  try {
+    await rename(holdFile(state, id, 'claimed'), holdFile(state, id, 'json'));
+
+    return true;
+  } catch (error) {
+    if (isNotFound(error)) {
+      return false;
+    }
+
+    throw error;
+  }
+};
+
+/**
  * The held drops still current; the ones past `HOLD_MS` are removed on the
- * way, and so is a claim left by a decision that never finished.
+ * way, and a claim left by a daemon that stopped mid-decision is listed
+ * again.
  *
  * @param {ShareState} state - The share
  * @returns {Promise<Hold[]>} The drops
@@ -130,6 +159,12 @@ const currentDrops = async state => {
       await removeDrop(state, id);
     } else if (name.endsWith('.json')) {
       drops.push(hold);
+    } else {
+      const released = await releaseStaleClaim(state, id);
+
+      if (released) {
+        drops.push(hold);
+      }
     }
   }
 
@@ -261,6 +296,18 @@ export const requireAllowedFetch = async (state, file) => {
   }
 
   if (!same || hold.allowedUntil !== null) {
+    currentFetches(state);
+
+    if (!state.fetchHolds.has(id) && state.fetchHolds.size >= MAX_FETCH_HOLDS) {
+      const oldest = [...state.fetchHolds.values()]
+        .filter(entry => entry.allowedUntil === null)
+        .toSorted((a, b) => a.at - b.at)[0];
+
+      if (oldest) {
+        state.fetchHolds.delete(oldest.id);
+      }
+    }
+
     state.fetchHolds.set(id, {
       id,
       kind: 'fetch',
@@ -292,9 +339,18 @@ export const requireAllowedFetch = async (state, file) => {
 const claimDrop = async (state, id) => {
   const claimed = holdFile(state, id, 'claimed');
 
+  if (state.claims.has(id)) {
+    throw notFound(`no hold ${id} on this node`);
+  }
+
   try {
+    // Marked first: a listing between the rename and the mark would take
+    // the claim for a stale one.
+    state.claims.add(id);
     await rename(holdFile(state, id, 'json'), claimed);
   } catch (error) {
+    state.claims.delete(id);
+
     if (isNotFound(error)) {
       throw notFound(`no hold ${id} on this node`);
     }
@@ -361,6 +417,7 @@ const landHeld = async (state, hold) => {
       holdFile(state, hold.id, 'claimed'),
       holdFile(state, hold.id, 'json')
     ).catch(() => {});
+    state.claims.delete(hold.id);
 
     throw error;
   }
