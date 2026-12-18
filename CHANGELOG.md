@@ -48,15 +48,30 @@ Each release's notes are its section of this file (see
   the server refuses leaves the pool as it was, and say when a running Claude pool keeps its old
   environment secret until the orchestrator restarts.
 
+- Runner units no longer have systemd read, as root, files the daemon or the Claude orchestrator
+  writes, which a compromised daemon could point at another root-only file. Root's new
+  `runner-credential` takes each Claude slot's single-use work order into a root-only spool and
+  reads the orchestrator's environment secret as the daemon, never following a link or waiting on a
+  FIFO; root's new `codex-credential` reads a Codex instance's MCP token the same way and passes its
+  line, and nothing else, to systemd from `/run/vespiary-codex`. Each accepts only a regular,
+  single-link 0600 file of its writer inside a directory it checked belongs to that writer, and
+  copies at most the size it checked. The daemon's flags reach the vendor binaries through
+  `runner-run` and `codex-run`, as the units' users, where an `EnvironmentFile=` also gave them to
+  the Claude units' root commands, and the Claude slots' session reset reads the daemon's
+  `reset.env` as the daemon. GitHub's `slot-credential` shares these checks, and now checks the
+  daemon's directory against the daemon user named at install. A new Claude environment secret
+  takes effect when the orchestrator restarts (`vespiary runners restart <pool>`; sessions keep
+  running). Rerun `sudo vespiary install runners` (and `--kind github`, `--kind codex`) for the new
+  units and scripts; `vespiary runners doctor` flags units and scripts installed before. No unit
+  uses the `%d` specifier any more, so the Claude units load on systemd 250, the oldest the install
+  accepts, where 0.2.0's failed to load.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
 
 Known issue: writing a job's changes back to a Samba project can still follow a symlinked folder on the share out of the project root (SFTP and SCP are fixed). Keep Samba projects read-only, or approve their write-backs only for shares without symlinks, until the fix lands.
 
-- `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
-  units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
-  load.
 - Import a project from a connected Git account, as hosted platforms do: the Projects page's Import
   project dialog, `vespiary projects repos|branches` and `vespiary projects import git:<account>
   <repo>` list the repositories a GitHub (token, OAuth or App), GitLab or Gitea account reaches,

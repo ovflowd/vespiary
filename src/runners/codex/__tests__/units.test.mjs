@@ -77,7 +77,7 @@ describe('codex runner units', () => {
     );
     assert.match(
       unit,
-      /^ExecStart=\/var\/lib\/vespiary-codex\/bin\/codex \$CODEX_ARGS$/m
+      /^ExecStart=\/var\/lib\/vespiary-codex\/bin\/codex-run %i$/m
     );
     assert.match(unit, /^KillSignal=SIGINT$/m);
     assert.match(unit, /^KillMode=mixed$/m);
@@ -178,12 +178,25 @@ describe('codex runner units', () => {
         step => step.kind === 'line' && step.line === 'vespiary-codex-1'
       )
     );
+    for (const script of ['codex-credential', 'codex-run']) {
+      const step = plan.steps.find(
+        item =>
+          item.kind === 'write' &&
+          item.path === `/var/lib/vespiary-codex/bin/${script}`
+      );
+
+      assert.equal(step?.kind === 'write' && step.mode, 0o755, script);
+    }
   });
 
   it('refuses a root under /tmp and other unsafe options', () => {
     assert.throws(() => codexInstallOptions({ root: '/tmp/codex' }), /\/tmp/);
     assert.throws(() => codexInstallOptions({ instances: 0 }), /instances/);
     assert.throws(() => codexInstallOptions({ cpuQuota: 'lots' }), /--cpu/);
+    assert.throws(
+      () => codexInstallOptions({ vespiaryUser: 'x"; rm' }),
+      /not a user name/
+    );
   });
 
   it('ships deploy/systemd copies equal to what it renders', async () => {

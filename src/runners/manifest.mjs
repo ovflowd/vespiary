@@ -142,8 +142,8 @@ export const runnerLayout = ({ root, vespiaryHome }) => ({
   slotWork: n => join(root, 'work', String(n)),
   secretsDir: join(vespiaryHome, 'runners'),
   /**
-   * The environment secret of a kind, written by the daemon and read by
-   * systemd as root into the orchestrator's credentials.
+   * The environment secret of a kind, written by the daemon; root checks
+   * it and copies it for the orchestrator at each start.
    *
    * @param {string} kind - The runner kind
    * @returns {string} The file

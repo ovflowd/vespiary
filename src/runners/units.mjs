@@ -1,6 +1,10 @@
 import { invalid } from '#core/errors.mjs';
 
 import {
+  orchestratorSecretFile,
+  RUNNER_CREDENTIALS_DIR,
+} from './claude/scripts.mjs';
+import {
   ORCHESTRATOR_UNIT,
   RUNNERS_SLICE,
   SLOT_UNIT,
@@ -45,7 +49,10 @@ export const hardening = manifest => [
 
 /**
  * `vespiary-runner-orchestrator@.service`, one per runner kind: the vendor
- * orchestrator, the only process that holds the environment secret.
+ * orchestrator, the only process that holds the environment secret. Root
+ * hands it the secret (`runner-credential`); its flags come from the
+ * daemon's file through `runner-run`, so nothing the daemon writes reaches
+ * a root command.
  *
  * @param {RunnerManifest} manifest - The install
  * @returns {string} The unit
@@ -54,9 +61,10 @@ export const renderOrchestratorUnit = manifest => {
   const layout = runnerLayout(manifest);
 
   return [
-    '# The vendor orchestrator of a remote runner kind (%i). It alone holds the environment secret; for each queued',
-    '# session it runs the spawn-runner hook, which starts one slot with a single-use work order. Rendered by',
-    '# `vespiary install runners`. No dependency on vespiary.service: restarting the daemon never touches runners.',
+    '# The vendor orchestrator of a remote runner kind (%i). It alone holds the environment secret, which root checks and',
+    '# copies for it; for each queued session it runs the spawn-runner hook, which starts one slot with a single-use work',
+    '# order. Rendered by `vespiary install runners`. No dependency on vespiary.service: restarting the daemon never',
+    '# touches runners.',
     '',
     '[Unit]',
     'Description=Vespiary remote runner orchestrator (%i)',
@@ -71,9 +79,12 @@ export const renderOrchestratorUnit = manifest => {
     `Slice=${RUNNERS_SLICE}`,
     `User=${orchestratorOf(manifest).user}`,
     `Group=${orchestratorOf(manifest).user}`,
-    `EnvironmentFile=${layout.orchestratorDir}/%i.env`,
-    `LoadCredential=environment-secret:${manifest.vespiaryHome}/runners/%i/environment-secret`,
-    `ExecStart=${layout.binDir}/%i self-hosted-runner orchestrator --environment-secret-file %d/environment-secret $ORCHESTRATOR_ARGS`,
+    // Not LoadCredential: systemd reads its source as root, following links,
+    // from a directory the daemon writes. Not EnvironmentFile: systemd hands
+    // it to root's commands too.
+    `ExecStartPre=+${layout.binDir}/runner-credential orchestrator %i`,
+    `ExecStart=${layout.binDir}/runner-run orchestrator %i`,
+    `ExecStopPost=+/bin/rm -f -- ${orchestratorSecretFile('%i')}`,
     `StandardOutput=append:${layout.logsDir}/orchestrator-%i.log`,
     'StandardError=inherit',
     'Restart=always',
@@ -93,7 +104,10 @@ export const renderOrchestratorUnit = manifest => {
 
 /**
  * `vespiary-runner@.service`: one slot, one session. Started by the hook with
- * a work order, never restarted: the order is spent once redeemed.
+ * a work order, never restarted: the order is spent once redeemed. Root
+ * moves the order out of the orchestrator user's reach and hands the slot
+ * user a copy (`runner-credential`); the daemon's flags come through
+ * `runner-run`, never as an environment file root's commands would get.
  *
  * @param {RunnerManifest} manifest - The install
  * @param {Pick<InstallOptions, 'memoryMax' | 'cpuQuota'>} limits - Per slot
@@ -104,8 +118,8 @@ export const renderSlotUnit = (manifest, limits) => {
 
   return [
     '# One remote runner slot (%i) as its own user: one claude.ai session, then the slot is reset. Started by the',
-    '# spawn-runner hook with a single-use work order, so the session never holds the environment secret. Rendered',
-    '# by `vespiary install runners`.',
+    '# spawn-runner hook with a single-use work order, which root checks and copies for the slot user, so the session',
+    '# never holds the environment secret. Rendered by `vespiary install runners`.',
     '',
     '[Unit]',
     'Description=Vespiary remote runner slot %i',
@@ -113,20 +127,18 @@ export const renderSlotUnit = (manifest, limits) => {
     'After=network-online.target',
     '',
     '[Service]',
-    // ExecStartPost deletes the order: with `simple` it could run before
-    // the runner has its credential, and systemd 257+ warns of that race.
+    // The start succeeds only once the runner was executed, so the hook
+    // sees the slot busy from then on.
     'Type=exec',
     `Slice=${RUNNERS_SLICE}`,
     `User=${SLOT_USER_PREFIX}%i`,
     `Group=${SLOT_USER_PREFIX}%i`,
-    `EnvironmentFile=${layout.root}/config/slot-%i/runner.env`,
     `Environment=SELF_HOSTED_RUNNER_HOST_CONFIG_DIR=${layout.root}/config/slot-%i`,
     `Environment=HOME=${layout.root}/home/%i`,
     'Environment=DISABLE_AUTOUPDATER=1',
-    `LoadCredential=work-order:${layout.ordersDir}/%i.jwt`,
     `ExecStartPre=+${layout.resetScript} %i pre`,
-    `ExecStart=${layout.binary} self-hosted-runner --environment-secret-file %d/work-order $RUNNER_ARGS`,
-    `ExecStartPost=+/bin/rm -f ${layout.ordersDir}/%i.jwt`,
+    `ExecStartPre=+${layout.binDir}/runner-credential slot %i`,
+    `ExecStart=${layout.binDir}/runner-run slot %i`,
     `ExecStopPost=+${layout.resetScript} %i post`,
     `StandardOutput=append:${layout.logsDir}/slot-%i.log`,
     'StandardError=inherit',
@@ -144,8 +156,10 @@ export const renderSlotUnit = (manifest, limits) => {
 };
 
 /**
- * A slot's drop-in: its own health port may be bound, the daemon's and the
- * other runners' may not, so a session cannot impersonate them.
+ * A slot's drop-in: its rootless Docker (`%U` would name the service
+ * manager's uid, not the slot user's), and its own health port may be
+ * bound, the daemon's and the other runners' may not, so a session cannot
+ * impersonate them.
  *
  * @param {RunnerManifest['slots'][number]} slot - The slot
  * @param {{ portRange: string, daemonPort: number }} ports - The ports
@@ -155,6 +169,8 @@ export const renderSlotUnit = (manifest, limits) => {
 export const renderSlotDropIn = (slot, ports) =>
   [
     '[Service]',
+    `Environment=XDG_RUNTIME_DIR=/run/user/${slot.uid}`,
+    `Environment=DOCKER_HOST=unix:///run/user/${slot.uid}/docker.sock`,
     `SocketBindAllow=tcp:${slot.healthPort}`,
     `SocketBindDeny=tcp:${ports.portRange}`,
     `SocketBindDeny=tcp:${ports.daemonPort}`,
@@ -317,7 +333,8 @@ while read -r n; do
   elif [ "$state" != inactive ]; then
     continue
   fi
-  cp -- "$order_file" "$orders/$n.jwt"
+  # 0600 whatever the vendor's file is: root accepts a work order of that mode only.
+  install -m 0600 -T -- "$order_file" "$orders/$n.jwt"
   printf '%s\\n' "$order_id" >"$orders/$n.order"
   systemctl start --no-block -- "$unit"
   exit 0
@@ -328,15 +345,34 @@ exit 1
 };
 
 /**
+ * The reset script's lines that read whether the daemon keeps a slot's
+ * images: its `reset.env` (KEEP_IMAGES=0 or 1, nothing else is read), read
+ * as the daemon without following a link or waiting on a FIFO, so it can
+ * point root at nothing it could not read itself.
+ *
+ * @param {string} vespiaryUser - The daemon's user
+ * @returns {string} The lines, which set `keep_images`
+ */
+const readKeepImages = vespiaryUser => `keep_images=0
+reset_env=$(setpriv --reuid="$(id -u -- ${vespiaryUser})" --regid="$(id -g -- ${vespiaryUser})" --clear-groups \
+  --no-new-privs -- dd if="$root/config/slot-$n/reset.env" iflag=nofollow,nonblock,count_bytes count=64 status=none \
+  2>/dev/null) || reset_env=
+[ "$reset_env" = KEEP_IMAGES=1 ] && keep_images=1
+`;
+
+/**
  * The script that runs as root before and after each slot session: it ends
  * everything the session left running, removes its containers, files,
  * crontab and MCP token, and resets the home from a root-owned skeleton.
  * One slot serves different people in turn; this is what separates them.
+ * It reads the daemon's `reset.env` as the daemon, never through a link or
+ * a FIFO, as root's credential scripts do.
  *
  * @param {RunnerManifest} manifest - The install
+ * @param {string} vespiaryUser - The daemon's user
  * @returns {string} The script
  */
-export const renderResetScript = manifest => {
+export const renderResetScript = (manifest, vespiaryUser) => {
   const layout = runnerLayout(manifest);
 
   return `#!/bin/bash
@@ -352,12 +388,7 @@ uid=$(id -u -- "$user") || exit 2
 root=${layout.root}
 home=$root/home/$n
 work=$root/work/$n
-keep_images=0
-if [ -r "$root/config/slot-$n/reset.env" ]; then
-  # Written by the daemon: KEEP_IMAGES=0 or 1, nothing else is read.
-  grep -q '^KEEP_IMAGES=1$' "$root/config/slot-$n/reset.env" && keep_images=1
-fi
-sock=/run/user/$uid/docker.sock
+${readKeepImages(vespiaryUser)}sock=/run/user/$uid/docker.sock
 if [ -S "$sock" ]; then
   prune=(system prune --force --volumes)
   [ "$keep_images" = 1 ] || prune+=(--all)
@@ -371,7 +402,10 @@ find /var/tmp /dev/shm /dev/mqueue -xdev -user "$uid" -delete >/dev/null 2>&1 ||
 if [ "$phase" = post ]; then
   # The daemon writes the next session's MCP token while the slot is idle, so only the reset after a session
   # removes it, along with an order a failed start left behind.
-  rm -f -- "$root/config/slot-$n/.claude.json" "${layout.ordersDir}/$n.jwt" "${layout.ordersDir}/$n.order"
+  rm -f -- "$root/config/slot-$n/.claude.json" "${layout.ordersDir}/$n.jwt" "${layout.ordersDir}/$n.order" \
+    "${RUNNER_CREDENTIALS_DIR}/slot-$n.order"
+  # Root's own directory for the order, should runner-credential have stopped halfway.
+  rm -rf -- "$root/spool/slot-$n"
 fi
 # Root keeps the image store only through real directories the slot user owns: a symlink the session left
 # would have the deletes below follow it elsewhere.
@@ -416,7 +450,9 @@ export const renderArgsEnv = (variable, args) =>
   `${variable}=${args.map(quoteEnv).join(' ')}\n`;
 
 /**
- * The environment file of one slot, written by the daemon.
+ * The environment file of one slot, written by the daemon. `runner-run`
+ * reads only its flags; units installed before it load the whole file,
+ * Docker variables included.
  *
  * @param {string[]} args - The runner's flags
  * @param {number} uid - The slot user's uid, for its rootless Docker

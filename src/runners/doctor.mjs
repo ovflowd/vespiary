@@ -1,6 +1,7 @@
 import { access, constants, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { readTextFile } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { claudeKind } from './claude/kind.mjs';
@@ -22,10 +23,11 @@ import { orchestratorOf, readManifest, runnerLayout } from './manifest.mjs';
  */
 
 /**
- * The units need `LoadCredential=` (247), `SocketBind*` (249) and the `%d`
- * specifier (251): before 251, `%d` fails the unit's load.
+ * The units need `SocketBind*` (249). The floor is 0.2.0's, 250: the units no
+ * longer use `%d` (251), and Ubuntu 22.04, the common systemd 249 host, has a
+ * polkit that ignores the rule anyway.
  */
-const MIN_SYSTEMD = 251;
+const MIN_SYSTEMD = 250;
 
 /**
  * polkit reads JavaScript rules from 0.106 on. Before that (Ubuntu 22.04 and
@@ -126,6 +128,26 @@ const check = (name, ok, [passed, failed]) => ({
 });
 
 /**
+ * Whether an installed unit is there and current: one from before root
+ * handed the units their credentials still has systemd read a file the
+ * daemon writes as root (`LoadCredential=`, `EnvironmentFile=`).
+ *
+ * @param {string} unit - The unit's name
+ * @param {string | null} text - What is installed, or null when nothing
+ * @returns {DoctorCheck} The check
+ */
+const unitCheck = (unit, text) => {
+  if (text === null) {
+    return check(`unit ${unit}`, false, ['', 'missing']);
+  }
+
+  return check(`unit ${unit}`, text.includes('runner-credential'), [
+    'installed',
+    'installed before root handed out its credentials: run sudo vespiary install runners again',
+  ]);
+};
+
+/**
  * Reads the install's manifest as a check.
  *
  * @param {string} path - The manifest
@@ -176,9 +198,9 @@ const installChecks = async (manifest, options) => {
     `${ORCHESTRATOR_UNIT}@.service`,
     `${SLOT_UNIT}@.service`,
   ]) {
-    const present = await can(join(systemdDir, unit));
+    const text = await readTextFile(join(systemdDir, unit));
 
-    checks.push(check(`unit ${unit}`, present, ['installed', 'missing']));
+    checks.push(unitCheck(unit, text));
   }
 
   const ruled = await can(rule);

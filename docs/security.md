@@ -539,9 +539,10 @@ part of the above, which is why `runners.codex.enabled` is `false` until an admi
   which its sessions could write to.
 
 What stays: each instance is a Unix user of its own with the same unit hardening as a slot (user
-namespaces stay allowed for Codex's bubblewrap), its MCP token has the `runner` role, every job that
-follows a runner request is held for a human, and pairing codes are shown once to an admin and never
-stored, logged or audited.
+namespaces stay allowed for Codex's bubblewrap), its MCP token has the `runner` role and reaches it
+through root, never through a file systemd reads from the daemon, every job that follows a runner
+request is held for a human, and pairing codes are shown once to an admin and never stored, logged
+or audited.
 
 ### GitHub Actions runners
 
@@ -579,9 +580,26 @@ and CPU limits, so a slot with Docker can use up to twice them. The polkit rule 
 user `set-property` those units and slices, which includes their address filters: a compromised
 daemon could lift the metadata block for CI slots (it already holds the GitHub credential). There is
 no disk quota per slot: one job can fill the runners' filesystem for the other slots (put the
-runners' root on a filesystem of its own). The Claude orchestrator and slots still load their
-daemon-written files with `LoadCredential=`, which systemd reads as root, following links; the
-GitHub slots no longer do.
+runners' root on a filesystem of its own).
+
+No runner unit, of any kind, has systemd read a file the daemon or the Claude orchestrator writes:
+systemd reads `EnvironmentFile=` and `LoadCredential=` sources as root, following links, so a
+compromised daemon could have it read another root-only file into a less-privileged unit. Root
+takes each credential itself (`slot-credential` for GitHub slots, `runner-credential` for the
+Claude orchestrator and slots, `codex-credential` for Codex instances), inside a directory it
+checked belongs to the writer named at install, and accepts only a regular, single-link 0600 file
+of that writer, never what a link points at. A single-use file (a work order, a GitHub start file)
+is renamed into a root-only spool first, out of its writer's reach; a file its writer keeps (the
+orchestrator's environment secret, a Codex MCP token) is read as its writer, without following a
+link or waiting on a FIFO, so one swapped in after the check yields nothing its writer could not
+read itself. Root copies at most the size it checked, as the writer may still hold the file open,
+and hands the unit's user a 0400 copy, or, for a Codex instance's MCP token, writes systemd the
+token line alone into a file only root reads, so no other variable reaches the unit's commands. The
+daemon's flags reach the vendor binaries through scripts that run as the units' users and take them
+word by word, and the Claude slots' session reset reads the daemon's `reset.env` as the daemon too.
+Units and scripts installed before this still trust the daemon's files: `vespiary runners doctor`
+names them, and rerunning `sudo vespiary install runners` (with `--kind github` and `--kind codex`
+for those kinds) replaces them.
 
 ## Git accounts and signing
 

@@ -17,6 +17,7 @@ import { promisify } from 'node:util';
 
 import { readText } from '#test/repo.mjs';
 
+import { renderRunnerCredential, renderRunnerRun } from '../claude/scripts.mjs';
 import { createSystemdDriver, parseShow } from '../driver.mjs';
 import {
   installManifest,
@@ -82,6 +83,10 @@ describe('runner install plan', () => {
     assert.throws(() => installOptions({ instances: 0 }), /instances/);
     assert.throws(() => installOptions({ root: 'relative' }), /absolute/);
     assert.throws(() => installOptions({ memoryMax: '4 GB' }), /--memory/);
+    assert.throws(
+      () => installOptions({ vespiaryUser: 'vespiary"; rm -rf /' }),
+      /not a user name/
+    );
   });
 
   it('ships deploy/systemd copies equal to what it renders', async () => {
@@ -113,18 +118,38 @@ describe('runner install plan', () => {
     assert.equal(old.daemonPort, 7700);
   });
 
-  it('gives sessions a work order, never the environment secret', () => {
+  it('gives sessions a work order through root, never the environment secret or a file root would load', () => {
     const manifest = installManifest(installOptions({ instances: 1 }));
     const slot = renderSlotUnit(manifest, installOptions({}));
-    assert.match(slot, /^LoadCredential=work-order:/m);
-    assert.doesNotMatch(slot, /environment-secret:|runners\/claude/);
+    const pre = [...slot.matchAll(/^ExecStartPre=(.*)$/gm)].map(
+      match => match[1]
+    );
+    // systemd reads a LoadCredential source as root, following links, and
+    // hands an EnvironmentFile to the root commands too.
+    assert.doesNotMatch(slot, /^(LoadCredential|EnvironmentFile)=/m);
+    assert.doesNotMatch(slot, /environment-secret|runners\/claude/);
+    assert.deepEqual(pre, [
+      '+/var/lib/vespiary-runners/bin/session-reset %i pre',
+      '+/var/lib/vespiary-runners/bin/runner-credential slot %i',
+    ]);
+    assert.match(
+      slot,
+      /^ExecStart=\/var\/lib\/vespiary-runners\/bin\/runner-run slot %i$/m
+    );
     assert.match(slot, /^Restart=no$/m);
-    // The order is deleted by ExecStartPost, only after the runner started.
     assert.match(slot, /^Type=exec$/m);
-    assert.match(slot, /^ExecStartPre=\+\S+session-reset %i pre$/m);
     assert.match(slot, /^ExecStopPost=\+\S+session-reset %i post$/m);
     const orchestrator = renderOrchestratorUnit(manifest);
-    assert.match(orchestrator, /^LoadCredential=environment-secret:/m);
+    assert.doesNotMatch(orchestrator, /^(LoadCredential|EnvironmentFile)=/m);
+    assert.match(
+      orchestrator,
+      /^ExecStartPre=\+\S+runner-credential orchestrator %i$/m
+    );
+    assert.match(orchestrator, /^ExecStart=\S+runner-run orchestrator %i$/m);
+    assert.match(
+      orchestrator,
+      /^ExecStopPost=\+\/bin\/rm -f -- \/run\/vespiary-runners\/%i\.secret$/m
+    );
     assert.match(orchestrator, /^KillMode=mixed$/m);
     assert.doesNotMatch(
       orchestrator,
@@ -153,6 +178,29 @@ describe('runner install plan', () => {
     assert.throws(() => renderSlotEnv(['--client-label', 'a b'], 1), /plain/);
     assert.match(renderSlotEnv(['--capacity', '1'], 1001), /run\/user\/1001/);
   });
+
+  it("gives each slot its own user's rootless Docker from root's drop-in", () => {
+    const { steps } = planRunnerInstall({ instances: 2 });
+    const dropIn = steps.find(
+      step =>
+        step.kind === 'write' &&
+        step.path.endsWith('vespiary-runner@2.service.d/slot.conf')
+    );
+    assert.ok(dropIn?.kind === 'write');
+    assert.match(
+      dropIn.content,
+      /^Environment=DOCKER_HOST=unix:\/\/\/run\/user\/61002\/docker\.sock$/m
+    );
+    const scripts = steps.flatMap(step =>
+      step.kind === 'write' && /runner-(credential|run)$/.test(step.path)
+        ? [[step.path, step.mode]]
+        : []
+    );
+    assert.deepEqual(scripts, [
+      ['/var/lib/vespiary-runners/bin/runner-credential', 0o755],
+      ['/var/lib/vespiary-runners/bin/runner-run', 0o755],
+    ]);
+  });
 });
 
 describe('runner scripts', () => {
@@ -169,7 +217,9 @@ describe('runner scripts', () => {
     const manifest = installManifest(installOptions({ instances: 1 }));
     for (const [name, text] of [
       ['hook', renderSpawnHook(manifest)],
-      ['reset', renderResetScript(manifest)],
+      ['reset', renderResetScript(manifest, 'vespiary')],
+      ['credential', renderRunnerCredential(manifest, 'vespiary')],
+      ['run', renderRunnerRun(manifest)],
     ]) {
       const path = join(dir, name);
       await writeFile(path, text);
@@ -284,6 +334,9 @@ fi
       crontab: '#!/bin/bash\nexit 0\n',
       runuser: '#!/bin/bash\nexit 0\n',
       chown: '#!/bin/bash\nexit 0\n',
+      // Runs its command as this user, as root would as the daemon.
+      setpriv:
+        '#!/bin/bash\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n',
       install:
         '#!/bin/bash\nwhile [ $# -gt 0 ]; do case $1 in -o|-g|-m) shift 2;; -d) shift;; *) mkdir -p -- "$1"; shift;; esac; done\n',
       // The system-wide sweep of the slot uid's files must not touch the
@@ -295,9 +348,10 @@ fi
       await chmod(join(bin, name), 0o755);
     }
     const script = join(dir, 'session-reset');
-    await writeFile(script, renderResetScript(manifest));
+    await writeFile(script, renderResetScript(manifest, 'vespiary'));
     await run('bash', [script, '1', phase], {
       env: { PATH: `${bin}:${process.env.PATH}` },
+      timeout: 20_000,
     });
   };
 
@@ -309,6 +363,9 @@ fi
     const token = join(root, 'config', 'slot-1', '.claude.json');
     await writeFile(token, '{}');
     await writeFile(join(root, 'orders', '1.jwt'), 'order');
+    // What runner-credential holds while it checks an order.
+    await mkdir(join(root, 'spool', 'slot-1'), { recursive: true });
+    await writeFile(join(root, 'spool', 'slot-1', 'taken'), 'order');
 
     await runReset('pre');
     assert.equal(existsSync(token), true, 'ExecStartPre keeps the token');
@@ -317,6 +374,7 @@ fi
     await runReset('post');
     assert.equal(existsSync(token), false);
     assert.equal(existsSync(join(root, 'orders', '1.jwt')), false);
+    assert.equal(existsSync(join(root, 'spool', 'slot-1')), false);
   });
 
   it('keeps images only through real directories, never a symlink the session left', async () => {
@@ -350,6 +408,30 @@ fi
     await runReset('post');
     assert.equal(existsSync(join(elsewhere, 'share', 'precious')), true);
     assert.equal(existsSync(join(home, '.local', 'share', 'docker')), false);
+  });
+
+  it("reads the daemon's reset.env without following a link or waiting on a FIFO", async () => {
+    const root = join(dir, 'root');
+    const home = join(root, 'home', '1');
+    const settings = join(root, 'config', 'slot-1', 'reset.env');
+    const layer = join(home, '.local', 'share', 'docker', 'layer');
+    const elsewhere = join(dir, 'keep.env');
+    await mkdir(join(root, 'config', 'slot-1'), { recursive: true });
+    await mkdir(join(root, 'skel'), { recursive: true });
+    await writeFile(elsewhere, 'KEEP_IMAGES=1\n');
+
+    for (const make of [
+      () => symlink(elsewhere, settings),
+      () => run('mkfifo', [settings]),
+    ]) {
+      await rm(settings, { force: true });
+      await make();
+      await mkdir(join(home, '.local', 'share', 'docker'), { recursive: true });
+      await writeFile(layer, 'x');
+
+      await runReset('post');
+      assert.equal(existsSync(layer), false, 'images kept only when asked');
+    }
   });
 
   it('asks to retry when every slot is busy, and refuses a strange order id', async () => {

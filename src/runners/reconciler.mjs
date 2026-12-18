@@ -47,7 +47,11 @@ const LIVE = new Set(/** @type {readonly string[]} */ (LIVE_SLOT_STATES));
  * session gets a writable copy, so they raise the bar, not the boundary.
  */
 const SESSION_SETTINGS = `${JSON.stringify(
-  { permissions: { deny: ['Read(//run/credentials/**)'] } },
+  {
+    permissions: {
+      deny: ['Read(//run/credentials/**)', 'Read(//run/vespiary-runners/**)'],
+    },
+  },
   null,
   2
 )}\n`;

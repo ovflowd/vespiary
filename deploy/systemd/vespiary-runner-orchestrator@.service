@@ -1,6 +1,7 @@
-# The vendor orchestrator of a remote runner kind (%i). It alone holds the environment secret; for each queued
-# session it runs the spawn-runner hook, which starts one slot with a single-use work order. Rendered by
-# `vespiary install runners`. No dependency on vespiary.service: restarting the daemon never touches runners.
+# The vendor orchestrator of a remote runner kind (%i). It alone holds the environment secret, which root checks and
+# copies for it; for each queued session it runs the spawn-runner hook, which starts one slot with a single-use work
+# order. Rendered by `vespiary install runners`. No dependency on vespiary.service: restarting the daemon never
+# touches runners.
 
 [Unit]
 Description=Vespiary remote runner orchestrator (%i)
@@ -15,9 +16,9 @@ Type=simple
 Slice=vespiary-runners.slice
 User=vespiary-runner-orch
 Group=vespiary-runner-orch
-EnvironmentFile=/var/lib/vespiary-runners/config/orchestrator/%i.env
-LoadCredential=environment-secret:/var/lib/vespiary/runners/%i/environment-secret
-ExecStart=/var/lib/vespiary-runners/bin/%i self-hosted-runner orchestrator --environment-secret-file %d/environment-secret $ORCHESTRATOR_ARGS
+ExecStartPre=+/var/lib/vespiary-runners/bin/runner-credential orchestrator %i
+ExecStart=/var/lib/vespiary-runners/bin/runner-run orchestrator %i
+ExecStopPost=+/bin/rm -f -- /run/vespiary-runners/%i.secret
 StandardOutput=append:/var/lib/vespiary-runners/logs/orchestrator-%i.log
 StandardError=inherit
 Restart=always

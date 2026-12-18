@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import { RUNNERS_SLICE } from '../constants.mjs';
+import { CREDENTIAL_FUNCTIONS } from '../credential-shell.mjs';
 import { runnerLayout } from '../manifest.mjs';
 import { DOCS, METADATA_DENY } from '../units.mjs';
 import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
@@ -186,16 +187,21 @@ export const CI_START_MAX_BYTES = 65_536;
 
 /**
  * Runs as root first (ExecStartPre=+): moves the daemon's start file out of
- * the daemon's directory into a root-only spool, so the daemon can no longer
- * swap it, and accepts it only as a regular file with one link, owned by
- * the daemon, mode 0600 and small. A link the daemon planted is moved as
- * a link and refused, never followed. The slot user then gets a 0400 copy
- * in a directory only root writes.
+ * the daemon's directory into a root-only spool (`take`), so the daemon can
+ * no longer swap it, and accepts it only as a regular file with one link,
+ * owned by the daemon, mode 0600 and small. A link the daemon planted is
+ * moved as a link and refused, never followed. The daemon is named here at
+ * install, not read from its directory, and root works inside that
+ * directory once it checked it, so a directory swapped for a link to
+ * someone else's is refused. The slot user then gets a 0400 copy of at
+ * most the size checked, in a directory only root writes. The checks are
+ * the Claude and Codex scripts' (`CREDENTIAL_FUNCTIONS`).
  *
  * @param {RunnerManifest} manifest - The install
+ * @param {string} vespiaryUser - The daemon's user
  * @returns {string} The script
  */
-export const renderSlotCredential = manifest => {
+export const renderSlotCredential = (manifest, vespiaryUser) => {
   const layout = runnerLayout(manifest);
 
   return `#!/bin/bash
@@ -203,31 +209,21 @@ export const renderSlotCredential = manifest => {
 set -euo pipefail
 n=\${1:?slot}
 [[ $n =~ ^[0-9]+$ ]] || exit 2
+subject="slot $n start file"
 user=${CI_USER_PREFIX}$n
-inbox=${manifest.vespiaryHome}/runners/github
+writer=$(id -u -- ${vespiaryUser})
+max=${CI_START_MAX_BYTES}
 spool=${layout.ciDir}/spool
 out=${CI_START_DIR}
 held=$spool/$n
+umask 077
 install -d -m 0700 -o root -g root -- "$spool"
 install -d -m 0711 -o root -g root -- "$out"
 rm -rf -- "$held" "$out/$n.start"
-refuse() {
-  rm -rf -- "$held"
-  echo "slot $n start file refused: $1" >&2
-  exit 1
-}
-[ -d "$inbox" ] && [ ! -L "$inbox" ] || refuse "no daemon directory"
-daemon=$(stat -c %u -- "$inbox")
-# A rename moves the entry itself, never what a link points at, and once here the daemon cannot touch it.
-mv -T -- "$inbox/slot-$n.env" "$held" || refuse "missing"
-[ -f "$held" ] && [ ! -L "$held" ] || refuse "not a regular file"
-read -r owner mode links size < <(stat -c '%u %a %h %s' -- "$held")
-[ "$owner" = "$daemon" ] || refuse "not the daemon's"
-[ "$mode" = 600 ] || refuse "mode $mode"
-[ "$links" = 1 ] || refuse "linked elsewhere"
-[ "$size" -le ${CI_START_MAX_BYTES} ] || refuse "too large"
-install -m 0400 -o "$user" -g "$user" -T -- "$held" "$out/$n.start"
-rm -f -- "$held"
+install -d -m 0700 -o root -g root -- "$held"
+${CREDENTIAL_FUNCTIONS}enter ${manifest.vespiaryHome}/runners/github
+take "slot-$n.env"
+hand "$out/$n.start"
 `;
 };
 

@@ -143,3 +143,21 @@ export interface StringLiteral {
   /** The literal as written, quotes included. */
   raw: string;
 }
+
+/** How `runRootScript`'s shims behave. */
+export interface RootScriptOptions {
+  /** A scratch directory for the shims, the markers and `stat`'s log. */
+  dir: string;
+  /** The uid `id` answers for every user; this user's by default. */
+  writer?: string;
+  /** A directory the writer swaps for a link to another before root's check. */
+  swapDir?: { dir: string; to: string };
+  /**
+   * A file the writer swaps right after root checked it: for a FIFO
+   * (`to: 'fifo'`) or a link to `to`.
+   */
+  swapFile?: { name: string; to: string };
+  /** A file the writer, holding it open, grows right after root checked it. */
+  growFile?: { name: string; bytes: number };
+  env?: Record<string, string>;
+}
