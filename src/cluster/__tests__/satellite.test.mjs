@@ -474,6 +474,23 @@ describe('satellite cluster API', () => {
     assert.match(again.warnings.join('\n'), /already joined as node n_satjoin/);
   });
 
+  it('records the capabilities a node joins with, as init --join --capabilities sets them', async () => {
+    const token = await nodeToken('sat-capabilities');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+
+    const joined = await client.join({
+      nodeId: 'n_satfiles',
+      name: 'files-only',
+      version: VERSION,
+      platform: 'linux',
+      capabilities: ['runners', 'files'],
+    });
+
+    assert.equal(joined.primary.boundNode, 'n_satfiles');
+    const node = await primary.services.nodes.get('n_satfiles');
+    assert.deepEqual(node.capabilities, ['runners', 'files']);
+  });
+
   it('runs a satellite daemon that joins, heartbeats, mirrors draining and leases through the primary', async () => {
     const token = await nodeToken('sat-daemon');
     await using satellite = await startTestDaemon({

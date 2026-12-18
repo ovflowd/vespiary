@@ -162,10 +162,11 @@ vespiary init --non-interactive --join https://vespiary.example.com --token - \
 vespiary accounts add codex --cli-login
 ```
 
-Running agents is optional. `--capabilities none` (or `files`, once file sharing lands) joins a
-node that runs no jobs, needs no agent CLI or account, and can get `agents` later from the
-primary. An interactive `init` asks, and offers agent CLIs only when the answer includes
-`agents`.
+Running agents is optional. `--capabilities` picks what the node does when it joins, any of
+`agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
+no jobs, needs no agent CLI or account, hosts runner pools and shares folders, and the primary can
+change the set later. An interactive `init` asks, offering only what the node's platform can
+serve, and offers agent CLIs only when the answer includes `agents`.
 
 The first node that joins with a token binds it to its node id, and nobody else can use it after
 that. To bind it up front, create it with `--scope node:<id>`.

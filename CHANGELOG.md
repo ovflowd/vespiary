@@ -66,6 +66,9 @@ Each release's notes are its section of this file (see
   uses the `%d` specifier any more, so the Claude units load on systemd 250, the oldest the install
   accepts, where 0.2.0's failed to load.
 
+- `vespiary init` no longer calls file sharing "coming soon" when it asks a joining node's
+  capabilities (`--capabilities agents,runners,files`).
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
