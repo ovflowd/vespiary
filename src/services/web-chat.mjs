@@ -66,8 +66,8 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
@@ -79,6 +79,7 @@ const append = async ({ store, clock }, input) => {
       input.ownerOnly ? 1 : 0,
       input.approvalId ?? null,
       input.projectId ?? null,
+      input.requiredRoles ? toJson(input.requiredRoles) : null,
     ]
   );
 
@@ -107,6 +108,11 @@ const visibility = async ({ people }, personId) => {
   if (!person.roles.includes('owner')) {
     conditions.push('owner_only = 0');
   }
+  const matches = person.roles.map(role => {
+    params.push(`%"${role}"%`);
+    return 'required_roles LIKE ?';
+  });
+  conditions.push(`(${['required_roles IS NULL', ...matches].join(' OR ')})`);
   if (!actions.includes('approve')) {
     conditions.push("kind <> 'approval'");
   }

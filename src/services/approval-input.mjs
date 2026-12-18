@@ -8,7 +8,13 @@ export const createApprovalSchema = z.strictObject({
   detail: z.record(z.string(), z.unknown()).default({}),
   requesterId: z.string().optional(),
   requestedBy: z.string().trim().min(1).max(200),
-  sessionId: z.string().min(1).max(200).nullable().optional(),
+  sessionId: z
+    .string()
+    .max(200)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
+    .refine(id => scrubText(id) === id)
+    .nullable()
+    .optional(),
   jobId: z.string().min(1).nullable().optional(),
   timeoutSec: z.number().int().min(5).max(86_400).optional(),
 });

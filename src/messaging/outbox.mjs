@@ -37,6 +37,7 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  recipientRoles: z.record(z.string(), z.array(z.string())).optional(),
   recipientIds: z.array(z.string()).optional(),
   ownerOnly: z.boolean().optional(),
   approvalId: z.string().optional(),
@@ -52,7 +53,10 @@ export const internalNotifySchema = notifySchema.extend({
  * @returns {Promise<OutboundMessage>} Ready for storage or immediate delivery
  */
 export const prepareNotification = async (services, message) => {
-  const ids = new Set(message.recipientIds);
+  const named = new Set(message.recipientIds);
+  const ids = new Set(named);
+  /** @type {Record<string, string[]>} */
+  const recipientRoles = {};
   const selectors = message.to
     .flatMap(item => item.split(','))
     .map(nameKey)
@@ -67,6 +71,7 @@ export const prepareNotification = async (services, message) => {
       for (const person of people) {
         if (person.roles.some(item => item === role)) {
           ids.add(person.id);
+          (recipientRoles[person.id] ??= []).push(role);
         }
       }
     } else {
@@ -76,11 +81,15 @@ export const prepareNotification = async (services, message) => {
         )
       );
       if (person) {
+        named.add(person.id);
         ids.add(person.id);
       } else if (!['all', 'none'].includes(selector)) {
         throw notFound('unknown notification recipient');
       }
     }
+  }
+  for (const id of named) {
+    delete recipientRoles[id];
   }
   if (message.dm && !ids.size) {
     throw invalid('dm needs a recipient');
@@ -90,11 +99,9 @@ export const prepareNotification = async (services, message) => {
     text: scrubText(message.text),
     title: message.title && scrubText(message.title),
     recipientIds: [...ids],
+    recipientRoles,
     ownerOnly:
-      message.ownerOnly ??
-      ((!message.to.length && !message.recipientIds) ||
-        (selectors.length > 0 &&
-          selectors.every(item => item === 'role:owner'))),
+      message.ownerOnly ?? (!message.to.length && !message.recipientIds),
   };
 };
 

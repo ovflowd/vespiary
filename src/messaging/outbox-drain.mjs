@@ -5,6 +5,7 @@ import {
   OUTBOX_RETRY_MS,
   OUTBOX_TTL_MS,
 } from './constants.mjs';
+import { internalNotifySchema } from './outbox.mjs';
 import { createSharedRunner } from './utils.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -160,12 +161,41 @@ const drainOnce = async deps => {
       return;
     }
 
-    /** @type {OutboxEntry | undefined} */
-    const entry = await services.kv.get(OUTBOX_NAMESPACE, key);
-
-    if (entry) {
-      await drainEntry(deps, key, entry);
+    const recovery = 'messaging-outbox-recovery';
+    const held = await services.kv.get(recovery, key);
+    if (held) {
+      continue;
     }
+    /** @type {OutboxEntry | undefined} */
+    let entry;
+    try {
+      entry = await services.kv.get(OUTBOX_NAMESPACE, key);
+    } catch {
+      await services.kv.set(recovery, key, 'unreadable');
+      continue;
+    }
+    if (entry === undefined) {
+      continue;
+    }
+    const parsed = internalNotifySchema.safeParse(entry?.message);
+    if (
+      !parsed.success ||
+      !Array.isArray(entry.done) ||
+      !Number.isFinite(entry.createdAt)
+    ) {
+      await services.kv.set(recovery, key, 'invalid');
+      continue;
+    }
+    const message = parsed.data;
+    if (
+      !message.recipientIds ||
+      (!message.recipientRoles && message.to.some(item => /role:/i.test(item)))
+    ) {
+      await services.kv.set(OUTBOX_NAMESPACE, key, entry, { encrypt: true });
+      await services.kv.set(recovery, key, 'audience');
+      continue;
+    }
+    await drainEntry(deps, key, { ...entry, message });
   }
 };
 

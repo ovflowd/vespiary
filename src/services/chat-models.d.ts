@@ -15,6 +15,7 @@ export type WebChatPart =
 export type WebChatKind = 'text' | 'progress' | 'approval' | 'notice';
 
 export interface NotificationVisibility {
+  requiredRoles?: string[];
   ownerOnly?: boolean;
   approvalId?: string;
   projectId?: string;

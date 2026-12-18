@@ -1,6 +1,10 @@
 /** A URL's `user:password@`, and its query and fragment. */
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
 const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
+const HEADER =
+  /\b(x-api-key|api-key|authorization|cookie)[ \t]*:[ \t]*((?:bearer|basic|token)[ \t]+)?[^\r\n]*/gi;
+const JSON_SECRET =
+  /("(?:[^"\\]|\\.)*(?:password|passwd|secret|token|credential|api[_-]?key|authorization|cookie)(?:[^"\\]|\\.)*"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|[^\s,}\]]+)/gi;
 const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 
 /** `token <value>`, as GitHub's authorization header has it. */
@@ -27,6 +31,8 @@ const KNOWN_TOKENS =
  */
 export const scrubText = (text, max = Infinity) => {
   const clean = text
+    .replaceAll(JSON_SECRET, '$1"[redacted]"')
+    .replaceAll(HEADER, '$1: $2[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
@@ -54,7 +60,7 @@ export const scrubValue = value => {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         scrubText(key),
-        /password|passwd|secret|token|credential|api[_-]?key|authorization/i.test(
+        /password|passwd|secret|token|credential|api[_-]?key|authorization|cookie/i.test(
           key
         )
           ? '[redacted]'

@@ -75,6 +75,7 @@ const dmOn = async (deps, runtime, person, message) => {
     sent = await runtime.platform.sendDm({
       to: platformId,
       text: scrubText(text),
+      requiredRoles: message.recipientRoles?.[person.id],
       ownerOnly: message.ownerOnly,
       projectId: message.projectId,
       approvalId: message.approvalId,
@@ -133,15 +134,26 @@ const privateRoutes = (person, runtimes) => {
  * @param {HubDeps} deps - Notifier dependencies
  * @param {Person} person - The recipient
  * @param {OutboundMessage} message - The message
- * @param {ChannelRuntime[]} runtimes - Channels to try, in order
- * @returns {Promise<'sent' | 'failed' | 'refused'>} Failed when a channel may
+ * @param {{runtimes: ChannelRuntime[],result?: DeliveryResult}} route - Channels and explicit DM retry state
+ * @returns {Promise<'sent' | 'failed' | 'refused' | 'limited'>} Failed when a channel may
  * still reach them later
  */
-const dmPerson = async (deps, person, message, runtimes) => {
+const dmPerson = async (deps, person, message, { runtimes, result }) => {
   let failed = false;
 
   for (const runtime of privateRoutes(person, runtimes)) {
+    const slot =
+      result && runtime.config.dm && identityOn(person, runtime.config.platform)
+        ? takeBudget(deps, message, runtime)
+        : null;
+    if (result && slot && slot.nextAt !== null) {
+      retryAt(result, slot.nextAt);
+      return 'limited';
+    }
     const outcome = await dmOn(deps, runtime, person, message);
+    if (slot?.budget && outcome !== 'sent') {
+      deps.hub.limiter.release(slot.budget);
+    }
 
     if (outcome === 'sent') {
       return 'sent';
@@ -170,8 +182,13 @@ const deliverPrivately = async (deps, delivery, target = 'dm') => {
       continue;
     }
 
-    const outcome = await dmPerson(deps, person, message, runtimes);
-
+    const outcome = await dmPerson(deps, person, message, {
+      runtimes,
+      result: target === 'dm' ? result : undefined,
+    });
+    if (outcome === 'limited') {
+      continue;
+    }
     if (outcome === 'sent') {
       done.add(key);
       result.sent += 1;
@@ -214,7 +231,7 @@ const deliverToPreferrers = async (deps, delivery) => {
       continue;
     }
 
-    const outcome = await dmPerson(deps, person, message, runtimes);
+    const outcome = await dmPerson(deps, person, message, { runtimes });
 
     if (outcome === 'sent') {
       done.add(`dm:${person.id}`);
@@ -284,12 +301,16 @@ const currentAudience = async (deps, input) => {
     title: input.title && scrubText(input.title),
   };
   const everyone = await deps.services.people.list();
-  let people = everyone.filter(person =>
-    message.ownerOnly
+  let people = everyone.filter(person => {
+    const roles = message.recipientRoles?.[person.id];
+    if (roles && !person.roles.some(role => roles.includes(role))) {
+      return false;
+    }
+    return message.ownerOnly
       ? person.roles.includes('owner') &&
-        (!message.to.length || message.recipientIds?.includes(person.id))
-      : message.recipientIds?.includes(person.id)
-  );
+          (!message.to.length || message.recipientIds?.includes(person.id))
+      : message.recipientIds?.includes(person.id);
+  });
   if (message.kind === 'approval' && message.ref) {
     const approval = await deps.services.approvals.get(message.ref);
     const project = await deps.services.approvals.projectOf(approval);

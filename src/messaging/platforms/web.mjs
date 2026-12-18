@@ -153,6 +153,7 @@ export class WebPlatform extends PlatformBase {
       direction: 'out',
       kind: webKind(message.kind),
       text: message.kind === 'approval' ? '' : scrubText(message.text),
+      requiredRoles: message.requiredRoles,
       ownerOnly: message.ownerOnly,
       projectId: message.projectId,
       approvalId: message.approvalId,
