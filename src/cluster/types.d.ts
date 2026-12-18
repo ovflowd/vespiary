@@ -262,6 +262,12 @@ export interface TunnelStart {
   nodeId: string;
   handlers: TunnelHandlers;
   log: Logger;
+  /**
+   * Whether to announce the handlers' ops in the hello: only to a primary
+   * that serves `TUNNEL_OPS_FEATURE`, since an older one refuses the field.
+   * Asked before every connection.
+   */
+  announce?: () => boolean | Promise<boolean>;
   retryMinMs?: number;
   retryMaxMs?: number;
   /** Reconnect after this long without a ping from the primary. */
@@ -314,6 +320,8 @@ export interface NodeTunnel {
   peer: TunnelPeer;
   session: string;
   version: string;
+  /** What it announced beyond the base ops; null for an older node. */
+  ops: TunnelOp[] | null;
   since: number;
   alive: boolean;
   requests: number;
@@ -345,6 +353,11 @@ export interface TunnelInfo {
   connected: boolean;
   since: number | null;
   version: string | null;
+  /**
+   * The ops it answers beyond the base ones (`janitor.run`...), from its
+   * current or last tunnel; null for a node that announces none (older).
+   */
+  ops: TunnelOp[] | null;
 }
 
 export interface TunnelHub {

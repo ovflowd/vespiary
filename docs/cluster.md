@@ -72,6 +72,13 @@ posts an alert to the chat groups, and another when it comes back. A node with n
 `runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert. `vespiary nodes ls`, or the
 dashboard's Nodes page, shows each node's health, capacity and running jobs, and which one leads.
 
+On the Nodes page, each node's card has its **Info** (its role, platform, version, what it does,
+and every component it runs with the installed and latest versions), **Update** (the updates
+available there, the same as on the [Updates](updates.md) page), **Housekeeping**, **Files**,
+**Drain** and **Remove**. A satellite's are reached over its tunnel. When it is offline, or too old
+for its Housekeeping, those buttons are disabled and the card says why; so is another member's
+**Files**, which only its own dashboard reaches.
+
 ### Capacity
 
 A node runs at most its own `cluster.capacity` jobs at once (`init --capacity`,
@@ -98,6 +105,26 @@ vespiary nodes rm <node-id>          # forget a node that is gone for good
 `nodes rm` refuses while the node still holds jobs. To retire a satellite, also revoke its token
 (`vespiary tokens ls`, then `vespiary tokens revoke <id>`), or it joins again the next time it
 starts.
+
+### Housekeeping
+
+Each node runs its own janitor, which cleans up idle worktrees, old logs and job files (and, on the
+leader, old events, samples and audit rows) as its disk fills. A node's **Housekeeping** on the
+Nodes page, or `vespiary janitor report|run --node <id or name>`, shows its last pass (when, the
+disk level and use, what it freed or could free, and each action) and runs a dry run or a real one,
+a full pass if you ask:
+
+```sh
+vespiary janitor report --node <node-id>
+vespiary janitor run --node <node-id>            # a dry run
+vespiary janitor run --node <node-id> --apply    # clean up
+```
+
+A satellite's pass runs on the satellite, asked over its tunnel, and its report stays there. A
+member's last report is in the store the members share, but each member runs its own passes: run
+`vespiary janitor run` on it. Running a pass is for admins, and a real one is audited as
+`janitor.run` with the node as its target, a failed one too, with its error: a satellite that did
+not answer in time may have cleaned up already. Reading the report is for readers.
 
 ## Capabilities
 
@@ -169,14 +196,32 @@ CLIs and accounts, and reports progress, usage and results back. It has no acces
 store, secrets, chat or settings.
 
 ```sh
-# On the primary: create a token for the satellite
-vespiary tokens create --role node --label gpu-box
+# On the primary: create a token for the satellite, and the command that joins it
+vespiary nodes add gpu-box --capabilities agents
 
-# On the satellite: join with that token, then add its own accounts
-vespiary init --non-interactive --join https://vespiary.example.com --token - \
-  --node-name gpu-box --labels gpu --capacity 2 --service systemd-user
+# On the satellite: run that command, then add its own accounts
+VESPIARY_NODE_TOKEN=vsp_... \
+  vespiary init \
+  --join https://vespiary.example.com \
+  --token env:VESPIARY_NODE_TOKEN \
+  --node-name gpu-box \
+  --capabilities agents
 vespiary accounts add codex --cli-login
 ```
+
+On the dashboard, **Add node** on the Nodes page does the same: it creates the token (admins only,
+audited as `token.create`, with an expiry if you pick one) and shows the whole command with the
+token in it once, ready to copy. `nodes add` prints it once too. Both use `instance.publicUrl`,
+else the first dashboard origin, else the address you reached the primary at (`--join-url` on the
+CLI), and warn when that address only works from the primary itself or is plain `http://`. The token
+travels in an environment variable, not as an argument, so `ps` never shows it; once a node joins
+with it, nobody else can. The shell you paste the command into keeps it in its history, though,
+token and all: start it with a space where the shell skips such lines (bash with `ignorespace`, zsh
+with `HIST_IGNORE_SPACE`), or clear the line after. `vespiary tokens create --role node --label
+gpu-box` and `init --join ... --token -` (pasting the token at the prompt, so it stays out of the
+history) still work, and `--non-interactive`, `--labels`, `--capacity` and
+`--service systemd-user` add to the command as before. A satellite takes no nodes of its own: add
+them on its primary.
 
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
@@ -245,10 +290,20 @@ satellite. The tunnel carries:
   and checks as over HTTPS. While the tunnel is down, they go over HTTPS, so a tunnel that never
   comes up costs nothing but a warning in the log.
 - **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,
-  `GET /api/v1/nodes/:id/live`), the job files it keeps, and the folders it shares
-  ([File sharing](#file-sharing)). Every call is safe to send twice (reads, file chunks written at
-  their own offset, a drop the node remembers), so a call in flight when the tunnel drops is sent
-  again when it comes back, for up to its timeout.
+  `GET /api/v1/nodes/:id/live`), the job files it keeps, the folders it shares
+  ([File sharing](#file-sharing)), and its janitor: the last pass and a new one
+  ([housekeeping](#housekeeping)). Every call is safe to send twice (reads, file chunks written at
+  their own offset, a drop or janitor pass the node remembers), so a call in flight when the tunnel
+  drops is sent again when it comes back, for up to its timeout.
+
+A node says in its tunnel's hello which calls it answers beyond the first tunnel's (health, status,
+job files, file sharing), and the primary never sends it one it did not name: a node closes its
+tunnel on a call it does not know. A node from before this (`0.3.0-rc.1`) names none, so the Nodes
+page and the API say it is too old for, say, housekeeping from the primary (`409`), and everything
+else keeps working. A node names them only to a primary that says it takes them, since an older
+primary closes a tunnel on a hello with a field it does not know; it asks before each hello, so a
+tunnel that comes back after the primary was upgraded names them at once. The primary drops a name
+it does not know instead of refusing the hello.
 
 The primary pings every tunnel every 15 seconds and drops one that misses a pong. The satellite
 reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds. `vespiary nodes ls`
@@ -313,8 +368,9 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
 - **Audit** on both sides: the primary's audit log (`node.files.fetch`, `node.files.put`,
   `node.files.policy`, the approvals), and the node's own `$VESPIARY_HOME/logs/files-audit.jsonl`.
 
-Admins browse, fetch and drop from the Nodes page (Shared files) or the CLI, and narrow what the
-primary does per node:
+Admins browse, fetch and drop from each node's **Files** on the Nodes page, which also lists the
+approvals its files wait on and shows a node without `files` how to start sharing, or from the CLI,
+and narrow what the primary does per node:
 
 ```sh
 vespiary nodes files list                         # nodes that share, and their roots
@@ -326,10 +382,11 @@ vespiary nodes files policy laptop --outbox-fetch ask --writes deny --disabled-r
 
 The orchestrator uses the MCP tools `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and
 `node_put` ([mcp.md](mcp.md)); fetches from `read` roots and every drop go through a one-shot
-approval. A node that is asleep or offline answers `E_UNAVAILABLE`. A node with `files` but
-neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
+approval. A node that is asleep or offline answers `E_UNAVAILABLE`, and so does another member,
+whose files are reached from that member, since members hold no tunnels to each other. A node with
+`files` but neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
 
 Windows nodes can only have `files`, and macOS nodes `files` and `agents` for local models. The
 file-sharing code is plain Node.js and its tests run on Linux, macOS and Windows in CI; packaging
-the satellite daemon itself for macOS and Windows (a per-user service, the local admin socket)
-comes with `vespiary nodes add` ([design](design/unified-nodes.md)).
+the satellite daemon itself for macOS and Windows (a per-user service, the local admin socket) is
+still to come ([design](design/unified-nodes.md)).

@@ -126,6 +126,22 @@ const leaseCalls = primary => ({
 });
 
 /**
+ * Calls the primary and keeps what its answer says the primary serves.
+ *
+ * @param {PrimaryClient} primary - The primary's client
+ * @param {{ features: string[] | null }} seen - Where to keep it
+ * @returns {(method: 'GET' | 'POST', path: string, body: unknown, pick: (result: any) => string[] | undefined) => Promise<any>}
+ * The call
+ */
+const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
+  const result = await primary.request(method, path, body);
+
+  seen.features = pick(result) ?? [];
+
+  return result;
+};
+
+/**
  * Satellite side of the cluster API: the queue methods the executor uses,
  * with the same names and fencing semantics as the queue service (E_CONFLICT
  * when the lease is lost), carried to the primary's `/api/v1/cluster/*` over
@@ -143,9 +159,10 @@ export const createRemoteQueueClient = options => {
   // its retry carries the same id.
   /** @type {string | null} */
   let pendingLease = null;
-  // What the primary said it serves, from its last join or heartbeat.
-  /** @type {string[] | null} */
-  let features = null;
+  // What the primary said it serves, from its last join, heartbeat or info.
+  /** @type {{ features: string[] | null }} */
+  const seen = { features: null };
+  const call = noteFeatures(primary, seen);
 
   return {
     remote: true,
@@ -153,11 +170,13 @@ export const createRemoteQueueClient = options => {
     tunnel: options.tunnel ?? null,
 
     /**
-     * Reads the primary's identity and this token's binding.
+     * Reads the primary's identity and this token's binding, and what it
+     * serves.
      *
      * @returns {Promise<PrimaryInfo>} The primary's info
      */
-    info: () => primary.request('GET', '/cluster/info'),
+    info: () =>
+      call('GET', '/cluster/info', undefined, result => result?.features),
 
     /**
      * Registers (or re-registers) this node on the primary and binds the
@@ -167,12 +186,8 @@ export const createRemoteQueueClient = options => {
      * @returns {Promise<{ node: NodeInfo, primary: PrimaryInfo }>} The node
      * row and the primary's info
      */
-    async join(info) {
-      const result = await primary.request('POST', '/cluster/join', info);
-      features = result?.primary?.features ?? [];
-
-      return result;
-    },
+    join: info =>
+      call('POST', '/cluster/join', info, result => result?.primary?.features),
 
     /**
      * Node liveness for the primary's registry, with the latest host stats.
@@ -180,21 +195,18 @@ export const createRemoteQueueClient = options => {
      * @param {{ stats?: Record<string, unknown> }} [update] - The host stats
      * @returns {Promise<{ draining: boolean }>} Whether the node is draining
      */
-    async nodeHeartbeat(update = {}) {
-      const result = await primary.request('POST', '/cluster/node', update);
-      features = result?.features ?? [];
-
-      return result;
-    },
+    nodeHeartbeat: (update = {}) =>
+      call('POST', '/cluster/node', update, result => result?.features),
 
     /**
-     * Whether the primary serves a feature, from its last join or heartbeat.
+     * Whether the primary serves a feature, from its last join, heartbeat or
+     * info.
      *
      * @param {string} feature - A `PRIMARY_FEATURES` name
      * @returns {boolean | null} Null before the primary has answered
      */
     supports: feature =>
-      features === null ? null : features.includes(feature),
+      seen.features === null ? null : seen.features.includes(feature),
 
     /**
      * Sends this node's updates report and takes back its pending update

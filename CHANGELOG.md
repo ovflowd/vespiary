@@ -18,6 +18,28 @@ Each release's notes are its section of this file (see
 - Updates also report Ollama when a node has it: from the package manager, else against its latest
   GitHub release, with a note to update it the way it was installed.
 
+- `vespiary nodes add <name> [--capabilities ...] [--ttl ...] [--join-url ...]` creates a `node`
+  token (admins only, audited as `token.create`) and prints the command that joins the machine,
+  with the token in it, once (`POST /api/v1/nodes/join-tokens`), one option a line. The command
+  hands the token to `init` in an environment variable, so `ps` never shows it (the shell history
+  does: the docs say how to keep it out), and uses `instance.publicUrl`, else the first dashboard
+  origin, else the address the primary was reached at, warning when that only works from the
+  primary or is plain `http://`. A satellite refuses (`409`).
+- A satellite's janitor runs through the primary: `GET /api/v1/janitor/report?node=<id>` and
+  `POST /api/v1/janitor/run` with `node` reach it over its tunnel, with the same admin check and
+  audit (`vespiary janitor report|run --node <id or name>`); a real pass that failed is audited
+  too, with its error, since a satellite that did not answer in time may have cleaned up already.
+  A member's last report comes from the shared store; its passes run on it (`409`). A satellite
+  that is offline answers `503`.
+- Nodes now say in their tunnel hello which calls they answer beyond the first tunnel's, and the
+  primary never sends a node a call it did not name, since a node closes its tunnel on one it does
+  not know. A node on 0.3.0-rc.1 names none, so the primary answers `409` for its janitor instead
+  of breaking its tunnel. A node names them only to a primary that serves the new `tunnel-ops`
+  feature, since an older primary refuses the field, and asks the primary before each hello, so a
+  tunnel back before the next heartbeat after the primary was upgraded still names them. The
+  primary drops names it does not know rather than refusing the hello. `/cluster/status` lists each
+  tunnel's `ops`.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

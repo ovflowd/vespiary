@@ -695,6 +695,10 @@ describe('CLI parity with the dashboard', () => {
       });
       await run(['nodes', 'ls'], { check: true });
       await run(['nodes', 'samples', d.daemon.ctx.nodeId], { check: true });
+      await run(['nodes', 'add', 'parity-node', '--capabilities', 'files'], {
+        check: true,
+      });
+      await run(['janitor', 'report', '--node', d.daemon.ctx.nodeId]);
       // Another node, so the check is queued instead of scanning this host.
       await run(['updates', 'ls'], { check: true });
       await run(['updates', 'check', '--node', 'n_paritytwo'], {

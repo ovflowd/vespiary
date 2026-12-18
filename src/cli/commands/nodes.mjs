@@ -5,10 +5,11 @@ import { jobCapacityText } from '#executor/capacity.mjs';
 import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
 import { SAMPLE_COLUMNS } from '../columns.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { parseDurationSec } from '../values.mjs';
 import { registerNodeFileCommands } from './node-files.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, Column, Io } from '../types.d.ts' */
+/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
 
 const NODE_ID = 'node id (see vespiary nodes ls)';
 
@@ -220,6 +221,76 @@ const registerCapabilities = (io, nodes) => {
 };
 
 /**
+ * Creates a node token and prints the command that joins the new machine,
+ * once: the command on stdout, notes on stderr.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} name - The new node's name
+ * @returns {Promise<void>}
+ */
+const addNode = async (ctx, name) => {
+  const client = await ctx.client();
+  const created = await client.post('/nodes/join-tokens', {
+    name,
+    capabilities: ctx.opts.capabilities ?? ['agents'],
+    ...(ctx.opts.ttl ? { ttlSec: ctx.opts.ttl } : {}),
+    ...(ctx.opts.joinUrl ? { url: ctx.opts.joinUrl } : {}),
+  });
+
+  ctx.out.result(created, data => {
+    for (const warning of data.warnings) {
+      ctx.out.warn(warning);
+    }
+
+    const note = ctx.out.style(
+      'dim',
+      `run this on the new machine; token ${data.token.id} is not shown again`,
+      ctx.io.stderr
+    );
+
+    ctx.io.stderr.write(`${note}\n`);
+    ctx.out.line(data.command);
+  });
+};
+
+/**
+ * Registers `nodes add`: a token for a new machine and its join command.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} nodes - The `nodes` command
+ * @returns {void}
+ */
+const registerAdd = (io, nodes) => {
+  const add = nodes
+    .command('add')
+    .argument('<name>', "the new node's name")
+    .option(
+      '--capabilities <list>',
+      `what it does: ${NODE_CAPABILITIES.join(', ')} or none (default: agents)`,
+      capabilityList
+    )
+    .option(
+      '--ttl <duration>',
+      "the token's expiry, such as 30d; the node stops working then (default: never)",
+      parseDurationSec
+    )
+    .option(
+      '--join-url <url>',
+      'the address the machine reaches this primary at (default: instance.publicUrl)'
+    )
+    .description(
+      'create a node token and print the command that joins a machine'
+    );
+
+  examples(add, [
+    'vespiary nodes add gpu-box',
+    'vespiary nodes add laptop --capabilities files --join-url https://vespiary.example.com',
+  ]);
+
+  bind(io, clientOptions(add), addNode);
+};
+
+/**
  * Registers `vespiary nodes`: cluster nodes.
  *
  * @param {Io} io - The process streams and environment
@@ -230,6 +301,7 @@ export const registerNodeCommands = (io, program) => {
   const nodes = program.command('nodes').description('cluster nodes');
 
   registerListing(io, nodes);
+  registerAdd(io, nodes);
   registerCapabilities(io, nodes);
   registerNodeFileCommands(io, nodes);
 

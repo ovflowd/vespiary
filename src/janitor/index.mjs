@@ -11,15 +11,20 @@ import {
   KV_NAMESPACE,
 } from './constants.mjs';
 import { defaultJanitorDeps, runJanitor } from './janitor.mjs';
+import { registerJanitor } from './registry.mjs';
+import { janitorNodeId, nodeReport, nodeRun } from './remote.mjs';
+import { passSchema } from './schemas.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { JanitorDeps, JanitorReport } from './types.d.ts' */
 
-export const runBody = z.strictObject({
-  apply: z.boolean().default(false),
-  full: z.boolean().default(false),
-});
+/** A node by id or name; this one when left out. */
+const nodeRef = z.string().min(1).max(100).optional();
+
+export const runBody = passSchema.extend({ node: nodeRef });
+
+export const reportQuery = z.strictObject({ node: nodeRef });
 
 /**
  * @typedef {object} JanitorModuleOptions
@@ -97,7 +102,8 @@ const runPass = async (ctx, deps, request) => {
 };
 
 /**
- * The last report, and manual passes (dry runs unless asked to apply).
+ * The last report, and manual passes (dry runs unless asked to apply), of
+ * this node or, through the primary, another.
  *
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {object} module - The module's context and runner
@@ -108,26 +114,48 @@ const runPass = async (ctx, deps, request) => {
  * @returns {void}
  */
 const registerRoutes = (app, { ctx, run }) => {
-  app.get('/janitor/report', { preHandler: requireRead() }, async () => {
-    const report = await ctx.services.kv.get(
-      KV_NAMESPACE,
-      `report:${ctx.nodeId}`
-    );
+  app.get('/janitor/report', { preHandler: requireRead() }, async request => {
+    const query = validate(reportQuery, request.query, 'query');
+    const nodeId = await janitorNodeId(ctx, query.node);
+    const report = await nodeReport(ctx, nodeId);
 
-    return { report: report ?? null };
+    return { report };
   });
   app.post('/janitor/run', { preHandler: requireAdmin() }, async request => {
     const body = validate(runBody, request.body, 'body');
-    const report = await run(ctx, body);
-    if (body.apply) {
-      await audit(ctx.services, request, {
-        action: 'janitor.run',
-        target: ctx.nodeId,
-        data: body,
-      });
-    }
+    const nodeId = await janitorNodeId(ctx, body.node);
+    const pass = { apply: body.apply, full: body.full };
 
-    return { report };
+    /**
+     * Audits a real pass, one that failed included: a satellite whose answer
+     * timed out or whose tunnel dropped may have deleted files already.
+     *
+     * @param {Record<string, unknown>} [failure] - Why it failed
+     * @returns {Promise<void>}
+     */
+    const audited = async failure => {
+      if (body.apply) {
+        await audit(ctx.services, request, {
+          action: 'janitor.run',
+          target: nodeId,
+          data: { ...pass, ...failure },
+        });
+      }
+    };
+
+    try {
+      const report = await nodeRun(ctx, { nodeId, ...pass }, next =>
+        run(ctx, next)
+      );
+
+      await audited();
+
+      return { report };
+    } catch (error) {
+      await audited({ error: /** @type {Error} */ (error).message });
+
+      throw error;
+    }
   });
 };
 
@@ -197,6 +225,8 @@ export const createJanitorModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async start(ctx) {
+      registerJanitor(ctx, request => run(ctx, request));
+
       if (intervalMs <= 0) {
         return;
       }

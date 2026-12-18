@@ -36,7 +36,13 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
 
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
-away with `vespiary tokens revoke <id>`.
+away with `vespiary tokens revoke <id>`. A `node` token made with **Add node** or
+`vespiary nodes add` is shown once inside the command that joins the machine, which hands it to
+`init` in an environment variable rather than as an argument other users could see in `ps`; it is
+audited like any token, and is not in the logs. It does land in the shell history of the machine
+you paste it into, and it stays that node's credential: start the command with a space where the
+shell skips such lines (bash with `ignorespace`, zsh with `HIST_IGNORE_SPACE`), clear the line
+from the history after, or join with `--token -` and paste the token at the prompt instead.
 
 ### MCP clients
 
@@ -146,9 +152,14 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   and close the tunnel on anything else, a binary frame or broken JSON. The node checks the job id
   and reads only from its own `jobs/` folder; the primary checks every answer's shape before using
   it. The only other calls are the file operations of [node file sharing](#node-file-sharing),
-  limited to the folders the node's own config shares. A satellite also asks for and releases its
-  jobs' [git grants](#git-accounts-and-signing) (`/cluster/git/grant`, `/cluster/git/release`),
-  fenced by the job's lease. There is no TCP forwarding or shell through the tunnel.
+  limited to the folders the node's own config shares, and the node's
+  [janitor](cluster.md#housekeeping): its last report, and a pass with the same fixed rules a
+  scheduled one has (a dry run unless an admin asks to clean up, audited on the primary), which
+  takes no paths and never touches data, keys or dirty worktrees. A node names the calls it
+  answers beyond the first tunnel's in its hello, and the primary sends it no other. A satellite
+  also asks for and releases its jobs' [git grants](#git-accounts-and-signing)
+  (`/cluster/git/grant`, `/cluster/git/release`), fenced by the job's lease. There is no TCP
+  forwarding or shell through the tunnel.
 - **Size limits.** A frame from a node is at most 4 MiB, a log answer 512 KiB of text, a frame from
   the primary 16 MiB (an answer that would be larger goes over HTTPS instead), and at most 64 calls
   wait on each side.

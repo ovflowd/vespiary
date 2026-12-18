@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -11,11 +11,12 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { TUNNEL_PATH } from '../constants.mjs';
+import { TUNNEL_OPS_FEATURE, TUNNEL_PATH } from '../constants.mjs';
 import { createClusterModule } from '../index.mjs';
 import { jobFileSource } from '../job-files.mjs';
 import { getQueue } from '../queue.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
+import { primaryTakesOps } from '../satellite.mjs';
 import { createTunnelClient, tunnelUrl } from '../tunnel-client.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
 import {
@@ -107,6 +108,26 @@ describe('tunnel protocol', () => {
       }).success,
       false
     );
+  });
+
+  it('keeps the ops a hello names that it knows, and refuses no node for a longer list', () => {
+    const hello = parseFrame(
+      nodeFrame,
+      JSON.stringify({
+        type: 'hello',
+        session: 'session-from-the-future',
+        version: '9.0.0',
+        ops: [
+          'health',
+          'janitor.run',
+          'x'.repeat(200),
+          ...Array.from({ length: 100 }, (_, n) => `future.op${n}`),
+        ],
+      }),
+      false
+    );
+    assert.ok(hello && hello.type === 'hello');
+    assert.deepEqual(hello.ops, ['health', 'janitor.run']);
   });
 
   it('builds the tunnel URL under the primary prefix', () => {
@@ -400,6 +421,89 @@ describe('node tunnel', () => {
       "a node's answer must match the op"
     );
     await malformed.stop();
+  });
+
+  it('names its ops only to a primary that takes them, asking before every hello', async () => {
+    // An older primary: it reads the hello, then closes as it would on a
+    // field it does not know.
+    const older = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await once(older, 'listening');
+    /** @type {any[]} */
+    const hellos = [];
+    older.on('connection', ws =>
+      ws.once('message', data => {
+        hellos.push(JSON.parse(String(data)));
+        ws.close(4002, 'bad frame');
+      })
+    );
+    const { port } = /** @type {import('node:net').AddressInfo} */ (
+      older.address()
+    );
+    let takesOps = false;
+    const tunnel = createTunnelClient({
+      primaryUrl: `http://127.0.0.1:${port}`,
+      token: 'vsp_node_x_aaaaaaaaaaaaaaaaaaaaaaaa',
+    });
+    tunnel.start({
+      nodeId: 'n_new',
+      log: silent,
+      retryMinMs: 10,
+      retryMaxMs: 10,
+      handlers: /** @type {any} */ ({
+        health: () => ({}),
+        'janitor.run': () => ({}),
+      }),
+      announce: async () => takesOps,
+    });
+    await waitUntil(() => hellos.length > 0, { what: 'the first hello' });
+    takesOps = true;
+    await waitUntil(() => hellos.some(hello => hello.ops), {
+      what: 'a hello naming the ops',
+    });
+    await tunnel.stop();
+    older.close();
+    assert.equal(
+      'ops' in hellos[0],
+      false,
+      'an older primary gets the hello it knows'
+    );
+    assert.deepEqual(hellos.find(hello => hello.ops).ops, [
+      'health',
+      'janitor.run',
+    ]);
+  });
+
+  it('asks the primary before each hello whether it takes ops, keeping the last answer when it cannot', async () => {
+    const { token } = await nodeToken('ops-probe');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    assert.equal(client.supports(TUNNEL_OPS_FEATURE), null, 'not asked yet');
+    const takes = await primaryTakesOps(client);
+    assert.equal(takes, true, 'this primary serves tunnel-ops');
+
+    // A primary upgraded while the tunnel was down: the heartbeat that would
+    // tell has not come yet, but the hello asks first.
+    /** @type {string[] | null} */
+    let served = ['git-grants'];
+    /** @type {string[] | null} */
+    let known = null;
+    const upgrading = /** @type {any} */ ({
+      info: async () => {
+        if (!served) {
+          throw new Error('the primary is restarting');
+        }
+        known = served;
+      },
+      supports: (/** @type {string} */ feature) =>
+        known ? known.includes(feature) : null,
+    });
+    const older = await primaryTakesOps(upgrading);
+    assert.equal(older, false, 'an older primary is not told the ops');
+    served = ['git-grants', TUNNEL_OPS_FEATURE];
+    const upgraded = await primaryTakesOps(upgrading);
+    assert.equal(upgraded, true, 'the upgraded one is, before any heartbeat');
+    served = null;
+    const unreachable = await primaryTakesOps(upgrading);
+    assert.equal(unreachable, true, 'the last answer stands');
   });
 
   it('keeps calls on HTTPS when the primary has no tunnel', async () => {

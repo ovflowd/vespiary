@@ -285,6 +285,56 @@ describe('security, signer, janitor and MCP', () => {
     assert.equal(run.report.apply, false);
     const report = await json(['janitor', 'report']);
     assert.equal(report.report.at, run.report.at);
+    const self = d.daemon.ctx.nodeId;
+    const named = await json(['janitor', 'report', '--node', self]);
+    assert.equal(named.report.at, run.report.at, '--node names this node');
+    const { name } = await d.services.nodes.get(self);
+    const byName = await json(['janitor', 'report', '--node', name]);
+    assert.equal(byName.report.at, run.report.at, 'or its name');
+    const gone = await cli(['janitor', 'run', '--node', 'n_nosuchnode'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(gone.code, 0);
+    assert.match(gone.stderr, /n_nosuchnode/);
+  });
+
+  it('adds a node: a node token and the command that joins it, once', async () => {
+    const added = await cli(
+      [
+        'nodes',
+        'add',
+        'gpu-box',
+        '--capabilities',
+        'agents,files',
+        '--ttl',
+        '7d',
+        '--join-url',
+        'https://vespiary.example.com',
+      ],
+      { env: { VESPIARY_SOCKET: d.socket } }
+    );
+    assert.equal(added.code, 0, added.stderr);
+    const command = added.stdout.trim().split(' \\\n  ');
+    assert.match(String(command[0]), /^VESPIARY_NODE_TOKEN=vsp_\S+$/);
+    assert.deepEqual(command.slice(1), [
+      'vespiary init',
+      '--join https://vespiary.example.com',
+      '--token env:VESPIARY_NODE_TOKEN',
+      '--node-name gpu-box',
+      '--capabilities agents,files',
+    ]);
+    assert.match(added.stderr, /not shown again/);
+    const tokens = await json(['tokens', 'ls']);
+    const created = tokens.tokens.find(
+      (/** @type {any} */ token) => token.label === 'gpu-box'
+    );
+    assert.equal(created.role, 'node');
+    assert.ok(created.expiresAt > Date.now());
+    const local = await cli(['nodes', 'add', 'laptop'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.equal(local.code, 0, local.stderr);
+    assert.match(local.stderr, /only reaches this primary from this machine/);
   });
 
   it('checks for updates, lists them and refuses a system package', async () => {
