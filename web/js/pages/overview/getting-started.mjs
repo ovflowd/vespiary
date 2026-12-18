@@ -2,16 +2,25 @@ import { useState } from 'preact/hooks';
 
 import { Icon } from '../../components/icons.mjs';
 import { Card } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { loadSetupChecks } from '../setup/checks.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { SetupChecks } from '../setup/checks.mjs' */
 
 /** @typedef {{ step: string, label: string, done: boolean }} SetupCheck */
 
 const CHECKLIST_KEY = 'vespiary.checklist.dismissed';
+
+/** The checklist's entries, in the wizard's order. */
+const ITEMS = /** @type {[keyof SetupChecks, string][]} */ ([
+  ['accounts', 'Add a provider account'],
+  ['project', 'Register a project'],
+  ['messaging', 'Connect a chat channel'],
+  ['people', 'Link people’s chat accounts'],
+]);
 
 /**
  * Which setup steps are done, judged from what exists.
@@ -20,37 +29,9 @@ const CHECKLIST_KEY = 'vespiary.checklist.dismissed';
  * @returns {Promise<SetupCheck[]>} One check per setup step
  */
 const loadChecks = async signal => {
-  const accounts = await api.get('/accounts', { signal });
-  const projects = await api.get('/projects', { signal });
-  const people = await api.get('/people', { signal });
-  const messaging = await api.get('/settings/messaging', { signal });
+  const checks = await loadSetupChecks(signal);
 
-  return [
-    {
-      step: 'accounts',
-      label: 'Add a provider account',
-      done: accounts.accounts.length > 0,
-    },
-    {
-      step: 'project',
-      label: 'Register a project',
-      done: projects.projects.length > 0,
-    },
-    {
-      step: 'messaging',
-      label: 'Connect a chat channel',
-      done: messaging.value.channels.length > 0,
-    },
-    {
-      step: 'people',
-      label: 'Link people’s chat accounts',
-      done: people.people.some((/** @type {any} */ person) =>
-        Object.values(person.identities).some(
-          ids => /** @type {string[]} */ (ids).length > 0
-        )
-      ),
-    },
-  ];
+  return ITEMS.map(([step, label]) => ({ step, label, done: checks[step] }));
 };
 
 /**

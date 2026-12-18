@@ -1,81 +1,117 @@
-import { Badge, Card, PageHeader } from '../components/ui.mjs';
+import { useEffect, useRef } from 'preact/hooks';
+
+import { Loading } from '../components/ui.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
+import { navigate } from '../lib/router.mjs';
 import { AgentsStep } from './setup/agents-step.mjs';
+import { loadWizardChecks } from './setup/checks.mjs';
+import { DoneStep } from './setup/done-step.mjs';
+import { SetupFrame } from './setup/frame.mjs';
 import { MessagingStep } from './setup/messaging-step.mjs';
 import {
   AccountsStep,
-  DoneStep,
   PeopleStep,
   ProjectStep,
 } from './setup/simple-steps.mjs';
-import { STEPS } from './setup/steps.mjs';
+import { resumeStep, skippedSteps, STEPS, stepStates } from './setup/steps.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+/** @import { StepInfo } from './setup/steps.mjs' */
 
-/** Title and component of each step the wizard shows. */
+/**
+ * @typedef {object} StepProps
+ * @property {() => void} onChange - Rechecks the steps after a change
+ * @property {Record<string, boolean>} checks - Which steps are done
+ * @property {Set<string>} skipped - The steps skipped
+ */
+
+/** The component of each step the signed-in wizard shows. */
 const STEP_VIEWS =
-  /** @type {Record<string, { title: string, View: () => Markup }>} */ ({
-    providers: { title: 'Choose your agents', View: AgentsStep },
-    accounts: { title: 'Add provider accounts', View: AccountsStep },
-    project: { title: 'Register a project', View: ProjectStep },
-    messaging: { title: 'Connect a chat channel', View: MessagingStep },
-    people: { title: 'Add people', View: PeopleStep },
-    done: { title: 'All set', View: DoneStep },
+  /** @type {Record<string, (props: StepProps) => Markup>} */ ({
+    providers: AgentsStep,
+    accounts: AccountsStep,
+    project: ProjectStep,
+    messaging: MessagingStep,
+    people: PeopleStep,
+    done: DoneStep,
   });
 
+/** The last step's heading and drawing while jobs cannot run yet. */
+const ALMOST = {
+  title: 'Almost there',
+  why: 'Jobs need a provider account and a project before they can run.',
+  scene: 'almost',
+};
+
 /**
- * The list of steps, the done ones marked.
+ * Which steps are done, kept from the last check while a new one runs, so the
+ * nest does not empty and refill on every step.
  *
- * @param {{ current: string, index: number }} props - The open step and its
- * position
- * @returns {Markup} The navigation
+ * @param {string} step - The step open now: opening another rechecks
+ * @returns {{ checks: Record<string, boolean>, loaded: boolean, reload: () => Promise<void> }}
+ * The checks, whether one has finished, and a recheck
  */
-const StepNav = ({ current, index }) =>
-  html`<nav aria-label="Setup steps">
-    <ol class="steps">
-      ${STEPS.map((item, position) => {
-        const done = position < index;
-        const body = html`${item.label}${done ? html`<span class="sr-only"> (done)</span>` : null}`;
+const useChecks = step => {
+  const resource = useResource(loadWizardChecks, [step]);
+  const last = useRef(/** @type {Record<string, boolean> | null} */ (null));
+  if (resource.data) {
+    last.current = resource.data;
+  }
 
-        return html`<li>
-          ${
-            item.id === 'passkey'
-              ? html`<span data-done="true">${body}</span>`
-              : html`<a
-                  href=${href(`/setup/${item.id}`)}
-                  data-done=${done ? 'true' : undefined}
-                  aria-current=${item.id === current ? 'step' : undefined}
-                  >${body}</a
-                >`
-          }
-        </li>`;
-      })}
-    </ol>
-  </nav>`;
+  const checks = last.current ?? {};
+  const others = STEPS.filter(item => item.id !== 'done');
+
+  return {
+    checks: { ...checks, done: others.every(item => checks[item.id]) },
+    loaded: last.current !== null || resource.error !== null,
+    reload: resource.reload,
+  };
+};
 
 /**
- * The setup wizard, one step per page.
+ * The setup wizard after the first passkey, one step per page. `/setup` and
+ * an unknown step resume at the first step neither done nor skipped.
  *
  * @param {{ step?: string }} props - The step, from `/setup/:step`
  * @returns {Markup} The page
  */
 export const SetupPage = ({ step = '' }) => {
-  const current = Object.hasOwn(STEP_VIEWS, step) ? step : 'providers';
-  const index = STEPS.findIndex(item => item.id === current);
-  const { title, View } = STEP_VIEWS[current] ?? STEP_VIEWS.providers;
+  const known = Object.hasOwn(STEP_VIEWS, step);
+  const { checks, loaded, reload } = useChecks(step);
+  const skipped = skippedSteps();
 
-  return html`<${PageHeader}
-      title="Setup"
-      description="A few steps to a working hive. You can come back here at any time."
-    />
-    <div class="wizard">
-      <${StepNav} current=${current} index=${index} />
-      <${Card}
-        title=${title}
-        actions=${html`<${Badge} plain=${true}>Step ${index + 1} of ${STEPS.length}<//>`}
-      >
-        <${View} />
-      <//>
-    </div>`;
+  useEffect(() => {
+    if (!known && loaded) {
+      navigate(`/setup/${resumeStep(checks, skippedSteps())}`, {
+        replace: true,
+      });
+    }
+  }, [known, loaded]);
+
+  if (!known) {
+    return html`<${Loading} label="Finding where you left off…" />`;
+  }
+
+  if (step === 'done' && !loaded) {
+    return html`<${Loading} />`;
+  }
+
+  const info = /** @type {StepInfo} */ (STEPS.find(item => item.id === step));
+  const View = /** @type {(props: StepProps) => Markup} */ (STEP_VIEWS[step]);
+  const states = stepStates(checks, skipped, step);
+  const head =
+    step === 'done' && !(checks.accounts && checks.project)
+      ? ALMOST
+      : { title: info.title, why: info.why, scene: step };
+
+  return html`<${SetupFrame}
+    current=${step}
+    states=${states}
+    scene=${head.scene}
+    title=${head.title}
+    why=${head.why}
+  >
+    <${View} onChange=${reload} checks=${checks} skipped=${skipped} />
+  <//>`;
 };

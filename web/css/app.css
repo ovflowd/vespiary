@@ -261,7 +261,7 @@ hr {
   /* High contrast drops the inset bar. Focus keeps its own ring, so tabbing
      onto the current entry still changes what shows. */
   .nav a[aria-current='page']:not(:focus-visible),
-  .steps [aria-current='step']:not(:focus-visible) {
+  .setup-rail [aria-current='step']:not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
@@ -1727,66 +1727,9 @@ dialog header h2 {
   gap: 1.5rem;
   align-items: start;
 }
-.steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.25rem;
-  counter-reset: step;
-}
-.steps li {
-  counter-increment: step;
-}
-.steps a,
-.steps span {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.45rem 0.6rem;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  text-decoration: none;
-}
-.steps a::before,
-.steps span::before {
-  content: counter(step);
-  display: inline-grid;
-  place-items: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: 50%;
-  border: 2px solid var(--border);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-.steps [data-done='true']::before {
-  content: '✓';
-  background: var(--ok);
-  border-color: var(--ok);
-  color: var(--surface);
-}
-.steps [aria-current='step'] {
-  color: var(--accent);
-  font-weight: 600;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.steps [aria-current='step']::before {
-  border-color: var(--accent);
-}
 @media (max-width: 760px) {
   .wizard {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .steps {
-    grid-auto-flow: column;
-    position: relative;
-    overflow-x: auto;
-  }
-  .steps a,
-  .steps span {
-    white-space: nowrap;
   }
   .wizard .nav {
     flex-direction: row;
@@ -1797,7 +1740,6 @@ dialog header h2 {
     white-space: nowrap;
   }
   /* In a row the bar goes under the current item, as under a tab. */
-  .steps [aria-current='step'],
   .wizard .nav a[aria-current='page'] {
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
     box-shadow: inset 0 -3px 0 var(--accent);
@@ -2343,6 +2285,667 @@ button.live-indicator:hover {
   border-radius: 50%;
   background: currentColor;
 }
+/* Setup wizard: the nest and the steps beside one panel per step. */
+
+.setup-page {
+  min-height: 100vh;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: grid;
+  align-content: start;
+  gap: 1.25rem;
+}
+.setup-page > .brand {
+  padding: 0;
+  font-size: 1.15rem;
+}
+/* The layout follows the width the wizard gets, which the shell's sidebar
+   narrows once signed in, so it is a container. */
+.setup {
+  container-type: inline-size;
+}
+.setup-layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.setup-aside {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+.setup-nest {
+  width: 8.5rem;
+  margin: 0 auto;
+}
+.setup-nest svg,
+.setup-scene svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.setup-count {
+  display: none;
+  margin: 0;
+  font-weight: 600;
+}
+.setup-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.setup-rail a,
+.setup-rail li > span {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+.setup-rail a:hover {
+  background: var(--surface-2);
+}
+.setup-rail-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  transition: background-color 0.45s ease-out;
+}
+.setup-rail [data-state='done'] .setup-rail-mark {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.setup-rail [data-state='current'] .setup-rail-mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.setup-rail [data-state='skipped'] .setup-rail-label {
+  color: var(--muted);
+}
+.setup-rail-note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.setup-rail [aria-current='step'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.setup-panel {
+  padding: 1.5rem;
+}
+.setup-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 13rem);
+  gap: 1rem;
+  align-items: center;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.setup-eyebrow {
+  margin: 0 0 0.3rem;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.setup-head h1 {
+  margin: 0;
+}
+.setup-head h1:focus {
+  outline: none;
+}
+.setup-head-text > .muted {
+  margin: 0.35rem 0 0;
+}
+.setup-section > h2,
+.setup-subhead {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+.setup-section {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.setup-footer {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.setup-footer p {
+  margin: 0;
+}
+.setup-footer .setup-back {
+  margin-right: auto;
+}
+/* Adding something inside a step is secondary: Continue, at the bottom, is
+   the one primary action. */
+.setup-section > .form button.primary[type='submit'] {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.setup-section > .form button.primary[type='submit']:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.setup-covers,
+.setup-summary,
+.setup-next {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.setup-covers {
+  display: grid;
+  gap: 0.5rem;
+}
+.setup-covers li,
+.setup-summary li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.setup-covers svg.icon {
+  color: var(--accent);
+}
+.setup-summary li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.setup-summary li[data-state='done'] svg.icon {
+  color: var(--ok);
+}
+.setup-summary li[data-state='open'] svg.icon {
+  color: var(--muted);
+}
+.setup-summary a {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.setup-next {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+.setup-next a,
+.setup-next button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 0.3rem;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+  transition: border-color 0.2s ease-out;
+}
+.setup-next a:hover,
+.setup-next button:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.setup-next [data-lead] > button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.setup-next [data-lead] > button:hover {
+  background: var(--accent-soft);
+}
+.setup-next svg.icon {
+  color: var(--accent);
+  width: 1.4em;
+  height: 1.4em;
+}
+
+/* The drawings: cells, lines and packets, coloured by the theme. */
+.setup-art {
+  overflow: visible;
+}
+.art-face {
+  fill: var(--surface-2);
+}
+.art-side {
+  fill: var(--border);
+}
+.art-honey {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.art-edge {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: stroke 0.45s ease-out;
+}
+.art-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-state='done'] > .art-honey {
+  transform: none;
+}
+[data-state='done'] > .art-side {
+  fill: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
+[data-state='done'] > .art-edge {
+  stroke: color-mix(in srgb, var(--accent) 75%, var(--text));
+}
+[data-state='current'] > .art-edge,
+[data-state='owner'] > .art-edge {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+[data-state='owner'] > .art-face {
+  fill: var(--accent-soft);
+}
+[data-state='skipped'] > .art-edge {
+  stroke: var(--muted);
+  stroke-dasharray: 0.05 0.035;
+}
+[data-state='glow'] > .art-honey {
+  transform: none;
+  opacity: 0;
+}
+.art-glyph {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.art-glyph * {
+  vector-effect: non-scaling-stroke;
+}
+.art-dots {
+  stroke-width: 4;
+}
+[data-state='done'] .art-glyph {
+  stroke: var(--accent-contrast);
+}
+.art-dot {
+  fill: var(--accent-contrast);
+}
+.art-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.art-branch {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.art-rail {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+  stroke-linecap: round;
+}
+.art-tag,
+.art-commit,
+.art-bubble {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.art-commit {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.art-bubble-own {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.art-typing {
+  fill: var(--muted);
+}
+.art-packet {
+  fill: var(--accent);
+  opacity: 0;
+}
+.art-ray {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  opacity: 0;
+}
+
+/* The place of a part in a staggered entrance or loop. */
+[data-i='1'] {
+  --i: 1;
+}
+[data-i='2'] {
+  --i: 2;
+}
+[data-i='3'] {
+  --i: 3;
+}
+[data-i='4'] {
+  --i: 4;
+}
+[data-i='5'] {
+  --i: 5;
+}
+[data-i='6'] {
+  --i: 6;
+}
+[data-i='7'] {
+  --i: 7;
+}
+[data-i='8'] {
+  --i: 8;
+}
+[data-i='9'] {
+  --i: 9;
+}
+/* Where each packet flies, from where it is drawn. */
+[data-rail='in'],
+[data-rail='to-chat'] {
+  --dx: 30px;
+}
+[data-rail='out'],
+[data-rail='to-hive'] {
+  --dx: -30px;
+}
+[data-rail='worker-a'] {
+  --dx: 38px;
+  --dy: -20px;
+}
+[data-rail='worker-b'] {
+  --dx: -38px;
+  --dy: 20px;
+}
+[data-rail^='tag-'] {
+  --dx: 72px;
+}
+[data-rail='tag-0'] {
+  --dy: 32px;
+}
+[data-rail='tag-2'] {
+  --dy: -32px;
+}
+
+/* Motion: each screen's content and drawing come in once, when the step
+   changes; a few parts then move for a few cycles and stop within about five
+   seconds, so nothing keeps moving beside the form. Without motion every
+   part rests in its final state. The outlines that draw themselves animate
+   their dash offset, not a transform: the drawings are small and it runs
+   once. */
+@media (prefers-reduced-motion: no-preference) {
+  .setup-head-text > *,
+  .setup-scene,
+  .setup-body {
+    animation: setup-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .setup-head-text > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .setup-head-text > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .setup-body {
+    animation-delay: 120ms;
+  }
+  .art-pop,
+  .art-wave {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: art-pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+  }
+  .art-wave {
+    animation-delay: calc(var(--i, 0) * 140ms + 150ms);
+  }
+  .art-draw > .art-edge,
+  path.art-draw {
+    stroke-dasharray: 1;
+    animation: art-draw 0.6s ease-out backwards;
+    animation-delay: calc(var(--i, 0) * 90ms + 100ms);
+  }
+  .art-slide {
+    animation: art-slide 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s backwards;
+  }
+  .art-ring {
+    animation: art-ring 2.4s ease-out 2;
+  }
+  [data-state='glow'] > .art-honey {
+    animation: art-glow 2.4s linear;
+    animation-delay: calc(var(--i, 0) * 0.25s + 0.3s);
+  }
+  .art-packet {
+    animation: art-flow 1.8s linear 2;
+    animation-delay: 0.5s;
+  }
+  [data-rail='out'],
+  [data-rail='to-hive'],
+  [data-rail='worker-b'],
+  [data-rail='tag-2'] {
+    animation-delay: 1.4s;
+  }
+  [data-rail='tag-1'] {
+    animation-delay: 0.95s;
+  }
+  .art-typing {
+    animation: art-typing 1.2s ease-in-out 3;
+    animation-delay: calc(var(--i, 0) * 0.15s + 0.5s);
+  }
+  .art-ray {
+    animation: art-ray 0.8s ease-out 0.5s;
+  }
+}
+[data-motion='reduce'] .setup *,
+[data-motion='reduce'] .setup *::before,
+[data-motion='reduce'] .setup *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@keyframes setup-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@keyframes art-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes art-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes art-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@keyframes art-ring {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes art-glow {
+  0%,
+  to {
+    opacity: 0;
+  }
+  20%,
+  65% {
+    opacity: 0.85;
+  }
+}
+@keyframes art-flow {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  10%,
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx, 0), var(--dy, 0));
+  }
+}
+@keyframes art-typing {
+  0%,
+  60%,
+  to {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes art-ray {
+  from {
+    opacity: 1;
+    stroke-dashoffset: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
+/* Narrow, as on a phone or beside the shell's sidebar on a laptop: the steps
+   become a row of markers over the panel, and the drawing sits over the
+   heading so the heading gets the whole line. */
+@container (max-width: 56rem) {
+  .setup-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .setup-aside {
+    position: static;
+  }
+  .setup-nest,
+  .setup-eyebrow,
+  .setup-rail-note {
+    display: none;
+  }
+  .setup-count {
+    display: block;
+  }
+  .setup-rail ol {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.25rem;
+    margin-top: 0.35rem;
+  }
+  .setup-rail a,
+  .setup-rail li > span {
+    justify-content: center;
+    padding: 0.1rem 0;
+  }
+  .setup-rail [aria-current='step'] {
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .setup-rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .setup-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .setup-scene {
+    order: -1;
+    height: 5rem;
+  }
+  .setup-scene svg {
+    width: auto;
+    height: 100%;
+  }
+}
+@container (max-width: 30rem) {
+  .setup-panel {
+    padding: 1rem;
+  }
+  .setup-scene {
+    height: 4rem;
+  }
+  .setup-next {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .setup-next a,
+  .setup-next button {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+    row-gap: 0.1rem;
+    align-items: center;
+    padding: 0.65rem 0.85rem;
+  }
+  .setup-next svg.icon {
+    grid-row: span 2;
+  }
+}
+@media (max-width: 760px) {
+  .setup-page {
+    padding: 1rem;
+  }
+}
+
 /* Offline: a hollow dot, so the state differs in shape, not only in colour. */
 .live-indicator.offline .live-dot {
   background: transparent;

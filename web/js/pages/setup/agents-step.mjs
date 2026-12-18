@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import {
-  Fieldset,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
 import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -16,6 +11,7 @@ import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { markSkipped, StepFooter } from './steps.mjs';
 
 /** @import { Markup, SettingsEntry } from '../../types.d.ts' */
 
@@ -141,6 +137,30 @@ const SwarmFields = ({ draft, set, nodes }) =>
   <//>`;
 
 /**
+ * What the orchestrator and the swarm are.
+ *
+ * @returns {Markup} The paragraph
+ */
+const AgentsIntro = () =>
+  html`<p>
+    Pick the agent that <strong>coordinates</strong> (talks to you, plans and
+    reviews) and the agents that <strong>do the work</strong> in parallel. They
+    can use different providers, like Claude Code orchestrating a Codex swarm.
+  </p>`;
+
+/**
+ * How a provider that is not signed in yet gets signed in.
+ *
+ * @returns {Markup} The note
+ */
+const SignInNote = () =>
+  html`<p class="muted small">
+    If a provider is not logged in yet, add a CLI-login account in the next step
+    and press Sign in. The node runs the provider's login and shows its link and
+    code here, so the server needs no browser.
+  </p>`;
+
+/**
  * Picks the orchestrator's and the swarm's provider and model.
  *
  * @returns {Markup} The form
@@ -152,6 +172,7 @@ export const AgentsStep = () => {
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const [saved, setSaved] = useState(false);
   const nodes = useNodes();
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (orchestrator.data && swarm.data && !draft) {
@@ -176,37 +197,34 @@ export const AgentsStep = () => {
   const save = async event => {
     event.preventDefault();
     setError(null);
+    setBusy(true);
 
     try {
       await api.patch('/settings', patchOf(draft));
       setSaved(true);
+      markSkipped('providers', false);
       toast('Agents saved.', 'ok');
       navigate('/setup/accounts');
     } catch (caught) {
       setError(/** @type {Error} */ (caught).message);
+    } finally {
+      setBusy(false);
     }
   };
 
   return html`<form class="form" onSubmit=${save}>
-    <p>
-      Pick the agent that <strong>coordinates</strong> (talks to you, plans and
-      reviews) and the agents that <strong>do the work</strong> in parallel.
-      They can use different providers, like Claude Code orchestrating a Codex
-      swarm.
-    </p>
+    <${AgentsIntro} />
     <${OrchestratorFields} draft=${draft} set=${set} nodes=${nodes} />
     <${SwarmFields} draft=${draft} set=${set} nodes=${nodes} />
     <${ProviderStatus} />
-    <p class="muted small">
-      If a provider is not logged in yet, add a CLI-login account in the next
-      step and press Sign in. The node runs the provider's login and shows its
-      link and code here, so the server needs no browser.
-    </p>
+    <${SignInNote} />
     <${FormError} message=${error} />
-    <${FormActions}>
-      <button type="submit" class="primary">
-        ${saved ? 'Saved, continue' : 'Save and continue'}
-      </button>
-    <//>
+    <${StepFooter}
+      step="providers"
+      submit=${true}
+      busy=${busy}
+      skippable=${true}
+      nextLabel=${saved ? 'Saved, continue' : 'Save and continue'}
+    />
   </form>`;
 };
