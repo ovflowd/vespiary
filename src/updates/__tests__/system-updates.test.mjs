@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it, mock } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -190,7 +190,12 @@ describe('system package updates', () => {
   });
 
   it('runs nothing until the approval naming each package and version is approved', async () => {
-    const asked = await call('/updates/apply', {
+    const owner = await daemon.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const post = await ownerPost(daemon, owner.id);
+    const asked = await post('/updates/apply', {
       target: TARGET,
       confirm: TARGET,
       mode: 'after-drain',
@@ -240,7 +245,9 @@ describe('system package updates', () => {
     });
     assert.equal(second.status, 409, 'one update at a time per node');
 
-    await decide(request.approval.ref, true);
+    const approved = await post(`/approvals/${approval.ref}/approve`);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.state, 'approved');
     await waitUntil(requestIs(null));
 
     assert.equal(deps.started.length, 1);

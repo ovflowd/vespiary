@@ -664,16 +664,7 @@ describe('CLI parity with the dashboard', () => {
         ['deny', 'two'],
         ['cancel', 'three'],
       ]) {
-        const own = await approval(summary);
-        if (action !== 'cancel') {
-          const failed = await run(['approvals', action, own]);
-          assert.equal(failed.code, 1);
-        }
-        const { ref } = await d.services.approvals.create({
-          kind: 'test',
-          summary,
-          requestedBy: 'other',
-        });
+        const ref = await approval(summary);
         await run(['approvals', 'show', ref], { check: true });
         await run(['approvals', action, ref], { check: true });
       }

@@ -363,27 +363,17 @@ const decide = async (deps, ref, decision) => {
     const approval = await get(deps, ref);
 
     await assertMayDecide(deps, approval, decision);
-    const row = await deps.store.get('SELECT * FROM approvals WHERE id = ?', [
-      approval.id,
-    ]);
 
     if (approval.state !== 'pending') {
       throw conflict(`approval ${approval.ref} is already ${approval.state}`);
     }
 
     if (approval.expiresAt <= deps.clock.now()) {
-      await expireRow(deps, /** @type {Row} */ (row));
+      await expireRow(deps, approval);
 
       return { expired: approval.ref };
     }
 
-    if (
-      row?.requester_id
-        ? row.requester_id === (decision.principal ?? decision.by)
-        : approval.requestedBy === decision.by
-    ) {
-      throw forbidden('requesters cannot decide their own approvals');
-    }
     await recordDecision(deps, approval, decision);
 
     return { id: approval.id };

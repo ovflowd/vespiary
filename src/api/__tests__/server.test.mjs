@@ -524,6 +524,26 @@ describe('API server', () => {
     await expectJson(revokedUse, 401);
   });
 
+  it('lets the CLI approve a request from a CLI-created agent token', async () => {
+    const created = await d.adminFetch('/api/v1/tokens', {
+      method: 'POST',
+      body: { label: 'cli worker', role: 'agent' },
+    });
+    const { token } = await expectJson(created, 201);
+    const asked = await d.httpFetch('/api/v1/approvals', {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'deploy', summary: 'Deploy' }),
+    });
+    const { ref } = await expectJson(asked, 201);
+    const response = await d.adminFetch(`/api/v1/approvals/${ref}/approve`, {
+      method: 'POST',
+    });
+    const approved = await expectJson(response, 200);
+    assert.equal(approved.state, 'approved');
+  });
+
   it('handles requests, approvals and people', async () => {
     const posted = await d.adminFetch('/api/v1/requests', {
       method: 'POST',

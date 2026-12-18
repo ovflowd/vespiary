@@ -420,6 +420,8 @@ Each release's notes are its section of this file (see
 
 - Notifications now reach the built-in dashboard chat. The chat button counts unread messages,
   and you can approve or deny requests in the thread.
+- Owners and approvers can again decide requests from their own tokens and OAuth clients,
+  including on single-owner installations, and approve upgrades they requested themselves.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

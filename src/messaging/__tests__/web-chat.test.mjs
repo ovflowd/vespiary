@@ -167,29 +167,27 @@ before(async () => {
 after(() => d.stop());
 
 describe('dashboard chat', () => {
-  it('rejects both dashboard decisions from the requesting owner', async () => {
+  it('lets an owner decide requests from their agent token on the dashboard', async () => {
     const owner = await signIn('Self', { roles: ['owner'] });
-    const asked = await send(owner.headers, 'POST', '/api/v1/approvals', {
-      json: { kind: 'deploy', summary: 'self' },
-    });
-    assert.equal(asked.status, 201);
     const issued = await send(owner.headers, 'POST', '/api/v1/tokens', {
-      json: { role: 'admin', label: 'other label' },
+      json: { role: 'agent', label: 'worker' },
     });
     assert.equal(issued.status, 201);
-    const tokenDecision = await send(
-      { authorization: `Bearer ${issued.body.token}` },
-      'POST',
-      `/api/v1/approvals/${asked.body.ref}/approve`
-    );
-    assert.equal(tokenDecision.status, 403);
+    const agent = { authorization: `Bearer ${issued.body.token}` };
     for (const action of ['approve', 'deny']) {
-      const res = await send(
-        owner.headers,
-        'POST',
-        `/api/v1/approvals/${asked.body.ref}/${action}`
+      const asked = await send(agent, 'POST', '/api/v1/approvals', {
+        json: { kind: 'deploy', summary: 'Deploy' },
+      });
+      assert.equal(asked.status, 201);
+      const path = `/api/v1/approvals/${asked.body.ref}/${action}`;
+      const forbidden = await send(agent, 'POST', path);
+      assert.equal(forbidden.status, 403);
+      const res = await send(owner.headers, 'POST', path);
+      assert.equal(res.status, 200);
+      assert.equal(
+        res.body.state,
+        action === 'approve' ? 'approved' : 'denied'
       );
-      assert.equal(res.status, 403);
     }
   });
   it('removes owner and approval notices from history and unread after revocation', async () => {
