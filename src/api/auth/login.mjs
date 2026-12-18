@@ -12,6 +12,7 @@ import {
   resolveRelyingParty,
   setSessionCookie,
 } from './relying-party.mjs';
+import { rightsOf } from './rights.mjs';
 import {
   CEREMONY_TIMEOUT_MS,
   ceremonyBody,
@@ -22,7 +23,7 @@ import {
 
 /** @import { AuthenticationResponseJSON } from '@simplewebauthn/server' */
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { Auth, RouteSpec } from '../types.d.ts' */
+/** @import { Auth, Rights, RouteSpec } from '../types.d.ts' */
 /** @import { AuthContext } from './types.d.ts' */
 
 /**
@@ -54,18 +55,50 @@ const currentSession = async (ctx, request, reply) => {
 };
 
 /**
- * The caller as the dashboard shows it, with the person a web session's
- * passkey belongs to, as the session's lookup found them.
+ * A caller's rights with each project they are limited to named by both its
+ * id and its name: a permission holds whichever was typed, and the dashboard
+ * knows some things' project by id, others' by name. An entry no project
+ * matches any more is dropped.
  *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {Auth} auth - The caller
+ * @returns {Promise<Rights>} Its rights
+ */
+const resolvedRights = async (ctx, auth) => {
+  const rights = rightsOf(auth);
+
+  if (rights.projects === null) {
+    return rights;
+  }
+
+  const limited = new Set(rights.projects);
+  const known = await ctx.services.projects.list();
+  const projects = known.flatMap(project =>
+    limited.has(project.id) || limited.has(project.name)
+      ? [project.id, project.name]
+      : []
+  );
+
+  return { ...rights, projects };
+};
+
+/**
+ * The caller as the dashboard shows it, with the person a web session's
+ * passkey belongs to, as the session's lookup found them, and what the
+ * dashboard lets them do.
+ *
+ * @param {AuthContext} ctx - The auth route context
  * @param {Auth | null} auth - The caller
  * @returns
- * {{ actor: string, via: string, role: string, credentialId: string | null, person: { id: string, name: string } | null } | null}
+ * {Promise<{ actor: string, via: string, role: string, credentialId: string | null, person: { id: string, name: string } | null, rights: Rights } | null>}
  * The caller's public fields, or null when anonymous
  */
-const userOf = auth => {
+const userOf = async (ctx, auth) => {
   if (!auth) {
     return null;
   }
+
+  const rights = await resolvedRights(ctx, auth);
 
   return {
     actor: auth.actor,
@@ -75,6 +108,7 @@ const userOf = auth => {
     person: auth.personId
       ? { id: auth.personId, name: auth.personName ?? '' }
       : null,
+    rights,
   };
 };
 
@@ -98,7 +132,7 @@ const authState = async (ctx, request, reply) => {
     session = await currentSession(ctx, request, reply);
   }
 
-  const user = userOf(auth ?? null);
+  const user = await userOf(ctx, auth ?? null);
 
   reply.header('cache-control', 'no-store');
 

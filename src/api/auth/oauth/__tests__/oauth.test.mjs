@@ -866,6 +866,118 @@ describe('OAuth for /mcp', () => {
     }
   });
 
+  it('lets a person who is not an owner give a client observer only', async () => {
+    const approver = await d.services.people.create({
+      name: 'Approver',
+      roles: ['approver'],
+    });
+    await d.services.webSessions.addCredential({
+      id: 'cred-approver',
+      userLabel: 'phone',
+      personId: approver.id,
+      publicKey: new Uint8Array([1]),
+    });
+    const session = await d.services.webSessions.create({
+      credentialId: 'cred-approver',
+      ttlMs: 3_600_000,
+    });
+    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+    const clientId = await addClient('Approver Client');
+    const page = await fetch(authorizeUrl(clientId, { scope: 'operator' }), {
+      headers: { cookie: theirs },
+    });
+    const html = await page.text();
+    const offered = [...html.matchAll(/name="role" value="(\w+)"/g)].map(
+      match => match[1]
+    );
+    assert.deepEqual(offered, ['observer']);
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    const answered = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({ request: id, decision: 'approve', role: 'admin' }),
+      headers: {
+        ...form({}).headers,
+        cookie: theirs,
+        origin: browserOrigin(page, html, '/oauth/authorize'),
+      },
+    });
+    assert.equal(answered.status, 302);
+    await answered.body?.cancel();
+    const [granted] = await d.services.audit.list({
+      action: 'oauth.authorize',
+    });
+    assert.equal(granted?.target, clientId);
+    assert.equal(granted?.data.role, 'observer');
+  });
+
+  it('takes a grant down to observer when its person stops being an owner, and ends it when they are removed', async () => {
+    const second = await d.services.people.create({
+      name: 'Second Owner',
+      roles: ['owner'],
+    });
+    await d.services.webSessions.addCredential({
+      id: 'cred-second',
+      userLabel: 'tablet',
+      personId: second.id,
+      publicKey: new Uint8Array([2]),
+    });
+    const session = await d.services.webSessions.create({
+      credentialId: 'cred-second',
+      ttlMs: 3_600_000,
+    });
+    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+    const clientId = await addClient('Second Client');
+    const pair = pkce();
+    const page = await fetch(
+      authorizeUrl(clientId, { code_challenge: pair.challenge }),
+      { headers: { cookie: theirs } }
+    );
+    const html = await page.text();
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    const answered = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({ request: id, decision: 'approve', role: 'operator' }),
+      headers: {
+        ...form({}).headers,
+        cookie: theirs,
+        origin: browserOrigin(page, html, '/oauth/authorize'),
+      },
+    });
+    assert.equal(answered.status, 302);
+    await answered.body?.cancel();
+    const back = new URL(answered.headers.get('location') ?? '');
+    const issued = await token({
+      grant_type: 'authorization_code',
+      code: back.searchParams.get('code') ?? '',
+      code_verifier: pair.verifier,
+      client_id: clientId,
+    });
+    assert.equal(issued.body.scope, 'operator');
+
+    await d.services.people.update(second.id, { roles: ['approver'] });
+    const demoted = await token({
+      grant_type: 'refresh_token',
+      refresh_token: issued.body.refresh_token,
+      client_id: clientId,
+    });
+    assert.equal(demoted.status, 200, JSON.stringify(demoted.body));
+    assert.equal(demoted.body.scope, 'observer');
+    const verified = await d.services.tokens.verify(demoted.body.access_token);
+    assert.equal(verified?.role, 'observer');
+
+    await d.services.people.remove(second.id);
+    const removed = await token({
+      grant_type: 'refresh_token',
+      refresh_token: demoted.body.refresh_token,
+      client_id: clientId,
+    });
+    assert.equal(removed.status, 400);
+    assert.equal(removed.body.error, 'invalid_grant');
+    assert.match(removed.body.error_description, /was removed/);
+  });
+
   it('revokes the whole grant when a used code or refresh token comes back', async () => {
     const first = await signInClient();
     const replayed = await token({

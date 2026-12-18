@@ -33,11 +33,13 @@ const control = (action, summary, description) => ({
   summary,
   ...(description ? { description } : {}),
   roles: ADMIN,
+  action: 'queue',
   params: idParams,
   body: 'none',
 });
 
-const RELEASES = 'It also releases a job held for a runner approval.';
+const RELEASES =
+  'From an admin, it also releases a job held for a runner approval.';
 
 /** @type {Operation[]} */
 export const QUEUE_OPERATIONS = [
@@ -58,8 +60,9 @@ export const QUEUE_OPERATIONS = [
     id: 'enqueueJob',
     tag: 'Queue',
     summary: 'Queue a job',
-    description: HELD,
+    description: `${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`parentId\` or \`metadata\`.`,
     roles: ORCHESTRATOR,
+    action: 'queue',
     body: enqueueSchema,
     status: 201,
   },
@@ -81,6 +84,7 @@ export const QUEUE_OPERATIONS = [
     summary: 'Cancel a job',
     description: 'A queued, leased, running or parked job.',
     roles: ADMIN,
+    action: 'queue',
     params: idParams,
     body: cancelBody,
   },
@@ -97,6 +101,7 @@ export const QUEUE_OPERATIONS = [
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,
+    action: 'queue',
     params: idParams,
     body: rerunBody,
     status: 201,
@@ -110,6 +115,7 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     description:
       'Moving a job past a job of another priority gives it that priority.',
     roles: ADMIN,
+    action: 'queue',
     params: idParams,
     body: moveBody,
   },
@@ -120,6 +126,7 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     tag: 'Queue',
     summary: "Set a job's priority",
     roles: ADMIN,
+    action: 'queue',
     params: idParams,
     body: priorityBody,
   },

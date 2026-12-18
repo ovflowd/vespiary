@@ -37,6 +37,11 @@ export interface Grant {
   resource: string;
   /** The person who approved it on the consent page. */
   approvedBy: string;
+  /**
+   * Their id on People, so the grant follows them: absent on a grant made
+   * before grants recorded it.
+   */
+  approvedById?: string | null;
   createdAt: number;
   expiresAt: number;
 }

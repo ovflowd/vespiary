@@ -2,11 +2,13 @@ import { useEffect } from 'preact/hooks';
 
 import { ConfirmHost } from './components/dialog.mjs';
 import { Shell } from './components/layout.mjs';
+import { NoAccess } from './components/no-access.mjs';
 import { Toasts } from './components/toasts.mjs';
 import { Empty, Loading, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
+import { pageAllowed } from './lib/rights.mjs';
 import { location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { trackStatus } from './lib/status.mjs';
@@ -107,7 +109,7 @@ const ROUTES = [
 ];
 
 /**
- * The page for a path.
+ * The page for a path, or why the signed-in person may not open it.
  *
  * @param {string} path - The hash path, e.g. `/jobs/abc`
  * @returns {{ title: string, view: Markup }} The page and its title
@@ -115,6 +117,15 @@ const ROUTES = [
 const resolve = path => {
   for (const [pattern, title, page] of ROUTES) {
     const params = match(pattern, path);
+    if (params && !pageAllowed(path)) {
+      const person = authState.value?.user?.person?.name ?? null;
+
+      return {
+        title,
+        view: html`<${NoAccess} title=${title} person=${person} />`,
+      };
+    }
+
     if (params) {
       return { title, view: page(params) };
     }

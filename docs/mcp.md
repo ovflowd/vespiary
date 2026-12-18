@@ -252,7 +252,13 @@ approve. The client gets a code, which only it can redeem, with its PKCE verifie
 - The scopes are the roles: `observer`, `operator` and `admin`. The page offers `operator` first,
   or `observer` when the client asks for only that. It never offers `admin` first, whatever the
   client asks: you pick it. A client names itself when it registers, so the page also shows its
-  client id and where your browser goes back to.
+  client id and where your browser goes back to. Only an owner's dashboard session may give
+  `operator` or `admin`: anyone else's offers `observer` only, which reads what they read on the
+  dashboard. MCP's `operator` reaches more than any person's own permissions give, so a client
+  does not act with them. A client keeps more than `observer` only while the person who authorized
+  it is an owner: at its next refresh, within the hour, it drops to `observer` once they no longer
+  are, and it is signed out once they are removed from People. A client authorized before
+  Vespiary recorded who authorized it keeps its role: remove the client to end it.
 - An access token lasts an hour. It is an API token with the role you chose, labelled
   `oauth:<client name> (<client id>)` with the scope `oauth:<client id>`, so `vespiary tokens ls`
   lists it, and it works on `/mcp` only. A refresh token lasts 30 days and is replaced every time it

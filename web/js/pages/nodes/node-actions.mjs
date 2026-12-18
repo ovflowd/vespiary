@@ -3,6 +3,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { unreachable } from './reach.mjs';
 
@@ -125,7 +126,7 @@ const DialogButton = ({ label, blocked, onClick }) =>
  * The actions of one node: its dialogs (housekeeping, updates, shared files
  * and info), draining, and removal; the node serving the dashboard cannot be
  * removed. A dialog that cannot open from here is disabled, and the line
- * under the buttons says why.
+ * under the buttons says why. Anyone but an owner gets the info only.
  *
  * @param
  * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
@@ -147,10 +148,19 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     }
   };
 
+  const info = html`<button
+    type="button"
+    class="small"
+    onClick=${() => open('info')}
+  >
+    Info
+  </button>`;
+  if (!isAdmin()) {
+    return html`<${RowActions}>${info}<//>`;
+  }
+
   return html`<${RowActions}>
-      <button type="button" class="small" onClick=${() => open('info')}>
-        Info
-      </button>
+      ${info}
       <${UpdateButton} count=${updates} onClick=${() => open('update')} />
       <${DialogButton}
         label="Housekeeping"

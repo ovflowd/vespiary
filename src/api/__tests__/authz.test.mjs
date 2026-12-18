@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { effectivePermissions } from '#services/permissions.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+
+import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { OPERATIONS } from '../openapi/operations/index.mjs';
 
 /** @import { Module } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -154,12 +158,72 @@ const READS = new Set([
 ]);
 
 /**
+ * What a dashboard session of someone who is not an owner reaches besides
+ * what an observer token reaches, each route with the person action that lets
+ * it in: what their roles or own permissions allow in chat, in their projects.
+ * Every other route that is not public, a read or an observer's needs an
+ * owner's session (an admin), the socket or an admin token.
+ *
+ * @type {Record<string, 'queue' | 'approve' | 'request'>}
+ */
+const ACTIONS = {
+  'POST /api/v1/queue': 'queue',
+  'POST /api/v1/jobs/:id/cancel': 'queue',
+  'POST /api/v1/jobs/:id/park': 'queue',
+  'POST /api/v1/jobs/:id/resume': 'queue',
+  'POST /api/v1/jobs/:id/retry': 'queue',
+  'POST /api/v1/jobs/:id/rerun': 'queue',
+  'POST /api/v1/jobs/:id/move': 'queue',
+  'POST /api/v1/jobs/:id/priority': 'queue',
+  'POST /api/v1/approvals/:ref/approve': 'approve',
+  'POST /api/v1/approvals/:ref/deny': 'approve',
+  'POST /api/v1/requests': 'request',
+};
+
+/**
+ * OAuth routes whose caller is not a dashboard session: the client signs in
+ * to them itself, or the session that saw a consent page answers it, giving
+ * no more than its own rights allow.
+ *
+ * @type {Record<string, string>}
+ */
+const OAUTH = {
+  'POST /oauth/token': 'the client authenticates itself',
+  'POST /oauth/revoke': 'the client authenticates itself',
+  'POST /oauth/authorize':
+    'answers the consent page this session saw; a session that is no admin gives observer only',
+};
+
+/** The origin dashboard sessions send, set as `dashboard.origins`. */
+const ORIGIN = 'https://hive.example';
+
+/**
  * Whether a route is one of the reads in `READS`.
  *
  * @param {string} key - The route, as `METHOD /pattern`
  * @returns {boolean} True when it is
  */
 const isRead = key => READS.has(key);
+
+/**
+ * The right a dashboard session needs for a route: none for a public one,
+ * `read` for what an observer token reaches, the person action `ACTIONS`
+ * lists, or `admin` for anything else.
+ *
+ * @param {string} key - The route, as `METHOD /pattern`
+ * @returns {string} The right
+ */
+const rightOf = key => {
+  if (Object.hasOwn(PUBLIC, key) || Object.hasOwn(OAUTH, key)) {
+    return 'public';
+  }
+
+  if (isRead(key) || Object.hasOwn(OBSERVER, key)) {
+    return 'read';
+  }
+
+  return ACTIONS[key] ?? 'admin';
+};
 
 /** Where a node token may go: the satellite API, and nothing else. */
 const CLUSTER_API = '/api/v1/cluster/';
@@ -230,10 +294,11 @@ const routeKeys = () => {
  * @param {Record<string, string>} headers - The caller's headers
  * @param {(key: string) => boolean} allowed - Whether the caller may reach a
  * route, given as `METHOD /pattern`; those are not called
+ * @param {number[]} [refusals] - The statuses that refuse the caller
  * @returns {Promise<{ reached: string[], count: number }>} The routes that
- * answered neither 401 nor 403, and how many were called
+ * answered otherwise, and how many were called
  */
-const callEveryRoute = async (headers, allowed) => {
+const callEveryRoute = async (headers, allowed, refusals = [401, 403]) => {
   const { app } = d.daemon.server;
   /** @type {string[]} */
   const reached = [];
@@ -258,7 +323,7 @@ const callEveryRoute = async (headers, allowed) => {
       ...(body ? { payload: {} } : {}),
     });
 
-    if (response.statusCode !== 401 && response.statusCode !== 403) {
+    if (!refusals.includes(response.statusCode)) {
       reached.push(`${key} answered ${response.statusCode}`);
     }
   }
@@ -356,8 +421,150 @@ describe('route authorization', () => {
       ...Object.keys(PUBLIC),
       ...Object.keys(AGENT),
       ...Object.keys(OBSERVER),
+      ...Object.keys(ACTIONS),
+      ...Object.keys(OAUTH),
       ...READS,
     ].filter(key => !served.has(key));
     assert.deepEqual(stale, []);
+  });
+});
+
+/**
+ * Headers of a dashboard session of a new person with these roles and own
+ * permissions.
+ *
+ * @param {string} name - The person's name
+ * @param {any} person - Their roles and permissions
+ * @returns {Promise<Record<string, string>>} The cookie and the origin
+ */
+const sessionOf = async (name, person) => {
+  const created = await d.services.people.create({ name, ...person });
+  await d.services.webSessions.addCredential({
+    id: `cred-${name}`,
+    userLabel: `${name}'s laptop`,
+    personId: created.id,
+    publicKey: new Uint8Array([1]),
+  });
+  const session = await d.services.webSessions.create({
+    credentialId: `cred-${name}`,
+    ttlMs: 3_600_000,
+  });
+
+  return {
+    cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+    origin: ORIGIN,
+  };
+};
+
+/**
+ * Calls the routes a session may reach with a person action, and lists those
+ * that refused it.
+ *
+ * @param {Record<string, string>} headers - The session's headers
+ * @param {string[]} actions - Its person's actions
+ * @returns {Promise<string[]>} The refused routes
+ */
+const refusedActions = async (headers, actions) => {
+  /** @type {string[]} */
+  const refused = [];
+  const remoteAddress = `203.0.113.${++host}`;
+
+  for (const [key, action] of Object.entries(ACTIONS)) {
+    if (!actions.includes(action)) {
+      continue;
+    }
+
+    const [method = '', url = ''] = key.split(' ');
+    const response = await d.daemon.server.app.inject({
+      method: /** @type {any} */ (method),
+      url: concrete(url),
+      remoteAddress,
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: {},
+    });
+
+    if (response.statusCode === 401 || response.statusCode === 403) {
+      refused.push(`${key} answered ${response.statusCode}`);
+    }
+  }
+
+  return refused;
+};
+
+describe('dashboard sessions by role', () => {
+  before(() => d.services.settings.update('dashboard', { origins: [ORIGIN] }));
+
+  it("gives every route a right, as the API reference's roles say", () => {
+    const operations = new Map(
+      OPERATIONS.map(op => [`${op.method} ${op.path}`, op])
+    );
+    const mismatched = routeKeys().filter(key => {
+      const op = operations.get(key);
+      const right = rightOf(key);
+
+      if (!op) {
+        return false;
+      }
+
+      return (
+        (op.action ?? null) !== (ACTIONS[key] ?? null) ||
+        (right === 'admin' && op.roles.includes('observer'))
+      );
+    });
+    assert.deepEqual(mismatched, []);
+    const documented = OPERATIONS.filter(op => op.action).length;
+    assert.equal(documented, Object.keys(ACTIONS).length);
+  });
+
+  for (const role of /** @type {const} */ ([
+    'approver',
+    'member',
+    'observer',
+  ])) {
+    it(`lets the session of a person with the ${role} role read and take only its actions, refusing the rest with 403`, async () => {
+      const headers = await sessionOf(`authz-${role}`, { roles: [role] });
+      const { actions } = effectivePermissions({ roles: [role] });
+      const allowed = (/** @type {string} */ key) => {
+        const right = rightOf(key);
+
+        return (
+          right === 'public' ||
+          right === 'read' ||
+          actions.includes(/** @type {any} */ (right))
+        );
+      };
+      const { reached, count } = await callEveryRoute(headers, allowed, [403]);
+      assert.ok(count > 100, `only ${count} routes were called`);
+      assert.deepEqual(reached, [], `routes the ${role} got through`);
+      const refused = await refusedActions(headers, actions);
+      assert.deepEqual(refused, [], `actions the ${role} was refused`);
+    });
+  }
+
+  it("follows a person's own permissions instead of their roles", async () => {
+    const headers = await sessionOf('authz-custom', {
+      roles: ['observer'],
+      permissions: { actions: ['approve'] },
+    });
+    const refused = await refusedActions(headers, ['approve']);
+    assert.deepEqual(refused, []);
+    const { reached } = await callEveryRoute(
+      headers,
+      key => rightOf(key) !== 'queue' && rightOf(key) !== 'request',
+      [403]
+    );
+    assert.deepEqual(reached, []);
+  });
+
+  it("gives an owner's session everything", async () => {
+    const headers = await sessionOf('authz-owner', { roles: ['owner'] });
+    for (const url of ['/api/v1/tokens', '/api/v1/audit', '/api/v1/runners']) {
+      const response = await d.daemon.server.app.inject({
+        url,
+        headers,
+        remoteAddress: `203.0.113.${++host}`,
+      });
+      assert.equal(response.statusCode, 200, url);
+    }
   });
 });

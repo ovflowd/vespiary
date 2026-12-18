@@ -14,6 +14,7 @@ import {
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -145,10 +146,13 @@ export const RequestDetail = ({ id, onChanged }) => {
     />`;
   }
 
-  return html`<${Card}
-    title=${data.title}
-    actions=${data.status === 'open' ? html`<${ActionButton} class="small" onClick=${closeRequest}>Close<//>` : html`<${StateBadge} state="closed" />`}
-  >
+  const actions =
+    data.status === 'open'
+      ? isAdmin() &&
+        html`<${ActionButton} class="small" onClick=${closeRequest}>Close<//>`
+      : html`<${StateBadge} state="closed" />`;
+
+  return html`<${Card} title=${data.title} actions=${actions}>
     <p class="muted small">
       From ${data.fromLabel} via
       ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
@@ -159,6 +163,6 @@ export const RequestDetail = ({ id, onChanged }) => {
     <hr />
     <h3>Replies</h3>
     <${Replies} replies=${data.replies} />
-    <${ReplyForm} id=${id} onSent=${changed} />
+    ${isAdmin() ? html`<${ReplyForm} id=${id} onSent=${changed} />` : null}
   <//>`;
 };

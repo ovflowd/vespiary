@@ -3,7 +3,7 @@
   "info": {
     "title": "Vespiary API",
     "version": "0.1.0",
-    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role             |\n| --------------- | ----------------------------------------------- | ---------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`        |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role |\n| Passkey session | The dashboard's cookie                          | `admin`        |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
+    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role                                                        |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -670,7 +670,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide).",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -848,7 +848,8 @@
         "x-vespiary-roles": [
           "admin",
           "orchestrator"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/queue/clear": {
@@ -908,7 +909,7 @@
           "Queue"
         ],
         "summary": "Cancel a job",
-        "description": "Roles: `admin`.\n\nA queued, leased, running or parked job.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nA queued, leased, running or parked job.",
         "parameters": [
           {
             "name": "id",
@@ -953,7 +954,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/park": {
@@ -963,7 +965,7 @@
           "Queue"
         ],
         "summary": "Park a job",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -991,7 +993,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/resume": {
@@ -1001,7 +1004,7 @@
           "Queue"
         ],
         "summary": "Resume a parked or cancelled job",
-        "description": "Roles: `admin`.\n\nIt also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",
@@ -1029,7 +1032,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/retry": {
@@ -1039,7 +1043,7 @@
           "Queue"
         ],
         "summary": "Retry a job",
-        "description": "Roles: `admin`.\n\nIt also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",
@@ -1067,7 +1071,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/rerun": {
@@ -1077,7 +1082,7 @@
           "Queue"
         ],
         "summary": "Queue a finished job again as a new job",
-        "description": "Roles: `admin`, `orchestrator`.\n\nCopies the project, title, prompt, kind, parent, provider, model, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue` cannot set one.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue` cannot set one.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
         "parameters": [
           {
             "name": "id",
@@ -1118,7 +1123,8 @@
         "x-vespiary-roles": [
           "admin",
           "orchestrator"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/move": {
@@ -1128,7 +1134,7 @@
           "Queue"
         ],
         "summary": "Move a job up or down the queue",
-        "description": "Roles: `admin`.\n\nMoving a job past a job of another priority gives it that priority.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nMoving a job past a job of another priority gives it that priority.",
         "parameters": [
           {
             "name": "id",
@@ -1181,7 +1187,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/priority": {
@@ -1191,7 +1198,7 @@
           "Queue"
         ],
         "summary": "Set a job's priority",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -1240,7 +1247,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs": {
@@ -1886,7 +1894,7 @@
           "Requests"
         ],
         "summary": "Ask the orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `agent`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`, or a dashboard session whose person may `request`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1948,7 +1956,8 @@
           "admin",
           "orchestrator",
           "agent"
-        ]
+        ],
+        "x-vespiary-action": "request"
       }
     },
     "/api/v1/requests/{id}": {
@@ -2299,7 +2308,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.",
         "parameters": [
           {
             "name": "ref",
@@ -2327,7 +2336,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "approve"
       }
     },
     "/api/v1/approvals/{ref}/deny": {
@@ -2337,7 +2347,7 @@
           "Approvals"
         ],
         "summary": "Deny",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.",
         "parameters": [
           {
             "name": "ref",
@@ -2365,7 +2375,8 @@
         },
         "x-vespiary-roles": [
           "admin"
-        ]
+        ],
+        "x-vespiary-action": "approve"
       }
     },
     "/api/v1/approvals/{ref}/cancel": {
@@ -4858,7 +4869,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets `platforms`, the chat platforms that reach the person.",
         "responses": {
           "200": {
             "description": "OK",
@@ -5072,7 +5083,7 @@
           "People"
         ],
         "summary": "Read a person",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy id or name.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.",
         "parameters": [
           {
             "name": "id",
@@ -14177,7 +14188,7 @@
           "Sign-in"
         ],
         "summary": "Read the sign-in state",
-        "description": "No sign-in needed.\n\nWhether setup is complete, whether the caller is signed in and as whom, and the instance's name. Never cached.",
+        "description": "No sign-in needed.\n\nWhether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and the `projects` those are limited to, each by both its id and its name), and the instance's name. Never cached.",
         "responses": {
           "200": {
             "description": "OK",
@@ -14678,7 +14689,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Every passkey signs in as an admin, whatever the roles.",
+        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give.",
         "requestBody": {
           "required": true,
           "content": {

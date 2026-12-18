@@ -9,7 +9,7 @@ import {
   SESSION_MAX_AGE_MS,
   USER_AGENT_MAX,
 } from './constants.mjs';
-import { bindOperations } from './utils.mjs';
+import { bindOperations, fromJson } from './utils.mjs';
 import {
   addCredential,
   getCredential,
@@ -43,11 +43,13 @@ import {
  */
 
 const SELECT_SESSIONS =
-  'SELECT s.*, c.user_label, c.person_id, p.name AS person_name FROM web_sessions s ' +
+  'SELECT s.*, c.user_label, c.person_id, p.name AS person_name, p.roles AS person_roles, ' +
+  'p.permissions AS person_permissions FROM web_sessions s ' +
   'LEFT JOIN webauthn_credentials c ON c.id = s.credential_id LEFT JOIN people p ON p.id = c.person_id';
 
 /**
- * Maps a `web_sessions` row joined with its credential's label and person.
+ * Maps a `web_sessions` row joined with its credential's label and its
+ * person's name, roles and permissions.
  *
  * @param {Row} row - The row
  * @returns {WebSession} The session
@@ -58,6 +60,8 @@ const toSession = row => ({
   userLabel: row.user_label ?? null,
   personId: row.person_id ?? null,
   personName: row.person_name ?? null,
+  personRoles: fromJson(row.person_roles, []),
+  personPermissions: fromJson(row.person_permissions, null),
   createdAt: Number(row.created_at),
   expiresAt: Number(row.expires_at),
   lastSeenAt: Number(row.last_seen_at),

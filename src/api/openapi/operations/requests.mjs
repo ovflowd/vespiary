@@ -26,6 +26,7 @@ const decision = (action, summary) => ({
   tag: 'Approvals',
   summary,
   roles: ADMIN,
+  ...(action === 'cancel' ? {} : { action: 'approve' }),
   params: refParams,
   body: 'none',
 });
@@ -58,8 +59,9 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Ask the orchestrator',
     description:
-      "At most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0.",
+      "At most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
     roles: ORCHESTRATOR_OR_AGENT,
+    action: 'request',
     body: postBody,
     status: 201,
   },

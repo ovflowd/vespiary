@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 
+import { hasErrorCode } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
 
 import {
@@ -49,9 +50,45 @@ export const accessLabel = client => `oauth:${client.name} (${client.id})`;
 /** What a token request for a client removed meanwhile is told. */
 const REMOVED = 'the client was removed: register again';
 
+/** What a token request is told once the person who approved it is gone. */
+const APPROVER_GONE =
+  'the person who authorized this client was removed: sign in again';
+
 /**
- * Issues an access token, an API token with the granted role that works on
- * `/mcp` only, and a refresh token that replaces itself on every use. A
+ * The role a grant still carries: the one approved, while the person who
+ * approved it may give it. Only an owner gives more than `observer`, so a
+ * grant of someone no longer an owner goes on as `observer`, and that of
+ * someone removed from People ends. A grant made before grants named their
+ * person keeps its role.
+ *
+ * @param {Services} services - The people service
+ * @param {Grant} grant - The grant
+ * @returns {Promise<Grant['role'] | null>} The role, or null when it ends
+ */
+const roleNow = async (services, grant) => {
+  if (!grant.approvedById) {
+    return grant.role;
+  }
+
+  let person;
+
+  try {
+    person = await services.people.get(grant.approvedById);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+
+    throw error;
+  }
+
+  return person.roles.includes('owner') ? grant.role : 'observer';
+};
+
+/**
+ * Issues an access token, an API token with the role the grant still
+ * carries (`roleNow`) that works on `/mcp` only, and a refresh token that
+ * replaces itself on every use. A grant whose person was removed ends. A
  * client removed while this runs gets nothing: it is checked before, and
  * again once both tokens exist, when a removal that missed them has already
  * deleted the client, so they are taken back here.
@@ -69,9 +106,17 @@ const issue = async ({ services, store, clock }, client, grant) => {
     throw new OAuthError('invalid_client', REMOVED, 401);
   }
 
+  const role = await roleNow(services, grant);
+
+  if (!role) {
+    await revokeGrant({ services, store, clock }, grant.grantId);
+
+    throw new OAuthError('invalid_grant', APPROVER_GONE);
+  }
+
   const access = await services.tokens.create({
     label: accessLabel(client),
-    role: grant.role,
+    role,
     ttl: ACCESS_TTL_MS,
     scope: tokenScope(client.id),
   });
@@ -81,9 +126,10 @@ const issue = async ({ services, store, clock }, client, grant) => {
   await store.putRefresh(refresh, {
     grantId: grant.grantId,
     clientId: client.id,
-    role: grant.role,
+    role,
     resource: grant.resource,
     approvedBy: grant.approvedBy,
+    approvedById: grant.approvedById ?? null,
     createdAt: now,
     expiresAt: now + REFRESH_TTL_MS,
     accessTokenId: access.id,
@@ -105,7 +151,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
     token_type: 'Bearer',
     expires_in: ACCESS_TTL_MS / 1000,
     refresh_token: refresh,
-    scope: grant.role,
+    scope: role,
   };
 };
 

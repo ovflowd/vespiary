@@ -32,6 +32,29 @@ say: hover, focus or tap it to read it.
 | Security     | Sessions, API tokens, the command gate, the audit log; passkeys and invites are on People, commit signing under Integrations → Git                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Setup wizard | The first-run wizard: your passkey and who you are (the owner), agents, accounts (with Sign in for CLI-login accounts), first project, chat channel, people                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
+## What each person sees
+
+What the dashboard lets you do follows your roles on the People page, as in chat
+([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
+Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approvals, Usage, Nodes
+(their Info) and Projects, and takes the actions their roles or own permissions give:
+
+- **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
+  rerun and cancel jobs, in the projects their permissions name.
+- **`approve`** (approvers): approve and deny approvals.
+- **`request`** (approvers and members): message the orchestrator.
+
+A control they may not use is disabled, and its tooltip says why; one that is only ever an owner's,
+such as clearing the queue, deleting jobs, draining a node or editing a project, is not shown. The
+sidebar leaves out Runners, Updates, Integrations, People, Settings, Security and the setup wizard,
+and a link to one of them shows that you don't have access. `GET /api/v1/auth/state` returns what
+the signed-in person may do as `user.rights`.
+
+Someone who is not an owner reads every project's jobs, approvals and requests, even when their
+permissions limit their actions to some projects (chat hides the others), and the Queue job dialog
+offers only the projects they may queue in. They can't see or manage their own passkeys and
+sessions, or add a passkey for a new device: an owner sends them an invite for that.
+
 ## Integrations
 
 The Integrations page (`#/integrations`) lists everything Vespiary connects to, each a connection
@@ -75,7 +98,7 @@ group) and the card keeps its outcome until what it checked changes. Disconnect 
 something uses the integration;
 the dialog then offers to detach what can be detached (projects and profiles from a git account,
 orchestrators pinned to an account) and disconnect. Projects importing from a file remote and runner
-pools using a git account must be removed first. Runner pools appear only to admins, as on the
+pools using a git account must be removed first. Runner pools appear only to owners, as on the
 Runners page, which keeps their slots, jobs and logs.
 
 The pages that moved keep working: `#/accounts` opens Integrations → Agents and `#/git` opens
@@ -234,20 +257,24 @@ setup wizard then walks through the rest; every step can be skipped and done lat
 ## People and passkeys
 
 Every passkey belongs to a person, and the People page shows each person's passkeys, when each was
-last used, and their open invites. **Every passkey signs in with full admin rights, whatever the
-person's roles**: roles only decide what someone may do from chat
-([messaging.md](messaging.md#permissions)). So invite only people you would make an admin.
+last used, and their open invites. The person's roles decide what a passkey may do
+([what each person sees](#what-each-person-sees)): only an owner's can do everything, and only
+owners open this page.
 
 - **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
 - **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new
   with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
   days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
-- **Edit** renames a passkey or moves it to another person; the trash button removes it and ends
-  its sessions. Removing a person removes their passkeys and open invites too.
+- **Edit** renames a passkey or moves it to another person, whose roles then decide what it may do;
+  the trash button removes it and ends its sessions. Removing a person removes their passkeys and
+  open invites too.
 
-The dashboard never removes the last passkey, or the person holding every passkey left: nobody could
-sign in afterwards. `vespiary auth revoke` and `vespiary people rm` on the server can, and
-`vespiary people invite` lets you back in.
+There is always an owner: the last one can't lose the role or be removed, from anywhere. The
+dashboard also never removes the last passkey, or the person holding every passkey left, and never
+leaves no owner with a passkey, whether by removing or moving the owner's last passkey or by taking
+the owner role from them: nobody could sign in, or manage the dashboard, afterwards.
+`vespiary auth revoke`, `vespiary auth move` and `vespiary people` on the server can, as can an
+owner in chat or an admin MCP client, and `vespiary people invite` lets you back in.
 
 ## Reaching it
 

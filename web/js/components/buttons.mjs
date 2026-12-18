@@ -4,17 +4,42 @@ import { COPIED_MS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { Spinner } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
 /**
- * Button running an async action: disabled and aria-busy while it runs, errors
- * become a toast.
+ * A button for something the signed-in person may not do: it stays in the
+ * tab order, unlike a disabled one, so the keyboard reaches its tooltip, which
+ * says why.
  *
  * @param
- * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string }}
- * props - The action, content, classes, accessible label and tooltip
+ * {{ reason: string, children: Markup, class?: string, label?: string }}
+ * props - Why it is refused, the content, classes and accessible label
+ * @returns {Markup} The button and its tooltip
+ */
+const DeniedButton = ({ reason, children, class: className, label }) =>
+  html`<${Tooltip} content=${reason}>
+    <button
+      type="button"
+      class=${className}
+      aria-label=${label}
+      aria-disabled="true"
+    >
+      ${children}
+    </button>
+  <//>`;
+
+/**
+ * Button running an async action: disabled and aria-busy while it runs, errors
+ * become a toast. With `denied`, the signed-in person may not run it: the
+ * button says why in a tooltip and does nothing.
+ *
+ * @param
+ * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, denied?: string | null }}
+ * props - The action, content, classes, accessible label, tooltip, and why
+ * the person may not run it
  * @returns {Markup} The button
  */
 export const ActionButton = ({
@@ -24,6 +49,7 @@ export const ActionButton = ({
   label,
   disabled,
   title,
+  denied,
 }) => {
   const [busy, setBusy] = useState(false);
   /** Runs the action once, reporting a failure as a toast. */
@@ -38,6 +64,15 @@ export const ActionButton = ({
       setBusy(false);
     }
   };
+
+  if (denied) {
+    return html`<${DeniedButton}
+      reason=${denied}
+      class=${className}
+      label=${label}
+      >${children}<//
+    >`;
+  }
 
   return html`<button
     type="button"

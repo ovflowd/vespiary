@@ -805,7 +805,8 @@ button:hover,
   background: var(--surface-2);
   color: var(--text);
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
 }

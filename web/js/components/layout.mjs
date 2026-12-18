@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { actorLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
+import { pageAllowed } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
 import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
@@ -11,7 +12,7 @@ import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { Badge } from './ui.mjs';
 
-/** @import { Markup, NavItem, Status, Tone } from '../types.d.ts' */
+/** @import { Markup, NavItem, Rights, Status, Tone } from '../types.d.ts' */
 
 /**
  * Jobs that are queued or held by a node.
@@ -107,7 +108,20 @@ export const NAV = [
   { path: '/setup', label: 'Setup wizard', icon: 'setup', group: 'Configure' },
 ];
 
-const NAV_GROUPS = Object.entries(Object.groupBy(NAV, item => item.group));
+/**
+ * The sidebar's groups of pages, without those the signed-in person may not
+ * open.
+ *
+ * @param {Rights} [current] - Their rights, the signed-in caller's by default
+ * @returns {[string, NavItem[]][]} Each group with its pages
+ */
+export const navGroups = current =>
+  Object.entries(
+    Object.groupBy(
+      NAV.filter(item => pageAllowed(item.path, current)),
+      item => item.group
+    )
+  ).map(([group, items = []]) => [group, items]);
 
 /** @type {Record<string, Tone>} */
 const CONNECTION_TONES = { connecting: 'warn', open: 'ok', offline: 'danger' };
@@ -165,8 +179,8 @@ const NavLink = ({ item }) => {
  */
 export const Navigation = () =>
   html`<nav aria-label="Main">
-    ${NAV_GROUPS.map(
-      ([group, items = []]) =>
+    ${navGroups().map(
+      ([group, items]) =>
         html`<div class="nav-group" id=${`nav-${group}`}>${group}</div>
           <ul class="nav" aria-labelledby=${`nav-${group}`}>
             ${items.map(item => html`<${NavLink} item=${item} />`)}

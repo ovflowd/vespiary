@@ -39,8 +39,10 @@ can then only be removed; `people add --identity` and `people link` warn about i
 `--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
 the direct message cannot be delivered, the question goes to the group instead.
 
-A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Roles
-don't limit those: every passkey is an admin.
+A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
+roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
+the dashboard and takes the actions their permissions give ([permissions](#permissions)). There is
+always an owner: Vespiary refuses to take the role from the last one, or to remove them.
 
 ### Aliases and descriptions
 
@@ -93,6 +95,10 @@ nobody locks themselves out. Vespiary enforces them itself, whatever the orchest
   refuses the job when the sender may not `request` in that project. While such a sender's request
   is open, it also refuses jobs in that project that name no request, so the orchestrator cannot
   leave `request_id` out to get around them.
+
+The same permissions decide what their dashboard passkeys may do: `queue` queues and steers jobs,
+`approve` approves and denies, `request` messages the orchestrator, each in their projects only
+([dashboard.md](dashboard.md#what-each-person-sees)).
 
 `vespiary people ls` shows what everyone may do; `(own)` marks permissions of their own. The
 dashboard's people panel edits all of this.

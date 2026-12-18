@@ -5,6 +5,7 @@ import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { deniedReason } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { PushBadge } from './push-badge.mjs';
@@ -124,7 +125,12 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       <${PushBadge} reason=${job.pushError} />
     </td>
     <td>
-      ${WAITING.has(job.state) ? html`<${PriorityInput} job=${job} onSaved=${reload} />` : job.priority}
+      ${
+        WAITING.has(job.state) &&
+        !deniedReason('queue', { id: job.projectId, name: project })
+          ? html`<${PriorityInput} job=${job} onSaved=${reload} />`
+          : job.priority
+      }
     </td>
     <td class="small">
       ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}
@@ -133,6 +139,6 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       <${Time} at=${active ? job.createdAt : job.finishedAt} />
     </td>
     <td class="actions-cell">
-      <${JobActions} job=${job} reload=${reload} />
+      <${JobActions} job=${job} reload=${reload} project=${project} />
     </td>
   </tr>`;

@@ -3,6 +3,7 @@ import { CliHint, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { decideApproval } from './decide.mjs';
 import { useApprovalFacts } from './facts.mjs';
@@ -37,6 +38,8 @@ const OneCard = ({ approval, reload }) => {
     approval=${approval}
     facts=${facts}
     onDecide=${decide}
+    denied=${deniedReason('approve', { name: facts.projectName ?? undefined })}
+    withdraw=${isAdmin()}
   />`;
 };
 

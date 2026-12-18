@@ -2,7 +2,12 @@ import { z } from 'zod';
 
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
 
-import { callerRef, requireRead, requireRole } from '../auth/guard.mjs';
+import {
+  callerRef,
+  requireAction,
+  requireRead,
+  requireRole,
+} from '../auth/guard.mjs';
 import {
   actorOf,
   audit,
@@ -71,12 +76,15 @@ const getRequest = (ctx, request) => {
 const postRequest = async (ctx, request, reply) => {
   const body = validate(postBody, request.body, 'body');
   const auth = authOf(request);
+  // An agent's request is information for the orchestrator: it never
+  // outranks what people ask. Nor does that of a person who is not an owner,
+  // as in chat, who also may not file it under someone's MCP session.
+  const nonOwner = auth.via === 'web' && auth.role !== 'admin';
+  const capped = auth.role === 'agent' || nonOwner;
   const created = await ctx.services.requests.post({
     ...body,
-    // An agent's request is information for the orchestrator: it never
-    // outranks what people ask.
-    priority:
-      auth.role === 'agent' ? Math.min(body.priority, 0) : body.priority,
+    priority: capped ? Math.min(body.priority, 0) : body.priority,
+    sessionId: nonOwner ? null : body.sessionId,
     source: auth.via === 'web' ? 'web' : 'cli',
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
@@ -153,7 +161,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/requests',
-    preHandler: requireRole('orchestrator', 'agent'),
+    preHandler: requireAction('request', 'orchestrator', 'agent'),
     handler: postRequest,
   },
   {

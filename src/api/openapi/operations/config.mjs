@@ -241,7 +241,9 @@ const PEOPLE = [
     tag: 'People',
     summary: 'List people',
     description:
-      'With their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles).',
+      'With their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). ' +
+      'Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets ' +
+      '`platforms`, the chat platforms that reach the person.',
     roles: READ,
   },
   {
@@ -250,7 +252,8 @@ const PEOPLE = [
     id: 'getPerson',
     tag: 'People',
     summary: 'Read a person',
-    description: 'By id or name.',
+    description:
+      'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.',
     roles: READ,
     params: idParams,
   },

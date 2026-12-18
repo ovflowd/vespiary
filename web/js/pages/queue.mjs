@@ -18,6 +18,7 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import {
@@ -293,7 +294,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
-        selection=${active ? undefined : selection}
+        selection=${active || !isAdmin() ? undefined : selection}
       />
       ${active ? null : html`<${HistoryPager} page=${jobs.data} />`}
     <//>
@@ -427,7 +428,7 @@ const switchView = next =>
 
 /**
  * The page header's bulk actions: clearing the queue in the active view,
- * deleting finished jobs in the history.
+ * deleting finished jobs in the history. Both are an owner's.
  *
  * @param
  * {{ query: QueueQuery, jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
@@ -436,6 +437,10 @@ const switchView = next =>
  */
 const HeaderActions = ({ query, jobs, selection }) => {
   const { view, project, state } = query;
+  if (!isAdmin()) {
+    return null;
+  }
+
   /** @type {any[]} */
   const list = jobs.data?.jobs ?? [];
   if (view === 'active') {
@@ -479,6 +484,7 @@ export const QueuePage = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
+  const queueable = projectList.filter(item => !deniedReason('queue', item));
   const jobs = useResource(
     signal => loadJobs(query, signal),
     [view, project, state, before, after],
@@ -497,14 +503,14 @@ export const QueuePage = () => {
       description="Jobs for the swarm, in the order they will run."
     >
       <${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />
-      <button
-        type="button"
+      <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}
-        disabled=${projectList.length === 0}
+        disabled=${queueable.length === 0}
+        denied=${deniedReason('queue')}
       >
         <${Icon} name="plus" />Queue job
-      </button>
+      <//>
     <//>
     <${Tabs}
       label="Queue views"
@@ -520,7 +526,7 @@ export const QueuePage = () => {
     />
     <${EnqueueDialog}
       open=${enqueueing}
-      projects=${projectList}
+      projects=${queueable}
       onClose=${() => setEnqueueing(false)}
       onQueued=${queued}
     />`;

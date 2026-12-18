@@ -80,7 +80,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Read the sign-in state',
     description:
-      "Whether setup is complete, whether the caller is signed in and as whom, and the instance's name. Never cached.",
+      "Whether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and the `projects` those are limited to, each by both its id and its name), and the instance's name. Never cached.",
     roles: PUBLIC,
   },
   {
@@ -181,7 +181,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Create an invite',
     description:
-      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Every passkey signs in as an admin, whatever the roles.',
+      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give.',
     roles: ADMIN,
     body: inviteBody,
     status: 201,

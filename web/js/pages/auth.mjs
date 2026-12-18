@@ -148,7 +148,7 @@ const InviteForm = ({ code, invite }) => {
   return html`<p>
       You were invited to add a passkey to this dashboard
       ${invite.person ? html`for <strong>${invite.person.name}</strong>` : null}.
-      It signs in with full admin rights. The invite is valid until
+      What it may do follows that person’s roles. The invite is valid until
       ${new Date(invite.expiresAt).toLocaleString()} and works once.
     </p>
     <${SupportNotice} />

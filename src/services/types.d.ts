@@ -24,7 +24,12 @@ import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
 import type { createKvService } from './kv.mjs';
 import type { createLeasesService } from './leases.mjs';
-import type { AccountTester, Identities, PersonRole } from './models.d.ts';
+import type {
+  AccountTester,
+  Identities,
+  PersonPermissions,
+  PersonRole,
+} from './models.d.ts';
 import type { createNodesService } from './nodes.mjs';
 import type { createPeopleService } from './people.mjs';
 import type { createProjectsService } from './projects.mjs';
@@ -174,6 +179,9 @@ export interface WebSession {
   /** The person whose passkey started the session. */
   personId: string | null;
   personName: string | null;
+  /** That person's roles and own permissions, which decide what it may do. */
+  personRoles: PersonRole[];
+  personPermissions: PersonPermissions | null;
   createdAt: number;
   expiresAt: number;
   lastSeenAt: number;

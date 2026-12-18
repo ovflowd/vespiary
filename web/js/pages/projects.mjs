@@ -21,8 +21,10 @@ import {
 import { api } from '../lib/api.mjs';
 import { useDraft, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
+import { AddButton } from './projects/add-button.mjs';
 import { SnapshotSummary, SyncFields } from './projects/file-settings.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
@@ -192,6 +194,43 @@ const EditProject = ({ project, icon, onDone, onCancel }) => {
 };
 
 /**
+ * An owner's actions on a project: pulling a file project's snapshot,
+ * editing and removing it.
+ *
+ * @param
+ * {{ project: any, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
+ * props - The project, and its edit and remove actions
+ * @returns {Markup} The buttons
+ */
+const ProjectActions = ({ project, onEdit, onRemove }) =>
+  html`<div class="row-actions">
+    ${
+      isFileProject(project)
+        ? html`<${ActionButton}
+            class="small"
+            label=${`Pull ${project.name} now`}
+            onClick=${() => pullProject(project)}
+            >Pull<//
+          >`
+        : null
+    }
+    <button
+      type="button"
+      class="small"
+      onClick=${() => onEdit(project)}
+      aria-label=${`Edit ${project.name}`}
+    >
+      Edit
+    </button>
+    <${ActionButton}
+      class="small icon danger"
+      label=${`Remove ${project.name}`}
+      onClick=${() => onRemove(project)}
+      ><${Icon} name="trash"
+    /><//>
+  </div>`;
+
+/**
  * One project in the projects table, its source's icon before its name and
  * the source's kind in words under the source.
  *
@@ -229,32 +268,7 @@ const ProjectRow = ({ project, icon, onEdit, onRemove }) =>
       <${Time} at=${project.createdAt} />
     </td>
     <td class="actions-cell">
-      <div class="row-actions">
-        ${
-          isFileProject(project)
-            ? html`<${ActionButton}
-                class="small"
-                label=${`Pull ${project.name} now`}
-                onClick=${() => pullProject(project)}
-                >Pull<//
-              >`
-            : null
-        }
-        <button
-          type="button"
-          class="small"
-          onClick=${() => onEdit(project)}
-          aria-label=${`Edit ${project.name}`}
-        >
-          Edit
-        </button>
-        <${ActionButton}
-          class="small icon danger"
-          label=${`Remove ${project.name}`}
-          onClick=${() => onRemove(project)}
-          ><${Icon} name="trash"
-        /><//>
-      </div>
+      ${isAdmin() ? html`<${ProjectActions} project=${project} onEdit=${onEdit} onRemove=${onRemove} />` : null}
     </td>
   </tr>`;
 
@@ -363,11 +377,7 @@ const ProjectsPanel = () => {
   };
 
   return html`<div class="stack">
-    <div class="row">
-      <button type="button" class="primary" onClick=${() => setAdding(true)}>
-        <${Icon} name="plus" />Import project
-      </button>
-    </div>
+    <${AddButton} label="Import project" onClick=${() => setAdding(true)} />
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${Loaded}
       loading=${projects.loading}

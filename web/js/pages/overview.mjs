@@ -30,6 +30,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
@@ -292,7 +293,7 @@ export const OverviewPage = () => {
       description="What the hive is doing right now."
     />
     <div class="stack">
-      <${GettingStarted} />
+      ${isAdmin() ? html`<${GettingStarted} />` : null}
       <${UsageLimitBanner} current=${current} />
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}

@@ -118,8 +118,8 @@ export const InviteForm = ({ people, person, onCreated, onCancel }) => {
       title="Whoever opens the link gets into the dashboard"
     >
       <p>
-        It adds a passkey with full admin rights, once, whatever the roles: they
-        only apply to chat. Send it privately.
+        It adds a passkey, once, that may do what the person’s roles allow: an
+        owner’s can do everything. Send it privately.
       </p>
     <//>
     <${FormFooter}

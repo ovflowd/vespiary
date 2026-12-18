@@ -12,6 +12,7 @@ import { APPROVALS_MAX } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { decideApproval } from './decide.mjs';
 import { useApprovalFacts } from './facts.mjs';
 
@@ -96,6 +97,10 @@ export const PendingView = () => {
               approval=${approval}
               facts=${factsOf(approval)}
               onDecide=${decide(approval)}
+              denied=${deniedReason('approve', {
+                name: factsOf(approval).projectName ?? undefined,
+              })}
+              withdraw=${isAdmin()}
             />`
         )}
       </div>

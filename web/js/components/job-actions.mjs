@@ -1,5 +1,6 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
@@ -75,12 +76,23 @@ const deleteJob = async job => {
  * A small button for one queue action on a job.
  *
  * @param
- * {{ label: string, onClick: () => Promise<void>, class?: string, children: Markup }}
- * props - Accessible label, the action, classes and content
+ * {{ label: string, onClick: () => Promise<void>, class?: string, denied?: string | null, children: Markup }}
+ * props - Accessible label, the action, classes, why the signed-in person may
+ * not take it, and content
  * @returns {Markup} The button
  */
-const JobButton = ({ label, onClick, class: className = 'small', children }) =>
-  html`<${ActionButton} class=${className} label=${label} onClick=${onClick}
+const JobButton = ({
+  label,
+  onClick,
+  class: className = 'small',
+  denied,
+  children,
+}) =>
+  html`<${ActionButton}
+    class=${className}
+    label=${label}
+    onClick=${onClick}
+    denied=${denied}
     >${children}<//
   >`;
 
@@ -92,16 +104,22 @@ const JobButton = ({ label, onClick, class: className = 'small', children }) =>
  * rerun, instead of a reload
  * @property {() => void} [onDeleted] - What to do once the job is deleted,
  * instead of a reload
+ * @property {string} [project] - The name of the job's project, which the
+ * signed-in person's permissions may leave out
  */
 
 /**
- * Queue controls for one job; which ones show depends on its state.
+ * Queue controls for one job; which ones show depends on its state. Those
+ * the signed-in person may not take say why; deleting, an owner's, shows to
+ * owners only.
  *
- * @param {JobActionsProps} props - The job, and what to do after a change
+ * @param {JobActionsProps} props - The job, what to do after a change, and
+ * its project's name
  * @returns {Markup} The button row
  */
-export const JobActions = ({ job, reload, onRerun, onDeleted }) => {
+export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
   const id = encodeURIComponent(job.id);
+  const denied = deniedReason('queue', { id: job.projectId, name: project });
   /**
    * Wraps a request so it confirms with a toast and reloads.
    *
@@ -151,17 +169,18 @@ export const JobActions = ({ job, reload, onRerun, onDeleted }) => {
               html`<${JobButton}
                 class="small icon ghost"
                 label=${`${label}: ${job.title}`}
+                denied=${denied}
                 onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`)}
                 ><${Icon} name=${to}
               /><//>`
           )
         : null
     }
-    ${queued ? html`<${JobButton} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}>Park<//>` : null}
-    ${job.state === 'parked' ? html`<${JobButton} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}>Resume<//>` : null}
-    ${RETRYABLE.has(job.state) ? html`<${JobButton} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.')}>Retry<//>` : null}
-    ${finished ? html`<${JobButton} label=${`Rerun ${job.title} as a new job`} onClick=${rerun}>Rerun<//>` : null}
-    ${CANCELLABLE.has(job.state) ? html`<${JobButton} class="small danger" label=${`Cancel ${job.title}`} onClick=${cancel}>Cancel<//>` : null}
-    ${finished ? html`<${JobButton} class="small danger" label=${`Delete ${job.title}`} onClick=${remove}>Delete<//>` : null}
+    ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}>Park<//>` : null}
+    ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}>Resume<//>` : null}
+    ${RETRYABLE.has(job.state) ? html`<${JobButton} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.')}>Retry<//>` : null}
+    ${finished ? html`<${JobButton} denied=${denied} label=${`Rerun ${job.title} as a new job`} onClick=${rerun}>Rerun<//>` : null}
+    ${CANCELLABLE.has(job.state) ? html`<${JobButton} class="small danger" denied=${denied} label=${`Cancel ${job.title}`} onClick=${cancel}>Cancel<//>` : null}
+    ${finished && isAdmin() ? html`<${JobButton} class="small danger" label=${`Delete ${job.title}`} onClick=${remove}>Delete<//>` : null}
   <//>`;
 };

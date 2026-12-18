@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
+import type { PersonAction, PersonPermissions } from '#services/models.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { ROLES } from './constants.mjs';
@@ -26,6 +27,25 @@ export interface Auth {
   /** The person whose passkey started a web session. */
   personId?: string | null;
   personName?: string | null;
+  /**
+   * That person's roles and own permissions, which decide what a web session
+   * may do (`src/api/auth/rights.mjs`).
+   */
+  personRoles?: readonly string[];
+  personPermissions?: PersonPermissions | null;
+}
+
+/** What a caller may do on the dashboard, as `GET /auth/state` tells it. */
+export interface Rights {
+  /** Everything: an owner's session, the socket, an admin token. */
+  admin: boolean;
+  /** The person actions it may take: `request`, `queue`, `approve`, `ask`. */
+  actions: PersonAction[];
+  /**
+   * The projects those actions are limited to, by id or name; null for all.
+   * `GET /auth/state` names each project by both.
+   */
+  projects: string[] | null;
 }
 
 export interface SseEvent {

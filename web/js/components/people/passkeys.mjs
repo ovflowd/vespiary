@@ -186,8 +186,8 @@ const InviteItem = ({ invite, reload }) =>
 
 /**
  * A person's dashboard passkeys and open invites, an invite button, and, on
- * the signed-in person's own card, a passkey for this device. Every passkey
- * signs in as an admin, whatever the person's roles.
+ * the signed-in person's own card, a passkey for this device. The person's
+ * roles decide what each passkey may do.
  *
  * @param
  * {{ person: any, access: { passkeys: any[], invites: any[] }, me: boolean, onEdit: (passkey: any) => void, onInvite: (person: any) => void, reload: () => Promise<void> }}
@@ -316,7 +316,7 @@ export const PasskeyForm = ({ passkey, people, onDone, onCancel }) => {
       onChange=${setPerson}
       options=${people.map(item => ({ value: item.id, label: item.name }))}
       error=${form.errors.person}
-      hint="Moving a passkey changes whose it is, not what it may do: every passkey signs in as an admin."
+      hint="Moving a passkey changes whose it is, and so what it may do: that person’s roles decide."
     />
     <${FormFooter}
       busy=${form.busy}

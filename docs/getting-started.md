@@ -124,8 +124,8 @@ Enter a setup code, the one `init` or the daemon printed, say who you are, and r
 the first one is the owner's, so it is yours, as the owner `init` added or by the name you give.
 `vespiary setup-code` prints a new code, valid for 30 minutes. After that, setup is closed: add more
 passkeys from a logged-in session, or invite someone from the People page
-(`vespiary people invite <name>`). Every passkey is an admin of the dashboard, whatever the person's
-roles. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
+(`vespiary people invite <name>`). A person's roles decide what their passkeys may do: an owner's
+is an admin. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
 
 ## 6. Give it work
 

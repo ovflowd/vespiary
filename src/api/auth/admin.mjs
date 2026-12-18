@@ -111,7 +111,8 @@ const updatePasskey = async (ctx, request) => {
 
   const { before, after } = await ctx.services.webSessions.updateCredential(
     id,
-    { userLabel: body.label, personId: person?.id }
+    { userLabel: body.label, personId: person?.id },
+    { keepLast: authOf(request).via === 'web' }
   );
 
   // Sessions are audited as `passkey:<label>`: the old name and person keep

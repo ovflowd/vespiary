@@ -187,7 +187,11 @@ export const whoMayCall = op => {
     ? ', or no token at all from a client on this host'
     : '';
 
-  return `Roles: ${roles}${loopback}.`;
+  const action = op.action
+    ? `, or a dashboard session whose person may \`${op.action}\``
+    : '';
+
+  return `Roles: ${roles}${loopback}${action}.`;
 };
 
 /**
@@ -237,6 +241,7 @@ const operationObject = op => {
     responses: responsesOf(op),
     ...(security ? { security } : {}),
     'x-vespiary-roles': [...op.roles],
+    ...(op.action ? { 'x-vespiary-action': op.action } : {}),
     ...(op.experimental ? { 'x-vespiary-stability': 'experimental' } : {}),
   };
 };
