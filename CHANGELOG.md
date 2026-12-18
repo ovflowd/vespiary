@@ -67,6 +67,17 @@ Known issue: writing a job's changes back to a Samba project can still follow a 
 - Each shared dashboard component has a story in a Storybook catalog (`node --run storybook`, for
   development only: the dashboard still has no build step). CI renders every story in light and
   dark, at a phone and a desktop width, and fails on an axe violation.
+- MLX jobs can run now: a Mac can have the `agents` capability, which was Linux-only, so no node
+  could take an `mlx` job. It is off unless the Mac's config or an admin turns it on
+  (`init --join ... --capabilities agents`, `vespiary nodes capabilities <id> --enable agents`). A
+  Mac leases local-model jobs only (`ollama` and `mlx`), which the primary enforces by the platform
+  the node's token first joined with, whatever the node asks for later: a join through that token
+  that reports another platform is refused and audited (`cluster.join.refused`), even after
+  `nodes rm`. It runs them detached as the daemon's user, with no agent user, systemd unit or cgroup
+  accounting, so such a job can act as the node ([security](docs/security.md#agent-user)).
+  `init --join` on a Mac offers `agents` without preselecting it, and only OpenCode among the agent
+  CLIs; doctor and `GET /providers` don't ask a Mac for other providers' logins. No MLX job has run
+  on a real Mac yet ([local models](docs/providers.md#local-models-ollama-and-mlx)).
 - Grok: a run that ran out of turns, was blocked or stopped by a hook, or ended with a stop reason
   Vespiary doesn't know now fails the job instead of passing, and a failed run's spend counts. Older
   builds' PascalCase stop reasons (`EndTurn`) read as their snake_case names. Checked against the

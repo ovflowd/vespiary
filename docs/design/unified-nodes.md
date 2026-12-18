@@ -8,7 +8,7 @@ A node is any machine that runs Vespiary and is part of one instance. What it do
 
 | Capability | What the node does                                              | Platforms             |
 | ---------- | --------------------------------------------------------------- | --------------------- |
-| `agents`   | Leases jobs and runs agent CLIs (Claude Code, Codex, OpenCode…) | Linux                 |
+| `agents`   | Leases jobs and runs agent CLIs (Claude Code, Codex, OpenCode…) | Linux, macOS          |
 | `runners`  | Hosts remote runner instances (`docs/design/remote-runners.md`) | Linux                 |
 | `files`    | Shares folders the node's own config names, through the primary | Linux, macOS, Windows |
 
@@ -35,9 +35,10 @@ and a VM that only hosts runners are the same thing with different capabilities.
 
 `vespiary nodes add <name> [--capabilities agents,files]` on the primary creates a `node` token
 bound up front to a new node id and prints the one command to run on the machine. The node agent
-is the same package on all three platforms. On macOS and Windows it runs only the `files`
-capability; `agents` and `runners` stay Linux-only because the executor and the runner supervisor
-rely on systemd, process groups and POSIX users.
+is the same package on all three platforms. On Windows it runs only the `files` capability, and
+on macOS `files` and `agents` for local-model jobs only (built later, for MLX). `runners` stays
+Linux-only because the runner supervisor relies on systemd and POSIX users, and other providers'
+jobs stay on Linux, where the executor has the agent user and systemd units.
 
 ## The tunnel (step 2)
 

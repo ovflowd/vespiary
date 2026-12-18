@@ -9,6 +9,7 @@ import { newId, randomToken } from '#core/ids.mjs';
 import {
   LAST_USED_RESOLUTION_MS,
   TOKEN_BINDINGS,
+  TOKEN_PLATFORMS,
   TOKEN_PREFIX,
   TOKEN_RETENTION_MS,
   TOKEN_ROLES,
@@ -217,8 +218,8 @@ const revokeScope = async ({ store }, scope) => {
 };
 
 /**
- * Deletes revoked and long-expired tokens, and the node bindings of tokens
- * that are gone.
+ * Deletes revoked and long-expired tokens, and the node bindings and
+ * platforms of tokens that are gone.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @returns {Promise<number>} How many tokens were deleted
@@ -231,8 +232,8 @@ const prune = ({ store, tx, clock }) =>
     );
 
     await store.run(
-      'DELETE FROM kv WHERE namespace = ? AND key NOT IN (SELECT id FROM api_tokens)',
-      [TOKEN_BINDINGS]
+      'DELETE FROM kv WHERE namespace IN (?, ?) AND key NOT IN (SELECT id FROM api_tokens)',
+      [TOKEN_BINDINGS, TOKEN_PLATFORMS]
     );
 
     return result.changes;

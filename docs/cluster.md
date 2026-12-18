@@ -89,12 +89,23 @@ What a node does is a set of capabilities, each optional:
 
 | Capability | What the node does                                                                                        | Platforms             |
 | ---------- | --------------------------------------------------------------------------------------------------------- | --------------------- |
-| `agents`   | Leases and runs agent jobs                                                                                | Linux                 |
+| `agents`   | Leases and runs agent jobs                                                                                | Linux, macOS          |
 | `runners`  | Hosts Claude and GitHub Actions runners, and experimental Codex remote control ([runners.md](runners.md)) | Linux                 |
 | `files`    | Shares folders its own config names                                                                       | Linux, macOS, Windows |
 
-A node starts with `cluster.capabilities` from its config, or `agents` when that is unset, and
-the store keeps the set from then on. Admins change it from any node of the cluster:
+On macOS, `agents` runs local-model jobs only (`ollama` and `mlx`, through OpenCode): a Mac is there
+for its Apple-silicon GPU, and its executor starts jobs detached as the daemon's user, with no
+[agent user](security.md#agent-user), systemd unit or cgroup accounting
+([local models](providers.md#local-models-ollama-and-mlx)). The primary holds a Mac to them by the
+platform its node token first joined with, never by what the node asks for later: a job there can
+read that token. A later join through the token that reports another platform is refused, even after
+`nodes rm`, and recorded in the audit log as `cluster.join.refused`. To move a node to another
+platform, revoke its token, remove the node with `vespiary nodes rm`, and join it with a new `node`
+token.
+
+A node starts with `cluster.capabilities` from its config, or, when that is unset, `agents` on
+Linux and nothing on a Mac, and the store keeps the set from then on. Admins change it from any
+node of the cluster:
 
 ```sh
 vespiary nodes capabilities <node-id>                    # show them
@@ -301,7 +312,7 @@ The orchestrator uses the MCP tools `nodes_files_list`, `node_ls`, `node_stat`, 
 approval. A node that is asleep or offline answers `E_UNAVAILABLE`. A node with `files` but
 neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
 
-macOS and Windows nodes can only have `files`. The file-sharing code is plain Node.js and its tests
-run on Linux, macOS and Windows in CI; packaging the satellite daemon itself for macOS and Windows
-(a per-user service, the local admin socket) comes with `vespiary nodes add`
-([design](design/unified-nodes.md)).
+Windows nodes can only have `files`, and macOS nodes `files` and `agents` for local models. The
+file-sharing code is plain Node.js and its tests run on Linux, macOS and Windows in CI; packaging
+the satellite daemon itself for macOS and Windows (a per-user service, the local admin socket)
+comes with `vespiary nodes add` ([design](design/unified-nodes.md)).

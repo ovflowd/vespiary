@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { TOKEN_BINDINGS } from '../constants.mjs';
+import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '../constants.mjs';
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
@@ -98,7 +98,7 @@ describe('tokens service', () => {
     assert.equal(pruned, 1);
   });
 
-  it("drops a node token's cluster binding when the token is pruned", async () => {
+  it("drops a node token's cluster binding and platform when the token is pruned", async () => {
     const gone = await t.services.tokens.create({
       label: 'old node',
       role: 'node',
@@ -109,11 +109,17 @@ describe('tokens service', () => {
     });
     await t.services.kv.set(TOKEN_BINDINGS, gone.id, 'n_old1');
     await t.services.kv.set(TOKEN_BINDINGS, kept.id, 'n_live1');
+    await t.services.kv.set(TOKEN_PLATFORMS, gone.id, 'darwin');
+    await t.services.kv.set(TOKEN_PLATFORMS, kept.id, 'linux');
     await t.services.tokens.revoke(gone.id);
     await t.services.tokens.prune();
     const dropped = await t.services.kv.get(TOKEN_BINDINGS, gone.id);
     assert.equal(dropped, undefined);
     const live = await t.services.kv.get(TOKEN_BINDINGS, kept.id);
     assert.equal(live, 'n_live1');
+    const droppedPlatform = await t.services.kv.get(TOKEN_PLATFORMS, gone.id);
+    assert.equal(droppedPlatform, undefined);
+    const livePlatform = await t.services.kv.get(TOKEN_PLATFORMS, kept.id);
+    assert.equal(livePlatform, 'linux');
   });
 });

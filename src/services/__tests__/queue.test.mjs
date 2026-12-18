@@ -299,6 +299,28 @@ for (const driver of DRIVERS) {
       assert.equal(mac?.title, 'mlx job');
     });
 
+    it('leases a Mac local-model jobs only, whatever limits it sends', async () => {
+      await enqueue('claude job', { provider: 'claude', priority: 9 });
+      await enqueue('ollama job', { provider: 'ollama' });
+      await t.services.nodes.register({
+        id: 'mac',
+        name: 'mac',
+        role: 'member',
+        version: '0',
+        platform: 'darwin',
+        capabilities: ['agents'],
+      });
+      const local = await t.services.queue.lease({ nodeId: 'mac' });
+      assert.equal(local?.title, 'ollama job');
+      const none = await t.services.queue.lease({
+        nodeId: 'mac',
+        providerLimits: { claude: 5 },
+      });
+      assert.equal(none, null, 'a Mac never takes a claude job');
+      const linux = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(linux?.title, 'claude job');
+    });
+
     it('reruns a finished job as a new job with the same options', async () => {
       const original = await enqueue('again', {
         priority: 7,

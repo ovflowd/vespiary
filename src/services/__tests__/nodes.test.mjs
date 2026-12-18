@@ -98,23 +98,51 @@ for (const driver of DRIVERS) {
         { code: 'E_INVALID' }
       );
 
+      // A Mac runs local-model jobs, but never hosts runners.
       const mac = await t.services.nodes.register({
         id: 'n2',
         name: 'laptop',
         role: 'satellite',
         version: '1',
         platform: 'darwin',
-        capabilities: ['agents', 'files'],
+        capabilities: ['agents', 'runners', 'files'],
       });
-      assert.deepEqual(mac.capabilities, ['files']);
+      assert.deepEqual(mac.capabilities, ['agents', 'files']);
+      assert.deepEqual(mac.supported, ['agents', 'files']);
       await assert.rejects(
         t.services.nodes.setCapabilities(
           'n2',
-          { enable: ['agents'] },
+          { enable: ['runners'] },
           { by: 'admin' }
         ),
-        { code: 'E_CONFLICT', message: /laptop \(darwin\) cannot serve agents/ }
+        {
+          code: 'E_CONFLICT',
+          message: /laptop \(darwin\) cannot serve runners/,
+        }
       );
+
+      const quietMac = await t.services.nodes.register({
+        id: 'n4',
+        name: 'studio',
+        role: 'satellite',
+        version: '1',
+        platform: 'darwin',
+      });
+      assert.deepEqual(
+        quietMac.capabilities,
+        [],
+        'a Mac takes jobs only when its config asks'
+      );
+
+      const windows = await t.services.nodes.register({
+        id: 'n3',
+        name: 'desktop',
+        role: 'satellite',
+        version: '1',
+        platform: 'win32',
+        capabilities: ['agents', 'files'],
+      });
+      assert.deepEqual(windows.capabilities, ['files']);
     });
 
     it('leases nothing to a node without agents', async () => {

@@ -51,12 +51,22 @@ describe('local model routing', () => {
       arch: 'x64',
     });
     assert.equal(intelMac.mlx, 0);
+    assert.equal(intelMac.ollama, 1);
 
+    // A Mac runs local models only: every other provider is held at 0.
     const appleSilicon = await providerLimits(runtimeWith(providers), {
       platform: 'darwin',
       arch: 'arm64',
     });
-    assert.deepEqual(appleSilicon, { ollama: 1, mlx: 1 });
+    assert.deepEqual(appleSilicon, {
+      claude: 0,
+      codex: 0,
+      opencode: 0,
+      grok: 0,
+      perplexity: 0,
+      ollama: 1,
+      mlx: 1,
+    });
 
     const disabled = await providerLimits(
       runtimeWith({

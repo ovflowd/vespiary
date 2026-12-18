@@ -484,6 +484,15 @@ describe('doctor runtime checks', () => {
     const idle = satellite.find(check => check.id === 'agent:codex');
     assert.equal(idle?.status, 'ok');
     assert.match(idle?.detail ?? '', /not logged in, not needed on this node/);
+
+    // A Mac runs local models only: the swarm's Codex is not its business.
+    const mac = await agentChecks(
+      { ...all, providers: { ...all.providers, codex: { command: '/none' } } },
+      env,
+      { mode: 'satellite', capacity: 2, platform: 'darwin' }
+    );
+    const skipped = mac.find(check => check.id === 'agent:codex');
+    assert.equal(skipped?.status, 'skip');
   });
 
   it('reports an agent CLI that is not executable instead of telling to install it', () => {

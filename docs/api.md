@@ -149,8 +149,9 @@ node that ran it.
 
 A provider's `detected.authenticated` is true when the CLI's default home or any enabled account
 works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a
-login at all (`needed`: the provider is enabled, and the node runs jobs or, unless it is a
-satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node.
+login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only
+local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names
+the node, since logins are per node.
 `?refresh=1` probes each login account's home again; from a non-admin it reuses a result less than
 30 seconds old.
 

@@ -1,4 +1,4 @@
-import { GPU_LABEL } from '#config/constants.mjs';
+import { GPU_LABEL, PROVIDER_IDS } from '#config/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
@@ -13,6 +13,7 @@ import {
 } from '../constants.mjs';
 import { pushErrorOf, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
@@ -89,20 +90,29 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
 };
 
 /**
+ * What leasing needs of the node's row: whether it drains, its capabilities
+ * and its platform. Undefined for a node that never registered.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {string} nodeId - The node
+ * @returns {Promise<Row | undefined>} The row
+ */
+const nodeRow = ({ store }, nodeId) =>
+  store.get('SELECT draining, capabilities, platform FROM nodes WHERE id = ?', [
+    nodeId,
+  ]);
+
+/**
  * Whether a node may take another job: it runs agents, is not draining and is
  * below its capacity. A node without the `agents` capability never takes one,
  * whatever capacity it reports.
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
+ * @param {Row | undefined} node - The node's row
  * @returns {Promise<boolean>} True when it may
  */
-const hasRoom = async ({ store }, { nodeId, capacity }) => {
-  const node = await store.get(
-    'SELECT draining, capabilities FROM nodes WHERE id = ?',
-    [nodeId]
-  );
-
+const hasRoom = async ({ store }, { nodeId, capacity }, node) => {
   if (node && Number(node.draining) === 1) {
     return false;
   }
@@ -122,6 +132,20 @@ const hasRoom = async ({ store }, { nodeId, capacity }) => {
 
   return Number(active?.n) < capacity;
 };
+
+/**
+ * The providers whose jobs the node's platform never runs (a Mac runs local
+ * models only), whatever limits its request sent. A job on a Mac runs as the
+ * daemon's user and can read the node's token, so the primary holds this
+ * line, not the node, by the platform in the node's row, which a satellite's
+ * join takes from its token's first join: neither such a job nor an older
+ * build that sends no limits leases another provider's job there.
+ *
+ * @param {Row | undefined} node - The node's row
+ * @returns {string[]} The providers to skip
+ */
+const platformSkips = node =>
+  PROVIDER_IDS.filter(provider => !runsProviderJobs(node?.platform, provider));
 
 /**
  * The providers this node already runs as many jobs of as its limit allows.
@@ -181,8 +205,8 @@ const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
  * @param {{ now: number, skip: string[], gpuWaits: boolean }} filter - The
- * current time, providers at their limit on this node, and whether GPU jobs
- * must wait
+ * current time, providers the node may not take now (its platform never
+ * runs them, or they are at their limit), and whether GPU jobs must wait
  * @returns {Promise<Row[]>} The candidates
  */
 const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
@@ -291,19 +315,21 @@ const leaseInTx = async (deps, request) => {
     return toLeasedJob(replayed);
   }
 
-  const room = await hasRoom(deps, request);
+  const node = await nodeRow(deps, request.nodeId);
+  const room = await hasRoom(deps, request, node);
 
   if (!room) {
     return null;
   }
 
   const now = clock.now();
-  const skip = await fullProviders(deps, request);
-  const full = await gpuFull(deps, request);
+  const full = await fullProviders(deps, request);
+  const skip = [...new Set([...platformSkips(node), ...full])];
+  const gpuWaits = await gpuFull(deps, request);
   const candidates = await findCandidates(deps, request, {
     now,
     skip,
-    gpuWaits: full,
+    gpuWaits,
   });
   const row = await claimFirst(deps, candidates, {
     nodeId: request.nodeId,

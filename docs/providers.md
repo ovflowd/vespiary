@@ -61,9 +61,10 @@ vespiary accounts test <id>
 - **Login status:** `vespiary providers`, the dashboard's Agent CLIs card and `vespiary doctor`
   count a provider as logged in when the CLI's default home or any enabled account works on that
   node: an API key or token account counts as is, a login account when its home on that node is
-  signed in. They name the account and the node. A node that runs no jobs (capacity 0), such as a
-  primary whose jobs run on satellites, doesn't need logins for providers it doesn't run as
-  orchestrator (a satellite never runs it), and shows them as not needed instead of as a warning.
+  signed in. They name the account and the node. A node that runs no jobs of a provider (capacity
+  0, such as a primary whose jobs run on satellites, or a Mac, which runs only local models' jobs)
+  doesn't need its login unless it runs the provider as orchestrator (a satellite never runs it),
+  and shows it as not needed instead of as a warning.
   Results are cached for 10 minutes; `accounts test` or `--refresh` looks again. Since a refresh
   runs the CLI in every login account's home, a refresh by a non-admin reuses a result less than 30
   seconds old.
@@ -321,6 +322,17 @@ asks the queue for none, nor for a provider with `providers.<id>.enabled` off), 
 hands them to its Apple-silicon nodes; one that got there anyway fails it as retryable for another
 node to take. The orchestrator runs on the node itself, so `orchestrator use mlx` is refused there
 up front.
+
+**Macs.** MLX jobs need a Mac with the `agents` [capability](cluster.md#capabilities). A Mac joins
+like any satellite (`vespiary init --join ... --capabilities agents`) and leases local-model jobs
+only, `ollama` and `mlx`: the primary never hands it another provider's job, going by the platform
+its node token first joined with. Its executor starts each job detached in its own process group, as
+the daemon's user: there is no [agent user](security.md#agent-user), systemd unit or cgroup
+accounting on macOS, and after a daemon restart a running job is recognized by its pid alone.
+Neither local runtime has the gate or a sandbox on any platform, so a Mac runs them as a Linux node
+without an agent user does, and a job there can act as the node
+([what that reaches](security.md#agent-user)). The executor's tests run on Linux only, and no MLX
+job has run on a real Mac yet: report what you find.
 
 **Installing.** `vespiary install runtime <ollama|mlx> [--model <name>]` installs the runtime and
 pulls the model, `--print` shows the commands and `--no-install` only pulls:

@@ -92,6 +92,7 @@ const needsLogin = (adapter, all, node) => {
     loginNeeded({
       mode: node.mode,
       capacity: node.capacity,
+      provider: adapter.id,
       orchestrates:
         all.orchestrator.enabled && all.orchestrator.provider === adapter.id,
     })

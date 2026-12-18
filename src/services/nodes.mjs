@@ -4,6 +4,8 @@ import {
   CLUSTER_MODES,
   NODE_CAPABILITIES,
   PLATFORM_CAPABILITIES,
+  PLATFORM_JOB_PROVIDERS,
+  PROVIDER_IDS,
 } from '#config/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 
@@ -77,6 +79,29 @@ export const supportedCapabilities = platform => {
 };
 
 /**
+ * Whether a node on a platform runs jobs of a provider at all, given the
+ * `agents` capability: macOS runs local models only. An unknown platform (a
+ * node that registered before nodes reported theirs) is not held back.
+ *
+ * @param {string | null | undefined} platform - `process.platform`, if known
+ * @param {string} provider - The provider id
+ * @returns {boolean} True when it may run the provider's jobs
+ */
+export const runsProviderJobs = (platform, provider) => {
+  if (!platform) {
+    return /** @type {readonly string[]} */ (PROVIDER_IDS).includes(provider);
+  }
+
+  const providers = Object.hasOwn(PLATFORM_JOB_PROVIDERS, platform)
+    ? PLATFORM_JOB_PROVIDERS[
+        /** @type {keyof typeof PLATFORM_JOB_PROVIDERS} */ (platform)
+      ]
+    : [];
+
+  return /** @type {readonly string[]} */ (providers).includes(provider);
+};
+
+/**
  * Sorts capabilities into their canonical order and drops repeats, so a set
  * compares and reads the same however it was given.
  *
@@ -90,9 +115,10 @@ const ordered = capabilities => {
 };
 
 /**
- * The capabilities a node starts with: what it declared, or `agents` where
- * its platform runs them, limited to what the platform can serve so a node
- * never registers with one it could not honour.
+ * The capabilities a node starts with: what it declared, or `agents` on
+ * Linux (or a node that reports no platform), limited to what the platform
+ * can serve so a node never registers with one it could not honour. A Mac
+ * runs jobs only when its config asks: they run as its daemon's user.
  *
  * @param {NodeCapability[] | null | undefined} declared - From its config
  * @param {string | null | undefined} platform - `process.platform`
@@ -100,7 +126,9 @@ const ordered = capabilities => {
  */
 export const initialCapabilities = (declared, platform) => {
   const supported = new Set(supportedCapabilities(platform));
-  const wanted = declared ?? ['agents'];
+  /** @type {NodeCapability[]} */
+  const fallback = !platform || platform === 'linux' ? ['agents'] : [];
+  const wanted = declared ?? fallback;
 
   return ordered(wanted.filter(capability => supported.has(capability)));
 };

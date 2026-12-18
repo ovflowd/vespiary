@@ -12,6 +12,7 @@ import { getQueue, getRemoteQueue } from '../queue.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { JoinInfo } from '../types.d.ts' */
 
 /**
  * @param {Promise<unknown>} promise
@@ -247,6 +248,81 @@ describe('satellite cluster API', () => {
       'n_satown',
       'a revoked token gives its node id up'
     );
+  });
+
+  it('keeps the platform a node token first joined with, even after nodes rm', async () => {
+    const created = await primary.services.tokens.create({
+      label: 'sat-mac',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: primary.url,
+      token: created.token,
+    });
+    /** @type {JoinInfo} */
+    const mac = {
+      nodeId: 'n_satmac',
+      name: 'sat-mac',
+      version: VERSION,
+      capabilities: ['agents'],
+    };
+    await client.join({ ...mac, platform: 'darwin' });
+    const queued = await primary.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'claude only',
+        prompt: 'p',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    const first = await client.lease({ capacity: 1 });
+    assert.equal(first, null, 'a Mac gets no claude job');
+
+    await rejectsWith(client.join({ ...mac, platform: 'linux' }), 'E_CONFLICT');
+    const node = await primary.services.nodes.get('n_satmac');
+    assert.equal(node.platform, 'darwin');
+    const [refused] = await primary.services.audit.list({
+      action: 'cluster.join.refused',
+    });
+    assert.deepEqual(
+      { target: refused?.target, data: refused?.data },
+      {
+        target: 'n_satmac',
+        data: {
+          platform: 'linux',
+          reason:
+            'node n_satmac joined as darwin, not linux: to move it to another platform, revoke its node token, remove it (vespiary nodes rm n_satmac) and join with a new token',
+        },
+      }
+    );
+
+    // A job on the Mac read the token, and an admin removed the node.
+    await primary.services.nodes.remove('n_satmac', { by: 'admin' });
+    await rejectsWith(client.join({ ...mac, platform: 'linux' }), 'E_CONFLICT');
+    const silent = await client.join(mac);
+    assert.equal(
+      silent.node.platform,
+      'darwin',
+      "a join that reports none gets the token's"
+    );
+    const again = await client.lease({ capacity: 1 });
+    assert.equal(again, null, 'the Mac still gets no claude job');
+
+    // Moving the node: revoke its token, remove it, join with a new token.
+    // Until the node is removed, a new token takes its platform.
+    await primary.services.tokens.revoke(created.id);
+    const movedToken = await nodeToken('sat-moved');
+    const moved = createRemoteQueueClient({
+      primaryUrl: primary.url,
+      token: movedToken,
+    });
+    await rejectsWith(moved.join({ ...mac, platform: 'linux' }), 'E_CONFLICT');
+    await primary.services.nodes.remove('n_satmac', { by: 'admin' });
+    const linux = await moved.join({ ...mac, platform: 'linux' });
+    assert.equal(linux.node.platform, 'linux');
+    await primary.services.queue.cancel(queued.id, { by: 'test' });
+    await primary.services.nodes.remove('n_satmac', { by: 'admin' });
   });
 
   it('answers a retried lease request with the lease the first one took', async () => {
