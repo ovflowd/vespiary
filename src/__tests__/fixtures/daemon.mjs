@@ -65,7 +65,7 @@ export const startTestDaemon = async (options = {}) => {
   const daemon = await startDaemon({
     env,
     config,
-    log: createLogger({ level: 'silent' }),
+    log: options.log ?? createLogger({ level: 'silent' }),
     modules: options.modules ?? [],
     handleSignals: false,
     intervals: options.intervals,

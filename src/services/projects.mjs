@@ -239,12 +239,15 @@ const list = async ({ store }) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<Project | null>} The project, or null
  */
-const find = async ({ store }, idOrName) => {
+const find = async ({ store }, idOrName, options = {}) => {
   const row = await store.get(
-    'SELECT * FROM projects WHERE id = ? OR name = ?',
-    [idOrName, idOrName]
+    options.idOnly
+      ? 'SELECT * FROM projects WHERE id = ?'
+      : 'SELECT * FROM projects WHERE id = ? OR name = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1',
+    options.idOnly ? [idOrName] : [idOrName, idOrName, idOrName]
   );
 
   return row ? toProject(row) : null;
@@ -255,10 +258,11 @@ const find = async ({ store }, idOrName) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<Project>} The project
  */
-const get = async (deps, idOrName) => {
-  const project = await find(deps, idOrName);
+const get = async (deps, idOrName, options) => {
+  const project = await find(deps, idOrName, options);
 
   if (!project) {
     throw notFound(`project ${idOrName} not found`);
@@ -425,12 +429,12 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  * closed.
  *
  * @param {ServiceDeps} deps - The store and transactor
- * @param {string} idOrName - The project id or name
- * @returns {Promise<void>}
+ * @param {string} id - The project id
+ * @returns {Promise<Project>} The removed project
  */
-const remove = (deps, idOrName) =>
+const remove = (deps, id) =>
   deps.tx.run(async () => {
-    const project = await get(deps, idOrName);
+    const project = await get(deps, id, { idOnly: true });
     const active = await deps.store.get(
       "SELECT COUNT(*) AS n FROM jobs WHERE project_id = ? AND state IN ('queued', 'leased', 'running')",
       [project.id]
@@ -449,6 +453,8 @@ const remove = (deps, idOrName) =>
       project.id,
     ]);
     await closeWrites(deps, project.id);
+
+    return project;
   });
 
 /**

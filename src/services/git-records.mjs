@@ -139,6 +139,8 @@ export const profileCreate = z
   });
 
 export const profileUpdate = z.strictObject({
+  expectedUpdatedAt: z.number().int().optional(),
+  replacement: profileCreate.optional(),
   name: label.optional(),
   userName: profileFields.userName.optional(),
   userEmail: email.optional(),
@@ -251,21 +253,18 @@ export const changed = async ({ tx }, kind, id) => {
 };
 
 /**
- * Reads one row by id or unique name.
+ * Reads an account by id or unique label.
  *
  * @param {ServiceDeps} deps - The store
- * @param {'git_accounts' | 'git_profiles'} table - The table
- * @param {string} idOrName - Its id, or label (accounts) or name (profiles)
+ * @param {string} idOrLabel - Its id or label
  * @returns {Promise<Row | undefined>} The row
  */
-export const findRow = ({ store }, table, idOrName) => {
-  const column = table === 'git_accounts' ? 'label' : 'name';
-
-  return store.get(`SELECT * FROM ${table} WHERE id = ? OR ${column} = ?`, [
-    idOrName,
-    idOrName,
-  ]);
-};
+export const findAccountRow = ({ store }, idOrLabel) =>
+  store.get(
+    `SELECT * FROM git_accounts WHERE id = ? OR label = ?
+    ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1`,
+    [idOrLabel, idOrLabel, idOrLabel]
+  );
 
 /**
  * Clears the default flag of the others when one becomes the default: one
@@ -286,7 +285,8 @@ export const clearDefaults = async ({ store }, table, keep) => {
     return;
   }
 
-  await store.run('UPDATE git_profiles SET is_default = 0 WHERE id != ?', [
-    keep.id,
-  ]);
+  await store.run(
+    'UPDATE git_profiles SET is_default = 0, updated_at = updated_at + 1 WHERE is_default = 1 AND id != ?',
+    [keep.id]
+  );
 };

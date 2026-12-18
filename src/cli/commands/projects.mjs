@@ -251,13 +251,13 @@ export const registerProjectCommands = (io, program) => {
     .description('unregister a project');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
+    const client = await ctx.client();
+    const current = await client.get(`/projects/${enc(name)}`);
     await ctx.confirm(
-      `Remove project ${name}? (clones and worktrees are left on disk for the janitor)`
+      `Remove project ${current.name} (${current.id})? (clones and worktrees are left on disk for the janitor)`
     );
 
-    const client = await ctx.client();
-
-    await client.delete(`/projects/${enc(name)}`);
+    await client.delete(`/projects/${enc(current.id)}`);
     ctx.out.result({ name, deleted: true }, () =>
       ctx.out.success(`removed ${name}`)
     );

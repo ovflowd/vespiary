@@ -159,6 +159,28 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(entries[0]?.via, 'mcp');
   });
 
+  it('refuses newly finished jobs under an approved history filter', async () => {
+    const project = await createProject(d.services, 'history');
+    const actor = { by: 'test' };
+    const job = await d.services.queue.enqueue(
+      { project: project.id, title: 'late', prompt: 'p' },
+      actor
+    );
+    const args = { project: project.name, all: true };
+    const asked = await ok(operator, 'job_delete', args);
+    const approval = await d.services.approvals.get(asked.data.ref);
+    assert.equal(approval.detail.target, project.id);
+    await approve(d, asked.data.ref);
+    await d.services.queue.cancel(job.id, actor);
+    const refused = await call(operator, 'job_delete', {
+      ...args,
+      approval_ref: asked.data.ref,
+    });
+    assert.match(refused.text, /E_CONFLICT/);
+    const kept = await d.services.jobs.get(job.id);
+    assert.equal(kept.state, 'cancelled');
+  });
+
   it('cancels a job for the orchestrator at once, but an operator only once a human approves', async () => {
     const job = await d.services.queue.enqueue(
       { project: 'demo', title: 'to cancel', prompt: 'p' },

@@ -198,6 +198,40 @@ describe('API server', () => {
     assert.deepEqual(readBody.sections, [], 'a whole board has no sections');
   });
 
+  it('refuses names in destructive project and person requests', async () => {
+    const project = await d.services.projects.create({
+      name: 'by-id',
+      sourceKind: 'path',
+      source: d.home,
+    });
+    const person = await d.services.people.create({
+      name: 'ById',
+      aliases: ['ByAlias'],
+    });
+    for (const path of [
+      'projects/by-id',
+      'people/ById',
+      'people/ByAlias/identities/telegram/42',
+    ]) {
+      const response = await d.adminFetch(`/api/v1/${path}`, {
+        method: 'DELETE',
+      });
+      await expectJson(response, 404);
+    }
+    for (const path of ['queue/clear', 'jobs/delete']) {
+      const response = await d.adminFetch(`/api/v1/${path}`, {
+        method: 'POST',
+        body: {
+          project: project.name,
+          ...(path === 'jobs/delete' ? { all: true } : {}),
+        },
+      });
+      await expectJson(response, 404);
+    }
+    await d.services.people.remove(person.id);
+    await d.services.projects.remove(project.id);
+  });
+
   it('drives the queue over REST', async () => {
     const nowhere = await d.adminFetch('/api/v1/projects', {
       method: 'POST',
@@ -209,7 +243,7 @@ describe('API server', () => {
       method: 'POST',
       body: { name: 'q', sourceKind: 'path', source: d.home },
     });
-    await expectJson(added, 201);
+    const q = await expectJson(added, 201);
     const repointed = await d.adminFetch('/api/v1/projects/q', {
       method: 'PATCH',
       body: { source: '/does/not/exist' },
@@ -246,13 +280,24 @@ describe('API server', () => {
       listed.jobs.map((/** @type {any} */ job) => job.title),
       ['one', 'three']
     );
+    const preview = await d.adminFetch('/api/v1/queue/clear', {
+      method: 'POST',
+      body: { project: q.id, preview: true },
+    });
+    const snapshot = await expectJson(preview, 200);
+    assert.equal(snapshot.count, 2);
     const resumed = await d.adminFetch(`/api/v1/jobs/${ids[1]}/resume`, {
       method: 'POST',
     });
     await expectJson(resumed, 200);
+    const stale = await d.adminFetch('/api/v1/queue/clear', {
+      method: 'POST',
+      body: { project: q.id, expected: snapshot.expected },
+    });
+    await expectJson(stale, 409);
     const cleared = await d.adminFetch('/api/v1/queue/clear', {
       method: 'POST',
-      body: { project: 'q' },
+      body: { project: q.id },
     });
     const result = await expectJson(cleared, 200);
     assert.equal(result.cancelled, 3);
@@ -277,7 +322,7 @@ describe('API server', () => {
   });
 
   it('pages, reruns and deletes finished jobs over REST', async () => {
-    await d.services.projects.create({
+    const history = await d.services.projects.create({
       name: 'hist',
       sourceKind: 'path',
       source: d.home,
@@ -390,7 +435,7 @@ describe('API server', () => {
     await expectJson(empty, 400);
     const bulk = await d.adminFetch('/api/v1/jobs/delete', {
       method: 'POST',
-      body: { all: true, project: 'hist' },
+      body: { all: true, project: history.id },
     });
     const removed = await expectJson(bulk, 200);
     assert.equal(removed.deleted, 2);
@@ -403,7 +448,7 @@ describe('API server', () => {
     const audit = await d.adminFetch('/api/v1/audit?action=jobs.delete');
     const entries = await expectJson(audit, 200);
     assert.equal(entries.entries[0].data.deleted, 2);
-    assert.equal(entries.entries[0].target, 'hist');
+    assert.equal(entries.entries[0].target, history.id);
     const single = await d.services.audit.list({ action: 'job.delete' });
     assert.equal(single[0]?.target, ids[0]);
     const reran = await d.services.audit.list({ action: 'job.rerun' });

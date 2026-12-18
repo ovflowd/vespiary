@@ -151,36 +151,44 @@ export const QUEUE_COMMANDS = {
   },
 
   clear: {
-    usage: '/clear [project] confirm',
+    usage: '/clear [project]',
     help: 'cancel every queued job (asks for confirmation)',
     roles: OWNER_ONLY,
     /**
      * Cancels every queued job, after a confirmation.
      *
      * @param {CommandContext} ctx - Who runs it
-     * @param {string[]} args - An optional project, then `confirm`
+     * @param {string[]} args - A project or the returned confirmation command
      * @returns {Promise<string>} The answer, or the confirmation question
      */
     async run(ctx, args) {
-      const confirmed = args.at(-1)?.toLowerCase() === 'confirm';
-      const project = (confirmed ? args.slice(0, -1) : args)[0];
-      const queued = await ctx.services.queue.list({
-        state: 'queued',
-        project,
-      });
+      if (args.at(-2)?.toLowerCase() !== 'confirm') {
+        let project = null;
+        if (args[0]) {
+          project = await ctx.services.projects.get(args[0]);
+        }
+        const { count, expected } = await ctx.services.jobs.preview({
+          project: project?.id,
+        });
+        if (!count) {
+          return 'Nothing queued to clear.';
+        }
 
-      if (queued.length === 0) {
-        return 'Nothing queued to clear.';
+        const scope = project ? ` of ${project.name} (${project.id})` : '';
+        const again = project ? `${project.id} ` : '';
+
+        return `This cancels ${count} queued job(s)${scope}. Send \`/clear ${again}confirm ${expected}\` to go ahead.`;
       }
 
-      if (!confirmed) {
-        const scope = project ? ` of ${project}` : '';
-        const again = project ? `${project} ` : '';
-
-        return `This cancels ${queued.length} queued job(s)${scope}. Send \`/clear ${again}confirm\` to go ahead.`;
+      if (args.length > 3) {
+        throw new CommandError('Use /clear [project] first.');
       }
-
-      const result = await ctx.services.queue.clear({ project }, actorOf(ctx));
+      const project = args.length === 3 ? args[0] : undefined;
+      const result = await ctx.services.queue.clear(
+        { project, expected: args.at(-1) },
+        actorOf(ctx),
+        { idOnly: true }
+      );
 
       await auditCommand(ctx, 'queue.clear', project ?? null, {
         cancelled: result.cancelled,

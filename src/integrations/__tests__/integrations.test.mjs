@@ -351,7 +351,7 @@ describe('integrations', () => {
     assert.equal(detached.detached.length, 2);
     const mapping = await d.services.git.getMapping(made.project.id);
     assert.equal(mapping?.accountId, null);
-    const profile = await d.services.git.getProfile('bot');
+    const profile = await d.services.git.getProfile(made.profile.id);
     assert.equal(profile.accountId, null);
     await remove('git:gh');
 

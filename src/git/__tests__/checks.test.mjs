@@ -178,7 +178,7 @@ describe('git profile checks', () => {
       method: 'token',
       secret: 'x',
     });
-    await t.services.git.createProfile({
+    const meProfile = await t.services.git.createProfile({
       name: 'me',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -186,11 +186,11 @@ describe('git profile checks', () => {
       publicKey: KEY,
       accountId: account.id,
     });
-    const missing = await checkProfile(depsOf(t, host), 'me');
+    const missing = await checkProfile(depsOf(t, host), meProfile.id);
     assert.equal(missing.status, 'fail');
     assert.match(missing.detail, /^key not on that account/);
     keys = [{ key: KEY.replace(' me', ' other comment') }];
-    const found = await checkProfile(depsOf(t, host), 'me');
+    const found = await checkProfile(depsOf(t, host), meProfile.id);
     assert.equal(found.status, 'ok');
     assert.match(found.detail, /me@example.com must be a verified email/);
   });
@@ -211,7 +211,7 @@ describe('git profile checks', () => {
       username: 'octo',
       secret: 'k',
     });
-    await t.services.git.createProfile({
+    const gpgProfile = await t.services.git.createProfile({
       name: 'gpg',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -221,7 +221,7 @@ describe('git profile checks', () => {
       keyId: 'C9B501A35C38EC86F9BCB335EFB07D0C08579088',
       accountId: app.id,
     });
-    const gpg = await checkProfile(depsOf(t, host), 'gpg');
+    const gpg = await checkProfile(depsOf(t, host), gpgProfile.id);
     assert.equal(gpg.status, 'ok', gpg.detail);
 
     await assert.rejects(
@@ -233,14 +233,14 @@ describe('git profile checks', () => {
       { code: 'E_INVALID' }
     );
 
-    await t.services.git.createProfile({
+    const loneProfile = await t.services.git.createProfile({
       name: 'lone',
       userName: 'V',
       userEmail: 'v@example.com',
       signing: 'signer',
       publicKey: KEY,
     });
-    const lone = await checkProfile(depsOf(t, host), 'lone');
+    const lone = await checkProfile(depsOf(t, host), loneProfile.id);
     assert.equal(lone.status, 'info');
     assert.match(lone.detail, /optional/);
   });

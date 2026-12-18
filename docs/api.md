@@ -21,6 +21,20 @@ or the committed document is out of date. It does not describe the answers' JSON
 
 The [MCP server](mcp.md) at `/mcp` has its own reference: its tools are listed there.
 
+## Destructive operations
+
+Use the resolved project or person ID for `DELETE /projects/:id`, `DELETE /people/:id` and
+`DELETE /people/:id/identities/:platform/:platformId`. The optional `project` field of
+`POST /queue/clear` and `POST /jobs/delete` also requires an ID. These routes no longer
+accept names. Git account, profile and mapping deletion also require the account, profile
+and project ID respectively, as does `POST /git/profiles/:id/check` for the profile.
+Look up the resource first and keep its ID through confirmation.
+
+To confirm a bulk operation, send its body with `"preview": true`. The response contains
+`count` and `expected` and leaves the jobs untouched. Repeat the same request without
+`preview`, including the returned `expected` digest. If the matching job IDs changed, the
+operation fails with HTTP 409 (`E_CONFLICT`). Preview again before asking for confirmation.
+
 ## Authentication
 
 | Via             | How                                           | Role                                                          |
@@ -277,7 +291,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `GET /projects/:id`                  | read  | Read a project                                      |
 | `POST /projects`                     | admin | Add a project                                       |
 | `PATCH /projects/:id`                | admin | Change a project                                    |
-| `DELETE /projects/:id`               | admin | Remove a project                                    |
+| `DELETE /projects/:id`               | admin | Remove a project by ID                              |
 | `GET /projects/:id/snapshot`         | read  | Read a file project's last snapshot                 |
 | `POST /projects/:id/pull`            | admin | Pull a file project now                             |
 | `GET /sources/git`                   | admin | List the Git accounts projects can be imported from |
@@ -316,7 +330,7 @@ Who Vespiary knows: roles, permissions and chat identities.
 | `PATCH /people/:id`                                   | admin | Change a person                          |
 | `DELETE /people/:id`                                  | admin | Remove a person                          |
 | `POST /people/:id/identities`                         | admin | Link a chat identity to a person         |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity                   |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID      |
 | `POST /people/:id/link-code`                          | admin | Create a link code                       |
 | `POST /people/identity-names`                         | admin | Look up the names behind chat identities |
 

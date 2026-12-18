@@ -15,6 +15,7 @@ import {
   QUEUE_STATES,
 } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
+import { checkJobs } from '../job-set.mjs';
 import {
   forUpdate,
   fromJson,
@@ -430,13 +431,14 @@ export const retry = async (deps, id, actor, options = {}) => {
  * Cancels every queued (or parked) job, optionally of one project.
  *
  * @param {QueueDeps} deps - The store, transactor, clock and projects
- * @param {{ project?: string, state?: 'queued' | 'parked' }} filter - The
+ * @param {{ project?: string, expected?: string, state?: 'queued' | 'parked' }} filter - The
  * state to clear (default queued) and a project
  * @param {Actor} actor - Who cleared the queue
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<{ cancelled: number, ids: string[] }>} The cancelled
  * jobs
  */
-export const clear = async (deps, filter, actor) => {
+export const clear = async (deps, filter, actor, options) => {
   const { store, tx, clock } = deps;
   const state = filter.state ?? 'queued';
 
@@ -447,7 +449,7 @@ export const clear = async (deps, filter, actor) => {
   let project = null;
 
   if (filter.project) {
-    project = await deps.projects.get(filter.project);
+    project = await deps.projects.get(filter.project, options);
   }
 
   return tx.run(async () => {
@@ -458,6 +460,7 @@ export const clear = async (deps, filter, actor) => {
     const now = clock.now();
     const ids = rows.map(row => /** @type {string} */ (row.id));
 
+    checkJobs(ids, filter.expected);
     for (const jobId of ids) {
       await store.run(
         "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",

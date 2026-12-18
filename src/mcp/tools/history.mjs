@@ -172,21 +172,34 @@ export const historyTools = [
      */
     async run(args, call) {
       const input = deleteInput(args);
+      let label = '';
+      if ('project' in input && input.project) {
+        const project = await call.services.projects.get(input.project);
+        input.project = project.id;
+        label = ` (${project.name})`;
+      }
+      const snapshot = await call.services.jobs.preview(input);
 
       return confirmThen(call, {
         tool: 'job_delete',
         target: 'project' in input ? (input.project ?? null) : null,
-        summary: describeDelete(input),
+        snapshot,
+        summary: `${describeDelete(input)}${label} — ${snapshot.count} matching`,
         args: deleteArgs(input),
         ref: args.approval_ref,
         waitSec: args.wait_sec,
         /**
          * Deletes the jobs and audits it.
          *
+         * @param expected - Confirmed job digest
          * @returns The text and structured result
          */
-        async act() {
-          const deleted = await call.services.jobs.remove(input, call.actor);
+        async act(expected) {
+          const deleted = await call.services.jobs.remove(
+            { ...input, expected },
+            call.actor,
+            { idOnly: true }
+          );
           await audit(call, 'jobs.delete', null, {
             ...('ids' in input ? {} : input),
             deleted: deleted.deleted,

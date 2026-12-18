@@ -154,8 +154,9 @@ export const registerIdentityCommands = (io, people) => {
 
   bind(io, clientOptions(unlink), async (ctx, name, platform, id) => {
     const client = await ctx.client();
+    const current = await client.get(`/people/${enc(name)}`);
     const person = await client.delete(
-      `/people/${enc(name)}/identities/${enc(platform)}/${enc(id)}`
+      `/people/${enc(current.id)}/identities/${enc(platform)}/${enc(id)}`
     );
 
     ctx.out.result(person ?? { name, platform, id }, () =>

@@ -10,13 +10,14 @@ import {
   followFile,
   printJobTable,
   printPageNote,
+  projectFilter,
   fetchProjectNames,
   showJob,
 } from '../jobs.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, CommandContext, Io } from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
 
 /**
  * Prints a job's output, stderr or setup log, or follows it.
@@ -150,18 +151,26 @@ const deleteJobs = async (ctx, named) => {
 
   /** @type {{ ids: string[] } | { all: true, project?: string, state?: string[] }} */
   let filter = { ids };
-  let count = ids.length;
 
   if (ctx.opts.all) {
+    const scope = await projectFilter(client, ctx.opts.project);
     const matching = {
       all: /** @type {const} */ (true),
-      ...(ctx.opts.project ? { project: ctx.opts.project } : {}),
+      ...scope,
       ...(ctx.opts.state ? { state: ctx.opts.state } : {}),
     };
 
     filter = matching;
-    count = await countMatching(client, matching);
   }
+
+  const { count, expected } = await client.post('/jobs/delete', {
+    ...filter,
+    preview: true,
+  });
+  const scope =
+    'project' in filter && filter.project
+      ? ` of project ${ctx.opts.project} (${filter.project})`
+      : '';
 
   if (count === 0) {
     ctx.out.result({ deleted: 0, ids: [] }, () =>
@@ -172,44 +181,21 @@ const deleteJobs = async (ctx, named) => {
   }
 
   await ctx.confirm(
-    `Delete ${count} finished job(s) and their logs and results?`
+    `Delete ${count} finished job(s)${scope} and their logs and results?`
   );
 
-  const result = await client.post('/jobs/delete', filter);
+  const result = await client.post('/jobs/delete', { ...filter, expected });
 
   ctx.out.result(result, data => {
     ctx.out.success(`deleted ${data.deleted} job(s)`);
 
     // The server skips named jobs that are unknown or not finished.
-    if (!ctx.opts.all && data.deleted < count) {
-      ctx.out.info(`skipped ${count - data.deleted}: unknown or not finished`);
-    }
-
-    // `--all` deletes what matches when it runs, so jobs that finished since
-    // the count go too: say so rather than leave the numbers disagreeing.
-    if (ctx.opts.all && data.deleted > count) {
+    if (!ctx.opts.all && data.deleted < ids.length) {
       ctx.out.info(
-        `${data.deleted - count} of them finished after the count was confirmed`
+        `skipped ${ids.length - data.deleted}: unknown or not finished`
       );
     }
   });
-};
-
-/**
- * How many finished jobs a delete filter matches.
- *
- * @param {Client} client - The daemon
- * @param {{ project?: string, state?: string[] }} filter - The filter
- * @returns {Promise<number>} The count
- */
-const countMatching = async (client, filter) => {
-  const page = await client.get('/jobs', {
-    project: filter.project,
-    state: filter.state ?? [...HISTORY_STATES],
-    limit: 1,
-  });
-
-  return page.total;
 };
 
 /**

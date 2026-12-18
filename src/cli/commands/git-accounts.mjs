@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { findByIdOrName } from '#core/ids.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { choice, enc } from '../arguments.mjs';
@@ -307,9 +308,22 @@ const registerChanges = (io, accounts) => {
     .argument('<account>', 'id or label')
     .description('remove an account and its secret');
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
-    await ctx.confirm(`Remove git account ${id} and its secret?`);
     const client = await ctx.client();
-    await client.delete(`/git/accounts/${enc(id)}`);
+    const body = await client.get('/git/accounts');
+    const items = body.accounts.map(
+      (/** @type {{id:string,label:string}} */ item) => ({
+        id: item.id,
+        name: item.label,
+      })
+    );
+    const account = findByIdOrName(items, id, 'git account');
+    if (!account) {
+      throw invalid(`git account ${id} not found`);
+    }
+    await ctx.confirm(
+      `Remove git account ${account.name} (${account.id}) and its secret?`
+    );
+    await client.delete(`/git/accounts/${enc(account.id)}`);
     ctx.out.result({ id, deleted: true }, () =>
       ctx.out.success(`removed ${id}`)
     );

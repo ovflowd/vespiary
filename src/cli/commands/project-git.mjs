@@ -1,6 +1,7 @@
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { jobToolsCell } from './git-accounts.mjs';
+import { profileOption } from './git-profiles.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -74,6 +75,7 @@ export const importGitRepo = async (ctx, source, repo) => {
   const { opts } = ctx;
   const account = source.slice(GIT_SOURCE.length);
   const client = await ctx.client();
+  const profile = await profileOption(client, opts.profile);
   const project = await client.post('/projects/import', {
     account,
     repo,
@@ -82,7 +84,7 @@ export const importGitRepo = async (ctx, source, repo) => {
     ...(opts.setup ? { setupCommand: opts.setup } : {}),
     ...(opts.label ? { labels: opts.label } : {}),
     ...(opts.push === undefined ? {} : { pushBranches: opts.push }),
-    ...(opts.profile ? { profile: opts.profile } : {}),
+    ...(profile ? { profile } : {}),
     ...(opts.tools ? { tools: true } : {}),
   });
 

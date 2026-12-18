@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
+import { bulkFields } from '#services/jobs.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -34,6 +35,7 @@ export const listQuery = z.object({
 });
 
 export const clearBody = z.strictObject({
+  ...bulkFields,
   project: z.string().min(1).optional(),
   state: z.enum(['queued', 'parked']).optional(),
 });
@@ -197,11 +199,17 @@ const enqueue = async (ctx, request, reply) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ cancelled: number }>} How many jobs were cancelled
+ * @returns {Promise<{ cancelled: number } | {count:number,expected:string}>} How many jobs were cancelled
  */
 const clearQueue = async (ctx, request) => {
   const body = validate(clearBody, request.body, 'body');
-  const result = await ctx.services.queue.clear(body, actorOf(request));
+  if (body.preview) {
+    return ctx.services.jobs.preview(body);
+  }
+
+  const result = await ctx.services.queue.clear(body, actorOf(request), {
+    idOnly: true,
+  });
 
   await audit(ctx.services, request, {
     action: 'queue.clear',

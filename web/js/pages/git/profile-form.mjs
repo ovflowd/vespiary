@@ -29,6 +29,10 @@ const SIGNING = [
  * @property {string} userName - git user.name
  * @property {string} userEmail - git user.email
  * @property {string} signing - none, ssh, gpg or signer
+ * @property {string} originalSigning - Existing signing kind
+ * @property {boolean} replace - Replace the existing key
+ * @property {string} publicKey - Signer public key
+ * @property {string} signerSocket - Signer socket
  * @property {boolean} generate - Generate the key
  * @property {string} privateKey - A key to import
  * @property {string} accountId - The account to check the key with
@@ -38,23 +42,50 @@ const SIGNING = [
  */
 
 /**
+ * Omit untouched overrides so only an explicit clear restores node defaults.
+ *
+ * @param {any} initial - Original profile
+ * @param {ProfileDraft} draft - The form
+ * @returns {Record<string, unknown>} Changed signer fields
+ */
+const signerFields = (initial, draft) => {
+  const publicKey = draft.publicKey.trim();
+  const socket = draft.signerSocket.trim();
+  const previous = draft.originalSigning === 'signer' ? initial.publicKey : '';
+
+  return {
+    ...(publicKey !== previous ? { publicKey: publicKey || null } : {}),
+    ...(socket !== (initial.signerSocket ?? '')
+      ? { signerSocket: socket || null }
+      : {}),
+  };
+};
+
+/**
  * The request body for a draft.
  *
+ * @param {any} initial - Profile when the editor opened
  * @param {ProfileDraft} draft - The form
  * @returns {Record<string, unknown>} The body
  */
-const bodyOf = draft => {
-  const held = draft.signing === 'ssh' || draft.signing === 'gpg';
+const bodyOf = (initial, draft) => {
+  const held =
+    (draft.signing === 'ssh' || draft.signing === 'gpg') &&
+    (draft.replace || draft.signing !== draft.originalSigning);
 
   return {
     name: draft.name.trim(),
     userName: draft.userName.trim(),
     userEmail: draft.userEmail.trim(),
-    signing: draft.signing,
+    ...(initial.id ? { expectedUpdatedAt: initial.updatedAt } : {}),
+    ...(draft.signing !== draft.originalSigning
+      ? { signing: draft.signing }
+      : {}),
     ...(held && draft.generate ? { generate: true } : {}),
     ...(held && !draft.generate ? { privateKey: draft.privateKey } : {}),
-    ...(draft.accountId ? { accountId: draft.accountId } : {}),
-    ...(draft.githubUser.trim() ? { githubUser: draft.githubUser.trim() } : {}),
+    ...(draft.signing === 'signer' ? signerFields(initial, draft) : {}),
+    accountId: draft.accountId || null,
+    githubUser: draft.githubUser.trim() || null,
     hosts: draft.hosts,
     isDefault: draft.isDefault,
   };
@@ -68,11 +99,37 @@ const bodyOf = draft => {
  * @returns {Markup} The fields
  */
 const KeyFields = ({ draft, set }) => {
-  if (draft.signing !== 'ssh' && draft.signing !== 'gpg') {
+  if (draft.signing === 'signer') {
+    return html`<${TextField}
+        label="Signer public key"
+        value=${draft.publicKey}
+        onInput=${set('publicKey')}
+        placeholder="Use the node’s public key"
+      />
+      <${TextField}
+        label="Signer socket"
+        value=${draft.signerSocket}
+        onInput=${set('signerSocket')}
+        placeholder="Use the node’s socket"
+      />`;
+  }
+  if (draft.signing === 'none') {
     return null;
   }
 
-  return html`<${CheckField}
+  const same = draft.signing === draft.originalSigning;
+  const replace = same
+    ? html`<${CheckField}
+        label="Replace the existing key"
+        checked=${draft.replace}
+        onChange=${set('replace')}
+      />`
+    : null;
+  if (same && !draft.replace) {
+    return replace;
+  }
+
+  return html`${replace}<${CheckField}
       label="Generate a new key"
       checked=${draft.generate}
       onChange=${set('generate')}
@@ -92,7 +149,7 @@ const KeyFields = ({ draft, set }) => {
 };
 
 /**
- * The fields of a new profile.
+ * The identity, signing settings and defaults.
  *
  * @param {{ draft: ProfileDraft, set: (key: keyof ProfileDraft) => (value: any) => void, errors: Record<string, string>, accounts: any[] }}
  * props - The form, its setter factory, the field errors and the accounts
@@ -160,31 +217,55 @@ const ProfileFields = ({ draft, set, errors, accounts }) =>
     />`;
 
 /**
- * Adds a commit profile; one with a key then shows the key to register.
+ * Prefills public fields only, leaving any held key untouched.
  *
- * @param {{ accounts: any[], onDone: () => void }} props - The accounts to
+ * @param {any} initial - Existing profile or empty object
+ * @returns {ProfileDraft} Editable values
+ */
+const draftOf = initial => ({
+  name: initial.name ?? '',
+  userName: initial.userName ?? '',
+  userEmail: initial.userEmail ?? '',
+  signing: initial.signing ?? 'ssh',
+  originalSigning: initial.signing ?? '',
+  publicKey: initial.signing === 'signer' ? initial.publicKey : '',
+  signerSocket: initial.signerSocket ?? '',
+  replace: false,
+  generate: true,
+  privateKey: '',
+  accountId: initial.accountId ?? '',
+  githubUser: initial.githubUser ?? '',
+  hosts: initial.hosts ?? [],
+  isDefault: initial.isDefault ?? true,
+});
+
+/**
+ * Saves a commit profile and shows any new key to register.
+ *
+ * @param {{ profile?: any, accounts: any[], onDone: () => void }} props - The accounts to
  * check keys with, and the close handler
  * @returns {Markup} The form
  */
-export const ProfileForm = ({ accounts, onDone }) => {
-  const [draft, set] = useDraft(
-    /** @type {ProfileDraft} */ ({
-      name: '',
-      userName: '',
-      userEmail: '',
-      signing: 'ssh',
-      generate: true,
-      privateKey: '',
-      accountId: '',
-      githubUser: '',
-      hosts: [],
-      isDefault: true,
-    })
-  );
+export const ProfileForm = ({ profile: source, accounts, onDone }) => {
+  const [initial] = useState(source ?? {});
+  const [draft, set] = useDraft(draftOf(initial));
   const [created, setCreated] = useState(/** @type {any} */ (null));
   const submit = useSubmit(async () => {
-    const profile = await api.post('/git/profiles', bodyOf(draft));
-    if (profile.publicKey && profile.signing !== 'signer') {
+    const body = bodyOf(initial, draft);
+    let profile;
+    if (initial.id) {
+      profile = await api.patch(
+        `/git/profiles/${encodeURIComponent(initial.id)}`,
+        body
+      );
+    } else {
+      profile = await api.post('/git/profiles', body);
+    }
+    if (
+      profile.publicKey &&
+      profile.publicKey !== initial.publicKey &&
+      profile.signing !== 'signer'
+    ) {
       setCreated(profile);
     } else {
       onDone();
@@ -209,11 +290,12 @@ export const ProfileForm = ({ accounts, onDone }) => {
       errors=${submit.errors}
       accounts=${accounts}
     />
+    ${initial.hasKey && (draft.signing !== initial.signing || draft.replace) ? html`<p>Saving will delete the existing private key.</p>` : null}
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
       <${SubmitButton} busy=${submit.busy} disabled=${!draft.name.trim()}
-        >Add<//
+        >${initial.id ? 'Save' : 'Add'}<//
       >
     <//>
   </form>`;

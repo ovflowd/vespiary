@@ -5,6 +5,7 @@ import {
   registerGitAccountCommands,
 } from './git-accounts.mjs';
 import {
+  profileOption,
   PROFILE_COLUMNS,
   registerGitProfileCommands,
 } from './git-profiles.mjs';
@@ -101,9 +102,10 @@ const registerMap = (io, git) => {
   bind(io, clientOptions(set), async (ctx, project) => {
     const { opts } = ctx;
     const client = await ctx.client();
+    const profile = await profileOption(client, opts.profile);
     const mapping = await client.put(`/git/mappings/${enc(project)}`, {
       account: opts.account ?? null,
-      profile: opts.profile ?? null,
+      profile,
       tools: Boolean(opts.tools),
     });
     ctx.out.result(mapping, () => ctx.out.success(`mapped ${project}`));
@@ -116,7 +118,8 @@ const registerMap = (io, git) => {
     .description("remove a project's mapping: the defaults apply");
   bind(io, clientOptions(rm), async (ctx, project) => {
     const client = await ctx.client();
-    await client.delete(`/git/mappings/${enc(project)}`);
+    const current = await client.get(`/projects/${enc(project)}`);
+    await client.delete(`/git/mappings/${enc(current.id)}`);
     ctx.out.result({ project, deleted: true }, () =>
       ctx.out.success(`unmapped ${project}`)
     );
