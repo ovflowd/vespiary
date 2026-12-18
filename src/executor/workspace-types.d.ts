@@ -57,6 +57,9 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  messagePath?: string;
+  trailers?: unknown;
+  model?: string | null;
   workspace: Workspace;
   job: Job;
   push: boolean;

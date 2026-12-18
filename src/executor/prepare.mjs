@@ -217,6 +217,7 @@ const resolveJob = async (runtime, item, all) => {
 
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
+  job.project = project;
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
   item.state.workspace = workspace;
   item.state.push =

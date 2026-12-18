@@ -1,12 +1,20 @@
 import { z } from 'zod';
 
 import { jobFileSource } from '#cluster/job-files.mjs';
-import { notFound } from '#core/errors.mjs';
+import { forbidden, notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
+import {
+  requestLand,
+  standingList,
+  setStanding,
+  landSchema,
+  standingSchema,
+} from '#git/land.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import {
+  requireRole,
   requireAdmin,
   requireRead,
   requireReadOrOwnJob,
@@ -327,6 +335,54 @@ const ownJob = requireReadOrOwnJob();
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/jobs/:id/land',
+    preHandler: requireRole('orchestrator'),
+    /**
+     * Validates the Land request.
+     * @param ctx - Daemon
+     * @param request - HTTP request
+     */
+    handler: async (ctx, request) => {
+      const { id } = validate(idParams, request.params, 'params');
+      const { rebase } = validate(landSchema, request.body ?? {}, 'body');
+      const status = await requestLand(ctx, id, authOf(request).actor, rebase);
+      return { status };
+    },
+  },
+  {
+    method: 'GET',
+    url: '/land-grants',
+    preHandler: requireAdmin(),
+    /**
+     * Lists active grants.
+     * @param ctx - Daemon
+     */
+    handler: ctx => standingList(ctx),
+  },
+  {
+    method: 'POST',
+    url: '/land-grants',
+    preHandler: requireAdmin(),
+    /**
+     * Validates the Land request.
+     * @param ctx - Daemon
+     * @param request - HTTP request
+     */
+    handler: async (ctx, request) => {
+      const input = validate(standingSchema, request.body, 'body');
+      const auth = authOf(request);
+      if (auth.via === 'token' && input.hours > 0) {
+        throw forbidden(
+          'Grant standing Land approval from an owner session or the local CLI'
+        );
+      }
+      await setStanding(ctx, input, auth.actor);
+      return standingList(ctx);
+    },
+  },
+
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',

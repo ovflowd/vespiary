@@ -142,6 +142,32 @@ A project's worktrees share one repository, so one job can break the next, for e
 repository's protected config keys and shallow state before each job. Afterwards it restores both,
 saves what the job changed in the job's folder and reports it with the result.
 
+### Commit messages and Land
+
+For uncommitted changes, write a subject of 1–100 characters and an optional body to
+`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
+Vespiary appends `Vespiary-Job` and the project's `providerOverrides.commitTrailers`. For example,
+to set the overrides on a new project (include any existing overrides you want to keep), run
+
+```sh
+vespiary projects set demo providerOverrides '{"commitTrailers":{"Assisted-by":"{provider}/{model}"}}'
+```
+
+The model comes from reported usage, then the selected model, then `default`.
+
+For a successful pushed git job, queue a review with its ID as parent. The review defaults to
+the parent's branch. Its first result line must be `APPROVED` and it must have no BLOCKER
+findings. The latest review must cover the exact pushed commit. Use **Land** on the job,
+`vespiary jobs land <id>` or MCP `job_land` to request approval. The leader checks the remote
+and records the outcome on the job. If the branch diverged, **Rebase and land** or
+`--rebase` queues a new job on the current base. Review that new job before landing it.
+
+On **Approvals**, an owner can grant one hour of standing approval for a git project or revoke
+it. The CLI equivalent is `vespiary jobs land-grants demo --hours 1`. Omit the project to list
+grants or use zero hours to revoke. **Land approved work automatically** (`--automatic`) is
+off by default. While enabled, the leader processes eligible jobs finished during the grant
+in finish order, one at a time, requesting a fresh rebase job on divergence.
+
 ## The orchestrator
 
 The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its own socket

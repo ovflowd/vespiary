@@ -1,3 +1,7 @@
+import { z } from 'zod';
+
+import { readTextFile } from '#core/fs.mjs';
+
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 
 /**
@@ -19,6 +23,48 @@ const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
 /**
+ * Reads bounded agent input without following links and appends trusted trailers.
+ * @param {Pick<FinalizeInput,'messagePath'|'model'|'trailers'> & {job:Pick<FinalizeInput['job'],'title'|'id'|'provider'>}} input - Commit context
+ * @returns {Promise<string>} The message
+ */
+export const commitMessage = async input => {
+  const { job, messagePath } = input;
+  let raw = null;
+  if (messagePath) {
+    raw = await readTextFile(messagePath, { maxBytes: 65537 }).catch(
+      () => null
+    );
+  }
+  const parsed = z
+    .string()
+    .refine(
+      value =>
+        Buffer.byteLength(value) <= 65536 &&
+        !value.includes('\0') &&
+        [...value.split(/\r?\n/, 1)[0].trim()].length > 0 &&
+        [...value.split(/\r?\n/, 1)[0].trim()].length <= 100
+    )
+    .safeParse(raw);
+  const lines = [
+    parsed.success ? parsed.data.trim() : job.title,
+    '',
+    `Vespiary-Job: ${job.id}`,
+  ];
+  const trailers = z
+    .record(z.string().regex(/^[\w-]+$/), z.string().max(512))
+    .safeParse(input.trailers);
+  for (const [key, value] of Object.entries(trailers.data ?? {})) {
+    if (key.toLowerCase() !== 'vespiary-job') {
+      const expanded = value
+        .replaceAll('{provider}', () => job.provider)
+        .replaceAll('{model}', () => input.model ?? 'default');
+      lines.push(`${key}: ${expanded.replaceAll(/[\r\n\0]/g, ' ')}`);
+    }
+  }
+  return lines.join('\n');
+};
+
+/**
  * Commits whatever the agent left uncommitted, as the configured user and
  * signed when signing is on.
  *
@@ -35,6 +81,7 @@ const commitLeftovers = async (context, input, options) => {
   }
 
   await context.run(['add', '-A'], options);
+  const message = await commitMessage(input);
   const identity = configArgs([
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
@@ -46,7 +93,7 @@ const commitLeftovers = async (context, input, options) => {
       'commit',
       '--quiet',
       '-m',
-      `${input.job.title}\n\nVespiary-Job: ${input.job.id}`,
+      message,
     ],
     {
       ...options,

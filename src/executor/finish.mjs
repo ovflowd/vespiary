@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { isVespiaryError } from '#core/errors.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
@@ -170,6 +172,9 @@ const commitAndPush = async (runtime, item, settings) => {
       workspace: /** @type {Workspace} */ (workspace),
       job,
       push,
+      messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
+      trailers: job.project?.providerOverrides.commitTrailers,
+      model: item.state.model,
       gitUser: grant.identity ?? settings.gitUser,
       signing,
       commitEnv: access.env,
@@ -262,6 +267,9 @@ const saveBranch = async (runtime, item, metadata) => {
  * start does it)
  */
 const succeed = async (runtime, item, { status, metadata }) => {
+  item.state.model = status.usage.at(-1)?.model ?? item.state.model;
+  metadata.model = item.state.model;
+  metadata.baseCommit = item.state.workspace?.baseCommit ?? null;
   await saveBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
@@ -450,6 +458,7 @@ export const finish = async (runtime, item) => {
     const { state } = item;
     Object.assign(metadata, {
       accountId: state.accountId,
+      baseBranch: state.job.baseRef,
       model: state.model,
       sessionId: status?.sessionId ?? null,
       launcher: state.launcher,

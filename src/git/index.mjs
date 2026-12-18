@@ -1,9 +1,11 @@
 import { isVespiaryError } from '#core/errors.mjs';
+import { every } from '#core/schedule.mjs';
 
 import { sweepCliLogins } from './cli-login.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { hostDeps } from './host-deps.mjs';
+import { sweepLand } from './land.mjs';
 import { registerGitRoutes } from './routes.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
@@ -63,6 +65,7 @@ export const migrateExecutorIdentity = async ctx => {
 export const createGitModule = (options = {}) => {
   /** @type {DeviceFlows | null} */
   let devices = null;
+  /** @type {NodeJS.Timeout|undefined} */ let timer;
 
   return {
     name: 'git',
@@ -78,6 +81,11 @@ export const createGitModule = (options = {}) => {
       if (ctx.config.cluster.mode !== 'satellite') {
         await migrateExecutorIdentity(ctx);
         await sweepCliLogins(ctx.services, ctx.paths.home);
+        timer = every(
+          5000,
+          () => sweepLand(ctx),
+          err => ctx.log.warn({ err }, 'Land sweep failed')
+        );
       }
     },
 
@@ -87,6 +95,7 @@ export const createGitModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
+      clearInterval(timer);
       devices?.stop();
     },
 

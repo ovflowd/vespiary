@@ -105,7 +105,7 @@ The rest are groups of subcommands:
   `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
   and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
-- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
+- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`, `land`, `land-grants`, `rm`. A job whose
   branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`. `ls` pages
   with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
   does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),

@@ -22,6 +22,7 @@ import {
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const ORCHESTRATOR_ONLY = [
+  'job_land',
   'set_status',
   'list_requests',
   'reply',

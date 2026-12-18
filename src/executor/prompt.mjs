@@ -109,6 +109,15 @@ export const promptText = (
     lines.push(branch);
   }
 
+  if (job.kind === 'review') {
+    lines.push(
+      '- Review the checked-out parent commit. Start your final answer with APPROVED on its own line only if there are no blockers. Otherwise start with BLOCKER.'
+    );
+  } else if (workspace.branch && job.mode === 'rw') {
+    lines.push(
+      '- For changes you leave uncommitted, write a commit subject (1–100 characters) and optional body to $VESPIARY_COMMIT_MESSAGE. Vespiary adds trailers.'
+    );
+  }
   if (gpu !== undefined) {
     lines.push(gpuRule(gpu));
   }

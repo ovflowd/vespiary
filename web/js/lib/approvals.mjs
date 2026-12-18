@@ -21,6 +21,7 @@ import { parseInline } from './markdown/inline.mjs';
 
 /** What the dashboard calls each kind Vespiary files. */
 const KIND_LABELS = /** @type {Record<string, string>} */ ({
+  land: 'Land job',
   'source.write': 'Write back files',
   'queue.clear': 'Clear the queue',
   'runner.job': 'Run a job for a runner session',
@@ -350,6 +351,11 @@ export const approvalEffect = (approval, context = {}) => {
   const detail = approval.detail ?? {};
   const node = context.nodeName ?? 'the node';
   switch (approval.kind) {
+    case 'land':
+      return {
+        text: `Vespiary checks the latest review and fast-forwards ${detail.base} to ${detail.head}.${detail.rebase ? ' If the branch diverged, it queues a new job for review.' : ''}`,
+        tone: 'warn',
+      };
     case 'source.write':
       return writeEffect(detail, context.write);
     case 'queue.clear':

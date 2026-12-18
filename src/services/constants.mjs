@@ -181,6 +181,7 @@ export const MCP_CONFIRM_KIND = 'mcp.confirm';
 export const SYSTEM_UPDATE_KIND = 'updates.system';
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
+  'land',
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,
   NODE_FILES_FETCH_KIND,

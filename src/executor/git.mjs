@@ -1,5 +1,5 @@
 import { VespiaryError } from '#core/errors.mjs';
-import { commandFailure, runCommand } from '#core/process.mjs';
+import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
 import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -93,3 +93,21 @@ export const gitTry = async (args, options) => {
     return null;
   }
 };
+
+/**
+ * The environment git runs with: the minimal one, plus what git needs to
+ * authenticate.
+ *
+ * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
+ * @returns {Record<string, string>} The git environment
+ */
+export const gitEnvironmentFrom = baseEnv =>
+  gitEnv({
+    ...minimalEnv(baseEnv),
+    ...Object.fromEntries(
+      GIT_AUTH_ENV.filter(name => baseEnv[name]).map(name => [
+        name,
+        baseEnv[name],
+      ])
+    ),
+  });

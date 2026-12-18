@@ -5,12 +5,13 @@ import { Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
-import { isProjectLimited } from '../lib/rights.mjs';
+import { isProjectLimited, isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
 import { focusPageTitle, PendingView } from './approvals/pending.mjs';
 import { SingleView } from './approvals/single.mjs';
+import { Standing } from './approvals/standing.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -82,7 +83,7 @@ export const ApprovalsPage = () => {
       <div class="stack"><${SingleView} ref=${ref} /></div>`;
   }
 
-  return html`${header}
+  return html`${header} ${isAdmin() ? html`<${Standing} />` : null}
     <${Tabs}
       label="Approval views"
       value=${view}

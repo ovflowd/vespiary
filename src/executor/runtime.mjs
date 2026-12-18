@@ -1,16 +1,11 @@
 import { getQueue, getUsage } from '#cluster/queue.mjs';
-import { minimalEnv } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { createDetector } from '#providers/detector.mjs';
 import { createSourceTools } from '#sources/tools.mjs';
 
-import {
-  EXECUTOR_DEFAULTS,
-  GIT_AUTH_ENV,
-  KILL_SLACK_MS,
-} from './constants.mjs';
+import { EXECUTOR_DEFAULTS, KILL_SLACK_MS } from './constants.mjs';
 import { createGitGrants } from './git-access.mjs';
-import { gitEnv } from './git.mjs';
+import { gitEnvironmentFrom } from './git.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -91,24 +86,6 @@ const defaultWrapperArgv = (jobId, home) => [
   '--home',
   home,
 ];
-
-/**
- * The environment git runs with: the minimal one, plus what git needs to
- * authenticate.
- *
- * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
- * @returns {Record<string, string>} The git environment
- */
-const gitEnvironmentFrom = baseEnv =>
-  gitEnv({
-    ...minimalEnv(baseEnv),
-    ...Object.fromEntries(
-      GIT_AUTH_ENV.filter(name => baseEnv[name]).map(name => [
-        name,
-        baseEnv[name],
-      ])
-    ),
-  });
 
 /**
  * Everything the executor's modules share.

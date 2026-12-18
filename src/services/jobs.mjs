@@ -16,6 +16,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { latestReview, landCandidates, markLand } from './landing.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -543,6 +544,9 @@ export const createJobsService = (deps, { projects }) =>
       readResult,
       progress,
       unacked,
+      latestReview,
+      landCandidates,
+      markLand,
       ack,
       remove,
       removeOne,

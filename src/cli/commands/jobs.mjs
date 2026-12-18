@@ -344,6 +344,38 @@ export const registerJobCommands = (io, program) => {
     .command('jobs')
     .description('jobs in every state: history, logs, results, usage');
 
+  const land = jobs
+    .command('land')
+    .argument('<id>', JOB_ID)
+    .option('--rebase', 'queue a new job if the base moved')
+    .description('request approved fast-forward');
+  bind(io, clientOptions(land), async (ctx, id) => {
+    const client = await ctx.client();
+    const body = await client.post(`/jobs/${enc(id)}/land`, {
+      rebase: Boolean(ctx.opts.rebase),
+    });
+    ctx.out.result(body, data => ctx.out.success(data.status));
+  });
+  const grant = jobs
+    .command('land-grants')
+    .argument('[project]', 'project name or id')
+    .option('--hours <hours>', 'standing approval lifetime, 0 revokes', Number)
+    .option('--automatic', 'land approved work automatically')
+    .description('list or set standing Land approvals');
+  bind(io, clientOptions(grant), async (ctx, project) => {
+    const client = await ctx.client();
+    let body;
+    if (project) {
+      body = await client.post('/land-grants', {
+        project,
+        hours: ctx.opts.hours,
+        automatic: Boolean(ctx.opts.automatic),
+      });
+    } else {
+      body = await client.get('/land-grants');
+    }
+    ctx.out.result(body);
+  });
   registerListing(io, jobs);
   registerDelete(io, jobs);
   registerOutput(io, jobs);

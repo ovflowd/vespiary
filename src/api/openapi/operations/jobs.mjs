@@ -1,9 +1,10 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
+import { landSchema, standingSchema } from '#git/land.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import { V1 } from '../constants.mjs';
-import { ADMIN, READ, READ_OR_OWN_JOB } from '../roles.mjs';
+import { ORCHESTRATOR, ADMIN, READ, READ_OR_OWN_JOB } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -39,6 +40,38 @@ const jobFile = (file, summary, what = '') => ({
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/land`,
+    id: 'landJob',
+    tag: 'Jobs',
+    summary: 'Request a reviewed fast-forward',
+    description:
+      'Requires human approval. Set rebase to queue a new job on divergence.',
+    roles: ORCHESTRATOR,
+    params: idParams,
+    body: landSchema,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/land-grants`,
+    id: 'listLandGrants',
+    tag: 'Jobs',
+    summary: 'List active standing Land approvals',
+    roles: ADMIN,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/land-grants`,
+    id: 'setLandGrant',
+    tag: 'Jobs',
+    summary: 'Grant or revoke standing Land approval',
+    description:
+      'Grant through the local socket or an owner session. Set hours to zero to revoke. Automatic landing defaults to off.',
+    roles: ADMIN,
+    body: standingSchema,
+  },
+
   {
     method: 'GET',
     path: `${V1}/jobs`,

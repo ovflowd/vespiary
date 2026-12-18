@@ -440,6 +440,21 @@ it an MCP session on the admin socket. Text that only looks like an approval, in
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 
+### Land approvals
+
+Owners and the orchestrator can request [Land](architecture.md#commit-messages-and-land).
+Only a person with approval rights for the project can decide the reserved `land` request.
+A generic `merge` request has no effect on git. Single-job consent expires after an hour.
+Owners can also explicitly authorize a project for up to seven days. Grant standing approval on the
+dashboard or the local admin socket. Bearer tokens cannot grant either form of approval. Revocation and expiry
+stop pending pushes at the next consent check.
+
+The leader uses the project's push credentials in a fresh repository. It checks the latest
+review and verifies every incoming commit when signing is required. It pushes only the
+reviewed SHA to the base branch and checks the advertised old SHA. A force push could destroy
+another contributor's work, so divergence requires a new job and review. The audit log records
+the approver and both SHAs.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with

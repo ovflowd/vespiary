@@ -405,6 +405,9 @@ Each release's notes are its section of this file (see
 - Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
   checks that Copilot saved the token before reporting success.
 
+- Jobs can supply a commit message and projects can append provider and model trailers.
+- Land reviewed jobs with human approval or opt into automatic landing during a standing grant.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
