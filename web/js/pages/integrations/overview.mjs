@@ -225,23 +225,25 @@ export const IntegrationsList = ({ group, onConnect }) => {
       empty=${false}
       fallback=${html`<${Card}><${Empty} title="No integrations" /><//>`}
     >
-      ${groups.map(
-        name =>
-          html`<section
-            class="stack integration-group"
-            aria-label=${GROUP_TITLES[name]}
-          >
-            ${group ? null : html`<h2>${GROUP_TITLES[name]}</h2>`}
-            <${name === 'agent' ? AgentCards : GroupCards}
-              group=${name}
-              items=${items.filter(item => item.group === name)}
-              reload=${reload}
-              onSignIn=${setSigning}
-              onPair=${setPairing}
-              onConnect=${onConnect}
-            />
-          </section>`
-      )}
+      <div class=${group ? 'stack' : 'integration-groups'}>
+        ${groups.map(
+          name =>
+            html`<section
+              class="stack integration-group"
+              aria-label=${GROUP_TITLES[name]}
+            >
+              ${group ? null : html`<h2>${GROUP_TITLES[name]}</h2>`}
+              <${name === 'agent' ? AgentCards : GroupCards}
+                group=${name}
+                items=${items.filter(item => item.group === name)}
+                reload=${reload}
+                onSignIn=${setSigning}
+                onPair=${setPairing}
+                onConnect=${onConnect}
+              />
+            </section>`
+        )}
+      </div>
     <//>
     <${CliHint} cli="vespiary integrations ls" />
     <${Modal}
