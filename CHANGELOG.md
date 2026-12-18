@@ -207,6 +207,16 @@ Each release's notes are its section of this file (see
   are the point stay under their badge: the Git checks list, an update's note on how to update, and
   what is wrong with an installed agent CLI or a local runtime.
 
+- Sign-ins show their link as a QR code too, to open it on a phone: the dashboard's Sign in for
+  Claude, Codex and Grok accounts and its git device sign-in, and `accounts login --qr`,
+  `git accounts login --qr` and `integrations login --qr` in the terminal (drawn only on a terminal
+  wide enough for it, and Claude's long link needs about 85 columns). The daemon draws it with the
+  encoder WhatsApp pairing uses, at `GET /login-sessions/:id/qr` and `GET /git/device/:id/qr`: only
+  for whoever started the sign-in, never cached, and only for an https link on the vendor's own
+  hosts, or exactly a git account's own host and port. A host that gives the link with the code in
+  it (`verification_uri_complete`, as GitLab does) gets that link drawn. The link and the code stay
+  on screen as text.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

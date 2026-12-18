@@ -240,6 +240,7 @@ const registerLogin = (io, accounts) => {
       'the sign-in method (see --print), e.g. console or setup-token for Claude'
     )
     .option('--print', 'only print the login command and the methods')
+    .option('--qr', 'also draw the link as a QR code, to open it on a phone')
     .option(
       '--cancel',
       'cancel the running sign-in of the account, whoever started it'
@@ -251,6 +252,7 @@ const registerLogin = (io, accounts) => {
   examples(login, [
     'vespiary accounts login codex/default',
     'vespiary accounts login claude/team --method setup-token',
+    'vespiary accounts login codex/default --qr',
     'vespiary --url https://vespiary.example accounts login acc_123',
     'vespiary accounts login codex/default --cancel',
   ]);

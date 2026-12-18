@@ -69,7 +69,7 @@ const loginArgv = async (ctx, found) => {
       throw invalid('--client-secret and --scope are for git accounts');
     }
 
-    return ['accounts', 'login', found.ref];
+    return ['accounts', 'login', found.ref, ...(opts.qr ? ['--qr'] : [])];
   }
 
   const client = await ctx.client();
@@ -92,6 +92,7 @@ const loginArgv = async (ctx, found) => {
     ...(account.apiUrl ? ['--api-url', account.apiUrl] : []),
     ...(opts.clientSecret ? ['--client-secret', opts.clientSecret] : []),
     ...(opts.scope ? ['--scope', opts.scope] : []),
+    ...(opts.qr ? ['--qr'] : []),
   ];
 };
 
@@ -185,6 +186,7 @@ const registerLogin = (io, integrations, program) => {
       'git: a new client secret to refresh tokens with (the account keeps its own otherwise): -, @file or env:NAME'
     )
     .option('--scope <scopes>', 'git: the scopes to ask for')
+    .option('--qr', 'also draw the link as a QR code, to open it on a phone')
     .description('sign an integration in again, where it has a sign-in');
 
   examples(login, [

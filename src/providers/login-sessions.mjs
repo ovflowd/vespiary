@@ -12,6 +12,8 @@ import { readLoginOutput } from './login-output.mjs';
 import { getProvider } from './registry.mjs';
 
 /** @import { Logger } from 'pino' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { SignInLink } from '#core/qr.mjs' */
 /** @import { Clock } from '#core/types.d.ts' */
 /** @import { Account, Services } from '#services/types.d.ts' */
 /**
@@ -603,6 +605,26 @@ export const createLoginSessions = deps => {
      * @returns {LoginSessionView} The session
      */
     get: (id, owner) => viewOf(owned(manager, id, owner)),
+
+    /**
+     * The link a sign-in shows its owner now, with the hosts its flow takes
+     * links from, for its QR code.
+     *
+     * @param {string} id - The session id
+     * @param {LoginOwner} owner - Who asks
+     * @returns {SignInLink} The link and hosts
+     * @throws {VespiaryError} E_CONFLICT while it shows no link
+     */
+    link(id, owner) {
+      const session = owned(manager, id, owner);
+      const { url } = viewOf(session);
+
+      if (!url) {
+        throw conflict(`sign-in ${id} shows no link now`);
+      }
+
+      return { url, hosts: session.flow.urlHosts };
+    },
 
     /**
      * Types the code the sign-in page showed into the CLI.

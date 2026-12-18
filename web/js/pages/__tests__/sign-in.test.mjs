@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CopyValue } from '../../components/buttons.mjs';
+import { QrCode, SIGN_IN_QR_ALT } from '../../components/qr-code.mjs';
 import {
   isGone,
   LoginProgress,
@@ -61,6 +62,30 @@ const components = node => {
   return [...name, ...[node.props?.children].flat().flatMap(components)];
 };
 
+/**
+ * The nodes of a rendered tree that one component made.
+ *
+ * @param {any} node - A node
+ * @param {Function} type - The component
+ * @returns {any[]} Its nodes, in order
+ */
+const nodesOf = (node, type) => {
+  if (!node || typeof node !== 'object') {
+    return [];
+  }
+
+  if (Array.isArray(node)) {
+    return node.flatMap(child => nodesOf(child, type));
+  }
+
+  const own = node.type === type ? [node] : [];
+
+  return [
+    ...own,
+    ...[node.props?.children].flat().flatMap(child => nodesOf(child, type)),
+  ];
+};
+
 const URL = 'https://auth.openai.com/codex/device';
 
 /** Takes a sign-in's next state; these renders never call it. */
@@ -75,13 +100,30 @@ describe('sign-in dialog', () => {
     assert.equal(shown.filter(text => text === URL).length, 3);
   });
 
+  it('adds the QR code of the link once there is one, keeping the link as text', () => {
+    const steps = LoginSteps({
+      session: { url: URL, userCode: 'ABCD-12345' },
+      qr: '<svg></svg>',
+    });
+    const shown = texts(steps);
+    assert.equal(shown.filter(text => text === URL).length, 3);
+    assert.ok(shown.includes('ABCD-12345'));
+    assert.ok(shown.some(text => /scan its QR code/.test(text)));
+    const [qr] = nodesOf(steps, QrCode);
+    assert.deepEqual(qr?.props, { svg: '<svg></svg>', alt: SIGN_IN_QR_ALT });
+
+    const without = LoginSteps({ session: { url: URL, userCode: null } });
+    assert.deepEqual(nodesOf(without, QrCode), []);
+    assert.ok(!texts(without).some(text => /QR/.test(text)));
+  });
+
   it('asks for the pasted code only while the sign-in waits for it', () => {
     const waiting = LoginProgress({
       session: { state: 'waiting_for_code', url: URL, userCode: null },
       update,
     });
     assert.ok(components(waiting).includes('PasteCode'));
-    assert.ok(components(waiting).includes('LoginSteps'));
+    assert.ok(components(waiting).includes('SessionSteps'));
 
     const done = LoginProgress({
       session: { state: 'done', url: null, detail: 'logged in' },
@@ -97,7 +139,7 @@ describe('sign-in dialog', () => {
       session: { state: 'waiting_for_user', url: URL, userCode: null },
       update,
     });
-    assert.ok(components(waiting).includes('LoginSteps'));
+    assert.ok(components(waiting).includes('SessionSteps'));
     assert.ok(!components(waiting).includes('PasteCode'));
   });
 

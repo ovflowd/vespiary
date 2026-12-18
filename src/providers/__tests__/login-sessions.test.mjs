@@ -377,6 +377,35 @@ describe('guided sign-in', () => {
     assert.equal(t.logins.get(started.id, OWNER).state, 'cancelled');
   });
 
+  it('gives the link for a QR code only to its owner, and only while it shows one', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'codex', authKind: 'cli_login' },
+      { mode: 'hang' }
+    );
+    const started = await t.start(account);
+    assert.throws(
+      () => t.logins.link(started.id, OWNER),
+      error => hasErrorCode(error, 'E_CONFLICT')
+    );
+
+    await t.until(started.id, ['waiting_for_user']);
+    assert.deepEqual(t.logins.link(started.id, OWNER), {
+      url: 'https://auth.openai.com/codex/device',
+      hosts: ['auth.openai.com'],
+    });
+    assert.throws(
+      () => t.logins.link(started.id, { ...OWNER, key: 'web:someone-else' }),
+      error => hasErrorCode(error, 'E_NOT_FOUND')
+    );
+
+    await t.logins.cancel(started.id, OWNER);
+    assert.throws(
+      () => t.logins.link(started.id, OWNER),
+      error => hasErrorCode(error, 'E_CONFLICT')
+    );
+  });
+
   it('refuses accounts without a guided sign-in', async () => {
     const t = setup();
     const key = await makeAccount({ provider: 'codex', authKind: 'api_key' });

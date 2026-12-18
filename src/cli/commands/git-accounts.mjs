@@ -6,6 +6,7 @@ import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
 import { onInterrupt } from '../interrupt.mjs';
 import { CliExit } from '../prompts.mjs';
+import { printSignInQr } from '../sign-in-qr.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -302,7 +303,8 @@ const registerChanges = (io, accounts) => {
 };
 
 /**
- * Follows a device sign-in until it ends, cancelling it on Ctrl-C.
+ * Follows a device sign-in until it ends, cancelling it on Ctrl-C, from
+ * before `--qr` asks for the link's QR code on.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} session - The started session
@@ -311,6 +313,10 @@ const registerChanges = (io, accounts) => {
 const followDevice = async (ctx, session) => {
   const client = await ctx.client();
   using interrupt = onInterrupt();
+  if (ctx.opts.qr) {
+    await printSignInQr(ctx, client, `/git/device/${enc(session.id)}/qr`);
+  }
+
   let current = session;
   while (current.state === 'waiting') {
     await new Promise(resolve => setTimeout(resolve, POLL_MS));
@@ -396,6 +402,7 @@ const registerLogin = (io, accounts) => {
     )
     .option('--scope <scopes>', 'the scopes to ask for')
     .option('--default', "make it the host's default")
+    .option('--qr', 'also draw the link as a QR code, to open it on a phone')
     .description(
       'sign an account in with the OAuth device flow: enter the code shown in a browser'
     );

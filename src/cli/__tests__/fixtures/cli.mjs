@@ -24,10 +24,11 @@ function collector(chunks) {
 }
 
 /**
- * Runs `vespiary <args>` in-process with captured, non-interactive streams.
+ * Runs `vespiary <args>` in-process with captured, non-interactive streams;
+ * with `terminal`, stdout and stderr say they are a terminal 200 columns wide.
  * @param {string[]} args
  * @param
- * {{ env?: Record<string, string | undefined>, stdin?: string, cwd?: string, interactive?: boolean }}
+ * {{ env?: Record<string, string | undefined>, stdin?: string, cwd?: string, interactive?: boolean, terminal?: boolean }}
  * [options]
  * @returns {Promise<CliResult>}
  */
@@ -40,10 +41,11 @@ export async function cli(args, options = {}) {
     Readable.from(options.stdin === undefined ? [] : [options.stdin]),
     { isTTY: false }
   );
+  const tty = options.terminal ? { isTTY: true, columns: 200 } : {};
   const code = await main(args, {
     stdin,
-    stdout: collector(out),
-    stderr: collector(err),
+    stdout: Object.assign(collector(out), tty),
+    stderr: Object.assign(collector(err), tty),
     env: options.env ?? {},
     cwd: options.cwd ?? process.cwd(),
     interactive: options.interactive ?? false,

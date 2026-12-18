@@ -140,11 +140,12 @@ async function recordingProxy(listenPath, target) {
  * that later commands depend on check their exit code.
  * @param {string[]} args
  * @param
- * {{ stdin?: string, check?: boolean, env?: Record<string, string>, interactive?: boolean }}
+ * {{ stdin?: string, check?: boolean, env?: Record<string, string>, interactive?: boolean, terminal?: boolean }}
  * [options]
  */
 async function run(args, options = {}) {
   const result = await cli(args, {
+    terminal: options.terminal,
     env: {
       VESPIARY_SOCKET: join(dir, 'proxy.sock'),
       ADMIN_NOTE: 'from env',
@@ -217,15 +218,16 @@ const listeningForCtrlC = () =>
 
 /**
  * Reaches the sign-in routes the dashboard calls: a pasted code the fake CLI
- * refuses, a sign-in cancelled with Ctrl-C while it starts, and one stopped
- * by account while another command follows it.
+ * refuses after the link's QR code, a sign-in cancelled with Ctrl-C while it
+ * starts, and one stopped by account while another command follows it.
  *
  * @returns {Promise<void>}
  */
 async function signInRoutes() {
   const refused = await signInAccount({});
-  const failed = await run(['accounts', 'login', refused], {
+  const failed = await run(['accounts', 'login', refused, '--qr'], {
     stdin: 'wrong-code#state\n',
+    terminal: true,
   });
   assert.equal(failed.code, 1, failed.stderr);
 
@@ -248,8 +250,8 @@ async function signInRoutes() {
 
 /**
  * Reaches the git routes the dashboard calls: accounts (a token, a generated
- * SSH key, device sign-ins that finish and that are cancelled), profiles,
- * mappings and checks.
+ * SSH key, device sign-ins that finish, with the link's QR code, and that are
+ * cancelled), profiles, mappings and checks.
  *
  * @returns {Promise<void>}
  */
@@ -308,9 +310,11 @@ async function gitRoutes() {
       'github',
       '--client-id',
       'fast',
+      '--qr',
     ],
     {
       check: true,
+      terminal: true,
     }
   );
   const polling = listeningForCtrlC();

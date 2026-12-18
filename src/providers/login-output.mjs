@@ -1,3 +1,5 @@
+import { isVendorUrl } from '#core/net.mjs';
+
 import { LOGIN_URL_MAX_LENGTH } from './constants.mjs';
 
 /** @import { LoginFlow, LoginOutput } from './types.d.ts' */
@@ -36,16 +38,6 @@ export const plainText = text =>
     .replaceAll(CONTROL_PATTERN, '');
 
 /**
- * Whether a host is one of the allowed hosts or a subdomain of one.
- *
- * @param {string} host - The link's host name
- * @param {string[]} hosts - The allowed hosts
- * @returns {boolean} True when the link may be shown
- */
-const allowedHost = (host, hosts) =>
-  hosts.some(allowed => host === allowed || host.endsWith(`.${allowed}`));
-
-/**
  * The last link in the output that points at one of the flow's hosts. A TUI
  * redraws, so the newest one counts; any other link is ignored, so a CLI
  * that was tampered with cannot send people elsewhere.
@@ -64,20 +56,9 @@ const verificationUrl = (text, hosts) => {
       continue;
     }
 
-    let url;
+    const url = URL.parse(candidate);
 
-    try {
-      url = new URL(candidate);
-    } catch {
-      continue;
-    }
-
-    if (
-      url.protocol === 'https:' &&
-      !url.username &&
-      !url.password &&
-      allowedHost(url.hostname, hosts)
-    ) {
+    if (url && isVendorUrl(url, hosts)) {
       found = url.href;
     }
   }

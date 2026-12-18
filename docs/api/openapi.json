@@ -7369,6 +7369,57 @@
         ]
       }
     },
+    "/api/v1/login-sessions/{id}/qr": {
+      "get": {
+        "operationId": "getLoginSessionQr",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Draw a sign-in's link as a QR code",
+        "description": "Roles: `admin`.\n\nThe link the sign-in shows now (`url`) and its QR code, as SVG in `svg` or, with `format=terminal`, as text in `terminal`. Drawn only for an https link on the provider's own hosts that fits in a QR code; a 409 otherwise, and while the sign-in shows no link. Only the token or web session that started the sign-in may use it. The answer is never cached.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "svg",
+              "type": "string",
+              "enum": [
+                "svg",
+                "terminal"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/login-sessions/{id}/code": {
       "post": {
         "operationId": "submitLoginCode",
@@ -9789,6 +9840,57 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/device/{id}/qr": {
+      "get": {
+        "operationId": "getGitDeviceQr",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Draw a device sign-in's link as a QR code",
+        "description": "Roles: `admin`.\n\nThe link to enter the code at (`url`; the host's `verification_uri_complete`, which holds the code, when it gives one) and its QR code, as SVG in `svg` or, with `format=terminal`, as text in `terminal`. Drawn only for an https link on the account's own host and port, not a subdomain, that fits in a QR code; a 409 otherwise, and once the sign-in waits no more. Never cached. Only the token or session that started it reads it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "svg",
+              "type": "string",
+              "enum": [
+                "svg",
+                "terminal"
+              ]
             }
           }
         ],

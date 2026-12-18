@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { audit, authOf, validate } from '#api/helpers.mjs';
+import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { checkProfile, testAccount } from './checks.mjs';
@@ -211,6 +212,23 @@ const pollDevice = (ctx, request) => {
 };
 
 /**
+ * The QR code of a waiting device sign-in's link, for its owner only, never
+ * cached.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The link and its code
+ */
+const deviceQr = (ctx, request, reply) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { format } = validate(signInQrQuery, request.query, 'query');
+  reply.header('cache-control', 'no-store');
+
+  return signInQr(ctx.devices.link(id, authOf(request).actor), format);
+};
+
+/**
  * Cancels a device sign-in.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -415,6 +433,7 @@ export const manageRoutes = ({ admin, read }) =>
     ['POST', '/git/accounts/:id/test', admin, testAccountRoute],
     ['POST', '/git/device', admin, startDevice],
     ['POST', '/git/device/:id/poll', admin, pollDevice],
+    ['GET', '/git/device/:id/qr', admin, deviceQr],
     ['DELETE', '/git/device/:id', admin, cancelDevice],
     ['GET', '/git/profiles', read, listProfiles],
     ['POST', '/git/profiles', admin, addProfile],
