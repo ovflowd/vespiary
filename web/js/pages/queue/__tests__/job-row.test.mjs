@@ -25,7 +25,10 @@ const expand = node => {
     return node.map(expand);
   }
 
-  if (typeof node.type === 'function' && node.type.name === 'JobTitle') {
+  if (
+    typeof node.type === 'function' &&
+    ['JobTitle', 'PriorityBadge'].includes(node.type.name)
+  ) {
     return expand(node.type(node.props));
   }
 
@@ -138,5 +141,15 @@ describe('queue job row', () => {
     assert.equal(box?.props.checked, true);
     box?.props.onChange({ currentTarget: { checked: false } });
     assert.deepEqual(picked, [['j_1', false]]);
+  });
+
+  it('shows a priority as a badge only when it is not 0, in no cell of its own', () => {
+    const plain = texts(cells(job({}))).join(' ');
+    assert.doesNotMatch(plain, /\b(high|low)\b/);
+    const raised = cells(job({ priority: 3 }));
+    assert.match(texts(raised).join(' '), /\bhigh\b/);
+    // #, job, project, state, agent, created and actions: no priority cell.
+    assert.equal(raised.length, 7);
+    assert.match(texts(cells(job({ priority: -2 }))).join(' '), /\blow\b/);
   });
 });

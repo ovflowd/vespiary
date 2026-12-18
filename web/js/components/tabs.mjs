@@ -27,6 +27,61 @@ const moveTo = (key, index, count) => {
 };
 
 /**
+ * Marks the ends a tab list scrolls past, which the stylesheet fades out:
+ * `data-more` holds `start`, `end`, both or nothing.
+ *
+ * @param {HTMLElement} list - The tab list
+ * @returns {void}
+ */
+export const markOverflow = list => {
+  const more = [];
+  if (list.scrollLeft > 1) {
+    more.push('start');
+  }
+  if (list.scrollLeft + list.clientWidth < list.scrollWidth - 1) {
+    more.push('end');
+  }
+
+  const value = more.join(' ');
+  if (value) {
+    list.dataset.more = value;
+  } else {
+    delete list.dataset.more;
+  }
+};
+
+/**
+ * Keeps a tab list's `data-more` current as it scrolls or resizes, and as
+ * tabs come, go or change width. A ref callback, so the list needs no hooks.
+ *
+ * @param {HTMLElement} list - The tab list
+ * @returns {() => void} Stops watching it
+ */
+const fadeEnds = list => {
+  /** Marks the ends the list scrolls past now. */
+  const mark = () => markOverflow(list);
+  const resized = new ResizeObserver(mark);
+  /** Watches the list and each of its tabs, and marks it now. */
+  const watch = () => {
+    resized.observe(list);
+    for (const tab of list.children) {
+      resized.observe(tab);
+    }
+    mark();
+  };
+  const changed = new MutationObserver(watch);
+  watch();
+  changed.observe(list, { childList: true });
+  list.addEventListener('scroll', mark, { passive: true });
+
+  return () => {
+    resized.disconnect();
+    changed.disconnect();
+    list.removeEventListener('scroll', mark);
+  };
+};
+
+/**
  * Accessible tablist (arrow keys, Home and End move between tabs).
  *
  * @param
@@ -58,6 +113,7 @@ export const Tabs = ({ tabs, value, onChange, label }) => {
   };
 
   return html`<div
+    ref=${fadeEnds}
     class="tabs"
     role="tablist"
     aria-label=${label}

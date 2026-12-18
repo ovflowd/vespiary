@@ -5,6 +5,11 @@ import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { DASH, providerLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import {
+  hostsSuffix,
+  providerShown,
+  useNodes,
+} from '../lib/provider-hosts.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Badge, Card, DataTable, ErrorNotice, Loading } from './ui.mjs';
@@ -194,15 +199,16 @@ export const LoginBadge = ({ provider }) => {
 /**
  * One provider row: installed version, login, and the roles it can take.
  *
- * @param {{ provider: any, opencodeMissing: boolean }} props - An entry of
- * GET /providers, and whether OpenCode is missing here
+ * @param {{ provider: any, opencodeMissing: boolean, where: string }} props
+ * - An entry of GET /providers, whether OpenCode is missing here, and where
+ * it runs when only some nodes can
  * @returns {Markup} The table row
  */
-const ProviderRow = ({ provider, opencodeMissing }) => {
+const ProviderRow = ({ provider, opencodeMissing, where }) => {
   const { roles, blocked } = rolesOf(provider);
 
   return html`<tr>
-    <th scope="row">${provider.label ?? providerLabel(provider.id)}</th>
+    <th scope="row">${provider.label ?? providerLabel(provider.id)}${where}</th>
     <td>
       <${InstalledBadge}
         provider=${provider}
@@ -220,12 +226,15 @@ const ProviderRow = ({ provider, opencodeMissing }) => {
 };
 
 /**
- * The provider table and the install hint for missing CLIs.
+ * The provider table and the install hint for missing CLIs. A local runtime
+ * no node can run is left out, and one only some can names them.
  *
- * @param {{ list: any[] }} props - Entries of GET /providers
+ * @param {{ list: any[], nodes?: any[] | null }} props - Entries of GET
+ * /providers, and the cluster's nodes, null while unknown
  * @returns {Markup} The table and hint, or nothing for an empty list
  */
-export const ProviderTable = ({ list }) => {
+export const ProviderTable = ({ list: all, nodes = null }) => {
+  const list = all.filter(provider => providerShown(provider.id, nodes));
   if (list.length === 0) {
     return null;
   }
@@ -252,7 +261,7 @@ export const ProviderTable = ({ list }) => {
       caption="Agent CLIs"
       columns=${['Provider', 'Installed', 'Logged in', 'Can be']}
     >
-      ${list.map(provider => html`<${ProviderRow} provider=${provider} opencodeMissing=${opencodeMissing} />`)}
+      ${list.map(provider => html`<${ProviderRow} provider=${provider} opencodeMissing=${opencodeMissing} where=${hostsSuffix(provider.id, nodes)} />`)}
     <//>
     ${
       notInstalled.length > 0
@@ -293,6 +302,7 @@ export const ProviderStatus = () => {
     providers.error instanceof ApiError && providers.error.status === 404;
 
   const node = providers.data?.node;
+  const nodes = useNodes();
 
   return html`<${Card}
     title=${node ? `Agent CLIs on ${node.name}` : 'Agent CLIs on this node'}
@@ -311,7 +321,10 @@ export const ProviderStatus = () => {
     ${
       providers.loading
         ? html`<${Loading} label="Detecting installed CLIs…" />`
-        : html`<${ProviderTable} list=${providers.data?.providers ?? []} />`
+        : html`<${ProviderTable}
+            list=${providers.data?.providers ?? []}
+            nodes=${nodes}
+          />`
     }
   <//>`;
 };

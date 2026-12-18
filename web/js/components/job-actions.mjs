@@ -5,6 +5,7 @@ import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import { PriorityButton } from './job-priority.mjs';
 import { RowActions } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -15,6 +16,15 @@ const MOVES = /** @type {const} */ ([
   ['down', 'Move down'],
   ['bottom', 'Move to bottom'],
 ]);
+
+/**
+ * A move past a job of another priority takes its priority, so the order
+ * changes the way it was asked (`move` in src/services/queue/order.mjs).
+ */
+const MOVE_NOTE = 'Passing a job of another priority takes its priority.';
+
+/** States in which a job's priority can still change. */
+const WAITING = new Set(['queued', 'parked']);
 
 /** States from which a job can be retried. */
 const RETRYABLE = new Set(['failed', 'parked', 'cancelled']);
@@ -76,21 +86,23 @@ const deleteJob = async job => {
  * A small button for one queue action on a job.
  *
  * @param
- * {{ label: string, onClick: () => Promise<void>, class?: string, denied?: string | null, children: Markup }}
- * props - Accessible label, the action, classes, why the signed-in person may
- * not take it, and content
+ * {{ label: string, onClick: () => Promise<void>, class?: string, title?: string, denied?: string | null, children: Markup }}
+ * props - Accessible label, the action, classes, tooltip, why the signed-in
+ * person may not take it, and content
  * @returns {Markup} The button
  */
 const JobButton = ({
   label,
   onClick,
   class: className = 'small',
+  title,
   denied,
   children,
 }) =>
   html`<${ActionButton}
     class=${className}
     label=${label}
+    title=${title}
     onClick=${onClick}
     denied=${denied}
     >${children}<//
@@ -169,6 +181,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
               html`<${JobButton}
                 class="small icon ghost"
                 label=${`${label}: ${job.title}`}
+                title=${`${label}. ${MOVE_NOTE}`}
                 denied=${denied}
                 onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`)}
                 ><${Icon} name=${to}
@@ -176,6 +189,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
           )
         : null
     }
+    ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} reload=${reload} denied=${denied} />` : null}
     ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}>Park<//>` : null}
     ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}>Resume<//>` : null}
     ${RETRYABLE.has(job.state) ? html`<${JobButton} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.')}>Retry<//>` : null}

@@ -118,3 +118,44 @@ export const StatusCells = {
     await expect(size.height).toBe(size.width);
   },
 };
+
+/**
+ * A cluster of Linux nodes: no node can run MLX, so it has no row.
+ *
+ * @type {StoryObj<typeof ProviderTable>}
+ */
+export const LinuxCluster = {
+  args: {
+    nodes: [
+      { name: 'node-1', platform: 'linux' },
+      { name: 'node-2', platform: 'linux' },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole('rowheader', { name: /MLX/ })).toBeNull();
+    await expect(
+      canvas.getByRole('rowheader', { name: 'Ollama' })
+    ).toBeVisible();
+  },
+};
+
+/**
+ * A Mac satellite in a Linux cluster: MLX stays, named with where it runs.
+ *
+ * @type {StoryObj<typeof ProviderTable>}
+ */
+export const MacSatellite = {
+  args: {
+    nodes: [
+      { name: 'node-1', platform: 'linux' },
+      { name: 'node-4', platform: 'darwin' },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('rowheader', { name: 'MLX on node-4' })
+    ).toBeVisible();
+  },
+};

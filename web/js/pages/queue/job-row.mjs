@@ -1,77 +1,15 @@
-import { useState } from 'preact/hooks';
-
 import { JobActions } from '../../components/job-actions.mjs';
+import { PriorityBadge } from '../../components/job-priority.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { deniedReason } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { toast, toastError } from '../../lib/toast.mjs';
 import { PushBadge } from './push-badge.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-/** States in which a job's priority can still change. */
-const WAITING = new Set(['queued', 'parked']);
-
 /**
- * Leaves an input on Enter, which commits it.
- *
- * @param {KeyboardEvent} event - A key press in the input
- * @returns {void}
- */
-const blurOnEnter = event => {
-  if (event.key === 'Enter') {
-    /** @type {HTMLInputElement} */ (event.currentTarget).blur();
-  }
-};
-
-/**
- * Inline priority editor: commits on Enter or blur.
- *
- * @param {{ job: any, onSaved: () => void }} props - The job, and what to do
- * after a change
- * @returns {Markup} The number input
- */
-const PriorityInput = ({ job, onSaved }) => {
-  const [value, setValue] = useState(String(job.priority));
-  /** Saves a changed, valid priority; puts back the old one otherwise. */
-  const commit = async () => {
-    const priority = Number(value);
-    if (!Number.isInteger(priority) || priority === job.priority) {
-      setValue(String(job.priority));
-
-      return;
-    }
-
-    try {
-      await api.post(`/jobs/${encodeURIComponent(job.id)}/priority`, {
-        priority,
-      });
-      toast(`Priority of “${job.title}” set to ${priority}.`, 'ok');
-      onSaved();
-    } catch (error) {
-      setValue(String(job.priority));
-      toastError(error);
-    }
-  };
-
-  return html`<input
-    type="number"
-    class="small priority-input"
-    min="-1000"
-    max="1000"
-    value=${value}
-    aria-label=${`Priority of ${job.title}`}
-    onInput=${(/** @type {any} */ event) => setValue(event.currentTarget.value)}
-    onBlur=${commit}
-    onKeyDown=${blurOnEnter}
-  />`;
-};
-
-/**
- * Title, review badge and attempt of a job.
+ * Title, review and priority badges and attempt of a job.
  *
  * @param {{ job: any }} props - The job
  * @returns {Markup} The cell content
@@ -81,6 +19,7 @@ const JobTitle = ({ job }) => {
 
   return html`<a href=${href(jobPath(job.id))}>${job.title}</a>
     ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
+    ${job.priority ? html` <${PriorityBadge} priority=${job.priority} />` : null}
     ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
 };
 
@@ -123,14 +62,6 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     <td>
       <${StateBadge} state=${job.state} />
       <${PushBadge} reason=${job.pushError} />
-    </td>
-    <td>
-      ${
-        WAITING.has(job.state) &&
-        !deniedReason('queue', { id: job.projectId, name: project })
-          ? html`<${PriorityInput} job=${job} onSaved=${reload} />`
-          : job.priority
-      }
     </td>
     <td class="small">
       ${job.provider}${job.model ? html`<div class="muted">${job.model}</div>` : null}

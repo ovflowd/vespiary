@@ -152,7 +152,6 @@ const JobsTable = ({ active, list, projects, reload, selection }) => {
       'Job',
       'Project',
       'State',
-      'Priority',
       'Agent',
       active ? 'Created' : 'Finished',
       ACTIONS_COLUMN,

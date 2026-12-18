@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { PROVIDERS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
@@ -14,11 +14,6 @@ import { FormFooter } from './form-footer.mjs';
 
 /** Longest title derived from a prompt, as `vespiary queue add` cuts it. */
 const MAX_TITLE = 120;
-
-const PROVIDER_OPTIONS = [
-  { value: '', label: 'Swarm default' },
-  ...PROVIDERS.map(item => ({ value: item.id, label: item.label })),
-];
 
 const MODE_OPTIONS = [
   { value: '', label: 'Swarm default' },
@@ -44,13 +39,18 @@ const titleFromPrompt = prompt =>
  * props - Field values, a setter factory and the inline errors
  * @returns {Markup} The field grid
  */
-const JobOptions = ({ draft, set, errors }) =>
-  html`<div class="form-grid">
+const JobOptions = ({ draft, set, errors }) => {
+  const nodes = useNodes();
+
+  return html`<div class="form-grid">
     <${SelectField}
       label="Provider"
       value=${draft.provider}
       onChange=${set('provider')}
-      options=${PROVIDER_OPTIONS}
+      options=${[
+        { value: '', label: 'Swarm default' },
+        ...providerOptions(nodes, draft.provider),
+      ]}
     />
     <${TextField}
       label="Model"
@@ -83,6 +83,7 @@ const JobOptions = ({ draft, set, errors }) =>
       error=${errors.baseRef}
     />
   </div>`;
+};
 
 /**
  * Project, title and prompt of a job.

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { SECTIONS } from '../../pages/integrations/sections.mjs';
@@ -105,5 +105,41 @@ export const IntegrationsSections = {
     await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(6);
     await expect(getComputedStyle(list).overflowX).toBe('auto');
     await expect(list.getBoundingClientRect().height).toBeLessThan(60);
+  },
+};
+
+/**
+ * Tabs that fit have no fade at either end; tabs that do not fade out only
+ * at the end they scroll past, into whatever is behind them.
+ *
+ * @type {StoryObj<typeof Tabs>}
+ */
+export const FadesOnlyWhenScrolling = {
+  render: () =>
+    html`<${Switching} value="output" />
+      <div style="max-width: 12rem">
+        <${Tabs}
+          label="Integrations"
+          tabs=${SECTIONS}
+          value="git"
+          onChange=${() => {}}
+        />
+      </div>
+      <${TabPanel} id="git"><p>The Git integrations.</p><//>`,
+  play: async ({ canvasElement }) => {
+    const [fits, scrolls] = /** @type {HTMLElement[]} */ ([
+      ...canvasElement.querySelectorAll('[role="tablist"]'),
+    ]);
+    await waitFor(() => expect(scrolls?.dataset.more).toBe('end'));
+    await expect(fits?.dataset.more).toBeUndefined();
+    await expect(
+      getComputedStyle(/** @type {HTMLElement} */ (fits)).maskImage
+    ).toBe('none');
+    await expect(
+      getComputedStyle(/** @type {HTMLElement} */ (scrolls)).maskImage
+    ).toMatch(/gradient/);
+
+    /** @type {HTMLElement} */ (scrolls).scrollLeft = 10_000;
+    await waitFor(() => expect(scrolls?.dataset.more).toBe('start'));
   },
 };
