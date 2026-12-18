@@ -9,13 +9,16 @@ import { createKeyCache } from './key-listing.mjs';
  * @property {string} [git] - The git binary for probes
  * @property {string} [gpg] - The gpg binary
  * @property {string} [sshKeygen] - The ssh-keygen binary
+ * @property {string} [gh] - The gh binary for gh sign-ins
+ * @property {string} [glab] - The glab binary for glab sign-ins
  */
 
 /**
  * How git code reaches hosts and the clock in this daemon, with one cache of
  * public key listings, so checks spend little of a host's rate limit.
  *
- * @param {Pick<ModuleContext, 'clock'>} ctx - The module context
+ * @param {Pick<ModuleContext, 'clock'> & Partial<Pick<ModuleContext, 'paths'>>}
+ * ctx - The module context
  * @param {GitModuleOptions} [options] - Overrides
  * @returns {HostDeps} fetch, the clock, the binaries and the key cache
  */
@@ -26,4 +29,7 @@ export const hostDeps = (ctx, options = {}) => ({
   ...(options.git ? { git: options.git } : {}),
   ...(options.gpg ? { gpg: options.gpg } : {}),
   ...(options.sshKeygen ? { sshKeygen: options.sshKeygen } : {}),
+  ...(options.gh ? { gh: options.gh } : {}),
+  ...(options.glab ? { glab: options.glab } : {}),
+  ...(ctx.paths ? { home: ctx.paths.home } : {}),
 });

@@ -1,19 +1,15 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { choice, enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
-import { onInterrupt } from '../interrupt.mjs';
 import { CliExit } from '../prompts.mjs';
-import { printSignInQr } from '../sign-in-qr.mjs';
+import { cliLogin, finishSignIn } from './git-sign-in.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
 
-const POLL_MS = 2000;
 const CLI_TOKEN_TIMEOUT_MS = 15_000;
 
 /**
@@ -160,6 +156,20 @@ const accountSecret = async ctx => {
  */
 const addAccount = async (ctx, label) => {
   const { opts } = ctx;
+  if (opts.cliLogin) {
+    await cliLogin(ctx, label);
+
+    return;
+  }
+
+  if (!opts.host) {
+    throw invalid('--host is required');
+  }
+
+  if (opts.clientId) {
+    throw invalid('--client-id goes with --cli-login');
+  }
+
   const secret = await accountSecret(ctx);
   const client = await ctx.client();
   const account = await client.post('/git/accounts', {
@@ -198,7 +208,10 @@ const registerAdd = (io, accounts) => {
   const add = accounts
     .command('add')
     .argument('<label>', 'a name for the account')
-    .requiredOption('--host <host>', 'github.com, gitlab.com or your server')
+    .option(
+      '--host <host>',
+      'github.com, gitlab.com or your server (--cli-login: from --type)'
+    )
     .option(
       '--type <type>',
       'github, gitlab, gitea or generic (known hosts need none)',
@@ -220,6 +233,15 @@ const registerAdd = (io, accounts) => {
     .option('--generate', 'ssh: generate a key and print its public key')
     .option('--from-gh', "take this machine's gh login token for --host")
     .option('--from-glab', "take this machine's glab login token for --host")
+    .option(
+      '--cli-login',
+      'sign in with gh (GitHub) or glab (GitLab) on the daemon: enter the code shown in a browser'
+    )
+    .option(
+      '--client-id <id>',
+      "--cli-login on self-managed GitLab: an OAuth application's client id, where glab has none"
+    )
+    .option('--qr', '--cli-login: also draw the link as a QR code')
     .option('--default', "make it the host's default account")
     .description(
       'add a git account (its secret is stored encrypted and never shown)'
@@ -307,36 +329,6 @@ const registerChanges = (io, accounts) => {
 };
 
 /**
- * Follows a device sign-in until it ends, cancelling it on Ctrl-C, from
- * before `--qr` asks for the link's QR code on.
- *
- * @param {CommandContext} ctx - The command context
- * @param {any} session - The started session
- * @returns {Promise<any>} The final session
- */
-const followDevice = async (ctx, session) => {
-  const client = await ctx.client();
-  using interrupt = onInterrupt();
-  if (ctx.opts.qr) {
-    await printSignInQr(ctx, client, `/git/device/${enc(session.id)}/qr`);
-  }
-
-  let current = session;
-  while (current.state === 'waiting') {
-    await sleep(POLL_MS);
-    if (interrupt.signal.aborted) {
-      await client.delete(`/git/device/${enc(session.id)}`);
-
-      throw new CliExit(130);
-    }
-
-    current = await client.post(`/git/device/${enc(session.id)}/poll`, {});
-  }
-
-  return current;
-};
-
-/**
  * Runs the device flow for an account and reports how it ended.
  *
  * @param {CommandContext} ctx - The command context
@@ -366,16 +358,7 @@ const deviceLogin = async (ctx, label) => {
     ...(opts.scope ? { scope: opts.scope } : {}),
     isDefault: Boolean(opts.default),
   });
-  ctx.out.info(`Open ${session.verificationUri} and enter ${session.userCode}`);
-  const done = await followDevice(ctx, session);
-  ctx.out.result(done, data =>
-    data.state === 'done'
-      ? ctx.out.success(`signed in: account ${data.accountId}`)
-      : ctx.out.warn(`${data.state}: ${data.detail ?? ''}`)
-  );
-  if (done.state !== 'done') {
-    throw new CliExit(1);
-  }
+  await finishSignIn(ctx, session);
 };
 
 /**
@@ -423,7 +406,9 @@ const registerLogin = (io, accounts) => {
 export const registerGitAccountCommands = (io, git) => {
   const accounts = git
     .command('accounts')
-    .description('how Vespiary reaches git hosts (tokens, Apps, SSH keys)');
+    .description(
+      'how Vespiary reaches git hosts (tokens, Apps, SSH keys, gh and glab sign-ins)'
+    );
   const ls = accounts.command('ls').alias('list').description('list accounts');
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();

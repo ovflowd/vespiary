@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 
+import { sweepCliLogins } from './cli-login.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { hostDeps } from './host-deps.mjs';
@@ -67,8 +68,8 @@ export const createGitModule = (options = {}) => {
     name: 'git',
 
     /**
-     * Migrates the executor's identity into a profile on nodes that hold the
-     * store.
+     * Migrates the executor's identity into a profile, and removes gh and
+     * glab sign-ins no account uses, on nodes that hold the store.
      *
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
@@ -76,6 +77,7 @@ export const createGitModule = (options = {}) => {
     async start(ctx) {
       if (ctx.config.cluster.mode !== 'satellite') {
         await migrateExecutorIdentity(ctx);
+        await sweepCliLogins(ctx.services, ctx.paths.home);
       }
     },
 

@@ -1,0 +1,201 @@
+import { conflict } from '#core/errors.mjs';
+
+import {
+  cliLoginDir,
+  cliLoginName,
+  readCliToken,
+  removeCliLoginDir,
+  startCliLogin,
+} from './cli-login.mjs';
+
+/** @import { Logger } from 'pino' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { CliRun } from './cli-login.mjs' */
+/** @import { DeviceStart } from './device.mjs' */
+/** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
+
+/**
+ * @typedef {object} CliSessionDeps
+ * @property {Pick<Services, 'git' | 'secrets'>} services - Accounts and
+ * their secrets
+ * @property {HostDeps} host - The home and the binaries
+ */
+
+/**
+ * The account of a label, if there is one.
+ *
+ * @param {Pick<Services, 'git'>} services - The accounts
+ * @param {string} label - The label
+ * @returns {Promise<GitAccountRecord | undefined>} The account
+ */
+export const accountNamed = async (services, label) => {
+  const accounts = await services.git.listAccounts();
+
+  return accounts.find(account => account.label === label);
+};
+
+/**
+ * Starts gh or glab's sign-in for a label that is new or already a `cli`
+ * account.
+ *
+ * @param {CliSessionDeps} deps - The accounts, the home and the binaries
+ * @param {DeviceStart} input - The host and account
+ * @param {number} [waitMs] - How long the CLI may take to show its code
+ * @returns {ReturnType<typeof startCliLogin>} The running CLI, the link and
+ * the code
+ */
+export const openCliLogin = async (deps, input, waitMs) => {
+  const existing = await accountNamed(deps.services, input.label);
+  if (existing && existing.method !== 'cli') {
+    throw conflict(
+      `git account ${input.label} is not a gh or glab sign-in; pick another label`
+    );
+  }
+
+  const shown = await startCliLogin(deps.host, input, { waitMs });
+
+  return shown;
+};
+
+/**
+ * Stores what gh or glab signed in as a `cli` account: a new one, or the
+ * one of that label signed in again, whose old login is removed.
+ *
+ * @param {CliSessionDeps} deps - The accounts and the home
+ * @param {DeviceStart} input - The account
+ * @param {CliRun} run - The CLI that signed in
+ * @param {string} token - The token it holds
+ * @returns {Promise<string>} The account id
+ */
+const storeCliLogin = async ({ services, host }, input, run, token) => {
+  const existing = await accountNamed(services, input.label);
+  if (existing && existing.method !== 'cli') {
+    throw conflict(
+      `git account ${input.label} was added meanwhile and is not a gh or glab sign-in`
+    );
+  }
+
+  const secret = JSON.stringify({
+    cli: run.cli,
+    dir: run.name,
+    accessToken: token,
+  });
+  if (existing) {
+    const old = await cliLoginName(services, existing);
+    const updated = await services.git.updateAccount(existing.id, { secret });
+    run.stored = true;
+    if (host.home && old && old !== run.name) {
+      await removeCliLoginDir(cliLoginDir(host.home, old));
+    }
+
+    return updated.id;
+  }
+
+  const created = await services.git.createAccount({
+    label: input.label,
+    host: input.host,
+    hostType: input.hostType,
+    apiUrl: input.apiUrl ?? null,
+    method: 'cli',
+    secret,
+    isDefault: input.isDefault ?? false,
+  });
+  run.stored = true;
+
+  return created.id;
+};
+
+/**
+ * @typedef {{ state: 'waiting' } | { state: 'failed', detail: string } | { state: 'done', accountId: string }} CliOutcome
+ */
+
+/**
+ * Where a gh or glab sign-in is: still waiting, failed, or done once the
+ * CLI exited well and the token it holds is stored as the account. Nothing
+ * is stored once `wanted` says the sign-in ended, such as by a cancel.
+ *
+ * @param {CliSessionDeps} deps - The accounts, the home and the binaries
+ * @param {DeviceStart} input - The account
+ * @param {CliRun} run - Its CLI
+ * @param {() => boolean} wanted - Whether the sign-in still waits
+ * @returns {Promise<CliOutcome>} The outcome
+ */
+export const checkCliLogin = async (deps, input, run, wanted) => {
+  // A poll asked for while the timer's runs would store the account twice.
+  if (run.checking) {
+    return { state: 'waiting' };
+  }
+
+  const pending = settleCliLogin(deps, input, run, wanted);
+  run.checking = pending;
+  try {
+    const outcome = await pending;
+
+    return outcome;
+  } finally {
+    run.checking = undefined;
+  }
+};
+
+/**
+ * One look at a gh or glab sign-in, for `checkCliLogin`.
+ *
+ * @param {CliSessionDeps} deps - The accounts, the home and the binaries
+ * @param {DeviceStart} input - The account
+ * @param {CliRun} run - Its CLI
+ * @param {() => boolean} wanted - Whether the sign-in still waits
+ * @returns {Promise<CliOutcome>} The outcome
+ */
+const settleCliLogin = async (deps, input, run, wanted) => {
+  const exit = await run.terminal.exit();
+  if (!exit) {
+    return { state: 'waiting' };
+  }
+
+  if (exit.code !== 0) {
+    return {
+      state: 'failed',
+      detail: `${run.cli} exited with code ${exit.code ?? 'none'} before the sign-in finished`,
+    };
+  }
+
+  try {
+    const token = await readCliToken({
+      cli: run.cli,
+      host: input.host,
+      dir: run.dir,
+      bin: deps.host[run.cli],
+    });
+    if (!wanted()) {
+      return { state: 'waiting' };
+    }
+
+    const accountId = await storeCliLogin(deps, input, run, token);
+
+    return { state: 'done', accountId };
+  } catch (error) {
+    return { state: 'failed', detail: /** @type {Error} */ (error).message };
+  }
+};
+
+/**
+ * Stops a sign-in's gh or glab, and removes its login unless an account
+ * now uses it. A check under way finishes first, since it may store the
+ * account.
+ *
+ * @param {Pick<Logger, 'warn'>} log - Where failures go
+ * @param {CliRun} run - The CLI
+ * @param {{ keep: boolean }} options - Whether an account uses the login
+ * @returns {Promise<void>}
+ */
+export const releaseCli = async (log, run, { keep }) => {
+  try {
+    await run.checking;
+    await run.terminal.stop();
+    if (!keep && !run.stored) {
+      await removeCliLoginDir(run.dir);
+    }
+  } catch (error) {
+    log.warn({ err: error }, 'could not clean up a git sign-in');
+  }
+};

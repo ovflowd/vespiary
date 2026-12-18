@@ -156,7 +156,9 @@ with a credential, in these sections:
   remove accounts, see the usage limits left, and **Sign in**, which runs the provider's login on
   the node and shows its link and code.
 - **Git:** accounts, commit profiles, whether the node reaches the commit signer, each
-  repository's account and profile, and the checks.
+  repository's account and profile, and the checks. Adding a GitHub or GitLab account offers
+  **Sign in with gh or glab** first, which shows the CLI's code and link, and **Sign in with your
+  own app** for an app's client id, before the App, token and SSH key methods.
 - **File remotes:** SFTP, SCP and Samba servers.
 - **Runners:** runner pools of every kind on your nodes ([runners.md](runners.md)). **Add pool**
   (Claude Code, Codex, GitHub Actions) and **Configure** (size, label, MCP access, the kind's
@@ -177,7 +179,8 @@ to disconnect: its card links to Settings → Providers, where it is turned off.
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
-agent's login, or a device sign-in git account's code, its host and client id filled in),
+agent's login, or a git account's device code, by gh or glab or with its host and client id
+filled in),
 **Manage** and **Disconnect**.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone

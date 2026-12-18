@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
@@ -15,6 +18,8 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+
+const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 
 const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -80,7 +85,10 @@ const call = async (path, init = {}) => {
 
 before(async () => {
   d = await startTestDaemon({
-    modules: [createClusterModule(), createGitModule({ fetch: host.fetch })],
+    modules: [
+      createClusterModule(),
+      createGitModule({ fetch: host.fetch, gh: FAKE_CLI }),
+    ],
   });
   await d.services.projects.create({
     name: 'web',
@@ -544,5 +552,54 @@ describe('git routes', () => {
     } finally {
       await tunnel.stop();
     }
+  });
+
+  it('signs an account in with gh on the node, and removes its login with it', async () => {
+    const started = await call('/git/device', {
+      method: 'POST',
+      body: { label: 'cli-me', host: 'github.com', method: 'cli' },
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.userCode, 'DC28-BD97');
+    const qr = await call(`/git/device/${started.body.id}/qr`);
+    assert.equal(qr.body.url, 'https://github.com/login/device');
+
+    let session = started.body;
+    await waitUntil(
+      async () => {
+        const polled = await call(`/git/device/${started.body.id}/poll`, {
+          method: 'POST',
+        });
+        session = polled.body;
+
+        return session.state !== 'waiting';
+      },
+      { what: 'the gh sign-in' }
+    );
+    assert.equal(session.state, 'done', session.detail);
+    const listed = await call('/git/accounts');
+    const account = listed.body.accounts.find(
+      (/** @type {any} */ item) => item.id === session.accountId
+    );
+    assert.equal(account.method, 'cli');
+    assert.equal(account.hasSecret, true);
+    assert.doesNotMatch(JSON.stringify(listed.body), /gho_fake_token_1/);
+
+    const patched = await call(`/git/accounts/${account.id}`, {
+      method: 'PATCH',
+      body: { secret: 'ghp_other' },
+    });
+    assert.equal(patched.status, 400);
+    assert.match(patched.body.error.message, /sign it in again/);
+
+    const root = join(d.home, 'git', 'cli-logins');
+    const held = await readdir(root);
+    assert.equal(held.length, 1);
+    const removed = await call(`/git/accounts/${account.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(removed.status, 204);
+    const afterRemoval = await readdir(root);
+    assert.deepEqual(afterRemoval, []);
   });
 });

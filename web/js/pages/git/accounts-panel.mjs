@@ -35,6 +35,7 @@ const METHODS = /** @type {Record<string, string>} */ ({
   token: 'token',
   oauth: 'device sign-in',
   ssh: 'SSH key',
+  cli: 'CLI sign-in',
 });
 
 /**

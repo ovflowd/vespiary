@@ -398,10 +398,10 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 | `PATCH /git/accounts/:id`       | admin | Change a git account                      |
 | `DELETE /git/accounts/:id`      | admin | Remove a git account                      |
 | `POST /git/accounts/:id/test`   | admin | Check a git account's credential          |
-| `POST /git/device`              | admin | Start an OAuth device sign-in             |
-| `POST /git/device/:id/poll`     | admin | Poll an OAuth device sign-in once         |
+| `POST /git/device`              | admin | Start a device sign-in                    |
+| `POST /git/device/:id/poll`     | admin | Poll a device sign-in once                |
 | `GET /git/device/:id/qr`        | admin | Draw a device sign-in's link as a QR code |
-| `DELETE /git/device/:id`        | admin | Cancel an OAuth device sign-in            |
+| `DELETE /git/device/:id`        | admin | Cancel a device sign-in                   |
 | `GET /git/profiles`             | read  | List commit profiles                      |
 | `POST /git/profiles`            | admin | Add a commit profile                      |
 | `PATCH /git/profiles/:id`       | admin | Change a commit profile                   |

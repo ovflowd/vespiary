@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { createGitModule } from '#git/index.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
@@ -10,6 +11,8 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { cli } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+
+const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 
 const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -43,7 +46,7 @@ before(async () => {
   const host = createFakeHost({});
   d = await startTestDaemon({
     modules: [
-      createGitModule({ fetch: host.fetch }),
+      createGitModule({ fetch: host.fetch, gh: FAKE_CLI }),
       createSourcesModule({ fetch: host.fetch, intervalMs: 3_600_000 }),
     ],
   });
@@ -202,5 +205,39 @@ describe('--tools in the CLI', () => {
     const site = await d.services.projects.get('site');
     const mapping = await d.services.git.getMapping(site.id);
     assert.equal(mapping?.tools, true, 'a GitLab token gives jobs glab');
+  });
+
+  it('signs an account in with gh on the daemon', async () => {
+    const clash = await run(
+      [
+        'git',
+        'accounts',
+        'add',
+        'mine',
+        '--type',
+        'github',
+        '--cli-login',
+        '--from-gh',
+      ],
+      { code: 1 }
+    );
+    assert.match(clash.stderr, /--cli-login takes no --from-gh/);
+    const added = await run([
+      'git',
+      'accounts',
+      'add',
+      'mine',
+      '--type',
+      'github',
+      '--cli-login',
+    ]);
+    assert.match(
+      added.stdout + added.stderr,
+      /Open https:\/\/github\.com\/login\/device and enter DC28-BD97/
+    );
+    assert.match(added.stdout, /signed in: account /);
+    const accounts = await run(['git', 'accounts', 'ls']);
+    assert.match(accounts.stdout, /\bmine\s+github\.com\s+cli\s/);
+    await run(['git', 'accounts', 'rm', 'mine', '--yes']);
   });
 });

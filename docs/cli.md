@@ -420,6 +420,13 @@ vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-gla
 # A deploy key generated here: register the printed public key on the repository
 vespiary git accounts add deploy --host git.example.com --type generic --method ssh --generate
 
+# gh (GitHub) or glab (GitLab 17.9 or later) signs in on the daemon's node: enter the code
+# shown in a browser; --qr draws the link as a QR code too, and --type alone picks github.com or
+# gitlab.com
+vespiary git accounts add mine --type github --cli-login
+# A self-managed GitLab without glab's own OAuth application: the client id of one of its own
+vespiary git accounts add lab --host gitlab.example.com --type gitlab --cli-login --client-id <id>
+
 # The OAuth device flow, with the client id of an App you registered; signed in again
 # without --client-secret, the account keeps the client secret it has; --qr draws the link as a
 # QR code too
@@ -437,6 +444,20 @@ vespiary git profiles set default --github-user octocat
 vespiary git map set web --account app --profile bot --tools   # gh in this project's jobs
 vespiary git map ls
 ```
+
+`--cli-login` needs gh or glab on the node that holds the store (`vespiary install tools gh,glab`).
+The daemon runs `gh auth login --web` or `glab auth login --device` there with a home of its own,
+`$VESPIARY_HOME/git/cli-logins/<name>/` (0700), so the daemon user's own gh and glab logins and
+the desktop keyring are never read or changed. The account (method `cli`) reads its token from that
+login each time it is used, which has the CLI refresh an expiring one, and keeps a copy for the
+nodes that do not hold the login. Signing the same label in again replaces the login; removing the
+account deletes it. A `cli` account cannot take a token with `git accounts set --secret`: sign it in
+again instead, and `--cli-login` refuses `--secret`, `--from-gh`, `--from-glab`, `--method` and the
+other secret flags. glab signs in to a self-managed GitLab only with glab's own OAuth application
+registered there or the client id of one the instance has (`--client-id`), and with `--api-url`
+it is told the API's host. Like other GitHub sign-ins, a gh account gives jobs no gh, since its
+token reaches everything the person can; a glab account gives them glab once a test shows its token
+has the `api` scope.
 
 `git profiles check` reads the signing keys the host lists publicly for the user who signs. When the
 profile's account (its own, or its first host's default) is on GitHub, or it has none, that is the
@@ -529,6 +550,13 @@ uses the vendors' install scripts instead. It never runs `sudo`.
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and
 `--print` shows the commands. Ollama's Linux install script asks for `sudo` itself.
+
+`vespiary install tools gh,glab` installs gh and glab, which git accounts sign in with
+(`git accounts add --cli-login`), with Homebrew, or winget on Windows. On Linux and macOS without
+Homebrew it downloads the vendor's latest release archive, checks it against the release's own
+SHA-256 list, and puts the binary in `~/.local/bin` (`$XDG_BIN_HOME` when set), with no root. Tools
+already on PATH are skipped, and `--print` shows what would run. The daemon's service must find
+them on its own PATH; the systemd unit includes `~/.local/bin`.
 
 `vespiary install gpu` gives Docker containers this machine's GPU: NVIDIA's container toolkit and
 runtime, or for rootless Docker AMD's device groups. It runs only what it may: root steps run when

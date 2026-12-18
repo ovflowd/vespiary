@@ -12,6 +12,7 @@ export const ACCOUNT_METHODS = /** @type {const} */ ([
   'token',
   'oauth',
   'ssh',
+  'cli',
 ]);
 
 export const SIGNING_KINDS = /** @type {const} */ ([
@@ -139,6 +140,17 @@ export const GIT_SIGN_PROGRAM = 'vespiary-git-sign';
 export const DEVICE_MAX_ACTIVE = 8;
 export const DEVICE_RETAIN_MS = 10 * MINUTE_MS;
 export const DEVICE_DEFAULT_INTERVAL_SEC = 5;
+
+/**
+ * gh and glab sign-ins: where their logins live below the git directory, how
+ * long the CLI may take to show its code, how long the person has to enter
+ * it, how often the CLI is checked, and how long reading a token may take.
+ */
+export const CLI_LOGINS_DIR = 'cli-logins';
+export const CLI_LOGIN_CODE_WAIT_MS = 30_000;
+export const CLI_LOGIN_TIMEOUT_MS = 15 * MINUTE_MS;
+export const CLI_LOGIN_POLL_MS = 2000;
+export const CLI_TOKEN_TIMEOUT_MS = 20_000;
 
 /** The OpenPGP status line git looks for. */
 export const GPG_SIG_CREATED = '[GNUPG:] SIG_CREATED ';

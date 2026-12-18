@@ -127,10 +127,17 @@ const remember = async (deps, jobId, record) => {
  * The token a GitLab account calls the API with.
  *
  * @param {GrantDeps} deps - Services and host access
- * @param {GitAccountRecord} account - A `token` or `oauth` GitLab account
+ * @param {GitAccountRecord} account - A `token`, `oauth` or `cli` GitLab
+ * account
  * @returns {Promise<string>} The token
  */
 const gitlabApiToken = async (deps, account) => {
+  if (account.method === 'cli') {
+    const { token } = await httpsToken(deps, account);
+
+    return token;
+  }
+
   const secret = await accountSecret(deps.services, account);
 
   return account.method === 'oauth'
