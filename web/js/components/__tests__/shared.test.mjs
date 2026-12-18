@@ -121,6 +121,15 @@ describe('CopyValue', () => {
     assert.equal(link.props.rel, 'noopener noreferrer');
     assert.equal(button.props.text, 'https://example.com/device');
   });
+
+  it('hands its accessible name to the button', () => {
+    const value = /** @type {any} */ (
+      CopyValue({ value: 'vespiary status', name: 'Copy fix for status' })
+    );
+    const [, button] = elements(value);
+    assert.equal(button.props.label, 'Copy');
+    assert.equal(button.props.name, 'Copy fix for status');
+  });
 });
 
 describe('list controls', () => {

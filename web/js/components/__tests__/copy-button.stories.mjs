@@ -1,3 +1,5 @@
+import { expect, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import { CopyButton, CopyValue, SecretOnce } from '../buttons.mjs';
 
@@ -16,6 +18,18 @@ export const Default = {};
 
 /** @type {StoryObj<typeof CopyButton>} */
 export const WithLabel = { args: { label: 'Copy public key' } };
+
+/** @type {StoryObj<typeof CopyButton>} */
+export const WithName = {
+  args: { label: 'Copy', name: 'Copy fix for polkit rule' },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', {
+        name: 'Copy fix for polkit rule',
+      })
+    ).toHaveTextContent('Copy');
+  },
+};
 
 /** @type {StoryObj<typeof CopyButton>} */
 export const Value = {

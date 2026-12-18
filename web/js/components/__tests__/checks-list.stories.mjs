@@ -118,6 +118,18 @@ export const Actions = {
   args: {
     checks: EVERY_STATUS.filter(check => check.action),
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'Copy fix for polkit rule' })
+    ).toHaveTextContent('Copy');
+    await expect(
+      canvas.getByRole('button', { name: 'Copy fix for git identity' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Open profiles' })
+    ).toBeVisible();
+  },
 };
 
 /** @type {StoryObj<typeof ChecksList>} */

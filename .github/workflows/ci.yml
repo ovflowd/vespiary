@@ -146,6 +146,7 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
       # Annotates failures on the pull request and fails below the coverage thresholds in package.json.
+      # A test still running after 3 minutes fails by name, so a hang says where it is.
       - name: Test
         run: node --run test:ci
       - name: Keep the coverage report
