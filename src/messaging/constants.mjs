@@ -40,6 +40,20 @@ export const RESTART_BASE_MS = 30_000;
 export const RESTART_MAX_MS = 15 * MINUTE_MS;
 export const RESTART_MAX_DOUBLINGS = 5;
 
+/**
+ * Why a channel is in its status, for programs (`detail` says it for people):
+ * `logged_out` when a linked session ended, by the platform or an admin, and
+ * has to be paired again; `pairing` while a pairing window is open, so a QR
+ * or phone code is shown or on its way; `credentials` when the platform
+ * refused the channel's token, or one is missing, which only a new token
+ * fixes.
+ */
+export const STATUS_REASONS = /** @type {const} */ ([
+  'logged_out',
+  'pairing',
+  'credentials',
+]);
+
 export const TEST_TEXT =
   'Messages from Vespiary arrive here: progress, questions, approvals and the daily brief.';
 

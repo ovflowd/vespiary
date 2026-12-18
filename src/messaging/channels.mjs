@@ -1,10 +1,19 @@
-import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
+import { notFound } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
 
 import {
+  channelDisabled,
+  channelNotConnected,
+  channelPaired,
+  channelUnpaired,
+  noPairing,
+} from './channel-refusals.mjs';
+import {
+  canPair,
   channelView,
   createRuntime,
   fingerprintOf,
+  isLinked,
   restartDelay,
   statusOf,
 } from './channel-runtime.mjs';
@@ -12,7 +21,7 @@ import { CHANNEL_KV_PREFIX, PLATFORM_STOP_MS } from './constants.mjs';
 import { routeInbound } from './inbound.mjs';
 import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
 import { createScopedKv } from './scoped-kv.mjs';
-import { runAfter, runDetached } from './utils.mjs';
+import { runAfter, runDetached, sameStatus } from './utils.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -25,11 +34,13 @@ import { runAfter, runDetached } from './utils.mjs';
  *   HubOptions,
  *   MessagingSettings,
  *   PairingInfo,
+ *   PairingPlatform,
  *   Platform,
  *   PlatformFactory,
  *   PlatformName,
  *   Router,
  *   StatusInfo,
+ *   StatusReason,
  * } from './types.d.ts'
  */
 
@@ -281,20 +292,19 @@ export class ChannelSet {
   }
 
   /**
-   * Opens a pairing window on a channel that pairs (WhatsApp).
+   * Opens a pairing window on a WhatsApp channel that is not paired yet.
    *
    * @param {string} id - Channel id
    * @param {{ phone?: string | null }} options - Phone number for a pairing
    * code instead of a QR
    * @returns {Promise<PairingInfo>} The QR or code to show
+   * @throws {VespiaryError} E_CONFLICT when a phone is linked already
    */
   async pair(id, options) {
-    const { platform } = this.requirePlatform(id);
+    const { runtime, platform } = this.#requirePairing(id);
 
-    if (!platform.pairing) {
-      throw invalid(
-        `${platform.platform} channels connect with their token; no pairing`
-      );
+    if (isLinked(statusOf(runtime))) {
+      throw channelPaired(id);
     }
 
     return platform.pairing(options);
@@ -307,13 +317,7 @@ export class ChannelSet {
    * @returns {PairingInfo} The pairing state
    */
   pairingState(id) {
-    const { platform } = this.requirePlatform(id);
-
-    if (!platform.pairingState) {
-      throw invalid(`${platform.platform} channels have no QR code`);
-    }
-
-    return platform.pairingState();
+    return this.#requirePairing(id).platform.pairingState();
   }
 
   /**
@@ -321,14 +325,13 @@ export class ChannelSet {
    *
    * @param {string} id - Channel id
    * @returns {Promise<void>}
+   * @throws {VespiaryError} E_CONFLICT when no phone is linked
    */
   async logout(id) {
-    const { platform } = this.requirePlatform(id);
+    const { runtime, platform } = this.#requirePairing(id);
 
-    if (!platform.logout) {
-      throw invalid(
-        `${platform.platform} channels have no linked session to log out`
-      );
+    if (!isLinked(statusOf(runtime))) {
+      throw channelUnpaired(id);
     }
 
     await platform.logout();
@@ -356,7 +359,7 @@ export class ChannelSet {
       throw notFound(`messaging channel ${id} not found`);
     }
 
-    throw conflict(`messaging channel ${id} is disabled`);
+    throw channelDisabled(id);
   }
 
   /**
@@ -365,41 +368,67 @@ export class ChannelSet {
    * @param {string} id - Channel id
    * @returns {{ runtime: ChannelRuntime, platform: Platform }} Runtime and
    * adapter
-   * @throws {VespiaryError} E_UNAVAILABLE when the adapter is not running
+   * @throws {VespiaryError} E_CONFLICT when the adapter is not running
+   * (disconnected), E_UNAVAILABLE when it failed to start
    */
   requirePlatform(id) {
     const runtime = this.require(id);
 
     if (!runtime.platform) {
-      throw unavailable(
-        `messaging channel ${id} is not running (${runtime.status.detail ?? runtime.status.status})`
-      );
+      throw channelNotConnected(id, runtime.status);
     }
 
     return { runtime, platform: runtime.platform };
   }
 
   /**
-   * For calls that need the platform's API: an adapter in error or still
-   * connecting answers them with nothing useful, so its status is the answer
-   * instead.
+   * For calls that need the platform's API: an adapter that is not paired, in
+   * error or still connecting answers them with nothing useful, so what to do
+   * first is the answer instead.
    *
    * @param {string} id - Channel id
    * @returns {{ runtime: ChannelRuntime, platform: Platform }} Runtime and
    * connected adapter
-   * @throws {VespiaryError} E_UNAVAILABLE when it is not connected
+   * @throws {VespiaryError} E_CONFLICT or E_UNAVAILABLE when it is not
+   * connected (see `channelNotConnected`)
    */
   requireConnected(id) {
     const found = this.requirePlatform(id);
-    const { status, detail } = statusOf(found.runtime);
+    const info = statusOf(found.runtime);
 
-    if (status !== 'connected') {
-      throw unavailable(
-        `messaging channel ${id} is ${status}${detail ? `: ${detail}` : ''}`
-      );
+    if (info.status !== 'connected') {
+      throw channelNotConnected(id, info);
     }
 
     return found;
+  }
+
+  /**
+   * The running adapter of a channel whose platform pairs a device. A token
+   * platform is refused whatever its state, even disabled, from its settings,
+   * so the answer does not depend on the adapter in use.
+   *
+   * @param {string} id - Channel id
+   * @returns {{ runtime: ChannelRuntime, platform: PairingPlatform }} Runtime
+   * and adapter
+   * @throws {VespiaryError} E_INVALID for a platform that does not pair
+   */
+  #requirePairing(id) {
+    const config = this.#deps
+      .messaging()
+      .channels.find(channel => channel.id === id);
+
+    if (config && !PLATFORM_SPECS[config.platform].pairs) {
+      throw noPairing(config.platform);
+    }
+
+    const { runtime, platform } = this.requirePlatform(id);
+
+    if (!canPair(platform)) {
+      throw noPairing(platform.platform);
+    }
+
+    return { runtime, platform };
   }
 
   /**
@@ -529,7 +558,8 @@ export class ChannelSet {
       await this.#setStatus(
         runtime,
         'error',
-        `missing secrets: ${missing.join(', ')}`
+        `missing secrets: ${missing.join(', ')}`,
+        'credentials'
       );
 
       return;
@@ -560,19 +590,22 @@ export class ChannelSet {
 
   /**
    * Records a status the hub decided on (stopped, missing secrets), keeping the
-   * account the adapter reported.
+   * account and linked device the adapter reported.
    *
    * @param {ChannelRuntime} runtime - The channel
    * @param {ChannelStatus} status - New status
    * @param {string | null} detail - Why
+   * @param {StatusReason | null} [reason] - Why, for programs
    * @returns {Promise<void>}
    */
-  #setStatus(runtime, status, detail) {
+  #setStatus(runtime, status, detail, reason = null) {
     return this.#onStatus(runtime, {
       status,
       detail,
+      reason,
       since: this.#deps.ctx.clock.now(),
       account: runtime.status.account ?? null,
+      linked: runtime.status.linked ?? null,
     });
   }
 
@@ -601,7 +634,7 @@ export class ChannelSet {
       runtime.restartAt = ctx.clock.now() + restartDelay(runtime.restarts);
     }
 
-    if (previous.status === info.status && previous.detail === info.detail) {
+    if (sameStatus(previous, info)) {
       return;
     }
 
@@ -616,6 +649,8 @@ export class ChannelSet {
         platform: runtime.config.platform,
         status: info.status,
         detail: info.detail,
+        reason: info.reason ?? null,
+        linked: info.linked ?? null,
         account: info.account ?? null,
       },
     });

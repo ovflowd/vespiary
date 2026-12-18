@@ -1,7 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { unavailable } from '#core/errors.mjs';
-
 import { choice, enc } from '../arguments.mjs';
 import { DEFAULT_PAIR_TIMEOUT_SEC, PAIR_POLL_MS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -142,6 +140,8 @@ const showQr = async (ctx, id) => {
   ctx.out.result(state, data => {
     if (data.code) {
       ctx.out.line(`phone pairing code: ${data.code}`);
+    } else if (data.status === 'connected') {
+      ctx.out.info(`${id} is paired and connected`);
     } else if (!data.qr) {
       ctx.out.info(
         `no pairing in progress (status ${data.status}): run \`vespiary messaging pair ${id}\``
@@ -153,9 +153,9 @@ const showQr = async (ctx, id) => {
 };
 
 /**
- * Lists the groups or members a channel's bot can see. An empty list from a
- * channel that is not connected is an error, so it does not read as "add
- * the bot to a group".
+ * Lists the groups or members a channel's bot can see. The daemon refuses a
+ * channel that is not connected, saying what to do first, so an empty list
+ * means the bot is in no group.
  *
  * @param {CommandContext} ctx - The command context
  * @param {{ id: string, name: 'groups' | 'members', empty: string }} options
@@ -164,18 +164,7 @@ const showQr = async (ctx, id) => {
  */
 const listVisible = async (ctx, { id, name, empty }) => {
   const client = await ctx.client();
-  const route = `/messaging/channels/${enc(id)}`;
-  const body = await client.get(`${route}/${name}`);
-
-  if ((body[name] ?? []).length === 0) {
-    const channel = await client.get(`${route}/status`);
-
-    if (channel.status !== 'connected') {
-      throw unavailable(
-        `${id} is ${channel.status}${channel.detail ? `: ${channel.detail}` : ''}`
-      );
-    }
-  }
+  const body = await client.get(`/messaging/channels/${enc(id)}/${name}`);
 
   ctx.out.result(body, data => {
     /** @type {any[]} */

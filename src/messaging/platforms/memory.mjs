@@ -2,6 +2,7 @@ import { forbidden, unavailable } from '#core/errors.mjs';
 
 import { PlatformBase } from './base.mjs';
 import { tooLarge } from './download.mjs';
+import { PLATFORM_SPECS } from './index.mjs';
 
 /**
  * @import {
@@ -21,6 +22,7 @@ import { tooLarge } from './download.mjs';
  *   PlatformReaction,
  *   ReactionRequest,
  *   SentMessage,
+ *   StatusReason,
  * } from '../types.d.ts'
  */
 
@@ -175,10 +177,22 @@ class MemoryControls {
    *
    * @param {ChannelStatus} status - The status
    * @param {string | null} [detail] - Why
+   * @param {StatusReason | null} [reason] - Why, for programs
    * @returns {void}
    */
-  setStatus(status, detail = null) {
-    this.#platform.setStatus(status, detail);
+  setStatus(status, detail = null, reason = null) {
+    this.#platform.setStatus(status, detail, reason);
+  }
+
+  /**
+   * Links a device or forgets it, as WhatsApp's session would; announced with
+   * the next status.
+   *
+   * @param {boolean} linked - Whether a device is linked
+   * @returns {void}
+   */
+  setLinked(linked) {
+    this.#platform.setLinked(linked);
   }
 
   /**
@@ -188,6 +202,7 @@ class MemoryControls {
    */
   completePairing() {
     this.#qr = null;
+    this.#platform.setLinked(true);
     this.#platform.setStatus('connected');
   }
 
@@ -278,13 +293,21 @@ export class MemoryPlatform extends PlatformBase {
   }
 
   /**
-   * Connects at once, unless `needsPairing` is set.
+   * Connects at once, unless `needsPairing` is set. Standing in for a
+   * platform that pairs, it has a device linked unless it needs pairing.
    *
    * @returns {Promise<void>}
    */
   async start() {
+    const { needsPairing } = this.#options;
+
     this.setAccount('memory-bot');
-    this.setStatus(this.#options.needsPairing ? 'needs_pairing' : 'connected');
+
+    if (PLATFORM_SPECS[this.#channel.platform].pairs) {
+      this.setLinked(!needsPairing);
+    }
+
+    this.setStatus(needsPairing ? 'needs_pairing' : 'connected');
   }
 
   /**
@@ -394,7 +417,7 @@ export class MemoryPlatform extends PlatformBase {
 
     const qr = this.memory.newQr();
 
-    this.setStatus('needs_pairing', 'scan the QR code');
+    this.setStatus('needs_pairing', 'scan the QR code', 'pairing');
 
     return { status: 'needs_pairing', qr, code: null, expiresInSec: 60 };
   }
@@ -422,7 +445,8 @@ export class MemoryPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async logout() {
-    this.setStatus('needs_pairing', 'logged out');
+    this.setLinked(false);
+    this.setStatus('needs_pairing', 'logged out', 'logged_out');
   }
 
   /**

@@ -250,10 +250,12 @@ describe('discord platform', () => {
       intents.platform.status().detail ?? '',
       /Message Content intent/
     );
+    assert.equal(intents.platform.status().reason, null, 'not the token');
     const token = await setup({
       loginError: new Error('An invalid token was provided.'),
     });
     assert.equal(token.platform.status().detail, 'invalid bot token');
+    assert.equal(token.platform.status().reason, 'credentials');
   });
 
   it('tracks gateway reconnects', async () => {
@@ -274,8 +276,10 @@ describe('discord platform', () => {
         'enable the Message Content intent for the bot in the Discord Developer Portal',
       ]
     );
+    assert.equal(platform.status().reason, null);
     fake.client().emit(Events.ShardDisconnect, { code: 4004 }, 0);
     assert.equal(platform.status().detail, 'invalid bot token');
+    assert.equal(platform.status().reason, 'credentials');
   });
 
   it("keeps a group message within Discord's 2000 characters, mention tags included", async () => {

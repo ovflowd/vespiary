@@ -139,6 +139,7 @@ export const PLATFORMS = [
     id: 'whatsapp',
     label: 'WhatsApp',
     groupHint: 'a WhatsApp group JID such as 120363000000000000@g.us',
+    pairs: true,
     secrets: [],
     steps: [
       'Use a dedicated phone number for Vespiary if you can: it links as a WhatsApp companion device, like WhatsApp Web.',
@@ -151,6 +152,7 @@ export const PLATFORMS = [
     id: 'telegram',
     label: 'Telegram',
     groupHint: 'a Telegram chat id such as -1001234567890',
+    pairs: false,
     secrets: [
       { key: 'botToken', label: 'Bot token', placeholder: '123456789:AA…' },
     ],
@@ -165,6 +167,7 @@ export const PLATFORMS = [
     id: 'discord',
     label: 'Discord',
     groupHint: 'a Discord channel id (a long number)',
+    pairs: false,
     secrets: [{ key: 'botToken', label: 'Bot token', placeholder: 'MTA…' }],
     steps: [
       'Open discord.com/developers/applications → New Application, then Bot → Reset Token and copy the token.',
@@ -177,6 +180,7 @@ export const PLATFORMS = [
     id: 'slack',
     label: 'Slack',
     groupHint: 'a Slack channel id such as C0123456789',
+    pairs: false,
     secrets: [
       { key: 'botToken', label: 'Bot token', placeholder: 'xoxb-…' },
       { key: 'appToken', label: 'App-level token', placeholder: 'xapp-…' },

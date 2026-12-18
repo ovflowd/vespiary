@@ -5,7 +5,7 @@ import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
 import type { Person, PersonAction, Services } from '#services/types.d.ts';
 
-import type { DEFAULT_INTERVALS } from './constants.mjs';
+import type { DEFAULT_INTERVALS, STATUS_REASONS } from './constants.mjs';
 import type { Hub } from './hub.mjs';
 import type { notifySchema } from './model.mjs';
 import type { internalNotifySchema } from './outbox.mjs';
@@ -24,6 +24,9 @@ export type ChannelStatus =
   | 'needs_pairing'
   | 'error'
   | 'stopped';
+
+/** Why a channel is in its status, for programs (see `STATUS_REASONS`). */
+export type StatusReason = (typeof STATUS_REASONS)[number];
 
 export type AttachmentKind = 'file' | 'image' | 'audio' | 'voice' | 'video';
 
@@ -141,9 +144,15 @@ export interface PairingInfo {
 export interface StatusInfo {
   status: ChannelStatus;
   detail: string | null;
+  reason?: StatusReason | null;
   since: number;
   /** Who the bot is (phone, @username, workspace). */
   account?: string | null;
+  /**
+   * Whether a device is linked, on a platform that pairs one (WhatsApp);
+   * unset on the others.
+   */
+  linked?: boolean | null;
 }
 
 export interface PlatformCapabilities {
@@ -199,6 +208,10 @@ export interface Platform {
   on(event: PlatformEvent, listener: (payload: any) => void): void;
 }
 
+/** An adapter that pairs a device: WhatsApp's, or the memory one in tests. */
+export type PairingPlatform = Platform &
+  Required<Pick<Platform, 'pairing' | 'pairingState' | 'logout'>>;
+
 export interface ScopedKv {
   get(key: string): Promise<any>;
   set(key: string, value: unknown): Promise<void>;
@@ -227,6 +240,8 @@ export interface PlatformSpec {
   /** Shape of `channel.group`. */
   group: RegExp | null;
   groupHint: string;
+  /** Links by pairing a device (WhatsApp) instead of a token. */
+  pairs: boolean;
 }
 
 export type Notification = z.output<typeof notifySchema>;
@@ -298,6 +313,9 @@ export interface ChannelView {
   dm: boolean;
   status: string;
   detail: string | null;
+  reason: StatusReason | null;
+  /** Whether a device is linked; null for a token platform or when unknown. */
+  linked: boolean | null;
   account: string | null;
   since: number | null;
   manualDown: boolean;

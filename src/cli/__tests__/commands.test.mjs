@@ -98,7 +98,12 @@ before(async () => {
     modules: [
       createAuthModule(),
       createClusterModule(),
-      createMessagingModule({ factories: { telegram: rejectedTelegram } }),
+      createMessagingModule({
+        factories: {
+          telegram: rejectedTelegram,
+          whatsapp: createMemoryPlatform,
+        },
+      }),
     ],
   });
   env = {
@@ -876,7 +881,7 @@ describe('messaging', () => {
     assert.equal(empty.channels.length, 0);
   });
 
-  it("reports a failed channel's error instead of the empty-list hint", async () => {
+  it('says what a channel needs first, as the daemon words it', async () => {
     await ok([
       'messaging',
       'add',
@@ -899,7 +904,10 @@ describe('messaging', () => {
         cwd: d.home,
       });
       assert.equal(result.code, 1, `messaging ${command}\n${result.stdout}`);
-      assert.match(result.stderr, /broken is error: getMe: 404 Not Found/);
+      assert.match(
+        result.stderr,
+        /messaging channel broken is in error \(getMe: 404 Not Found\): reconnect it once that is fixed \(`vespiary messaging connect broken`\)/
+      );
       assert.doesNotMatch(
         `${result.stdout}${result.stderr}`,
         /add the bot|no members visible/
@@ -911,7 +919,59 @@ describe('messaging', () => {
       `${groups.stdout}${groups.stderr}`,
       /no groups visible: add the bot to a group first/
     );
+    const off = await ok([
+      'messaging',
+      'add',
+      'whatsapp',
+      '--id',
+      'later',
+      '--disabled',
+    ]);
+    assert.match(off.stdout, /next: vespiary messaging enable later/);
+    await ok(['messaging', 'rm', 'later', '--yes']);
+    const pair = await fails(['messaging', 'pair', 'broken']);
+    assert.match(pair, /telegram channels connect with a token/);
+    const test = await fails(['messaging', 'test', 'broken']);
+    assert.match(test, /broken has no group yet: pick one first/);
+    await ok(['messaging', 'disconnect', 'broken']);
+    const down = await fails(['messaging', 'members', 'broken']);
+    assert.match(
+      down,
+      /broken is disconnected: connect it first \(`vespiary messaging connect broken`\)/
+    );
     await ok(['messaging', 'rm', 'broken', '--yes']);
+  });
+
+  it('pairs, shows and unlinks a WhatsApp number only while that applies', async () => {
+    await ok(['messaging', 'add', 'whatsapp', '--id', 'phone']);
+    await waitUntil(
+      async () => {
+        const status = await json(['messaging', 'status', 'phone']);
+        return status.status === 'connected';
+      },
+      { what: 'the WhatsApp channel to connect' }
+    );
+    const qr = await ok(['messaging', 'qr', 'phone']);
+    assert.match(`${qr.stdout}${qr.stderr}`, /phone is paired and connected/);
+    const pair = await fails(['messaging', 'pair', 'phone']);
+    assert.match(
+      pair,
+      /phone is already paired: to link another phone, unlink it first \(`vespiary messaging logout phone`\)/
+    );
+    await ok(['messaging', 'logout', 'phone']);
+    const again = await fails(['messaging', 'logout', 'phone']);
+    assert.match(again, /phone is not paired: there is nothing to unlink/);
+    const groups = await fails(['messaging', 'groups', 'phone']);
+    assert.match(
+      groups,
+      /phone is not paired: pair it first \(`vespiary messaging pair phone`\)/
+    );
+    const idle = await ok(['messaging', 'qr', 'phone']);
+    assert.match(
+      `${idle.stdout}${idle.stderr}`,
+      /no pairing in progress \(status needs_pairing\)/
+    );
+    await ok(['messaging', 'rm', 'phone', '--yes']);
   });
 });
 

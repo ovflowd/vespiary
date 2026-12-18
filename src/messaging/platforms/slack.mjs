@@ -127,12 +127,12 @@ export class SlackPlatform extends PlatformBase {
       this.setStatus('connected');
     } catch (error) {
       const code = slackError(error);
+      const refused = code === 'invalid_auth';
 
       this.setStatus(
         'error',
-        code === 'invalid_auth'
-          ? 'invalid bot or app token'
-          : code || String(error)
+        refused ? 'invalid bot or app token' : code || String(error),
+        refused ? 'credentials' : null
       );
       this.#app = null;
     }

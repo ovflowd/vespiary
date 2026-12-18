@@ -37,6 +37,13 @@ const FATAL = new Map([
   [403, 'WhatsApp refused this account'],
 ]);
 const PAIR_HINT = 'pair from the dashboard or with `vespiary messaging pair`';
+const LOGGED_OUT = 'logged out by WhatsApp; pair again';
+// While a pairing window is open, the status reason is `pairing`, so the
+// dashboard keeps the QR code at hand from one socket to the next.
+const SCAN = 'scan the QR code with WhatsApp > Linked devices';
+const NEW_QR = 'waiting for a new QR code';
+const ENTER_CODE =
+  'enter the pairing code in WhatsApp > Linked devices > Link with phone number';
 
 /** @typedef {Record<keyof typeof DEFAULT_TIMING, number>} Timing */
 
@@ -297,9 +304,13 @@ export class WhatsAppSession {
       this.#auth = await useKvAuthState(this.#kv, this.#baileys);
     }
 
+    const linked = this.#auth.isLinked();
+
+    this.#platform.setLinked(linked);
     this.#platform.setStatus(
       'connecting',
-      this.#auth.isLinked() ? null : 'preparing a QR code'
+      linked ? null : 'preparing a QR code',
+      linked || !this.#pairingOpen() ? null : 'pairing'
     );
 
     const version = await latestVersion(
@@ -404,10 +415,7 @@ export class WhatsAppSession {
       return false;
     }
 
-    this.#platform.setStatus(
-      'needs_pairing',
-      'scan the QR code with WhatsApp > Linked devices'
-    );
+    this.#platform.setStatus('needs_pairing', SCAN, 'pairing');
 
     return true;
   }
@@ -425,6 +433,7 @@ export class WhatsAppSession {
     this.#wantCodeFor = null;
     this.#pairUntil = 0;
     this.#platform.setAccount(userOf(this.#sock?.user?.id) || null);
+    this.#platform.setLinked(true);
     this.#platform.setStatus('connected');
     await auth.markLinked();
   }
@@ -453,10 +462,7 @@ export class WhatsAppSession {
 
     if (code === DisconnectReason.loggedOut && linked) {
       await this.#resetAuth();
-      this.#platform.setStatus(
-        'needs_pairing',
-        'logged out by WhatsApp; pair again'
-      );
+      this.#platform.setStatus('needs_pairing', LOGGED_OUT, 'logged_out');
     } else if (fatal) {
       this.#platform.setStatus('error', fatal);
     } else if (code === DisconnectReason.restartRequired) {
@@ -478,7 +484,7 @@ export class WhatsAppSession {
     await this.#resetAuth();
 
     if (this.#pairingOpen()) {
-      this.#platform.setStatus('needs_pairing', 'waiting for a new QR code');
+      this.#platform.setStatus('needs_pairing', NEW_QR, 'pairing');
       this.#scheduleConnect(this.timing.unlinkedRetryMs);
 
       return;
@@ -547,7 +553,7 @@ export class WhatsAppSession {
   }
 
   /**
-   * Wipes the session and starts a fresh one.
+   * Wipes the session and starts a fresh one, which no phone is linked to.
    *
    * @returns {Promise<void>}
    */
@@ -582,10 +588,7 @@ export class WhatsAppSession {
       ) {
         this.#pairingCode = await sock.requestPairingCode(phone);
         this.#wantCodeFor = phone;
-        this.#platform.setStatus(
-          'needs_pairing',
-          'enter the pairing code in WhatsApp > Linked devices > Link with phone number'
-        );
+        this.#platform.setStatus('needs_pairing', ENTER_CODE, 'pairing');
 
         return;
       }

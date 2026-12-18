@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
+import { channelActions } from '../../lib/channel-actions.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -15,15 +16,36 @@ import { ChannelForm } from './channel-form.mjs';
 import { GroupPicker } from './group-picker.mjs';
 import { PairingPanel } from './pairing-panel.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @import {
+ *   ChannelAction,
+ *   ChannelActions,
+ *   ChannelButton,
+ *   Markup,
+ * } from '../../types.d.ts'
+ */
 
 /** @typedef {null | 'edit' | 'pair' | 'groups' | 'test'} ChannelDialog */
+
+/**
+ * Whether an action opens one of the card's dialogs instead of calling the
+ * API.
+ *
+ * @param {ChannelAction} action - The action
+ * @returns {action is 'pair' | 'groups' | 'test' | 'edit'} True for pair,
+ * pick a group, test message and edit
+ */
+const opensDialog = action =>
+  action === 'pair' ||
+  action === 'groups' ||
+  action === 'test' ||
+  action === 'edit';
 
 /**
  * Connects, disconnects or unlinks a channel (unlinking asks first).
  *
  * @param {string} channelId - The channel
- * @param {'connect' | 'disconnect' | 'logout'} action - What to do
+ * @param {'connect' | 'disconnect' | 'unlink'} action - What to do
  * @returns {Promise<boolean>} False when the user backed out
  */
 const runChannelAction = async (channelId, action) => {
@@ -86,41 +108,72 @@ const ChannelDetails = ({ channel }) =>
   <//>`;
 
 /**
- * Connect or disconnect, depending on the connection state of an enabled
- * channel.
+ * The card's buttons for the actions that apply to the channel now, the next
+ * step as the primary one.
  *
  * @param
- * {{ channel: any, state: string, run: (action: 'connect' | 'disconnect' | 'logout') => Promise<void> }}
- * props - The channel, its state and the action runner
- * @returns {Markup} The button, or nothing for a disabled channel
+ * {{ next: ChannelButton | null, more: ChannelButton[], run: (action: ChannelAction) => Promise<void> }}
+ * props - The next step, the other actions and what runs one
+ * @returns {Markup} The buttons, or nothing when none applies
  */
-const ConnectionButton = ({ channel, state, run }) => {
-  if (!channel.enabled) {
+const StateActions = ({ next, more, run }) => {
+  if (!next && more.length === 0) {
     return null;
   }
 
-  return state === 'connected' || state === 'connecting'
-    ? html`<${ActionButton} class="small" onClick=${() => run('disconnect')}
-        >Disconnect<//
-      >`
-    : html`<${ActionButton} class="small" onClick=${() => run('connect')}
-        >Connect<//
-      >`;
+  return html`<div class="row">
+    ${
+      next
+        ? html`<${ActionButton}
+            class="small primary"
+            onClick=${() => run(next.action)}
+            >${next.label}<//
+          >`
+        : null
+    }
+    ${more.map(
+      button =>
+        html`<${ActionButton} class="small" onClick=${() => run(button.action)}
+          >${button.label}<//
+        >`
+    )}
+  </div>`;
 };
 
 /**
- * The buttons of a channel card.
+ * The buttons of a channel card: what its state allows (see
+ * `channelActions`), then disable, edit (unless editing is the next step
+ * already) and remove.
  *
  * @param
- * {{ channel: any, state: string, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void }}
- * props - The channel, its state, a dialog opener and what to do after a change
+ * {{ channel: any, actions: ChannelActions, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void }}
+ * props - The channel, its actions, a dialog opener and what to do after a
+ * change
  * @returns {Markup} The button row
  */
-const ChannelControls = ({ channel, state, onOpen, onChanged }) => {
+const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
   const path = encodeURIComponent(channel.id);
-  const whatsapp = channel.platform === 'whatsapp';
-  /** @param {'connect' | 'disconnect' | 'logout'} action - What to do */
+  /** Enables or disables the channel. */
+  const toggle = async () => {
+    await api.patch(`/messaging/channels/${path}`, {
+      enabled: !channel.enabled,
+    });
+    onChanged();
+  };
+  /** @param {ChannelAction} action - What to do */
   const run = async action => {
+    if (action === 'enable') {
+      await toggle();
+
+      return;
+    }
+
+    if (opensDialog(action)) {
+      onOpen(action);
+
+      return;
+    }
+
     const done = await runChannelAction(channel.id, action);
     if (done) {
       onChanged();
@@ -142,37 +195,23 @@ const ChannelControls = ({ channel, state, onOpen, onChanged }) => {
     toast('Channel removed.', 'ok');
     onChanged();
   };
-  /** Enables or disables the channel. */
-  const toggle = async () => {
-    await api.patch(`/messaging/channels/${path}`, {
-      enabled: !channel.enabled,
-    });
-    onChanged();
-  };
 
-  return html`<div class="row">
-    ${whatsapp ? html`<button type="button" class="small" onClick=${() => onOpen('pair')}>Pair</button>` : null}
-    <button type="button" class="small" onClick=${() => onOpen('groups')}>
-      Pick group
-    </button>
-    <button type="button" class="small" onClick=${() => onOpen('test')}>
-      Test message
-    </button>
-    <${ConnectionButton} channel=${channel} state=${state} run=${run} />
-    ${whatsapp && state === 'connected' ? html`<${ActionButton} class="small" onClick=${() => run('logout')}>Unlink<//>` : null}
+  // The state's actions and the channel's own (disable, edit, remove) are two
+  // groups, so the second wraps as a whole when both do not fit on one line;
+  // `end` keeps it at the right of its own line, as the spacer does on one.
+  return html`<div class="row end">
+    <${StateActions} next=${actions.next} more=${actions.more} run=${run} />
     <span class="spacer"></span>
-    <${ActionButton} class="small" onClick=${toggle}
-      >${channel.enabled ? 'Disable' : 'Enable'}<//
-    >
-    <button type="button" class="small" onClick=${() => onOpen('edit')}>
-      Edit
-    </button>
-    <${ActionButton}
-      class="small danger"
-      onClick=${remove}
-      label=${`Remove ${channel.id}`}
-      ><${Icon} name="trash"
-    /><//>
+    <div class="row">
+      ${channel.enabled ? html`<${ActionButton} class="small" onClick=${toggle}>Disable<//>` : null}
+      ${actions.next?.action === 'edit' ? null : html`<button type="button" class="small" onClick=${() => onOpen('edit')}>Edit</button>`}
+      <${ActionButton}
+        class="small danger"
+        onClick=${remove}
+        label=${`Remove ${channel.id}`}
+        ><${Icon} name="trash"
+      /><//>
+    </div>
   </div>`;
 };
 
@@ -217,7 +256,7 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
       rows=${3}
     />
     <p class="muted small">
-      Sent to the channel's group${channel.group ? '' : ' (pick one first)'}.
+      Sent to the channel's group, <code>${channel.group}</code>.
     </p>
     <${DialogActions} onCancel=${onClose} label="Send" />
   <//>`;
@@ -225,7 +264,9 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
 
 /**
  * One configured channel (as listed by GET /messaging/channels, status
- * included): connect/disconnect, pairing, test message, group, edit and remove.
+ * included), with the actions its state and platform allow: the next step
+ * (pair, pick a group, connect, enable, or a new token) as the primary
+ * button with a hint, the others beside it, then edit and remove.
  *
  * @param {{ channel: any, allIds: string[], onChanged: () => void }} props
  * - The channel, every channel id in use, and what to do after a change
@@ -234,6 +275,11 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
 export const ChannelCard = ({ channel, allIds, onChanged }) => {
   const [dialog, setDialog] = useState(/** @type {ChannelDialog} */ (null));
   const state = channel.status ?? (channel.enabled ? 'unknown' : 'disabled');
+  const actions = channelActions(channel);
+  // The hint says what the next step does, which the status detail (such
+  // as "pair from the dashboard") only repeats. An error's detail stays, and
+  // so does an open pairing window's, which says how far it got.
+  const note = actions.hint ?? channel.detail;
   /** Closes the open dialog. */
   const close = () => setDialog(null);
   /** Closes the dialog and reloads the channels. */
@@ -247,11 +293,11 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
     subtitle=${html`${platformLabel(channel.platform)} · <code>${channel.id}</code>`}
     aside=${html`<${StateBadge} state=${state} />`}
   >
-    ${channel.detail ? html`<p class="muted small">${channel.detail}</p>` : null}
+    ${note ? html`<p class="muted small">${note}</p>` : null}
     <${ChannelDetails} channel=${channel} />
     <${ChannelControls}
       channel=${channel}
-      state=${state}
+      actions=${actions}
       onOpen=${setDialog}
       onChanged=${onChanged}
     />
