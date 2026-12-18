@@ -1,4 +1,7 @@
-/** How long `waitUntil` polls before it gives up. */
+/**
+ * How long a test waits on another process before it gives up, whether it
+ * polls with `waitUntil` or waits for the process to say it is ready.
+ */
 export const WAIT_TIMEOUT_MS = 15_000;
 
 /** Pause between two `waitUntil` polls. */
