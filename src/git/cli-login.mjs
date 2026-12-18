@@ -124,7 +124,8 @@ export const cliLoginFlow = (hostType, host, apiUrl = null) => ({
   kind: 'device',
   authKind: 'cli_login',
   tty: false,
-  urlHosts: [new URL(`https://${host}`).hostname],
+  urlHosts: [new URL(`https://${host}`).host],
+  exactHost: true,
   userCodeAfter: /one-time code/i,
   userCode: /\b[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})?\b/,
   success: /Authentication complete|Logged in/i,
@@ -485,6 +486,10 @@ export const startCliLogin = async (host, input, options = {}) => {
   const cli = cliFor(input.hostType);
   if (cli === 'gh' && input.clientId) {
     throw invalid('gh signs in with its own app: leave the client id out');
+  }
+
+  if (input.clientId?.startsWith('-')) {
+    throw invalid('a glab client id cannot start with a dash');
   }
 
   const flow = cliLoginFlow(input.hostType, input.host, input.apiUrl);

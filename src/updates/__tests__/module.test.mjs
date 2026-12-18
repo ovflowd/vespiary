@@ -8,12 +8,27 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createUpdatesModule } from '../index.mjs';
+import { createUpdatesModule, defaultUpdatesDeps } from '../index.mjs';
 import { UpdatesRunner } from '../runner.mjs';
 import { deleteRequest, getRequest } from '../state.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+
+it('refuses redirects on advisory and release lookups', async t => {
+  const redirects = /** @type {unknown[]} */ ([]);
+  /** @type {typeof fetch} */
+  const fetcher = async (_url, init) => {
+    redirects.push(init?.redirect);
+    return Response.json({});
+  };
+  t.mock.method(globalThis, 'fetch', fetcher);
+  const deps = defaultUpdatesDeps();
+  await deps.fetchJson('https://api.osv.dev/v1/vulns/GHSA-test');
+  await deps.postJson('https://api.osv.dev/v1/querybatch', {});
+  await deps.fetchResponse('https://api.github.com/releases');
+  assert.deepEqual(redirects, ['error', 'error', 'error']);
+});
 
 describe('updates module', () => {
   /** @type {TestDaemon} */

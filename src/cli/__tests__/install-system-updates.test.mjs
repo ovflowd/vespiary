@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  realpath,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -35,7 +42,12 @@ describe('install system-updates', () => {
   });
 
   it('runs the helper only with a binary root alone may replace', async () => {
-    await assert.doesNotReject(assertRootOwned('/'));
+    const root = await stat('/');
+    if (root.uid === 0 && (root.mode & 0o022) === 0) {
+      await assert.doesNotReject(assertRootOwned('/'));
+    } else {
+      await assert.rejects(assertRootOwned('/'), /is not root's alone/);
+    }
 
     if (ROOT) {
       return;

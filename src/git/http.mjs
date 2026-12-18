@@ -55,6 +55,7 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
   let response;
   try {
     response = await fetchFn(url, {
+      redirect: 'error',
       method: request.method ?? 'GET',
       headers,
       body,

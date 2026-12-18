@@ -1,5 +1,6 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
+import { may } from '#services/permissions.mjs';
 
 import {
   DELIVERY_RETRY_MS,
@@ -178,9 +179,28 @@ const privateRoutes = (person, runtimes) => {
  * still reach them later
  */
 const dmPerson = async (deps, person, message, runtimes) => {
+  let project;
+  if (message.kind === 'approval') {
+    if (!message.ref) {
+      return 'refused';
+    }
+    const approval = await deps.services.approvals.get(message.ref);
+    project = await deps.services.approvals.projectOf(approval);
+  }
+
   let failed = false;
 
   for (const runtime of privateRoutes(person, runtimes)) {
+    if (
+      message.kind === 'approval' &&
+      !may(person, 'approve', {
+        project,
+        chatKind: 'dm',
+        channelId: runtime.id,
+      })
+    ) {
+      continue;
+    }
     const outcome = await dmOn(deps, runtime, person, message);
 
     if (outcome === 'sent') {

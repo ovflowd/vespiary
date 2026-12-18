@@ -19,6 +19,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { createClusterModule } from '../../index.mjs';
 import { getTunnelHub } from '../../tunnel-hub.mjs';
 import { FILE_LIMITS } from '../constants.mjs';
+import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles, fetchAccess } from '../primary.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -198,6 +199,11 @@ describe('node files on the primary', () => {
     );
 
     const lsBody = await ls.json();
+    if (!supportsAnchoredWalk()) {
+      assert.equal(ls.status, 403);
+      assert.equal(lsBody.error.code, 'E_FORBIDDEN');
+      return;
+    }
 
     assert.deepEqual(
       lsBody.entries.map((/** @type {any} */ e) => e.path),
@@ -266,6 +272,10 @@ describe('node files on the primary', () => {
       path: 'hello.txt',
     });
 
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(fetched, { code: 'E_FORBIDDEN' });
+      return;
+    }
     assert.equal(fetched.status, 'fetched');
     assert.equal(fetched.sha256, sha('hello world'));
     assert.match(fetched.text, /untrusted/);
@@ -279,6 +289,10 @@ describe('node files on the primary', () => {
     const args = { node: nodeId, root: 'docs', path: 'plan.md' };
     const asked = await run(d, 'node_fetch', args);
 
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(asked, { code: 'E_FORBIDDEN' });
+      return;
+    }
     assert.equal(asked.status, 'pending');
 
     const early = await run(d, 'node_fetch', {
@@ -333,6 +347,10 @@ describe('node files on the primary', () => {
     const args = { node: nodeId, root: 'inbox', source: 'outgoing/report.txt' };
     const asked = await run(d, 'node_put', args);
 
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(asked, { code: 'E_FORBIDDEN' });
+      return;
+    }
     assert.equal(asked.status, 'pending');
 
     const pending = await d.services.approvals.get(asked.ref);
@@ -413,7 +431,7 @@ describe('node files on the primary', () => {
         root: 'outbox',
         path: 'hello.txt',
       },
-      { status: 'pending' }
+      supportsAnchoredWalk() ? { status: 'pending' } : { code: 'E_FORBIDDEN' }
     );
     await expectRun(
       d,
@@ -434,7 +452,12 @@ describe('node files on the primary', () => {
 
     const listed = await run(d, 'nodes_files_list', {});
 
-    assert.match(listed.text, /outbox \(outbox\)/);
+    assert.match(
+      listed.text,
+      supportsAnchoredWalk()
+        ? /outbox \(outbox\)/
+        : /outbox .*unavailable: .*Linux/
+    );
   });
 
   it('tells a member, reached from its own dashboard, from a satellite that is offline', async () => {
@@ -538,7 +561,12 @@ describe('node files over the tunnel', () => {
       { what: 'the satellite to mirror files' }
     );
 
-    const listing = await files.look('laptop', 'files.ls', { root: 'outbox' });
+    const look = files.look('laptop', 'files.ls', { root: 'outbox' });
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(look, { code: 'E_FORBIDDEN' });
+      return;
+    }
+    const listing = await look;
 
     assert.deepEqual(
       listing.entries.map((/** @type {any} */ e) => e.path),

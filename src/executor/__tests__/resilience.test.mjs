@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -456,6 +457,46 @@ describe('executor resilience', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     const usage = await h.services.usage.summary({ jobId: job.id });
     assert.equal(usage[0]?.inputTokens, 1500, 'usage is counted once');
+  });
+
+  it('cleans up an orphan with missing start times and a reused recorded pid', async t => {
+    const h = await createExecutorHarness();
+    const file = join(h.paths.home, 'agent.pid');
+    const job = await enqueueJob(
+      h,
+      { FAKE_AGENT_PIDFILE: file, FAKE_AGENT_SLEEP_MS: '20000' },
+      { maxAttempts: 1 }
+    );
+    const executor = h.executor();
+    const unrelated = spawn(
+      process.execPath,
+      ['-e', 'setTimeout(()=>{},30000)'],
+      { detached: true, stdio: 'ignore', env: {} }
+    );
+    t.after(async () => {
+      unrelated.kill();
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const info = await agentOf(h, job.id);
+    await waitUntil(() => pathExists(file), { what: 'agent startup' });
+    const pid = await readFile(file, 'utf8');
+    await writeFile(
+      h.paths.job(job.id).pidfile,
+      JSON.stringify({
+        ...info,
+        startTime: null,
+        agentPid: unrelated.pid,
+        agentStartTime: null,
+      })
+    );
+    process.kill(info.pid, 'SIGKILL');
+    await waitForState(h.services, job.id, ['failed', 'parked']);
+    await waitUntil(async () => !isAlive(Number(pid)), {
+      what: 'orphan cleanup',
+    });
+    assert.ok(unrelated.pid && isAlive(unrelated.pid));
   });
 
   it('stops the agent a dead wrapper left running', async t => {

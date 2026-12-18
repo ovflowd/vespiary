@@ -20,7 +20,8 @@ export const hostName = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/, 'a host name such as github.com');
+  .regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?$/, 'a host name such as github.com')
+  .refine(host => Number(host.split(':')[1] ?? 0) <= 65535, 'invalid port');
 
 export const label = z.string().trim().min(1).max(64);
 export const apiUrl = z.url({ protocol: /^https?$/ }).max(500);

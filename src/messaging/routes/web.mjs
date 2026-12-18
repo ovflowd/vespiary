@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 
 import { authOf, validate } from '#api/helpers.mjs';
 import {
@@ -289,9 +289,18 @@ const getUpload = async (ctx, request, reply) => {
     throw missing;
   }
 
+  let file;
   try {
-    await stat(upload.path);
+    file = await open(
+      upload.path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    const info = await file.stat();
+    if (!info.isFile()) {
+      throw missing;
+    }
   } catch {
+    await file?.close();
     throw missing;
   }
 
@@ -309,7 +318,7 @@ const getUpload = async (ctx, request, reply) => {
   reply.header('content-security-policy', "sandbox; default-src 'none'");
   reply.type(inline ? upload.mime : 'application/octet-stream');
 
-  return reply.send(createReadStream(upload.path));
+  return reply.send(file.createReadStream());
 };
 
 /**

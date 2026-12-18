@@ -782,6 +782,10 @@ describe('the helper’s downloads', () => {
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'vespiary-download-'));
     server = createServer((request, response) => {
+      if (request.url === '/redirect') {
+        response.writeHead(307, { location: '/ok' }).end();
+        return;
+      }
       if (request.url === '/missing') {
         response.writeHead(404).end();
 
@@ -802,6 +806,13 @@ describe('the helper’s downloads', () => {
   after(async () => {
     server.close();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('refuses redirects during privileged downloads', async () => {
+    await assert.rejects(
+      downloadFile(`${base}/redirect`, join(dir, 'redirect'), 100),
+      /redirect/
+    );
   });
 
   it('writes a new file only its owner reads, and refuses one too large or not there', async () => {

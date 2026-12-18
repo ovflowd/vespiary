@@ -165,6 +165,40 @@ describe('git routes', () => {
     );
   });
 
+  it('keeps device codes between tokens with identical labels separate', async () => {
+    const first = await d.services.tokens.create({
+      label: 'same',
+      role: 'admin',
+    });
+    const second = await d.services.tokens.create({
+      label: 'same',
+      role: 'admin',
+    });
+    const start = await d.httpFetch('/api/v1/git/device', {
+      token: first.token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        label: 'separate',
+        host: 'gitlab.example.com',
+        hostType: 'gitlab',
+        clientId: 'app',
+      }),
+    });
+    assert.equal(start.status, 201);
+    const session = /** @type {any} */ (await start.json());
+    const path = `/api/v1/git/device/${session.id}`;
+    const foreign = await d.httpFetch(`${path}/qr`, { token: second.token });
+    assert.equal(foreign.status, 404);
+    assert.equal(start.headers.get('cache-control'), 'no-store');
+    const poll = await d.httpFetch(`${path}/poll`, {
+      method: 'POST',
+      token: first.token,
+    });
+    assert.equal(poll.headers.get('cache-control'), 'no-store');
+    await d.httpFetch(path, { method: 'DELETE', token: first.token });
+  });
+
   it("draws a device sign-in's link as a QR code for the one who started it, never cached", async () => {
     const started = await call('/git/device', {
       method: 'POST',
@@ -212,14 +246,8 @@ describe('git routes', () => {
         method: 'POST',
         body: { label, host: on, hostType: 'github', clientId: 'app' },
       });
-      const refused = await d.adminFetch(
-        `/api/v1/git/device/${device.body.id}/qr`
-      );
-      assert.equal(refused.status, 409, on);
-      const answer = await refused.text();
-      assert.ok(answer.includes(`not on ${on}:`), answer);
-      assert.doesNotMatch(answer, shown);
-      await call(`/git/device/${device.body.id}`, { method: 'DELETE' });
+      assert.equal(device.status, 400, on);
+      assert.doesNotMatch(JSON.stringify(device.body), shown);
     }
   });
 

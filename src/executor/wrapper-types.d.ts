@@ -24,7 +24,7 @@ export interface PidInfo {
   pid: number;
   startTime: number | null;
   attempt?: string;
-  /** The agent (leader of its own process group). */
+  /** The leader supervising the agent’s process group. */
   agentPid?: number | null;
   agentStartTime?: number | null;
 }

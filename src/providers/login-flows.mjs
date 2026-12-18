@@ -135,6 +135,7 @@ export const COPILOT_LOGIN_FLOWS = Object.freeze([
     tty: false,
     prepare: prepareCopilotLogin,
     urlHosts: ['github.com'],
+    exactHost: true,
     userCodeAfter: /enter (?:the )?code/i,
     userCode: /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/,
     failures: [],

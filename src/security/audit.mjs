@@ -99,6 +99,7 @@ const reportAudit = async ({ url, token, entry, fetch: fetchImpl = fetch }) => {
     const response = await fetchImpl(
       new URL('/api/v1/security/gate/audit', url),
       {
+        redirect: 'error',
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,

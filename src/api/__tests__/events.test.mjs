@@ -71,7 +71,12 @@ describe('SSE events', () => {
       data: { level: 'info', kind: 'test', text: 'one' },
     });
     await d.services.eventsLog.append('alert', {
-      data: { level: 'info', kind: 'test', text: 'two' },
+      data: {
+        level: 'info',
+        kind: 'test',
+        text: 'two',
+        error: 'Bearer hidden123',
+      },
     });
     const recent = await d.services.eventsLog.recent({
       limit: 2,
@@ -91,7 +96,7 @@ describe('SSE events', () => {
       data: { state: 'idle' },
     });
     await d.services.eventsLog.append('alert', {
-      data: { level: 'warn', kind: 'test', text: 'three' },
+      data: { level: 'warn', kind: 'test', text: 'three', token: 'hidden123' },
     });
     await d.services.eventsLog.append('alert', {
       data: { level: 'warn', kind: 'test', text: 'four' },
@@ -101,6 +106,7 @@ describe('SSE events', () => {
       events.map(event => event.data.data.text),
       ['two', 'three', 'four']
     );
+    assert.doesNotMatch(JSON.stringify(events), /hidden123/);
     assert.equal(events[0]?.event, 'alert');
     assert.equal(events[0]?.id, String(recent[0]?.id));
     assert.equal(events[0]?.data.type, 'alert');

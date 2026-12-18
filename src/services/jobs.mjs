@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { conflict, notFound } from '#core/errors.mjs';
 import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   CLEAR_EVENT_IDS,
@@ -292,7 +293,10 @@ const readResult = async (deps, id) => {
  */
 const progress = async (deps, id, text, actor) => {
   const job = await get(deps, id);
-  const line = text.replaceAll(/\s+/g, ' ').trim().slice(0, PROGRESS_TEXT_MAX);
+  const line = scrubText(text, Infinity)
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, PROGRESS_TEXT_MAX);
 
   if (!line) {
     return;

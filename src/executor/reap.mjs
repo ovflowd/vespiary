@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { REAP_POLL_MS } from './constants.mjs';
 import { readPid } from './job-files.mjs';
-import { isProcessAlive, signalGroup } from './proc.mjs';
+import { verifiedProcess, signalGroup } from './proc.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
@@ -41,7 +41,7 @@ const aliveLeaders = async groups => {
   /** @type {number[]} */
   const alive = [];
   for (const [pid, start] of groups) {
-    const up = await isProcessAlive(pid, start);
+    const up = await verifiedProcess(pid, start);
     if (up) {
       alive.push(pid);
     }

@@ -1,4 +1,5 @@
 import { truncate } from '#core/text.mjs';
+import { publicEventData } from '#services/logs.mjs';
 
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
 import {
@@ -71,7 +72,7 @@ const levelOf = ({ hub }) =>
  * @returns {Promise<void>}
  */
 const onAlert = async (deps, event) => {
-  const data = /** @type {Record<string, any>} */ (event.data);
+  const data = /** @type {Record<string, any>} */ (publicEventData(event.data));
   const name = String(data.level ?? 'warn');
   const alertLevel = Object.hasOwn(ALERT_LEVELS, name)
     ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]

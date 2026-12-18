@@ -475,7 +475,7 @@ describe('MCP server', () => {
     const worker = await connect(d.url, scoped.token);
     try {
       await ok(worker, 'report_progress', {
-        text: 'tests green, writing docs',
+        text: 'tests green, writing docs Bearer dummy123',
       });
       const other = await call(worker, 'report_progress', {
         text: 'x',
@@ -494,7 +494,11 @@ describe('MCP server', () => {
       const json = await ok(clients.observer, 'get_live_status', {
         format: 'json',
       });
-      assert.equal(json.data.running[0].progress, 'tests green, writing docs');
+      assert.doesNotMatch(live.text, /dummy123/);
+      assert.equal(
+        json.data.running[0].progress,
+        'tests green, writing docs Bearer [redacted]'
+      );
       assert.equal(json.data.leader.nodeId, nodeId);
 
       const files = d.daemon.ctx.paths.job(job.id);

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   CLAUDE_LOGIN_FLOWS,
   CODEX_LOGIN_FLOWS,
+  COPILOT_LOGIN_FLOWS,
   GROK_LOGIN_FLOWS,
 } from '../login-flows.mjs';
 import { plainText, readLoginOutput } from '../login-output.mjs';
@@ -19,6 +20,14 @@ const [codex] = /** @type {LoginFlow[]} */ (CODEX_LOGIN_FLOWS);
 const [grok] = /** @type {LoginFlow[]} */ (GROK_LOGIN_FLOWS);
 
 describe('reading sign-in output', () => {
+  it('rejects Copilot device links on unrelated subdomains', () => {
+    const [flow] = /** @type {LoginFlow[]} */ (COPILOT_LOGIN_FLOWS);
+    assert.equal(
+      readLoginOutput(flow, 'https://pages.github.com/login/device').url,
+      null
+    );
+  });
+
   it('drops escape sequences and control characters', () => {
     assert.equal(
       plainText('\u001b[94mhttps://x\u001b[0m\r\n\u001b]0;title\u0007a\u0008b'),

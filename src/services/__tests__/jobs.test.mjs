@@ -40,11 +40,23 @@ for (const driver of DRIVERS) {
         code: 'E_NOT_FOUND',
       });
 
-      await t.services.jobs.progress(job.id, '  step 1\n of 3 ', {
-        by: 'agent',
-      });
+      await t.services.jobs.progress(
+        job.id,
+        '  step 1\n of 3 Bearer dummy123 ',
+        {
+          by: 'agent',
+        }
+      );
       const [progress] = t.eventsOf('job.progress');
-      assert.equal(progress?.data.text, 'step 1 of 3');
+      assert.equal(progress?.data.text, 'step 1 of 3 Bearer [redacted]');
+      for (const type of ['alert', 'job.failed']) {
+        const event = await t.services.eventsLog.append(type, {
+          data: { text: 'Bearer dummy123', error: 'Bearer dummy123' },
+        });
+        assert.doesNotMatch(JSON.stringify(event), /dummy123/);
+      }
+      const rows = await t.store.all('SELECT data FROM events');
+      assert.doesNotMatch(JSON.stringify(rows), /dummy123/);
 
       const leased = await t.services.queue.lease({ nodeId: 'n1' });
       await t.services.queue.complete(job.id, String(leased?.leaseToken), {});

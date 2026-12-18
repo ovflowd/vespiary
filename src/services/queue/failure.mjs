@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   ACTIVE_STATES_SQL,
@@ -121,7 +122,7 @@ export const applyFailure = async (deps, row, failure) => {
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
-  const error = failure.error.slice(0, JOB_ERROR_MAX);
+  const error = scrubText(failure.error, Infinity).slice(0, JOB_ERROR_MAX);
   const outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
   const change = failureChange(deps, row, {
     outcome,

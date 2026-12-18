@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 
 import { pathExists } from '#core/fs.mjs';
 
@@ -38,6 +39,43 @@ const waitForExit = async child => {
   } catch (error) {
     return spawnFailure(error);
   }
+};
+
+/**
+ * Keeps agent environment variables out of the supervising Node process.
+ *
+ * @param {SpawnOptions} spawnOptions - Working directory and streams
+ * @returns {ChildProcess} The detached group leader
+ */
+const startLeader = spawnOptions => {
+  const leader = fileURLToPath(new URL('./group-leader.mjs', import.meta.url));
+  const stdio = Array.isArray(spawnOptions.stdio) ? spawnOptions.stdio : [];
+  return spawn(process.execPath, [leader], {
+    cwd: spawnOptions.cwd,
+    env: {},
+    detached: true,
+    stdio: [...stdio, 'ipc'],
+  });
+};
+
+/**
+ * Sends launch details over the private channel and collects command status.
+ *
+ * @param {ChildProcess} leader - Detached wrapper child
+ * @param {string} command - Executable
+ * @param {string[]} args - Arguments
+ * @param {NodeJS.ProcessEnv | undefined} env - Command environment
+ * @returns {Promise<ChildExit>} Command or supervisor failure
+ */
+const runLeader = async (leader, command, args, env) => {
+  /** @type {ChildExit | undefined} */
+  let result;
+  leader.once('message', message => {
+    result = /** @type {ChildExit} */ (message);
+  });
+  leader.send({ command, args, env }, () => {});
+  const exit = await waitForExit(leader);
+  return result ?? exit;
 };
 
 /**
@@ -123,7 +161,7 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
      */
     async run(command, args, spawnOptions, onStart) {
       try {
-        current = spawn(command, args, { ...spawnOptions, detached: true });
+        current = startLeader(spawnOptions);
       } catch (error) {
         return spawnFailure(error);
       }
@@ -133,7 +171,7 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
       }
 
       onStart?.(current);
-      const exit = await waitForExit(current);
+      const exit = await runLeader(current, command, args, spawnOptions.env);
       current = null;
 
       return exit;

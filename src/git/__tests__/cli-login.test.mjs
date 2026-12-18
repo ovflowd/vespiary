@@ -14,12 +14,18 @@ import { describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { cliLoginDir, startCliLogin, sweepCliLogins } from '#git/cli-login.mjs';
+import {
+  cliLoginFlow,
+  cliLoginDir,
+  startCliLogin,
+  sweepCliLogins,
+} from '#git/cli-login.mjs';
 import { checkCliLogin } from '#git/cli-sessions.mjs';
 import { httpsToken } from '#git/credentials.mjs';
 import { createDeviceFlows } from '#git/device.mjs';
 import { accountInput } from '#git/inputs.mjs';
 import { jobTools } from '#git/job-tools.mjs';
+import { readLoginOutput } from '#providers/login-output.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
@@ -320,6 +326,10 @@ describe('git sign-in with gh or glab', () => {
     try {
       const first = await devices.start('admin', input);
       await settle(devices, first.id);
+      await assert.rejects(
+        devices.start('admin', { ...input, host: 'another.example' }),
+        { code: 'E_CONFLICT' }
+      );
       const [old] = await logins(home);
       await behave(home, { token: 'gho_second_token' });
       const second = await devices.start('admin', input);
@@ -435,6 +445,15 @@ describe('git sign-in with gh or glab', () => {
     }
   });
 
+  it('pins git verification links to the configured host and port', () => {
+    const flow = cliLoginFlow('gitlab', 'lab.example:8443');
+    const output = readLoginOutput(
+      flow,
+      'https://lab.example:8443/device https://other.lab.example/device https://lab.example:1234/device'
+    );
+    assert.equal(output.url, 'https://lab.example:8443/device');
+  });
+
   it('passes glab the API host and a client id for self-managed GitLab', async () => {
     await using t = await createTestServices();
     const home = await makeHome({ token: 'glab-oauth-token' });
@@ -450,6 +469,16 @@ describe('git sign-in with gh or glab', () => {
           clientId: 'Iv1.abc',
         }),
         { code: 'E_INVALID', message: /gh signs in with its own app/ }
+      );
+      await assert.rejects(
+        devices.start('admin', {
+          label: 'invalid',
+          host: 'gitlab.example.com',
+          hostType: 'gitlab',
+          method: 'cli',
+          clientId: '--help',
+        }),
+        { code: 'E_INVALID' }
       );
       const start = await devices.start('admin', {
         label: 'lab',
@@ -522,7 +551,18 @@ describe('git sign-in with gh or glab', () => {
     };
 
     const cancelled = await signedInRun();
-    const outcome = await checkCliLogin(deps, input, cancelled, () => false);
+    const list = t.services.git.listAccounts;
+    let wanted = true;
+    t.services.git.listAccounts = async () => {
+      wanted = false;
+      return list();
+    };
+    const pending = checkCliLogin(deps, input, cancelled, () => wanted);
+    const competing = await checkCliLogin(deps, input, cancelled, () => wanted);
+    assert.equal(competing.state, 'waiting');
+    const outcome = await pending;
+    t.services.git.listAccounts = list;
+    assert.equal(wanted, false);
     assert.deepEqual(outcome, { state: 'waiting' });
     const none = await t.services.git.listAccounts();
     assert.deepEqual(none, []);

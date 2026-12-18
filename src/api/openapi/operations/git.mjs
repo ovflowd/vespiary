@@ -79,7 +79,7 @@ const ACCOUNTS = [
     id: 'startGitDevice',
     tag: 'Git',
     summary: 'Start a device sign-in',
-    description: `Answers the code and the link to enter it at; a 400 when the host gives no https link. \`method: cli\` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. ${DEVICE_OWNER}`,
+    description: `Answers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. \`method: cli\` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. ${DEVICE_OWNER}`,
     roles: ADMIN,
     body: deviceBody,
     status: 201,

@@ -25,13 +25,28 @@ import {
  * The account of a label, if there is one.
  *
  * @param {Pick<Services, 'git'>} services - The accounts
- * @param {string} label - The label
+ * @param {DeviceStart} input - The sign-in and label
  * @returns {Promise<GitAccountRecord | undefined>} The account
  */
-export const accountNamed = async (services, label) => {
+export const accountNamed = async (services, input) => {
   const accounts = await services.git.listAccounts();
+  const existing = accounts.find(account => account.label === input.label);
 
-  return accounts.find(account => account.label === label);
+  if (
+    existing &&
+    (existing.host !== input.host ||
+      existing.hostType !== input.hostType ||
+      existing.apiUrl !== (input.apiUrl ?? null) ||
+      (existing.method === 'oauth' &&
+        input.method !== 'cli' &&
+        existing.clientId !== input.clientId))
+  ) {
+    throw conflict(
+      `git account ${input.label} belongs to another host or app; pick another label`
+    );
+  }
+
+  return existing;
 };
 
 /**
@@ -45,7 +60,7 @@ export const accountNamed = async (services, label) => {
  * the code
  */
 export const openCliLogin = async (deps, input, waitMs) => {
-  const existing = await accountNamed(deps.services, input.label);
+  const existing = await accountNamed(deps.services, input);
   if (existing && existing.method !== 'cli') {
     throw conflict(
       `git account ${input.label} is not a gh or glab sign-in; pick another label`
@@ -64,11 +79,16 @@ export const openCliLogin = async (deps, input, waitMs) => {
  * @param {CliSessionDeps} deps - The accounts and the home
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - The CLI that signed in
- * @param {string} token - The token it holds
- * @returns {Promise<string>} The account id
+ * @param {{token:string,claim:()=>boolean}} grant - Token and write claim
+ * @returns {Promise<string|null>} The account id unless cancelled
  */
-const storeCliLogin = async ({ services, host }, input, run, token) => {
-  const existing = await accountNamed(services, input.label);
+const storeCliLogin = async (
+  { services, host },
+  input,
+  run,
+  { token, claim }
+) => {
+  const existing = await accountNamed(services, input);
   if (existing && existing.method !== 'cli') {
     throw conflict(
       `git account ${input.label} was added meanwhile and is not a gh or glab sign-in`
@@ -80,8 +100,14 @@ const storeCliLogin = async ({ services, host }, input, run, token) => {
     dir: run.name,
     accessToken: token,
   });
+  let old;
   if (existing) {
-    const old = await cliLoginName(services, existing);
+    old = await cliLoginName(services, existing);
+  }
+  if (!claim()) {
+    return null;
+  }
+  if (existing) {
     const updated = await services.git.updateAccount(existing.id, { secret });
     run.stored = true;
     if (host.home && old && old !== run.name) {
@@ -166,11 +192,13 @@ const settleCliLogin = async (deps, input, run, wanted) => {
       dir: run.dir,
       bin: deps.host[run.cli],
     });
-    if (!wanted()) {
+    const accountId = await storeCliLogin(deps, input, run, {
+      token,
+      claim: wanted,
+    });
+    if (!accountId) {
       return { state: 'waiting' };
     }
-
-    const accountId = await storeCliLogin(deps, input, run, token);
 
     return { state: 'done', accountId };
   } catch (error) {

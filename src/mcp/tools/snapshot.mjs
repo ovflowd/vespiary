@@ -3,6 +3,7 @@ import { startOfUtcDay } from '#core/clock.mjs';
 import { ago } from '#core/time.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
 import { clip, isoTime, jobLine, jobSummary } from './shared.mjs';
@@ -52,7 +53,7 @@ const latestProgress = async (services, active) => {
     });
 
     if (event && typeof event.data.text === 'string') {
-      progress[job.id] = event.data.text;
+      progress[job.id] = scrubText(event.data.text, Infinity);
     }
   }
 

@@ -1,7 +1,7 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
-import { redactDeep } from '#core/logger.mjs';
 
+import { publicEventData, scrubActor, scrubText } from './logs.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -22,11 +22,11 @@ import {
 const toEntry = row => ({
   id: row.id,
   at: Number(row.at),
-  actor: row.actor,
-  via: row.via,
-  action: row.action,
-  target: row.target ?? null,
-  data: fromJson(row.data, {}),
+  actor: scrubActor(row.actor),
+  via: scrubText(row.via, Infinity),
+  action: scrubText(row.action, Infinity),
+  target: row.target ? scrubText(row.target, Infinity) : (row.target ?? null),
+  data: publicEventData(fromJson(row.data, {})),
 });
 
 /**
@@ -47,11 +47,15 @@ const record = async ({ store, clock }, entry) => {
     [
       id,
       clock.now(),
-      entry.actor,
-      entry.via,
-      entry.action,
-      entry.target ?? null,
-      toJson(redactDeep(entry.data ?? {})),
+      scrubActor(entry.actor),
+      scrubText(entry.via, Infinity),
+      scrubText(entry.action, Infinity),
+      entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
+      toJson(
+        publicEventData(
+          /** @type {Record<string,unknown>} */ (entry.data ?? {})
+        )
+      ),
     ]
   );
 

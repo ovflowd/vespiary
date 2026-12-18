@@ -55,10 +55,11 @@ export const assertOauthLabel = (existing, label) => {
  * deps - The accounts and the clock
  * @param {DeviceStart} input - The account
  * @param {any} body - The token response
- * @returns {Promise<string>} The account id
+ * @param {() => boolean} claim - Claims the pending write
+ * @returns {Promise<string|null>} The account id unless cancelled
  */
-export const storeToken = async ({ services, host }, input, body) => {
-  const existing = await accountNamed(services, input.label);
+export const storeToken = async ({ services, host }, input, body, claim) => {
+  const existing = await accountNamed(services, input);
   assertOauthLabel(existing, input.label);
   let clientSecret = input.clientSecret ?? null;
   if (!clientSecret && existing) {
@@ -73,6 +74,9 @@ export const storeToken = async ({ services, host }, input, body) => {
   const expiresAt = body.expires_in
     ? host.now() + Number(body.expires_in) * 1000
     : null;
+  if (!claim()) {
+    return null;
+  }
   if (existing) {
     const updated = await services.git.updateAccount(existing.id, {
       secret,

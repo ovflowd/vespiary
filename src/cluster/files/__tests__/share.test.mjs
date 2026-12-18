@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import {
+import fs, {
   mkdir,
   mkdtempDisposable,
   readFile,
@@ -11,6 +11,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -23,12 +24,13 @@ import {
   HOLD_MS,
   MAX_FETCH_HOLDS,
 } from '../constants.mjs';
+import { supportsAnchoredWalk } from '../directory.mjs';
 import { requireAllowedFetch } from '../held.mjs';
 import { createFileHolds, createFileShare, shareState } from '../share.mjs';
 
 /** @import { FileHolds, FileShare, FilesConfig } from '../types.d.ts' */
 
-const isWindows = process.platform === 'win32';
+const supported = supportsAnchoredWalk();
 
 /**
  * The sha256 of a buffer.
@@ -47,29 +49,6 @@ const sha = data => createHash('sha256').update(data).digest('hex');
  */
 const rejectsWith = (promise, code) =>
   assert.rejects(promise, (/** @type {any} */ error) => error.code === code);
-
-/**
- * Makes a link, or reports that this system may not (Windows without the
- * privilege). Folders become junctions on Windows, as users make them.
- *
- * @param {string} target - What it points to
- * @param {string} path - The link
- * @param {'file' | 'dir'} kind - What the target is
- * @returns {Promise<boolean>} Whether the link exists
- */
-const link = async (target, path, kind) => {
-  try {
-    await symlink(
-      target,
-      path,
-      kind === 'dir' && isWindows ? 'junction' : kind
-    );
-
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * A node's folders in a temp dir: a fake home with an outbox, an inbox, a
@@ -189,6 +168,35 @@ const drop = async (
   });
 };
 
+/**
+ * A refused drop must leave neither a part nor an inbox entry.
+ *
+ * @param {{ share: FileShare, inbox: string, vespiary: string }} node - The fixture
+ * @returns {Promise<void>}
+ */
+const expectRefusedDrop = async node => {
+  await rejectsWith(
+    drop(node.share, { name: 'note.txt', data: Buffer.from('note') }),
+    'E_FORBIDDEN'
+  );
+  await rejectsWith(
+    node.share['files.commit']({
+      root: 'inbox',
+      upload: 'upload-0001',
+      name: 'note.txt',
+      size: 4,
+      sha256: sha('note'),
+    }),
+    'E_FORBIDDEN'
+  );
+  const entries = await readdir(node.inbox);
+  assert.deepEqual(entries, []);
+  await rejectsWith(
+    statFile(join(node.vespiary, 'files', 'staging')),
+    'ENOENT'
+  );
+};
+
 describe('file share manifest', () => {
   it('lists roots with their modes and problems, never their paths', async () => {
     await using node = await setup();
@@ -199,13 +207,20 @@ describe('file share manifest', () => {
 
     assert.equal(manifest.enabled, true);
     assert.equal(manifest.platform, process.platform);
-    assert.equal(byName.outbox.problem, null);
+
     assert.equal(byName.outbox.mode, 'outbox');
     assert.equal(byName.docs.maxFileBytes, 4);
+    assert.ok(!JSON.stringify(manifest).includes(node.home));
+    if (!supported) {
+      for (const root of manifest.roots) {
+        assert.match(root.problem, /Linux with .*proc/);
+      }
+      return;
+    }
+    assert.equal(byName.outbox.problem, null);
     assert.match(byName.gone.problem, /does not exist/);
     assert.match(byName.everything.problem, /home folder/);
     assert.match(byName.keys.problem, /deny pattern/);
-    assert.ok(!JSON.stringify(manifest).includes(node.home));
   });
 
   it('refuses a root holding Vespiary own files', async () => {
@@ -215,8 +230,11 @@ describe('file share manifest', () => {
     const manifest = await node.share['files.roots']({});
     const own = manifest.roots.find((/** @type {any} */ r) => r.name === 'own');
 
-    assert.match(own.problem, /own files/);
-    await rejectsWith(node.share['files.ls']({ root: 'own' }), 'E_CONFLICT');
+    assert.match(own.problem, supported ? /own files/ : /Linux with .*proc/);
+    await rejectsWith(
+      node.share['files.ls']({ root: 'own' }),
+      supported ? 'E_CONFLICT' : 'E_FORBIDDEN'
+    );
   });
 
   it('serves nothing while file sharing is off, and says so', async () => {
@@ -231,9 +249,27 @@ describe('file share manifest', () => {
   });
 });
 
+/**
+ * @param {FileShare} share - The node's handlers
+ * @returns {Promise<void>}
+ */
+const expectRefusedRead = async share => {
+  await rejectsWith(
+    share['files.read']({ root: 'outbox', path: 'hello.txt', offset: 0 }),
+    'E_FORBIDDEN'
+  );
+};
+
 describe('file share reads', () => {
   it('lists a folder, hiding denied entries, to a depth', async () => {
     await using node = await setup();
+    if (!supported) {
+      await rejectsWith(
+        node.share['files.ls']({ root: 'outbox' }),
+        'E_FORBIDDEN'
+      );
+      return;
+    }
     const top = await node.share['files.ls']({ root: 'outbox' });
 
     assert.deepEqual(
@@ -263,6 +299,13 @@ describe('file share reads', () => {
 
   it('cuts a long listing at 500 entries', async () => {
     await using node = await setup();
+    if (!supported) {
+      await rejectsWith(
+        node.share['files.ls']({ root: 'outbox' }),
+        'E_FORBIDDEN'
+      );
+      return;
+    }
     const many = join(node.outbox, 'many');
 
     await mkdir(many);
@@ -282,12 +325,17 @@ describe('file share reads', () => {
 
   it('stats a file with its sha256', async () => {
     await using node = await setup();
-    const info = await node.share['files.stat']({
+    const pending = node.share['files.stat']({
       root: 'outbox',
       path: 'hello.txt',
       hash: true,
     });
 
+    if (!supported) {
+      await rejectsWith(pending, 'E_FORBIDDEN');
+      return;
+    }
+    const info = await pending;
     assert.equal(info.type, 'file');
     assert.equal(info.size, 11);
     assert.equal(info.mode, 'outbox');
@@ -302,8 +350,56 @@ describe('file share reads', () => {
     assert.equal(plain.sha256, null);
   });
 
-  it('reads a file in chunks to its end', async () => {
+  it('refuses a parent swapped after resolution', async t => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedRead(node.share);
+      return;
+    }
+    const dir = join(node.outbox, 'sub');
+    const file = await fs.realpath(join(dir, 'a.txt'));
+    await writeFile(join(node.outside, 'a.txt'), 'outside');
+    const original = fs.realpath;
+    let swapped = false;
+    t.mock.method(fs, 'realpath', async (/** @type {string} */ path) => {
+      const resolved = await original(path);
+      if (resolved === file && !swapped) {
+        await rename(dir, `${dir}-old`);
+        await symlink(node.outside, dir);
+        swapped = true;
+      }
+      return resolved;
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    await assert.rejects(
+      node.share['files.read']({
+        root: 'outbox',
+        path: 'sub/a.txt',
+        offset: 0,
+      })
+    );
+    assert.ok(swapped);
+  });
+
+  it('reads a file in chunks to its end', async t => {
+    await using node = await setup();
+    if (!supported) {
+      const opened = t.mock.method(fs, 'open');
+      const read = t.mock.method(fs, 'readFile');
+      syncBuiltinESMExports();
+      t.after(() => {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      });
+      await expectRefusedRead(node.share);
+      assert.equal(opened.mock.callCount(), 0);
+      assert.equal(read.mock.callCount(), 0);
+      return;
+    }
     const first = await node.share['files.read']({
       root: 'outbox',
       path: 'hello.txt',
@@ -325,6 +421,10 @@ describe('file share reads', () => {
 
   it('refuses what the path guard or the modes refuse', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedRead(node.share);
+      return;
+    }
     const read = (/** @type {string} */ root, /** @type {string} */ path) =>
       node.share['files.read']({ root, path, offset: 0 });
 
@@ -339,31 +439,29 @@ describe('file share reads', () => {
     await rejectsWith(read('docs', 'notes.md'), 'E_CONFLICT');
   });
 
-  it('follows links only within the root', async t => {
+  it('follows links only within the root', async () => {
     await using node = await setup();
-    const out = await link(node.outside, join(node.outbox, 'escape'), 'dir');
-    const file = await link(
+    if (!supported) {
+      await expectRefusedRead(node.share);
+      return;
+    }
+    await symlink(node.outside, join(node.outbox, 'escape'), 'dir');
+    await symlink(
       join(node.outside, 'secret.txt'),
       join(node.outbox, 'secret.txt'),
       'file'
     );
-    const inside = await link(
+    await symlink(
       join(node.outbox, 'hello.txt'),
       join(node.outbox, 'alias.txt'),
       'file'
     );
-    const denied = await link(
+    await symlink(
       join(node.outbox, 'server.pem'),
       join(node.outbox, 'cert.txt'),
       'file'
     );
-    const own = await link(node.vespiary, join(node.outbox, 'own'), 'dir');
-
-    if (!out || !file || !inside || !denied || !own) {
-      t.skip('this system cannot create links');
-
-      return;
-    }
+    await symlink(node.vespiary, join(node.outbox, 'own'), 'dir');
 
     const read = (/** @type {string} */ path) =>
       node.share['files.read']({ root: 'outbox', path, offset: 0 });
@@ -384,6 +482,10 @@ describe('file share reads', () => {
 
   it('stops at the daily budget and starts again the next day', async () => {
     await using node = await setup({ limits: { maxBytesPerDay: 15 } });
+    if (!supported) {
+      await expectRefusedRead(node.share);
+      return;
+    }
     const read = () =>
       node.share['files.read']({
         root: 'outbox',
@@ -404,6 +506,13 @@ describe('file share reads', () => {
 
   it('keeps its own audit log', async () => {
     await using node = await setup();
+    if (!supported) {
+      await rejectsWith(
+        node.share['files.ls']({ root: 'outbox' }),
+        'E_FORBIDDEN'
+      );
+      return;
+    }
 
     await node.share['files.ls']({ root: 'outbox' });
     await rejectsWith(
@@ -434,6 +543,10 @@ describe('file share reads', () => {
 describe('file share drops', () => {
   it('lands a drop as a new file and numbers clashes', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const data = Buffer.from('a report of some length');
     const first = await drop(node.share, { name: 'report.pdf', data });
     const second = await drop(node.share, {
@@ -458,6 +571,10 @@ describe('file share drops', () => {
 
   it('answers a resent commit with the first result', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const data = Buffer.from('once');
     const landed = await drop(node.share, { name: 'once.txt', data });
     const again = await node.share['files.commit']({
@@ -474,30 +591,26 @@ describe('file share drops', () => {
     assert.deepEqual(got2, ['once.txt']);
   });
 
-  it('marks drops as foreign where the platform can', async t => {
-    if (!isWindows) {
-      t.skip('Mark of the Web is a Windows feature');
-
+  it('reports whether a drop was marked as foreign', async () => {
+    await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
       return;
     }
-
-    await using node = await setup();
     const landed = await drop(node.share, {
       name: 'm.txt',
       data: Buffer.from('x'),
     });
 
-    assert.equal(landed.marked, true);
-    const got3 = await readFile(
-      join(node.inbox, 'm.txt:Zone.Identifier'),
-      'utf8'
-    );
-
-    assert.match(got3, /ZoneId=3/);
+    assert.equal(landed.marked, false);
   });
 
   it('lands an empty file', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const landed = await drop(node.share, {
       name: 'empty.txt',
       data: Buffer.alloc(0),
@@ -508,6 +621,10 @@ describe('file share drops', () => {
 
   it('refuses executables, paths and denied names', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const data = Buffer.from('x');
 
     await rejectsWith(
@@ -535,6 +652,10 @@ describe('file share drops', () => {
     await using node = await setup({
       limits: { inboxQuotaBytes: 10, maxFileBytes: 8 },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const write = (/** @type {Record<string, unknown>} */ params) =>
       node.share['files.write']({
         root: 'inbox',
@@ -584,38 +705,40 @@ describe('file share drops', () => {
     );
   });
 
-  it(
-    'never writes through a symlink in staging or the inbox',
-    {
-      skip: isWindows && 'symlinks need privileges on Windows',
-    },
-    async () => {
-      await using node = await setup();
-      const staging = join(node.vespiary, 'files', 'staging', 'drops');
-      const secret = join(node.outside, 'secret.txt');
-      const data = Buffer.from('planted');
-
-      await mkdir(staging, { recursive: true });
-      await symlink(secret, join(staging, 'upload-0005.part'));
-      await rejectsWith(
-        drop(node.share, { name: 'p.txt', data, upload: 'upload-0005' }),
-        'E_CONFLICT'
-      );
-      await symlink(secret, join(node.inbox, 'link.txt'));
-      const landed = await drop(node.share, {
-        name: 'link.txt',
-        data,
-        upload: 'upload-0006',
-      });
-      const after = await readFile(secret, 'utf8');
-
-      assert.equal(after, 'outside');
-      assert.equal(landed.name, 'link (1).txt');
+  it('never writes through a symlink in staging or the inbox', async () => {
+    await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
     }
-  );
+    const staging = join(node.vespiary, 'files', 'staging', 'drops');
+    const secret = join(node.outside, 'secret.txt');
+    const data = Buffer.from('planted');
+
+    await mkdir(staging, { recursive: true });
+    await symlink(secret, join(staging, 'upload-0005.part'));
+    await rejectsWith(
+      drop(node.share, { name: 'p.txt', data, upload: 'upload-0005' }),
+      'E_CONFLICT'
+    );
+    await symlink(secret, join(node.inbox, 'link.txt'));
+    const landed = await drop(node.share, {
+      name: 'link.txt',
+      data,
+      upload: 'upload-0006',
+    });
+    const after = await readFile(secret, 'utf8');
+
+    assert.equal(after, 'outside');
+    assert.equal(landed.name, 'link (1).txt');
+  });
 
   it('removes parts left for a day', async () => {
     await using node = await setup();
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const staging = join(node.vespiary, 'files', 'staging', 'drops');
     const old = join(staging, 'stale-0001.part');
 
@@ -652,6 +775,10 @@ describe('file share holds', () => {
     await using node = await setup({
       confirm: { drops: true, fetches: false },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const data = Buffer.from('for the person');
     const answer = await drop(node.share, { name: 'note.txt', data });
 
@@ -694,6 +821,10 @@ describe('file share holds', () => {
       confirm: { drops: true, fetches: false },
       limits: { inboxQuotaBytes: 10 },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
 
     await drop(node.share, { name: 'a.txt', data: Buffer.from('123456') });
     await rejectsWith(
@@ -721,6 +852,10 @@ describe('file share holds', () => {
     await using node = await setup({
       confirm: { drops: true, fetches: false },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
 
     await drop(node.share, { name: 'a.txt', data: Buffer.from('a') });
     const [held] = await node.holds.list();
@@ -748,6 +883,10 @@ describe('file share holds', () => {
         hash: true,
       });
 
+    if (!supported) {
+      await rejectsWith(stat(), 'E_FORBIDDEN');
+      return;
+    }
     await rejectsWith(stat(), 'E_CONFLICT');
     await rejectsWith(
       node.share['files.read']({ root: 'papers', path: 'notes.md', offset: 0 }),
@@ -799,6 +938,10 @@ describe('file share holds', () => {
     await using node = await setup({
       confirm: { drops: true, fetches: false },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
 
     await drop(node.share, { name: 'old.txt', data: Buffer.from('old') });
     const held = await readdir(join(node.vespiary, 'files', 'staging', 'held'));
@@ -817,6 +960,10 @@ describe('file share holds', () => {
     await using node = await setup({
       confirm: { drops: true, fetches: false },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
 
     await drop(node.share, { name: 'left.txt', data: Buffer.from('left') });
     const heldDir = join(node.vespiary, 'files', 'staging', 'held');
@@ -864,6 +1011,10 @@ describe('file share holds', () => {
     await using node = await setup({
       confirm: { drops: true, fetches: false },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
 
     await drop(node.share, { name: 'a.txt', data: Buffer.from('a') });
     const [first] = await node.holds.list();
@@ -905,6 +1056,10 @@ describe('file share holds', () => {
       confirm: { drops: true, fetches: false },
       limits: { inboxQuotaBytes: 10 },
     });
+    if (!supported) {
+      await expectRefusedDrop(node);
+      return;
+    }
     const both = await Promise.allSettled([
       drop(node.share, { name: 'a.txt', data: Buffer.from('123456') }),
       drop(node.share, {
@@ -966,7 +1121,7 @@ describe('file share holds', () => {
         path: 'notes.md',
         hash: true,
       }),
-      'E_CONFLICT'
+      supported ? 'E_CONFLICT' : 'E_FORBIDDEN'
     );
   });
 });

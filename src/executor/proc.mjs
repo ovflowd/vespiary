@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
@@ -79,13 +79,12 @@ let procAvailable;
 /**
  * Whether this platform has a Linux-style /proc, checked once.
  *
- * @returns {Promise<boolean>} True when /proc/self/stat can be read
+ * @returns {Promise<boolean>} True when proc uses this PID namespace
  */
 const procSupported = () => {
   procAvailable ??= (async () => {
-    const stat = await readProcStat(process.pid);
-
-    return stat !== null;
+    const self = await readlink('/proc/self').catch(() => null);
+    return self === String(process.pid);
   })();
 
   return procAvailable;
@@ -99,6 +98,10 @@ const procSupported = () => {
  * does not exist (or there is no /proc)
  */
 export const processStartTime = async pid => {
+  const supported = await procSupported();
+  if (!supported) {
+    return null;
+  }
   const stat = await readProcStat(pid);
 
   return stat ? stat.startTime : null;
@@ -123,7 +126,7 @@ const processExists = pid => {
 /**
  * Whether `pid` is still the process that was started at `startTime`. A
  * recycled pid has a different start time, and a zombie has already exited.
- * Without /proc only existence can be checked.
+ * Without /proc, existence alone cannot confirm a recorded start time.
  *
  * @param {number} pid - The process
  * @param {number | null | undefined} startTime - Its start time when it was
@@ -137,7 +140,9 @@ export const isProcessAlive = async (pid, startTime) => {
 
   const supported = await procSupported();
   if (!supported) {
-    return processExists(pid);
+    return (
+      (startTime === null || startTime === undefined) && processExists(pid)
+    );
   }
 
   const stat = await readProcStat(pid);
@@ -149,6 +154,16 @@ export const isProcessAlive = async (pid, startTime) => {
     ? true
     : stat.startTime === startTime;
 };
+
+/**
+ * Verifies a persisted process identity before signalling its group.
+ *
+ * @param {number} pid - Recorded leader
+ * @param {number|null|undefined} start - Recorded start ticks
+ * @returns {Promise<boolean>} Whether the identity matches
+ */
+export const verifiedProcess = async (pid, start) =>
+  Number.isSafeInteger(start) && isProcessAlive(pid, start);
 
 /**
  * Sends a signal to a whole process group, ignoring groups that are already

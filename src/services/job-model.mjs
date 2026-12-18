@@ -1,3 +1,5 @@
+import { scrubText } from '#services/logs.mjs';
+
 import { fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -14,7 +16,22 @@ import { fromJson, num } from './utils.mjs';
 export const pushErrorOf = metadata => {
   const error = metadata.gitError;
 
-  return typeof error === 'string' && error.trim() ? error.trim() : null;
+  return typeof error === 'string' && error.trim()
+    ? scrubText(error.trim(), Infinity)
+    : null;
+};
+
+/**
+ * Removes credentials from failures reported in satellite metadata.
+ *
+ * @param {Record<string,unknown>} metadata - Job metadata
+ * @returns {Record<string,unknown>} Metadata for storage or delivery
+ */
+export const cleanJobMetadata = metadata => {
+  const error = metadata.gitError;
+  return typeof error === 'string'
+    ? { ...metadata, gitError: scrubText(error, Infinity) }
+    : metadata;
 };
 
 /**
@@ -53,10 +70,10 @@ export const toJob = row => ({
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
-  error: row.error ?? null,
+  error: row.error ? scrubText(row.error, Infinity) : (row.error ?? null),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
-  metadata: fromJson(row.metadata, {}),
+  metadata: cleanJobMetadata(fromJson(row.metadata, {})),
   pushError: pushErrorOf(fromJson(row.metadata, {})),
 });
 

@@ -147,7 +147,12 @@ cp "$file" "$out"
    * @returns {Promise<RunResult>} Its exit code and output
    */
   const run = async (args, { terminal = false } = {}) => {
-    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: tmp };
+    const env = {
+      PATH: `${bin}:/usr/bin:/bin`,
+      HOME: home,
+      SHELL: '/bin/sh',
+      TMPDIR: tmp,
+    };
     /** @type {[string, string[]]} */
     const [file, argv] = terminal
       ? [

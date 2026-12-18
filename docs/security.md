@@ -228,8 +228,8 @@ The Logs page, `GET /api/v1/logs` and `vespiary logs` read two tables the cluste
   Credentials in URLs, authorization headers, `NAME=value` pairs whose name looks like a
   credential's, and GitHub, Anthropic, OpenAI, Slack and Telegram tokens and JWTs are taken out. The
   same message is kept once per 10 minutes, and at most 60 an hour. Events keep ids, never secrets,
-  prompts, chat messages or the commands an approval is about; a job's progress line is kept as the
-  agent wrote it.
+  prompts, chat messages or the commands an approval is about; a job's progress line is scrubbed before the
+  daemon stores it.
 - **The audit log:** every change an admin makes, and failed passkey sign-ins: at most one a minute
   per address (an IPv6 address counts by its /64) and 10 a minute in all, each with its address and
   how many failures went unlogged before it. Values under keys that look like credentials are
@@ -304,6 +304,12 @@ through a shared file; what holds then:
   `..`, drive paths, streams, device or short names; links and junctions resolved and checked to
   stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
   and password managers that config can only add to; Vespiary's own home and config never served.
+  On Linux, listings, reads, staging and drops walk the checked path one directory at a time
+  through `/proc/self/fd` with link following disabled on each component. A parent replaced with
+  a link cannot redirect the next lookup. Shared file operations require Linux with procfs.
+  This rules out macOS and Windows.
+  Without this anchored walk, Vespiary refuses reads, listings, hashing, staging, inbox drops,
+  held and queued file access, and downloads.
 - **Writes are create-only drops** into `inbox` roots: no overwrite, delete or rename, no
   executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine). A drop
   is staged, checked and copied through file handles opened without following a symlink, and the
@@ -587,6 +593,12 @@ refuses new threads and processes, so a program that handles the refusal can sti
 Detached jobs, including the fallback when the user service manager is unavailable, have memory
 admission only. The limits require the corresponding systemd controllers and cover processes
 inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
+
+The daemon signals a process group from a saved PID only when it can verify the leader's start
+time. Each setup command and agent runs under a dedicated group leader connected to the wrapper
+by a private IPC channel. If the wrapper dies during the command, the leader kills its own group
+when the channel closes. This also works when the daemon cannot see start times in its PID
+namespace. The recorded agent PID identifies that group leader.
 
 The system unit ([deploy/systemd/vespiary.service](../deploy/systemd/vespiary.service)) runs jobs as
 a second user, `vespiary-agent`, so they can't reach the daemon's secrets. Set it with

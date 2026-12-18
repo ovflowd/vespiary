@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { scrubText } from '#services/logs.mjs';
+
 import {
   TUNNEL_RETRY_MAX_MS,
   TUNNEL_RETRY_MIN_MS,
@@ -89,6 +91,8 @@ export const bareUrl = url => {
 
   parsed.username = '';
   parsed.password = '';
+  parsed.search = '';
+  parsed.hash = '';
 
   return parsed.href;
 };
@@ -130,8 +134,8 @@ export const failureOf = error => {
     return null;
   }
 
-  const message = String(/** @type {Error} */ (error)?.message ?? error).slice(
-    0,
+  const message = scrubText(
+    String(/** @type {Error} */ (error)?.message ?? error),
     ERROR_TEXT_MAX
   );
 
