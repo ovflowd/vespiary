@@ -13,30 +13,31 @@ say: hover, focus or tap it to read it.
 
 ## Pages
 
-| Page         | What it is for                                                                                |
-| ------------ | --------------------------------------------------------------------------------------------- |
-| Overview     | Job, request and approval counts, a live timeline, and what is left to set up                 |
-| Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))           |
-| Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                |
-| Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane       |
-| Requests     | Requests from people and agents, replies, message the orchestrator                            |
-| Approvals    | Pending approvals and the history of decisions ([below](#approvals))                          |
-| Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits         |
-| Nodes        | Every node's health, capacity and capabilities, its own pages, and Add node ([below](#nodes)) |
-| Updates      | The updates available on every node, by node ([updates.md](updates.md))                       |
-| Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                 |
-| Integrations | Every connection to something outside ([below](#integrations))                                |
-| People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))  |
-| Settings     | Every settings section as a form from its schema, with tabs per provider, reset and a search  |
-| Security     | Sessions, API tokens, the command gate and the audit log                                      |
-| Setup wizard | The first-run wizard ([below](#first-sign-in))                                                |
+| Page         | What it is for                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------- |
+| Overview     | Job, request and approval counts, a live timeline, and what is left to set up                         |
+| Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                   |
+| Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                        |
+| Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane               |
+| Requests     | Requests from people and agents, replies, message the orchestrator                                    |
+| Approvals    | Pending approvals and the history of decisions ([below](#approvals))                                  |
+| Logs         | Every event and alert, and an owner's daemon errors and audit log, filtered and live ([below](#logs)) |
+| Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits                 |
+| Nodes        | Every node's health, capacity and capabilities, its own pages, and Add node ([below](#nodes))         |
+| Updates      | The updates available on every node, by node ([updates.md](updates.md))                               |
+| Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                         |
+| Integrations | Every connection to something outside ([below](#integrations))                                        |
+| People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))          |
+| Settings     | Every settings section as a form from its schema, with tabs per provider, reset and a search          |
+| Security     | Sessions, API tokens, the command gate and the audit log                                              |
+| Setup wizard | The first-run wizard ([below](#first-sign-in))                                                        |
 
 ## What each person sees
 
 What the dashboard lets you do follows your roles on the People page, as in chat
 ([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
-Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approvals, Usage, Nodes
-(their Info) and Projects, and takes the actions their roles or own permissions give:
+Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approvals, Logs (without
+the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles or own permissions give:
 
 - **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
   rerun and cancel jobs, in the projects their permissions name. Only an owner picks the account,
@@ -51,8 +52,8 @@ and a link to one of them shows that you don't have access. `GET /api/v1/auth/st
 the signed-in person may do as `user.rights`.
 
 When their permissions limit them to some projects, the dashboard shows them those only, as chat
-does: the Queue and its history, job pages, Approvals, Usage, Projects and the Overview's counters
-and live activity leave every other project out, and its jobs and approvals open as not found.
+does: the Queue and its history, job pages, Approvals, Logs, Usage, Projects and the Overview's
+counters and live activity leave every other project out, and its jobs and approvals open as not found.
 Requests shows their own requests only, since the orchestrator's answers may mention any project.
 The Orchestrator page, with its board, covers every project, so the sidebar leaves it out for them
 and a link to it shows that they have no access, and they can't connect an MCP client. Someone
@@ -87,6 +88,26 @@ Pending approvals come soonest to expire first, each with what is asked and who 
 approving does, the project, job and node, the deadline, and every file of a write back. Approve
 (it asks first), Deny and Withdraw act on one. The history lists each decision with who decided,
 how and when, filtered by decision or text. `#/approvals?ref=<ref>` opens one approval on its own.
+
+## Logs
+
+Logs lists what happened across the cluster, newest first: jobs, requests, approvals, the
+orchestrators, nodes and their tunnels, runners, sources, chat channels, alerts, janitor passes,
+the daemon's own errors and, for an owner, the audit log. Each row has its category, what happened,
+a one-line description (the whole of it on hover), a severity meter of one to three bars with
+its level in words, the node that wrote it and when. Click a row to open what it is about, such as
+the job.
+
+Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
+other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
+so `#/logs?category=alerts` opens the alerts: the Overview's alerts link there. New entries come in
+live; while you read further down, a button says how many arrived and takes you to them. **Load
+older** reads the next 100. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
+
+Someone limited to some projects sees only the events about those projects' jobs, approvals and
+their own requests, and nobody but an owner sees the daemon's errors and the audit log. On a phone
+the category and node columns are left out. What the log keeps and for how long
+is in [security.md](security.md#the-log).
 
 ## Nodes
 

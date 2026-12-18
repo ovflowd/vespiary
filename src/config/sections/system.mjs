@@ -89,6 +89,7 @@ export const janitorSchema = z
     logRetentionDays: positiveInt.default(21),
     nodeFilesRetentionDays: positiveInt.default(30),
     eventRetentionDays: positiveInt.default(30),
+    eventMaxRows: positiveInt.min(1000).default(200_000),
     sampleRetentionDays: positiveInt.default(7),
     auditRetentionDays: positiveInt.default(365),
     diskPressurePct: positiveInt.max(99).default(75),

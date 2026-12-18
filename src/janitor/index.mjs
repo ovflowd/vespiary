@@ -68,6 +68,43 @@ const raiseAlert = async (ctx, report, state) => {
 };
 
 /**
+ * Records an applied pass that deleted something in the log; a store that
+ * fails only costs the entry, not the pass.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {JanitorReport} report - The pass's report
+ * @returns {Promise<void>}
+ */
+export const recordPass = async (ctx, report) => {
+  const pruned = report.pruned ?? {};
+  const rows = Object.values(pruned).reduce(
+    (sum, count) => sum + (count ?? 0),
+    0
+  );
+  // A table's action is done whenever the pass applied, rows deleted or not.
+  const done = report.actions.filter(
+    action => action.done && !Object.hasOwn(pruned, action.what)
+  ).length;
+
+  if (!report.apply || (rows === 0 && done === 0)) {
+    return;
+  }
+
+  try {
+    await ctx.services.logs.record('janitor.pass', {
+      subject: { kind: 'node', id: ctx.nodeId },
+      data: {
+        pruned: report.pruned,
+        actions: done,
+        freedBytes: report.reclaimableBytes,
+      },
+    });
+  } catch (error) {
+    ctx.log.warn({ err: error }, 'could not record the janitor pass');
+  }
+};
+
+/**
  * One pass on this node, with its state and report kept in the key-value store.
  *
  * @param {ModuleContext} ctx - The module context
@@ -95,6 +132,7 @@ const runPass = async (ctx, deps, request) => {
   });
   const next = { ...state, lastFullAt: report.lastFullAt };
   await raiseAlert(ctx, report, next);
+  await recordPass(ctx, report);
   await ctx.services.kv.set(KV_NAMESPACE, `state:${ctx.nodeId}`, next);
   await ctx.services.kv.set(KV_NAMESPACE, `report:${ctx.nodeId}`, report);
 

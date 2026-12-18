@@ -107,6 +107,7 @@ describe('settings schema', () => {
       logRetentionDays: 21,
       nodeFilesRetentionDays: 30,
       eventRetentionDays: 30,
+      eventMaxRows: 200_000,
       sampleRetentionDays: 7,
       auditRetentionDays: 365,
       diskPressurePct: 75,

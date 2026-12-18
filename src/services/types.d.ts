@@ -24,6 +24,8 @@ import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
 import type { createKvService } from './kv.mjs';
 import type { createLeasesService } from './leases.mjs';
+import type { LogCategory, LogLevelName } from './log-levels.mjs';
+import type { createLogsService } from './logs.mjs';
 import type {
   AccountTester,
   Identities,
@@ -142,6 +144,7 @@ export type BoardService = ReturnType<typeof createBoardService>;
 export type EventsLogService = ReturnType<typeof createEventsLogService>;
 export type JobsService = ReturnType<typeof createJobsService>;
 export type KvService = ReturnType<typeof createKvService>;
+export type LogsService = ReturnType<typeof createLogsService>;
 export type LeasesService = ReturnType<typeof createLeasesService>;
 export type NodesService = ReturnType<typeof createNodesService>;
 export type PeopleService = ReturnType<typeof withAccessFeed>;
@@ -267,6 +270,7 @@ export interface Services {
   tokens: TokensService;
   audit: AuditService;
   eventsLog: EventsLogService;
+  logs: LogsService;
   webSessions: WebSessionsService;
   kv: KvService;
   leases: LeasesService;
@@ -356,4 +360,53 @@ export interface QueueDeps extends ServiceDeps {
   projects: ProjectsService;
   leaseTtlMs: number;
   backoffMs: (attempt: number) => number;
+}
+
+/** Where a page of the log continues: after this entry. */
+export interface LogCursor {
+  at: number;
+  source: 'event' | 'audit';
+  id: string;
+}
+
+/** What `logs.list` filters by. */
+export interface LogQuery {
+  limit?: number;
+  /** The `next` cursor of the page before. */
+  before?: string;
+  categories?: LogCategory[];
+  /** The lowest severity shown, one of `LOG_LEVELS`. */
+  minLevel?: number;
+  nodeId?: string;
+  subject?: Subject;
+  projectId?: string;
+  /** Text the type, actor or data contains. */
+  q?: string;
+  since?: number;
+  until?: number;
+  /** Merge in the audit log, which only admins read. */
+  includeAudit?: boolean;
+  /** Event types left out, as those only admins read. */
+  excludeTypes?: readonly string[];
+}
+
+/** One line of the log: an event, or an audit entry. */
+export interface LogEntry {
+  /** `e<id>` for an event, `a<id>` for an audit entry. */
+  id: string;
+  source: 'event' | 'audit';
+  sourceId: string;
+  at: number;
+  /** The event type, or the audit action. */
+  type: string;
+  category: LogCategory;
+  level: LogLevelName;
+  severity: number;
+  /** The node that wrote an event; null for an audit entry. */
+  nodeId: string | null;
+  /** What it is about; an audit entry's target is a `target`. */
+  subject: Subject | null;
+  /** Who made an audited change, and through what. */
+  actor: { name: string; via: string } | null;
+  data: Record<string, unknown>;
 }

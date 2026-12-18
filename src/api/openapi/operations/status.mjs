@@ -1,6 +1,7 @@
 import { listQuery as auditQuery } from '#api/routes/audit.mjs';
 import { boardBody } from '#api/routes/board.mjs';
 import { recentQuery, streamQuery } from '#api/routes/events.mjs';
+import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -84,6 +85,18 @@ export const STATUS_OPERATIONS = [
     description: 'Every change an admin made through the API, newest first.',
     roles: ADMIN,
     query: auditQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/logs`,
+    id: 'listLogs',
+    tag: 'Status',
+    summary: 'Read the log',
+    description:
+      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass `next` as `before` for the page after. A person limited to some projects reads only the events about them, and never the audit log.',
+    roles: READ,
+    projects: 'scoped',
+    query: logsQuery(DOCS_CLOCK),
   },
   {
     method: 'GET',

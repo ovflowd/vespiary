@@ -19,6 +19,7 @@ import {
   tunnelStillValid,
 } from './tunnel-auth.mjs';
 import { createCallBook } from './tunnel-calls.mjs';
+import { recordTunnel } from './tunnel-log.mjs';
 import {
   BASE_TUNNEL_OPS,
   errorResponse,
@@ -247,6 +248,7 @@ const register = (state, { ws, peer }, hello) => {
     { nodeId, version: hello.version, resumed },
     'node tunnel up'
   );
+  void recordTunnel(state.ctx, state.log, nodeId, { state: 'up', resumed });
 
   return tunnel;
 };
@@ -272,6 +274,7 @@ const unregister = (state, tunnel) => {
     ops: tunnel.ops,
   });
   state.log.info({ nodeId: tunnel.nodeId }, 'node tunnel down');
+  void recordTunnel(state.ctx, state.log, tunnel.nodeId, { state: 'down' });
 };
 
 /**

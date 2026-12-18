@@ -12,6 +12,7 @@ import { createIntegrationCacheService } from './integration-cache.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
+import { createLogsService } from './logs.mjs';
 import { createNodesService } from './nodes.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
@@ -84,6 +85,7 @@ export const createServices = options => {
     tokens: createTokensService(deps),
     audit: createAuditService(deps),
     eventsLog: createEventsLogService(deps),
+    logs: createLogsService(deps),
     webSessions: createWebSessionsService(deps, { people }),
     kv: createKvService(deps),
     leases: createLeasesService(deps),

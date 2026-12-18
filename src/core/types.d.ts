@@ -16,6 +16,8 @@ export interface VespiaryEvent {
   subjectKind: string | null;
   subjectId: string | null;
   data: Record<string, unknown>;
+  /** Severity, one of `LOG_LEVELS`; absent on rows written before levels. */
+  level?: number | null;
   /** True when tailed from another cluster node. */
   remote?: boolean;
 }

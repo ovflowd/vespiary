@@ -1,0 +1,503 @@
+import { redactDeep } from '#core/logger.mjs';
+
+import {
+  CLAIMED_PREFIXES,
+  DEFAULT_LEVEL,
+  LOG_LEVELS,
+  categoryOf,
+  levelName,
+  prefixesOf,
+} from './log-levels.mjs';
+import {
+  bindOperations,
+  clampLimit,
+  fromJson,
+  sqlList,
+  whereClause,
+} from './utils.mjs';
+
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { Row, SqlValue, Store } from '#store/types.d.ts' */
+/** @import { LogCategory } from './log-levels.mjs' */
+/**
+ * @import {
+ *   LogCursor,
+ *   LogEntry,
+ *   LogQuery,
+ *   ServiceDeps,
+ *   SqlCondition,
+ *   Subject,
+ * } from './types.d.ts'
+ */
+
+/** The entries one page holds by default, and at most. */
+export const LOG_PAGE = 50;
+export const MAX_LOG_PAGE = 200;
+
+/** The longest string a recorded entry keeps. */
+export const MAX_LOG_TEXT = 300;
+
+/** The most items an array of a recorded entry keeps. */
+const MAX_LOG_ITEMS = 20;
+
+/** How deep a recorded entry's data may nest. */
+const MAX_LOG_DEPTH = 4;
+
+/** The level of the audit actions that are not plain notices. */
+const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
+  'auth.login.failed': LOG_LEVELS.warning,
+});
+
+/** A URL's `user:password@`, and its query and fragment. */
+const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
+const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
+const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
+
+/** `token <value>`, as GitHub's authorization header has it. */
+const TOKEN_HEADER = /\b(token)\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi;
+
+/** `NAME=value` where the name looks like a credential's. */
+const SECRET_ASSIGNMENT =
+  /\b(\w*(?:token|secret|key|password|passwd|credential)\w*)=[^\s&;,]+/gi;
+
+/** A Telegram bot token in a URL path. */
+const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
+
+/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
+const KNOWN_TOKENS =
+  /\b(?:(?:gh[pousr]_|github_pat_)\w+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+
+/**
+ * A string with credentials in URLs, authorization headers, credential-like
+ * assignments and known token formats taken out, and clipped.
+ *
+ * @param {string} text - The text
+ * @param {number} [max] - Its longest length
+ * @returns {string} The clean text
+ */
+export const scrubText = (text, max = MAX_LOG_TEXT) => {
+  const clean = text
+    .replaceAll(URL_USERINFO, '$1')
+    .replaceAll(URL_QUERY, '$1')
+    .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
+    .replaceAll(KNOWN_TOKENS, '[redacted]')
+    .replaceAll(BEARER, '$1 [redacted]')
+    .replaceAll(TOKEN_HEADER, '$1 [redacted]')
+    .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');
+
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+};
+
+/**
+ * Bounds a value for the log: strings scrubbed and clipped, arrays and depth
+ * cut short.
+ *
+ * @param {unknown} value - The value, redacted already
+ * @param {number} [depth] - How deep the recursion already is
+ * @returns {unknown} The bounded copy
+ */
+const bound = (value, depth = 0) => {
+  if (typeof value === 'string') {
+    return scrubText(value);
+  }
+
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  if (depth >= MAX_LOG_DEPTH) {
+    return '[…]';
+  }
+
+  if (Array.isArray(value)) {
+    return value.slice(0, MAX_LOG_ITEMS).map(item => bound(item, depth + 1));
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, bound(item, depth + 1)])
+  );
+};
+
+/**
+ * Data safe to keep in the log: secrets under credential-like keys masked,
+ * credentials in URLs removed, strings and lists clipped.
+ *
+ * @param {Record<string, unknown>} data - The data
+ * @returns {Record<string, unknown>} The safe copy
+ */
+export const safeLogData = data =>
+  /** @type {Record<string, unknown>} */ (bound(redactDeep(data)));
+
+/**
+ * Records an event written for the log alone (a tunnel going down, a janitor
+ * pass, a daemon error), its data made safe first.
+ *
+ * @param {ServiceDeps} deps - The transactor
+ * @param {string} type - The event type
+ * @param {{ subject?: Subject | null, data?: Record<string, unknown> }}
+ * [options] - What it is about, and its data
+ * @returns {Promise<VespiaryEvent>} The event
+ */
+const record = ({ tx }, type, options = {}) =>
+  tx.append(type, options.subject ?? null, safeLogData(options.data ?? {}));
+
+/** `at:event:<id>` or `at:audit:<id>`, numbers that fit a safe integer. */
+export const CURSOR = /^(\d{1,15}):(?:(event):(\d{1,15})|(audit):(\w{1,64}))$/;
+
+/**
+ * Reads a page cursor.
+ *
+ * @param {string | undefined} cursor - `at:source:id`, as `next` gave it
+ * @returns {LogCursor | null} The cursor, null for the first page
+ */
+export const parseCursor = cursor => {
+  const match = CURSOR.exec(cursor ?? '');
+
+  return match
+    ? {
+        at: Number(match[1]),
+        source: match[2] ? 'event' : 'audit',
+        id: /** @type {string} */ (match[3] ?? match[5]),
+      }
+    : null;
+};
+
+/**
+ * The cursor that continues after an entry.
+ *
+ * @param {LogEntry} entry - The last entry of a page
+ * @returns {string} The cursor
+ */
+export const cursorOf = entry =>
+  `${entry.at}:${entry.source}:${entry.sourceId}`;
+
+/**
+ * A `LIKE` pattern matching text anywhere, its wildcards escaped.
+ *
+ * @param {string} text - The text
+ * @returns {string} The pattern, for `LIKE ? ESCAPE '\'`
+ */
+const containing = text => `%${text.replaceAll(/[\\%_]/g, '\\$&')}%`;
+
+/**
+ * How a store matches text case-blind (SQLite's LIKE already is for ASCII).
+ *
+ * @param {Store} store - The store
+ * @returns {string} The operator
+ */
+const like = store => (store.driver === 'postgres' ? 'ILIKE' : 'LIKE');
+
+/**
+ * A JSON column as text, in each dialect.
+ *
+ * @param {Store} store - The store
+ * @param {string} column - The column
+ * @returns {string} The SQL expression
+ */
+const jsonText = (store, column) =>
+  store.driver === 'postgres' ? `${column}::text` : column;
+
+/**
+ * The condition keeping events of some categories: a type prefix each, and
+ * for `system` every type no prefix claims.
+ *
+ * @param {LogCategory[] | undefined} categories - The categories
+ * @returns {SqlCondition} The condition, or nothing without categories
+ */
+const categoryCondition = categories => {
+  if (!categories?.length) {
+    return null;
+  }
+
+  /** @type {string[]} */
+  const clauses = [];
+  /** @type {SqlValue[]} */
+  const params = [];
+
+  for (const category of categories) {
+    const prefixes = prefixesOf(category);
+
+    if (prefixes) {
+      clauses.push(...prefixes.map(() => 'type LIKE ?'));
+      params.push(...prefixes.map(prefix => `${prefix}%`));
+    } else if (category === 'system') {
+      clauses.push(
+        `NOT (${CLAIMED_PREFIXES.map(() => 'type LIKE ?').join(' OR ')})`
+      );
+      params.push(...CLAIMED_PREFIXES.map(prefix => `${prefix}%`));
+    }
+  }
+
+  return clauses.length > 0
+    ? [`(${clauses.join(' OR ')})`, ...params]
+    : ['1 = 0'];
+};
+
+/**
+ * The condition keeping events about a project.
+ *
+ * @param {Store} store - The store
+ * @param {string | undefined} projectId - The project
+ * @returns {SqlCondition} The condition, or nothing without a project
+ */
+const projectCondition = (store, projectId) => {
+  if (!projectId) {
+    return null;
+  }
+
+  return [
+    store.driver === 'postgres'
+      ? "data ->> 'projectId' = ?"
+      : "json_extract(data, '$.projectId') = ?",
+    projectId,
+  ];
+};
+
+/**
+ * The condition leaving out some event types.
+ *
+ * @param {readonly string[] | undefined} types - The types
+ * @returns {SqlCondition} The condition, or nothing without types
+ */
+const excludedCondition = types =>
+  types?.length ? [`type NOT IN ${sqlList(types)}`, ...types] : null;
+
+/**
+ * The condition keeping what sorts after a cursor, newest first and, at the
+ * same time, events before audit entries.
+ *
+ * @param {LogCursor | null} cursor - Where the page starts
+ * @param {'event' | 'audit'} source - The table queried
+ * @returns {SqlCondition} The condition, or nothing on the first page
+ */
+const afterCursor = (cursor, source) => {
+  if (!cursor) {
+    return null;
+  }
+
+  if (cursor.source === source) {
+    return [
+      '(at < ? OR (at = ? AND id < ?))',
+      cursor.at,
+      cursor.at,
+      source === 'event' ? Number(cursor.id) : cursor.id,
+    ];
+  }
+
+  return source === 'event' ? ['at < ?', cursor.at] : ['at <= ?', cursor.at];
+};
+
+/**
+ * Maps an `events` row.
+ *
+ * @param {Row} row - The row
+ * @returns {LogEntry} The entry
+ */
+const fromEvent = row => {
+  const level = row.level === null ? DEFAULT_LEVEL : Number(row.level);
+
+  return {
+    id: `e${row.id}`,
+    source: 'event',
+    sourceId: String(row.id),
+    at: Number(row.at),
+    type: row.type,
+    category: categoryOf(row.type),
+    level: levelName(level),
+    severity: level,
+    nodeId: row.node_id,
+    subject: row.subject_kind
+      ? { kind: row.subject_kind, id: row.subject_id ?? '' }
+      : null,
+    actor: null,
+    data: fromJson(row.data, {}),
+  };
+};
+
+/**
+ * Maps an `audit` row.
+ *
+ * @param {Row} row - The row
+ * @returns {LogEntry} The entry
+ */
+const fromAudit = row => {
+  const level = AUDIT_LEVELS[row.action] ?? LOG_LEVELS.notice;
+
+  return {
+    id: `a${row.id}`,
+    source: 'audit',
+    sourceId: row.id,
+    at: Number(row.at),
+    type: row.action,
+    category: 'admin',
+    level: levelName(level),
+    severity: level,
+    nodeId: null,
+    subject: row.target ? { kind: 'target', id: row.target } : null,
+    actor: { name: row.actor, via: row.via },
+    data: fromJson(row.data, {}),
+  };
+};
+
+/**
+ * One page of events, newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {LogQuery} query - The filters
+ * @param {LogCursor | null} cursor - Where the page starts
+ * @param {number} limit - How many rows to read
+ * @returns {Promise<LogEntry[]>} The entries
+ */
+const readEvents = async ({ store }, query, cursor, limit) => {
+  const categories = query.categories?.filter(name => name !== 'admin');
+
+  if (query.categories?.length && !categories?.length) {
+    return [];
+  }
+
+  const text = query.q ? containing(query.q) : null;
+  const { where, params } = whereClause([
+    afterCursor(cursor, 'event'),
+    query.since !== undefined && ['at >= ?', query.since],
+    query.until !== undefined && ['at <= ?', query.until],
+    query.nodeId && ['node_id = ?', query.nodeId],
+    query.subject && [
+      'subject_kind = ? AND subject_id = ?',
+      query.subject.kind,
+      query.subject.id,
+    ],
+    query.minLevel !== undefined && [
+      `COALESCE(level, ${DEFAULT_LEVEL}) >= ?`,
+      query.minLevel,
+    ],
+    projectCondition(store, query.projectId),
+    categoryCondition(categories),
+    excludedCondition(query.excludeTypes),
+    text && [
+      `(type ${like(store)} ? ESCAPE '\\' OR ${jsonText(store, 'data')} ${like(store)} ? ESCAPE '\\')`,
+      text,
+      text,
+    ],
+  ]);
+  const rows = await store.all(
+    `SELECT * FROM events ${where} ORDER BY at DESC, id DESC LIMIT ?`,
+    [...params, limit]
+  );
+
+  return rows.map(fromEvent);
+};
+
+/**
+ * The audit actions at or above a level, or null when every action is.
+ *
+ * @param {number | undefined} minLevel - The lowest level shown
+ * @returns {string[] | null} The actions
+ */
+const auditActionsFrom = minLevel =>
+  minLevel === undefined || minLevel <= LOG_LEVELS.notice
+    ? null
+    : Object.keys(AUDIT_LEVELS).filter(
+        action => /** @type {number} */ (AUDIT_LEVELS[action]) >= minLevel
+      );
+
+/**
+ * One page of audit entries, newest first, or none when the query leaves
+ * them out: they are no events, so a node, subject or project filter does.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {LogQuery} query - The filters
+ * @param {LogCursor | null} cursor - Where the page starts
+ * @param {number} limit - How many rows to read
+ * @returns {Promise<LogEntry[]>} The entries
+ */
+const readAudit = async ({ store }, query, cursor, limit) => {
+  const actions = auditActionsFrom(query.minLevel);
+
+  if (
+    !query.includeAudit ||
+    (query.categories?.length && !query.categories.includes('admin')) ||
+    query.nodeId ||
+    query.subject ||
+    query.projectId ||
+    actions?.length === 0
+  ) {
+    return [];
+  }
+
+  const text = query.q ? containing(query.q) : null;
+  const op = like(store);
+  const { where, params } = whereClause([
+    afterCursor(cursor, 'audit'),
+    query.since !== undefined && ['at >= ?', query.since],
+    query.until !== undefined && ['at <= ?', query.until],
+    actions && [`action IN (${actions.map(() => '?').join(', ')})`, ...actions],
+    text && [
+      `(action ${op} ? ESCAPE '\\' OR actor ${op} ? ESCAPE '\\' OR target ${op} ? ESCAPE '\\' OR ${jsonText(store, 'data')} ${op} ? ESCAPE '\\')`,
+      text,
+      text,
+      text,
+      text,
+    ],
+  ]);
+  const rows = await store.all(
+    `SELECT * FROM audit ${where} ORDER BY at DESC, id DESC LIMIT ?`,
+    [...params, limit]
+  );
+
+  return rows.map(fromAudit);
+};
+
+/**
+ * Whether an entry sorts before another: newest first, events before audit
+ * entries of the same time, then by id, newest first.
+ *
+ * @param {LogEntry} one - An entry
+ * @param {LogEntry} other - Another
+ * @returns {number} Negative when `one` comes first
+ */
+const newestFirst = (one, other) => {
+  if (one.at !== other.at) {
+    return other.at - one.at;
+  }
+
+  if (one.source !== other.source) {
+    return one.source === 'event' ? -1 : 1;
+  }
+
+  return one.source === 'event'
+    ? Number(other.sourceId) - Number(one.sourceId)
+    : other.sourceId.localeCompare(one.sourceId);
+};
+
+/**
+ * One page of the log: events and, with `includeAudit`, audit entries,
+ * merged newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {LogQuery} [query] - Filters, the page size and its cursor
+ * @returns {Promise<{ entries: LogEntry[], next: string | null }>} The
+ * entries, and the cursor of the next page when there is one
+ */
+const list = async (deps, query = {}) => {
+  const limit = clampLimit(query.limit, LOG_PAGE, MAX_LOG_PAGE);
+  const cursor = parseCursor(query.before);
+  const events = await readEvents(deps, query, cursor, limit + 1);
+  const audit = await readAudit(deps, query, cursor, limit + 1);
+  const merged = [...events, ...audit].toSorted(newestFirst);
+  const entries = merged.slice(0, limit);
+  const last = entries.at(-1);
+
+  return {
+    entries,
+    next: merged.length > limit && last ? cursorOf(last) : null,
+  };
+};
+
+/**
+ * The log: events and audit entries read as one list, and events written
+ * for it alone.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @returns The logs service
+ */
+export const createLogsService = deps => bindOperations(deps, { list, record });

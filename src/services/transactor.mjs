@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { PG_EVENTS_LOCK } from './constants.mjs';
+import { levelOf } from './log-levels.mjs';
 import { bindOperations, toJson } from './utils.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -20,10 +21,10 @@ import { bindOperations, toJson } from './utils.mjs';
 
 const INSERT_EVENT = {
   sqlite:
-    'INSERT INTO events (at, type, node_id, subject_kind, subject_id, data) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+    'INSERT INTO events (at, type, node_id, subject_kind, subject_id, data, level) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
   postgres:
     'WITH ordered AS (SELECT pg_advisory_xact_lock(?)) INSERT INTO events (at, type, node_id, subject_kind, subject_id, ' +
-    'data) SELECT ?::bigint, ?, ?, ?, ?, ?::jsonb FROM ordered RETURNING id',
+    'data, level) SELECT ?::bigint, ?, ?, ?, ?, ?::jsonb, ?::smallint FROM ordered RETURNING id',
 };
 
 /**
@@ -41,6 +42,7 @@ const insertEvent = async ({ store, nodeId }, event) => {
     event.subjectKind,
     event.subjectId,
     toJson(event.data),
+    event.level ?? levelOf(event.type, event.data),
   ];
   const [sql, params] =
     store.driver === 'postgres'
@@ -115,6 +117,7 @@ const append = async (state, type, subject, data = {}) => {
     subjectKind: subject?.kind ?? null,
     subjectId: subject?.id ?? null,
     data,
+    level: levelOf(type, data),
   };
   const pending = state.pending.getStore();
 

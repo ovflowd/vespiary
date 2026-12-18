@@ -231,6 +231,7 @@ export const EVENT_TYPES = [
   'node.left',
   'node.draining',
   'node.capabilities',
+  'node.tunnel',
   'leader.changed',
   'runner.updated',
   'runner.message',
@@ -240,6 +241,8 @@ export const EVENT_TYPES = [
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
+  'janitor.pass',
+  'daemon.log',
   'alert',
 ];
 

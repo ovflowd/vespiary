@@ -531,6 +531,46 @@ describe('janitor', () => {
     assert.ok((leader.pruned?.events ?? 0) >= 1);
   });
 
+  it('keeps at most eventMaxRows events on the leader, besides those holding state', async () => {
+    await t.services.settings.update(
+      'janitor',
+      { eventMaxRows: 1000 },
+      { by: 'test' }
+    );
+    await t.store.tx(async () => {
+      await t.store.run(
+        'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?)',
+        [t.clock.now(), 'messaging.status', 'n1', '{}']
+      );
+
+      for (let index = 0; index < 1005; index++) {
+        await t.store.run(
+          'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?)',
+          [t.clock.now(), 'job.progress', 'n1', '{}']
+        );
+      }
+    });
+    const dry = await run({ apply: false, leader: true, full: true });
+    assert.ok(
+      dry.actions.some(action => action.note.includes('beyond the newest 1000'))
+    );
+    const report = await run({
+      apply: true,
+      leader: true,
+      now: t.clock.now(),
+      full: true,
+    });
+    const left = await t.store.get(
+      "SELECT COUNT(*) AS n FROM events WHERE type <> 'messaging.status'"
+    );
+    const status = await t.store.get(
+      "SELECT COUNT(*) AS n FROM events WHERE type = 'messaging.status'"
+    );
+    assert.equal(Number(left?.n), 1000);
+    assert.equal(Number(status?.n), 1);
+    assert.ok((report.pruned?.events ?? 0) >= 5);
+  });
+
   it('skips the full pass when it is not due and nothing presses on the disk', async () => {
     const report = await run({ apply: true, lastFullAt: now - HOUR });
     assert.equal(report.ranFull, false);

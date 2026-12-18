@@ -1,0 +1,215 @@
+import { z } from 'zod';
+
+import {
+  ADMIN_EVENT_TYPES,
+  LOG_CATEGORIES,
+  LOG_LEVEL_NAMES,
+  LOG_LEVELS,
+} from '#services/log-levels.mjs';
+import { CURSOR, cursorOf, LOG_PAGE, MAX_LOG_PAGE } from '#services/logs.mjs';
+
+import { requireRead } from '../auth/guard.mjs';
+import { eventScope, visibleProject } from '../auth/scope.mjs';
+import { RECENT_SCAN_PAGES } from '../constants.mjs';
+import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
+import { timeSchema } from './usage.mjs';
+
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { Clock, VespiaryEvent } from '#core/types.d.ts' */
+/** @import { LogEntry, LogQuery } from '#services/types.d.ts' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+/** @typedef {NonNullable<Awaited<ReturnType<typeof eventScope>>>} EventScope */
+
+/**
+ * The query of `GET /logs`; its times are read against the clock's now.
+ *
+ * @param {Clock} clock - The clock
+ * @returns The query schema
+ */
+export const logsQuery = clock =>
+  z.object({
+    limit: z.coerce.number().int().min(1).max(MAX_LOG_PAGE).optional(),
+    before: z
+      .string()
+      .regex(CURSOR, 'before must be a next cursor of a page before')
+      .optional(),
+    categories: queryList.pipe(z.array(z.enum(LOG_CATEGORIES)).optional()),
+    minLevel: z.enum(LOG_LEVEL_NAMES).optional(),
+    node: z.string().min(1).max(100).optional(),
+    subject: z
+      .string()
+      .regex(/^[a-z-]+:.+$/, 'subject must be kind:id, as job:j_123')
+      .max(200)
+      .optional(),
+    project: z.string().min(1).max(100).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
+    since: timeSchema(clock),
+    until: timeSchema(clock),
+  });
+
+/**
+ * A node's id from its id or name; a node no longer known keeps the
+ * reference, as its events outlive it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {string | undefined} ref - The node's id or name
+ * @returns {Promise<string | undefined>} Its id
+ */
+const nodeIdOf = async (ctx, ref) => {
+  if (ref === undefined) {
+    return undefined;
+  }
+
+  const nodes = await ctx.services.nodes.list();
+
+  return nodes.find(node => node.id === ref || node.name === ref)?.id ?? ref;
+};
+
+/**
+ * A log entry as the event the caller's scope judges.
+ *
+ * @param {LogEntry} entry - An entry of the events table
+ * @returns {VespiaryEvent} The event
+ */
+const asEvent = entry => ({
+  id: Number(entry.sourceId),
+  at: entry.at,
+  type: entry.type,
+  nodeId: entry.nodeId ?? '',
+  subjectKind: entry.subject?.kind ?? null,
+  subjectId: entry.subject?.id ?? null,
+  data: entry.data,
+});
+
+/**
+ * Whether an entry whose data the caller's scope trimmed still contains the
+ * searched text, so a search never matches on ids the caller may not see.
+ *
+ * @param {LogEntry} entry - The entry as stored
+ * @param {Record<string, unknown>} data - Its data as the caller sees it
+ * @param {string | undefined} q - The searched text
+ * @returns {boolean} True when it does, or nothing was trimmed or searched
+ */
+const stillMatches = (entry, data, q) => {
+  if (!q || data === entry.data) {
+    return true;
+  }
+
+  const text = q.toLowerCase();
+
+  return (
+    entry.type.toLowerCase().includes(text) ||
+    JSON.stringify(data).toLowerCase().includes(text)
+  );
+};
+
+/**
+ * The entries a caller limited to some projects may read: it reads further
+ * back, a page at a time, for those the others hid, up to
+ * `RECENT_SCAN_PAGES` pages, and hands back where it stopped.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {LogQuery} query - The filters, the page size and its cursor
+ * @param {EventScope} scope - What the caller may hear of an event
+ * @returns {Promise<{ entries: LogEntry[], next: string | null }>} The page
+ */
+const listInScope = async (ctx, query, scope) => {
+  /** @type {LogEntry[]} */
+  const kept = [];
+  const limit = query.limit ?? LOG_PAGE;
+  let before = query.before;
+
+  for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
+    const result = await ctx.services.logs.list({
+      ...query,
+      before,
+      limit: MAX_LOG_PAGE,
+    });
+
+    for (const entry of result.entries) {
+      const shown = await scope.filter(asEvent(entry));
+
+      if (shown && stillMatches(entry, shown.data, query.q)) {
+        kept.push({ ...entry, data: shown.data });
+      }
+
+      if (kept.length === limit) {
+        return { entries: kept, next: cursorOf(entry) };
+      }
+    }
+
+    if (!result.next) {
+      return { entries: kept, next: null };
+    }
+
+    before = result.next;
+  }
+
+  return { entries: kept, next: before ?? null };
+};
+
+/**
+ * One page of the log, newest first: events, and for an admin the audit log.
+ * A caller limited to some projects reads only the events about them
+ * (`eventScope`).
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ entries: LogEntry[], next: string | null }>} The page
+ */
+const listLogs = async (ctx, request) => {
+  const query = validate(logsQuery(ctx.clock), request.query, 'query');
+  const auth = authOf(request);
+  let projectId;
+
+  if (query.project) {
+    const project = await visibleProject(ctx.services, auth, query.project);
+
+    projectId = project.id;
+  }
+
+  const nodeId = await nodeIdOf(ctx, query.node);
+  const [kind, ...id] = query.subject?.split(':') ?? [];
+  /** @type {LogQuery} */
+  const filters = {
+    limit: query.limit,
+    before: query.before,
+    categories: query.categories,
+    minLevel: query.minLevel ? LOG_LEVELS[query.minLevel] : undefined,
+    nodeId,
+    subject: kind ? { kind, id: id.join(':') } : undefined,
+    projectId,
+    q: query.q,
+    since: query.since,
+    until: query.until,
+    includeAudit: auth.role === 'admin',
+    excludeTypes: auth.role === 'admin' ? undefined : ADMIN_EVENT_TYPES,
+  };
+  const scope = await eventScope(ctx.services, auth);
+
+  return scope
+    ? listInScope(ctx, { ...filters, includeAudit: false }, scope)
+    : ctx.services.logs.list(filters);
+};
+
+/** @type {RouteSpec[]} */
+const ROUTES = [
+  {
+    method: 'GET',
+    url: '/logs',
+    preHandler: requireRead(),
+    handler: listLogs,
+  },
+];
+
+/**
+ * The log: events and the audit log as one list.
+ *
+ * @param {FastifyInstance} app - The /api/v1 scope
+ * @param {RouteContext} ctx - The route context
+ * @returns {Promise<void>}
+ */
+export const registerLogRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, ROUTES);
+};

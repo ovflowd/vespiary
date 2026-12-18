@@ -68,6 +68,7 @@ const RecentAlerts = () => {
           </li>`
       )}
     </ul>
+    <a href=${href('/logs?category=alerts')}>See all alerts</a>
   <//>`;
 };
 

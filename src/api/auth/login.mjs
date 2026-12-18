@@ -7,6 +7,7 @@ import { invalid, notFound, unauthenticated } from '#core/errors.mjs';
 
 import { audit, validate } from '../helpers.mjs';
 import { sessionIdOf } from './guard.mjs';
+import { recordFailedLogin } from './login-failures.mjs';
 import {
   clearSessionCookies,
   resolveRelyingParty,
@@ -23,8 +24,9 @@ import {
 
 /** @import { AuthenticationResponseJSON } from '@simplewebauthn/server' */
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { WebAuthnCredential } from '#services/types.d.ts' */
 /** @import { Auth, Rights, RouteSpec } from '../types.d.ts' */
-/** @import { AuthContext } from './types.d.ts' */
+/** @import { AuthContext, Ceremony } from './types.d.ts' */
 
 /**
  * Re-reads the caller's web session and slides its cookie to the session's
@@ -235,6 +237,44 @@ const loginOptions = async (ctx, request) => {
 };
 
 /**
+ * Checks a sign-in's assertion against the passkey it names.
+ *
+ * @param {FastifyRequest} request - The request, for its log
+ * @param
+ * {{ ceremony: Ceremony, stored: WebAuthnCredential, response: unknown }}
+ * assertion - The
+ * ceremony, the stored passkey and the browser's response
+ * @returns {Promise<Awaited<ReturnType<typeof verifyAuthenticationResponse>> | null>}
+ * The verification, null when it threw
+ */
+const verifyAssertion = async (request, { ceremony, stored, response }) => {
+  try {
+    const verification = await verifyAuthenticationResponse({
+      response: /** @type {AuthenticationResponseJSON} */ (response),
+      expectedChallenge: ceremony.challenge,
+      expectedOrigin: ceremony.origins,
+      expectedRPID: ceremony.rpId,
+      credential: {
+        id: stored.id,
+        publicKey: new Uint8Array(stored.publicKey),
+        counter: stored.counter,
+        transports: /** @type {any} */ (stored.transports),
+      },
+      requireUserVerification: true,
+    });
+
+    return verification;
+  } catch (error) {
+    request.log.info(
+      { err: error, credentialId: stored.id },
+      'passkey sign-in rejected'
+    );
+
+    return null;
+  }
+};
+
+/**
  * Completes a sign-in: verifies the assertion and starts a session.
  *
  * @param {AuthContext} ctx - The auth route context
@@ -260,37 +300,25 @@ const loginVerify = async (ctx, request, reply) => {
   const stored = await webSessions.getCredential(body.response.id);
 
   if (!stored) {
+    await recordFailedLogin(ctx, request, {
+      reason: 'unknown passkey',
+    });
+
     throw unauthenticated('this passkey is not registered here');
   }
 
-  let verification;
+  const verification = await verifyAssertion(request, {
+    ceremony,
+    stored,
+    response: body.response,
+  });
 
-  try {
-    verification = await verifyAuthenticationResponse({
-      response: /** @type {AuthenticationResponseJSON} */ (
-        /** @type {unknown} */ (body.response)
-      ),
-      expectedChallenge: ceremony.challenge,
-      expectedOrigin: ceremony.origins,
-      expectedRPID: ceremony.rpId,
-      credential: {
-        id: stored.id,
-        publicKey: new Uint8Array(stored.publicKey),
-        counter: stored.counter,
-        transports: /** @type {any} */ (stored.transports),
-      },
-      requireUserVerification: true,
+  if (!verification?.verified) {
+    await recordFailedLogin(ctx, request, {
+      reason: 'not verified',
+      credentialId: stored.id,
     });
-  } catch (error) {
-    request.log.info(
-      { err: error, credentialId: stored.id },
-      'passkey sign-in rejected'
-    );
 
-    throw unauthenticated('the passkey could not be verified');
-  }
-
-  if (!verification.verified) {
     throw unauthenticated('the passkey could not be verified');
   }
 

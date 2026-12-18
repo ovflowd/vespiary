@@ -356,6 +356,31 @@ describe('node tunnel', () => {
     await primary.services.tokens.revoke(created.id);
     const thirdCode = await closeCode(third.ws);
     assert.equal(thirdCode, 4001);
+
+    await waitUntil(
+      async () => {
+        const logged = await primary.services.eventsLog.list({
+          types: ['node.tunnel'],
+          subjectId: 'n_strict',
+        });
+
+        return logged.length === 4;
+      },
+      { what: 'the tunnel changes in the log' }
+    );
+    const changes = await primary.services.eventsLog.list({
+      types: ['node.tunnel'],
+      subjectId: 'n_strict',
+    });
+    assert.deepEqual(
+      changes.map(event => [event.data.state, event.data.resumed, event.level]),
+      [
+        ['up', false, 20],
+        ['down', undefined, 40],
+        ['up', true, 20],
+        ['down', undefined, 40],
+      ]
+    );
   });
 
   it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async () => {

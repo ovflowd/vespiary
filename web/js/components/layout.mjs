@@ -72,6 +72,7 @@ const NAV = [
     group: 'Operate',
     count: pendingApprovals,
   },
+  { path: '/logs', label: 'Logs', icon: 'logs', group: 'Observe' },
   { path: '/usage', label: 'Usage', icon: 'usage', group: 'Observe' },
   { path: '/nodes', label: 'Nodes', icon: 'nodes', group: 'Observe' },
   { path: '/updates', label: 'Updates', icon: 'updates', group: 'Observe' },

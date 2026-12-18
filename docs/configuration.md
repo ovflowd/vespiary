@@ -317,6 +317,7 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | `janitor.logRetentionDays`       | `21`         | Days job logs are kept; at most 7 under pressure and 2 at critical                     |
 | `janitor.nodeFilesRetentionDays` | `30`         | Days files fetched from nodes are kept; at most 7 under pressure and 2 at critical     |
 | `janitor.eventRetentionDays`     | `30`         | Events older than this are pruned                                                      |
+| `janitor.eventMaxRows`           | `200000`     | Most events kept, besides alerts and those holding state; older ones go. At least 1000 |
 | `janitor.sampleRetentionDays`    | `7`          | CPU and memory samples older than this are pruned                                      |
 | `janitor.auditRetentionDays`     | `365`        | Audit log entries older than this are pruned                                           |
 | `janitor.diskPressurePct`        | `75`         | Disk use, in percent, where the pressure level starts                                  |

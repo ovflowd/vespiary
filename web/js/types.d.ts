@@ -24,6 +24,9 @@ export interface LiveEvent {
   nodeId: string;
   subject: { kind: string; id: string } | null;
   data: Record<string, any>;
+  /** The log's level and category, which the stream adds. */
+  level?: string;
+  category?: string;
 }
 
 /** State of the `/events` stream: `offline` once the browser gave up. */

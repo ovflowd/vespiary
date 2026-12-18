@@ -116,6 +116,7 @@ const READS = new Set([
   'GET /api/v1/jobs/:id/samples',
   'GET /api/v1/jobs/:id/setup',
   'GET /api/v1/jobs/:id/usage',
+  'GET /api/v1/logs',
   'GET /api/v1/messaging/brief',
   'GET /api/v1/messaging/channels',
   'GET /api/v1/messaging/channels/:id',

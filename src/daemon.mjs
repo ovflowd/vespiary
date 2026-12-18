@@ -9,6 +9,7 @@ import { createClock, createStoreClock } from '#core/clock.mjs';
 import { conflict } from '#core/errors.mjs';
 import { createEventBus } from '#core/events.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
+import { createLogSink, sinkDestination } from '#core/log-sink.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { localUrl, socketAnswers } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
@@ -33,6 +34,7 @@ import { Shutdown } from './shutdown.mjs';
 /** @import { Logger } from 'pino' */
 /** @import { LeaderElector } from '#cluster/types.d.ts' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { LogSink } from '#core/log-sink.mjs' */
 /** @import { StoreClock } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { Daemon, DaemonOptions, ModuleContext } from '#src/types.d.ts' */
@@ -297,8 +299,8 @@ const handleSignals = (log, shutdown, exit) => {
  *
  * @param {DaemonOptions} options - The daemon options
  * @returns
- * {Promise<Omit<ModuleContext, 'services' | 'clock' | 'isLeader' | 'leaderEpoch' | 'verifyLeader' | 'url'> & { env: NodeJS.ProcessEnv }>}
- * The node's base context
+ * {Promise<Omit<ModuleContext, 'services' | 'clock' | 'isLeader' | 'leaderEpoch' | 'verifyLeader' | 'url'> & { env: NodeJS.ProcessEnv, sink: LogSink | null }>}
+ * The node's base context, and the sink of its errors when it made its log
  */
 const loadNode = async options => {
   const env = options.env ?? process.env;
@@ -312,7 +314,13 @@ const loadNode = async options => {
     });
   }
 
-  const log = options.log ?? createLogger({ level: config.logLevel });
+  const sink = options.log ? null : createLogSink();
+  const log =
+    options.log ??
+    createLogger({
+      level: config.logLevel,
+      destination: sink ? sinkDestination(config.logLevel, sink) : undefined,
+    });
   const paths = createPaths(config.home);
 
   await ensureHomeDirs(paths);
@@ -348,6 +356,7 @@ const loadNode = async options => {
     nodeId,
     events,
     secrets: createSecrets(masterKey.key),
+    sink,
   };
 };
 
@@ -403,6 +412,23 @@ const createContext = (node, { services, clock, elector, api }) => ({
 });
 
 /**
+ * Starts writing the daemon's errors to the log, once the store is there.
+ *
+ * @param {LogSink | null} sink - The sink, null when the log came from the
+ * caller
+ * @param {Services} services - The services
+ * @param {Shutdown} shutdown - The teardown
+ * @returns {void}
+ */
+const attachLogSink = (sink, services, shutdown) => {
+  if (sink) {
+    shutdown.defer(
+      sink.attach(entry => services.logs.record('daemon.log', { data: entry }))
+    );
+  }
+};
+
+/**
  * Boots the store-backed part of a node: migrations, services, seed, node
  * registration, API (TCP + unix socket), pidfile, timers, leader election
  * and modules.
@@ -433,6 +459,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   });
 
   await seedAndRegister(services, { config, env, nodeId, log });
+  attachLogSink(node.sink, services, shutdown);
 
   const elector = createLeaderElector({ config, services, log, nodeId, clock });
 
