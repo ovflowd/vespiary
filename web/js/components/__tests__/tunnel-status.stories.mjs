@@ -154,7 +154,7 @@ export const Details = {
       canvas.getByRole('button', { name: /missed pong/ })
     ).toBeVisible();
     await expect(
-      canvas.getByRole('cell', { name: 'POST /cluster/lease' })
+      canvas.getByRole('cell', { name: /^POST \/cluster\/lease/ })
     ).toBeVisible();
   },
 };
