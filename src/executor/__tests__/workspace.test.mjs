@@ -102,6 +102,29 @@ describe('job workspaces', () => {
     );
   });
 
+  it('starts a review without a recorded commit from its base ref', async t => {
+    const { source, manager } = await setup(t);
+    const head = git(source, ['rev-parse', 'HEAD']);
+    /** @type {[string, Record<string, unknown>][]} */
+    const reviews = [
+      ['j_legacy', {}],
+      ['j_nocommit', { reviewCommit: null }],
+    ];
+    for (const [id, metadata] of reviews) {
+      const tree = await manager.prepare(
+        job(id, {
+          kind: 'review',
+          mode: 'ro',
+          parentId: 'j_work',
+          baseRef: 'main',
+          metadata,
+        }),
+        project(source)
+      );
+      assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), head);
+    }
+  });
+
   it('reports unsaved edits on detached HEAD without committing them', async t => {
     const { source, manager } = await setup(t);
     const review = job('j_detached', { mode: 'ro', kind: 'review' });

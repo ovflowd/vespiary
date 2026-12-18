@@ -354,9 +354,10 @@ export const addWorktree = async (context, request) => {
   const { job, repoDir, worktree, remote, commonDir } = request;
   const gitDir = join(commonDir, 'worktrees', basename(worktree));
   const existing = await pathExists(join(worktree, '.git'));
+  // Only a recorded commit pins a review. Reviews queued by an earlier
+  // release, or of work that recorded no commit, start from their base ref.
   const pinned =
-    job.kind === 'review' &&
-    (job.parentId || job.metadata?.reviewCommit !== undefined);
+    job.kind === 'review' && typeof job.metadata?.reviewCommit === 'string';
   if (pinned) {
     const baseCommit = await recordedCommit(
       context,
