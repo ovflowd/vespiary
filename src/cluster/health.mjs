@@ -1,5 +1,6 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
+import { viewedJobCapacity } from '#executor/capacity.mjs';
 
 import {
   KV_NAMESPACE,
@@ -8,6 +9,7 @@ import {
   STALE_AFTER_MS,
 } from './constants.mjs';
 
+/** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -46,10 +48,43 @@ export const nodeHealth = (node, now, staleAfterMs = STALE_AFTER_MS) => {
 };
 
 /**
- * Every node with its health, the jobs it holds and whether it holds the
- * leader lease (by the lease row, so it reads the same from any member).
+ * Each node's job limit and where it comes from. This node and the nodes
+ * sharing its store read the same settings; a satellite reads its own, which
+ * it reports in its heartbeat.
  *
- * @param {Pick<ModuleContext, 'services' | 'clock'>} ctx - Services and clock
+ * @param {Pick<ModuleContext, 'services' | 'nodeId'>} ctx - Services and this
+ * node
+ * @param {NodeInfo[]} nodes - The node rows
+ * @returns {Promise<Map<string, JobCapacity>>} Node id → its capacity
+ */
+const jobCapacities = async (ctx, nodes) => {
+  const swarm = await ctx.services.settings.get('swarm');
+  /** @type {Map<string, JobCapacity>} */
+  const capacities = new Map();
+
+  for (const node of nodes) {
+    const shares = node.id === ctx.nodeId || node.role !== 'satellite';
+    const runnerSlots = await ctx.services.runners.slotsInUse(node.id);
+
+    capacities.set(
+      node.id,
+      viewedJobCapacity(node, {
+        settings: shares ? swarm.maxConcurrentJobs : null,
+        runnerSlots,
+      })
+    );
+  }
+
+  return capacities;
+};
+
+/**
+ * Every node with its health, the jobs it holds, the job limit it applies and
+ * whether it holds the leader lease (by the lease row, so it reads the same
+ * from any member).
+ *
+ * @param {Pick<ModuleContext, 'services' | 'clock' | 'nodeId'>} ctx - The
+ * services, clock and this node
  * @param {{ staleAfterMs?: number, leaseName?: string }} [options] - The
  * stale threshold and the leader lease name
  * @returns {Promise<{ nodes: NodeView[], leader: LeaderInfo | null }>} The
@@ -59,6 +94,7 @@ export const clusterView = async (ctx, options = {}) => {
   const now = ctx.clock.now();
   const nodes = await ctx.services.nodes.list();
   const held = await ctx.services.nodes.held();
+  const capacities = await jobCapacities(ctx, nodes);
   const lease = await ctx.services.leases.get(options.leaseName ?? 'leader');
   const leader =
     lease && lease.expiresAt > now
@@ -76,6 +112,7 @@ export const clusterView = async (ctx, options = {}) => {
         lastSeenAgoMs: Math.max(0, now - node.lastSeenAt),
         leader: leader?.nodeId === node.id,
         running: held.get(node.id) ?? 0,
+        jobCapacity: /** @type {JobCapacity} */ (capacities.get(node.id)),
       };
     }),
   };

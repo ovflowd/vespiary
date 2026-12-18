@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 
 import type { Clock } from '#core/types.d.ts';
+import type { JobCapacity } from '#executor/types.d.ts';
 import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
@@ -213,6 +214,8 @@ export type NodeView = NodeInfo & {
   leader: boolean;
   /** The jobs the node holds (leased or running). */
   running: number;
+  /** The jobs it runs at once and where the number comes from. */
+  jobCapacity: JobCapacity;
   /** Its tunnel to this node, for satellites (`/cluster/status` only). */
   tunnel?: TunnelInfo;
 };

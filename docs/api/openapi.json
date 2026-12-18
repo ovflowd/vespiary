@@ -6725,7 +6725,7 @@
           "Providers"
         ],
         "summary": "List the providers",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node.\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "refresh",
@@ -6767,7 +6767,7 @@
           "Providers"
         ],
         "summary": "Read a provider",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node.\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "id",
@@ -11039,7 +11039,7 @@
           "Nodes"
         ],
         "summary": "Read this node's executor",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11581,7 +11581,7 @@
           "Cluster"
         ],
         "summary": "Read the cluster",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11769,7 +11769,7 @@
           "Cluster"
         ],
         "summary": "Report a satellite's stats",
-        "description": "Roles: `node`.",
+        "description": "Roles: `node`.\n\nIts host stats, and under `jobCapacity` the job limit it applies, which comes from its own settings.",
         "requestBody": {
           "required": false,
           "content": {

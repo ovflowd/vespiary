@@ -16,7 +16,7 @@ import { ADMIN, READ } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
-const DETECTED = `\`detected.authenticated\` is true when the CLI's default home or any enabled account works on the node that answers. \`login\` says which (\`via\`, \`account\`) and whether that node needs a login at all (\`needed\`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and \`node\` names the node, since logins are per node.
+const DETECTED = `\`detected.authenticated\` is true when the CLI's default home or any enabled account works on the node that answers. \`login\` says which (\`via\`, \`account\`) and whether that node needs a login at all (\`needed\`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and \`node\` names the node, since logins are per node, with how many jobs it runs at once (\`capacity\`, before runner slots take theirs) and \`jobCapacity\`: the limit it applies now and where it comes from (\`source\`: \`node\` for its own \`cluster.capacity\`, \`settings\` for \`swarm.maxConcurrentJobs\`, \`capabilities\` without \`agents\`).
 
 \`refresh=1\` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.`;
 

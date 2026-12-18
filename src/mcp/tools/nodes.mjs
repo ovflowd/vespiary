@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { clusterView } from '#cluster/health.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
-import { capabilityChangeSchema, runsAgents } from '#services/nodes.mjs';
+import { jobCapacityText } from '#executor/capacity.mjs';
+import { capabilityChangeSchema } from '#services/nodes.mjs';
 import { getRequest } from '#updates/state.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
@@ -24,7 +25,7 @@ const nodeRef = z.string().min(1).max(200).describe('node id or name');
  */
 const nodeLine = (node, now) =>
   `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, does ` +
-  `${node.capabilities.join(', ') || 'nothing'}, capacity ${runsAgents(node) ? (node.capacity ?? 'default') : 0}, ` +
+  `${node.capabilities.join(', ') || 'nothing'}, capacity ${jobCapacityText(node.jobCapacity)}, ` +
   `${node.running} running, v${node.version}, seen ${ago(node.lastSeenAt, now)}`;
 
 /**

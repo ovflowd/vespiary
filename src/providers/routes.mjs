@@ -5,7 +5,7 @@ import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
-import { runsAgents } from '#services/nodes.mjs';
+import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
@@ -18,6 +18,7 @@ import { adapterRoleProblem } from './roles.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -48,8 +49,10 @@ export const loginCodeBody = z.strictObject({
  * @property {string} id - The node id
  * @property {string} name - `cluster.nodeName`
  * @property {string} mode - `cluster.mode`
- * @property {number} capacity - How many jobs it runs at once: 0 without
- * the `agents` capability
+ * @property {number} capacity - How many jobs it runs at once, before runner
+ * slots take theirs: 0 without the `agents` capability
+ * @property {JobCapacity} jobCapacity - The limit it applies and where it
+ * comes from
  */
 
 /**
@@ -57,21 +60,19 @@ export const loginCodeBody = z.strictObject({
  * `$VESPIARY_HOME/accounts/`, so one node's answer says nothing of another's.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {Settings} all - Every settings section
  * @returns {Promise<NodeInfo>} This node
  */
-const nodeInfo = async (ctx, all) => {
+const nodeInfo = async ctx => {
   const { cluster } = ctx.config;
-  const nodes = await ctx.services.nodes.list();
-  const row = nodes.find(node => node.id === ctx.nodeId);
   // A node that runs no agents needs no login, like one with capacity 0.
-  const agents = row ? runsAgents(row) : true;
+  const jobCapacity = await ownJobCapacity(ctx);
 
   return {
     id: ctx.nodeId,
     name: cluster.nodeName,
     mode: cluster.mode,
-    capacity: agents ? (cluster.capacity ?? all.swarm.maxConcurrentJobs) : 0,
+    capacity: jobTotal(jobCapacity) ?? 0,
+    jobCapacity,
   };
 };
 
@@ -450,7 +451,7 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
     const { refresh } = validate(detectQuery, request.query);
     const all = await ctx.services.settings.getAll();
     const accounts = await ctx.services.accounts.list({ enabled: true });
-    const node = await nodeInfo(ctx, all);
+    const node = await nodeInfo(ctx);
     const providers = [];
     for (const adapter of listProviders()) {
       const status = await statusOf(adapter, all, {
@@ -479,7 +480,7 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
       admin: authOf(request).role === 'admin',
     });
 
-    const node = await nodeInfo(ctx, all);
+    const node = await nodeInfo(ctx);
 
     return describeProvider(adapter, all, status, node);
   });

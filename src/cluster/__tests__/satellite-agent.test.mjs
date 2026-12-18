@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+
+import { createSatelliteAgent } from '../satellite.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { RemoteQueueClient } from '../types.d.ts' */
+
+describe('satellite agent', () => {
+  it('heartbeats without its job limit when it cannot work it out', async () => {
+    /** @type {any[]} */
+    const beats = [];
+    const ctx = /** @type {ModuleContext} */ (
+      /** @type {unknown} */ ({
+        nodeId: 'nd_sat',
+        log: createLogger({ level: 'silent' }),
+        config: {
+          cluster: {
+            nodeName: 'sat',
+            labels: [],
+            capacity: 2,
+            capabilities: ['agents'],
+          },
+        },
+        services: {
+          nodes: {
+            get: async () => ({
+              capabilities: ['agents'],
+              draining: false,
+              stats: { at: 1 },
+            }),
+          },
+          settings: {
+            get: async () => {
+              throw new Error('the store is busy');
+            },
+          },
+          runners: { slotsInUse: async () => 0 },
+        },
+      })
+    );
+    const client = /** @type {RemoteQueueClient} */ (
+      /** @type {unknown} */ ({
+        baseUrl: 'https://primary.test',
+        join: async () => ({ primary: { instance: 'in_1' } }),
+        nodeHeartbeat: async (/** @type {any} */ body) => {
+          beats.push(body);
+
+          return { draining: false };
+        },
+      })
+    );
+    const agent = createSatelliteAgent(ctx, { client });
+
+    const reached = await agent.runOnce();
+
+    assert.equal(reached, true);
+    assert.deepEqual(beats, [{ stats: { at: 1 } }]);
+  });
+});

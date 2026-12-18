@@ -1,5 +1,7 @@
+import { jobCapacity, jobCapacityText } from '#executor/capacity.mjs';
 import { signingIdentityWarning } from '#executor/commit-signing.mjs';
 
+/** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { Check, DaemonRuntime } from '../types.d.ts' */
 
 /**
@@ -135,23 +137,63 @@ const orchestratorChecks = (status, settings) => {
   ];
 };
 
+const RESUME = 'vespiary swarm max-jobs <n> resumes it';
+
 /**
- * Whether the swarm takes jobs at all.
+ * What a job limit says, in the words `vespiary nodes ls` and the dashboard
+ * show it (`jobCapacityText`), with what to do about a paused swarm and that
+ * `swarm.maxConcurrentJobs` does not apply where the node's own
+ * `cluster.capacity` wins over it.
+ *
+ * @param {JobCapacity} capacity - The executor's `jobCapacity`
+ * @returns {{ status: Check['status'], detail: string }} The verdict
+ */
+const capacityVerdict = capacity => {
+  const text = jobCapacityText(capacity);
+
+  if (capacity.source === 'settings' && capacity.settings === 0) {
+    return { status: 'warn', detail: `${text}; ${RESUME}` };
+  }
+
+  const unused =
+    capacity.source === 'node' && capacity.settings !== null
+      ? `; swarm.maxConcurrentJobs ${capacity.settings} does not apply here`
+      : '';
+
+  return { status: 'ok', detail: `${text}${unused}` };
+};
+
+/**
+ * How many jobs this node runs at once and why: the limit its executor
+ * applies, else, from a daemon too old to say or without an executor here,
+ * `swarm.maxConcurrentJobs`.
  *
  * @param {any} settings - Every settings section
- * @returns {Check} The swarm check
+ * @param {any} executor - `GET /executor`, or null
+ * @returns {Check} The capacity check
  */
-const swarmCheck = settings => {
-  const maxJobs = settings.swarm?.maxConcurrentJobs;
+const capacityCheck = (settings, executor) => {
+  const check = { id: 'swarm', label: 'capacity' };
+
+  if (executor?.running && executor.jobCapacity) {
+    return { ...check, ...capacityVerdict(executor.jobCapacity) };
+  }
+
+  const verdict = capacityVerdict(
+    jobCapacity({
+      agents: true,
+      node: null,
+      settings: settings.swarm?.maxConcurrentJobs ?? null,
+    })
+  );
 
   return {
-    id: 'swarm',
-    label: 'swarm',
-    status: maxJobs === 0 ? 'warn' : 'ok',
+    ...check,
+    status: verdict.status,
     detail:
-      maxJobs === 0
-        ? 'paused: max jobs is 0 (vespiary swarm max-jobs <n>)'
-        : `up to ${maxJobs} jobs at a time`,
+      verdict.status === 'ok'
+        ? `${verdict.detail}, unless this node's cluster.capacity says otherwise`
+        : verdict.detail,
   };
 };
 
@@ -254,7 +296,7 @@ const signingChecks = settings => {
 /**
  * State the daemon reports that keeps work from happening: a failed
  * orchestrator, a paused swarm, chat channels and accounts in error, and
- * signed commits no forge can verify.
+ * signed commits no forge can verify; and how many jobs this node runs.
  *
  * @param {any} status - `GET /status`
  * @param {any} settings - Every settings section
@@ -264,7 +306,7 @@ const signingChecks = settings => {
 export const runtimeChecks = (status, settings, runtime) => [
   ...executorChecks(runtime.executor),
   ...orchestratorChecks(status, settings),
-  swarmCheck(settings),
+  capacityCheck(settings, runtime.executor),
   ...channelChecks(runtime.channels),
   accountsCheck(runtime.accounts),
   ...signingChecks(settings),

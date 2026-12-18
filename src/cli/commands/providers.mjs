@@ -1,3 +1,5 @@
+import { jobCapacityText } from '#executor/capacity.mjs';
+
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 
@@ -87,13 +89,19 @@ const loginText = provider => {
 };
 
 /**
- * Which node the statuses describe, since logins are per node.
+ * Which node the statuses describe, since logins are per node, and how many
+ * jobs it runs at once.
  *
  * @param {any} node - The `node` of GET /providers
  * @returns {string} The node line
  */
-const nodeText = node =>
-  `on node ${node.name} (${node.id}, ${node.mode}, capacity ${node.capacity})`;
+const nodeText = node => {
+  const capacity = node.jobCapacity
+    ? jobCapacityText(node.jobCapacity)
+    : node.capacity;
+
+  return `on node ${node.name} (${node.id}, ${node.mode}), capacity ${capacity}`;
+};
 
 /** @type {Column[]} */
 const PROVIDER_COLUMNS = [

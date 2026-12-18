@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { jobCapacityText } from '#executor/capacity.mjs';
 
 import { NODE_ERROR_EXCERPT } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -76,7 +77,12 @@ const registerExecutor = (io, program) => {
       ctx.out.pairs([
         ['node', data.nodeId],
         ['executor', data.running ? 'running' : 'stopped'],
-        ['capacity', data.capacity ?? '-'],
+        [
+          'capacity',
+          data.jobCapacity
+            ? jobCapacityText(data.jobCapacity)
+            : (data.capacity ?? '-'),
+        ],
         ['launcher', data.launcher ?? '-'],
       ]);
       ctx.out.line();

@@ -104,7 +104,7 @@ const NodeFacts = ({ node, metrics, running }) => {
       >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
     >
     <${Entry} term="Capacity"
-      >${runsNoJobs(node) ? '0, runs no agents' : capacityLabel(node.capacity)}<//
+      >${runsNoJobs(node) && !node.jobCapacity ? '0, runs no agents' : capacityLabel(node)}<//
     >
     <${Entry} term="Running">${running}<//>
     <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>

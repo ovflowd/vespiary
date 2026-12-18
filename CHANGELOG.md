@@ -373,13 +373,19 @@ Each release's notes are its section of this file (see
   jobs run Codex no longer warns about a logged-out Claude Code as "the orchestrator provider". A
   primary that runs no jobs no longer fails without the swarm's or reviewer's CLI, and the Codex
   sandbox check counts Codex only where it fills a role.
-
-## 0.3.0-rc.1 (2026-12-18)
-
-A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
-
-Known issue: writing a job's changes back to a Samba project can still follow a symlinked folder on the share out of the project root (SFTP and SCP are fixed). Keep Samba projects read-only, or approve their write-backs only for shares without symlinks, until the fix lands.
-
+- Every view of a node's capacity shows the limit that node applies and where it comes from: its own
+  `cluster.capacity`, else `swarm.maxConcurrentJobs` from the settings it reads, less the runner
+  slots running there, or 0 without the `agents` capability. `vespiary doctor` said
+  "swarm up to 3 jobs at a time" from `swarm.maxConcurrentJobs` on a satellite joined with
+  `--capacity 2`; it now takes the executor's limit and says `2 (cluster.capacity)`, and that
+  `swarm.maxConcurrentJobs` does not apply there. `vespiary nodes ls`, `vespiary executor`,
+  `vespiary providers`, MCP's `nodes_list` and the dashboard's node cards read the same
+  `2 (cluster.capacity)`, `3 (swarm.maxConcurrentJobs)` or `0 (swarm.maxConcurrentJobs, paused)`
+  where they showed the configured number, a dash or "settings default". `GET /cluster/status` and `GET /providers` give
+  each node's `jobCapacity`, and `GET /executor` its own. A satellite reads its own settings, not
+  the primary's, so it now reports its limit in its heartbeat; the primary shows an older
+  satellite's limit only when its `cluster.capacity` is set, and a node an admin switched `agents`
+  off for as 0 at once ([cluster](docs/cluster.md#capacity)).
 - `vespiary install runners` and `runners doctor` now ask for systemd 251, not 250: the Claude
   units' `%d` specifier came in 251, so on a systemd 250 host they installed and then failed to
   load.

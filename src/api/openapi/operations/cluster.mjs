@@ -49,7 +49,7 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'Read the cluster',
     description:
-      "The nodes, their health and the leader, with each satellite's tunnel.",
+      "The nodes, their health and the leader, with each satellite's tunnel. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set.",
     roles: READ,
   },
   {
@@ -72,6 +72,8 @@ const CLUSTER = [
   protocol('node', {
     id: 'reportNode',
     summary: "Report a satellite's stats",
+    description:
+      'Its host stats, and under `jobCapacity` the job limit it applies, which comes from its own settings.',
     body: nodeBody,
   }),
   protocol('lease', {

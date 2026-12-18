@@ -566,4 +566,72 @@ describe('satellite cluster API', () => {
     const local = getQueue(primary.daemon.ctx);
     assert.equal(local, primary.services.queue);
   });
+
+  it("shows each node's job limit and where it comes from, a satellite's as it reports it", async () => {
+    /**
+     * A node of the primary's cluster view.
+     *
+     * @param {string} id - The node
+     * @returns {Promise<any>} The node, if listed
+     */
+    const viewed = async id => {
+      const response = await primary.adminFetch('/api/v1/cluster/status');
+      /** @type {any} */
+      const body = await response.json();
+      return body.nodes.find((/** @type {any} */ node) => node.id === id);
+    };
+    const satellite = async (/** @type {Record<string, string>} */ env) => {
+      const token = await nodeToken(`sat-${env.VESPIARY_NODE_NAME}`);
+      return startTestDaemon({
+        env: {
+          VESPIARY_CLUSTER_MODE: 'satellite',
+          VESPIARY_PRIMARY_URL: primary.url,
+          VESPIARY_NODE_TOKEN: token,
+          ...env,
+        },
+        modules: [
+          createClusterModule({
+            satellite: { intervalMs: 50, retryMinMs: 50 },
+          }),
+        ],
+      });
+    };
+
+    // `init --join --capacity 2`: its own settings say 3, which do not apply.
+    await using joined = await satellite({
+      VESPIARY_NODE_NAME: 'capped',
+      VESPIARY_NODE_CAPACITY: '2',
+    });
+    // Without --capacity, its own swarm.maxConcurrentJobs applies, which the
+    // primary has no other way to know.
+    await using own = await satellite({ VESPIARY_NODE_NAME: 'own' });
+    await own.services.settings.update('swarm', { maxConcurrentJobs: 4 });
+
+    await waitUntil(async () => {
+      const capped = await viewed(joined.daemon.ctx.nodeId);
+      const settings = await viewed(own.daemon.ctx.nodeId);
+      return (
+        capped?.jobCapacity?.limit === 2 && settings?.jobCapacity?.limit === 4
+      );
+    });
+    const capped = await viewed(joined.daemon.ctx.nodeId);
+    assert.deepEqual(capped.jobCapacity, {
+      limit: 2,
+      source: 'node',
+      node: 2,
+      settings: 3,
+      runnerSlots: 0,
+    });
+    const settings = await viewed(own.daemon.ctx.nodeId);
+    assert.deepEqual(settings.jobCapacity, {
+      limit: 4,
+      source: 'settings',
+      node: null,
+      settings: 4,
+      runnerSlots: 0,
+    });
+    const self = await viewed(primary.daemon.ctx.nodeId);
+    assert.equal(self.jobCapacity.source, 'settings');
+    assert.equal(self.jobCapacity.settings, 3);
+  });
 });

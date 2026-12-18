@@ -114,7 +114,7 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read this node's executor",
     description:
-      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not).',
+      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.',
     roles: READ,
   },
   {
