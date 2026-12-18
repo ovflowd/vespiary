@@ -15,6 +15,7 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
+import { TokenLabel } from '../../components/token-label.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -58,7 +59,7 @@ const ROLE_HINTS = /** @type {Record<string, string>} */ ({
 const TokenRow = ({ token, onRevoke }) =>
   html`<tr>
     <th scope="row">
-      ${token.label}${token.scope ? html`<div class="muted small">${token.scope}</div>` : null}
+      <${TokenLabel} token=${token} />
     </th>
     <td>
       <${Badge}

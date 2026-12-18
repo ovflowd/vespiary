@@ -581,6 +581,10 @@ form.row {
 .nowrap {
   white-space: nowrap;
 }
+.token-name {
+  max-width: min(36ch, 55vw);
+}
+
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
