@@ -252,7 +252,7 @@ const App = () => {
 };
 
 onUnauthenticated(recheckSession);
-void refreshAuth();
+await refreshAuth();
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 // Preact keeps nodes it cannot reuse, so the static boot placeholder would stay
 // below the app.

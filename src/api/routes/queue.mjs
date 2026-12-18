@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
-import { JOB_STATES } from '#services/constants.mjs';
+import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
 import { modelSchema } from '#services/queue/model.mjs';
 import { prioritySchema } from '#services/utils.mjs';
@@ -46,6 +46,8 @@ export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
   q: jobSearchQuery,
+  after: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
 });
 
 export const clearBody = z.strictObject({
@@ -106,10 +108,13 @@ const listQueue = async (ctx, request) => {
     await visibleProject(ctx.services, auth, query.project);
   }
 
-  const queued = await ctx.services.queue.list({ ...query, projectIds });
+  const { jobs: queued, ...counts } = await ctx.services.queue.page({
+    ...query,
+    projectIds,
+  });
   const jobs = await withVisibleParents(ctx.services, auth, queued);
 
-  return { jobs };
+  return { jobs, ...counts };
 };
 
 /**

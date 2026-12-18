@@ -238,7 +238,7 @@ const post = async (deps, input) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param
- * {{ status?: 'open' | 'closed', limit?: number, before?: string, personId?: string }}
+ * {{ status?: 'open' | 'closed', limit?: number, before?: string, personId?: string, holder?:string }}
  * [query] - A status filter, a page cursor, and the person who posted them
  * @returns {Promise<HumanRequest[]>} The requests
  */
@@ -247,6 +247,10 @@ const list = async (deps, query = {}) => {
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
     query.before && ['id < ?', query.before],
+    query.holder && [
+      `NOT EXISTS (SELECT 1 FROM leases l WHERE l.name = 'orchestrator.claim:request:' || requests.id AND l.holder <> ?)`,
+      query.holder,
+    ],
   ]);
   const rows = await deps.store.all(
     `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ?`,

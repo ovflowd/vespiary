@@ -200,9 +200,34 @@ describe('importing from Git accounts', () => {
       [['octo/site'], 2],
       'sorted by recency before the limit cuts'
     );
+    const next = await accountRepos(deps, 'pat', {
+      limit: 1,
+      sort: 'recent',
+      generation: recent.generation,
+      after: recent.repos[0]?.path,
+    });
+    assert.deepEqual(
+      next.repos.map(repo => repo.path),
+      ['octo/api']
+    );
     assert.equal(listed, 1, 'the listing is cached');
     t.clock.advance(11 * 60_000);
-    await accountRepos(deps, 'pat');
+    const restarted = await accountRepos(deps, 'pat', {
+      sort: 'recent',
+      limit: 1,
+      after: recent.repos[0]?.path,
+      generation: recent.generation,
+    });
+    assert.equal(restarted.restarted, true);
+    assert.deepEqual(restarted.repos, recent.repos);
+    const missing = await accountRepos(deps, 'pat', {
+      sort: 'recent',
+      limit: 1,
+      after: 'gone',
+      generation: restarted.generation,
+    });
+    assert.equal(missing.restarted, true);
+    assert.deepEqual(missing.repos, recent.repos);
     assert.equal(listed, 2, 'a stale listing is fetched again');
     await accountRepos(deps, 'pat', { refresh: true });
     assert.equal(listed, 3);

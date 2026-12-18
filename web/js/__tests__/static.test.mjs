@@ -291,9 +291,12 @@ describe('dashboard boot', () => {
     assert.ok(index && main);
     assert.match(
       index.text,
-      /<div id="app">\s*<p class="boot">/,
-      'the boot text sits inside #app'
+      /<div id="app">\s*<div class="boot-shell"/,
+      'the static shell skeleton sits inside #app'
     );
+    assert.match(index.text, /class="boot-nav stack"/);
+    assert.match(index.text, /class="boot-header"/);
+    assert.doesNotMatch(index.text, /Loading Vespiary…/);
     const cleared = main.text.indexOf('root.replaceChildren()');
     assert.ok(
       cleared !== -1,

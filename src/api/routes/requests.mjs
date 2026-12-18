@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import {
   callerRef,
@@ -23,7 +24,7 @@ import {
 
 export const listQuery = z.object({
   status: z.enum(['open', 'closed']).optional(),
-  before: z.string().min(1).optional(),
+  before: idCursor.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 

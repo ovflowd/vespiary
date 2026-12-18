@@ -72,8 +72,7 @@ export default {
 };
 
 /**
- * The newest page, then the older ones with "Load older", which goes away
- * once none is left.
+ * Reaching the sentinel loads the final decisions and removes the fallback.
  *
  * @type {StoryObj<typeof HistoryView>}
  */
@@ -85,7 +84,7 @@ export const LoadOlder = {
       expect(within(table).getAllByRole('row')).toHaveLength(51)
     );
 
-    await userEvent.click(canvas.getByRole('button', { name: 'Load older' }));
+    canvas.getByRole('button', { name: 'Load older' }).scrollIntoView();
     await waitFor(() =>
       expect(within(table).getAllByRole('row')).toHaveLength(TOTAL + 1)
     );
@@ -111,5 +110,26 @@ export const Search = {
         within(canvas.getByRole('table')).getAllByRole('row')
       ).toHaveLength(2)
     );
+  },
+};
+
+/** @type {StoryObj<typeof HistoryView>} */
+export const KeyboardFallback = {
+  beforeEach: () => {
+    const observer = globalThis.IntersectionObserver;
+    Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+    return () => {
+      globalThis.IntersectionObserver = observer;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.clear(canvas.getByRole('searchbox'));
+    const button = await canvas.findByRole('button', { name: 'Load older' });
+    await expect(button).toBeVisible();
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    const end = await canvas.findByText('No older entries');
+    await expect(end).toHaveFocus();
   },
 };

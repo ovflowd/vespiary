@@ -87,7 +87,7 @@ const append = async ({ store, clock }, input) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} personId - Whose thread
- * @param {{ after?: number, limit?: number }} [page] - Where to start, and
+ * @param {{ after?: number, before?:number, limit?: number }} [page] - Where to start, and
  * how many
  * @returns {Promise<WebChatMessage[]>} The messages
  */
@@ -106,8 +106,10 @@ const list = async ({ store }, personId, page = {}) => {
 
   const rows = await store.all(
     `SELECT * FROM web_chat_messages WHERE person_id = ?
-     ORDER BY id DESC LIMIT ?`,
-    [personId, limit]
+     ${page.before === undefined ? '' : 'AND id < ?'} ORDER BY id DESC LIMIT ?`,
+    page.before === undefined
+      ? [personId, limit]
+      : [personId, page.before, limit]
   );
 
   return rows.map(messageOf).toReversed();

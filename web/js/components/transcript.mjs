@@ -54,10 +54,10 @@ const Row = ({ row }) => {
 };
 
 /**
- * @param {{rows:Entry[],boxRef?:Ref<HTMLElement>}} props - Ordered agent activity
+ * @param {{rows:Entry[],header?:Markup,boxRef?:Ref<HTMLElement>}} props - Ordered agent activity
  * @returns {Markup} Scrollable transcript
  */
-export const Transcript = ({ rows, boxRef }) =>
+export const Transcript = ({ rows, header, boxRef }) =>
   html`<div
     ref=${boxRef}
     class="transcript"
@@ -65,5 +65,5 @@ export const Transcript = ({ rows, boxRef }) =>
     role="region"
     aria-label="Agent output"
   >
-    ${rows.map(row => html`<${Row} key=${row.key} row=${row} />`)}
+    ${header} ${rows.map(row => html`<${Row} key=${row.key} row=${row} />`)}
   </div>`;

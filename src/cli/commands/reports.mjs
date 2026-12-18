@@ -107,6 +107,9 @@ export const registerReportCommands = (io, program) => {
       intArg({ min: 1, max: 1000 })
     )
     .option('--action <action>', 'only this action, e.g. settings.update')
+    .option('--search <text>', 'match actor, action or target')
+    .option('--since <date>', 'first UTC day (YYYY-MM-DD)')
+    .option('--until <date>', 'last UTC day (YYYY-MM-DD)')
     .option('--actor <actor>', 'only this actor')
     .option('--before <id>', 'page: entries older than this id')
     .description('the audit log of admin actions');
@@ -117,6 +120,9 @@ export const registerReportCommands = (io, program) => {
       limit: ctx.opts.limit ?? DEFAULT_LIMIT,
       action: ctx.opts.action,
       actor: ctx.opts.actor,
+      search: ctx.opts.search,
+      since: ctx.opts.since,
+      until: ctx.opts.until,
       before: ctx.opts.before,
     });
 

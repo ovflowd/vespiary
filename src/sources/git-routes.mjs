@@ -23,6 +23,11 @@ export const accountParams = z.strictObject({
   account: z.string().min(1).max(MAX_ID_LENGTH),
 });
 export const reposQuery = z.object({
+  generation: z
+    .string()
+    .regex(/^[\w-]{43}$/u)
+    .optional(),
+  after: z.string().min(1).max(2000).optional(),
   search: z.string().max(200).default(''),
   refresh: queryFlag,
   limit: z.coerce.number().int().min(1).max(MAX_REPOS).optional(),
@@ -57,6 +62,8 @@ const listRepos = async (ctx, request) => {
     search: query.search,
     refresh: query.refresh ?? false,
     limit: query.limit,
+    after: query.after,
+    generation: query.generation,
     sort: query.sort,
   });
 };

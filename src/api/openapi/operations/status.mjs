@@ -82,7 +82,8 @@ export const STATUS_OPERATIONS = [
     id: 'listAudit',
     tag: 'Status',
     summary: 'Read the audit log',
-    description: 'Every change an admin made through the API, newest first.',
+    description:
+      'Admin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },
@@ -136,7 +137,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'List the newest events',
     description:
-      'Newest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.',
+      'Newest first, in the shape the stream sends, filtered by exact types. Pass `next` as `before` even on empty pages until `next` is null. 20 by default, at most 100.',
     roles: READ,
     projects: 'scoped',
     query: recentQuery,

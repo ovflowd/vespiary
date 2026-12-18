@@ -477,6 +477,10 @@ Each release's notes are its section of this file (see
   also removes unused exports and consolidates test helpers.
 - Completed setup steps keep their check mark when you revisit them.
 
+- Long dashboard lists load as you scroll and show skeleton rows while loading. Scroll up in
+  web chat and job logs for older entries. Search the audit log by actor, action or target and
+  filter by UTC date in Security, the CLI and MCP.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

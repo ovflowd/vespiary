@@ -62,6 +62,25 @@ describe('fs helpers', () => {
     assert.deepEqual(missing, { text: '', size: 0 });
   });
 
+  it('stitches byte pages over UTF-8 boundaries in plain and archived logs', async () => {
+    const original = 'first\n\n€1234';
+    for (const archived of [false, true]) {
+      const path = join(dir, archived ? 'archive' : 'current');
+      await writeFile(
+        archived ? `${path}.gz` : path,
+        archived ? gzipSync(original) : original
+      );
+      let before = Number.MAX_SAFE_INTEGER;
+      let text = '';
+      while (before) {
+        const page = await readTailOrGzipped(path, 1, { maxBytes: 5, before });
+        assert.ok((page.next ?? before) < before);
+        before = page.next ?? 0;
+        text = page.text + text;
+      }
+      assert.equal(text, original);
+    }
+  });
   it('falls back to the gzipped copy the janitor leaves', async () => {
     const file = join(dir, 'output.jsonl');
     await writeFile(`${file}.gz`, gzipSync('one\ntwo\nthree\n'));

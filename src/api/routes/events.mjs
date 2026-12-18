@@ -30,6 +30,7 @@ export const streamQuery = z.object({
 const PRIVATE_PREFIX = 'webchat.';
 
 export const recentQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   types: queryList,
 });
@@ -94,15 +95,15 @@ const eventData = event => frame(event).data;
  * `RECENT_SCAN_PAGES` pages.
  *
  * @param {RouteContext} ctx - The route context
- * @param {{ limit: number, types?: string[] }} query - How many, and types
+ * @param {{ limit: number,before?:number, types?: string[] }} query - How many, and types
  * @param {EventFilter} filter - What the caller may hear of an event
- * @returns {Promise<VespiaryEvent[]>} The events, newest first
+ * @returns {Promise<{events:VespiaryEvent[], next:number|null}>} The events and scan boundary
  */
 const recentInScope = async (ctx, query, filter) => {
   /** @type {VespiaryEvent[]} */
   const kept = [];
   /** @type {number | undefined} */
-  let before;
+  let before = query.before;
 
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const events = await ctx.services.eventsLog.recent({
@@ -119,18 +120,18 @@ const recentInScope = async (ctx, query, filter) => {
       }
 
       if (kept.length === query.limit) {
-        return kept;
+        return { events: kept, next: event.id };
       }
     }
 
     if (events.length < REPLAY_PAGE) {
-      return kept;
+      return { events: kept, next: null };
     }
 
     before = events.at(-1)?.id;
   }
 
-  return kept;
+  return { events: kept, next: before ?? null };
 };
 
 /**
@@ -141,18 +142,22 @@ const recentInScope = async (ctx, query, filter) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ events: Record<string, unknown>[] }>} The events
+ * @returns {Promise<{ events: Record<string, unknown>[],next:number|null }>} The events
  */
 const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
   const filter = callerFilter(auth, scope);
-  const recent = await (filter
-    ? recentInScope(ctx, query, filter)
-    : ctx.services.eventsLog.recent(query));
-
-  return { events: recent.map(eventData) };
+  if (filter) {
+    const { events, next } = await recentInScope(ctx, query, filter);
+    return { events: events.map(eventData), next };
+  }
+  const events = await ctx.services.eventsLog.recent(query);
+  return {
+    events: events.map(eventData),
+    next: events.length === query.limit ? (events.at(-1)?.id ?? null) : null,
+  };
 };
 
 /**

@@ -37,20 +37,20 @@ const loadWrites = async (scope, signal) => {
     return [];
   }
 
-  if (scope === 'pending') {
-    const body = await api.get('/sources/writes?state=pending&limit=500', {
-      signal,
-    });
-
-    return body.writes;
-  }
-
-  const body = await api.get(
-    `/sources/writes?project=${encodeURIComponent(scope)}&limit=100`,
-    { signal }
+  const params = new URLSearchParams(
+    scope === 'pending' ? { state: 'pending' } : { project: scope }
   );
-
-  return body.writes;
+  params.set('limit', '500');
+  const writes = [];
+  while (!signal.aborted) {
+    const page = await api.get(`/sources/writes?${params}`, { signal });
+    writes.push(...page.writes);
+    if (page.writes.length < 500) {
+      break;
+    }
+    params.set('before', page.writes.at(-1).id);
+  }
+  return writes;
 };
 
 /**

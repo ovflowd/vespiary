@@ -511,6 +511,17 @@ describe('MCP server', () => {
         tail: 1,
       });
       assert.equal(output.text, '{"type":"result"}\n');
+      const page = await ok(clients.observer, 'job_output', {
+        id: job.id,
+        tail: 1,
+        paged: true,
+      });
+      const prior = await ok(clients.observer, 'job_output', {
+        id: job.id,
+        before: page.data.next,
+      });
+      assert.equal(prior.text, '{"type":"text"}\n');
+      assert.equal(prior.data.next, 0);
       const resultFile = await ok(clients.observer, 'job_result', {
         id: job.id,
       });
@@ -606,6 +617,12 @@ describe('MCP server', () => {
     );
     const listed = await ok(clients.observer, 'approvals_pending');
     assert.match(listed.text, /Force push feature\/x/);
+    const older = await ok(clients.observer, 'approvals_pending', {
+      fromExpiry: pending[0].expiresAt,
+      before: pending[0].id,
+      limit: 1,
+    });
+    assert.deepEqual(older.data.approvals, []);
     await d.services.approvals.decide(pending[0].ref, {
       approve: true,
       by: 'owner',
@@ -1021,6 +1038,11 @@ describe('MCP server', () => {
         60_000
       );
 
+      const history = await ok(main, 'list_requests', {
+        open_only: false,
+        limit: 1,
+      });
+      assert.equal(history.data.requests[0]?.id, mine.id);
       const listed = await ok(main, 'list_requests');
       const ids = new Set(
         listed.data.requests.map((/** @type {any} */ r) => r.id)

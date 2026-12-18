@@ -27,6 +27,7 @@ import { usePrefixedId } from './ui.mjs';
  * @property {string} listLabel - The list's accessible name
  * @property {string} [placeholder] - Placeholder of the search box
  * @property {Markup} [hint] - Help below the search box
+ * @property {Markup} [footer] - Continuation after the listbox
  * @property {Markup} [empty] - Shown instead of the list when nothing matches
  * @property {boolean} [autofocus] - Focuses the search box once shown
  * @property {Markup} [children] - What goes between the box and the list,
@@ -89,7 +90,7 @@ export const activeIndex = (options, id) => {
  * @returns {Markup} The list
  */
 const OptionList = ({ id, label, options, index, render, onPick }) =>
-  html`<ul class="picker-list" role="listbox" id=${id} aria-label=${label}>
+  html`<ul class="picker-options" role="listbox" id=${id} aria-label=${label}>
     ${options.map(
       (option, at) =>
         html`<li
@@ -208,14 +209,16 @@ export const SearchPicker = props => {
     ${props.children}
     ${
       listed
-        ? html`<${OptionList}
-            id=${listId}
-            label=${props.listLabel}
-            options=${props.options}
-            index=${index}
-            render=${props.renderOption}
-            onPick=${props.onPick}
-          />`
+        ? html`<div class="picker-list">
+            <${OptionList}
+              id=${listId}
+              label=${props.listLabel}
+              options=${props.options}
+              index=${index}
+              render=${props.renderOption}
+              onPick=${props.onPick}
+            />${props.footer}
+          </div>`
         : props.empty
     }
   </div>`;

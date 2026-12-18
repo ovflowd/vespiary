@@ -1,0 +1,334 @@
+import { expect, within, waitFor } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { ApprovalNotice } from '../../pages/job/approval-notice.mjs';
+import { LogPanel, LogView } from '../../pages/job/log-view.mjs';
+import { LogsPage } from '../../pages/logs.mjs';
+import { WriteRow } from '../../pages/projects/writes-panel.mjs';
+import { JobsTable } from '../../pages/queue.mjs';
+import { RequestList } from '../../pages/requests.mjs';
+import { JobHistory } from '../../pages/runners/kinds/github-runners.mjs';
+import { TokenRow } from '../../pages/security/tokens-panel.mjs';
+import { ApprovalCard } from '../approval-card.mjs';
+import { ThreadItems } from '../chat/thread.mjs';
+import { PatchTable } from '../diff-view.mjs';
+import { NodeCard } from '../node-card.mjs';
+import { PagingFooter } from '../paging.mjs';
+import { PersonCard } from '../people.mjs';
+import { SearchPicker } from '../search-picker.mjs';
+import { Skeleton } from '../skeleton.mjs';
+import { Timeline } from '../timeline.mjs';
+import { TreeView } from '../tree-view.mjs';
+import { DataTable } from '../ui.mjs';
+
+export default {
+  title: 'Lists/InfiniteScroll',
+  component: PagingFooter,
+  subcomponents: {
+    PersonCard,
+    TreeView,
+    Timeline,
+    RequestList,
+    JobsTable,
+    WriteRow,
+    TokenRow,
+    JobHistory,
+  },
+};
+
+const now = Date.now();
+const job = {
+  id: 'j_demo',
+  projectId: 'web',
+  title: 'Verify deployment',
+  provider: 'codex',
+  position: 1,
+  createdAt: now,
+  finishedAt: now,
+  attempt: 1,
+};
+const request = {
+  id: 'rq_demo',
+  title: 'Check release',
+  fromLabel: 'Robin',
+  updatedAt: now,
+  text: 'Is the website ready?',
+};
+const person = {
+  id: 'per_demo',
+  name: 'Robin',
+  identities: {},
+  roles: ['owner'],
+  permissions: { actions: [], projects: [] },
+};
+const write = {
+  id: 'w_demo',
+  projectId: 'website',
+  jobId: 'j_demo',
+  state: 'applied',
+  changes: [],
+  skipped: [],
+  conflicts: [],
+  updatedAt: now,
+};
+const approval = {
+  id: 'ap_demo',
+  ref: 'R2DN',
+  kind: 'deploy',
+  summary: 'Deploy the website',
+  requestedBy: 'token:orchestrator:east',
+  state: 'pending',
+  createdAt: now,
+  expiresAt: now + 3600000,
+  detail: {},
+};
+
+/**
+ * Shows the row layout at the initial, append, exhausted and failed boundaries.
+ * @param {(index:number)=>any} rows - List fixture
+ * @param {boolean} [up] - History grows upwards
+ * @returns Story for the four states
+ */
+const states = (rows, up = false) => ({
+  render: () =>
+    html`<div class="stack">
+      <h2>First load</h2>
+      <${Skeleton} />
+      ${['Loading more', 'End', 'Error'].map((title, i) => {
+        const footer = html`<${PagingFooter}
+          up=${up}
+          paging=${{ busy: i === 0, failed: i === 2, next: i === 1 ? null : 'cursor', message: '', load: () => {} }}
+        />`;
+        return html`<section class="stack">
+          <h2>${title}</h2>
+          ${up ? footer : null}${rows(i)}${i === 0 && !up ? html`<${Skeleton} count=${2} />` : null}${up ? null : footer}
+        </section>`;
+      })}
+    </div>`,
+});
+export const ActiveQueue = states(
+  () =>
+    html`<${JobsTable}
+      active
+      list=${[{ ...job, state: 'queued' }]}
+      projects=${[]}
+    />`
+);
+export const HistoryQueue = states(
+  () =>
+    html`<${JobsTable}
+      list=${[{ ...job, state: 'succeeded' }]}
+      projects=${[]}
+    />`
+);
+export const OpenRequests = states(
+  () => html`<${RequestList} items=${[request]} status="open" />`
+);
+export const ClosedRequests = states(
+  () => html`<${RequestList} items=${[request]} status="closed" />`
+);
+export const PendingApprovals = states(
+  () => html`<${ApprovalCard} approval=${approval} />`
+);
+export const People = states(
+  i =>
+    html`<${PersonCard}
+      person=${{ ...person, name: ['Robin', 'Alex', 'Kim'][i] }}
+      access=${{ passkeys: [], invites: [] }}
+      actions=${{}}
+    />`
+);
+export const Nodes = states(
+  () =>
+    html`<${NodeCard}
+      node=${{ id: crypto.randomUUID(), name: 'Builder', health: 'ok', role: 'primary', version: '0.3.0', jobCapacity: 2 }}
+    />`
+);
+export const Tokens = states(
+  () =>
+    html`<${DataTable}
+      caption="Tokens"
+      columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', 'Actions']}
+      ><${TokenRow}
+        token=${{ id: 'tk_demo', label: 'Monitor', role: 'read', createdAt: now }}
+        names=${new Map()}
+    /><//>`
+);
+export const Writes = states(
+  () =>
+    html`<${DataTable}
+      caption="Writes"
+      columns=${['State', 'Project', 'Job', 'Files', 'Outcome', 'Updated']}
+      ><${WriteRow} write=${write} projects=${new Map()}
+    /><//>`
+);
+export const RunnerJobs = states(
+  () =>
+    html`<${JobHistory}
+      jobs=${[{ startedAt: now, slot: 1, workflow: 'Checks', result: 'passed' }]}
+    />`
+);
+export const Transcript = states(
+  i =>
+    html`<${LogPanel}
+      kind=${['output', 'log', 'setup'][i]}
+      status="Finished"
+      text="All checks passed."
+    />`,
+  true
+);
+export const Chat = states(
+  () =>
+    html`<ol class="chat-list">
+      <${ThreadItems}
+        messages=${[{ id: 1, direction: 'out', kind: 'text', text: 'All checks passed.', parts: [], createdAt: now }]}
+      />
+    </ol>`,
+  true
+);
+export const Diff = states(
+  () =>
+    html`<${PatchTable} path="index.html" patch=${'@@ -1 +1 @@\n-old\n+new'} />`
+);
+export const Repositories = states(
+  () =>
+    html`<${SearchPicker}
+      label="Repository"
+      listLabel="Repositories"
+      options=${[{ id: 'site' }]}
+      query=""
+      renderOption=${() => 'acme/site'}
+    />`
+);
+
+export const JobApprovals = states(
+  () => html`<${ApprovalNotice} approvals=${[approval]} />`
+);
+export const Activity = states(
+  () =>
+    html`<${Timeline}
+      label="Latest events"
+      entries=${[{ key: 'queued', kind: 'queued', text: 'Job queued', at: now }]}
+    />`
+);
+export const Files = states(
+  () =>
+    html`<${TreeView}
+      label="Changed files"
+      closed=${new Set()}
+      rows=${[{ level: 1, position: 1, size: 1, node: { kind: 'file', path: 'site.html', name: 'site.html', file: { status: 'modify' } } }]}
+    />`
+);
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof LogView>} */
+export const ScrollUp = {
+  render: () => html`<${LogView} jobId="demo" kind="output" active=${false} />`,
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async input => {
+      const url = new URL(String(input), location.href);
+      return Response.json(
+        url.searchParams.get('before') === '100'
+          ? { text: 'Earlier output\n'.repeat(100), next: 0 }
+          : { text: 'Latest output\n'.repeat(100), next: 100 }
+      );
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const box = await canvas.findByRole('region', { name: 'Agent output' });
+    await waitFor(() => expect(box.scrollTop).toBeGreaterThan(0));
+    box.scrollTop = 0;
+    await canvas.findByText('No older entries');
+    await expect(box.textContent).toContain('Earlier output');
+    await expect(box.textContent).toContain('Latest output');
+    await waitFor(() => expect(box.scrollTop).toBeGreaterThan(0));
+  },
+};
+
+let liveStream = new EventTarget();
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof LogView>} */
+export const LiveTail = {
+  render: () => html`<${LogView} jobId="live" kind="output" active />`,
+  beforeEach: () => {
+    const real = api.stream;
+    api.stream = () => {
+      liveStream = Object.assign(new EventTarget(), { close: () => {} });
+      queueMicrotask(() =>
+        liveStream.dispatchEvent(
+          new MessageEvent('chunk', {
+            data: JSON.stringify({
+              text: 'Initial line\n'.repeat(500),
+              next: 100,
+            }),
+          })
+        )
+      );
+      return /** @type {EventSource} */ (liveStream);
+    };
+    return () => {
+      api.stream = real;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const box = await canvas.findByRole('region', { name: 'Agent output' });
+    const follow = canvas.getByLabelText('Keep scrolled to the end');
+    await waitFor(() => expect(box.scrollTop).toBeGreaterThan(0));
+    const top = box.scrollTop;
+    liveStream.dispatchEvent(
+      new MessageEvent('chunk', {
+        data: JSON.stringify({ text: 'Live output\n' }),
+      })
+    );
+    await waitFor(() => expect(box.scrollTop).toBeGreaterThan(top));
+    await expect(follow).toBeChecked();
+    await expect(box.textContent).toContain('Live output');
+    box.scrollTop -= 100;
+    await waitFor(() => expect(follow).not.toBeChecked());
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof LogsPage>} */
+export const SparseLogs = {
+  render: () => html`<${LogsPage} />`,
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async input => {
+      const url = new URL(String(input), location.href);
+      if (!url.pathname.endsWith('/logs')) {
+        return Response.json({ nodes: [], projects: [] });
+      }
+      return Response.json(
+        url.searchParams.get('before') === '123:event:2'
+          ? {
+              entries: [
+                {
+                  id: 'e1',
+                  at: Date.now(),
+                  source: 'event',
+                  category: 'jobs',
+                  level: 'info',
+                  type: 'older.result',
+                  data: { message: 'Visible history' },
+                },
+              ],
+              next: null,
+            }
+          : { entries: [], next: '123:event:2' }
+      );
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Visible history/);
+  },
+};

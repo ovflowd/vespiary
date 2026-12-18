@@ -5,6 +5,7 @@ import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { Notice } from './notice.mjs';
+import { Skeleton } from './skeleton.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
@@ -192,17 +193,17 @@ export const Empty = ({ title, children }) =>
   html`<div class="empty"><strong>${title}</strong>${children}</div>`;
 
 /**
- * The three states of a loaded list: a spinner while loading, the empty state,
+ * The three states of a loaded list: a placeholder while loading, the empty state,
  * or the content.
  *
  * @param
- * {{ loading: boolean, empty: boolean, fallback: Markup, children: Markup }}
+ * {{ loading?: boolean, skeleton?: Markup, empty: boolean, fallback: Markup, children: Markup }}
  * props - Whether it loads or is empty, the empty state and the content
  * @returns {Markup} What fits the state
  */
-export const Loaded = ({ loading, empty, fallback, children }) => {
+export const Loaded = ({ loading, skeleton, empty, fallback, children }) => {
   if (loading) {
-    return html`<${Loading} />`;
+    return skeleton ?? html`<${Loading} />`;
   }
 
   return empty ? fallback : children;
@@ -359,7 +360,7 @@ export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
- * {{ caption: Markup, columns: (Column | null)[], card?: boolean, class?: string, children: Markup }}
+ * {{ caption: Markup, columns: (Column | null)[], busy?: boolean, detail?: boolean, card?: boolean, class?: string, children: Markup }}
  * props - Caption, column headers (null ones are skipped), `card` to sit in a
  * card of its own edge to edge, the wrapper's classes otherwise, and the rows
  * @returns {Markup} The table
@@ -369,10 +370,12 @@ export const DataTable = ({
   columns,
   card,
   class: wrapper = 'table-wrap',
+  busy,
+  detail,
   children,
 }) =>
   html`<div class=${card ? 'card flush table-wrap' : wrapper}>
-    <table>
+    <table aria-busy=${busy}>
       <caption class="sr-only">
         ${caption}
       </caption>
@@ -383,6 +386,7 @@ export const DataTable = ({
       </thead>
       <tbody>
         ${children}
+        ${busy ? html`<${Skeleton} columns=${columns.filter(Boolean).length} detail=${detail} />` : null}
       </tbody>
     </table>
   </div>`;

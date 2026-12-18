@@ -144,7 +144,8 @@ hr {
   outline-offset: 2px;
 }
 
-.sr-only {
+.sr-only,
+.paging-button:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -591,7 +592,7 @@ form.row {
   white-space: nowrap;
 }
 
-/* Filters and pagers */
+/* Filters */
 
 /* A filter row: Fields with their labels above, so the trailing count lines
    up with the controls, not the labels. */
@@ -618,15 +619,6 @@ form.row {
   top: 50%;
   right: 0.2rem;
   transform: translateY(-50%);
-}
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-.pager > :first-child {
-  margin-right: 0.5rem;
 }
 td.select-cell,
 th.select-cell {
@@ -1557,6 +1549,7 @@ dialog header h2 {
 /* Log and code views */
 
 .log {
+  overflow-anchor: none;
   background: var(--log-bg);
   color: var(--log-text);
   border-radius: var(--radius-sm);
@@ -3972,13 +3965,15 @@ dialog.wide.full {
   display: grid;
   gap: 0.5rem;
 }
-.picker-list {
+.picker-options {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
   margin: 0;
   padding: 0.25rem;
   list-style: none;
+}
+.picker-list {
   max-height: 24rem;
   overflow-y: auto;
   position: relative;
@@ -4531,7 +4526,8 @@ button.copy-compact:hover {
   .log-table td:nth-child(1),
   .log-table th:nth-child(5),
   .log-table td:nth-child(5),
-  .log-table td:nth-child(2) .mono {
+  .log-table td:nth-child(2) .mono,
+  .log-table .sk-row .sk-line + .sk-line {
     display: none;
   }
   .log-table td.nowrap:nth-child(2) {
@@ -4657,6 +4653,7 @@ dialog.chat-sheet > .dialog-body {
   margin: auto 0;
 }
 .chat-log {
+  overflow-anchor: none;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -4936,4 +4933,85 @@ button.chat-thumb {
 }
 .transcript summary code {
   white-space: pre-wrap;
+}
+.sk-row td {
+  height: 2.45em;
+}
+.sk-row .sk-line {
+  margin-block: 0.3em;
+}
+.log-table .sk-row td:nth-child(3) {
+  width: 100%;
+  min-width: 12rem;
+}
+@container (width < 54rem) {
+  .security-table .sk-row td {
+    padding-top: 1.1rem;
+    height: auto;
+  }
+}
+.sk-line {
+  display: block;
+  height: 0.85em;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    100deg,
+    var(--border) 35%,
+    var(--surface-2) 50%,
+    var(--border) 65%
+  );
+  background-size: 300% 100%;
+}
+.sk-line + .sk-line {
+  margin-top: 0.55em;
+  width: 70%;
+}
+.stack > .sk-line:first-child {
+  height: 1.35em;
+  width: 50%;
+}
+.stack > .sk-line:last-child {
+  width: 40%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sk-line {
+    animation: shimmer 1.65s linear infinite;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.paging-footer {
+  min-height: 2rem;
+  text-align: center;
+  padding: 0.5rem;
+}
+.boot-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  min-height: 100vh;
+}
+.boot-shell > div {
+  padding: 1.5rem;
+}
+.boot-nav {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.boot-header {
+  height: 2rem;
+  max-width: 22rem;
+}
+@media (max-width: 760px) {
+  .boot-shell {
+    display: block;
+  }
+  .boot-nav {
+    display: none;
+  }
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { createApprovalSchema } from '#services/approvals.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import {
   jobFor,
@@ -22,6 +23,8 @@ export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 export const createBody = createApprovalSchema.omit({ requestedBy: true });
 
 export const listQuery = z.object({
+  jobId: z.string().min(1).max(100).optional(),
+  fromExpiry: z.coerce.number().int().nonnegative().optional(),
   state: z
     .enum(['pending', 'approved', 'denied', 'expired', 'cancelled', 'decided'])
     .optional(),
@@ -31,7 +34,7 @@ export const listQuery = z.object({
     .max(1000)
     .transform(value => value.split(',').filter(Boolean))
     .optional(),
-  before: z.string().min(1).optional(),
+  before: idCursor.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 

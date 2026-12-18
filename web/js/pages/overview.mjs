@@ -1,6 +1,12 @@
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
+import {
+  useCursorList,
+  PagingFooter,
+  useWindowedList,
+} from '../components/paging.mjs';
+import { Skeleton } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import {
   Badge,
@@ -17,7 +23,7 @@ import {
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { byDeadline } from '../lib/approvals.mjs';
-import { APPROVALS_MAX, CLUSTER_EVENTS } from '../lib/constants.mjs';
+import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import {
   ago,
   compact,
@@ -54,13 +60,14 @@ const RUNNING_SHOWN = 8;
  * @returns {Markup} The notice, or nothing
  */
 const RecentAlerts = () => {
+  const { items, paging } = useWindowedList(alerts.value, '', ALERTS_SHOWN);
   if (alerts.value.length === 0) {
     return null;
   }
 
   return html`<${Notice} tone="warn" role="status" title="Recent alerts">
     <ul>
-      ${alerts.value.slice(0, ALERTS_SHOWN).map(
+      ${items.map(
         alert =>
           html`<li>
             ${alert.data.text}
@@ -68,6 +75,7 @@ const RecentAlerts = () => {
           </li>`
       )}
     </ul>
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     <a href=${href('/logs?category=alerts')}>See all alerts</a>
   <//>`;
 };
@@ -115,7 +123,9 @@ const UsageLimitBanner = ({ current }) => {
 const useNextExpiry = () => {
   const pending = useResource(
     signal =>
-      api.get(`/approvals?state=pending&limit=${APPROVALS_MAX}`, { signal }),
+      api.get(`/approvals?state=pending&limit=1&fromExpiry=${Date.now()}`, {
+        signal,
+      }),
     [],
     { events: ['approval.*'] }
   );
@@ -218,34 +228,48 @@ const OrchestratorCard = ({ current, leader }) => {
  * @returns {Markup} The card
  */
 const RunningJobs = () => {
-  const running = useResource(
-    signal => api.get('/queue?state=running', { signal }),
-    [],
-    { events: ['job.*'] }
+  const running = useCursorList(
+    'running',
+    async (after, signal) => {
+      const params = new URLSearchParams({
+        state: 'running',
+        limit: String(RUNNING_SHOWN),
+      });
+      if (after) {
+        params.set('after', after);
+      }
+      const page = await api.get(`/queue?${params}`, { signal });
+      return { items: page.jobs, next: page.next };
+    },
+    ['job.*']
   );
-  /** @type {any[]} */
-  const jobs = running.data?.jobs ?? [];
-
+  const { items, paging } = running;
   return html`<${Card}
     title="Running jobs"
     actions=${html`<a class="button small" href=${href('/queue')}>Queue</a>`}
   >
     <${ErrorNotice} error=${running.error} retry=${running.reload} />
-    ${
-      jobs.length === 0
-        ? html`<p class="muted small">Nothing is running.</p>`
-        : html`<ul class="bar-list">
-            ${jobs.slice(0, RUNNING_SHOWN).map(
-              job =>
-                html`<li class="row between small">
-                  <a href=${href(jobPath(job.id))}>${job.title}</a>
-                  <span class="muted"
-                    >${job.provider} · <${Time} at=${job.startedAt}
-                  /></span>
-                </li>`
-            )}
-          </ul>`
-    }
+    <${Loaded}
+      loading=${running.loading}
+      skeleton=${html`<${Skeleton} />`}
+      empty=${!items.length}
+      fallback=${html`<p class="muted small">Nothing is running.</p>`}
+    >
+      <ul class="bar-list">
+        ${items.map(
+          job =>
+            html`<li class="row between small">
+              <a href=${href(jobPath(job.id))}>${job.title}</a>
+              <span class="muted"
+                >${job.provider} · <${Time} at=${job.startedAt}
+              /></span>
+            </li>`
+        )}
+      </ul>
+      ${paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
+        paging=${paging}
+      />
+    <//>
   <//>`;
 };
 
@@ -260,6 +284,7 @@ const RunningJobs = () => {
 const Hosts = ({ nodes, total }) => {
   /** @type {any[]} */
   const list = nodes.data?.nodes ?? [];
+  const { items, paging } = useWindowedList(list);
 
   return html`<section aria-labelledby="hosts-title" class="stack">
     <div class="row between">
@@ -269,12 +294,14 @@ const Hosts = ({ nodes, total }) => {
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
     <${Loaded}
       loading=${nodes.loading}
+      skeleton=${html`<${Skeleton} grid="grid" />`}
       empty=${list.length === 0}
       fallback=${html`<${Empty} title="No nodes yet" />`}
     >
       <div class="grid">
-        ${list.map(node => html`<${NodeCard} node=${node} />`)}
+        ${items.map(node => html`<${NodeCard} node=${node} />`)}
       </div>
+      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     <//>
   </section>`;
 };

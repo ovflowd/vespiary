@@ -368,6 +368,35 @@ export const readJsonFile = async path => {
 };
 
 /**
+ * Pages use exact bytes so stitching preserves blank lines, an unfinished
+ * last line, and UTF-8 characters split across the read boundary.
+ * @param {Buffer} buffer - Bounded suffix up to the cursor
+ * @param {number} end - Exclusive byte offset
+ * @param {number} lines - Maximum lines
+ * @returns {TailResult} Text and exclusive cursor for the previous read
+ */
+const tailPage = (buffer, end, lines) => {
+  let start = 0;
+  if (lines) {
+    let left = lines;
+    for (let i = buffer.length - 2; i >= 0; i--) {
+      if (buffer[i] === 10 && --left === 0) {
+        start = i + 1;
+        break;
+      }
+    }
+  }
+  while (start < Math.min(buffer.length, 3) && (buffer[start] & 192) === 128) {
+    start++;
+  }
+  return {
+    text: buffer.toString('utf8', start),
+    size: end,
+    next: start === buffer.length ? 0 : end - buffer.length + start,
+  };
+};
+
+/**
  * Last lines of a regular file, reading at most `maxBytes` from its end. A
  * missing file, a symlink or anything but a regular file reads as empty.
  *
@@ -385,10 +414,16 @@ export const readTail = async (path, lines, options = {}) => {
 
   await using handle = opened.handle;
 
-  const length = Math.min(opened.size, options.maxBytes ?? DEFAULT_TAIL_BYTES);
+  const end = Math.min(opened.size, options.before ?? opened.size);
+  const length = Math.min(end, options.maxBytes ?? DEFAULT_TAIL_BYTES);
   const buffer = Buffer.alloc(length);
 
-  await handle.read(buffer, 0, length, opened.size - length);
+  const { bytesRead } = await handle.read(buffer, 0, length, end - length);
+  if (options.before !== undefined) {
+    const page = buffer.subarray(0, bytesRead);
+    const bytes = options.follow ? utf8Prefix(page) : page;
+    return tailPage(bytes, end - length + bytes.length, lines);
+  }
 
   const prefix = options.follow ? utf8Prefix(buffer) : buffer;
   const size = opened.size - (buffer.length - prefix.length);
@@ -449,6 +484,14 @@ export const readTailOrGzipped = async (path, lines, options = {}) => {
   }
 
   const maxBytes = options.maxBytes ?? DEFAULT_TAIL_BYTES;
+  if (options.before !== undefined) {
+    const end = Math.min(options.before, buffer.length);
+    return tailPage(
+      buffer.subarray(Math.max(0, end - maxBytes), end),
+      end,
+      lines
+    );
+  }
   const tail = buffer.subarray(Math.max(0, buffer.length - maxBytes));
 
   return {

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { idCursor } from '#services/utils.mjs';
+
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes, validate } from '../helpers.mjs';
 
@@ -7,8 +9,11 @@ import { mountRoutes, validate } from '../helpers.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
+  search: z.string().trim().min(1).max(200).optional(),
+  since: z.iso.date().optional(),
+  until: z.iso.date().optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
-  before: z.string().min(1).optional(),
+  before: idCursor.optional(),
   action: z.string().min(1).optional(),
   actor: z.string().min(1).optional(),
 });
@@ -18,13 +23,11 @@ export const listQuery = z.object({
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ entries: unknown[] }>} The entries
+ * @returns {Promise<{ entries: unknown[], next: string | null }>} The entries
  */
 const listAudit = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const entries = await ctx.services.audit.list(query);
-
-  return { entries };
+  return ctx.services.audit.page(query);
 };
 
 /** @type {RouteSpec[]} */

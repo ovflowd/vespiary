@@ -241,7 +241,7 @@ const create = async (deps, input, origin = {}) => {
 const list = async ({ store }, query = {}) => {
   const { where, params } = whereClause(approvalConditions(query));
   const rows = await store.all(
-    `SELECT * FROM approvals ${where} ORDER BY id DESC LIMIT ?`,
+    `SELECT * FROM approvals ${where} ORDER BY ${query.fromExpiry === undefined ? 'id DESC' : 'expires_at ASC, id ASC'} LIMIT ?`,
     [...params, clampLimit(query.limit)]
   );
 

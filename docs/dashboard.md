@@ -83,10 +83,14 @@ sessions, or add a passkey for a new device: an owner sends them an invite for t
 
 ## Queue and jobs
 
-The Queue's Active tab lists running, queued and parked jobs; History pages through finished ones,
+The Queue's Active tab lists running, queued and parked jobs; History loads finished jobs as you scroll,
 with filters. Both tabs search titles, prompts, job ids and branches. The address keeps the
 filters and search. Clear the search before clearing the queue, since that action affects all
 waiting jobs in scope.
+
+Scroll down for more results in long lists, including open and closed requests and pending
+approvals. Tab reaches the hidden paging button. In web chat and job output, scroll up to read
+earlier messages or lines without losing your place.
 
 You can queue a job, move one up, down, to the top or bottom (passing a job of another
 priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
@@ -124,8 +128,8 @@ approving does, the project, job and node, and the deadline. A write back shows 
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
 [Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one.
 
-History shows the newest 50 decisions. **Load older** fetches the next 50. The decision filter
-and text search cover the whole history, including the displayed name of the approval kind.
+History loads 50 decisions at a time as you scroll. The decision filter and text search stay
+in the address and cover the whole history, including the displayed name of the approval kind.
 `#/approvals?ref=<ref>` opens one approval on its own.
 
 ## Logs
@@ -140,13 +144,17 @@ the job.
 Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
 other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
 so `#/logs?category=alerts` opens the alerts: the Overview's alerts link there. New entries come in
-live; while you read further down, a button says how many arrived and takes you to them. **Load
-older** reads the next 100. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
+live; while you read further down, a button says how many arrived and takes you to them. Scroll
+for the next 100 entries. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
 
 Someone limited to some projects sees only the events about those projects' jobs, approvals and
 their own requests, and nobody but an owner sees the daemon's errors and the audit log. On a phone
 the category and node columns are left out. What the log keeps and for how long
 is in [security.md](security.md#the-log).
+
+In **Security → Audit log**, search actor, action or target across all entries. Filter by exact
+action or actor and by inclusive UTC dates. The filters stay in the address. Here, in Logs and
+in approval history, Tab reaches **Load older** for keyboard paging.
 
 ## Nodes
 

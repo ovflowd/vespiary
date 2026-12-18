@@ -5,24 +5,25 @@ import { TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
+import { PagingFooter, useOlderPages } from '../../components/paging.mjs';
 import {
   Card,
   DataTable,
   Empty,
   ErrorNotice,
-  Loaded,
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { dateTime } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { location, setQuery } from '../../lib/router.mjs';
 import { actorId, targetId, dataId, Reference, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-/** Most audit entries shown at once. */
-const AUDIT_LIMIT = '200';
+/** Audit entries per page. */
+const AUDIT_LIMIT = '50';
 
 /**
  * What the details of an entry say before its data: who did it, through
@@ -88,90 +89,95 @@ const AuditRow = ({ entry, names }) =>
     </td>
   </tr>`;
 
+const FIELDS = [
+  {
+    name: 'search',
+    label: 'Search',
+    type: 'search',
+    placeholder: 'Actor, action or target',
+  },
+  { name: 'action', label: 'Action', type: 'text', placeholder: 'job.cancel' },
+  {
+    name: 'actor',
+    label: 'Actor',
+    type: 'text',
+    placeholder: 'passkey:laptop',
+  },
+  { name: 'since', label: 'From (UTC)', type: 'date' },
+  { name: 'until', label: 'Through (UTC)', type: 'date' },
+];
+
 /**
- * The action and actor filters of the audit log.
- *
- * @param
- * {{ filtered: boolean, onApply: (filters: { action: string, actor: string }) => void }}
- * props - Whether a filter is applied, and what receives the filters on submit
+ * Edits a draft until the whole date range and filters are submitted.
+ * @param {{filters:Record<string,string>}} props - URL filters
  * @returns {Markup} The filter form
  */
-const AuditFilters = ({ filtered, onApply }) => {
-  const [action, setAction] = useState('');
-  const [actor, setActor] = useState('');
-  /** Applies what the fields say. */
-  const apply = () => onApply({ action: action.trim(), actor: actor.trim() });
-  /** Empties both fields and shows every entry again. */
-  const clear = () => {
-    setAction('');
-    setActor('');
-    onApply({ action: '', actor: '' });
-  };
-
+const AuditFilters = ({ filters }) => {
+  const [draft, setDraft] = useState(filters);
+  /** Apply trimmed values together so one submission starts one new list. */
+  const apply = () =>
+    setQuery(
+      Object.fromEntries(
+        Object.entries(draft).map(([field, value]) => [field, value.trim()])
+      )
+    );
   return html`<${FilterBar} label="Audit log filters" onSubmit=${apply}>
-    <${TextField}
-      label="Action"
-      value=${action}
-      onInput=${setAction}
-      placeholder="job.cancel"
-    />
-    <${TextField}
-      label="Actor"
-      value=${actor}
-      onInput=${setActor}
-      placeholder="passkey:laptop"
-    />
+    ${FIELDS.map(({ name, label, type, placeholder }) => html`<${TextField} label=${label} type=${type} placeholder=${placeholder} value=${draft[name]} onInput=${(/** @type {string} */ text) => setDraft({ ...draft, [name]: text })} />`)}
     <button type="submit"><${Icon} name="filter" />Filter</button>
-    ${filtered ? html`<button type="button" class="ghost" onClick=${clear}><${Icon} name="close" />Clear</button>` : null}
+    ${Object.values(filters).some(Boolean) ? html`<button type="button" class="ghost" onClick=${() => setQuery(Object.fromEntries(FIELDS.map(({ name }) => [name, null])))}><${Icon} name="close" />Clear</button>` : null}
   <//>`;
 };
 
 /**
- * The audit trail of every change, filterable by action and actor.
- *
+ * The audit trail of administrative changes.
  * @returns {Markup} The panel
  */
 export const AuditPanel = () => {
-  const [filters, setFilters] = useState({ action: '', actor: '' });
-  const audit = useResource(
-    signal => {
-      const params = new URLSearchParams({ limit: AUDIT_LIMIT });
-      if (filters.action) {
-        params.set('action', filters.action);
-      }
-
-      if (filters.actor) {
-        params.set('actor', filters.actor);
-      }
-
-      return api.get(`/audit?${params}`, { signal });
-    },
-    [filters.action, filters.actor]
+  const { query } = location.value;
+  const filters = Object.fromEntries(
+    FIELDS.map(({ name }) => [name, query.get(name) ?? ''])
   );
-  /** @type {any[]} */
-  const entries = audit.data?.entries ?? [];
-  const filtered = Boolean(filters.action || filters.actor);
-
+  const key = new URLSearchParams(
+    Object.entries(filters).filter(([, value]) => value)
+  ).toString();
+  /**
+   * Reads a page using the last visible id.
+   * @param {string} before - Cursor, empty initially
+   * @param {AbortSignal} signal - Request lifetime
+   * @returns The matching records and cursor
+   */
+  const read = async (before, signal) => {
+    const params = new URLSearchParams(key);
+    params.set('limit', AUDIT_LIMIT);
+    if (before) {
+      params.set('before', before);
+    }
+    const { entries, next } = await api.get(`/audit?${params}`, { signal });
+    return { items: entries, next };
+  };
+  const audit = useResource(signal => read('', signal), [key]);
+  const { items, paging } = useOlderPages(key, audit.data, read);
+  const empty = audit.error
+    ? null
+    : html`<${Card}
+        ><${Empty}
+          title=${key ? 'No matching audit entries' : 'No audit entries yet'}
+      /><//>`;
   return html`<div class="stack">
-    <${AuditFilters} filtered=${filtered} onApply=${setFilters} />
+    <${AuditFilters} key=${key} filters=${filters} />
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
-    <${Loaded}
-      loading=${audit.loading}
-      empty=${entries.length === 0}
-      fallback=${html`<${Card}><${Empty} title=${filtered ? 'No matching audit entries' : 'No audit entries yet'} /><//>`}
-    >
-      <${AuditTable} entries=${entries} />
-    <//>
+    ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading || paging.busy} />` : empty}
+    ${items.length ? html`<${PagingFooter} paging=${paging} />` : null}
   </div>`;
 };
 
 /**
  * The audit records with their available display names.
  *
- * @param {{entries:any[]}} props - Records and labels
+ * @param {{entries:any[],busy?:boolean}} props - Records and labels
  * @returns {Markup} The table
  */
-export const AuditTable = ({ entries }) => {
+export const AuditTable = ({ entries, busy }) => {
   const names = useNames(
     entries.flatMap(entry => [
       actorId(entry.actor),
@@ -182,6 +188,8 @@ export const AuditTable = ({ entries }) => {
     ])
   );
   return html`<${DataTable}
+    busy=${busy}
+    detail
     class="card flush table-wrap security-table audit-table"
     caption="Audit log"
     columns=${['When', 'Who', 'Action', 'Target', 'Data']}
