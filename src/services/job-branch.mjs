@@ -25,6 +25,20 @@ export const branchRules = project => {
 };
 
 /**
+ * @param {string} branch - Unqualified remote branch
+ * @param {string[]} rules - Current policy and remote default
+ */
+export const isProtectedBranch = (branch, rules) =>
+  ['main', 'master', 'release/*', ...rules].some(rule => {
+    const name = rule
+      .replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/i, '')
+      .toLowerCase();
+    return name.endsWith('*')
+      ? branch.toLowerCase().startsWith(name.slice(0, -1))
+      : branch.toLowerCase() === name;
+  });
+
+/**
  * @param {string} branch - Unqualified job branch
  * @param {string[] | undefined} rules - Current policy from the primary
  */
@@ -33,14 +47,7 @@ export const assertJobBranch = (branch, rules) => {
     !rules ||
     !/^(?![-/])(?!.*\.\.)[\w./-]+$/.test(branch) ||
     /^(?:refs|origin)\//i.test(branch) ||
-    ['main', 'master', 'release/*', ...rules].some(rule => {
-      const name = rule
-        .replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/i, '')
-        .toLowerCase();
-      return name.endsWith('*')
-        ? branch.toLowerCase().startsWith(name.slice(0, -1))
-        : branch.toLowerCase() === name;
-    })
+    isProtectedBranch(branch, rules)
   ) {
     throw invalid('protected or invalid job branch');
   }

@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { readTextFile } from '#core/fs.mjs';
-import { assertJobBranch } from '#services/job-branch.mjs';
+import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { assertJobBranch, isProtectedBranch } from '#services/job-branch.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -138,6 +139,94 @@ const commitLeftovers = async (context, input, options) => {
   return true;
 };
 
+const protocol = ['-c', 'protocol.version=2'];
+
+/**
+ * @param {string} refs - Git's symbolic and resolved refs
+ * @param {string} destination - Full destination ref
+ * @param {string[]} rules - Protected branches including the live default
+ */
+const inspectTips = (refs, destination, rules) => {
+  const protectedTips = new Set();
+  let expected = '';
+  for (const line of refs.split('\n')) {
+    const [value, name] = line.split('\t');
+    if (
+      name === 'HEAD' ||
+      (name?.startsWith('refs/heads/') &&
+        isProtectedBranch(name.slice('refs/heads/'.length), rules))
+    ) {
+      protectedTips.add(value);
+    }
+    if (name !== destination) {
+      continue;
+    }
+    if (value.startsWith('ref: ')) {
+      return 'push skipped: symbolic remote branch';
+    }
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) || expected) {
+      return 'push skipped: ambiguous remote branch';
+    }
+    expected = value;
+  }
+  return { expected, protectedTip: protectedTips.has(expected) };
+};
+
+/**
+ * @param {WorkspaceContext} context - Git runners and job paths
+ * @param {FinalizeInput} input - Job and policy
+ * @param {GitOptions} pushOptions - Authenticated git options
+ * @param {string} branch - Job branch
+ */
+const inspectBranch = async (context, input, pushOptions, branch) => {
+  const remote = await context.probe(
+    ['remote', 'get-url', '--push', '--all', 'origin'],
+    pushOptions
+  );
+  if (!remote?.trim() || remote.trim().includes('\n')) {
+    return 'push skipped: expected one origin push URL';
+  }
+  const destination = `refs/heads/${branch}`;
+  // Even v0 can advertise symbolic HEAD. Git requires v2 and the server-option
+  // capability for this empty option, so a silent downgrade fails closed.
+  const refs = await context.probe(
+    [
+      ...protocol,
+      'ls-remote',
+      '--symref',
+      '--server-option=',
+      '--',
+      remote.trim(),
+      'HEAD',
+      'refs/heads/*',
+    ],
+    pushOptions
+  );
+  const head = refs && /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
+  if (!refs || !head) {
+    return 'push skipped: cannot verify symbolic refs and remote default. Enable Git protocol v2 with server-option and server-side branch protection';
+  }
+  const rules = [...(input.branchRules ?? []), head[1]];
+  assertJobBranch(branch, rules);
+  const tips = inspectTips(refs, destination, rules);
+  if (typeof tips === 'string') {
+    return tips;
+  }
+  const { expected, protectedTip } = tips;
+  // Bind the job-local record to the remote without storing its credentials.
+  const receipt = join(context.paths.job(input.job.id).dir, 'created-branch');
+  const hash = createHash('sha256').update(remote.trim()).digest('hex');
+  const key = `${hash} ${destination}`;
+  const previous = await readTextFile(receipt, { maxBytes: 4096 }).catch(
+    () => null
+  );
+  const owned = previous === `${key} ${expected}`;
+  if (expected && protectedTip && !owned) {
+    return 'push skipped: destination shares a protected branch commit and may be symbolic';
+  }
+  return { destination, expected, receipt, key, owned };
+};
+
 /**
  * Pushes the job's branch to origin.
  *
@@ -157,37 +246,11 @@ const pushBranch = async (context, input, options, commit) => {
     env: context.worktreeEnv(input.workspace, input.pushEnv),
     timeoutMs: GIT_TIMEOUTS.push,
   };
-  const remote = await context.probe(
-    ['remote', 'get-url', '--push', '--all', 'origin'],
-    pushOptions
-  );
-  if (!remote?.trim() || remote.trim().includes('\n')) {
-    return 'push skipped: expected one origin push URL';
+  const inspected = await inspectBranch(context, input, pushOptions, branch);
+  if (typeof inspected === 'string') {
+    return inspected;
   }
-  const destination = `refs/heads/${branch}`;
-  const refs = await context.run(
-    ['ls-remote', '--symref', '--', remote.trim(), destination, 'HEAD'],
-    pushOptions
-  );
-  const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
-  if (!head) {
-    return 'push skipped: unknown remote default branch';
-  }
-  assertJobBranch(branch, [...(input.branchRules ?? []), head[1]]);
-  let expected = '';
-  for (const line of refs.split('\n')) {
-    const [value, name] = line.split('\t');
-    if (name !== destination) {
-      continue;
-    }
-    if (value.startsWith('ref: ')) {
-      return 'push skipped: symbolic remote branch';
-    }
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) || expected) {
-      return 'push skipped: ambiguous remote branch';
-    }
-    expected = value;
-  }
+  const { destination, expected, receipt, key, owned } = inspected;
   // An explicit lease alone would allow overwriting divergent history.
   if (expected) {
     await context.run(
@@ -197,6 +260,7 @@ const pushBranch = async (context, input, options, commit) => {
   }
   await context.run(
     [
+      ...protocol,
       'push',
       '--quiet',
       '--no-follow-tags',
@@ -207,6 +271,14 @@ const pushBranch = async (context, input, options, commit) => {
     pushOptions
   );
 
+  if (!expected || owned) {
+    await writeFileAtomic(receipt, `${key} ${commit}`).catch(() => {
+      context.log.warn(
+        { jobId: input.job.id },
+        'Could not record remote branch creation'
+      );
+    });
+  }
   return null;
 };
 

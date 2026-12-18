@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
-import { minimalEnv, runCommand } from '#core/process.mjs';
+import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { redactUrl } from '#core/url.mjs';
 import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
 import { apiBase, authHeader } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
@@ -302,7 +303,7 @@ const lsRemoteBranches = async (deps, account, url) => {
 
     if (result.code !== 0) {
       throw invalid(
-        `git could not read ${url} with ${account.label}: ${(result.error ?? result.stderr).trim().slice(0, 300)}`
+        `git could not read ${redactUrl(url)} with ${account.label}: ${commandFailure(result).slice(0, 300)}`
       );
     }
 

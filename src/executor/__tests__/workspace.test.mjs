@@ -10,7 +10,7 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
-import { gitEnv } from '../git.mjs';
+import { gitConfigEnv, gitEnv } from '../git.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
@@ -142,7 +142,7 @@ describe('job workspaces', () => {
     );
   });
 
-  it('refuses a remote topic alias to main without advancing main', async t => {
+  it('overrides inherited protocol v0 and refuses a remote alias without advancing main', async t => {
     const { source, manager } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
@@ -159,11 +159,89 @@ describe('job workspaces', () => {
       push: true,
       gitUser: { name: 'Bot', email: null },
       signing: null,
-      pushEnv: gitEnv(process.env),
+      pushEnv: {
+        ...gitEnv(process.env),
+        ...gitConfigEnv([['protocol.version', '0']]),
+      },
     });
     assert.equal(result.pushed, false);
-    assert.match(result.error ?? '', /symbolic/);
+    assert.match(result.error ?? '', /symbolic remote branch/);
     assert.equal(git(bare, ['rev-parse', 'main']), old);
+  });
+
+  it('fails closed on downgrade or an undisclosed alias at a protected tip', async t => {
+    const { source, manager, deps } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const old = git(bare, ['rev-parse', 'main']);
+    git(bare, ['symbolic-ref', 'refs/heads/topic', 'refs/heads/main']);
+    const task = job('j_hidden', { branch: 'topic', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    const context = createWorkspaceContext(deps);
+    const { probe } = context;
+    let downgrade = true;
+    context.probe = async (args, options) => {
+      if (!args.includes('ls-remote')) {
+        return probe(args, options);
+      }
+      if (downgrade) {
+        return probe(['-c', 'protocol.version=0', ...args.slice(2)], options);
+      }
+      const refs = await probe(args, options);
+      return (
+        refs?.replace('ref: refs/heads/main\trefs/heads/topic\n', '') ?? null
+      );
+    };
+    const finalize = () =>
+      finalizeWorkspace(context, {
+        workspace,
+        job: task,
+        branchRules: [],
+        push: true,
+        gitUser: { name: 'Bot', email: null },
+        signing: null,
+        pushEnv: deps.env,
+      });
+    const downgraded = await finalize();
+    assert.match(downgraded.error ?? '', /Enable Git protocol v2/);
+    downgrade = false;
+    const hidden = await finalize();
+    assert.match(hidden.error ?? '', /shares a protected branch commit/);
+    assert.equal(git(bare, ['rev-parse', 'main']), old);
+  });
+
+  it('allows the creating job to retry when a protected branch now shares its tip', async t => {
+    const { source, manager, deps } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const task = job('j_retry', { branch: 'topic', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    const input = {
+      workspace,
+      job: task,
+      branchRules: ['stable/*'],
+      push: true,
+      gitUser: { name: 'Bot', email: null },
+      signing: null,
+      pushEnv: deps.env,
+    };
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    const first = await manager.finalize(input);
+    assert.equal(first.pushed, true, first.error ?? '');
+    git(bare, ['branch', 'Stable/1', 'topic']);
+    await writeFile(join(workspace.cwd, 'new'), 'more');
+    const other = await manager.finalize({
+      ...input,
+      job: { ...task, id: 'j_other' },
+    });
+    assert.match(other.error ?? '', /shares a protected branch commit/);
+    const retry = await manager.finalize(input);
+    assert.equal(retry.pushed, true, retry.error ?? '');
+    assert.equal(git(bare, ['rev-parse', 'Stable/1']).trim(), first.commit);
+    assert.equal(git(bare, ['rev-parse', 'topic']).trim(), retry.commit);
   });
 
   it('leases a missing destination against an alias created after inspection', async t => {
@@ -178,7 +256,7 @@ describe('job workspaces', () => {
     const context = createWorkspaceContext(deps);
     const { run } = context;
     context.run = async (args, options) => {
-      if (args[0] === 'push') {
+      if (args.includes('push')) {
         git(bare, ['symbolic-ref', 'refs/heads/topic', 'refs/heads/main']);
       }
       return run(args, options);

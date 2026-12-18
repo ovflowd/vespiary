@@ -61,3 +61,15 @@ it('scrubs credentials from git diagnostics before reporting them', async () => 
     }
   );
 });
+
+it('masks spaced userinfo through the last @ in git diagnostics', async () => {
+  const url = 'https://user@example.org:dummy @secret@primary.example.com/x';
+  await assert.rejects(
+    git(['-C', url, 'status'], { env: gitEnv(process.env) }),
+    error => {
+      assert.match(String(error), /https:\/\/primary\.example\.com\/x/);
+      assert.doesNotMatch(String(error), /user@|dummy|secret/);
+      return true;
+    }
+  );
+});

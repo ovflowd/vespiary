@@ -11,6 +11,7 @@ import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
 
 it('strips through the last authority @, including malformed URLs', () => {
   for (const info of [
+    'test@example.org:dummy @secret',
     'test@example.org:dummysecret',
     'test@example.org:dummy@secret',
   ]) {
@@ -21,6 +22,10 @@ it('strips through the last authority @, including malformed URLs', () => {
       'fetch https://host.invalid/repo@ref ssh://host:bad/path'
     );
   }
+  assert.equal(
+    scrubText('https://host\ncontact a@b'),
+    'https://host\ncontact a@b'
+  );
   assert.equal(
     scrubText('https://host?user=a@b https://host#x@y'),
     'https://host https://host'

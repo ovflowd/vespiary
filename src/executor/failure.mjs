@@ -1,4 +1,5 @@
 import { readTail } from '#core/fs.mjs';
+import { redactUserinfo } from '#core/url.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -12,7 +13,7 @@ import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
  * characters
  */
 const shortTail = stderrTail =>
-  stderrTail
+  redactUserinfo(stderrTail)
     .trim()
     .split('\n')
     .slice(-FAILURE_TAIL.lines)
@@ -42,7 +43,7 @@ const describeExit = (status, tail) => {
   }
 
   if (status.error) {
-    parts.push(status.error);
+    parts.push(redactUserinfo(status.error));
   }
 
   if (tail) {
@@ -74,7 +75,7 @@ export const describeFailure = (item, status, stderrTail) => {
   }
 
   if (status.reason === 'spawn-error') {
-    return status.error ?? 'could not start the agent';
+    return redactUserinfo(status.error ?? 'could not start the agent');
   }
 
   if (status.reason === 'setup-error') {
@@ -85,7 +86,7 @@ export const describeFailure = (item, status, stderrTail) => {
         .join('\n')
     );
 
-    return `${status.error ?? 'the setup command failed'}${said ? `: ${said}` : ''}`;
+    return `${redactUserinfo(status.error ?? 'the setup command failed')}${said ? `: ${said}` : ''}`;
   }
 
   return describeExit(status, tail);
