@@ -163,7 +163,7 @@ export const RequestsPage = ({ id }) => {
       tabs=${STATUS_TABS}
     />
     <div
-      class="grid wide"
+      class="grid pair"
       role="tabpanel"
       id=${`panel-${status}`}
       aria-labelledby=${`tab-${status}`}

@@ -419,6 +419,11 @@ hr {
 .grid.wide {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
 }
+/* A fixed set of panels side by side, not a list: they share the row's
+   width instead of leaving an empty column beside them. */
+.grid.pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
 /* Overview: the orchestrator and running jobs beside the activity feed. */
 .overview-panels {
   display: grid;
@@ -1048,6 +1053,13 @@ tbody tr:last-child > :is(td, th) {
   display: block;
   color: var(--text);
   margin-bottom: 0.25rem;
+}
+/* A card stretched to its row that only says it is empty: centre the message
+   in it, as beside a taller card. */
+.card:not(:has(> header)):has(> .empty) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .spinner {
