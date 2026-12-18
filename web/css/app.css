@@ -2480,6 +2480,18 @@ button.filter-chip.danger {
   gap: var(--gap);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
 }
+/* The All section: each kind is a cell, so kinds with one card or none sit
+   side by side; a kind with several cards takes the whole row. */
+.integration-groups {
+  display: grid;
+  gap: 1.5rem var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+}
+.integration-groups
+  > .integration-group:has(.integration-card + .integration-card) {
+  grid-column: 1 / -1;
+}
 .integration-grid.picker {
   gap: 0.75rem;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));

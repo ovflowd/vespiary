@@ -122,6 +122,8 @@ Each release's notes are its section of this file (see
 - Side-by-side panels on the Orchestrator, Requests and Job pages now share the page's width
   instead of leaving an empty column beside them, and an empty list's message sits in the middle
   of its card.
+- Integrations → All lays its kinds out side by side: a kind with one card or none takes one
+  cell, and a kind with several cards takes the whole row.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
