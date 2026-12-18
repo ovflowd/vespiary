@@ -69,6 +69,9 @@ text, links work only for `http`, `https`, `mailto` and the dashboard's own `#/`
 new tab, hovering a link shows where it goes, and images become links, so nothing loads by itself. Logs, the pane and job prompts stay
 plain text.
 
+The same session opens the [API reference](api.md#the-reference) at `/api/docs`: every route of
+the REST API with its parameters, body and the roles that may call it.
+
 ## Screenshots
 
 Every page, with fictional demo data. The pictures follow your light or dark theme.

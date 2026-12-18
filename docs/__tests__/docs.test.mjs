@@ -8,6 +8,7 @@ import { parse } from 'yaml';
 import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { defaultSettings, SETTINGS_SECTIONS } from '#config/settings.mjs';
+import { anchorsOf, linksOf } from '#scripts/docs/markdown.mjs';
 import { ROOT, listFiles, readText, readYaml } from '#test/repo.mjs';
 
 const SPEC_DOCS = [
@@ -20,6 +21,7 @@ const SPEC_DOCS = [
   'docs/configuration.md',
   'docs/cli.md',
   'docs/api.md',
+  'docs/api/openapi.json',
   'docs/mcp.md',
   'docs/providers.md',
   'docs/messaging.md',
@@ -31,68 +33,11 @@ const SPEC_DOCS = [
   'docs/security.md',
   'docs/dashboard.md',
   'docs/architecture.md',
+  'docs/contributing/documentation.md',
   'deploy/helm/vespiary/README.md',
   'deploy/coder/docker/README.md',
   'deploy/coder/vm-azure/README.md',
 ];
-
-/**
- * Computes GitHub's heading anchors: lower case, punctuation dropped, spaces to hyphens, repeats numbered.
- *
- * @param {string} markdown - The document
- * @returns {Set<string>} Every anchor a link may point at
- */
-const anchorsOf = markdown => {
-  /** @type {Set<string>} */
-  const anchors = new Set();
-  /** @type {Map<string, number>} */
-  const seen = new Map();
-  let fenced = false;
-  for (const line of markdown.split('\n')) {
-    if (/^\s*```/.test(line)) {
-      fenced = !fenced;
-    }
-    const match = fenced ? null : /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (!match) {
-      continue;
-    }
-    const base = (match[1] ?? '')
-      .replaceAll(/<[^>]+>/g, '')
-      .toLowerCase()
-      .replaceAll(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
-      .replaceAll(' ', '-');
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    anchors.add(count === 0 ? base : `${base}-${count}`);
-  }
-  return anchors;
-};
-
-/**
- * Collects Markdown links and images outside code.
- *
- * @param {string} markdown - The document
- * @returns {[string, number][]} Each target with its 1-based line
- */
-const linksOf = markdown => {
-  /** @type {[string, number][]} */
-  const links = [];
-  let fenced = false;
-  for (const [index, line] of markdown.split('\n').entries()) {
-    if (/^\s*```/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced) {
-      continue;
-    }
-    const prose = line.replaceAll(/`[^`]*`/g, '');
-    for (const match of prose.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
-      links.push([match[1] ?? '', index + 1]);
-    }
-  }
-  return links;
-};
 
 /**
  * Lists the leaf paths of the default settings; empty objects and arrays are leaves.
@@ -142,12 +87,16 @@ describe('documentation', () => {
       'deploy',
       name => name === 'README.md'
     );
+    const github = await listFiles('.github', name => name.endsWith('.md'));
     const files = [
       ...docs,
       ...deployReadmes,
+      ...github,
       'README.md',
       'CONTRIBUTING.md',
       'SECURITY.md',
+      'CHANGELOG.md',
+      'CODE_OF_CONDUCT.md',
     ];
     const problems = [];
     for (const file of files) {
@@ -176,7 +125,7 @@ describe('documentation', () => {
   });
 
   it('is written without em dashes', async () => {
-    for (const path of SPEC_DOCS) {
+    for (const path of SPEC_DOCS.filter(file => file.endsWith('.md'))) {
       const text = await readText(path);
       assert.doesNotMatch(text, /\u2014/, `${path} has an em dash`);
     }

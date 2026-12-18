@@ -53,9 +53,10 @@ const usesLines = text => {
 };
 
 describe('GitHub workflows', () => {
-  it('exist for CI, CodeQL, Scorecard, dependency review, zizmor, the image and the release', () => {
+  it('exist for CI, CodeQL, Scorecard, dependency review, zizmor, the image, the release and the docs', () => {
     for (const name of [
       'ci',
+      'docs',
       'codeql',
       'scorecard',
       'dependency-review',
@@ -542,6 +543,32 @@ describe('repository files', () => {
       { cwd: ROOT }
     );
     assert.deepEqual(stdout.trim().split('\n'), paths);
+  });
+
+  it('lints the Markdown and builds the docs site on every pull request', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    const runs = new Set(
+      ci.jobs.docs.steps.map((/** @type {any} */ step) => step.run)
+    );
+    assert.ok(runs.has('node --run lint:md'));
+    assert.ok(runs.has('node --run docs:build'));
+  });
+
+  it('publishes the docs site from main only, with Pages rights in the deploy job alone', async () => {
+    const docs = await readYaml('.github/workflows/docs.yml');
+    assert.deepEqual(Object.keys(docs.on), ['push', 'workflow_dispatch']);
+    assert.deepEqual(docs.on.push.branches, ['main']);
+    assert.deepEqual(docs.jobs.build.permissions, { contents: 'read' });
+    assert.deepEqual(docs.jobs.deploy.permissions, {
+      pages: 'write',
+      'id-token': 'write',
+    });
+    assert.equal(docs.jobs.deploy.environment.name, 'github-pages');
+    const setup = docs.jobs.build.steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('actions/setup-node@')
+    );
+    assert.equal(setup.with['package-manager-cache'], false);
+    assert.equal(setup.with.cache, undefined);
   });
 
   it('is licensed by Claudio Wunder under BUSL-1.1', async () => {

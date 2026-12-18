@@ -14,6 +14,7 @@ cd vespiary
 npm ci
 node --run test
 node --run lint
+node --run lint:md
 node --run format:check
 node --run typecheck
 ```
@@ -90,6 +91,13 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
+## Docs
+
+The docs are in [docs/](docs/README.md): how they are organized, the page template, what is
+generated from the code and how it is checked are in
+[Writing the docs](docs/contributing/documentation.md). `node --run docs:build` builds them as the
+site GitHub Pages serves.
+
 ## Changing what Vespiary does
 
 Read [docs/architecture.md](docs/architecture.md) first, then:
@@ -98,6 +106,12 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
   needs a good reason in the pull request and a line in [docs/security.md](docs/security.md).
 - Keep SQL in `src/store/` and `src/services/`. Routes, MCP tools, chat commands and the CLI go
   through the services.
+- A new route needs an operation in `src/api/openapi/operations`, with the zod schemas it validates
+  with and the roles its guard lets through, then `node --run docs:api` for the
+  [API reference](docs/contributing/documentation.md#generated-from-the-code). Tests fail until
+  both are there.
+- A new or changed MCP tool needs `node --run docs:mcp` for the [tool reference](docs/mcp.md#tools),
+  which a test checks against the tools.
 - Anything the dashboard can change, the CLI can change too.
 - A new setting goes in its section's schema in `src/config/sections/`, with a test, an entry in
   [docs/configuration.md](docs/configuration.md), and a CLI command or support in
@@ -126,8 +140,9 @@ after `0.3.0`, is not marked latest.
 To release:
 
 1. Bump the version with `npm version 0.1.0 --no-git-tag-version`, which changes `package.json` and
-   `package-lock.json`, and turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)`
-   above a new, empty Unreleased. Commit that to `main`.
+   `package-lock.json`, run `node --run docs:api` for the version the OpenAPI document carries, and
+   turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
+   Unreleased. Commit that to `main`.
 2. Tag that commit with a signed tag and push the tag:
    `git tag -s v0.1.0 -m v0.1.0 && git push origin v0.1.0`.
 

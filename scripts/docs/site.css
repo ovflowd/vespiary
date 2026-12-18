@@ -1,0 +1,246 @@
+/* The docs site. Colours are the dashboard's (web/css/app.css). */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f5f1, #12110e);
+  --surface: light-dark(#ffffff, #1c1b17);
+  --border: light-dark(#d6d2c8, #3b3830);
+  --text: light-dark(#1c1a15, #f1eee6);
+  --muted: light-dark(#595448, #b7b0a1);
+  --accent: light-dark(#7d5200, #f2b544);
+  --accent-soft: light-dark(#fbefd6, #3a2d12);
+  --warn: light-dark(#8a3b12, #f0a070);
+  --sidebar: 17rem;
+  --header: 3.25rem;
+}
+
+/* The sticky header would cover the heading an anchor or the skip link
+   jumps to. */
+html {
+  scroll-padding-top: calc(var(--header) + 0.75rem);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+  min-height: var(--header);
+  padding: 0 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.top .brand {
+  margin-right: auto;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip {
+  position: absolute;
+  top: -10rem;
+  left: 1rem;
+  z-index: 2;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* The sidebar follows the content in the page; here it goes on the left. */
+.layout {
+  display: grid;
+  grid-template-areas: 'sidebar content';
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+}
+
+.sidebar {
+  grid-area: sidebar;
+  position: sticky;
+  top: var(--header);
+  height: calc(100vh - var(--header));
+  overflow-y: auto;
+  padding: 1rem 1.5rem;
+  border-right: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.sidebar h2 {
+  margin: 1.25rem 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar a {
+  display: block;
+  padding: 0.15rem 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.sidebar a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.content {
+  grid-area: content;
+  max-width: 56rem;
+  padding: 1rem 2.5rem 3rem;
+}
+
+.content:focus {
+  outline: none;
+}
+
+/* A heading and its link sit side by side; the wrapper takes the heading's
+   spacing, since margins do not collapse inside it. */
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.4em;
+  align-items: baseline;
+  margin: 1.5em 0 0.5em;
+}
+
+.heading > :first-child {
+  margin: 0;
+}
+
+.anchor {
+  color: var(--muted);
+  text-decoration: none;
+  opacity: 0;
+}
+
+.heading:hover .anchor,
+.anchor:focus-visible {
+  opacity: 1;
+}
+
+code,
+pre {
+  font-family: ui-monospace, monospace;
+  font-size: 0.875em;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--accent-soft);
+}
+
+pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+img {
+  max-width: 100%;
+}
+
+blockquote {
+  margin: 1rem 0;
+  padding: 0 1rem;
+  border-left: 4px solid var(--border);
+  color: var(--muted);
+}
+
+.alert {
+  margin: 1rem 0;
+  padding: 0.5rem 1rem;
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+}
+
+.alert-warning,
+.alert-caution {
+  border-color: var(--warn);
+}
+
+.alert-title {
+  margin: 0;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+@media (width <= 50rem) {
+  .layout {
+    grid-template-areas:
+      'content'
+      'sidebar';
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+    height: auto;
+    border-top: 1px solid var(--border);
+    border-right: 0;
+  }
+
+  .content {
+    padding: 1rem 1.25rem 2rem;
+  }
+}

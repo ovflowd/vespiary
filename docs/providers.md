@@ -132,7 +132,7 @@ vespiary accounts login codex/me                      # device code: open the li
 vespiary accounts login claude/me                     # opens nothing; paste the code the page shows
 vespiary accounts login claude/team --method console  # Claude Console (API billing) instead
 vespiary accounts login claude/ci --method setup-token  # an OAuth token account: mints a new token
-vespiary --url https://vespiary.example --token @~/.config/vespiary-token accounts login codex/me
+vespiary accounts login codex/me --url https://vespiary.example --token @~/.config/vespiary-token
 ```
 
 The daemon that answers starts the provider's own login command as its own user, in the account's
