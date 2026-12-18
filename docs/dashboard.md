@@ -2,8 +2,8 @@
 
 The dashboard is served by the daemon at `/`, on the same port as the API. Sign-in is by passkey
 only. It updates live over server-sent events, works on a phone, and follows the system's light or
-dark theme unless you pick one. Everything it does, the CLI does too
-([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
+dark theme unless you pick one. Use the terminal button in a page, card or dialog header to open
+**CLI commands** and copy a command ([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
 say: hover, focus or tap it to read it.
 
 <picture>
@@ -52,13 +52,15 @@ It is one more chat channel, **Vespiary (web)** under Integrations → Chat
 What the dashboard lets you do follows your roles on the People page, as in chat
 ([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
 Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approvals, Logs (without
-the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles or own permissions give:
+daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles or own permissions give:
 
 - **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
   rerun and cancel jobs, in the projects their permissions name. Only an owner picks the account,
   node, node labels or GPU a job runs with.
 - **`approve`** (approvers): approve and deny approvals.
-- **`request`** (approvers and members): message the orchestrator.
+- **`request`** (approvers and members): request work from the orchestrator.
+- **`ask`** (everyone by default): ask questions in [chat](#chat) if your permissions allow
+  direct messages on `web`.
 
 A control they may not use is disabled, and its tooltip says why; one that is only ever an owner's,
 such as clearing the queue, deleting jobs, draining a node or editing a project, is not shown. The
@@ -80,7 +82,11 @@ sessions, or add a passkey for a new device: an owner sends them an invite for t
 ## Queue and jobs
 
 The Queue's Active tab lists running, queued and parked jobs; History pages through finished ones,
-with filters. You can queue a job, move one up, down, to the top or bottom (passing a job of another
+with filters. Both tabs search titles, prompts, job ids and branches. The address keeps the
+filters and search. Clear the search before clearing the queue, since that action affects all
+waiting jobs in scope.
+
+You can queue a job, move one up, down, to the top or bottom (passing a job of another
 priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
 **high** or **low** badge), and cancel, park, resume, retry or rerun it, clear the queue and delete
 history.
@@ -104,8 +110,11 @@ can see what it asks. The same choice is `view=chat` or `view=raw` on the pane r
 Pending approvals come soonest to expire first, each with what is asked and who wrote it, what
 approving does, the project, job and node, and the deadline. A write back shows how many files it
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
-[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one. The history lists each decision with who decided,
-how and when, filtered by decision or text. `#/approvals?ref=<ref>` opens one approval on its own.
+[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one.
+
+History shows the newest 50 decisions. **Load older** fetches the next 50. The decision filter
+and text search cover the whole history, including the displayed name of the approval kind.
+`#/approvals?ref=<ref>` opens one approval on its own.
 
 ## Logs
 
@@ -174,9 +183,9 @@ with a credential, in these sections:
   popular Ollama and MLX models showing which nodes each size fits, with **Install**, **Remove**
   and **Use for swarm** for owners ([providers.md](providers.md#local-models-ollama-and-mlx)).
 - **Git:** accounts, commit profiles, whether the node reaches the commit signer, each
-  repository's account and profile, and the checks. Adding a GitHub or GitLab account offers
-  **Sign in with gh or glab** first, which shows the CLI's code and link, and **Sign in with your
-  own app** for an app's client id, before the App, token and SSH key methods.
+  repository's account and profile, and the checks. Choose **Add account** for GitHub or GitLab, then
+  **Sign in with device code** to get a link and code from gh or glab on the node. To supply a
+  client id, choose **Device code with your own app (client ID)** ([CLI](cli.md#git)).
 - **File remotes:** SFTP, SCP and Samba servers.
 - **Runners:** runner pools of every kind on your nodes ([runners.md](runners.md)). **Add pool**
   (Claude Code, Codex, GitHub Actions) and **Configure** (size, label, MCP access, the kind's

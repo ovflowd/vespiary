@@ -5,17 +5,12 @@ relies on (Node.js, git, tmux, bubblewrap, and the OpenSSH client and Docker whe
 the runtimes its integrations use (Ollama, when it is there) and Vespiary itself. Next to each it
 shows the latest version and where that came from.
 
-The dashboard's **Updates** page lists, across every node, only what can be updated: a newer
-version, one on disk waiting for a restart, or a tool Vespiary needs that is not installed, each
-with its update or the command to run. When nothing can, it says everything is up to date and when
-the nodes last checked. A component whose latest version could not be told (its lookup failed, or
-it was installed in a way Vespiary cannot follow, such as Homebrew) may be out of date, so it is
-named under the list instead, and with one the page only says there is nothing to update. A
-system tool of a container image is not: the image's update brings it. An agent CLI that is not
-installed is a choice, not an update, and shows only in Info. On the **Nodes** page, each node's
-**Update** shows that node's updates the same way, and its **Info** every component with its
-installed and latest version, where the latest came from and its status. `vespiary updates ls`
-lists the updates too, and `--all` every component; `--json` always has every component.
+On **Updates**, each node shows when it last checked. Open its warning badge to see what
+could not be checked. The list includes available updates, pending restarts, missing system
+tools and components with a known fix for a security advisory. On **Nodes**, **Update** shows
+one node's list and **Info** shows every component, including optional CLIs you haven't installed.
+`vespiary updates ls` lists updates. Use `--all` for the full inventory or `--security` to
+filter by advisory, including in JSON output.
 
 Each node also looks up the [security advisories](#security-advisories) (CVEs and GitHub
 advisories) that affect the versions it has installed, and the page puts those components first.
@@ -98,8 +93,8 @@ Where it shows:
   otherwise up to date, and puts those first. A system package's command still shows (apt's lists
   may be stale); an agent CLI says which version fixes it and to **Check now**, since its latest
   version may have been read before the fix came out. The Nodes page counts updates only.
-  Each row has a **security** badge with the count, red when a newer version fixes one, and a
-  folded list with each advisory. **Security only** lists just the components with advisories,
+  Open the advisory count on a component to see each advisory below it. **Security only**
+  counts advisories and lists just the components with advisories,
   fixed or not, then the nodes whose lookup failed and those that did not look up (lookups off,
   or an older Vespiary). A node whose lookup failed is never called up to date. Each node's
   **Info** on the Nodes page has the badge and the list too.

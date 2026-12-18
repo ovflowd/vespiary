@@ -194,7 +194,8 @@ launcher, the commit signer and the signing program of [git profiles](#git).
 
 ## The dashboard, in commands
 
-Most dashboard pages match the group of the same name. The others:
+Open **CLI commands** with the terminal button in a dashboard header to copy a command.
+Most pages match the group of the same name.
 
 - Setup wizard: `init`, then `setup-code`. Its provider step is `orchestrator use` and
   `swarm use|max-jobs`.
@@ -212,14 +213,14 @@ Most dashboard pages match the group of the same name. The others:
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,
-  `projects sources`, `runners` and `messaging`.
+  `models`, `projects sources`, `runners` and `messaging`.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
   a passkey.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
 
-Only the passkey ceremonies (registering a passkey, signing in and out) need a browser, since the
-CLI authenticates through the socket or a token.
+The CLI authenticates through the socket or a token. Register passkeys and use
+[built-in chat](dashboard.md#chat) in the browser.
 
 ## Logs
 
@@ -264,7 +265,7 @@ that fits several integrations is refused with the ids it could mean, never gues
 vespiary integrations ls                     # every integration, its status and what uses it
 vespiary integrations ls --group git
 vespiary integrations kinds                  # every kind, and the command that adds one
-vespiary integrations add github work --secret -     # git accounts add work --host github.com ...
+vespiary integrations add github work --secret - --default # default for github.com
 vespiary integrations add claude --cli-login --login # accounts add claude --cli-login --login
 vespiary integrations add sftp web --host files.example --user deploy --key @~/.ssh/deploy
 vespiary integrations add telegram --bot-token env:TELEGRAM_BOT_TOKEN
@@ -412,29 +413,35 @@ and each project picks one of each (or takes its host's defaults). They live on 
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
 
+Choose one sign-in method per account. `--default` makes the account available to every project
+on that host without a mapping. For per-project access, omit `--default` and run
+`vespiary git map set <project> --account <name>` as in the deploy key example.
+
 ```sh
 # A GitHub App (recommended): each job gets a one-hour token for its repository only
 vespiary git accounts add app --host github.com --method github-app --app-id 123456 --secret @app.pem --default
 
 # A fine-grained token, or the token this machine's gh or glab is logged in with
-vespiary git accounts add work --host github.com --secret -          # prompts
-vespiary git accounts add work --host github.com --from-gh
-vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-glab
+vespiary git accounts add work --host github.com --secret - --default # prompts
+vespiary git accounts add work --host github.com --from-gh --default
+vespiary git accounts add lab --host gitlab.example.com --type gitlab --from-glab --default
 
 # A deploy key generated here: register the printed public key on the repository
 vespiary git accounts add deploy --host git.example.com --type generic --method ssh --generate
+vespiary git map set web --account deploy
 
 # gh (GitHub) or glab (GitLab 17.9 or later) signs in on the daemon's node: enter the code
 # shown in a browser; --qr draws the link as a QR code too, and --type alone picks github.com or
 # gitlab.com
-vespiary git accounts add mine --type github --cli-login
+vespiary git accounts add mine --type github --cli-login --default
+vespiary git accounts add lab --type gitlab --cli-login --default
 # A self-managed GitLab without glab's own OAuth application: the client id of one of its own
-vespiary git accounts add lab --host gitlab.example.com --type gitlab --cli-login --client-id <id>
+vespiary git accounts add lab --host gitlab.example.com --type gitlab --cli-login --client-id "$CLIENT_ID" --default
 
 # The OAuth device flow, with the client id of an App you registered; signed in again
 # without --client-secret, the account keeps the client secret it has; --qr draws the link as a
 # QR code too
-vespiary git accounts login me --host github.com --client-id Iv1.0123456789abcdef
+vespiary git accounts login me --host github.com --client-id Iv1.0123456789abcdef --default
 
 vespiary git accounts test work     # who it is, scopes, expiry, push access per repository
 
@@ -549,7 +556,8 @@ socket unit. Run it again after changing `listen.host` or `listen.port`, so the 
 
 `vespiary install agents claude,codex@0.177.3` installs agent CLIs from their official npm
 packages, under npm's global prefix when it is writable and `~/.local` otherwise. `--method native`
-uses the vendors' install scripts instead. It never runs `sudo`.
+uses vendor scripts for Claude Code, OpenCode and Grok. Codex and GitHub Copilot require the
+npm method. The installer never runs `sudo`.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

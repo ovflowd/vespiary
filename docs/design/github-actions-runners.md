@@ -1,6 +1,7 @@
 # Design: GitHub Actions runners
 
-Status: built as an experimental kind, tested only against a fake GitHub API and a fake runner;
+Status: experimental, including [satellite pools](../runners.md#on-satellites).
+Tested only against a fake GitHub API and a fake runner;
 see [What was built](#what-was-built) for where the build differs. It builds on the
 [remote runners](remote-runners.md) work in `src/runners`: a second runner kind in its registry,
 reusing its per-slot users, reset, port protection and unit rendering. Nothing here may be built as

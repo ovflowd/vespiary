@@ -7,18 +7,19 @@ the reference lists every command, setting and route.
 ## Getting started
 
 - [Getting started](getting-started.md): install and run one node with an orchestrator, a swarm, a
-  project, the dashboard and a chat group
+  project, the dashboard and built-in chat
+- [Comparison](comparison.md) with other self-hosted agent orchestrators
 
 ## Guides
 
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
 - [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
   [accounts](providers.md#accounts)
-- [Chat](messaging.md): [Telegram](messaging.md#telegram), [Discord](messaging.md#discord),
-  [Slack](messaging.md#slack) and [WhatsApp](messaging.md#whatsapp) channels, people, and what
+- [Chat](messaging.md): [dashboard chat](dashboard.md#chat), [Telegram](messaging.md#telegram),
+  [Discord](messaging.md#discord), [Slack](messaging.md#slack) and [WhatsApp](messaging.md#whatsapp) channels, people, and what
   Vespiary sends and accepts
 - [Cluster](cluster.md): several machines, as [members](cluster.md#members) with failover or
-  [satellites](cluster.md#satellites) that only run jobs
+  [satellites](cluster.md#satellites) that connect over a tunnel
 - [Remote runners](runners.md): work that starts outside Vespiary, such as Claude Code and Codex
   sessions or GitHub Actions jobs, run on your nodes with one isolated user per session
 - [Updates](updates.md): agent CLI, system and Vespiary versions per node, what Vespiary updates

@@ -1,7 +1,7 @@
 # Chat: WhatsApp, Telegram, Discord, Slack and the dashboard
 
 Vespiary posts progress, questions and approvals to chat, and takes requests and commands from it.
-Each **channel** is one bot on one platform, with one **group** (a group chat, or a Discord or Slack
+Each external **channel** is one bot on one platform, with one **group** (a group chat, or a Discord or Slack
 channel) for progress, commands and approvals, plus direct messages with the people it knows. You
 can add several channels. Only the cluster leader connects them.
 
@@ -184,7 +184,8 @@ renamed.
 
 Each person signed in to the dashboard has one thread with the orchestrator, opened with the chat
 button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
-and requests as above, for whoever may `ask` or `request`. A message from the dashboard becomes a
+and requests as above. You need a dashboard session and `ask` or `request`. If your permissions
+restrict chats or channels, they must allow direct messages on `web`. A message becomes a
 request, and the answer comes back to the thread, with a link to the request. Approvals still work
 by typing `yes K7Q2` or `no K7Q2`. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.

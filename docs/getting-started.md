@@ -1,7 +1,7 @@
 # Getting started
 
 Set up one node on a Linux machine or VM: the daemon, an orchestrator, a swarm, one project, the
-dashboard and a chat group. It takes about fifteen minutes, most of it spent creating a chat bot.
+dashboard and built-in chat. Connecting a chat app is optional.
 For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) or
 [deployment/kubernetes.md](deployment/kubernetes.md).
 
@@ -128,6 +128,9 @@ passkeys from a logged-in session, or invite someone from the People page
 (`vespiary people invite <name>`). A person's roles decide what their passkeys may do: an owner's
 is an admin. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
 
+The [setup wizard](dashboard.md#first-sign-in) tracks what you have configured. Skip any
+remaining step and return at `#/setup` to continue.
+
 ## 6. Give it work
 
 ```sh
@@ -143,9 +146,12 @@ the queue, ask the orchestrator directly:
 vespiary requests add "Look at the open issues in web labelled bug and queue fixes for the easy ones."
 ```
 
-## 7. Add a chat channel
+## 7. Try chat
 
-Telegram is the quickest. Create a bot with [@BotFather](https://t.me/BotFather), add it to a group
+Open [Chat](dashboard.md#chat) on the leader's dashboard and type `/status`. You can talk to
+the orchestrator here without setting up a bot.
+
+For a Telegram group, create a bot with [@BotFather](https://t.me/BotFather), add it to a group
 as an administrator, write something in the group, then run:
 
 ```sh
