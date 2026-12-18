@@ -9,7 +9,6 @@ import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { AccountCard } from './account-card.mjs';
 import { AccountForm } from './account-form.mjs';
-import { DeviceSignIn } from './device-sign-in.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -86,9 +85,6 @@ export const AccountsPanel = ({ data, loading, reload }) => {
       <${CliCommands}
         commands=${['vespiary git accounts add work --host github.com --from-gh']}
       />
-      <button type="button" onClick=${() => setDialog('device')}>
-        <${Icon} name="key" />Sign in with a code
-      </button>
       <button type="button" class="primary" onClick=${() => setDialog('add')}>
         <${Icon} name="plus" />Add account
       </button>
@@ -109,14 +105,6 @@ export const AccountsPanel = ({ data, loading, reload }) => {
       wide=${true}
     >
       ${dialog === 'add' ? html`<${AccountForm} onDone=${close} />` : null}
-    <//>
-    <${Modal}
-      open=${dialog === 'device'}
-      title="Sign in with a device code"
-      onClose=${close}
-      focusTitle=${true}
-    >
-      ${dialog === 'device' ? html`<${DeviceSignIn} onDone=${close} />` : null}
     <//>
   </div>`;
 };
