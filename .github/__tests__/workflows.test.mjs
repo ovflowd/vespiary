@@ -26,7 +26,8 @@ const jobsOf = workflow => {
 };
 
 /**
- * Lists the runner images a job runs on, expanding a matrix of them.
+ * Lists the runner images a job runs on, expanding a matrix of them, given as
+ * a list or in `include` entries.
  *
  * @param {any} job - The parsed job
  * @returns {string[]} The `runs-on` labels
@@ -35,9 +36,25 @@ const runnersOf = job => {
   const label = String(job['runs-on']);
   const matrix = /^\$\{\{\s*matrix\.(\w+)\s*\}\}$/.exec(label);
   if (matrix) {
-    return job.strategy.matrix[/** @type {string} */ (matrix[1])].map(String);
+    const key = /** @type {string} */ (matrix[1]);
+    const values =
+      job.strategy.matrix[key] ??
+      job.strategy.matrix.include.map((/** @type {any} */ entry) => entry[key]);
+    return values.map(String);
   }
   return [label];
+};
+
+/**
+ * Lists the endpoints a job's Harden-Runner step allows.
+ *
+ * @param {any} job - The parsed job
+ * @returns {string[]} The `host:port` entries
+ */
+const endpointsOf = job => {
+  return String(job.steps[0].with?.['allowed-endpoints'] ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
 };
 
 /**
@@ -147,9 +164,7 @@ describe('GitHub workflows', () => {
           const systems = runnersOf(job);
           if (systems.every(system => system.startsWith('ubuntu-'))) {
             assert.equal(options['egress-policy'], 'block', name);
-            const endpoints = String(options['allowed-endpoints'] ?? '')
-              .split(/\s+/)
-              .filter(Boolean);
+            const endpoints = endpointsOf(job);
             assert.ok(endpoints.length > 0, `${name} allows no endpoint`);
             for (const endpoint of endpoints) {
               assert.match(endpoint, /^[\w*.-]+:(443|80)$/, name);
@@ -287,10 +302,12 @@ describe('GitHub workflows', () => {
     assert.equal(release.jobs.ci.uses, './.github/workflows/ci.yml');
     assert.deepEqual(Object.keys(release.jobs), [
       'ci',
+      'build',
       'image',
       'github-release',
     ]);
-    assert.equal(release.jobs.image.needs, 'ci');
+    assert.equal(release.jobs.build.needs, 'ci');
+    assert.equal(release.jobs.image.needs, 'build');
     assert.equal(release.jobs['github-release'].needs, 'image');
     const notes = release.jobs['github-release'].steps
       .map((/** @type {any} */ step) => step.run)
@@ -424,20 +441,82 @@ describe('GitHub workflows', () => {
     }
   });
 
-  it('pushes the image from the release with provenance, an SBOM and an attestation', async () => {
+  it('builds each platform of the release image natively, by digest, with provenance and an SBOM', async () => {
     const release = await readYaml('.github/workflows/release.yml');
-    const steps = release.jobs.image.steps;
-    const build = steps.find((/** @type {any} */ step) =>
+    const job = release.jobs.build;
+    assert.deepEqual(job.permissions, {
+      contents: 'read',
+      packages: 'write',
+    });
+    // Under QEMU on an amd64 runner, `npm ci` in the arm64 image died with
+    // SIGILL.
+    assert.deepEqual(job.strategy.matrix.include, [
+      { arch: 'amd64', runner: 'ubuntu-24.04' },
+      { arch: 'arm64', runner: 'ubuntu-24.04-arm' },
+    ]);
+    assert.match(job['runs-on'], /^\$\{\{ matrix\.runner \}\}$/);
+    const build = job.steps.find((/** @type {any} */ step) =>
       step.uses?.startsWith('docker/build-push-action@')
     );
-    assert.equal(build.with.push, true);
+    assert.match(build.with.platforms, /^linux\/\$\{\{ matrix\.arch \}\}$/);
+    assert.equal(build.with.tags, undefined, 'the image job tags the list');
+    assert.equal(build.with.push, undefined);
+    assert.match(build.with.outputs, /\bpush-by-digest=true\b/);
+    assert.match(build.with.outputs, /\bpush=true\b/);
     assert.equal(build.with.provenance, 'mode=max');
     assert.equal(build.with.sbom, true);
-    assert.ok(
-      steps.some((/** @type {any} */ step) =>
-        step.uses?.startsWith('actions/attest@')
-      )
+    const upload = job.steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('actions/upload-artifact@')
     );
+    assert.equal(upload.with.name, 'digest-${{ matrix.arch }}');
+    // Only a tag runs this job, so it must allow every endpoint the image
+    // build reaches in docker.yml, which every change to the image runs, on
+    // both runners.
+    const docker = await readYaml('.github/workflows/docker.yml');
+    const released = endpointsOf(job);
+    for (const endpoint of endpointsOf(docker.jobs.build)) {
+      assert.ok(released.includes(endpoint), `${endpoint} is blocked`);
+    }
+  });
+
+  it('never builds an image under emulation', async () => {
+    for (const path of workflows) {
+      const text = await readText(path);
+      assert.doesNotMatch(text, /docker\/setup-qemu-action@/, path);
+    }
+  });
+
+  it('publishes one tagged list of the platform images, and attests it', async () => {
+    const release = await readYaml('.github/workflows/release.yml');
+    const job = release.jobs.image;
+    assert.deepEqual(job.permissions, {
+      contents: 'read',
+      packages: 'write',
+      'id-token': 'write',
+      attestations: 'write',
+    });
+    /** @type {any[]} */
+    const steps = job.steps;
+    const download = steps.findIndex(step =>
+      step.uses?.startsWith('actions/download-artifact@')
+    );
+    const list = steps.findIndex(step => step.id === 'list');
+    const attest = steps.findIndex(step =>
+      step.uses?.startsWith('actions/attest@')
+    );
+    assert.ok(download >= 0 && download < list && list < attest);
+    assert.equal(steps[download].with.pattern, 'digest-*');
+    assert.match(steps[list].run, /docker buildx imagetools create "\$@"/);
+    assert.match(steps[list].run, /--tag "\$tag"/);
+    assert.match(steps[list].run, /"\$IMAGE@sha256:\$digest"/);
+    // The step runs without pipefail, so a failed command piped into another
+    // would not fail it.
+    assert.doesNotMatch(steps[list].run, /\|/);
+    assert.equal(
+      steps[attest].with['subject-digest'],
+      '${{ steps.list.outputs.digest }}'
+    );
+    assert.equal(steps[attest].with['push-to-registry'], true);
   });
 });
 
@@ -474,9 +553,7 @@ describe('dependabot', () => {
 describe('the deploy job', () => {
   it('allows every registry the Coder templates fetch modules and providers from', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
-    const allowed = String(
-      ci.jobs.deploy.steps[0].with['allowed-endpoints']
-    ).split(/\s+/);
+    const allowed = endpointsOf(ci.jobs.deploy);
     const templates = await listFiles('deploy/coder', name =>
       name.endsWith('.tf')
     );
