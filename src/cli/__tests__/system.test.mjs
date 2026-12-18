@@ -507,6 +507,14 @@ describe('install agents', () => {
       '--prefix',
       '/p',
     ]);
+    // npm 12 blocks install scripts; OpenCode's fetches its binary, so only
+    // its own are allowed.
+    assert.deepEqual(
+      npm.map(step =>
+        step.args.filter(arg => arg.startsWith('--allow-scripts'))
+      ),
+      [[], [], ['--allow-scripts=@opencode/cli'], []]
+    );
     const native = planAgentInstall(parseAgentList(['claude@2.1.346']), {
       method: 'native',
       prefix: '/p',
