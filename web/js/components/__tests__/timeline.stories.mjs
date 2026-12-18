@@ -52,7 +52,9 @@ const openDetails = async root => {
     await expect(shown).toHaveLength(1);
   });
   const [details] = /** @type {[HTMLDetailsElement]} */ (shown);
-  await userEvent.click(/** @type {HTMLElement} */ (details.firstElementChild));
+  await userEvent.click(
+    /** @type {HTMLElement} */ (details.querySelector('summary'))
+  );
   await expect(details.open).toBe(true);
 
   return details;
@@ -228,11 +230,11 @@ export const Grouped = {
   play: async ({ canvasElement }) => {
     const shown = await shownDetails(canvasElement);
     await expect(
-      shown.map(details => details.firstElementChild?.textContent)
+      shown.map(details => details.querySelector('summary')?.textContent)
     ).toEqual(['3 events', '4 events', '2 events']);
     const [, retried] = /** @type {HTMLDetailsElement[]} */ (shown);
     await userEvent.click(
-      /** @type {HTMLElement} */ (retried.firstElementChild)
+      /** @type {HTMLElement} */ (retried.querySelector('summary'))
     );
     await expect(retried).toHaveTextContent(
       /started.*requeued · Retries after a failed attempt.*started.*failed/

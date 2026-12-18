@@ -1,5 +1,5 @@
 import { CopyButton } from '../../components/buttons.mjs';
-import { Icon } from '../../components/icons.mjs';
+import { Disclosure } from '../../components/disclosure.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -52,11 +52,6 @@ export const firstLine = prompt =>
  * @returns {Markup} The card
  */
 export const PromptCard = ({ prompt }) =>
-  html`<details class="card disclosure-card">
-    <summary>
-      <${Icon} name="down" />
-      <span class="disclosure-title">Prompt</span>
-      <span class="disclosure-preview">${firstLine(prompt)}</span>
-    </summary>
+  html`<${Disclosure} card label="Prompt" preview=${firstLine(prompt)}>
     <pre class="prose small">${prompt}</pre>
-  </details>`;
+  <//>`;

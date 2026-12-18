@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { Disclosure } from '../../components/disclosure.mjs';
 import { TextField } from '../../components/fields.mjs';
 import {
   Badge,
@@ -148,11 +149,10 @@ const BuiltInRules = ({ rules }) => {
     return null;
   }
 
-  return html`<details class="card">
-    <summary>
-      Built-in rules (${rules.deny.length} refused, ${rules.ask.length} need
-      approval)
-    </summary>
+  return html`<${Disclosure}
+    card
+    label=${`Built-in rules (${rules.deny.length} refused, ${rules.ask.length} need approval)`}
+  >
     <h3>Always refused</h3>
     <ul class="small">
       ${rules.deny.map(rule => html`<li>${rule.why}</li>`)}
@@ -161,7 +161,7 @@ const BuiltInRules = ({ rules }) => {
     <ul class="small">
       ${rules.ask.map(rule => html`<li>${rule.why}</li>`)}
     </ul>
-  </details>`;
+  <//>`;
 };
 
 /**

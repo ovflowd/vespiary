@@ -1,3 +1,4 @@
+import { Disclosure } from '../../components/disclosure.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -100,12 +101,11 @@ export const SnapshotSummary = ({ project }) => {
     </p>
     ${
       skipped.length > 0
-        ? html`<details>
-            <summary>${skipped.length} left out</summary>
+        ? html`<${Disclosure} label=${`${skipped.length} left out`}>
             <ul>
               ${skipped.slice(0, SHOWN_SKIPPED).map(entry => html`<li><code>${entry.path}</code> <span class="muted">${entry.reason}</span></li>`)}
             </ul>
-          </details>`
+          <//>`
         : null
     }
   </div>`;

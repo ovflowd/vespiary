@@ -15,6 +15,7 @@ import { href, jobPath } from '../lib/router.mjs';
 import { ActionButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { Deadline } from './deadline.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
@@ -207,13 +208,12 @@ const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
  */
 const RawDetail = ({ approval }) =>
   approval.detail && Object.keys(approval.detail).length > 0
-    ? html`<details>
-        <summary class="small">Raw details</summary>
+    ? html`<${Disclosure} icon="info" label="Raw details">
         <${LogBox}
           label=${`Details of ${approval.ref}`}
           text=${JSON.stringify(approval.detail, null, 2)}
         />
-      </details>`
+      <//>`
     : null;
 
 /**

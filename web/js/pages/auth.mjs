@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { SubmitButton } from '../components/buttons.mjs';
+import { Disclosure } from '../components/disclosure.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -117,13 +118,12 @@ export const LoginPage = () => {
     >
       ${busy ? html`<${Spinner} />` : keyIcon()} Sign in with a passkey
     </button>
-    <details>
-      <summary>No passkey for this dashboard?</summary>
+    <${Disclosure} icon="info" label="No passkey for this dashboard?">
       <p class="small">
         Ask an owner for an invite link (People → Invite), or create one on the
         server with <code>vespiary people invite "your name"</code>.
       </p>
-    </details>
+    <//>
   <//>`;
 };
 

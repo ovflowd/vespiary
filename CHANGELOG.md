@@ -411,6 +411,7 @@ Each release's notes are its section of this file (see
 - Web chat handles pasted screenshots and files, and turns long pastes into text attachments
   you can preview, remove or edit in the message.
 - API tokens now link to job titles, show job states and omit repeated labels and scopes.
+- Dashboard disclosures now use compact buttons with rotating chevrons and a keyboard focus ring.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

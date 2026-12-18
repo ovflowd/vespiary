@@ -134,9 +134,9 @@ export const DetailsNodeUnknown = {
 export const Prompt = {
   render: () => html`<${PromptCard} prompt=${JOB.prompt} />`,
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector('summary')).toHaveTextContent(
-      'Fix the flaky checkout total'
-    );
+    await expect(
+      within(canvasElement).getByText('Prompt').closest('summary')
+    ).toHaveTextContent('Fix the flaky checkout total');
   },
 };
 
@@ -145,12 +145,10 @@ export const PromptOpened = {
   render: () => html`<${PromptCard} prompt=${JOB.prompt} />`,
   play: async ({ canvasElement }) => {
     const summary = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('summary')
+      within(canvasElement).getByText('Prompt').closest('summary')
     );
     await userEvent.click(summary);
-    await expect(canvasElement.querySelector('details')).toHaveAttribute(
-      'open'
-    );
+    await expect(summary.closest('details')).toHaveAttribute('open');
   },
 };
 

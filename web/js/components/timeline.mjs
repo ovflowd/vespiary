@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { Empty, Time } from './ui.mjs';
 
@@ -142,16 +143,16 @@ const EntryDetails = ({ entry, steps }) => {
     return () => observer.disconnect();
   }, [entry.text, entry.note]);
 
-  return html`<details
-    ref=${box}
+  return html`<${Disclosure}
+    boxRef=${box}
     class="timeline-details"
     hidden=${!folded && !cut.text && !cut.note}
+    label=${folded ? `${steps.length} events` : 'Full text'}
   >
-    <summary>${folded ? `${steps.length} events` : 'Full text'}</summary>
     ${cut.text ? html`<p>${entry.text}</p>` : null}
     ${cut.note && !folded ? html`<p class="muted">${entry.note}</p>` : null}
     ${folded ? html`<${History} steps=${steps} />` : null}
-  </details>`;
+  <//>`;
 };
 
 /**
