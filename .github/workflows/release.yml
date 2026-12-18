@@ -1,9 +1,9 @@
 name: Release
 
-# A v* tag publishes the image, then a GitHub release with the package tarball, its SHA256SUMS and its CHANGELOG.md
-# notes, each only after the whole of CI (lint, types, tests on Node 24 and 26 with PostgreSQL, the chart and the Coder
-# templates) passed on the tag. Vespiary is not on npm: the release is where it is installed from. CONTRIBUTING.md has
-# the steps.
+# A v* tag publishes the image, then a GitHub release with the package tarball, its SPDX SBOM, their SHA256SUMS and
+# its CHANGELOG.md notes, each only after the whole of CI (lint, types, tests on Node 24 and 26 with PostgreSQL, the
+# chart and the Coder templates) passed on the tag. Vespiary is not on npm: the release is where it is installed from.
+# CONTRIBUTING.md has the steps.
 on:
   push:
     tags: ['v*']
@@ -238,19 +238,30 @@ jobs:
           esac
       # The tarball is what `npm install --global ./vespiary-<version>.tgz` installs: the files list of package.json,
       # with no lifecycle script run while packing.
-      - name: Pack the tarball and its checksums
+      # The SBOM lists what installing the tarball pulls in: the runtime dependencies at the versions package-lock.json
+      # resolves, read from the lock file alone, so nothing is installed or fetched for it.
+      - id: pack
+        name: Pack the tarball, its SBOM and their checksums
         env:
           TAG: ${{ github.ref_name }}
         run: |
           tarball="vespiary-${TAG#v}.tgz"
+          sbom="vespiary-${TAG#v}.spdx.json"
           npm pack --ignore-scripts
           test -f "$tarball"
-          sha256sum "$tarball" > SHA256SUMS
+          npm sbom --sbom-format spdx --omit dev --package-lock-only > "$sbom"
+          sha256sum "$tarball" "$sbom" > SHA256SUMS
           cat SHA256SUMS
+          echo "sbom=$sbom" >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: vespiary-*.tgz
           # Storage records exist only for organization-owned repositories.
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: vespiary-*.tgz
+          sbom-path: ${{ steps.pack.outputs.sbom }}
           create-storage-record: false
       # Changes land on main directly, so the notes are the version's section of CHANGELOG.md, not
       # a list of pull requests.
@@ -287,4 +298,4 @@ jobs:
             set -- "$@" --latest=false
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md "$@" \
-            "vespiary-$version.tgz" SHA256SUMS
+            "vespiary-$version.tgz" "vespiary-$version.spdx.json" SHA256SUMS

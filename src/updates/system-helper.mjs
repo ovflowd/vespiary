@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** The version of the request, result and config files. */
@@ -441,22 +441,40 @@ export const runLogged = (argv, options) => {
 
 /**
  * Reads the config the install wrote, which must be owned by root (or the
- * owner given, for tests) and writable by no one else.
+ * owner given, for tests) and writable by no one else. The checks and the
+ * read go through one handle opened without following a link, so the file
+ * read is the file checked.
  *
  * @param {string} path - The config file
  * @param {number} [owner] - Who must own it
  * @returns {Promise<HelperConfig>} The config
  */
 export const loadConfig = async (path, owner = 0) => {
-  const info = await stat(path);
+  let handle;
 
-  if (info.uid !== owner || (info.mode & 0o022) !== 0) {
+  try {
+    handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ELOOP') {
+      throw new HelperError(`${path} is a link`);
+    }
+
+    throw error;
+  }
+
+  await using opened = handle;
+  const info = await opened.stat();
+
+  if (!info.isFile() || info.uid !== owner || (info.mode & 0o022) !== 0) {
     throw new HelperError(
       `${path} must be owned by root and not writable by others`
     );
   }
 
-  const text = await readFile(path, 'utf8');
+  const text = await opened.readFile('utf8');
   const config = JSON.parse(text);
   const paths = [config?.request, config?.result];
 

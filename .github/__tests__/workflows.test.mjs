@@ -355,7 +355,7 @@ describe('GitHub workflows', () => {
     assert.equal(found.stdout, '');
   });
 
-  it('attaches the packed tarball, its SHA256SUMS and an attestation to the release', async () => {
+  it('attaches the packed tarball, its SBOM, their SHA256SUMS and attestations to the release', async () => {
     const release = await readYaml('.github/workflows/release.yml');
     const job = release.jobs['github-release'];
     assert.deepEqual(job.permissions, {
@@ -375,16 +375,30 @@ describe('GitHub workflows', () => {
     const attest = steps.findIndex(step =>
       step.uses?.startsWith('actions/attest@')
     );
+    const sbom = steps.findIndex(
+      step => step.uses?.startsWith('actions/attest@') && step.with['sbom-path']
+    );
     const create = runs.findIndex(script => /gh release create/.test(script));
     assert.ok(check >= 0 && check < pack && pack < attest && attest < create);
+    assert.ok(pack < sbom && sbom < create);
     assert.match(
       /** @type {string} */ (runs[pack]),
-      /sha256sum "\$tarball" > SHA256SUMS/
+      /npm sbom --sbom-format spdx --omit dev --package-lock-only > "\$sbom"/
+    );
+    assert.match(
+      /** @type {string} */ (runs[pack]),
+      /sha256sum "\$tarball" "\$sbom" > SHA256SUMS/
     );
     assert.equal(steps[attest].with['subject-path'], 'vespiary-*.tgz');
+    assert.equal(steps[attest].with['sbom-path'], undefined);
+    assert.equal(steps[sbom].with['subject-path'], 'vespiary-*.tgz');
+    assert.equal(
+      steps[sbom].with['sbom-path'],
+      '${{ steps.pack.outputs.sbom }}'
+    );
     assert.match(
       /** @type {string} */ (runs[create]),
-      /"vespiary-\$version\.tgz" SHA256SUMS$/m
+      /"vespiary-\$version\.tgz" "vespiary-\$version\.spdx\.json" SHA256SUMS$/m
     );
     assert.match(/** @type {string} */ (runs[create]), /--prerelease/);
     assert.match(

@@ -56,7 +56,8 @@ const digest = async handle => {
 
 /**
  * Copies the store into a new owner-only file in a folder of its own under
- * `run/`, and opens it.
+ * `run/`, and returns the handle that created it, so what is read is the
+ * file made here and never whatever the path names later.
  *
  * @param {Store} store - The store
  * @param {string} dir - The empty folder the copy goes in
@@ -64,17 +65,16 @@ const digest = async handle => {
  */
 const copyInto = async (store, dir) => {
   const file = join(dir, BACKUP_FILE_NAME);
+  await using created = new AsyncDisposableStack();
+  // VACUUM INTO takes an empty file as new, writes into it, and keeps its mode.
+  const opened = await open(file, 'wx+', BACKUP_FILE_MODE);
+  const handle = created.use(opened);
 
-  {
-    // VACUUM INTO takes an empty file as new, and keeps its mode.
-    await using created = await open(file, 'wx', BACKUP_FILE_MODE);
-
-    await created.sync();
-  }
-
+  await handle.sync();
   await store.backup(file);
+  created.move();
 
-  return open(file, 'r');
+  return handle;
 };
 
 /**
