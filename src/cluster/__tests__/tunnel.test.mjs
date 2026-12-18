@@ -198,7 +198,10 @@ describe('node tunnel', () => {
       ],
     });
     const nodeId = satellite.daemon.ctx.nodeId;
-    await waitUntil(() => hub.connected(nodeId), { what: 'the tunnel' });
+    const queue = /** @type {any} */ (getQueue(satellite.daemon.ctx));
+    await waitUntil(() => hub.connected(nodeId) && queue.tunnel.connected(), {
+      what: 'both ends of the tunnel',
+    });
 
     const status = await primary.adminFetch('/api/v1/cluster/status');
     const view = await status.json();
@@ -224,7 +227,6 @@ describe('node tunnel', () => {
     const held = await satellite.adminFetch(`/api/v1/nodes/${nodeId}/tunnel`);
     assert.equal(held.status, 503, 'a satellite holds no tunnels');
 
-    const queue = /** @type {any} */ (getQueue(satellite.daemon.ctx));
     assert.equal(queue.tunnel.connected(), true);
     const queued = await primary.services.queue.enqueue(
       { project: 'demo', title: 'over the tunnel', prompt: 'p' },
@@ -391,7 +393,7 @@ describe('node tunnel', () => {
     );
   });
 
-  it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async () => {
+  it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async t => {
     const created = await nodeToken('resume');
     await joinAs(created.token, 'n_resume');
     const tunnel = createTunnelClient({
@@ -426,8 +428,11 @@ describe('node tunnel', () => {
       'HTTPS while there is no tunnel'
     );
 
+    t.after(() => tunnel.stop());
     tunnel.start(node);
-    await waitUntil(() => hub.connected('n_resume'), { what: 'the tunnel' });
+    await waitUntil(() => hub.connected('n_resume') && tunnel.connected(), {
+      what: 'both ends of the tunnel',
+    });
     const over = await client.info();
     assert.equal(over.boundNode, 'n_resume');
 
@@ -442,12 +447,15 @@ describe('node tunnel', () => {
       primaryUrl: primary.url,
       token: created.token,
     });
+    t.after(() => malformed.stop());
     await tunnel.stop();
     malformed.start({
       ...node,
       handlers: { ...node.handlers, status: async () => ({ nope: 1 }) },
     });
-    await waitUntil(() => hub.connected('n_resume'), { what: 'the tunnel' });
+    await waitUntil(() => hub.connected('n_resume') && malformed.connected(), {
+      what: 'the malformed node’s tunnel',
+    });
     await assert.rejects(
       hub.call('n_resume', 'status'),
       /** @param {any} error */ error => error.code === 'E_UNAVAILABLE',
@@ -456,7 +464,7 @@ describe('node tunnel', () => {
     await malformed.stop();
   });
 
-  it('names its ops only to a primary that takes them, asking before every hello', async () => {
+  it('names its ops only to a primary that takes them, asking before every hello', async t => {
     // An older primary: it reads the hello, then closes as it would on a
     // field it does not know.
     const older = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -488,13 +496,15 @@ describe('node tunnel', () => {
       }),
       announce: async () => takesOps,
     });
+    t.after(async () => {
+      await tunnel.stop();
+      older.close();
+    });
     await waitUntil(() => hellos.length > 0, { what: 'the first hello' });
     takesOps = true;
     await waitUntil(() => hellos.some(hello => hello.ops), {
       what: 'a hello naming the ops',
     });
-    await tunnel.stop();
-    older.close();
     assert.equal(
       'ops' in hellos[0],
       false,
@@ -539,7 +549,7 @@ describe('node tunnel', () => {
     assert.equal(unreachable, true, 'the last answer stands');
   });
 
-  it('keeps calls on HTTPS when the primary has no tunnel', async () => {
+  it('keeps calls on HTTPS when the primary has no tunnel', async t => {
     await using old = await startTestDaemon({ modules: [] });
     const tunnel = createTunnelClient({
       primaryUrl: old.url,
@@ -558,6 +568,7 @@ describe('node tunnel', () => {
       retryMinMs: 20,
       handlers: /** @type {any} */ ({}),
     });
+    t.after(() => tunnel.stop());
     await waitUntil(() => lines.some(line => /calls use HTTPS/.test(line)), {
       what: 'the failed upgrade',
     });

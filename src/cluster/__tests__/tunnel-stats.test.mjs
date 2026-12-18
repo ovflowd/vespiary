@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { WebSocket } from 'ws';
 
@@ -320,7 +319,7 @@ describe('tunnel status', () => {
     await primary.stop();
   });
 
-  it('shows both ends of a tunnel to owners, without tokens or payloads', async () => {
+  it('shows both ends of a tunnel to owners, without tokens or payloads', async t => {
     await primary.services.settings.update('cluster', {
       tunnel: { graceSec: 0, callTimeoutSec: 20 },
     });
@@ -347,7 +346,12 @@ describe('tunnel status', () => {
         logs: async () => ({ text: '' }),
       },
     });
-    await waitUntil(() => hub.connected('n_status'), { what: 'the tunnel' });
+    t.after(() => tunnel.stop());
+    // The hub registers the tunnel before the node reads its welcome; until
+    // then the node's calls still go over HTTPS.
+    await waitUntil(() => hub.connected('n_status') && tunnel.connected(), {
+      what: 'both ends of the tunnel',
+    });
     await client.info();
     await hub.call('n_status', 'health');
     await waitUntil(
@@ -400,12 +404,15 @@ describe('tunnel status', () => {
     assert.equal(tunnel.stats().disconnects[0].reason, 'stopped');
   });
 
-  it('records a replaced tunnel and one that stops answering pings', async () => {
+  it('records a replaced tunnel and one that stops answering pings', async t => {
     const first = await rawTunnel(primary.url, {
       token,
       nodeId: 'n_status',
       session: 'session-first',
     });
+
+    t.after(() => first.terminate());
+
     const closedFirst = once(first, 'close');
     const second = await rawTunnel(primary.url, {
       token,
@@ -413,6 +420,10 @@ describe('tunnel status', () => {
       session: 'session-second',
       autoPong: false,
     });
+
+    t.after(() => second.terminate());
+
+    const closedSecond = once(second, 'close');
 
     await closedFirst;
     await waitUntil(
@@ -428,6 +439,7 @@ describe('tunnel status', () => {
 
     assert.equal(disconnects[1].reason, 'replaced');
     assert.equal(disconnects[1].code, 4000);
+    await closedSecond;
     assert.equal(second.readyState, WebSocket.CLOSED);
   });
 
@@ -470,7 +482,7 @@ describe('tunnel settings', () => {
     await primary.stop();
   });
 
-  it('takes the primary’s ping and the satellite’s backoff from cluster.tunnel', async () => {
+  it('takes the primary’s ping and the satellite’s backoff from cluster.tunnel', async t => {
     const hub = /** @type {TunnelHub} */ (getTunnelHub(primary.daemon.ctx));
     const { token } = await primary.services.tokens.create({
       label: 'settings',
@@ -496,7 +508,10 @@ describe('tunnel settings', () => {
       callTimeoutMs: 30_000,
     });
     assert.equal(view.version, null, 'not seen yet');
-    await sleep(5);
+
+    const asked = Date.now();
+
+    await waitUntil(() => Date.now() > asked, { what: 'the clock to move' });
 
     const again = await hub.stats('n_settings');
 
@@ -508,6 +523,7 @@ describe('tunnel settings', () => {
 
     const tunnel = createTunnelClient({ primaryUrl: primary.url, token });
 
+    t.after(() => tunnel.stop());
     assert.equal(tunnel.stats().state, 'waiting', 'before the node joins');
 
     tunnel.start({
@@ -520,9 +536,8 @@ describe('tunnel settings', () => {
         retryMaxMs: 10_000,
       }),
     });
-    await waitUntil(() => hub.connected('n_settings'), { what: 'the tunnel' });
-    await waitUntil(() => tunnel.stats().state === 'connected', {
-      what: 'the welcome',
+    await waitUntil(() => hub.connected('n_settings') && tunnel.connected(), {
+      what: 'both ends of the tunnel',
     });
 
     const own = tunnel.stats();
