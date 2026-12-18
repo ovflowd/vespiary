@@ -122,6 +122,28 @@ Each release's notes are its section of this file (see
   OAuth, stdio and network notes, and a tool reference generated from the tools
   (`node --run docs:mcp`); a test fails when it is stale. `vespiary mcp tools --json` prints each
   tool's input schema, as the role asked for sees it.
+- The REST API has a reference generated from the code. Every route has an entry with the zod
+  schemas it checks requests against and the roles its guard lets through, and
+  `docs/api/openapi.json` is the OpenAPI 3.1 document built from them (`node --run docs:api`). The
+  daemon serves the reference, rendered by a pinned and vendored Redoc, at `/api/docs` to a
+  dashboard session, and the document at `/api/docs/openapi.json` to any read role; that page alone
+  allows Redoc's styles by a per-response nonce, its telemetry is off, and it loads nothing from
+  other sites. Tests fail when a route has no entry, when an entry leaves out a role its guard lets
+  through or names one it refuses, when the route or the service behind it checks a request with a
+  schema its entry does not name, when an entry names one nothing checks with, or when the committed
+  document is out of date. The [REST API page](docs/api.md) now has the conventions, tested examples
+  and a route table per section generated from the same entries.
+- The docs are grouped into Getting started, Guides, Reference, Deployment, Security and
+  Contributing, and every page follows one template
+  ([Writing the docs](docs/contributing/documentation.md)). `node --run docs:build` builds them,
+  with the API reference, into a static site, which a new workflow publishes to GitHub Pages from
+  `main`. CI lints the Markdown (`node --run lint:md`, with markdownlint) and builds the site on
+  every pull request, offline; the docs tests also check that every page is in the index once, that
+  each `vespiary` command and flag in an example exists where it stands (through
+  `vespiary integrations add` to the command it hands off to), and that each `curl` example of the
+  API page reaches a route with a body its schema takes.
+- [providers.md](docs/providers.md) showed `vespiary --url ... accounts login`, which the CLI
+  refuses: `--url` and `--token` go after the command.
 
 ## 0.3.0-rc.1 (2026-12-18)
 

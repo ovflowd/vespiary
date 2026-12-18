@@ -1,8 +1,25 @@
 # REST API
 
-Anything the dashboard or the CLI does, a script can do through the same API. It lives under
-`/api/v1` on the daemon's port and on its unix socket. It speaks JSON and validates every body
-against a schema.
+Anything the dashboard or the CLI does, a script can do through the same API. This page says how
+to reach it, sign in and follow its conventions, and lists every route; the
+[API reference](#the-reference) has each route's parameters, body, statuses and content types.
+
+## The reference
+
+The reference is generated from the code: every route the daemon registers, with the zod schemas
+it checks requests against and the roles that may call it. A test fails when a route has no entry
+or the committed document is out of date. It does not describe the answers' JSON: the CLI's
+`--json` output shows the response shapes.
+
+- **On your daemon**, open `/api/docs`, such as `http://127.0.0.1:7700/api/docs`, in a browser that
+  is signed in to the dashboard; without a session it sends you to sign in. Any read role can
+  fetch the OpenAPI document itself at `/api/docs/openapi.json`. It always matches the version
+  that serves it, and names that daemon as its server.
+- **In the repository**, [`docs/api/openapi.json`](api/openapi.json) is the same OpenAPI 3.1
+  document for the code on `main`, with a daemon on the default listen address as its server. Code
+  generators and API clients take it as it is.
+
+The [MCP server](mcp.md) at `/mcp` has its own reference: its tools are listed there.
 
 ## Authentication
 
@@ -18,215 +35,523 @@ curl -H "Authorization: Bearer $VESPIARY_TOKEN" https://vespiary.example.com/api
 ```
 
 Create a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown
-once ([cli.md](cli.md#local-and-remote)).
+once ([cli.md](cli.md#local-and-remote)). An MCP client can also get one by signing in with
+[OAuth](mcp.md#oauth), and that token works on `/mcp` only.
 
 A passkey session must also send an `Origin` from [`dashboard.origins`](configuration.md#dashboard)
 on every change. With none set, changes are accepted only from loopback, with the page's own origin.
 
-TCP clients are limited to 600 requests a minute per address. The socket has no limit.
+### Roles
 
-Errors look like `{ "error": { "code": "E_NOT_FOUND", "message": "..." } }`, with the matching HTTP
-status. Every change an admin makes goes to the audit log (`GET /audit`).
+Each route says who may call it. In the [routes](#routes) below, **read** means the read roles:
+`admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
+protocol's.
+
+| Role           | Who holds it                                       | What it may do                                                                                      |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `admin`        | The unix socket, a passkey session, an admin token | Everything but the cluster protocol                                                                 |
+| `orchestrator` | The orchestrator agents                            | Read, queue and rerun jobs, answer requests, ask for approvals, write the board, send chat messages |
+| `operator`     | A person's own [MCP client](mcp.md#roles)          | Read; its control of the day-to-day work goes through MCP                                           |
+| `observer`     | Dashboards and scripts that only look              | Read                                                                                                |
+| `agent`        | One job, for as long as it runs                    | Read its own job, ask requests and approvals, report gate decisions, sign its commits               |
+| `node`         | A [satellite](cluster.md#satellites)               | The cluster protocol only                                                                           |
+| `runner`       | A [remote runner](runners.md) session              | The MCP server only                                                                                 |
+
+## Conventions
+
+**Errors** look like `{ "error": { "code": "E_NOT_FOUND", "message": "..." } }`, with the HTTP
+status of the code: `E_INVALID` 400, `E_UNAUTHENTICATED` 401, `E_FORBIDDEN` 403, `E_NOT_FOUND` 404,
+`E_CONFLICT` 409, `E_RATE_LIMITED` 429, `E_INTERNAL` 500 and `E_UNAVAILABLE` 503. A body or query
+that fails its schema is an `E_INVALID` with the issues in `details`.
+
+**Limits.** TCP clients may make 600 requests a minute per address. The socket has no limit. A JSON
+body may be up to 1 MiB.
+
+**Events.** `GET /api/v1/events` is a server-sent event stream: it replays the stored events after
+`since` (or the `Last-Event-ID` a reconnecting client sends), then streams new ones. Events carry
+ids, never secrets, so a client reads what changed through the routes.
+
+**Paging.** Lists that grow without end take `limit` and a cursor: `before=<id>` for older items,
+and for jobs `after=<id>` for newer ones, with `total` and `offset` in the answer.
+
+**Lost updates.** A settings section answers with an `ETag`. Send it back as `If-Match` with a
+change, and a change someone else made in between is refused with a 409 instead of overwritten.
+
+**Audit.** Every change an admin makes goes to the audit log (`GET /api/v1/audit`).
+
+## Examples
+
+A test runs over these examples: each route must exist and each body must pass its schema.
+
+Queue a job:
+
+```sh
+curl -H "Authorization: Bearer $VESPIARY_TOKEN" -H 'content-type: application/json' \
+  -d '{ "project": "web", "title": "Fix the login redirect", "prompt": "The login page sends signed-in users back to itself. Find out why and fix it.", "priority": 10 }' \
+  https://vespiary.example.com/api/v1/queue
+```
+
+Follow the jobs as they change, then read one job's output:
+
+```sh
+curl -N -H "Authorization: Bearer $VESPIARY_TOKEN" 'https://vespiary.example.com/api/v1/events?types=job.'
+curl -H "Authorization: Bearer $VESPIARY_TOKEN" 'https://vespiary.example.com/api/v1/jobs/j_0123456789/output?tail=50'
+```
+
+Change a setting only if nobody changed it since you read it:
+
+```sh
+curl -si -H "Authorization: Bearer $VESPIARY_TOKEN" https://vespiary.example.com/api/v1/settings/swarm | grep -i '^etag'
+curl -X PATCH -H "Authorization: Bearer $VESPIARY_TOKEN" -H 'content-type: application/json' -H 'If-Match: "3"' \
+  -d '{ "maxConcurrentJobs": 4 }' \
+  https://vespiary.example.com/api/v1/settings/swarm
+```
+
+Ask for an approval from a job and wait up to five minutes for the answer:
+
+```sh
+curl -H "Authorization: Bearer $VESPIARY_AGENT_TOKEN" -H 'content-type: application/json' \
+  -d '{ "kind": "deploy", "summary": "Deploy the fix to staging: the tests pass on the branch" }' \
+  'https://vespiary.example.com/api/v1/approvals?wait=300'
+```
 
 ## Routes
 
-Paths are under `/api/v1`. In the **Who** column, R means the read roles (`admin`, `operator`,
-`orchestrator`, `observer`), O means `orchestrator` or `admin`, and A means `admin` only. An
-`operator` token reads like an observer's here; its control goes through [MCP](mcp.md#roles).
-"Own job" adds the job's own `agent` token, and `agent` means any job's `agent` token. A `node`
-token can use only the cluster routes.
+Paths are under `/api/v1` unless they start elsewhere. Outside `/api/v1` are the dashboard at `/`,
+this reference at `/api/docs`, the [MCP server](mcp.md) at `/mcp`, its [OAuth](mcp.md#oauth)
+endpoints under `/oauth/` and `/.well-known/`, the health checks and the Prometheus metrics. A
+satellite's [tunnel](cluster.md#the-tunnel) is a WebSocket upgrade of `GET /api/v1/cluster/tunnel`,
+outside the reference.
 
-Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.md](mcp.md)), its
-OAuth endpoints under `/oauth/` and `/.well-known/` ([mcp.md](mcp.md#oauth)), and:
+<!-- routes:start (node --run docs:api writes this part) -->
 
-- `GET /healthz`: liveness, no auth.
-- `GET /readyz`: no auth. Answers 503 with `{ "ok": false, "error": "E_UNAVAILABLE" }` until the
-  store answers. The daemon's log has the cause.
-- `GET /metrics`: Prometheus, with a read token. Over the unix socket or straight from loopback it
-  needs none: no [`listen.trustProxy`](configuration.md#bootstrap-config), no forwarding header and
-  a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts
-  and resource use, no secrets.
+### Status
 
-### Status and events
+The instance at a glance, the orchestrator board, usage and the audit log.
 
-| Route                                         | Who  | What                                                                                                                 |
-| --------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- |
-| `GET /status`                                 | R    | Node (with the leader's lease epoch), leader, `main` orchestrator, each orchestrator's state, queues, usage of today |
-| `GET /events?since=<id>&types=job.,approval.` | R    | Server-sent events: replays after `since` (or `Last-Event-ID`), then streams                                         |
-| `GET /events/recent?limit=&types=`            | R    | The newest events, newest first. Exact types, default 20, at most 100                                                |
-| `GET /board`, `PUT /board`                    | R, O | The orchestrator's status board                                                                                      |
-| `GET /usage?by=&since=&until=`                | R    | Tokens and cost. `since` and `until` take ms, an ISO date or a duration like `24h` (default: the last 30 days)       |
-| `GET /usage/limits`                           | R    | The [usage windows](providers.md#usage-windows) last seen per account, and per provider for runs without one         |
-| `GET /metrics/overview`                       | R    | Host and job metrics for the dashboard                                                                               |
-| `GET /audit`                                  | A    | The audit log                                                                                                        |
+| Route               | Who          | What                                 |
+| ------------------- | ------------ | ------------------------------------ |
+| `GET /status`       | read         | Show the instance at a glance        |
+| `GET /board`        | read         | Read the orchestrator's status board |
+| `PUT /board`        | orchestrator | Replace the board's text             |
+| `GET /usage`        | read         | Report tokens and cost               |
+| `GET /usage/limits` | read         | List the usage windows last seen     |
+| `GET /audit`        | admin        | Read the audit log                   |
 
-`GET /status` also gives the orchestrator's `usageWindows`, those of the account it last ran with.
+### Events
 
-### Queue and jobs
+Every state change, as a server-sent event stream that replays from an id.
 
-| Route                                                                    | Who        | What                                                                                              |
-| ------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
-| `GET /queue?state=&project=`                                             | R          | The queue: leased and running jobs, then queued ones in the order they will run, then parked ones |
-| `POST /queue`                                                            | O          | Queue a job                                                                                       |
-| `POST /queue/clear`                                                      | A          | Cancel every queued or parked job                                                                 |
-| `POST /jobs/:id/cancel`, `/park`, `/resume`, `/retry`                    | A          | Change a job's state                                                                              |
-| `POST /jobs/:id/move` `{ "to": "up" \| "down" \| "top" \| "bottom" }`    | A          | Reorder                                                                                           |
-| `POST /jobs/:id/priority` `{ "priority": 10 }`                           | A          | Set the priority                                                                                  |
-| `GET /jobs?state=&project=&limit=&before=&after=`                        | R          | Jobs in every state, newest first, a page at a time, with `total` and `offset` (see below)        |
-| `POST /jobs/:id/rerun`                                                   | O          | Queue a finished job again as a new job; `metadata.rerunOf` names the original                    |
-| `DELETE /jobs/:id`                                                       | A          | Delete a succeeded, failed or cancelled job from the history                                      |
-| `POST /jobs/delete` `{ "ids" }` or `{ "all": true, "project", "state" }` | A          | Delete the finished jobs named, or every one that matches (see below)                             |
-| `GET /jobs/:id`                                                          | R, own job | One job                                                                                           |
-| `GET /jobs/:id/output?tail=&follow=1`, `/log`                            | R, own job | Output or stderr, kept on the node that ran the job. `follow` streams `chunk` and `end` events    |
-| `GET /jobs/:id/result`, `/usage`, `/samples`                             | R, own job | Result report, usage, CPU and memory. Any node serves a succeeded job's result, up to 64 KB       |
+| Route                | Who  | What                   |
+| -------------------- | ---- | ---------------------- |
+| `GET /events`        | read | Follow the events      |
+| `GET /events/recent` | read | List the newest events |
 
-`GET /jobs` pages by id: `before=<id>` gives the jobs older than that one, `after=<id>` the ones
-newer. `total` is how many jobs match the filters and `offset` how many of those are newer than the
-page, so a page shows jobs `offset + 1` to `offset + jobs.length`. Counting costs one extra query
-per call, and a second one for a page asked for with `before` or `after`.
+### Queue
 
-A rerun copies the project, title, prompt, kind, parent, provider, model, account, mode, base ref,
-labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata.
-It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch
-the executor named after the original, so the new job starts fresh from the base ref on its own
-branch. A parent deleted from the history since is dropped. Unlike `retry`, the original keeps its
-state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue`
-cannot set one. A rerun is queued like a new job: one the orchestrator asks for while a remote
-runner's request is open is parked behind a `runner.job` approval
-([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)), and a job held for
-such an approval that was never granted can be rerun only by an admin.
+The queue in the order it runs, and the controls that queue, move, park and cancel jobs.
 
-`POST /jobs/delete` takes `{ "ids": [...] }` (at most 1000) or
-`{ "all": true, "project", "state" }`, where `all` must be there so an empty body cannot delete the
-whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by
-default). Queued, running and parked jobs are never deleted. The reply is `{ "deleted", "ids" }`,
-with at most 1000 of the deleted ids. A deleted job's stored result and samples go with it; its
-token usage stays in the usage totals, and its events and audit entries age out as usual. The
-janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next
-full pass; a satellite, whose store does not know the job, only drops its logs after the retention.
-References to a deleted job stay as they are: a review's `parentId` or a rerun's `metadata.rerunOf`
-then names a job that is not found.
+| Route                     | Who          | What                                    |
+| ------------------------- | ------------ | --------------------------------------- |
+| `GET /queue`              | read         | List the queue                          |
+| `POST /queue`             | orchestrator | Queue a job                             |
+| `POST /queue/clear`       | admin        | Cancel every queued or parked job       |
+| `POST /jobs/:id/cancel`   | admin        | Cancel a job                            |
+| `POST /jobs/:id/park`     | admin        | Park a job                              |
+| `POST /jobs/:id/resume`   | admin        | Resume a parked or cancelled job        |
+| `POST /jobs/:id/retry`    | admin        | Retry a job                             |
+| `POST /jobs/:id/rerun`    | orchestrator | Queue a finished job again as a new job |
+| `POST /jobs/:id/move`     | admin        | Move a job up or down the queue         |
+| `POST /jobs/:id/priority` | admin        | Set a job's priority                    |
 
-A job carries `pushError`: why the executor could not commit or push its branch, such as a push the
-remote rejected, or `null`. Such a job can still be `succeeded`; its work then stays only on the
-node that ran it.
+### Jobs
 
-### Requests and approvals
+Jobs in every state: details, output and logs, results, usage, samples, and deleting finished ones.
 
-| Route                                              | Who      | What                                                                                                                                     |
-| -------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /requests`, `GET /requests/:id`               | R        | Requests and their replies                                                                                                               |
-| `POST /requests`                                   | O, agent | Ask the orchestrator. At most 100 open per caller. An agent's is filed under its token, with priority at most 0                          |
-| `POST /requests/:id/reply`, `/close`               | O        | Answer or close                                                                                                                          |
-| `GET /approvals`, `GET /approvals/:ref`            | R        | Approvals                                                                                                                                |
-| `POST /approvals?wait=<sec>`                       | O, agent | Request one, waiting up to `wait` seconds (at most 3600) for the decision. An agent's is bound to its job. Kind `queue.clear` is refused |
-| `POST /approvals/:ref/approve`, `/deny`, `/cancel` | A        | Decide                                                                                                                                   |
+| Route                   | Who         | What                                   |
+| ----------------------- | ----------- | -------------------------------------- |
+| `GET /jobs`             | read        | List jobs in every state               |
+| `GET /jobs/:id`         | read, agent | Read a job                             |
+| `GET /jobs/:id/output`  | read, agent | Read a job's output                    |
+| `GET /jobs/:id/log`     | read, agent | Read a job's stderr log                |
+| `GET /jobs/:id/result`  | read, agent | Read a job's result report             |
+| `GET /jobs/:id/usage`   | read, agent | Report a job's token usage             |
+| `GET /jobs/:id/samples` | read, agent | Read a job's CPU and memory samples    |
+| `DELETE /jobs/:id`      | admin       | Delete a finished job from the history |
+| `POST /jobs/delete`     | admin       | Delete finished jobs from the history  |
 
-### Configuration
+### Requests
 
-| Route                                                                                                              | Who  | What                                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /settings`, `GET /settings/:section`                                                                          | R    | Settings. A section has an `ETag`. An unknown section is a 400                                                                                                                                                                                           |
-| `GET /settings/schema`                                                                                             | R    | JSON Schema for every section                                                                                                                                                                                                                            |
-| `PATCH /settings/:section`, `PUT /settings/:section`                                                               | A    | Change a section. Send `If-Match` with the `ETag` to refuse lost updates                                                                                                                                                                                 |
-| `PATCH /settings`                                                                                                  | A    | Several sections at once                                                                                                                                                                                                                                 |
-| `GET /secrets`, `POST /secrets`, `GET\|PUT\|DELETE /secrets/:id`                                                   | A    | Secrets: values go in, never out                                                                                                                                                                                                                         |
-| `GET /providers[/:id]`, `GET /accounts/:id/login`                                                                  | R    | Providers: installed, version, logged in, capabilities. The login command and guided sign-in methods of an account                                                                                                                                       |
-| `GET /providers/:id/models`                                                                                        | R    | A local runtime's models (Ollama, MLX), marking the configured one                                                                                                                                                                                       |
-| `GET /accounts[/:id]`, `POST /accounts`, `PATCH\|DELETE /accounts/:id`, `POST /accounts/:id/test`                  | R, A | Provider accounts                                                                                                                                                                                                                                        |
-| `POST /accounts/:id/login`                                                                                         | A    | Start a [guided sign-in](providers.md#signing-in-on-a-headless-server) (`{ method? }`) on this node, 201                                                                                                                                                 |
-| `GET\|DELETE /login-sessions/:id`, `POST /login-sessions/:id/code`                                                 | A    | Follow, cancel or paste a code into a sign-in; only the token or session that started it                                                                                                                                                                 |
-| `DELETE /accounts/:id/login`                                                                                       | A    | Cancel the account's running sign-in, whoever started it; 404 when none runs                                                                                                                                                                             |
-| `GET /projects[/:id]`, `POST /projects`, `PATCH\|DELETE /projects/:id`                                             | R, A | Projects. On a standalone node, a `path` project's folder must exist                                                                                                                                                                                     |
-| `GET /projects/:id/snapshot`, `POST /projects/:id/pull`                                                            | R, A | A [file project](cli.md#projects-from-file-remotes)'s last snapshot (`null` before the first) with what it left out, or pull a new one now on the node that answers. A file project's `sync` is replaced whole by `PATCH`, and it has no `defaultBranch` |
-| `GET /sources/remotes[/:id]`, `POST /sources/remotes`, `PATCH\|DELETE /sources/remotes/:id`                        | R, A | SFTP, SCP and Samba remotes, with the projects using each. A key or password goes in, never out; one in use can't be deleted                                                                                                                             |
-| `POST /sources/remotes/:id/scan`, `POST /sources/remotes/:id/pin`                                                  | A    | The SSH host keys the server offers, and pin one by `{ fingerprint }`; re-pinning is audited                                                                                                                                                             |
-| `POST /sources/remotes/:id/test`, `GET /sources/remotes/:id/browse?path=`                                          | A    | List the remote's root with its credential (`{ ok, entries, error }`), or one folder under it                                                                                                                                                            |
-| `GET /sources/writes?project=&state=&limit=`                                                                       | R    | Writes back to file remotes: `pending` (its approval), `applied`, `conflict` with the paths, `failed` with its error, `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert                               |
-| `GET /sources/git`, `GET /sources/git/:account/repos?search=&refresh=`, `GET /sources/git/:account/branches?repo=` | A    | The [Git accounts](cli.md#importing-from-git-accounts) a project can be imported from, the repositories each reaches (cached ten minutes) and a repository's branches                                                                                    |
-| `POST /projects/import`                                                                                            | A    | Create a git project from an account's repository (`{ account, repo, name, branch?, profile?, tools?, pushBranches? }`) and map it to the account, 201                                                                                                   |
-| `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People: roles, `aliases`, `description`, `permissions` (`null` for the roles')                                                                                                                                                                           |
-| `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                                                                                                                                                                                |
-| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                                                                                                                                                                                |
-| `GET /mcp/clients`, `DELETE /mcp/clients/:id`                                                                      | A    | MCP clients that signed in with OAuth, and removing one with every token it holds                                                                                                                                                                        |
+Requests for the orchestrator, from people, agents and remote runners, with their replies.
 
-A provider's `detected.authenticated` is true when the CLI's default home or any enabled account
-works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a
-login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only
-local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names
-the node, since logins are per node.
-`?refresh=1` probes each login account's home again; from a non-admin it reuses a result less than
-30 seconds old.
+| Route                      | Who                 | What                           |
+| -------------------------- | ------------------- | ------------------------------ |
+| `GET /requests`            | read                | List requests                  |
+| `GET /requests/:id`        | read                | Read a request and its replies |
+| `POST /requests`           | orchestrator, agent | Ask the orchestrator           |
+| `POST /requests/:id/reply` | orchestrator        | Answer a request               |
+| `POST /requests/:id/close` | orchestrator        | Close a request                |
 
-### Orchestrator and chat
+### Approvals
 
-| Route                                                                                             | Who  | What                                                                                                                               |
-| ------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /orchestrator/status`                                                                        | R    | The state of the orchestrator `main`                                                                                               |
-| `GET /orchestrator/pane`, `POST /orchestrator/nudge`, `/start`, `/stop`, `/restart`               | A    | Its tmux pane, a nudge, start, stop, restart                                                                                       |
-| `GET /orchestrators`, `GET /orchestrators/:id/status`                                             | R    | Every orchestrator with its state, claims and usage today, and the routing; one orchestrator's state. `/orchestrator/*` is `main`  |
-| `POST /orchestrators`, `PATCH\|DELETE /orchestrators/:id`                                         | A    | Add, change or remove an orchestrator ([several orchestrators](architecture.md#several-orchestrators)); `main` can only be changed |
-| `GET /orchestrators/:id/pane`, `POST /orchestrators/:id/nudge`, `/start`, `/stop`, `/restart`     | A    | The same controls for one orchestrator                                                                                             |
-| `GET /messaging/platforms`, `GET /messaging/channels[/:id]`, `GET /messaging/channels/:id/status` | R    | Chat platforms and channels                                                                                                        |
-| `POST /messaging/channels`, `PATCH\|DELETE /messaging/channels/:id`                               | A    | Add, change or remove a channel                                                                                                    |
-| `POST /messaging/channels/:id/test`, `/pair`, `/group`, `/connect`, `/disconnect`, `/logout`      | A    | Run a channel                                                                                                                      |
-| `GET /messaging/channels/:id/qr`, `/groups`, `/members`                                           | A    | Pairing, groups and members. `/qr?format=svg` returns the live WhatsApp QR in its `svg` field                                      |
-| `POST /messaging/notify`                                                                          | O    | Send a message                                                                                                                     |
-| `GET /messaging/brief`, `POST /messaging/brief`                                                   | R, A | Preview the daily brief, or send it now                                                                                            |
+Decisions people take for agents and the orchestrator: asked for here, decided by an admin.
+
+| Route                          | Who                 | What                      |
+| ------------------------------ | ------------------- | ------------------------- |
+| `GET /approvals`               | read                | List approvals            |
+| `GET /approvals/:ref`          | read                | Read an approval          |
+| `POST /approvals`              | orchestrator, agent | Ask for an approval       |
+| `POST /approvals/:ref/approve` | admin               | Approve                   |
+| `POST /approvals/:ref/deny`    | admin               | Deny                      |
+| `POST /approvals/:ref/cancel`  | admin               | Cancel a pending approval |
+
+### Settings
+
+The settings a running node keeps in its store, section by section, with versions for safe updates.
+
+| Route                      | Who   | What                                  |
+| -------------------------- | ----- | ------------------------------------- |
+| `GET /settings`            | read  | Read every settings section           |
+| `GET /settings/schema`     | read  | Read the JSON Schema of every section |
+| `GET /settings/:section`   | read  | Read a settings section               |
+| `PATCH /settings`          | admin | Change several sections at once       |
+| `PATCH /settings/:section` | admin | Change a section                      |
+| `PUT /settings/:section`   | admin | Replace a section                     |
+
+### Secrets
+
+Encrypted values other settings refer to as `secret:<id>`. Values go in, never out.
+
+| Route                 | Who   | What                     |
+| --------------------- | ----- | ------------------------ |
+| `GET /secrets`        | admin | List secrets             |
+| `GET /secrets/:id`    | admin | Read a secret's metadata |
+| `POST /secrets`       | admin | Store a secret           |
+| `PUT /secrets/:id`    | admin | Replace a secret's value |
+| `DELETE /secrets/:id` | admin | Delete a secret          |
+
+### Providers
+
+The agent CLIs on a node, the accounts they run with, and guided sign-ins.
+
+| Route                           | Who   | What                                |
+| ------------------------------- | ----- | ----------------------------------- |
+| `GET /providers`                | read  | List the providers                  |
+| `GET /providers/:id`            | read  | Read a provider                     |
+| `GET /providers/:id/models`     | read  | List a local runtime's models       |
+| `GET /accounts`                 | read  | List provider accounts              |
+| `GET /accounts/:id`             | read  | Read a provider account             |
+| `POST /accounts`                | admin | Add a provider account              |
+| `PATCH /accounts/:id`           | admin | Change a provider account           |
+| `DELETE /accounts/:id`          | admin | Remove a provider account           |
+| `POST /accounts/:id/test`       | admin | Check an account's credentials      |
+| `GET /accounts/:id/login`       | read  | Show how to sign an account in      |
+| `POST /accounts/:id/login`      | admin | Start a guided sign-in              |
+| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in |
+| `GET /login-sessions/:id`       | admin | Follow a guided sign-in             |
+| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in  |
+| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in             |
+
+### Projects
+
+The repositories and folders jobs run in, imports from Git accounts, and the snapshots of file projects.
+
+| Route                                | Who   | What                                                |
+| ------------------------------------ | ----- | --------------------------------------------------- |
+| `GET /projects`                      | read  | List projects                                       |
+| `GET /projects/:id`                  | read  | Read a project                                      |
+| `POST /projects`                     | admin | Add a project                                       |
+| `PATCH /projects/:id`                | admin | Change a project                                    |
+| `DELETE /projects/:id`               | admin | Remove a project                                    |
+| `GET /projects/:id/snapshot`         | read  | Read a file project's last snapshot                 |
+| `POST /projects/:id/pull`            | admin | Pull a file project now                             |
+| `GET /sources/git`                   | admin | List the Git accounts projects can be imported from |
+| `GET /sources/git/:account/repos`    | admin | List the repositories a Git account reaches         |
+| `GET /sources/git/:account/branches` | admin | List a repository's branches                        |
+| `POST /projects/import`              | admin | Import a project from a Git account                 |
+
+### File remotes
+
+SFTP, SCP and Samba servers that file projects come from, their pinned host keys, and the approved writes back to them.
+
+| Route                             | Who   | What                                            |
+| --------------------------------- | ----- | ----------------------------------------------- |
+| `GET /sources/remotes`            | read  | List file remotes                               |
+| `GET /sources/remotes/:id`        | read  | Read a file remote                              |
+| `POST /sources/remotes`           | admin | Add a file remote                               |
+| `PATCH /sources/remotes/:id`      | admin | Change a file remote                            |
+| `DELETE /sources/remotes/:id`     | admin | Remove a file remote                            |
+| `POST /sources/remotes/:id/scan`  | admin | List the SSH host keys a remote's server offers |
+| `POST /sources/remotes/:id/pin`   | admin | Pin an SSH remote's host key                    |
+| `POST /sources/remotes/:id/test`  | admin | Test a file remote                              |
+| `GET /sources/remotes/:id/browse` | admin | List a folder of a file remote                  |
+| `GET /sources/writes`             | read  | List writes back to file remotes                |
+
+### People
+
+Who Vespiary knows: roles, permissions and chat identities.
+
+| Route                                                 | Who   | What                             |
+| ----------------------------------------------------- | ----- | -------------------------------- |
+| `GET /people`                                         | read  | List people                      |
+| `GET /people/:id`                                     | read  | Read a person                    |
+| `POST /people`                                        | admin | Add a person                     |
+| `PATCH /people/:id`                                   | admin | Change a person                  |
+| `DELETE /people/:id`                                  | admin | Remove a person                  |
+| `POST /people/:id/identities`                         | admin | Link a chat identity to a person |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity           |
+| `POST /people/:id/link-code`                          | admin | Create a link code               |
+
+### Tokens
+
+API tokens. A token has one role and, for jobs and runners, a scope.
+
+| Route                | Who   | What                |
+| -------------------- | ----- | ------------------- |
+| `GET /tokens`        | admin | List API tokens     |
+| `POST /tokens`       | admin | Create an API token |
+| `DELETE /tokens/:id` | admin | Revoke an API token |
+
+### Orchestrators
+
+The orchestrator agents: their state, tmux panes and sessions, and the list of them.
+
+| Route                             | Who   | What                                          |
+| --------------------------------- | ----- | --------------------------------------------- |
+| `GET /orchestrator/status`        | read  | Read the state of the `main` orchestrator     |
+| `GET /orchestrator/pane`          | admin | Read the tmux pane of the `main` orchestrator |
+| `POST /orchestrator/start`        | admin | Start the orchestrator session                |
+| `POST /orchestrator/stop`         | admin | Stop the orchestrator session                 |
+| `POST /orchestrator/restart`      | admin | Restart the orchestrator session              |
+| `POST /orchestrator/nudge`        | admin | Nudge the `main` orchestrator                 |
+| `GET /orchestrators`              | read  | List the orchestrators                        |
+| `POST /orchestrators`             | admin | Add an orchestrator                           |
+| `PATCH /orchestrators/:id`        | admin | Change an orchestrator                        |
+| `DELETE /orchestrators/:id`       | admin | Remove an orchestrator                        |
+| `GET /orchestrators/:id/status`   | read  | Read the state of an orchestrator             |
+| `GET /orchestrators/:id/pane`     | admin | Read the tmux pane of an orchestrator         |
+| `POST /orchestrators/:id/start`   | admin | Start an orchestrator session                 |
+| `POST /orchestrators/:id/stop`    | admin | Stop an orchestrator session                  |
+| `POST /orchestrators/:id/restart` | admin | Restart an orchestrator session               |
+| `POST /orchestrators/:id/nudge`   | admin | Nudge an orchestrator                         |
+
+### Chat
+
+Chat channels on Telegram, Discord, Slack and WhatsApp: setup, pairing, messages and the daily brief.
+
+| Route                                     | Who          | What                                     |
+| ----------------------------------------- | ------------ | ---------------------------------------- |
+| `GET /messaging/platforms`                | read         | List the chat platforms                  |
+| `GET /messaging/channels`                 | read         | List chat channels                       |
+| `POST /messaging/channels`                | admin        | Add a chat channel                       |
+| `GET /messaging/channels/:id`             | read         | Read a chat channel                      |
+| `PATCH /messaging/channels/:id`           | admin        | Change a chat channel                    |
+| `DELETE /messaging/channels/:id`          | admin        | Remove a chat channel                    |
+| `GET /messaging/channels/:id/status`      | read         | Read a channel's connection status       |
+| `POST /messaging/channels/:id/group`      | admin        | Point a channel at a group               |
+| `POST /messaging/channels/:id/test`       | admin        | Send a test message to a channel's group |
+| `POST /messaging/channels/:id/pair`       | admin        | Open a pairing window                    |
+| `GET /messaging/channels/:id/qr`          | admin        | Read the current pairing QR code         |
+| `GET /messaging/channels/:id/groups`      | admin        | List the groups the bot can post in      |
+| `GET /messaging/channels/:id/members`     | admin        | List the members of a channel's group    |
+| `POST /messaging/channels/:id/connect`    | admin        | Connect a channel                        |
+| `POST /messaging/channels/:id/disconnect` | admin        | Disconnect a channel                     |
+| `POST /messaging/channels/:id/logout`     | admin        | Log a channel out                        |
+| `POST /messaging/notify`                  | orchestrator | Send a message                           |
+| `GET /messaging/brief`                    | read         | Preview the daily brief                  |
+| `POST /messaging/brief`                   | admin        | Send the daily brief now                 |
 
 ### Integrations
 
-| Route                              | Who | What                                                                                                                                                                                                                                                                                                                               |
-| ---------------------------------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /integrations?group=`         | R   | Every [integration](cli.md#integrations) (`agent`, `git`, `file`, `ci`, `chat`): `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. Runner pools (`ci`) and pool users only for admins                                                                                                 |
-| `GET /integrations/kinds`          | R   | Every kind, with its group and the command that adds one                                                                                                                                                                                                                                                                           |
-| `GET /integrations/:id`            | R   | One integration, by `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, here and on the routes below                                                                                                                      |
-| `POST /integrations/:id/test`      | A   | Run the group's own test and keep its outcome: `{ ok, detail, at, integration }`. A chat channel's test on a node that does not lead is a 503 and is not kept                                                                                                                                                                      |
-| `DELETE /integrations/:id?force=1` | A   | Remove it through its group's service: `{ id, detached }`, audited under the group's own action (`account.delete`, `git.account.delete`, …). In use, a 409 whose `details` are `{ code: 'INTEGRATION_IN_USE', users }`; `force` detaches the users that can be detached first. A local model runtime (`removable: false`) is a 400 |
+Everything Vespiary connects to, in one list: provider accounts, Git accounts, file remotes, runner pools and chat channels. Adding, changing and signing in stay on each group's own routes.
 
-Adding, changing and signing an integration in stay on each group's routes below.
+| Route                         | Who   | What                          |
+| ----------------------------- | ----- | ----------------------------- |
+| `GET /integrations`           | read  | List every integration        |
+| `GET /integrations/kinds`     | read  | List the kinds of integration |
+| `GET /integrations/:id`       | read  | Read an integration           |
+| `POST /integrations/:id/test` | admin | Test an integration           |
+| `DELETE /integrations/:id`    | admin | Remove an integration         |
 
 ### Git
 
-| Route                                                                     | Who   | What                                                                                                            |
-| ------------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------- |
-| `GET /git`                                                                | R     | Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default`, `default`) |
-| `GET /git/accounts`, `GET /git/profiles`, `GET /git/mappings`             | R     | The same, one list at a time. Never a secret: public keys, fingerprints, expiry and the last check              |
-| `POST /git/accounts`, `PATCH\|DELETE /git/accounts/:id`                   | A     | Add (`secret`, or `generate: true` for an SSH key), change or remove an account                                 |
-| `POST /git/accounts/:id/test`                                             | A     | Ask the host who the credential is, its scopes and expiry, and push access per repository                       |
-| `POST /git/device`, `POST /git/device/:id/poll`, `DELETE /git/device/:id` | A     | The OAuth device flow: start (answers the code and link), poll once, cancel. Only its starter reads it          |
-| `POST /git/profiles`, `PATCH\|DELETE /git/profiles/:id`                   | A     | Add (`generate: true` or `privateKey`), change or remove a profile                                              |
-| `POST /git/profiles/:id/check`                                            | A     | Whether the host lists the profile's key on its account                                                         |
-| `PUT\|DELETE /git/mappings/:project`                                      | A     | A project's `account`, `profile` and `tools` (gh/glab in jobs), or back to the defaults                         |
-| `GET /git/doctor`                                                         | R     | The git checks `vespiary doctor` shows, from stored results                                                     |
-| `POST /git/sign`                                                          | agent | Signs a commit or tag (`format`: `ssh` or `openpgp`, base64 `data`) with the key of the job's profile           |
-| `POST /cluster/git/grant`, `/cluster/git/release`                         | node  | A satellite's git grant for a job it holds, and the revocation of tokens minted for it                          |
+Git accounts, commit profiles and signing keys, per-project mappings, and signing for jobs.
 
-### Nodes, security and sign-in
+| Route                           | Who   | What                                      |
+| ------------------------------- | ----- | ----------------------------------------- |
+| `GET /git`                      | read  | Read the git overview                     |
+| `GET /git/accounts`             | read  | List git accounts                         |
+| `POST /git/accounts`            | admin | Add a git account                         |
+| `PATCH /git/accounts/:id`       | admin | Change a git account                      |
+| `DELETE /git/accounts/:id`      | admin | Remove a git account                      |
+| `POST /git/accounts/:id/test`   | admin | Check a git account's credential          |
+| `POST /git/device`              | admin | Start an OAuth device sign-in             |
+| `POST /git/device/:id/poll`     | admin | Poll an OAuth device sign-in once         |
+| `DELETE /git/device/:id`        | admin | Cancel an OAuth device sign-in            |
+| `GET /git/profiles`             | read  | List commit profiles                      |
+| `POST /git/profiles`            | admin | Add a commit profile                      |
+| `PATCH /git/profiles/:id`       | admin | Change a commit profile                   |
+| `DELETE /git/profiles/:id`      | admin | Remove a commit profile and its key       |
+| `POST /git/profiles/:id/check`  | admin | Check that the host lists a profile's key |
+| `GET /git/mappings`             | read  | List the project mappings                 |
+| `PUT /git/mappings/:project`    | admin | Set a project's account and profile       |
+| `DELETE /git/mappings/:project` | admin | Put a project back on the defaults        |
+| `GET /git/doctor`               | read  | Read the git checks                       |
+| `POST /git/sign`                | agent | Sign a commit or tag for a job            |
 
-| Route                                                                                                                                                                                                                                                     | Who      | What                                                                                                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
-| `GET /nodes[/:id]`, `GET /nodes/:id/samples`, `GET /cluster/status`                                                                                                                                                                                       | R        | Nodes, their health and the leader                                                                      |
-| `POST /nodes/:id/drain`, `/undrain`, `DELETE /nodes/:id`                                                                                                                                                                                                  | A        | Drain or forget a node; undrain is `409` while an [update](updates.md) is pending                       |
-| `PATCH /nodes/:id/capabilities`                                                                                                                                                                                                                           | A        | Switch a node's capabilities on or off: `{ "enable": ["files"], "disable": ["agents"] }`                |
-| `GET /nodes/:id/live`                                                                                                                                                                                                                                     | R        | Ask a node how it is: health and status, a satellite over its tunnel                                    |
-| `GET /nodes/files`, `GET /nodes/:id/files`                                                                                                                                                                                                                | A        | Nodes that share files with their roots and policy, or one node's                                       |
-| `GET /nodes/:id/files/ls?root&path&depth`, `GET /nodes/:id/files/stat?root&path&hash`                                                                                                                                                                     | A        | List a folder or describe an entry in a node's shared root                                              |
-| `GET /nodes/:id/files/content?root&path`                                                                                                                                                                                                                  | A        | Fetch a file from a node through the primary; the answer is the bytes, with `x-vespiary-sha256`         |
-| `PUT /nodes/:id/files/content?root&name`                                                                                                                                                                                                                  | A        | Drop the `application/octet-stream` body (up to 256 MiB) into an inbox root as a new file               |
-| `PATCH /nodes/:id/files/policy`                                                                                                                                                                                                                           | A        | Narrow what the primary does with a node's roots: `outboxFetch`, `readFetch`, `writes`, `disabledRoots` |
-| `GET /executor`                                                                                                                                                                                                                                           | R        | This node's executor: launcher, capacity, running jobs, and `ready` (`notReady` says why not)           |
-| `GET /janitor/report`, `POST /janitor/run`                                                                                                                                                                                                                | R, A     | Disk report and a janitor run                                                                           |
-| `GET /updates`, `POST /updates/check`, `/updates/apply`, `DELETE /updates/requests/:node`                                                                                                                                                                 | R, A     | Versions per node, checks and agent CLI updates ([updates.md](updates.md))                              |
-| `GET\|POST /runners`, `GET\|PATCH\|DELETE /runners/:pool`, `PUT /runners/:pool/secret`, `POST /runners/:pool/start\|stop\|restart\|drain`, `GET /runners/:pool/logs`, `GET /runners/doctor`, `POST /runners/:pool/pair`, `GET\|POST /runners/:pool/login` | A        | [Remote runners](runners.md#api)                                                                        |
-| `GET /cluster/info`                                                                                                                                                                                                                                       | R, node  | This instance: name, version, node id, mode, whether it leads, and a `node` token's node                |
-| `POST /cluster/join`, `/node`, `/lease`, `/heartbeat`, `/running`, `/complete`, `/fail`, `/usage`, `/samples`, `/updates`, `GET /cluster/leased`                                                                                                          | node     | The [satellite](cluster.md#satellites) protocol                                                         |
-| `GET /cluster/tunnel` (WebSocket upgrade)                                                                                                                                                                                                                 | node     | A satellite's [tunnel](cluster.md#the-tunnel); `/cluster/status` shows each one                         |
-| `GET /security/gate`, `POST /security/gate/check`, `GET /security/signer`                                                                                                                                                                                 | R        | The gate's rules, a dry run, the signer's state                                                         |
-| `GET /security/gate/audit`                                                                                                                                                                                                                                | A        | The gate's log                                                                                          |
-| `POST /security/gate/audit`                                                                                                                                                                                                                               | O, agent | A gate hook reports a decision. The daemon logs it with its own time and the token's job                |
-| `GET /auth/state`, `POST /auth/setup/check`, `/invites/check`, `/login/...`, `/register/...`, `/logout`                                                                                                                                                   | No auth  | Sign in, or add a passkey from a setup code, an invite or a session                                     |
-| `POST /auth/setup-code`, `GET\|POST /auth/invites`, `DELETE /auth/invites/:id`, `GET /auth/passkeys`, `GET /auth/sessions`, `DELETE /auth/passkeys/:id`, `/auth/sessions/:id`, `POST /auth/sessions/revoke-all`                                           | A        | A fresh setup code, invites, passkeys and sessions                                                      |
+### Nodes
 
-For exact request bodies, see `GET /api/v1/settings/schema` and each route's validation errors. The
-CLI's `--json` output shows the response shapes.
+The machines of a cluster, their health and capabilities, and the executor and janitor of the node that answers.
+
+| Route                           | Who   | What                                   |
+| ------------------------------- | ----- | -------------------------------------- |
+| `GET /nodes`                    | read  | List the nodes                         |
+| `GET /nodes/:id`                | read  | Read a node                            |
+| `GET /nodes/:id/samples`        | read  | Read a node's resource samples         |
+| `GET /nodes/:id/live`           | read  | Ask a node how it is                   |
+| `POST /nodes/:id/drain`         | admin | Drain a node                           |
+| `POST /nodes/:id/undrain`       | admin | Undrain a node                         |
+| `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off |
+| `DELETE /nodes/:id`             | admin | Forget a node                          |
+| `GET /executor`                 | read  | Read this node's executor              |
+| `GET /janitor/report`           | read  | Read this node's last disk report      |
+| `POST /janitor/run`             | admin | Run the janitor on this node           |
+| `GET /metrics/overview`         | read  | Read host and job metrics              |
+
+### Files
+
+Files on nodes that share them, fetched and dropped through the primary.
+
+| Route                           | Who   | What                                             |
+| ------------------------------- | ----- | ------------------------------------------------ |
+| `GET /nodes/files`              | admin | List the nodes that share files                  |
+| `GET /nodes/:id/files`          | admin | Read a node's shared roots and policy            |
+| `GET /nodes/:id/files/ls`       | admin | List a folder in a node's shared root            |
+| `GET /nodes/:id/files/stat`     | admin | Describe an entry in a node's shared root        |
+| `GET /nodes/:id/files/content`  | admin | Fetch a file from a node                         |
+| `PUT /nodes/:id/files/content`  | admin | Drop a file into a node's inbox                  |
+| `PATCH /nodes/:id/files/policy` | admin | Narrow what the primary does with a node's roots |
+
+### Cluster
+
+The protocol satellites speak to the primary, and the state of the cluster.
+
+| Route                       | Who        | What                                           |
+| --------------------------- | ---------- | ---------------------------------------------- |
+| `POST /cluster/git/grant`   | node       | Get a satellite job's git grant                |
+| `POST /cluster/git/release` | node       | Revoke the tokens minted for a satellite's job |
+| `GET /cluster/status`       | read       | Read the cluster                               |
+| `GET /cluster/info`         | read, node | Read this instance                             |
+| `POST /cluster/join`        | node       | Join as a satellite                            |
+| `POST /cluster/node`        | node       | Report a satellite's stats                     |
+| `POST /cluster/lease`       | node       | Lease a job                                    |
+| `GET /cluster/leased`       | node       | List the jobs this satellite holds             |
+| `POST /cluster/heartbeat`   | node       | Renew a lease                                  |
+| `POST /cluster/running`     | node       | Mark a leased job running                      |
+| `POST /cluster/complete`    | node       | Complete a leased job                          |
+| `POST /cluster/fail`        | node       | Fail a leased job                              |
+| `POST /cluster/usage`       | node       | Record token usage                             |
+| `POST /cluster/samples`     | node       | Record resource samples                        |
+
+### Runners
+
+Remote runner pools: Claude Code and Codex sessions, and GitHub Actions runners.
+
+| Route                         | Who   | What                                                        |
+| ----------------------------- | ----- | ----------------------------------------------------------- |
+| `GET /runners`                | admin | List runner pools                                           |
+| `POST /runners`               | admin | Add a runner pool                                           |
+| `GET /runners/doctor`         | admin | Check this node's runner setup                              |
+| `GET /runners/:pool`          | admin | Read a runner pool                                          |
+| `PATCH /runners/:pool`        | admin | Change a runner pool                                        |
+| `DELETE /runners/:pool`       | admin | Remove a stopped runner pool                                |
+| `PUT /runners/:pool/secret`   | admin | Replace a pool's environment secret                         |
+| `POST /runners/:pool/:action` | admin | Start, stop, restart or drain a pool or one slot            |
+| `GET /runners/:pool/logs`     | admin | Read the end of a pool's log                                |
+| `POST /runners/:pool/pair`    | admin | Pair a Codex instance (experimental)                        |
+| `POST /runners/:pool/login`   | admin | Start a Codex instance's device-code sign-in (experimental) |
+| `GET /runners/:pool/login`    | admin | Read where a Codex instance's sign-in is (experimental)     |
+
+### Updates
+
+Agent CLI, system and Vespiary versions per node, and agent CLI updates.
+
+| Route                          | Who   | What                                           |
+| ------------------------------ | ----- | ---------------------------------------------- |
+| `POST /cluster/updates`        | node  | Sync a satellite's versions and update request |
+| `GET /updates`                 | read  | List versions per node                         |
+| `POST /updates/check`          | admin | Check for newer versions                       |
+| `POST /updates/apply`          | admin | Update an agent CLI on a node                  |
+| `DELETE /updates/requests/:id` | admin | Cancel a node's pending update                 |
+
+### Security
+
+The confirmation gate, its audit log and the commit signer.
+
+| Route                       | Who                 | What                                          |
+| --------------------------- | ------------------- | --------------------------------------------- |
+| `GET /security/gate`        | read                | Read the confirmation gate's config and rules |
+| `POST /security/gate/check` | read                | Dry-run the gate on a command or path         |
+| `GET /security/gate/audit`  | admin               | Read the gate's log                           |
+| `POST /security/gate/audit` | orchestrator, agent | Report a gate decision                        |
+| `GET /security/signer`      | read                | Read the commit signer's state                |
+
+### Sign-in
+
+Passkey sign-in, the setup code, invites, passkeys and web sessions.
+
+| Route                            | Who    | What                      |
+| -------------------------------- | ------ | ------------------------- |
+| `GET /auth/state`                | anyone | Read the sign-in state    |
+| `POST /auth/setup/check`         | anyone | Check a setup code        |
+| `POST /auth/invites/check`       | anyone | Check an invite code      |
+| `POST /auth/login/options`       | anyone | Start a passkey sign-in   |
+| `POST /auth/login/verify`        | anyone | Finish a passkey sign-in  |
+| `POST /auth/logout`              | anyone | Sign out                  |
+| `POST /auth/register/options`    | anyone | Start adding a passkey    |
+| `POST /auth/register/verify`     | anyone | Finish adding a passkey   |
+| `POST /auth/setup-code`          | admin  | Create a fresh setup code |
+| `GET /auth/invites`              | admin  | List open invites         |
+| `POST /auth/invites`             | admin  | Create an invite          |
+| `DELETE /auth/invites/:id`       | admin  | Revoke an invite          |
+| `GET /auth/passkeys`             | admin  | List passkeys             |
+| `DELETE /auth/passkeys/:id`      | admin  | Remove a passkey          |
+| `GET /auth/sessions`             | admin  | List web sessions         |
+| `DELETE /auth/sessions/:id`      | admin  | Revoke a web session      |
+| `POST /auth/sessions/revoke-all` | admin  | Revoke every web session  |
+
+### Health
+
+Liveness, readiness and Prometheus metrics.
+
+| Route          | Who            | What                           |
+| -------------- | -------------- | ------------------------------ |
+| `GET /healthz` | anyone         | Check that the daemon is alive |
+| `GET /readyz`  | anyone         | Check that the daemon is ready |
+| `GET /metrics` | read, loopback | Read the Prometheus metrics    |
+
+### MCP
+
+The MCP server Vespiary's agents and people's own MCP clients use, and the clients signed in to it with OAuth. Its tools are listed in the MCP guide.
+
+| Route                            | Who                 | What                                      |
+| -------------------------------- | ------------------- | ----------------------------------------- |
+| `POST /mcp`                      | read, agent, runner | Send a message to the MCP server          |
+| `GET /api/v1/mcp/clients`        | admin               | List the MCP clients signed in with OAuth |
+| `DELETE /api/v1/mcp/clients/:id` | admin               | Remove an MCP client                      |
+
+### OAuth
+
+The OAuth 2.1 authorization server MCP clients sign in through: metadata, registration, the consent page, tokens and revocation. Only approving on the consent page needs a sign-in, a passkey session; the other endpoints answer browser-based clients from any origin.
+
+| Route                                           | Who    | What                                             |
+| ----------------------------------------------- | ------ | ------------------------------------------------ |
+| `GET /.well-known/oauth-protected-resource/mcp` | anyone | Read the protected resource metadata of /mcp     |
+| `GET /.well-known/oauth-protected-resource`     | anyone | Read the protected resource metadata at the root |
+| `GET /.well-known/oauth-authorization-server`   | anyone | Read the authorization server metadata           |
+| `POST /oauth/register`                          | anyone | Register an MCP client                           |
+| `GET /oauth/authorize`                          | anyone | Show the consent page                            |
+| `POST /oauth/token`                             | anyone | Redeem a code or a refresh token                 |
+| `POST /oauth/revoke`                            | anyone | Revoke an access or refresh token                |
+
+<!-- routes:end -->

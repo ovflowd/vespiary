@@ -1,7 +1,10 @@
 # Design: project sources and the Integrations page
 
-Status: design only, nothing built. It builds on provider accounts and sign-ins (`src/providers`),
-the Git accounts and profiles feature (in progress), [remote runners](remote-runners.md), the
+Status: built in `src/integrations` and `src/sources`, apart from rolling a write-back back
+(`projects push --revert`). The user-facing pages are [cli.md](../cli.md#integrations) and
+[dashboard.md](../dashboard.md#integrations); this page keeps the decisions and why. It builds on
+provider accounts and sign-ins (`src/providers`), the
+[Git accounts and profiles](git-profiles.md) feature, [remote runners](remote-runners.md), the
 [GitHub Actions runners](github-actions-runners.md) design and chat channels. Nothing here may
 become a second copy of any of them.
 

@@ -1,0 +1,23 @@
+# Markdown structure rules for scripts/lint-markdown.mjs (node --run lint:md
+# and lint-staged), which editors' markdownlint extensions read as well.
+# oxfmt formats the files; docs/__tests__ checks links, anchors, the page
+# template and the examples.
+default: true
+# Prose is wrapped by hand at about 100 columns; tables, HTML and URLs
+# cannot be.
+MD013: false
+# Pictures for light and dark screenshots, <details> and <kbd>.
+MD033: false
+# Several sections have a "Commands" or "Routes" heading of their own.
+MD024:
+  siblings_only: true
+# The README opens with its logo, the pull request template with a comment;
+# docs/__tests__ checks the docs pages' titles.
+MD041: false
+# The README's feature list uses bold lead-ins.
+MD036: false
+# Caddyfiles indent with tabs.
+MD010:
+  code_blocks: false
+# `- ` is a literal code span in the changelog.
+MD038: false
