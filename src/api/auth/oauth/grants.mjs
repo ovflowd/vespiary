@@ -181,6 +181,39 @@ const revokeGrant = async ({ services, store }, grantId) => {
 };
 
 /**
+ * Makes the grants a person approved follow them at once, not at their
+ * client's next refresh: a grant ends once they are removed from People or
+ * limited to some projects, and one that carries more than they may give
+ * now loses its access token, so the client refreshes into the role
+ * `roleNow` leaves it. The people service calls this after every change of
+ * a person's roles or permissions, wherever it was made.
+ *
+ * @param {GrantDeps} deps - The services and store
+ * @param {string} personId - The person whose access changed
+ * @returns {Promise<void>}
+ */
+export const followApprover = async (deps, personId) => {
+  const records = await deps.store.grantsApprovedBy(personId);
+  /** @type {Set<string>} */
+  const ended = new Set();
+
+  for (const record of records) {
+    if (ended.has(record.grantId)) {
+      continue;
+    }
+
+    const role = await roleNow(deps.services, record);
+
+    if (!role) {
+      ended.add(record.grantId);
+      await revokeGrant(deps, record.grantId);
+    } else if (role !== record.role) {
+      await revokeQuietly(deps.services, record.accessTokenId);
+    }
+  }
+};
+
+/**
  * Answers a code or refresh token that cannot be used. One that was used
  * before means someone else holds a copy, so the grant it belongs to is
  * revoked, for the client and the thief alike; the client signs in again.
@@ -266,7 +299,8 @@ export const exchangeCode = async (deps, client, form) => {
  * Replaces a refresh token and its access token with new ones (RFC 6749 §6).
  * The old access token is revoked at once. A refresh token presented again
  * after it was replaced, or by another client, revokes the whole grant
- * (RFC 9700 §4.14.2).
+ * (RFC 9700 §4.14.2). The token is marked used before it is taken, so a copy
+ * presented while the first use is still under way gives the thief away too.
  *
  * @param {GrantDeps} deps - The services, store and clock
  * @param {OAuthClient} client - The authenticated client
@@ -275,6 +309,15 @@ export const exchangeCode = async (deps, client, form) => {
  */
 export const refreshGrant = async (deps, client, form) => {
   const token = required(form.refresh_token, 'refresh_token');
+  const found = await deps.store.findRefresh(token);
+
+  if (found && found.expiresAt > deps.clock.now()) {
+    await deps.store.putUsed('refresh', token, {
+      grantId: found.grantId,
+      clientId: found.clientId,
+    });
+  }
+
   const record = await deps.store.takeRefresh(token);
 
   if (!record) {
@@ -291,10 +334,6 @@ export const refreshGrant = async (deps, client, form) => {
     );
   }
 
-  await deps.store.putUsed('refresh', token, {
-    grantId: record.grantId,
-    clientId: client.id,
-  });
   await revokeQuietly(deps.services, record.accessTokenId);
 
   return issue(deps, client, record);

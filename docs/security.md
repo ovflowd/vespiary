@@ -121,8 +121,13 @@ integrations and their credentials, projects and remotes, nodes (adding, drainin
 capabilities, files, housekeeping and updates), runners, the orchestrators' controls and pane,
 signing, clearing the queue and deleting jobs, answering requests and withdrawing approvals, and
 the audit log. The server decides on every request, from the person's roles as they are now: a role
-change applies to sessions already signed in. The dashboard hides or disables what the person may
-not do, and its owner-only pages show that they have no access.
+change applies to sessions already signed in. A stream that stays open, the live event feed or a
+followed job log, checks again every 15 seconds that its session is still signed in, of the same
+person with the same role and projects, and ends once that changes: signing out, `vespiary auth
+logout-all`, removing the person or their passkey, or changing their roles or projects. The browser
+reconnects under the new ones. A stream opened with a token ends the same way once the token is
+revoked. The dashboard hides or disables what the person may not do, and its owner-only pages show
+that they have no access.
 
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, every read of their session is cut to them, with the same helper chat's `/jobs`,
@@ -132,9 +137,7 @@ name projects, every read of their session is cut to them, with the same helper 
   their logs, output, live log, result, usage and load; approvals, pending and decided; usage and
   cost; the Overview's counters and activity; Projects, their file remotes' users and write-backs;
   the executor's running jobs; and the event stream, which sends only events about their projects'
-  jobs, approvals and write-backs, their own requests, the nodes and the settings. An open stream
-  reads their permissions again at most every 15 seconds while events arrive, and ends once they
-  change, so the browser reconnects under the new ones.
+  jobs, approvals and write-backs, their own requests, the nodes and the settings.
 - A job whose parent is of another project names no parent (`parentId: null`). Queue items keep
   their `rank`, which only orders them.
 - A job, project or approval outside them answers 404, as a missing one does, so its title and even
@@ -150,7 +153,7 @@ name projects, every read of their session is cut to them, with the same helper 
   and session, but not why it failed or stopped (`error`, `reason`).
 - MCP reads every project, so their session can't call `/mcp` (403), and they can't connect an MCP
   client with OAuth: the consent page refuses them. A client someone connected before an owner
-  limited them stops at its next token refresh, within the hour.
+  limited them is signed out as soon as they are limited.
 - Nodes, settings, provider and git accounts, chat channels, the gate and updates name no project,
   and read as they do for anyone. A node still says how many jobs it runs and how many it may
   (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
@@ -165,17 +168,18 @@ Some of this differs from chat on purpose, or reaches further:
 
 - `queue` lets them queue new jobs directly, which chat does not: there, new work from people goes
   through a request to the orchestrator. Such a job is not triaged or held by the orchestrator. It
-  may not pin an account, a node, a parent job or metadata, which are an owner's, but it may pick
-  the provider, model, mode and priority.
+  may not pin an account, a node, node labels or the GPU, a parent job or metadata, which are an
+  owner's, but it may pick the provider, model, mode and priority.
 - A request they post has a priority of at most 0, as in chat.
 - They can't manage their own passkeys or sessions, or add a passkey for a new device: an owner
   invites them again for that.
 
 When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#oauth), it gets
-`observer` only. A client keeps more than `observer` only while whoever authorized it is an owner:
-at its next refresh, within the hour, it drops to `observer` once they no longer are, and is signed
-out once they are removed from People. A client authorized before 0.3.0 keeps its role:
-remove it to end it.
+`observer` only, and a passkey that belongs to nobody on People can't sign one in. A client keeps
+more than `observer` only while whoever authorized it is an owner: once they no longer are, its
+access token is revoked at once and it refreshes into `observer`, and it is signed out at once when
+they are removed from People or limited to some projects, whether that is done from the dashboard,
+chat or the CLI. A client authorized before 0.3.0 keeps its role: remove it to end it.
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
 passkey for any person, or move one to another person, and that person's roles then decide what it
@@ -193,11 +197,13 @@ Passkeys registered before passkeys belonged to people, and invites still open t
 first person with the owner role, or to an owner named after the first passkey when there was
 none: check that they belong to whom they should (`vespiary auth passkeys`, `vespiary auth move`).
 During a rolling upgrade of a cluster, a member still on an older version stores passkeys and
-invites without a person: those passkeys sign in, read only, but the People page doesn't list
-them, and those invites don't work, until the next start of a member gives them to the owner. A
-member still on an older version also treats every passkey session as an admin: the session cookie
-and the store are shared, so a session of someone who is not an owner is an admin on that member.
-Upgrade every member before you invite anyone who is not an owner.
+invites without a person. Its invites don't work until the next start of a member gives them to the
+owner. Its passkeys stay without a person, since one may be the passkey of someone an owner invited
+on an upgraded member: they sign in and read only, can't connect an MCP client, and the People page
+doesn't list them, until an owner moves each to its person (`vespiary auth move`). A member still
+on an older version also treats every passkey session as an admin: the session cookie and the
+store are shared, so a session of someone who is not an owner is an admin on that member. Upgrade
+every member before you invite anyone who is not an owner.
 
 Wrong setup codes are limited to 20 per client address, so one stranger can't lock you out, and to
 200 in total, which stops guesses spread over many addresses. Both count the last 15 minutes.

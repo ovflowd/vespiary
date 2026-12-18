@@ -12,7 +12,7 @@ import {
   OAUTH_SCOPE_PREFIX,
   PATHS,
 } from './oauth/constants.mjs';
-import { hasAction, refusal, sessionRole } from './rights.mjs';
+import { authOfSession, hasAction, refusal } from './rights.mjs';
 import { isProjectLimited } from './scope.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
@@ -107,19 +107,7 @@ const sessionAuth = async (sessionId, deps) => {
     return null;
   }
 
-  const who = session.userLabel ?? session.credentialId ?? 'unknown';
-
-  return {
-    role: sessionRole(session.personRoles),
-    actor: `passkey:${who}`,
-    via: 'web',
-    sessionHash: session.idHash,
-    credentialId: session.credentialId,
-    personId: session.personId,
-    personName: session.personName,
-    personRoles: session.personRoles,
-    personPermissions: session.personPermissions,
-  };
+  return authOfSession(session);
 };
 
 /**

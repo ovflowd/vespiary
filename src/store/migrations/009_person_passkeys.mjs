@@ -9,7 +9,13 @@ import { newId } from '#core/ids.mjs';
 // role. Open invites go to the owner too, so the passkey one of them adds
 // belongs to somebody. Nothing is deleted. A cluster member still on an older
 // version keeps storing passkeys and invites without a person during a
-// rolling upgrade, so the backfill runs again at every start.
+// rolling upgrade, so the backfill runs again at every start. Then it gives
+// the owner only the passkeys stored before the migration ran (one a member
+// wrote while it ran): a later one may be the passkey of whoever an owner
+// invited, whatever their roles, which an older member stored without its
+// person, so it stays without one, and reads only, until an owner moves it.
+// Invites without a person can only come from an older member, where only
+// an admin makes them, so they still go to the owner.
 export const id = '009_person_passkeys';
 export const repeatBackfill = true;
 
@@ -148,15 +154,37 @@ const ownerId = async (db, label, now) => {
 };
 
 /**
- * Gives every passkey and open invite without a person to the owner.
+ * When this migration was applied, or null while it is being applied.
+ *
+ * @param {Queryable} db - The migration's transaction
+ * @returns {Promise<number | null>} The time
+ */
+const appliedAt = async db => {
+  const row = await db.get(
+    'SELECT applied_at FROM schema_migrations WHERE id = ?',
+    [id]
+  );
+
+  return row ? Number(row.applied_at) : null;
+};
+
+/**
+ * Gives every passkey and open invite without a person to the owner; once
+ * the migration was applied, only the passkeys stored before that.
  *
  * @param {Queryable} db - The migration's transaction
  * @param {MigrationContext} context - The time
  * @returns {Promise<void>}
  */
 export const backfill = async (db, context) => {
+  const applied = await appliedAt(db);
+  const [passkeysOf, params] =
+    applied === null
+      ? ['person_id IS NULL', []]
+      : ['person_id IS NULL AND created_at <= ?', [applied]];
   const passkey = await db.get(
-    'SELECT user_label FROM webauthn_credentials WHERE person_id IS NULL ORDER BY created_at, id'
+    `SELECT user_label FROM webauthn_credentials WHERE ${passkeysOf} ORDER BY created_at, id`,
+    params
   );
   const invite = await db.get(
     'SELECT label FROM registration_invites WHERE person_id IS NULL ORDER BY expires_at'
@@ -173,8 +201,8 @@ export const backfill = async (db, context) => {
   );
 
   await db.run(
-    'UPDATE webauthn_credentials SET person_id = ? WHERE person_id IS NULL',
-    [owner]
+    `UPDATE webauthn_credentials SET person_id = ? WHERE ${passkeysOf}`,
+    [owner, ...params]
   );
   await db.run(
     'UPDATE registration_invites SET person_id = ? WHERE person_id IS NULL',

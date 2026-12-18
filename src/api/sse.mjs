@@ -1,4 +1,6 @@
-import { SSE_KEEPALIVE_MS } from './constants.mjs';
+import { every } from '#core/schedule.mjs';
+
+import { EVENT_SCOPE_RECHECK_MS, SSE_KEEPALIVE_MS } from './constants.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SseEvent, SseStream } from './types.d.ts' */
@@ -129,4 +131,29 @@ export const openSse = (request, reply, options = {}) => {
   request.raw.on('close', () => stream.close());
 
   return stream;
+};
+
+/**
+ * Ends a stream once its caller's access changes, checked every
+ * `EVENT_SCOPE_RECHECK_MS` while no event arrives too.
+ *
+ * @param {SseStream} stream - The stream
+ * @param {() => Promise<boolean>} holds - The check of the caller's access
+ * @param {(error: unknown) => void} onError - Called when the check fails
+ * @returns {void}
+ */
+export const closeWhenAccessEnds = (stream, holds, onError) => {
+  const timer = every(
+    EVENT_SCOPE_RECHECK_MS,
+    async () => {
+      const holding = await holds();
+
+      if (!holding) {
+        stream.close();
+      }
+    },
+    onError
+  );
+
+  stream.onClose(() => clearInterval(timer));
 };

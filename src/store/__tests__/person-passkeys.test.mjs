@@ -194,13 +194,14 @@ for (const driver of DRIVERS) {
       assert.equal(owner?.name, `${'a'.repeat(61)} 2`);
     });
 
-    it('gives passkeys and invites an older member stores later the owner at the next start', async () => {
+    it('leaves passkeys an older member stores later without a person, and gives its invites the owner', async () => {
       await addPasskey(t.store, 'cred-1', 'laptop', 10);
       await migrate(t.store);
       const [owner] = await owners(t.store);
       // A member still on the version before 009 stores these, without a
-      // person, while this one already runs it.
-      await addPasskey(t.store, 'cred-2', 'phone', 20);
+      // person, while this one already runs it: the passkey may be that of
+      // someone an owner invited, whatever their roles.
+      await addPasskey(t.store, 'cred-2', 'phone', Date.now() + 60_000);
       await t.store.run(
         'INSERT INTO registration_invites (code_hash, label, expires_at) VALUES (?, ?, ?)',
         ['code', 'tablet', Date.now() + 60_000]
@@ -213,10 +214,10 @@ for (const driver of DRIVERS) {
         'SELECT id, person_id FROM webauthn_credentials ORDER BY id'
       );
       assert.deepEqual(
-        passkeys.map(row => [row.id, row.person_id]),
+        passkeys.map(row => [row.id, row.person_id ?? null]),
         [
           ['cred-1', owner?.id],
-          ['cred-2', owner?.id],
+          ['cred-2', null],
         ]
       );
       const invite = await t.store.get(
@@ -225,6 +226,26 @@ for (const driver of DRIVERS) {
       assert.equal(invite?.person_id, owner?.id);
       const people = await t.store.all('SELECT id FROM people');
       assert.equal(people.length, 1, 'no second owner');
+    });
+
+    it('gives the owner a passkey stored while the migration ran, at the next start', async () => {
+      await addPasskey(t.store, 'cred-1', 'laptop', 10);
+      await migrate(t.store);
+      const [owner] = await owners(t.store);
+      const row = await t.store.get(
+        'SELECT applied_at FROM schema_migrations WHERE id = ?',
+        [ID]
+      );
+      // Written by an older member while the backfill ran, so it missed it.
+      await addPasskey(t.store, 'cred-2', 'phone', Number(row?.applied_at));
+
+      await migrate(t.store);
+
+      const late = await t.store.get(
+        'SELECT person_id FROM webauthn_credentials WHERE id = ?',
+        ['cred-2']
+      );
+      assert.equal(late?.person_id, owner?.id);
     });
 
     it('gives an open invite an owner when no passkey exists yet', async () => {

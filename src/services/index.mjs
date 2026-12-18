@@ -13,6 +13,7 @@ import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createNodesService } from './nodes.mjs';
+import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createQueueService } from './queue.mjs';
@@ -51,7 +52,7 @@ export const createServices = options => {
     { settings },
     options.approvals
   );
-  const people = createPeopleService(deps);
+  const people = withAccessFeed(log, createPeopleService(deps));
 
   return {
     settings,

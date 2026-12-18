@@ -2,7 +2,7 @@ import { forbidden, hasErrorCode, notFound } from '#core/errors.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { EVENT_SCOPE_CACHE, EVENT_SCOPE_RECHECK_MS } from '../constants.mjs';
-import { rightsOf } from './rights.mjs';
+import { authOfSession, rightsOf } from './rights.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -394,26 +394,72 @@ const subjectChecks = (services, { scope, poster }) => {
 };
 
 /**
- * Whether two scopes name the same projects.
+ * Whether two scopes name the same projects; null is every project.
  *
- * @param {readonly string[]} one - Project ids
- * @param {readonly string[]} other - Project ids
+ * @param {readonly string[] | null} one - Project ids
+ * @param {readonly string[] | null} other - Project ids
  * @returns {boolean} True when they do
  */
 const sameScope = (one, other) =>
-  one.length === other.length && one.every(id => other.includes(id));
+  one === null || other === null
+    ? one === other
+    : one.length === other.length && one.every(id => other.includes(id));
 
 /**
- * A check of whether a caller's scope still holds: its person's permissions
- * are read again at most every `EVENT_SCOPE_RECHECK_MS`, and it fails for
- * good once the person is gone or reads other projects.
+ * Whether a caller's access is still what it was: a dashboard session still
+ * signed in, of the same person, with the same role and the same projects;
+ * a token not revoked or expired. The unix socket always is.
  *
- * @param {Services} services - People and projects
- * @param {Auth} auth - The caller
- * @param {readonly string[]} scope - The projects it was given
- * @returns {() => Promise<boolean>} The check
+ * @param {Services} services - Sessions, tokens, people and projects
+ * @param {Auth} auth - The caller as it was let in
+ * @param {readonly string[] | null} scope - The projects it was given
+ * @returns {Promise<boolean>} True while it is
  */
-const scopeHolds = (services, auth, scope) => {
+const accessUnchanged = async (services, auth, scope) => {
+  if (auth.via === 'web') {
+    const session = await services.webSessions.lookup(auth.sessionHash ?? '');
+
+    if (!session || session.personId !== (auth.personId ?? null)) {
+      return false;
+    }
+
+    const now = authOfSession(session);
+
+    if (now.role !== auth.role) {
+      return false;
+    }
+
+    const projects = await readScope(services, now);
+
+    return sameScope(projects, scope);
+  }
+
+  if (auth.via === 'token') {
+    const token = await orNull(services.tokens.get(auth.tokenId ?? ''));
+
+    return (
+      token !== null &&
+      !token.revoked &&
+      (token.expiresAt === null || token.expiresAt > Date.now())
+    );
+  }
+
+  return true;
+};
+
+/**
+ * A check of whether a streaming caller may still read what it was let in
+ * to: its session or token and its person's roles and permissions are read
+ * again at most every `EVENT_SCOPE_RECHECK_MS`, and it fails for good once
+ * the session ends, the token is revoked, the person is removed, or their
+ * role or projects change. A stream calls it on a timer, and before sending.
+ *
+ * @param {Services} services - Sessions, tokens, people and projects
+ * @param {Auth} auth - The caller
+ * @returns {Promise<() => Promise<boolean>>} The check
+ */
+export const accessHolds = async (services, auth) => {
+  const scope = await readScope(services, auth);
   let checkedAt = Date.now();
   let holding = true;
 
@@ -423,18 +469,7 @@ const scopeHolds = (services, auth, scope) => {
     }
 
     checkedAt = Date.now();
-
-    const person = await orNull(services.people.get(auth.personId ?? ''));
-
-    if (!person) {
-      holding = false;
-
-      return holding;
-    }
-
-    const now = await readableProjects(services.projects, person);
-
-    holding = now !== null && sameScope(now, scope);
+    holding = await accessUnchanged(services, auth, scope);
 
     return holding;
   };
@@ -445,14 +480,13 @@ const scopeHolds = (services, auth, scope) => {
  * event's subject; null for a caller who hears everything. An event about
  * several jobs keeps those of the caller's projects, and is left out when
  * none is. A deleted job is found by the project its event names, as it can
- * no longer be looked up. `holds` tells whether the caller's scope still
- * holds, so an open stream ends once their permissions change.
+ * no longer be looked up. An open stream also checks `accessHolds`, so it
+ * ends once their permissions change.
  *
  * @param {Services} services - Jobs, approvals, requests, people and projects
  * @param {Auth} auth - The caller
- * @returns {Promise<{ filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null>, holds: () => Promise<boolean> } | null>}
- * The event as the caller may hear it, or null to leave it out, and the
- * check of its scope
+ * @returns {Promise<{ filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * The event as the caller may hear it, or null to leave it out
  */
 export const eventScope = async (services, auth) => {
   const scope = await readScope(services, auth);
@@ -537,5 +571,5 @@ export const eventScope = async (services, auth) => {
     return seen ? event : null;
   };
 
-  return { filter, holds: scopeHolds(services, auth, scope) };
+  return { filter };
 };

@@ -3,6 +3,11 @@ import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
 
+import {
+  EVENT_SCOPE_RECHECK_MS,
+  SESSION_COOKIE_INSECURE,
+} from '../constants.mjs';
+
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -136,5 +141,177 @@ describe('SSE events', () => {
     await d.services.eventsLog.append('alert', { data: { text: 'new' } });
     const events = await reading;
     assert.equal(events[0]?.data.data.text, 'new');
+  });
+});
+
+/**
+ * A dashboard session of a new person.
+ *
+ * @param {string} name - The person's name
+ * @param {Record<string, unknown>} [person] - Their roles and permissions
+ * @returns {Promise<{ personId: string, sessionId: string, cookie: string }>}
+ * The person, the raw session id and the cookie
+ */
+const signIn = async (name, person = { roles: ['member'] }) => {
+  const created = await d.services.people.create({ name, ...person });
+  await d.services.webSessions.addCredential({
+    id: `cred-${name}`,
+    userLabel: `${name}'s laptop`,
+    personId: created.id,
+    publicKey: new Uint8Array([1]),
+  });
+  const session = await d.services.webSessions.create({
+    credentialId: `cred-${name}`,
+    ttlMs: 3_600_000,
+  });
+
+  return {
+    personId: created.id,
+    sessionId: session.sessionId,
+    cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+  };
+};
+
+/**
+ * Opens the event stream, makes a change, lets the recheck come due and
+ * sends an event, then reads the stream to its end. The test mocks
+ * `Date`.
+ *
+ * @param {import('node:test').TestContext} t - The test
+ * @param {RequestInit & { token?: string }} init - Who opens it
+ * @param {() => Promise<unknown>} change - What changes meanwhile
+ * @returns {Promise<string>} Everything the stream sent
+ */
+const streamAcross = async (t, init, change) => {
+  const since = await d.services.eventsLog.maxId();
+  const response = await d.httpFetch(`/api/v1/events?since=${since}`, init);
+  assert.equal(response.status, 200);
+  await change();
+  t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
+  await d.services.eventsLog.append('alert', {
+    data: { level: 'info', kind: 'test', text: 'after the change' },
+  });
+
+  return response.text();
+};
+
+describe('an open stream ends once its caller may no longer read it', () => {
+  it('ends at sign-out, at logout-all, and once the person is removed', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const out = await signIn('Leaver');
+    const signedOut = await streamAcross(
+      t,
+      { headers: { cookie: out.cookie } },
+      () => d.services.webSessions.revoke(out.sessionId)
+    );
+    assert.doesNotMatch(signedOut, /after the change/);
+
+    const all = await signIn('Everyone');
+    const loggedOut = await streamAcross(
+      t,
+      { headers: { cookie: all.cookie } },
+      () => d.services.webSessions.revokeAll()
+    );
+    assert.doesNotMatch(loggedOut, /after the change/);
+
+    const gone = await signIn('Gone');
+    const removed = await streamAcross(
+      t,
+      { headers: { cookie: gone.cookie } },
+      () => d.services.people.remove(gone.personId)
+    );
+    assert.doesNotMatch(removed, /after the change/);
+  });
+
+  it('ends once an owner is demoted or someone of every project is limited to some', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    await d.services.projects.create({
+      name: 'only-this',
+      sourceKind: 'path',
+      source: '/srv/only-this',
+    });
+    const owner = await signIn('Demoted', { roles: ['owner'] });
+    await signIn('Stays Owner', { roles: ['owner'] });
+    const demoted = await streamAcross(
+      t,
+      { headers: { cookie: owner.cookie } },
+      () => d.services.people.update(owner.personId, { roles: ['member'] })
+    );
+    assert.doesNotMatch(demoted, /after the change/);
+
+    const member = await signIn('Limited');
+    const limited = await streamAcross(
+      t,
+      { headers: { cookie: member.cookie } },
+      () =>
+        d.services.people.update(member.personId, {
+          permissions: { actions: ['ask'], projects: ['only-this'] },
+        })
+    );
+    assert.doesNotMatch(limited, /after the change/);
+  });
+
+  it('ends once its token is revoked, and goes on while nothing changed', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const created = await d.services.tokens.create({
+      label: 'watcher',
+      role: 'observer',
+    });
+    const revoked = await streamAcross(t, { token: created.token }, () =>
+      d.services.tokens.revoke(created.id)
+    );
+    assert.doesNotMatch(revoked, /after the change/);
+
+    const kept = await signIn('Unchanged');
+    const response = await d.httpFetch('/api/v1/events?types=alert', {
+      headers: { cookie: kept.cookie },
+    });
+    const reading = readEvents(response, 1);
+    t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
+    await d.services.eventsLog.append('alert', {
+      data: { level: 'info', kind: 'test', text: 'still here' },
+    });
+    const [event] = await reading;
+    assert.equal(event?.data.data.text, 'still here');
+  });
+
+  it('ends while no event arrives too', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+    const quiet = await signIn('Quiet');
+    const response = await d.httpFetch('/api/v1/events', {
+      headers: { cookie: quiet.cookie },
+    });
+    assert.equal(response.status, 200);
+    const text = response.text();
+    await d.services.webSessions.revoke(quiet.sessionId);
+    t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
+    const sent = await text;
+    assert.match(sent, /^: connected/);
+  });
+
+  it("ends a followed job log once the caller's token is revoked", async t => {
+    await d.services.projects.create({
+      name: 'followed',
+      sourceKind: 'path',
+      source: '/srv/followed',
+    });
+    const job = await d.services.queue.enqueue(
+      { project: 'followed', title: 'followed job', prompt: 'p' },
+      { by: 'test' }
+    );
+    const created = await d.services.tokens.create({
+      label: 'follower',
+      role: 'observer',
+    });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const response = await d.httpFetch(`/api/v1/jobs/${job.id}/log?follow=1`, {
+      token: created.token,
+    });
+    assert.equal(response.status, 200);
+    await d.services.tokens.revoke(created.id);
+    t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
+    const sent = await response.text();
+    assert.doesNotMatch(sent, /event: end/);
+    await d.services.queue.cancel(job.id, { by: 'test' });
   });
 });

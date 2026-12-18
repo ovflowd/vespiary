@@ -256,11 +256,12 @@ approve. The client gets a code, which only it can redeem, with its PKCE verifie
   `operator` or `admin`: anyone else's offers `observer` only, which reads every project. MCP's
   `operator` reaches more than any person's own permissions give, so a client does not act with
   them, and someone whose permissions limit them to some projects can't connect one at all: the
-  page refuses them, as `/mcp` refuses their dashboard session. A client keeps more than `observer`
-  only while the person who authorized it is an owner: at its next refresh, within the hour, it
-  drops to `observer` once they no longer are, and it is signed out once they are removed from
-  People or limited to some projects. A client authorized before
-  Vespiary recorded who authorized it keeps its role: remove the client to end it.
+  page refuses them, as `/mcp` refuses their dashboard session, and so does a passkey that belongs
+  to nobody on People. A client keeps more than `observer` only while the person who authorized it
+  is an owner. Once they no longer are, its access token is revoked at once and it refreshes into
+  `observer`; once they are removed from People or limited to some projects, it is signed out at
+  once. This follows every change, made from the dashboard, chat or the CLI. A client authorized
+  before Vespiary recorded who authorized it keeps its role: remove the client to end it.
 - An access token lasts an hour. It is an API token with the role you chose, labelled
   `oauth:<client name> (<client id>)` with the scope `oauth:<client id>`, so `vespiary tokens ls`
   lists it, and it works on `/mcp` only. A refresh token lasts 30 days and is replaced every time it

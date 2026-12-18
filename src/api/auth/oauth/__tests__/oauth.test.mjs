@@ -8,11 +8,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 
 import { call, connect, ok } from '#mcp/__tests__/fixtures/client.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../../../constants.mjs';
 import { OAUTH_SWEEP_MS } from '../constants.mjs';
+import { refreshGrant } from '../grants.mjs';
 import { createOAuthStore } from '../store.mjs';
 
 /** @import { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js' */
@@ -957,6 +959,10 @@ describe('OAuth for /mcp', () => {
     assert.equal(issued.body.scope, 'operator');
 
     await d.services.people.update(second.id, { roles: ['approver'] });
+    const revokedAtOnce = await d.services.tokens.verify(
+      issued.body.access_token
+    );
+    assert.equal(revokedAtOnce, null, 'the operator token ends at once');
     const demoted = await token({
       grant_type: 'refresh_token',
       refresh_token: issued.body.refresh_token,
@@ -968,6 +974,8 @@ describe('OAuth for /mcp', () => {
     assert.equal(verified?.role, 'observer');
 
     await d.services.people.remove(second.id);
+    const gone = await d.services.tokens.verify(demoted.body.access_token);
+    assert.equal(gone, null, 'the observer token ends at once too');
     const removed = await token({
       grant_type: 'refresh_token',
       refresh_token: demoted.body.refresh_token,
@@ -975,7 +983,6 @@ describe('OAuth for /mcp', () => {
     });
     assert.equal(removed.status, 400);
     assert.equal(removed.body.error, 'invalid_grant');
-    assert.match(removed.body.error_description, /was removed/);
   });
 
   it('ends the grant of a person limited to some projects since, and refuses them consent', async () => {
@@ -1032,6 +1039,8 @@ describe('OAuth for /mcp', () => {
         channels: null,
       },
     });
+    const ended = await d.services.tokens.verify(issued.body.access_token);
+    assert.equal(ended, null, 'its access token ends at once');
     const limited = await token({
       grant_type: 'refresh_token',
       refresh_token: issued.body.refresh_token,
@@ -1039,7 +1048,6 @@ describe('OAuth for /mcp', () => {
     });
     assert.equal(limited.status, 400);
     assert.equal(limited.body.error, 'invalid_grant');
-    assert.match(limited.body.error_description, /limited to some projects/);
 
     const refused = await fetch(authorizeUrl(clientId), {
       headers: { cookie: theirs },
@@ -1115,6 +1123,141 @@ describe('OAuth for /mcp', () => {
       401,
       "another client presenting one's refresh token ends the grant"
     );
+  });
+
+  it('revokes the grant when a refresh token comes back while its first use is under way', async () => {
+    const signed = await signInClient();
+    const store = createOAuthStore(d.daemon.ctx);
+    const client = await store.getClient(signed.clientId);
+    assert.ok(client);
+    const deps = { services: d.services, store, clock: d.daemon.ctx.clock };
+    const fields = /** @type {any} */ ({
+      grant_type: 'refresh_token',
+      refresh_token: signed.tokens.refresh_token,
+    });
+    /**
+     * Presents the token again, and returns what it was refused with.
+     *
+     * @returns {Promise<unknown>} The error
+     */
+    const presentAgain = async () => {
+      try {
+        await refreshGrant(deps, client, fields);
+      } catch (error) {
+        return error;
+      }
+
+      return null;
+    };
+    /** @type {Promise<unknown> | null} */
+    let replay = null;
+    // The copy comes back once the first use took the token, before it
+    // went on: the gap a mark written after the take left open.
+    const paused = {
+      ...store,
+      /** @param {string} value */
+      takeRefresh: async value => {
+        const taken = await store.takeRefresh(value);
+        replay = presentAgain();
+        await replay;
+
+        return taken;
+      },
+    };
+
+    await refreshGrant({ ...deps, store: paused }, client, fields);
+
+    const refused = /** @type {any} */ (await replay);
+    assert.equal(refused?.error, 'invalid_grant');
+    const replays = await d.services.audit.list({ action: 'oauth.replay' });
+    assert.ok(
+      replays.some(
+        entry =>
+          entry.target === signed.clientId && entry.data.kind === 'refresh'
+      ),
+      'the replay is caught'
+    );
+    const status = await mcpStatus(signed.tokens.access_token);
+    assert.equal(status, 401);
+  });
+
+  it('ends a grant whose approver is removed before its code is redeemed, and refuses a passkey of nobody', async () => {
+    /**
+     * The cookie of a new session of a new passkey of a person.
+     *
+     * @param {string} credentialId - The passkey
+     * @param {string} personId - Whose it is
+     * @returns {Promise<string>} The cookie
+     */
+    const sessionCookie = async (credentialId, personId) => {
+      await d.services.webSessions.addCredential({
+        id: credentialId,
+        userLabel: credentialId,
+        personId,
+        publicKey: new Uint8Array([4]),
+      });
+      const session = await d.services.webSessions.create({
+        credentialId,
+        ttlMs: 3_600_000,
+      });
+
+      return `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+    };
+    const owner = await d.services.people.create({
+      name: 'Brief Owner',
+      roles: ['owner'],
+    });
+    const theirs = await sessionCookie('cred-brief', owner.id);
+    const clientId = await addClient('Brief Client');
+    const pair = pkce();
+    const page = await fetch(
+      authorizeUrl(clientId, { code_challenge: pair.challenge }),
+      { headers: { cookie: theirs } }
+    );
+    const html = await page.text();
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    const answered = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({ request: id, decision: 'approve', role: 'operator' }),
+      headers: {
+        ...form({}).headers,
+        cookie: theirs,
+        origin: browserOrigin(page, html, '/oauth/authorize'),
+      },
+    });
+    assert.equal(answered.status, 302);
+    await answered.body?.cancel();
+    const back = new URL(answered.headers.get('location') ?? '');
+    await d.services.people.remove(owner.id);
+    const late = await token({
+      grant_type: 'authorization_code',
+      code: back.searchParams.get('code') ?? '',
+      code_verifier: pair.verifier,
+      client_id: clientId,
+    });
+    assert.equal(late.status, 400);
+    assert.match(late.body.error_description, /was removed/);
+
+    // A passkey a member on an older version stored, without a person.
+    const holder = await d.services.people.create({ name: 'Holder' });
+    const nobody = await sessionCookie('cred-nobody', holder.id);
+    const older = openStore({ driver: 'sqlite', path: d.daemon.ctx.paths.db });
+    try {
+      await older.run(
+        'UPDATE webauthn_credentials SET person_id = NULL WHERE id = ?',
+        ['cred-nobody']
+      );
+    } finally {
+      await older.close();
+    }
+    const refused = await fetch(authorizeUrl(clientId), {
+      headers: { cookie: nobody },
+    });
+    const text = await refused.text();
+    assert.equal(refused.status, 403);
+    assert.match(text, /belongs to nobody/);
+    assert.doesNotMatch(text, /name="request"/);
   });
 
   it("ends a client's session when it signs in again with another role", async () => {

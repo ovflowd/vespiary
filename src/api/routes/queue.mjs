@@ -96,12 +96,15 @@ const listQueue = async (ctx, request) => {
 
 /**
  * The fields of a new job only an owner sets from the dashboard: whose paid
- * account it spends, the node it must run on, which job it belongs to, and
- * free metadata other parts of Vespiary read.
+ * account it spends, the node it must run on, the node labels and the GPU
+ * that steer it to particular nodes, which job it belongs to, and free
+ * metadata other parts of Vespiary read.
  */
 const OWNER_FIELDS = /** @type {const} */ ([
   'accountId',
   'nodeAffinity',
+  'labels',
+  'gpu',
   'parentId',
   'metadata',
 ]);
@@ -117,15 +120,7 @@ const OWNER_FIELDS = /** @type {const} */ ([
  * @throws {VespiaryError} `E_FORBIDDEN` when it may not
  */
 const assertPersonMayEnqueue = async (ctx, auth, body) => {
-  const owners = OWNER_FIELDS.filter(field => {
-    const value = body[field];
-
-    return (
-      value !== undefined &&
-      value !== null &&
-      !(field === 'metadata' && isEmptyObject(value))
-    );
-  });
+  const owners = OWNER_FIELDS.filter(field => !isUnset(body[field]));
 
   if (owners.length > 0) {
     throw forbidden(
@@ -141,16 +136,20 @@ const assertPersonMayEnqueue = async (ctx, auth, body) => {
 };
 
 /**
- * Whether a value is an object with no keys.
+ * Whether a field of a new job asks for nothing: missing, null, `false`, an
+ * empty list or an empty object, as the dashboard's form sends them.
  *
  * @param {unknown} value - The value
- * @returns {boolean} True for `{}`
+ * @returns {boolean} True when it asks for nothing
  */
-const isEmptyObject = value =>
-  typeof value === 'object' &&
-  value !== null &&
-  !Array.isArray(value) &&
-  Object.keys(value).length === 0;
+const isUnset = value =>
+  value === undefined ||
+  value === null ||
+  value === false ||
+  (Array.isArray(value) && value.length === 0) ||
+  (typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0);
 
 /**
  * Enqueues a job; the service validates the body.

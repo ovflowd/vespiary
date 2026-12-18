@@ -12,6 +12,7 @@ import {
   requireReadOrOwnJob,
 } from '../auth/guard.mjs';
 import {
+  accessHolds,
   assertSeesJob,
   readScope,
   visibleJob,
@@ -68,7 +69,8 @@ export const tailQuery = z.object({
 /**
  * Streams a job file as SSE `chunk` events (initial tail, then appended
  * complete lines) until the job is finished and fully read, then sends `end`.
- * A satellite's job is read over its tunnel.
+ * A satellite's job is read over its tunnel. It ends early once the caller's
+ * session, token or permissions change (`accessHolds`).
  *
  * @param {RouteContext} ctx - The route context
  * @param
@@ -81,6 +83,7 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
   const { jobs } = ctx.services;
   const source = await jobFileSource(ctx, jobId, kind);
   const initial = await source.tail(tail);
+  const holds = await accessHolds(ctx.services, authOf(request));
   const stream = openSse(request, reply, { streams: ctx.streams });
 
   if (initial.text) {
@@ -96,6 +99,12 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
    * @returns {Promise<void>}
    */
   const poll = async () => {
+    const holding = await holds();
+
+    if (!holding) {
+      stream.close();
+    }
+
     if (stream.closed()) {
       return;
     }

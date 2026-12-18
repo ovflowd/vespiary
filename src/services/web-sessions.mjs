@@ -153,6 +153,23 @@ const verify = async ({ store, clock }, sessionId, options) => {
 };
 
 /**
+ * Reads a live session by the digest of its id, without moving its expiry:
+ * for a check of a stream it already let in.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} idHash - The session id's SHA-256, hex
+ * @returns {Promise<WebSession | null>} The session, or null once it ended
+ * or expired
+ */
+const lookup = async ({ store, clock }, idHash) => {
+  const row = await store.get(`${SELECT_SESSIONS} WHERE s.id_hash = ?`, [
+    idHash,
+  ]);
+
+  return row && Number(row.expires_at) > clock.now() ? toSession(row) : null;
+};
+
+/**
  * Ends a session by the digest of its id.
  *
  * @param {ServiceDeps} deps - The store
@@ -241,6 +258,7 @@ export const createWebSessionsService = (deps, { people }) =>
     {
       create,
       verify,
+      lookup,
       revoke,
       revokeByHash,
       revokeAll,

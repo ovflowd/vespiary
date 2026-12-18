@@ -60,6 +60,24 @@ Each release's notes are its section of this file (see
   this release ([runners.md](docs/runners.md#on-satellites)).
 - A draining node starts no new GitHub runners, and the primary leases a satellite fewer jobs while
   GitHub runners it drives there take its places.
+- An open event stream or followed job log now checks every 15 seconds, events or not, that its
+  dashboard session is still signed in, of the same person with the same role and projects, or
+  that its token was not revoked, and ends otherwise: signing out, `vespiary auth logout-all`,
+  removing a person or their passkey, demoting an owner, or limiting someone who read every
+  project. Before, only a project-limited session was checked, and only while events arrived.
+- An MCP client's grant follows the person who approved it at once, wherever they are changed
+  (dashboard, chat or CLI): removing them or limiting them to some projects signs the client out,
+  and an owner who loses the role has their clients' access tokens revoked, so they refresh into
+  `observer`. Before, this waited for the next refresh, up to an hour.
+- A passkey without a person, stored by a cluster member on an older version during a rolling
+  upgrade, no longer goes to the owner at the next start, as it may be the passkey of someone an
+  owner invited: it stays without a person, reads only, and can't approve an MCP client, until an
+  owner moves it (`vespiary auth move`). Passkeys from before the upgrade still go to the owner.
+- A dashboard session that is not an owner's can't set a job's `labels` or `gpu`, which steer it to
+  particular nodes, as it already couldn't set `nodeAffinity`.
+- A refresh token presented again while its first use is still under way now revokes the grant, as
+  a later replay does.
+- A backup download the client abandons before it starts no longer leaves the copy's file open.
 
 - The dashboard shows "Not found" for a link with a malformed `%` escape, such as `#/jobs/%E0`,
   instead of a blank page, and builds every job link with its id encoded.

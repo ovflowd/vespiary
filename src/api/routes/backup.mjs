@@ -1,3 +1,5 @@
+import { finished } from 'node:stream';
+
 import { requireAdmin } from '../auth/guard.mjs';
 import { audit, mountRoutes } from '../helpers.mjs';
 
@@ -51,7 +53,14 @@ const sendBackup = async (ctx, request, reply) => {
   reply.header('cache-control', 'no-store');
   reply.type('application/octet-stream');
 
-  return reply.send(backup.handle.createReadStream({ start: 0 }));
+  const stream = backup.handle.createReadStream({ start: 0 });
+
+  // The stream closes the handle once read or destroyed. A client gone
+  // before it was read, or a send that fails before it starts, leaves it
+  // unread: the response closing destroys it then.
+  finished(reply.raw, () => stream.destroy());
+
+  return reply.send(stream);
 };
 
 /** @type {RouteSpec[]} */

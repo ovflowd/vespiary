@@ -206,7 +206,7 @@ describe('dashboard rights', () => {
     assert.match(cleared.body.error.message, /Sam is not an owner/);
   });
 
-  it("leaves a job's account, node, parent and metadata to an owner", async () => {
+  it("leaves a job's account, node, labels, GPU, parent and metadata to an owner", async () => {
     const sam = await signIn('Sam');
     const olga = await signIn('Olga');
     const job = { title: 'Pin it', prompt: 'p', project: 'site' };
@@ -214,6 +214,8 @@ describe('dashboard rights', () => {
     for (const extra of [
       { accountId: 'acc_someone_else' },
       { nodeAffinity: 'gpu-box' },
+      { labels: ['gpu-box'] },
+      { gpu: true },
       { parentId: 'job_parent' },
       { metadata: { rerunOf: 'job_x' } },
     ]) {
@@ -229,6 +231,8 @@ describe('dashboard rights', () => {
       ...job,
       metadata: {},
       accountId: null,
+      labels: [],
+      gpu: false,
     });
     assert.equal(plain.status, 201, JSON.stringify(plain.body));
     const owners = await send(olga.headers, 'POST', '/api/v1/queue', {

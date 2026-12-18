@@ -61,7 +61,7 @@ export const QUEUE_OPERATIONS = [
     id: 'enqueueJob',
     tag: 'Queue',
     summary: 'Queue a job',
-    description: `${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`parentId\` or \`metadata\`.`,
+    description: `${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`parentId\` or \`metadata\`.`,
     roles: ORCHESTRATOR,
     action: 'queue',
     body: enqueueSchema,

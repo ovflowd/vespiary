@@ -31,7 +31,7 @@ import type {
   PersonRole,
 } from './models.d.ts';
 import type { createNodesService } from './nodes.mjs';
-import type { createPeopleService } from './people.mjs';
+import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
 import type { createQueueService } from './queue.mjs';
 import type { createRequestsService } from './requests.mjs';
@@ -144,7 +144,7 @@ export type JobsService = ReturnType<typeof createJobsService>;
 export type KvService = ReturnType<typeof createKvService>;
 export type LeasesService = ReturnType<typeof createLeasesService>;
 export type NodesService = ReturnType<typeof createNodesService>;
-export type PeopleService = ReturnType<typeof createPeopleService>;
+export type PeopleService = ReturnType<typeof withAccessFeed>;
 export type ProjectsService = ReturnType<typeof createProjectsService>;
 export type GitService = ReturnType<typeof createGitService>;
 export type QueueService = ReturnType<typeof createQueueService>;

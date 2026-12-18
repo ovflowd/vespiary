@@ -39,7 +39,8 @@ Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approva
 (their Info) and Projects, and takes the actions their roles or own permissions give:
 
 - **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
-  rerun and cancel jobs, in the projects their permissions name.
+  rerun and cancel jobs, in the projects their permissions name. Only an owner picks the account,
+  node, node labels or GPU a job runs with.
 - **`approve`** (approvers): approve and deny approvals.
 - **`request`** (approvers and members): message the orchestrator.
 

@@ -77,9 +77,9 @@ export const RECENT_SCAN_PAGES = 4;
 export const EVENT_SCOPE_CACHE = 5000;
 
 /**
- * How often, at most, an open event stream of such a caller reads its
- * person's permissions again, and closes once they changed, so the browser
- * reconnects under the new ones.
+ * How often an open stream (the event feed, a followed job log) checks its
+ * caller's session or token, and its person's role and projects, again, and
+ * closes once they changed, so the browser reconnects under the new ones.
  */
 export const EVENT_SCOPE_RECHECK_MS = 15_000;
 
