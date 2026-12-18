@@ -12,6 +12,8 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { enc, examples, intArg, list } from '../arguments.mjs';
 import { responseError } from '../client.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { parseBoolean } from '../values.mjs';
+import { registerWaitingCommands } from './node-files-waiting.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
@@ -219,6 +221,26 @@ const download = async (client, target, io) => {
 };
 
 /**
+ * What became of a drop: it landed, waits for the person on the node, or
+ * waits in the queue for a node that is asleep.
+ *
+ * @param {string} node - The node as given
+ * @param {any} data - What the put answered
+ * @returns {string} The line
+ */
+const putLine = (node, data) => {
+  if (data.queued) {
+    return `${node} is asleep: ${data.name} is queued (${data.id}) and goes to ${data.root} when it is back`;
+  }
+
+  if (data.held) {
+    return `sent ${data.name}: it waits on ${node} until someone there accepts it (vespiary nodes files held)`;
+  }
+
+  return `dropped ${data.name} into ${node}:${data.root}`;
+};
+
+/**
  * Registers `files fetch` and `put`.
  *
  * @param {Io} io - The process streams and environment
@@ -275,9 +297,7 @@ const registerTransfers = (io, files) => {
       }
     );
 
-    ctx.out.result(landed, data =>
-      ctx.out.success(`dropped ${data.name} into ${node}:${data.root}`)
-    );
+    ctx.out.result(landed, data => ctx.out.success(putLine(node, data)));
   });
 };
 
@@ -322,6 +342,10 @@ const registerPolicy = (io, files) => {
       'drops into inbox roots: ask or deny',
       oneOf(['ask', 'deny'])
     )
+    .option(
+      '--queue-while-asleep <on|off>',
+      'keep drops for a satellite that is asleep and send them when it is back'
+    )
     .addOption(
       new Option(
         '--disabled-roots <roots>',
@@ -335,6 +359,7 @@ const registerPolicy = (io, files) => {
   examples(policy, [
     'vespiary nodes files policy laptop --outbox-fetch ask --writes deny',
     'vespiary nodes files policy laptop --disabled-roots docs',
+    'vespiary nodes files policy laptop --queue-while-asleep off',
   ]);
 
   bind(io, clientOptions(policy), async (ctx, node) => {
@@ -360,7 +385,8 @@ const registerPolicy = (io, files) => {
  * @returns {Record<string, unknown>} The patch, empty for none
  */
 const policyPatch = ctx => {
-  const { outboxFetch, readFetch, writes, disabledRoots } = ctx.opts;
+  const { outboxFetch, readFetch, writes, disabledRoots, queueWhileAsleep } =
+    ctx.opts;
   /** @type {Record<string, unknown>} */
   const patch = {};
 
@@ -372,6 +398,10 @@ const policyPatch = ctx => {
     if (value !== undefined) {
       patch[key] = value;
     }
+  }
+
+  if (queueWhileAsleep !== undefined) {
+    patch.queueWhileAsleep = parseBoolean(queueWhileAsleep);
   }
 
   if (disabledRoots !== undefined) {
@@ -407,4 +437,5 @@ export const registerNodeFileCommands = (io, nodes) => {
   registerBrowse(io, files);
   registerTransfers(io, files);
   registerPolicy(io, files);
+  registerWaitingCommands(io, files);
 };

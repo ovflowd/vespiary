@@ -3798,6 +3798,12 @@
                         "minimum": 1,
                         "maximum": 9007199254740991
                       },
+                      "nodeFilesRetentionDays": {
+                        "default": 30,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
                       "eventRetentionDays": {
                         "default": 30,
                         "type": "integer",
@@ -11742,6 +11748,9 @@
                       "minLength": 1,
                       "maxLength": 32
                     }
+                  },
+                  "queueWhileAsleep": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -11749,6 +11758,194 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/files/queue": {
+      "get": {
+        "operationId": "listQueuedNodeDrops",
+        "tags": [
+          "Files"
+        ],
+        "summary": "List the drops waiting for a node that is away",
+        "description": "Roles: `admin`.\n\nDrops for a satellite that was asleep or offline, sent when its tunnel is back, for up to 7 days.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/files/queue/{drop}": {
+      "delete": {
+        "operationId": "cancelQueuedNodeDrop",
+        "tags": [
+          "Files"
+        ],
+        "summary": "Cancel a drop waiting for a node",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "drop",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/files/held": {
+      "get": {
+        "operationId": "listHeldFiles",
+        "tags": [
+          "Files"
+        ],
+        "summary": "List the drops and fetches waiting for the person on this node",
+        "description": "Roles: `admin`.\n\nOnly the node itself answers this, never over its tunnel: a primary cannot accept for a satellite.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/files/held/{hold}/accept": {
+      "post": {
+        "operationId": "acceptHeldFile",
+        "tags": [
+          "Files"
+        ],
+        "summary": "Land a held drop, or allow a held fetch for 25 hours",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "hold",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/files/held/{hold}/reject": {
+      "post": {
+        "operationId": "rejectHeldFile",
+        "tags": [
+          "Files"
+        ],
+        "summary": "Delete a held drop, or refuse a held fetch",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "hold",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",

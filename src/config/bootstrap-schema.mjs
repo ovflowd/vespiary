@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  CONFIRM_DEFAULTS,
   FILE_LIMITS,
   FILE_MODES,
   MAX_FILE_BYTES,
@@ -110,6 +111,12 @@ const filesSchema = z
           .int()
           .min(1)
           .default(FILE_LIMITS.inboxQuotaBytes),
+      })
+      .prefault({}),
+    confirm: z
+      .strictObject({
+        drops: z.boolean().default(CONFIRM_DEFAULTS.drops),
+        fetches: z.boolean().default(CONFIRM_DEFAULTS.fetches),
       })
       .prefault({}),
   })

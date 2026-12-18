@@ -433,15 +433,20 @@ The machines of a cluster, their health and capabilities, and the executor and j
 
 Files on nodes that share them, fetched and dropped through the primary.
 
-| Route                           | Who   | What                                             |
-| ------------------------------- | ----- | ------------------------------------------------ |
-| `GET /nodes/files`              | admin | List the nodes that share files                  |
-| `GET /nodes/:id/files`          | admin | Read a node's shared roots and policy            |
-| `GET /nodes/:id/files/ls`       | admin | List a folder in a node's shared root            |
-| `GET /nodes/:id/files/stat`     | admin | Describe an entry in a node's shared root        |
-| `GET /nodes/:id/files/content`  | admin | Fetch a file from a node                         |
-| `PUT /nodes/:id/files/content`  | admin | Drop a file into a node's inbox                  |
-| `PATCH /nodes/:id/files/policy` | admin | Narrow what the primary does with a node's roots |
+| Route                                 | Who   | What                                                           |
+| ------------------------------------- | ----- | -------------------------------------------------------------- |
+| `GET /nodes/files`                    | admin | List the nodes that share files                                |
+| `GET /nodes/:id/files`                | admin | Read a node's shared roots and policy                          |
+| `GET /nodes/:id/files/ls`             | admin | List a folder in a node's shared root                          |
+| `GET /nodes/:id/files/stat`           | admin | Describe an entry in a node's shared root                      |
+| `GET /nodes/:id/files/content`        | admin | Fetch a file from a node                                       |
+| `PUT /nodes/:id/files/content`        | admin | Drop a file into a node's inbox                                |
+| `PATCH /nodes/:id/files/policy`       | admin | Narrow what the primary does with a node's roots               |
+| `GET /nodes/:id/files/queue`          | admin | List the drops waiting for a node that is away                 |
+| `DELETE /nodes/:id/files/queue/:drop` | admin | Cancel a drop waiting for a node                               |
+| `GET /files/held`                     | admin | List the drops and fetches waiting for the person on this node |
+| `POST /files/held/:hold/accept`       | admin | Land a held drop, or allow a held fetch for 25 hours           |
+| `POST /files/held/:hold/reject`       | admin | Delete a held drop, or refuse a held fetch                     |
 
 ### Cluster
 

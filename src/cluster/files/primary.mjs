@@ -4,11 +4,26 @@ import { nodeByRef } from '../node-ref.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
 import { nodeFileShare } from './node.mjs';
 import { FILE_OP_PARAMS } from './protocol.mjs';
-import { fetchFile, putFile, stageBytes, stageSource } from './transfer.mjs';
+import { asleep, enqueueDrop } from './queue.mjs';
+import {
+  fetchFile,
+  putFile,
+  queuedFile,
+  stageBytes,
+  stageSource,
+} from './transfer.mjs';
 
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { AskNode, FilesPolicy, NodeShare } from './types.d.ts' */
+/**
+ * @import {
+ *   AskNode,
+ *   FilesPolicy,
+ *   NodeShare,
+ *   QueuedDrop,
+ *   Requester,
+ * } from './types.d.ts'
+ */
 
 /** Where the primary keeps each node's narrowing of what it shares. */
 export const FILES_POLICY_NS = 'node-files';
@@ -19,6 +34,7 @@ export const DEFAULT_FILES_POLICY = Object.freeze({
   outboxFetch: 'auto',
   writes: 'ask',
   disabledRoots: [],
+  queueWhileAsleep: true,
 });
 
 /** A file op over a tunnel can take longer than a status call. */
@@ -268,16 +284,56 @@ export const createNodeFiles = ctx => ({
   },
 
   /**
-   * Drops a staged file into a node's inbox root.
+   * Drops a staged file into a node's inbox root. A satellite that is asleep
+   * gets it once it is back, when its policy keeps drops for it and the
+   * caller says who asked.
    *
    * @param {string} ref - The node id or name
    * @param {{ root: string, name: string, sha256: string }} params - The
    * inbox, the name and the staged file's sha256
+   * @param {Requester} [by] - Who asked, to queue it for a node
+   * that is away
+   * @returns {Promise<any>} The name the node gave it, or the queued drop
+   */
+  async put(ref, params, by) {
+    const { node, ask } = await openRoot(ctx, ref, params.root);
+
+    if (by && asleep(ctx, node)) {
+      const policy = await policyOf(ctx, node.id);
+
+      if (policy.queueWhileAsleep) {
+        const queued = await enqueueDrop(ctx, node, { ...params, by });
+
+        return queued;
+      }
+    }
+
+    const landed = await putFile(ctx, ask, params);
+
+    return landed;
+  },
+
+  /**
+   * Sends a queued drop to its node, which is back: the node, its policy and
+   * its root are checked again, as for a new drop.
+   *
+   * @param {QueuedDrop} entry - The drop
    * @returns {Promise<any>} The name the node gave it
    */
-  async put(ref, params) {
-    const { ask } = await openRoot(ctx, ref, params.root);
-    const landed = await putFile(ctx, ask, params);
+  async deliver(entry) {
+    const { node, ask } = await openRoot(ctx, entry.node, entry.root);
+    const policy = await policyOf(ctx, node.id);
+
+    if (entry.by.via === 'mcp' && policy.writes === 'deny') {
+      throw forbidden(`drops into ${node.name} are not allowed`);
+    }
+
+    const landed = await putFile(ctx, ask, {
+      root: entry.root,
+      name: entry.name,
+      sha256: entry.sha256,
+      staged: queuedFile(ctx, entry.id),
+    });
 
     return landed;
   },

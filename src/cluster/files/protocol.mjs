@@ -126,5 +126,7 @@ export const FILE_OP_RESULTS = Object.freeze({
     size,
     sha256,
     marked: z.boolean(),
+    // Held for the person on the node, who lands or deletes it there.
+    held: z.boolean().optional(),
   }),
 });

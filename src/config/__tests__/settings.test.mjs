@@ -103,6 +103,7 @@ describe('settings schema', () => {
     assert.deepEqual(settings.janitor, {
       worktreeIdleHours: [12, 6, 3],
       logRetentionDays: 21,
+      nodeFilesRetentionDays: 30,
       eventRetentionDays: 30,
       sampleRetentionDays: 7,
       auditRetentionDays: 365,

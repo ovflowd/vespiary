@@ -25,6 +25,28 @@ Each release's notes are its section of this file (see
   link, so the file it checks for root ownership is the file it reads, and refuses a config that is
   a link or not a regular file.
 
+- A node now asks the person at it before a drop lands: `files.confirm.drops` in the node's own
+  config, on unless turned off, holds every drop (checked against its sha256 and counted against
+  the day's budget and the inbox quota) until they accept or reject it on the node with
+  `vespiary nodes files held|accept|reject`, `GET /api/v1/files/held` and
+  `POST /api/v1/files/held/:hold/accept|reject`, or the Files of its own entry on its own Nodes
+  page. `files.confirm.fetches`, off unless turned on, does the same for fetches from `read`
+  roots, before anyone on the primary is asked to approve them, and an allowed fetch stays
+  allowed for 25 hours while the file is unchanged. No tunnel call reaches the holds, so the
+  primary can't answer for the person on a node where nothing it sends runs as the daemon's user;
+  each hold is decided once, and what nobody decides goes after a week. `node_put`
+  and `vespiary nodes files put` say when a drop is held, and an older primary refuses a held
+  drop's answer from a satellite on this version: upgrade the primary first.
+- A drop for a satellite that is asleep waits on the primary for up to a week and goes once its
+  tunnel is back, from the member that queued it, checked again against the node, its policy, its
+  root and whoever asked (a revoked token or a person no longer an owner ends it), and audited as
+  them. One being sent can't be cancelled (`409`). `queueWhileAsleep` in the node's files policy (`--queue-while-asleep on|off`, on by
+  default) turns it off; `vespiary nodes files queue|unqueue`, `GET /api/v1/nodes/:id/files/queue`,
+  `DELETE /api/v1/nodes/:id/files/queue/:drop` and the node's Files list and cancel queued drops.
+- The janitor deletes copies fetched from nodes after `janitor.nodeFilesRetentionDays` (30 days; at
+  most 7 under pressure and 2 at critical), files staged for drops that were never sent, held
+  drops past their week, and leftovers of the drop queue.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -336,6 +336,7 @@ files:
     - { name: outbox, path: ~/Vespiary/Outbox, mode: outbox }
     - { name: inbox, path: ~/Vespiary/Inbox, mode: inbox }
     - { name: papers, path: ~/Documents/Papers, mode: read, maxFileBytes: 10485760 }
+  confirm: { drops: true, fetches: false } # what waits for you on this machine (the defaults)
 ```
 
 | Mode     | The primary may            | The orchestrator               |
@@ -343,6 +344,8 @@ files:
 | `outbox` | list, stat, fetch          | fetches without asking         |
 | `read`   | list, stat, fetch          | asks a human before each fetch |
 | `inbox`  | list, stat, drop new files | asks a human before each drop  |
+
+With the defaults, every drop also waits for the person on the node to accept it there.
 
 Then switch it on from the primary: `vespiary nodes capabilities <node> --enable files`.
 
@@ -365,6 +368,29 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
   Fetched files land on the primary in `$VESPIARY_HOME/files/nodes/<node>/`; drops are staged in
   `$VESPIARY_HOME/files/staging/` first, so the bytes a human approves are the bytes that go.
 - **Limits** in `files.limits`: per-file size, bytes per day read and written, and an inbox quota.
+- **Confirmation on the node.** `files.confirm` in the node's config says what waits for the person
+  at it: `drops` (on unless you turn it off) holds every drop until they accept it, `fetches` (off
+  unless you turn it on) holds every fetch from a `read` root until they allow it. Only the node
+  itself answers: `vespiary nodes files held|accept|reject` run on it, `/api/v1/files/held` on its
+  own API, or the Files of its own entry on its own dashboard. No tunnel call reaches them, so the
+  primary can't answer for the person, as long as nothing from the primary runs on the node as the
+  daemon's user ([security.md](security.md#node-file-sharing)). A held drop is checked and counted
+  against the budget and the inbox quota at once, and lands, marked as downloaded, when accepted;
+  a held fetch fails with `E_CONFLICT` before anyone on the primary is asked, and once allowed it
+  stays allowed for 25 hours (the longest an approval waits, and an hour more) while the file does
+  not change. An allowed fetch is kept in memory: a restart asks again. What nobody decides goes
+  after a week, swept by the janitor if nobody lists it.
+- **Drops while a node sleeps.** A drop for a satellite whose tunnel is down waits on the primary
+  for up to a week and goes when the tunnel is back, checked again against the node, its policy,
+  its root and whoever asked; the delivery is audited as the person or orchestrator who asked. The
+  bytes wait on the member that queued the drop, and only that member sends it, once the node's
+  tunnel is up on it; a member counts a satellite that still heartbeats to another member as
+  awake. A drop being sent can't be cancelled (`409`). `--queue-while-asleep off` refuses such
+  drops (`E_UNAVAILABLE`) instead.
+- **Expiry.** The janitor deletes copies fetched into `files/nodes/` after
+  `janitor.nodeFilesRetentionDays` (30 days; at most 7 under pressure and 2 at critical), files
+  staged for drops that were never sent, and leftovers of the queue
+  ([configuration.md](configuration.md#janitor)).
 - **Audit** on both sides: the primary's audit log (`node.files.fetch`, `node.files.put`,
   `node.files.policy`, the approvals), and the node's own `$VESPIARY_HOME/logs/files-audit.jsonl`.
 
@@ -378,11 +404,17 @@ vespiary nodes files ls laptop outbox             # a folder; --depth up to 3
 vespiary nodes files fetch laptop outbox scan.pdf # to ./scan.pdf, never overwriting; -o - for stdout
 vespiary nodes files put laptop inbox report.pdf  # a new file in the inbox
 vespiary nodes files policy laptop --outbox-fetch ask --writes deny --disabled-roots papers
+vespiary nodes files queue laptop                 # drops waiting for laptop to wake up; unqueue cancels one
+
+# On the node itself: what waits for you
+vespiary nodes files held
+vespiary nodes files accept drop-…                # land the drop (or allow the fetch for 25 hours)
+vespiary nodes files reject drop-…
 ```
 
 The orchestrator uses the MCP tools `nodes_files_list`, `node_ls`, `node_stat`, `node_fetch` and
 `node_put` ([mcp.md](mcp.md)); fetches from `read` roots and every drop go through a one-shot
-approval. A node that is asleep or offline answers `E_UNAVAILABLE`, and so does another member,
+approval. Apart from a queued drop, a node that is asleep or offline answers `E_UNAVAILABLE`, and so does another member,
 whose files are reached from that member, since members hold no tunnels to each other. A node with
 `files` but neither `agents` nor `runners` shows as `asleep` when it goes quiet and raises no alert.
 

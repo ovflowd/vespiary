@@ -792,6 +792,11 @@ describe('CLI parity with the dashboard', () => {
         '-',
       ]);
       await run(['nodes', 'files', 'put', self, 'inbox', upload]);
+      await run(['nodes', 'files', 'queue', self], { check: true });
+      await run(['nodes', 'files', 'unqueue', self, 'nosuchqueuedrop0']);
+      await run(['nodes', 'files', 'held'], { check: true });
+      await run(['nodes', 'files', 'accept', 'drop-nosuchholdid00']);
+      await run(['nodes', 'files', 'reject', 'drop-nosuchholdid00']);
       await run(['nodes', 'files', 'policy', self, '--writes', 'ask'], {
         check: true,
       });

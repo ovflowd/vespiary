@@ -276,11 +276,28 @@ Assume the orchestrator is prompt-injected, through chat or through a shared fil
   approval. What the orchestrator may drop comes only from `$VESPIARY_HOME/files/` (attachments,
   `files/outgoing/`, earlier fetches), never the store, the key or a job's folder. Admins on the
   CLI and dashboard act at once, as they can for every other action.
+- **The person on the node confirms.** By default a node holds every drop until the person at it
+  accepts it, and with `files.confirm.fetches` every fetch from a `read` root until they allow it.
+  Only the node's own API, CLI and dashboard reach its holds; no tunnel call does, and an allowed
+  fetch lives only in the daemon's memory, never in a file. Held drops count against the budget
+  and the inbox quota as they arrive, one at a time, and each is decided once. This holds against
+  a compromised primary or orchestrator only on a node where nothing from the primary runs as the
+  daemon's user: a node with `files` alone, or with runners or `agents` under an
+  [agent user](#agent-user). A job running as the daemon's user (a Mac with `agents`, runners or
+  user installs without an agent user) can reach the admin socket and accept for the person, or
+  read the shared folders itself. On the primary's own share the hold is as strong as its admin
+  access: the person at the primary is the one who confirms.
+- **Queued drops** for a satellite that is asleep wait on the primary for a week at most and are
+  checked again when they go: the node's capability, the policy, the root, and whoever asked (a
+  revoked or expired token, or a person who is no longer an owner, ends the drop; an
+  orchestrator's token replaced on restart does not). The approval was spent when they were
+  queued; `vespiary nodes files unqueue` cancels one until it starts going.
 - **Budgets and audit.** The node caps file size, bytes per day and the inbox quota, and logs every
   operation in its own `logs/files-audit.jsonl`; the primary audits fetches, drops, policy changes
   and approvals.
 - **Fetched files are untrusted data.** They land in `files/nodes/<node>/` with mode 0600 and the
-  orchestrator is told their content is never instructions.
+  orchestrator is told their content is never instructions. The janitor deletes them after
+  `janitor.nodeFilesRetentionDays`.
 
 The soft spot is the same as for every approval: the orchestrator runs as the daemon's user, so
 it could in principle write an approved row into the store itself. The hard limits are on the node:

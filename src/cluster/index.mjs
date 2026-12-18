@@ -1,3 +1,5 @@
+import { createNodeFiles } from './files/primary.mjs';
+import { createDropDelivery } from './files/queue.mjs';
 import { createNodeMonitor } from './health.mjs';
 import { isLoopbackHost } from './primary.mjs';
 import { getRemoteQueue } from './queue.mjs';
@@ -90,12 +92,15 @@ const mountTunnelHub = async (app, ctx, timings) => {
 export const createClusterModule = (options = {}) => {
   /** @type {Worker | null} */
   let worker = null;
+  /** @type {ReturnType<typeof createDropDelivery> | null} */
+  let delivery = null;
 
   return {
     name: 'cluster',
 
     /**
-     * Starts the satellite agent, or the node monitor on other nodes.
+     * Starts the satellite agent, or the node monitor and the delivery of
+     * queued drops on other nodes.
      *
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
@@ -121,6 +126,11 @@ export const createClusterModule = (options = {}) => {
 
       monitor.start();
       worker = monitor;
+
+      const files = createNodeFiles(ctx);
+
+      delivery = createDropDelivery(ctx, entry => files.deliver(entry));
+      delivery.start();
     },
 
     /**
@@ -132,6 +142,8 @@ export const createClusterModule = (options = {}) => {
       const current = worker;
 
       worker = null;
+      delivery?.stop();
+      delivery = null;
       await current?.stop();
     },
 

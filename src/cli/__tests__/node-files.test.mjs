@@ -149,10 +149,43 @@ describe('vespiary nodes files', () => {
     );
 
     assert.equal(put.code, 0, put.stderr);
+    assert.match(put.stdout, /waits on .* until someone there accepts it/);
+
+    const held = await cli(['nodes', 'files', 'held', '--json'], { env });
+
+    assert.equal(held.code, 0, held.stderr);
+    const [hold] = held.json().holds;
+
+    assert.equal(hold.path, 'hi.md');
+
+    const table = await cli(['nodes', 'files', 'held'], { env });
+
+    assert.match(table.stdout, /drop/);
+
+    const accept = await cli(['nodes', 'files', 'accept', hold.id], { env });
+
+    assert.equal(accept.code, 0, accept.stderr);
+    assert.match(accept.stdout, /accepted drop hi\.md/);
 
     const landed = await readFile(join(dir, 'Inbox', 'hi.md'), 'utf8');
 
     assert.equal(landed, '# hi');
+
+    const reject = await cli(['nodes', 'files', 'reject', hold.id], { env });
+
+    assert.notEqual(reject.code, 0, 'a hold is decided once');
+
+    const queue = await cli(['nodes', 'files', 'queue', node], { env });
+
+    assert.equal(queue.code, 0, queue.stderr);
+    assert.match(queue.stdout + queue.stderr, /nothing queued/);
+
+    const unqueue = await cli(
+      ['nodes', 'files', 'unqueue', node, 'nosuchqueuedrop0'],
+      { env }
+    );
+
+    assert.notEqual(unqueue.code, 0);
 
     const policy = await cli(
       [
@@ -164,6 +197,8 @@ describe('vespiary nodes files', () => {
         'ask',
         '--disabled-roots',
         'inbox',
+        '--queue-while-asleep',
+        'off',
         '--json',
       ],
       { env }
@@ -175,6 +210,7 @@ describe('vespiary nodes files', () => {
       outboxFetch: 'ask',
       writes: 'ask',
       disabledRoots: ['inbox'],
+      queueWhileAsleep: false,
     });
 
     const shown = await cli(['nodes', 'files', 'policy', node, '--json'], {

@@ -19,6 +19,8 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { PolicyControls } from './files-policy.mjs';
+import { dropMessage, HeldFiles, QueuedDrops } from './files-waiting.mjs';
 import { unreachable } from './reach.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
@@ -30,14 +32,9 @@ const MODE_TONES = { read: 'neutral', outbox: 'ok', inbox: 'warn' };
 const MODE_HINTS = {
   read: 'List and fetch; the orchestrator asks a human before each fetch',
   outbox: 'Files the node drops for Vespiary; fetched without asking',
-  inbox: 'New files from Vespiary only; every drop is approved',
+  inbox:
+    'New files from Vespiary only; every drop is approved, and the node may hold it for its own person',
 };
-
-const POLICY_CHOICES = /** @type {const} */ ([
-  ['outboxFetch', 'Outbox fetches', ['auto', 'ask', 'deny']],
-  ['readFetch', 'Read-root fetches', ['ask', 'deny']],
-  ['writes', 'Drops', ['ask', 'deny']],
-]);
 
 /**
  * The parent of a relative path.
@@ -91,7 +88,7 @@ const DropFile = ({ node, root, done }) => {
         file
       );
 
-      toast(`Dropped ${landed.name} on ${node.name}.`, 'ok');
+      toast(dropMessage(node, landed), 'ok');
       done();
     } catch (error) {
       toastError(error);
@@ -184,61 +181,6 @@ const RootBrowser = ({ node, root }) => {
       )}
     <//>
     ${root.mode === 'inbox' ? html`<${DropFile} node=${node} root=${root.name} done=${listing.reload} />` : null}
-  </section>`;
-};
-
-/**
- * The primary's narrowing of one node: how fetches and drops go. The node's
- * own config stays the ceiling, so nothing here can widen it.
- *
- * @param {{ node: any, reload: () => Promise<void> }} props - The node and a
- * reload
- * @returns {Markup} The selects
- */
-const PolicyControls = ({ node, reload }) => {
-  /**
-   * Saves one policy field.
-   *
-   * @param {string} key - The field
-   * @param {string} value - Its new value
-   * @returns {Promise<void>}
-   */
-  const save = async (key, value) => {
-    try {
-      await api.patch(`/nodes/${encodeURIComponent(node.id)}/files/policy`, {
-        [key]: value,
-      });
-      toast(`${node.name}: ${key} is ${value}.`, 'ok');
-      await reload();
-    } catch (error) {
-      toastError(error);
-    }
-  };
-
-  return html`<section class="stack">
-    <h3>What the orchestrator may do</h3>
-    <p class="muted small">
-      Admins act at once here and on the CLI; these narrow what the orchestrator
-      does without asking.
-    </p>
-    <div class="row">
-      ${POLICY_CHOICES.map(
-        ([key, label, values]) =>
-          html`<label class="small"
-            >${label}
-            <select
-              value=${node.policy[key]}
-              onChange=${(/** @type {Event} */ event) =>
-                void save(
-                  key,
-                  /** @type {HTMLSelectElement} */ (event.currentTarget).value
-                )}
-            >
-              ${values.map(value => html`<option value=${value}>${value}</option>`)}
-            </select></label
-          >`
-      )}
-    </div>
   </section>`;
 };
 
@@ -428,6 +370,7 @@ const NodeShare = ({ node }) => {
       reload=${share.reload}
     />
     <${PendingFiles} node=${node} />
+    <${QueuedDrops} node=${node} />
   </div>`;
 };
 
@@ -486,7 +429,8 @@ const FilesOff = ({ node, reload }) => {
  * The folders one node shares through the primary, or how to start sharing.
  * A satellite is reached over its tunnel. One that is offline, or a member,
  * which only its own dashboard reaches, says so, with the approvals its files
- * wait on, which are decided here all the same.
+ * wait on, which are decided here all the same, and the drops queued for it.
+ * The node serving the dashboard also shows what it holds for its person.
  *
  * @param {{ node: any, selfId: string | undefined, reload: () => Promise<void> }}
  * props - The node (a /cluster/status entry), the node serving the dashboard
@@ -504,9 +448,11 @@ export const NodeFiles = ({ node, selfId, reload }) => {
     ${
       away
         ? html`<${Notice} tone="info">${away}<//>
-            <${PendingFiles} node=${node} />`
+            <${PendingFiles} node=${node} />
+            <${QueuedDrops} node=${node} />`
         : html`<${NodeShare} node=${node} />`
     }
+    ${node.id === selfId ? html`<${HeldFiles} node=${node} />` : null}
     <${CliHint} cli=${`vespiary nodes files ls ${node.name} <root>`} />
   </div>`;
 };

@@ -9,4 +9,7 @@ attachment, `files/outgoing/`, an earlier fetch) into a node's inbox with `node_
   what you asked for and why, and call again with `approval_ref` once it is approved. Never ask for credentials, keys
   or anything under a home's dot folders.
 - A drop never overwrites: the node picks a new name on a clash and refuses executables.
-- If a node is asleep or offline, tell the human instead of retrying in a loop.
+- A node can hold a drop (`held`) or a fetch (`E_CONFLICT`) until the person at it accepts it there: tell the human,
+  and don't ask again before they have.
+- A drop for a node that is asleep is `queued` and goes once it is back; anything else for a node that is asleep or
+  offline, tell the human instead of retrying in a loop.

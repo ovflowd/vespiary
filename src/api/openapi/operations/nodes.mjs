@@ -7,6 +7,7 @@ import {
   putQuery,
   statQuery,
 } from '#cluster/files/routes.mjs';
+import { holdParams, queuedParams } from '#cluster/files/waiting-routes.mjs';
 import { reportQuery, runBody } from '#janitor/index.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
@@ -254,6 +255,56 @@ const FILES = [
     roles: ADMIN,
     params: idParams,
     body: policyBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/nodes/:id/files/queue`,
+    id: 'listQueuedNodeDrops',
+    tag: 'Files',
+    summary: 'List the drops waiting for a node that is away',
+    description:
+      'Drops for a satellite that was asleep or offline, sent when its tunnel is back, for up to 7 days.',
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/nodes/:id/files/queue/:drop`,
+    id: 'cancelQueuedNodeDrop',
+    tag: 'Files',
+    summary: 'Cancel a drop waiting for a node',
+    roles: ADMIN,
+    params: queuedParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/files/held`,
+    id: 'listHeldFiles',
+    tag: 'Files',
+    summary: 'List the drops and fetches waiting for the person on this node',
+    description:
+      'Only the node itself answers this, never over its tunnel: a primary cannot accept for a satellite.',
+    roles: ADMIN,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/files/held/:hold/accept`,
+    id: 'acceptHeldFile',
+    tag: 'Files',
+    summary: 'Land a held drop, or allow a held fetch for 25 hours',
+    roles: ADMIN,
+    params: holdParams,
+    body: 'none',
+  },
+  {
+    method: 'POST',
+    path: `${V1}/files/held/:hold/reject`,
+    id: 'rejectHeldFile',
+    tag: 'Files',
+    summary: 'Delete a held drop, or refuse a held fetch',
+    roles: ADMIN,
+    params: holdParams,
+    body: 'none',
   },
 ];
 

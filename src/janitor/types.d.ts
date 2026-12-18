@@ -73,6 +73,8 @@ export interface JanitorPass {
   /** How long a worktree or scratch directory must sit untouched. */
   idleMs: number;
   retentionDays: number;
+  /** How long files fetched from nodes are kept, capped for the level. */
+  nodeFilesDays: number;
   /** Adds an action to the report; `done` only counts in apply mode. */
   record: (action: JanitorAction) => void;
 }

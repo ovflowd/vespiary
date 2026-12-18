@@ -1,0 +1,182 @@
+import { ActionButton } from '../../components/buttons.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
+import { ACTIONS_COLUMN, DataTable, Time } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { bytes } from '../../lib/format.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * What a drop became, for a toast: it landed, waits for the person on the
+ * node, or waits for a node that is asleep.
+ *
+ * @param {any} node - The node
+ * @param {any} landed - What the drop answered
+ * @returns {string} The message
+ */
+export const dropMessage = (node, landed) => {
+  if (landed.queued) {
+    return `${node.name} is asleep: ${landed.name} goes to it when it is back.`;
+  }
+
+  if (landed.held) {
+    return `${landed.name} waits on ${node.name} until someone there accepts it.`;
+  }
+
+  return `Dropped ${landed.name} on ${node.name}.`;
+};
+
+/**
+ * Drops the primary keeps for a satellite that is asleep, each to cancel.
+ * They go to the node once its tunnel is back, for up to a week.
+ *
+ * @param {{ node: any }} props - The node
+ * @returns {Markup} The list, or nothing while none waits
+ */
+export const QueuedDrops = ({ node }) => {
+  const queue = useResource(
+    signal =>
+      api.get(`/nodes/${encodeURIComponent(node.id)}/files/queue`, {
+        signal,
+      }),
+    [node.id]
+  );
+  /** @type {any[]} */
+  const drops = queue.data?.drops ?? [];
+
+  if (drops.length === 0) {
+    return null;
+  }
+
+  /**
+   * Cancels one queued drop and reloads.
+   *
+   * @param {any} drop - The drop
+   * @returns {Promise<void>}
+   */
+  const cancel = async drop => {
+    try {
+      await api.del(
+        `/nodes/${encodeURIComponent(node.id)}/files/queue/${encodeURIComponent(drop.id)}`
+      );
+      toast(`Cancelled ${drop.name}.`, 'ok');
+      await queue.reload();
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  return html`<section class="stack">
+    <h3>Waiting for ${node.name} to wake up</h3>
+    <${DataTable}
+      caption="Queued drops"
+      columns=${['File', 'Root', 'Size', 'Expires', ACTIONS_COLUMN]}
+    >
+      ${drops.map(
+        drop =>
+          html`<tr>
+            <td>${drop.name}</td>
+            <td>${drop.root}</td>
+            <td class="nowrap">${bytes(drop.size)}</td>
+            <td class="nowrap"><${Time} at=${drop.expiresAt} /></td>
+            <${ActionsCell}>
+              <${ActionButton} class="small" onClick=${() => cancel(drop)}
+                >Cancel<//
+              >
+            <//>
+          </tr>`
+      )}
+    <//>
+  </section>`;
+};
+
+/**
+ * What a hold is, in a few words.
+ *
+ * @param {any} hold - The hold
+ * @returns {string} The description
+ */
+const holdLabel = hold =>
+  hold.kind === 'drop'
+    ? `Drop ${hold.path} into ${hold.root}`
+    : `Fetch ${hold.root}/${hold.path}${hold.allowedUntil ? ' (allowed)' : ''}`;
+
+/**
+ * Drops and fetches this node holds for the person at it, to accept or
+ * reject. Only this node's own dashboard and CLI see them: its primary can't
+ * answer for the person sitting here.
+ *
+ * @param {{ node: any }} props - This node
+ * @returns {Markup} The list, or nothing while none waits
+ */
+export const HeldFiles = ({ node }) => {
+  const held = useResource(signal => api.get('/files/held', { signal }), []);
+  /** @type {any[]} */
+  const holds = held.data?.holds ?? [];
+
+  if (holds.length === 0) {
+    return null;
+  }
+
+  /**
+   * Accepts or rejects one hold and reloads.
+   *
+   * @param {any} hold - The hold
+   * @param {'accept' | 'reject'} decision - The decision
+   * @returns {Promise<void>}
+   */
+  const decide = async (hold, decision) => {
+    const id = encodeURIComponent(hold.id);
+
+    try {
+      await (decision === 'accept'
+        ? api.post(`/files/held/${id}/accept`, {})
+        : api.post(`/files/held/${id}/reject`, {}));
+      toast(decision === 'accept' ? 'Accepted.' : 'Rejected.', 'ok');
+      await held.reload();
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  return html`<section class="stack">
+    <h3>Waiting for you on ${node.name}</h3>
+    <p class="muted small">
+      ${node.name} asks before it lands a drop (and, if its config says so,
+      before it serves a fetch from a read root). Its primary can't answer this
+      for you.
+    </p>
+    <${DataTable}
+      caption="Held drops and fetches"
+      columns=${['What', 'Size', 'Asked', ACTIONS_COLUMN]}
+    >
+      ${holds.map(
+        hold =>
+          html`<tr>
+            <td class="small">${holdLabel(hold)}</td>
+            <td class="nowrap">${bytes(hold.size)}</td>
+            <td class="nowrap"><${Time} at=${hold.at} /></td>
+            <${ActionsCell}>
+              ${
+                hold.allowedUntil
+                  ? null
+                  : html`<${ActionButton}
+                      class="small primary"
+                      onClick=${() => decide(hold, 'accept')}
+                      >Accept<//
+                    >`
+              }
+              <${ActionButton}
+                class="small danger"
+                onClick=${() => decide(hold, 'reject')}
+                >Reject<//
+              >
+            <//>
+          </tr>`
+      )}
+    <//>
+  </section>`;
+};

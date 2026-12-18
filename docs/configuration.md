@@ -43,6 +43,9 @@ files: # what this node shares with the files capability; only this file can wid
     maxFileBytes: 26214400 # 25 MiB per file; a root's own maxFileBytes can only be lower
     maxBytesPerDay: 209715200 # 200 MiB read and written per day
     inboxQuotaBytes: 1073741824 # 1 GiB in each inbox root
+  confirm:
+    drops: true # hold every drop until someone on this machine accepts it
+    fetches: false # hold fetches from read roots until someone on this machine allows them
 masterKey:
   file: master.key # or { env: VESPIARY_MASTER_KEY }
 seed: {} # see Seed below
@@ -65,7 +68,9 @@ seed: {} # see Seed below
 - `files` names the folders this node shares once an admin switches on its `files` capability:
   each root has a `name`, a `path` (`~` is the user's home) and a `mode`, `read`, `outbox` or
   `inbox`. It is the ceiling: the primary can only narrow it, and nothing on the primary can
-  edit it ([cluster.md](cluster.md#file-sharing)).
+  edit it ([cluster.md](cluster.md#file-sharing)). `files.confirm` is what waits for the person
+  on this machine (`vespiary nodes files held` run on it); turning `drops` off lets drops land as
+  soon as a human on the primary approved them.
 
 ### Environment variables
 
@@ -310,6 +315,7 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | -------------------------------- | ------------ | -------------------------------------------------------------------------------------- |
 | `janitor.worktreeIdleHours`      | `[12, 6, 3]` | Hours a finished job's worktree may sit idle, per disk level                           |
 | `janitor.logRetentionDays`       | `21`         | Days job logs are kept; at most 7 under pressure and 2 at critical                     |
+| `janitor.nodeFilesRetentionDays` | `30`         | Days files fetched from nodes are kept; at most 7 under pressure and 2 at critical     |
 | `janitor.eventRetentionDays`     | `30`         | Events older than this are pruned                                                      |
 | `janitor.sampleRetentionDays`    | `7`          | CPU and memory samples older than this are pruned                                      |
 | `janitor.auditRetentionDays`     | `365`        | Audit log entries older than this are pruned                                           |
