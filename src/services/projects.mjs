@@ -49,7 +49,22 @@ const gitSource = z
       /^(https?|ssh|git|file):\/\//.test(value) ||
       /^[\w.-]+@[\w.-]+:[\w./~-]+$/.test(value),
     'git source must be an https/ssh/git/file URL or user@host:path'
-  );
+  )
+  .refine(value => {
+    if (!value.includes('://')) {
+      return true;
+    }
+    try {
+      const url = new URL(value);
+      return (
+        !url.password &&
+        (!url.username || url.protocol === 'ssh:') &&
+        !/[?#\\]/.test(value)
+      );
+    } catch {
+      return false;
+    }
+  }, 'git source must be a valid URL without credentials, query or fragment');
 
 const NO_BRANCH =
   'a file project has no default branch: its jobs start from the snapshot of its remote';

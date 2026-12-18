@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
-import { requestLand } from '#git/land.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
 import {
@@ -18,34 +17,6 @@ import {
 const jobId = z.string().min(1).max(100);
 
 export const jobTools = [
-  defineTool({
-    name: 'job_land',
-    title: 'Request Land',
-    description:
-      'Request human-approved fast-forward of a reviewed job. Set rebase to queue a new job if the base moved.',
-    access: 'orchestrator',
-    input: z.strictObject({ id: jobId, rebase: z.boolean().default(false) }),
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      openWorldHint: true,
-    },
-    /**
-     * Requests Land without granting approval.
-     * @param args - Tool input
-     * @param call - Caller
-     */
-    async run(args, call) {
-      const status = await requestLand(
-        call.ctx,
-        args.id,
-        call.actor.by,
-        args.rebase
-      );
-      return result(status, { status });
-    },
-  }),
-
   defineTool({
     name: 'job_get',
     title: 'Job details',

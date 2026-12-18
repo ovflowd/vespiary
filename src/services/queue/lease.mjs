@@ -465,11 +465,6 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
-    if (row.kind === 'review') {
-      const verdict = (result.resultText ?? result.resultSummary ?? '').trim();
-      metadata.reviewApproved =
-        /^APPROVED(?:\r?\n|$)/.test(verdict) && !/\bBLOCKERS?\b/i.test(verdict);
-    }
 
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,

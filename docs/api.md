@@ -176,21 +176,18 @@ The queue in the order it runs, and the controls that queue, move, park and canc
 
 Jobs in every state: details, output and logs, results, usage, samples, and deleting finished ones.
 
-| Route                   | Who          | What                                   |
-| ----------------------- | ------------ | -------------------------------------- |
-| `POST /jobs/:id/land`   | orchestrator | Request a reviewed fast-forward        |
-| `GET /land-grants`      | admin        | List active standing Land approvals    |
-| `POST /land-grants`     | admin        | Grant or revoke standing Land approval |
-| `GET /jobs`             | read         | List jobs in every state               |
-| `GET /jobs/:id`         | read, agent  | Read a job                             |
-| `GET /jobs/:id/output`  | read, agent  | Read a job's output                    |
-| `GET /jobs/:id/log`     | read, agent  | Read a job's stderr log                |
-| `GET /jobs/:id/setup`   | read, agent  | Read a job's setup log                 |
-| `GET /jobs/:id/result`  | read, agent  | Read a job's result report             |
-| `GET /jobs/:id/usage`   | read, agent  | Report a job's token usage             |
-| `GET /jobs/:id/samples` | read, agent  | Read a job's CPU and memory samples    |
-| `DELETE /jobs/:id`      | admin        | Delete a finished job from the history |
-| `POST /jobs/delete`     | admin        | Delete finished jobs from the history  |
+| Route                   | Who         | What                                   |
+| ----------------------- | ----------- | -------------------------------------- |
+| `GET /jobs`             | read        | List jobs in every state               |
+| `GET /jobs/:id`         | read, agent | Read a job                             |
+| `GET /jobs/:id/output`  | read, agent | Read a job's output                    |
+| `GET /jobs/:id/log`     | read, agent | Read a job's stderr log                |
+| `GET /jobs/:id/setup`   | read, agent | Read a job's setup log                 |
+| `GET /jobs/:id/result`  | read, agent | Read a job's result report             |
+| `GET /jobs/:id/usage`   | read, agent | Report a job's token usage             |
+| `GET /jobs/:id/samples` | read, agent | Read a job's CPU and memory samples    |
+| `DELETE /jobs/:id`      | admin       | Delete a finished job from the history |
+| `POST /jobs/delete`     | admin       | Delete finished jobs from the history  |
 
 ### Requests
 

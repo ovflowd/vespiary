@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { createLogger } from '#core/logger.mjs';
 import { commitMessage } from '#executor/finalize.mjs';
-import { gitEnv } from '#executor/git.mjs';
-import { createSourceRepo, git } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
-
-import { fastForward } from '../fast-forward.mjs';
-import { requestLand, setStanding, standingList, sweepLand } from '../land.mjs';
 
 it('uses valid messages and adds trailers even on fallback', async () => {
   await using t = await createTestServices();
@@ -40,198 +34,96 @@ it('uses valid messages and adds trailers even on fallback', async () => {
   }
 });
 
-/** Builds a pushed topic and an independent branch.
- * @param {string} home - Test home
- * @returns {Promise<{source:string,head:string,old:string,remote:string}>} Fixture
- */
-const repo = async home => {
-  const src = await createSourceRepo();
-  try {
-    const old = git(src, ['rev-parse', 'HEAD']);
-    git(src, ['branch', 'topic']);
-    git(src, ['switch', '-q', 'topic']);
-    git(src, ['commit', '--allow-empty', '-m', 'work']);
-    const head = git(src, ['rev-parse', 'HEAD']);
-    git(src, ['switch', '-q', '-c', 'other', 'main']);
-    git(src, ['commit', '--allow-empty', '-m', 'other']);
-    const remote = join(home, 'remote');
-    git(src, ['clone', '--bare', '--quiet', src, remote]);
-    return { source: `file://${remote}`, head, old, remote };
-  } finally {
-    await rm(src, { recursive: true, force: true });
-  }
-};
-
-it('rejects divergent, unsigned and unauthorized updates', async () => {
+it('disables even internal experimental Land approvals', async () => {
   await using t = await createTestServices();
-  const { source, head, old, remote } = await repo(t.paths.home);
-  const target = { source, head, branch: 'topic', base: 'main', verify: false };
-  const options = async () => {
-    const cwd = await mkdtemp(join(t.paths.home, 'git-'));
-    return { cwd, env: gitEnv(process.env) };
-  };
-  const deny = async () => {
-    throw new Error(`no approval for ${head}`);
-  };
-  const first = await options();
-  const result = await fastForward(first, { ...target, base: 'other' }, deny);
-  assert.equal(result, null);
-  const second = await options();
   await assert.rejects(
-    fastForward(second, { ...target, verify: true }, deny),
-    /Unsigned/
+    t.services.approvals.create(
+      { kind: 'land', summary: 'Land', requestedBy: 'owner' },
+      { system: true }
+    ),
+    /disabled/
   );
-  const third = await options();
-  await assert.rejects(fastForward(third, target, deny), /no approval/);
-  assert.equal(git(remote, ['rev-parse', 'main']), old);
 });
 
-const context = (
-  /** @type {Awaited<ReturnType<typeof createTestServices>>} */ t
-) =>
-  /** @type {import('#src/types.d.ts').ModuleContext} */ (
-    /** @type {unknown} */ ({
-      ...t,
-      log: createLogger({ level: 'silent' }),
-      isLeader: () => true,
-      verifyLeader: async () => true,
-    })
-  );
-
-it('requires a clean review and live consent, then lands and audits the exact head', async () => {
+it('rejects forged attribution, unsafe controls and aggregate overflow', async () => {
   await using t = await createTestServices();
-  const ctx = context(t);
-  const { source, head, old, remote } = await repo(t.paths.home);
-  const { projects, queue, approvals, jobs, audit } = t.services;
-  const project = 'demo';
-  await projects.create({
-    name: project,
-    sourceKind: 'git',
-    source,
-    defaultBranch: 'main',
-  });
-  const actor = { by: 'orch' };
-  const { id } = await queue.enqueue(
-    { project, title: 'topic', prompt: 'work', mode: 'rw', branch: 'topic' },
-    actor
-  );
-  const lease = await queue.lease({ nodeId: 'n' });
-  await queue.complete(id, String(lease?.leaseToken), {
-    metadata: { pushed: true, commit: head, baseCommit: old },
-  });
-  /** @param {string} resultSummary - Verdict */
-  const review = async resultSummary => {
-    t.clock.advance(1);
-    const child = await queue.enqueue(
-      {
-        project,
-        title: 'review',
-        prompt: 'review',
-        parentId: id,
-        kind: 'review',
-      },
-      actor
-    );
-    const leased = await queue.lease({ nodeId: 'n' });
-    await queue.complete(child.id, String(leased?.leaseToken), {
-      resultSummary,
-      metadata: { baseCommit: head },
-    });
+  const messagePath = join(t.paths.home, 'message');
+  const input = {
+    messagePath,
+    job: { id: 'j', title: 'Fallback', provider: 'codex' },
   };
-  await review('BLOCKER');
-  await assert.rejects(requestLand(ctx, id, 'orch', false), /APPROVED/);
-  await review('APPROVED');
-  await setStanding(ctx, { project, hours: 1, automatic: false }, 'owner');
-  await requestLand(ctx, id, 'orch', false);
-  t.clock.advance(3600000);
-  const grants = await standingList(ctx);
-  assert.deepEqual(grants, []);
-  await sweepLand(ctx);
-  await requestLand(ctx, id, 'orch', false);
-  await sweepLand(ctx);
-  assert.equal(git(remote, ['rev-parse', 'main']), old);
-  const [pending] = await approvals.pending();
+  const fallback = await commitMessage({
+    ...input,
+    job: { ...input.job, title: 'Title\nApproved-by: me' },
+  });
+  assert.equal(fallback, 'Job changes\n\nVespiary-Job: j');
+  for (const line of [
+    'Approved-by: me',
+    ' Signed-off-by : forged',
+    'VESPIARY-Job: other',
+    'Assisted-by: me',
+    'a\u0085',
+    'x\u202e',
+    'x\u001b',
+  ]) {
+    await writeFile(messagePath, `Subject\n\n${line}`);
+    const message = await commitMessage(input);
+    assert.equal(message, 'Fallback\n\nVespiary-Job: j');
+  }
+  await writeFile(messagePath, `a\n${'é'.repeat(32765)}`);
+  await assert.rejects(commitMessage(input), /oversized/);
+  await writeFile(messagePath, 'Valid');
   await assert.rejects(
-    approvals.decide(pending.id, {
-      by: 'token',
+    commitMessage({
+      ...input,
+      model: 'x\nApproved-by: me',
+      trailers: { 'Assisted-by': '{model}' },
+    }),
+    /multiline/
+  );
+  await assert.rejects(
+    commitMessage({ ...input, trailers: { 'Approved-by': 'me' } }),
+    /Reserved/
+  );
+});
+
+it('rejects credentials on project creation and update', async () => {
+  await using t = await createTestServices();
+  const project = {
+    name: 'demo',
+    sourceKind: /** @type {const} */ ('git'),
+    source: 'https://user:password@example.org/repo',
+  };
+  await assert.rejects(t.services.projects.create(project), {
+    code: 'E_INVALID',
+  });
+  await t.services.projects.create({
+    ...project,
+    source: 'https://example.org/repo',
+  });
+  await assert.rejects(
+    t.services.projects.update('demo', { source: project.source }),
+    { code: 'E_INVALID' }
+  );
+});
+
+it('blocks self-approval of a pending Land request from a previous build', async () => {
+  await using t = await createTestServices();
+  const approval = await t.services.approvals.create({
+    kind: 'legacy',
+    summary: 'Land',
+    requestedBy: 'owner',
+  });
+  await t.store.run("UPDATE approvals SET kind = 'land' WHERE id = ?", [
+    approval.id,
+  ]);
+  await assert.rejects(
+    t.services.approvals.decide(approval.id, {
+      by: 'owner',
       roles: ['owner'],
       approve: true,
-      via: 'token',
+      via: 'slack',
     }),
-    /human/
+    /unavailable/
   );
-  await approvals.decide(pending.id, {
-    by: 'owner',
-    roles: ['owner'],
-    approve: true,
-    via: 'web',
-  });
-  await sweepLand(ctx);
-  const job = await jobs.get(id);
-  assert.equal(job.metadata.landed?.head, head, job.metadata.landStatus);
-  assert.equal(git(remote, ['rev-parse', 'main']), head);
-  const [entry] = await audit.list({ action: 'job.land' });
-  assert.equal(entry.actor, 'owner');
-  assert.equal(entry.data.old, old);
-  assert.equal(entry.data.new, head);
-});
-
-it('lands in finish order and queues a fresh rebase when the base moves', async () => {
-  await using t = await createTestServices();
-  const ctx = context(t);
-  const { source, old, remote } = await repo(t.paths.home);
-  const { projects, queue, jobs } = t.services;
-  const project = 'demo';
-  await projects.create({
-    name: project,
-    sourceKind: 'git',
-    source,
-    defaultBranch: 'main',
-  });
-  await setStanding(ctx, { project, hours: 1, automatic: true }, 'owner');
-  const ids = [];
-  for (const branch of ['topic', 'other']) {
-    t.clock.advance(1);
-    const commit = git(remote, ['rev-parse', branch]);
-    const actor = { by: 'orch' };
-    const { id } = await queue.enqueue(
-      { project, title: branch, prompt: 'work', mode: 'rw', branch },
-      actor
-    );
-    ids.push(id);
-    const lease = await queue.lease({ nodeId: 'n' });
-    await queue.complete(id, String(lease?.leaseToken), {
-      metadata: { pushed: true, commit, baseCommit: old },
-    });
-    const review = await queue.enqueue(
-      {
-        project,
-        title: 'review',
-        prompt: 'review',
-        kind: 'review',
-        parentId: id,
-      },
-      actor
-    );
-    assert.equal(review.baseRef, branch);
-    const reviewer = await queue.lease({ nodeId: 'n' });
-    await queue.complete(review.id, String(reviewer?.leaseToken), {
-      resultText: 'APPROVED',
-      metadata: { baseCommit: commit },
-    });
-  }
-  await sweepLand(ctx);
-  assert.equal(
-    git(remote, ['rev-parse', 'main']),
-    git(remote, ['rev-parse', 'topic'])
-  );
-  await sweepLand(ctx);
-  const second = await jobs.get(ids[1]);
-  assert.ok(second.metadata.rebaseJob, second.metadata.landStatus);
-  const next = await jobs.get(second.metadata.rebaseJob);
-  assert.equal(next.parentId, second.id);
-  assert.equal(next.baseRef, 'main');
-  await setStanding(ctx, { project, hours: 0, automatic: false }, 'owner');
-  const grants = await standingList(ctx);
-  assert.deepEqual(grants, []);
 });

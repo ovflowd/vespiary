@@ -1,6 +1,11 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { z } from 'zod';
 
 import { readTextFile } from '#core/fs.mjs';
+import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -22,6 +27,29 @@ import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
+const reserved =
+  /^[^\S\n]*(?:approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
+const unsafe = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
+
+/** @param {string} value - Message or trailer */
+const clean = value => !unsafe.test(value.replaceAll(/[\n\t]/g, ''));
+
+/** @param {string} value - Agent input or title */
+const safeText = value => clean(value) && !reserved.test(value);
+
+/**
+ * @param {string|null} raw - File contents
+ * @param {string} title - Fallback subject
+ */
+const messageText = (raw, title) => {
+  const subject = raw?.split('\n', 1)[0].trim() ?? '';
+  const fallback =
+    safeText(title) && title.trim() ? title.trim() : 'Job changes';
+  return raw && subject && [...subject].length <= 100 && safeText(raw)
+    ? raw.trim()
+    : fallback;
+};
+
 /**
  * Reads bounded agent input without following links and appends trusted trailers.
  * @param {Pick<FinalizeInput,'messagePath'|'model'|'trailers'> & {job:Pick<FinalizeInput['job'],'title'|'id'|'provider'>}} input - Commit context
@@ -35,33 +63,31 @@ export const commitMessage = async input => {
       () => null
     );
   }
-  const parsed = z
-    .string()
-    .refine(
-      value =>
-        Buffer.byteLength(value) <= 65536 &&
-        !value.includes('\0') &&
-        [...value.split(/\r?\n/, 1)[0].trim()].length > 0 &&
-        [...value.split(/\r?\n/, 1)[0].trim()].length <= 100
-    )
-    .safeParse(raw);
-  const lines = [
-    parsed.success ? parsed.data.trim() : job.title,
-    '',
-    `Vespiary-Job: ${job.id}`,
-  ];
+  const lines = [messageText(raw, job.title), '', `Vespiary-Job: ${job.id}`];
   const trailers = z
     .record(z.string().regex(/^[\w-]+$/), z.string().max(512))
     .safeParse(input.trailers);
   for (const [key, value] of Object.entries(trailers.data ?? {})) {
-    if (key.toLowerCase() !== 'vespiary-job') {
-      const expanded = value
-        .replaceAll('{provider}', () => job.provider)
-        .replaceAll('{model}', () => input.model ?? 'default');
-      lines.push(`${key}: ${expanded.replaceAll(/[\r\n\0]/g, ' ')}`);
+    if (/^(?:approved-by$|signed-off-by$|vespiary-)/i.test(key)) {
+      throw new Error('Reserved commit trailer');
     }
+    const expanded = value
+      .replaceAll('{provider}', () => job.provider)
+      .replaceAll('{model}', () => input.model ?? 'default');
+    if (expanded.includes('\n')) {
+      throw new Error('Invalid multiline trailer');
+    }
+    lines.push(`${key}: ${expanded}`);
   }
-  return lines.join('\n');
+  const message = lines.join('\n');
+  if (
+    !clean(message) ||
+    job.id.includes('\n') ||
+    Buffer.byteLength(message) > 65536
+  ) {
+    throw new Error('Invalid or oversized commit message');
+  }
+  return message;
 };
 
 /**
@@ -86,22 +112,29 @@ const commitLeftovers = async (context, input, options) => {
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
   ]);
-  await context.run(
-    [
-      ...identity,
-      ...configArgs(input.signing ?? []),
-      'commit',
-      '--quiet',
-      '-m',
-      message,
-    ],
-    {
-      ...options,
-      env: { ...options.env, ...input.commitEnv },
-      timeoutMs: GIT_TIMEOUTS.commit,
-    }
-  );
-
+  const dir = await mkdtemp(join(tmpdir(), 'vespiary-message-'));
+  try {
+    const file = join(dir, 'message');
+    await writeFile(file, message, { mode: 0o600, flag: 'wx' });
+    await context.run(
+      [
+        ...identity,
+        ...configArgs(input.signing ?? []),
+        'commit',
+        '--quiet',
+        '--cleanup=verbatim',
+        '-F',
+        file,
+      ],
+      {
+        ...options,
+        env: { ...options.env, ...input.commitEnv },
+        timeoutMs: GIT_TIMEOUTS.commit,
+      }
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
   return true;
 };
 
@@ -116,24 +149,39 @@ const commitLeftovers = async (context, input, options) => {
  * went through
  */
 const pushBranch = async (context, input, options) => {
-  const remote = await context.probe(['remote', 'get-url', 'origin'], options);
-  if (remote === null) {
-    return 'push skipped: the repository has no origin remote';
+  const branch = input.workspace.branch ?? '';
+  assertJobBranch(branch, input.branchRules);
+  const pushOptions = {
+    cwd: options.cwd,
+    env: context.worktreeEnv(input.workspace, input.pushEnv),
+    timeoutMs: GIT_TIMEOUTS.push,
+  };
+  const remote = await context.probe(
+    ['remote', 'get-url', '--push', '--all', 'origin'],
+    pushOptions
+  );
+  if (!remote?.trim() || remote.trim().includes('\n')) {
+    return 'push skipped: expected one origin push URL';
   }
-
+  const refs = await context.run(
+    ['ls-remote', '--symref', '--', remote.trim(), 'HEAD'],
+    pushOptions
+  );
+  const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
+  if (!head) {
+    return 'push skipped: unknown remote default branch';
+  }
+  assertJobBranch(branch, [...(input.branchRules ?? []), head[1]]);
   await context.run(
     [
       'push',
       '--quiet',
+      '--no-follow-tags',
       '--set-upstream',
       'origin',
-      `HEAD:refs/heads/${input.workspace.branch}`,
+      `HEAD:refs/heads/${branch}`,
     ],
-    {
-      cwd: options.cwd,
-      env: context.worktreeEnv(input.workspace, input.pushEnv),
-      timeoutMs: GIT_TIMEOUTS.push,
-    }
+    pushOptions
   );
 
   return null;
@@ -166,6 +214,9 @@ export const finalizeWorkspace = async (context, input) => {
 
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   try {
+    if (input.branchRules) {
+      assertJobBranch(workspace.branch, input.branchRules);
+    }
     result.committed = await commitLeftovers(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();

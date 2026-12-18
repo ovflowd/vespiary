@@ -1,5 +1,6 @@
 import { VespiaryError } from '#core/errors.mjs';
-import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { commandFailure, runCommand } from '#core/process.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -72,7 +73,10 @@ export const git = async (args, options) => {
 
   throw new VespiaryError(
     'E_INTERNAL',
-    `git ${args[0] ?? ''} failed: ${commandFailure(result).slice(0, GIT_ERROR_MAX)}`
+    scrubText(
+      `git ${args[0] ?? ''} failed: ${commandFailure(result)}`,
+      GIT_ERROR_MAX
+    )
   );
 };
 
@@ -93,21 +97,3 @@ export const gitTry = async (args, options) => {
     return null;
   }
 };
-
-/**
- * The environment git runs with: the minimal one, plus what git needs to
- * authenticate.
- *
- * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
- * @returns {Record<string, string>} The git environment
- */
-export const gitEnvironmentFrom = baseEnv =>
-  gitEnv({
-    ...minimalEnv(baseEnv),
-    ...Object.fromEntries(
-      GIT_AUTH_ENV.filter(name => baseEnv[name]).map(name => [
-        name,
-        baseEnv[name],
-      ])
-    ),
-  });

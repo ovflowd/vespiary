@@ -22,7 +22,6 @@ import {
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const ORCHESTRATOR_ONLY = [
-  'job_land',
   'set_status',
   'list_requests',
   'reply',
@@ -812,12 +811,19 @@ describe('MCP server', () => {
     await d.services.people.remove(asker.id);
   });
 
-  it('reports projects without embedded credentials, usage and nodes', async () => {
-    await d.services.projects.create({
+  it('reports projects without embedded credentials, usage and nodes', async t => {
+    const legacy = await d.services.projects.create({
       name: 'secret-repo',
       sourceKind: 'git',
-      source: 'https://user:hunter2@git.example.com/org/repo.git',
+      source: 'https://git.example.com/org/repo.git',
     });
+    // New writes reject credentials. Older records still need redaction.
+    t.mock.method(d.services.projects, 'list', async () => [
+      {
+        ...legacy,
+        source: 'https://user:hunter2@git.example.com/org/repo.git',
+      },
+    ]);
     const projects = await ok(clients.observer, 'list_projects');
     assert.doesNotMatch(projects.text, /hunter2/);
     assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);

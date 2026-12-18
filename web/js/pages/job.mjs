@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -10,9 +9,7 @@ import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, navigate } from '../lib/router.mjs';
-import { toast } from '../lib/toast.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
@@ -161,32 +158,6 @@ const JobView = ({ job, reload, tab, setTab }) =>
       }
       <${JobApprovals} jobId=${job.id} />
       <${PushNotice} reason=${job.pushError} />
-      ${job.metadata?.landStatus ? html`<p role="status">${job.metadata.landStatus}</p>` : null}
-      ${
-        isAdmin() &&
-        job.state === 'succeeded' &&
-        job.kind === 'agent' &&
-        job.metadata?.pushed &&
-        !job.metadata.landed &&
-        !job.metadata.rebaseJob
-          ? html`<div class="row">
-              ${[false, true].map(
-                rebase =>
-                  html`<${ActionButton}
-                    onClick=${async () => {
-                      const body = await api.post(
-                        `/jobs/${encodeURIComponent(job.id)}/land`,
-                        { rebase }
-                      );
-                      toast(body.status);
-                      reload();
-                    }}
-                    >${rebase ? 'Rebase and land' : 'Land'}<//
-                  >`
-              )}
-            </div>`
-          : null
-      }
       <div class="grid pair top">
         <${JobDetails} job=${job} />
         <${JobTimeline} job=${job} />

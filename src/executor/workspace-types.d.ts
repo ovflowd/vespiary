@@ -57,6 +57,7 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  branchRules?: string[];
   messagePath?: string;
   trailers?: unknown;
   model?: string | null;

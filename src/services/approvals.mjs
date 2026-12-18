@@ -6,6 +6,7 @@ import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
 import { approvalConditions } from './approval-query.mjs';
 import {
+  EXPERIMENTAL_LAND,
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
   APPROVAL_REF_ATTEMPTS,
@@ -187,6 +188,9 @@ const create = async (deps, input, origin = {}) => {
     throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
   }
 
+  if (data.kind === 'land' && !EXPERIMENTAL_LAND) {
+    throw forbidden('Experimental Land is disabled');
+  }
   await assertJobExists(deps, data.jobId);
 
   const messaging = await settings.get('messaging');
@@ -331,12 +335,8 @@ const projectOf = async ({ store }, approval) => {
  * @returns {Promise<void>}
  */
 const assertMayDecide = async (deps, approval, decision) => {
-  if (
-    approval.kind === 'land' &&
-    decision.approve &&
-    ['token', 'mcp'].includes(decision.via)
-  ) {
-    throw forbidden('Land needs human approval');
+  if (approval.kind === 'land' && decision.approve && !EXPERIMENTAL_LAND) {
+    throw forbidden('Land approval is unavailable');
   }
   const decider = {
     roles: decision.roles,

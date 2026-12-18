@@ -15,7 +15,7 @@ approves. Reviews used to take 10 to 20 rounds; the cap is {{reviewRounds}} roun
 - **Fix prompts fix the class, not the instance:** find every occurrence of the pattern, fix all of them, add one test
   per blocker.
 - **After APPROVED:** record the MINOR findings where the project tracks follow-ups (an issue per branch), then follow
-  the project's merge policy. Use `job_land` to request Land after a clean review. A generic merge approval does not update git. A rebase job needs its own review.
+  the project's merge policy.
 - **Cap.** If the last round still has BLOCKERs: stop looping, never merge it, park the branch, and tell its owner
   (`notify_humans`) the open BLOCKERs and your recommendation (split the branch, descope, or a human decision). Keep the
   rest of the queue running. A human can extend the cap for named branches by up to 3 rounds; prefer splitting a branch

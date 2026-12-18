@@ -14,6 +14,7 @@ import {
   QUEUE_LIST_LIMIT,
   QUEUE_STATES,
 } from '../constants.mjs';
+import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import {
   forUpdate,
@@ -73,22 +74,20 @@ export const enqueueSchema = z.strictObject({
  *
  * @param {QueueDeps} deps - The store
  * @param {string | null | undefined} parentId - The parent job id
- * @returns {Promise<Row|undefined>} Existing parent
+ * @returns {Promise<void>}
  */
 const assertParentExists = async ({ store }, parentId) => {
   if (!parentId) {
     return;
   }
 
-  const parent = await store.get(
-    'SELECT id,branch,project_id FROM jobs WHERE id = ?',
-    [parentId]
-  );
+  const parent = await store.get('SELECT id FROM jobs WHERE id = ?', [
+    parentId,
+  ]);
 
   if (!parent) {
     throw invalid(`parent job ${parentId} not found`);
   }
-  return parent;
 };
 
 /**
@@ -108,25 +107,6 @@ const jobLabels = (data, projectLabels) => [
 ];
 
 /**
- * Starts reviews on their parent's branch unless explicitly overridden.
- * @param {QueueDeps} deps - Services
- * @param {z.output<typeof enqueueSchema>} data - Job
- * @param {string} projectId - Project
- * @returns {Promise<string|null>} Requested base
- */
-const jobBase = async (deps, data, projectId) => {
-  const parent = await assertParentExists(deps, data.parentId);
-  const base =
-    data.baseRef ??
-    (data.kind === 'review' && parent?.project_id === projectId
-      ? parent.branch
-      : null);
-  delete data.metadata.landed;
-  delete data.metadata.rebaseJob;
-  delete data.metadata.landStatus;
-  return base;
-};
-/**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
  *
@@ -139,6 +119,7 @@ export const enqueue = async (deps, input, actor) => {
   const { store, tx, clock } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const project = await deps.projects.get(data.project);
+  checkRequestedBranch(project, data.branch);
   const swarm = await deps.settings.get('swarm');
   const id = newId(ID_PREFIX.job);
   const kindProvider =
@@ -146,7 +127,8 @@ export const enqueue = async (deps, input, actor) => {
   const provider = data.provider ?? kindProvider ?? swarm.provider;
 
   await tx.run(async () => {
-    const base = await jobBase(deps, data, project.id);
+    await assertParentExists(deps, data.parentId);
+
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
 
@@ -166,7 +148,7 @@ export const enqueue = async (deps, input, actor) => {
         data.model ?? (provider === swarm.provider ? swarm.model : null),
         data.accountId ?? null,
         data.mode ?? swarm.defaultMode,
-        base ?? project.defaultBranch,
+        data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
         toJson(jobLabels(data, project.labels)),
         data.nodeAffinity ?? null,

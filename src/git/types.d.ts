@@ -133,6 +133,7 @@ export interface GrantSigning {
 
 /** What one job gets to clone, commit and push with. */
 export interface GitGrant {
+  branchRules?: string[];
   identity: { name: string; email: string } | null;
   signing: GrantSigning | null;
   transport: Transport | null;

@@ -139,4 +139,36 @@ describe('job workspaces', () => {
       PermanentJobError
     );
   });
+
+  it('rechecks protected branches and the live remote default before pushing', async t => {
+    const { source, manager } = await setup(t);
+    const bare = join(source, 'origin.git');
+    git(source, ['branch', 'trunk']);
+    git(source, ['clone', '--bare', '--quiet', source, bare]);
+    git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    git(source, ['remote', 'add', 'origin', bare]);
+    const task = job('j_push', { branch: 'trunk', title: 'work' });
+    const workspace = await manager.prepare(task, project(source));
+    const old = git(bare, ['rev-parse', 'trunk']);
+    await writeFile(join(workspace.cwd, 'new'), 'work');
+    for (const [branch, branchRules] of /** @type {[string,string[]][]} */ ([
+      ['trunk', []],
+      ['main', []],
+      ['prod', ['prod']],
+      ['release/1', []],
+    ])) {
+      const result = await manager.finalize({
+        workspace: { ...workspace, branch },
+        job: task,
+        branchRules,
+        push: true,
+        gitUser: { name: 'Bot', email: null },
+        signing: null,
+        pushEnv: gitEnv(process.env),
+      });
+      assert.equal(result.pushed, false);
+      assert.match(result.error ?? '', /protected/);
+    }
+    assert.equal(git(bare, ['rev-parse', 'trunk']), old);
+  });
 });

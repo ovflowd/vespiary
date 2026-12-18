@@ -406,7 +406,7 @@ Each release's notes are its section of this file (see
   checks that Copilot saved the token before reporting success.
 
 - Jobs can supply a commit message and projects can append provider and model trailers.
-- Land reviewed jobs with human approval or opt into automatic landing during a standing grant.
+- Executor pushes reject protected branches. Experimental Land is disabled.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

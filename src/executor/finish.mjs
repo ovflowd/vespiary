@@ -7,6 +7,7 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
@@ -172,6 +173,7 @@ const commitAndPush = async (runtime, item, settings) => {
       workspace: /** @type {Workspace} */ (workspace),
       job,
       push,
+      branchRules: grant.branchRules,
       messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
       trailers: job.project?.providerOverrides.commitTrailers,
       model: item.state.model,
@@ -234,7 +236,7 @@ const saveBranch = async (runtime, item, metadata) => {
       commits: 0,
       committed: false,
       pushed: false,
-      error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
+      error: `no git credentials for this job: ${scrubText(/** @type {Error} */ (error).message)}`,
     };
   }
   Object.assign(metadata, {
@@ -269,7 +271,6 @@ const saveBranch = async (runtime, item, metadata) => {
 const succeed = async (runtime, item, { status, metadata }) => {
   item.state.model = status.usage.at(-1)?.model ?? item.state.model;
   metadata.model = item.state.model;
-  metadata.baseCommit = item.state.workspace?.baseCommit ?? null;
   await saveBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
@@ -458,7 +459,6 @@ export const finish = async (runtime, item) => {
     const { state } = item;
     Object.assign(metadata, {
       accountId: state.accountId,
-      baseBranch: state.job.baseRef,
       model: state.model,
       sessionId: status?.sessionId ?? null,
       launcher: state.launcher,

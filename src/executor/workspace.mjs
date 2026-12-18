@@ -65,14 +65,6 @@ const plainFolder = folder => ({
  */
 const gitWorkspace = async (context, job, project, auth) => {
   const repoDir = await syncClone(context, project, auth);
-  if (!job.baseRef) {
-    const symbolic = await context.probe(
-      ['symbolic-ref', 'refs/remotes/origin/HEAD'],
-      context.at(repoDir)
-    );
-    job.baseRef =
-      symbolic?.trim().replace(/^refs\/remotes\/origin\//, '') ?? null;
-  }
   const worktree = context.paths.worktree(project.name, job.id);
   const commonDir = join(repoDir, '.git');
   const added = await addWorktree(context, {

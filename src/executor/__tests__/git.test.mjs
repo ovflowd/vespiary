@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { gitConfigEnv, gitEnv } from '../git.mjs';
+import { git, gitConfigEnv, gitEnv } from '../git.mjs';
 
 describe('gitEnv', () => {
   it('drops inherited GIT_* variables except the ones choosing how to authenticate', () => {
@@ -40,4 +40,17 @@ describe('gitConfigEnv', () => {
   it('sets nothing without pairs', () => {
     assert.deepEqual(gitConfigEnv([]), {});
   });
+});
+
+it('scrubs credentials from git diagnostics before reporting them', async () => {
+  await assert.rejects(
+    git(['-C', 'https://user:password@example.invalid/repo', 'status'], {
+      env: gitEnv(process.env),
+    }),
+    error => {
+      assert.match(String(error), /failed/);
+      assert.doesNotMatch(String(error), /password/);
+      return true;
+    }
+  );
 });
