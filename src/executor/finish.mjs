@@ -13,6 +13,7 @@ import { describeFailure, failureLog } from './failure.mjs';
 import { commitAccess, grantSigningConfig } from './git-access.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
+import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
@@ -343,18 +344,38 @@ const fail = async (runtime, item, status) => {
     runtime.paths.job(item.id),
     status
   );
-  const failure = describeFailure(item, status, stderrTail);
-  const output = `${failure}\n${stderrTail}`;
+  const events = new Set(
+    [status?.resourceError, item.resourceError].flatMap(
+      value => value?.split(', ') ?? []
+    )
+  );
+  let killed = false;
+  if (!item.stopping && !status) {
+    killed = await wrapperOom(item);
+  }
+  const resource = item.stopping
+    ? null
+    : [...events].find(event => causedExit(event, status, stderrTail, killed));
+  const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
+  const diagnosis = describeFailure(item, status, stderrTail);
+  const failure = resource ?? diagnosis + context;
+  const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const limit =
-    status && item.stopping === null ? usageLimitOf(output, now) : null;
-  await coolAccount(runtime, item, { failure, output, limit, now });
+    !resource && status && item.stopping === null
+      ? usageLimitOf(output, now)
+      : null;
+  if (!resource) {
+    await coolAccount(runtime, item, { failure, output, limit, now });
+  }
 
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
       error: failure,
       retryable:
-        item.stopping !== 'timeout' && status?.reason !== 'spawn-error',
+        !resource &&
+        item.stopping !== 'timeout' &&
+        status?.reason !== 'spawn-error',
       exitCode: status?.exitCode ?? null,
       // Without an account to cool down, the job itself waits for the reset.
       ...(limit && {

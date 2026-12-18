@@ -37,6 +37,15 @@ const project = (theme, viewport) => ({
   },
 });
 
+const workers =
+  process.env.VESPIARY_STORYBOOK_WORKERS ??
+  (process.env.VESPIARY_JOB_ID && !process.env.CI ? '2' : undefined);
+if (workers !== undefined && !/^[1-9]\d{0,3}$/.test(workers)) {
+  throw new Error(
+    'VESPIARY_STORYBOOK_WORKERS must be a positive integer up to 9999'
+  );
+}
+
 // Vite and Vitest read only a config file's default export.
 export default defineConfig({
   // The browser packages the daemon serves, bundled up front: one found while
@@ -48,6 +57,7 @@ export default defineConfig({
   },
   // nodejs.org's four modes: light and dark, each on a phone and a desktop.
   test: {
+    ...(workers && { maxWorkers: Number(workers) }),
     projects: [
       project('light', 'large'),
       project('light', 'small'),

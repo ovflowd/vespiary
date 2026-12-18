@@ -41,6 +41,7 @@ describe('parseProcStat', () => {
       utime: 150,
       stime: 50,
       startTime: 1234567,
+      threads: 0,
       rssPages: 321,
     });
   });

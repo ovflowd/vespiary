@@ -21,6 +21,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
+import { wrapperFailure } from './resource-events.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
@@ -355,6 +356,7 @@ export const runExecWrapper = async options => {
   const { files, mode } = run;
   const collector = createOutputCollector(run.parseOutputLine);
   const ended = await runChildren(run, collector);
+  const resourceError = await wrapperFailure(run.spec);
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
   if (run.spec.shared) {
@@ -374,6 +376,7 @@ export const runExecWrapper = async options => {
   /** @type {JobStatus} */
   const status = {
     ...describeExit(run, ended, output),
+    ...(resourceError && { resourceError }),
     resultText: (resultFile.trim() || output.finalText).slice(
       0,
       RESULT_TEXT_MAX

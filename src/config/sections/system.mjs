@@ -54,8 +54,22 @@ const signingSchema = z
   })
   .prefault({});
 
+export const limitsSchema = z.strictObject({
+  memoryMax: z
+    .string()
+    .regex(/^[1-9]\d{0,5}[MG]$/)
+    .default('6G'),
+  tasksMax: positiveInt.max(4_194_304).default(2048),
+  cpuQuota: z
+    .string()
+    .regex(/^[1-9]\d{0,5}%$/)
+    .nullable()
+    .default(null),
+});
+
 export const executorSchema = z
   .strictObject({
+    limits: limitsSchema.prefault({}),
     launcher: z.enum(['auto', 'systemd', 'detached']).default('auto'),
     gitUser: z
       .strictObject({

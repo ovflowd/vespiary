@@ -60,7 +60,7 @@ export const Modal = ({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (open && dialog && !dialog.open) {
+    if (open && dialog?.isConnected && !dialog.open) {
       dialog.showModal();
       if (focusTitle) {
         /** @type {HTMLElement | null} */ (

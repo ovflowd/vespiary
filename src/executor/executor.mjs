@@ -210,6 +210,7 @@ export const createExecutor = (ctx, options = {}) => {
       await withTimeout(drain(inflight), STOP_DRAIN_MS);
 
       for (const item of tracked.values()) {
+        item.resourceWatch?.abort();
         clearTimeout(item.killTimer ?? undefined);
       }
 

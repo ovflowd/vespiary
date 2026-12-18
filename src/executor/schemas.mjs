@@ -48,6 +48,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
+  resourceError: z.string().max(120).optional(),
   attempt: z.string().optional(),
   exitCode: z.number().int().nullable(),
   signal: z.string().max(32).nullable(),

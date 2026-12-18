@@ -2,10 +2,13 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { executorSchema } from '#config/sections/system.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import { createPaths } from '#core/paths.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
+import { createClient } from './client.mjs';
 import {
   AGENT_SOCKET_UNIT,
   AGENT_USER,
@@ -161,7 +164,7 @@ const runSystemctl = async (steps, env) => {
  * admin: the hint has the command.
  *
  * @param
- * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, print?: boolean }}
+ * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, seedExecutor?: unknown, print?: boolean }}
  * options - The daemon's home, its account and that account's home, the
  * Node.js binary the units start; `print` skips the install
  * @returns {Promise<string[]>} Hints for the admin
@@ -172,14 +175,35 @@ const installAgentLauncher = async ({
   userHome,
   env,
   nodePath,
+  seedExecutor,
   print,
 }) => {
   if (print) {
     return [];
   }
 
+  const client = createClient({
+    kind: 'socket',
+    socket: createPaths(home).socket,
+  });
+  const current = await client
+    .request('GET', '/settings/executor', { signal: AbortSignal.timeout(3000) })
+    .catch(() => null);
+  const { limits } = executorSchema.parse(current?.value ?? seedExecutor);
+  const hints = current
+    ? []
+    : [
+        'daemon unavailable, installed agent limits from seed settings or defaults',
+      ];
   const group = user;
-  const units = renderAgentUnits({ home, user, group, userHome, nodePath });
+  const units = renderAgentUnits({
+    limits,
+    home,
+    user,
+    group,
+    userHome,
+    nodePath,
+  });
 
   for (const [name, text] of Object.entries(units)) {
     await writeUnit(join(SYSTEM_UNIT_DIR, name), text);
@@ -197,8 +221,9 @@ const installAgentLauncher = async ({
   const exists = await agentUserExists(env);
 
   return exists
-    ? []
+    ? hints
     : [
+        ...hints,
         `jobs run as the agent user once it exists: useradd --system --no-create-home --home-dir /nonexistent --gid ${group} --shell /usr/sbin/nologin ${AGENT_USER}, then run this again`,
       ];
 };
@@ -315,6 +340,7 @@ const prepareSystemUnit = async (options, { user, userHome }, socket) => {
     userHome,
     env,
     nodePath,
+    seedExecutor: options.seedExecutor,
     print: options.print,
   });
   const agentUser = await installedAgentUser(env);

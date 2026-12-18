@@ -87,7 +87,7 @@ export const humanTimes = (value, key = '', now = Date.now()) => {
  * @returns {string} The size, or `-` without one
  */
 export const formatBytes = value => {
-  if (value === null || value === undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     return '-';
   }
 

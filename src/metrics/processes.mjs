@@ -2,11 +2,10 @@ import { readdir } from 'node:fs/promises';
 
 import { readJsonFile } from '#core/fs.mjs';
 import {
+  cgroupUsage,
   isProcessAlive,
   listProcesses,
   processTree,
-  readCgroupPath,
-  readCgroupStats,
   systemConstants,
 } from '#executor/proc.mjs';
 import { readJobSummary, stateDir } from '#executor/state.mjs';
@@ -49,6 +48,7 @@ const treeUsage = async (all, roots) => {
   return {
     cpuUsec: (ticks / clockTicks) * 1e6,
     rssBytes: rss,
+    tasks: tree.reduce((sum, stat) => sum + (stat.threads ?? 1), 0),
     processes: tree.length,
   };
 };
@@ -101,23 +101,6 @@ const readLiveJob = async (paths, id) => {
 };
 
 /**
- * CPU and memory of a job's cgroup, which also counts daemons an agent forked
- * into a new session.
- *
- * @param {number} pid - A process of the job
- * @returns {Promise<{ cpuUsec: number, memoryBytes: number } | null>} The
- * cgroup's figures, or null when it has none
- */
-const cgroupUsage = async pid => {
-  const cgroup = await readCgroupPath(pid);
-  if (cgroup === null) {
-    return null;
-  }
-
-  return readCgroupStats(cgroup);
-};
-
-/**
  * Lists the host's processes once, and only when first asked.
  *
  * @returns {() => Promise<ProcStat[]>} Returns every process
@@ -158,6 +141,9 @@ const sampleJob = async ({ id, state, pid }, { processes, rates, disks }) => {
       rssBytes: cgroup.memoryBytes,
       diskBytes,
       processes: 0,
+      tasks: cgroup.tasks,
+      tasksMax: cgroup.tasksMax,
+      memoryMax: cgroup.memoryMax,
       source: 'cgroup',
     };
   }
@@ -172,6 +158,7 @@ const sampleJob = async ({ id, state, pid }, { processes, rates, disks }) => {
     cpuPct: rates.rate(id, usage.cpuUsec),
     rssBytes: usage.rssBytes,
     diskBytes,
+    tasks: usage.tasks,
     processes: usage.processes,
     source: 'proc',
   };

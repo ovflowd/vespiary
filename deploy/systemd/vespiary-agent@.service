@@ -9,6 +9,9 @@ CollectMode=inactive-or-failed
 
 [Service]
 Type=simple
+MemoryMax=6G
+TasksMax=2048
+OOMPolicy=continue
 User=vespiary-agent
 Group=vespiary
 Environment=VESPIARY_HOME=/var/lib/vespiary

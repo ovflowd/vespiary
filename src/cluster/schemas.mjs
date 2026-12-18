@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
+import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
@@ -46,6 +47,7 @@ export const leaseRefBody = z.strictObject(leaseRef);
 
 export const runningBody = z.strictObject({
   ...leaseRef,
+  limits: launchLimits.optional(),
   pid: z.number().int().min(0).nullable().optional(),
   branch: z.string().min(1).max(200).nullable().optional(),
 });

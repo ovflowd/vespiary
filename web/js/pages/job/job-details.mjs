@@ -5,7 +5,7 @@ import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { DASH, dateTime, duration } from '../../lib/format.mjs';
+import { bytes, DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
@@ -72,6 +72,31 @@ export const NodeName = ({ id, name, pid }) => {
 };
 
 /**
+ * Latest resource readings and admission status.
+ *
+ * @param {{job:any}} props - The job
+ * @returns {Markup} Resource entries
+ */
+const JobResources = ({ job }) => html`
+  ${job.resources?.waitingForMemory ? html`<${Entry} term="Queue">waiting for memory<//>` : null}
+  ${
+    job.resources
+      ? html`<${Entry} term="Memory"
+            >${bytes(job.resources.memoryBytes)} /
+            ${bytes(job.resources.memoryMax)}<//
+          >
+          <${Entry} term="Tasks"
+            >${job.resources.tasks ?? DASH} /
+            ${job.resources.tasksMax ?? DASH}<//
+          >
+          <${Entry} term="Limits">${job.resources.limitState ?? 'unknown'}<//>
+          ${job.resources.cpuQuota ? html`<${Entry} term="CPU quota">${job.resources.cpuQuota}<//>` : null}
+          ${job.resources.detached ? html`<${Entry} term="Limits">Process tree sample, limits unverified<//>` : null}`
+      : null
+  }
+`;
+
+/**
  * Agent, branch, worktree and node of a job.
  *
  * @param {{ job: any, nodeName: string | null }} props - The job and the name
@@ -82,6 +107,7 @@ const WhereItRuns = ({ job, nodeName }) =>
   html`<${Entry} term="Agent">
       ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
     <//>
+    <${JobResources} job=${job} />
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
     <${Entry} term="Branch">
       ${

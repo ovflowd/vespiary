@@ -113,7 +113,7 @@ export const percentOf = (part, whole) =>
  * @returns {string} e.g. `1.5 GiB`, or a dash when unknown
  */
 export const bytes = count => {
-  if (missing(count) || Number.isNaN(count)) {
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) {
     return DASH;
   }
 

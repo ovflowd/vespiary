@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { waitingForMemory } from '#executor/limits.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -718,6 +719,16 @@ describe('API server', () => {
     const jobsBody = await expectJson(jobs, 200);
     const jobId = jobsBody.jobs[0].id;
     assert.equal(jobId, created.id);
+    waitingForMemory.add(d.services);
+    try {
+      const queued = await d.adminFetch(`/api/v1/jobs/${jobId}`);
+      const detail = await expectJson(queued, 200);
+      assert.equal(detail.resources.waitingForMemory, true);
+      assert.equal(detail.resources.memoryMax, null);
+      assert.equal(detail.resources.tasksMax, null);
+    } finally {
+      waitingForMemory.delete(d.services);
+    }
     const output = await d.adminFetch(`/api/v1/jobs/${jobId}/output?tail=5`);
     assert.equal(output.status, 200);
     const outputText = await output.text();

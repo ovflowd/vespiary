@@ -103,9 +103,26 @@ describe('satellite cluster API', () => {
     assert.ok(beat.leaseExpiresAt > Date.now());
     const running = await client.markRunning(queued.id, leased.leaseToken, {
       pid: 4242,
+      limits: {
+        state: 'enforced',
+        memoryMax: 123,
+        tasksMax: 55,
+        cpuQuota: '75%',
+        detached: false,
+      },
       branch: 'vespiary/x',
     });
     assert.equal(running.state, 'running');
+    const start = await primary.services.eventsLog.latest('job.started', {
+      subjectId: queued.id,
+    });
+    assert.deepEqual(start?.data.limits, {
+      state: 'enforced',
+      memoryMax: 123,
+      tasksMax: 55,
+      cpuQuota: '75%',
+      detached: false,
+    });
     const mine = await client.leasedBy();
     assert.deepEqual(
       mine.map(job => job.id),
@@ -123,6 +140,7 @@ describe('satellite cluster API', () => {
       subjectKind: 'job',
       subjectId: queued.id,
       cpuPct: 12,
+      data: { memoryMax: 'max' },
     });
     assert.ok(sampleId);
 
@@ -132,6 +150,20 @@ describe('satellite cluster API', () => {
       resultText: '# Report\n\nall good',
     });
     assert.equal(done.state, 'succeeded');
+    await rejectsWith(
+      client.samples.record({
+        subjectKind: 'job',
+        subjectId: queued.id,
+        data: { tasks: 88 },
+      }),
+      'E_CONFLICT'
+    );
+    const response = await primary.adminFetch(`/api/v1/jobs/${queued.id}`);
+    const detail = await response.json();
+    assert.equal(detail.resources.memoryMax, null);
+    assert.equal(detail.resources.tasksMax, 55);
+    assert.equal(detail.resources.cpuQuota, '75%');
+    assert.equal(detail.resources.limitState, 'enforced');
     assert.equal(done.resultSummary, 'all good');
     const result = await primary.services.jobs.readResult(queued.id);
     assert.equal(
@@ -156,6 +188,7 @@ describe('satellite cluster API', () => {
       subjectId: queued.id,
     });
     assert.equal(samples[0]?.nodeId, 'n_sata');
+    assert.equal(samples[0]?.data.memoryMax, null);
   });
 
   it('refuses lease operations on jobs another node holds and requeues failures', async () => {
@@ -177,6 +210,14 @@ describe('satellite cluster API', () => {
     );
     const leased = await a.lease({});
     assert.equal(leased?.id, queued.id);
+    await rejectsWith(
+      b.samples.record({
+        subjectKind: 'job',
+        subjectId: queued.id,
+        data: { memoryMax: 1 },
+      }),
+      'E_CONFLICT'
+    );
     const nothing = await b.lease({});
     assert.equal(nothing, null);
     await rejectsWith(

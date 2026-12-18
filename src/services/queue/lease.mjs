@@ -402,7 +402,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */
@@ -438,6 +438,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
         title: row.title,
         nodeId: row.lease_node,
         pid: info.pid ?? null,
+        ...(info.limits && { limits: info.limits }),
       });
     }
   });

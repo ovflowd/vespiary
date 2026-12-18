@@ -299,11 +299,31 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | Key                          | Default                          | Meaning                                                                                                                                       |
 | ---------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `executor.launcher`          | `auto`                           | `systemd` (a transient user unit per job, with cgroup accounting), `detached` (a process group) or `auto` (systemd if a user manager answers) |
+| `executor.limits.memoryMax`  | `6G`                             | Memory per job, a positive integer in MiB (`M`) or GiB (`G`)                                                                                  |
+| `executor.limits.tasksMax`   | `2048`                           | Maximum tasks per job, including threads                                                                                                      |
+| `executor.limits.cpuQuota`   | `null`                           | Optional CPU time cap, such as `150%` for one and a half cores                                                                                |
 | `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes, when no [git profile](cli.md#git) applies                              |
 | `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`, which no forge verifies: set a verified one when signing is on                                   |
 | `executor.signing.enabled`   | `false`                          | Sign those commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                           |
 | `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |
 | `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
+
+An idle node always admits one eligible job. If the configured budget exceeds usable memory,
+doctor and the dashboard warn that the node can run only one job at a time.
+For additional jobs the node sets aside 15% of RAM and the unused budgets of running jobs. If the
+available memory left cannot cover another job, the job stays queued and its page and
+`vespiary jobs show` say **waiting for memory**. On a small node, lower the budget with
+`vespiary config set executor.limits.memoryMax 2G`. The same views show the latest memory and task
+sample against the executing node's launch limits. Detached jobs show configured budgets.
+A short job can finish between samples. Older jobs may have unknown limits.
+
+Transient systemd units pick up changes on the next launch. For the [agent user](security.md#agent-user),
+rerun `vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary` as root
+with the daemon running, using your installation's user and home. This writes the limits into
+`vespiary-agent@.service` for new jobs. If the daemon is unavailable, the installer uses
+`seed.settings.executor.limits` or the defaults. Until reinstall, isolated jobs reserve the
+larger of the installed and configured memory limits. If the installed limit is unknown or
+unlimited, the node admits one job at a time.
 
 ### security
 

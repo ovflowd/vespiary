@@ -101,6 +101,7 @@ describe('settings schema', () => {
       sessionTtlHours: 168,
     });
     assert.deepEqual(settings.executor, {
+      limits: { memoryMax: '6G', tasksMax: 2048, cpuQuota: null },
       launcher: 'auto',
       gitUser: { name: 'Vespiary', email: null },
       signing: {

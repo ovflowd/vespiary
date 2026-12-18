@@ -1538,7 +1538,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4037,6 +4037,36 @@
                     "default": {},
                     "type": "object",
                     "properties": {
+                      "limits": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "memoryMax": {
+                            "default": "6G",
+                            "type": "string",
+                            "pattern": "^[1-9]\\d{0,5}[MG]$"
+                          },
+                          "tasksMax": {
+                            "default": 2048,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4194304
+                          },
+                          "cpuQuota": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[1-9]\\d{0,5}%$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "launcher": {
                         "default": "auto",
                         "type": "string",
@@ -13626,6 +13656,63 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "memoryMax": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tasksMax": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "cpuQuota": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^\\d{1,9}(?:\\.\\d{1,6})?%$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "configured",
+                          "enforced",
+                          "unknown"
+                        ]
+                      },
+                      "detached": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "memoryMax",
+                      "tasksMax",
+                      "cpuQuota",
+                      "state",
+                      "detached"
+                    ],
+                    "additionalProperties": false
+                  },
                   "pid": {
                     "anyOf": [
                       {
@@ -14116,10 +14203,103 @@
                           ]
                         },
                         "data": {
-                          "default": {},
                           "type": "object",
-                          "propertyNames": {
-                            "type": "string"
+                          "properties": {
+                            "memoryMax": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "tasksMax": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "tasks": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "processes": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            },
+                            "memoryBytes": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ]
+                            }
                           },
                           "additionalProperties": {}
                         }

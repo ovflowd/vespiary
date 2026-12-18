@@ -4,6 +4,7 @@ import { cleanup, failPreparation } from './cleanup.mjs';
 import { finish } from './finish.mjs';
 import { newTrackedJob, readPid, readStatus } from './job-files.mjs';
 import { isProcessAlive } from './proc.mjs';
+import { watchResources } from './resource-events.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { freshState, loadState, stateDir } from './state.mjs';
 import { stopJob } from './stop.mjs';
@@ -127,6 +128,7 @@ const adopt = async (runtime, job) => {
   }
 
   await resume(runtime, item);
+  await watchResources(item);
 };
 
 /**
