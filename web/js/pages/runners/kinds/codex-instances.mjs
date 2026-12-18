@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { ActionButton, SecretOnce } from '../../components/buttons.mjs';
-import { Modal } from '../../components/dialog.mjs';
+import { ActionButton, SecretOnce } from '../../../components/buttons.mjs';
+import { Modal } from '../../../components/dialog.mjs';
+import { ActionsCell } from '../../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -10,31 +11,35 @@ import {
   Loading,
   StateBadge,
   Time,
-} from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
-import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
-import { html } from '../../lib/html.mjs';
-import { LoginSteps } from '../accounts/sign-in.mjs';
+} from '../../../components/ui.mjs';
+import { api } from '../../../lib/api.mjs';
+import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
+import { html } from '../../../lib/html.mjs';
+import { LoginSteps } from '../../accounts/sign-in.mjs';
+import { DrainButton } from '../slots.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup } from '../../../types.d.ts' */
+/** @import { UnitsProps } from '../types.d.ts' */
 
 /** Sign-in states that do not change any more. */
 const FINAL = new Set(['done', 'failed', 'none']);
 
 /**
  * What a Codex pool is, said plainly on its card: experimental, one login
- * per instance, not a pool of runners.
+ * per instance, and on another node, why sign-in and pairing are missing.
  *
+ * @param {{ pool: any }} props - The pool
  * @returns {Markup} The note
  */
-export const CodexNote = () =>
+export const CodexNote = ({ pool }) =>
   html`<p class="muted small">
-    <${Badge} tone="warn">experimental<//> Each instance is one Codex server
-    signed in to one ChatGPT account, reachable from the devices paired with it.
-    It is not a pool like Claude's runners: sessions are not spread across
-    instances. Sessions can read the instance's ChatGPT login, and jobs that
-    follow their requests wait for your approval.
-  </p>`;
+      <${Badge} tone="warn">experimental<//> Each instance is one Codex server
+      signed in to one ChatGPT account, reachable from the devices paired with
+      it. Sessions are not spread across instances. Sessions can read the
+      instance's ChatGPT login, and jobs that follow their requests wait for
+      your approval.
+    </p>
+    <${RemoteCodexNote} pool=${pool} />`;
 
 /**
  * Shows a pairing code once, as soon as the instance's server gives one.
@@ -173,7 +178,7 @@ const LoginBody = ({ pool, slot, onDone }) => {
  * the close and signed-in handlers
  * @returns {Markup} The dialog
  */
-export const CodexDialog = ({ open, onClose, onSignedIn }) =>
+const CodexDialog = ({ open, onClose, onSignedIn }) =>
   html`<${Modal}
     open=${open !== null}
     title=${open?.what === 'pair' ? `Pair a device with ${open.pool.name}/${open.slot}` : `Sign ${open?.pool.name}/${open?.slot} in to ChatGPT`}
@@ -234,7 +239,7 @@ const SignedIn = ({ slot }) => {
  * @param {{ pool: any }} props - The pool
  * @returns {Markup} The note, or nothing for a pool on this node
  */
-export const RemoteCodexNote = ({ pool }) =>
+const RemoteCodexNote = ({ pool }) =>
   pool.local
     ? null
     : html`<p class="muted small">
@@ -247,33 +252,38 @@ export const RemoteCodexNote = ({ pool }) =>
       </p>`;
 
 /**
- * The instances of a Codex pool, with sign-in, pairing, drain and stop.
+ * The instances of a Codex pool, with sign-in, pairing, drain and enable,
+ * and the sign-in or pairing dialog they open.
  *
- * @param {{ pool: any, run: (action: any, slot?: number) => Promise<void>,
- * open: (slot: number, what: 'pair' | 'login') => void }} props - The pool,
- * how to run an action, and how to open a dialog
- * @returns {Markup} The table
+ * @param {UnitsProps} props - The pool, its kind, how to run an action and
+ * a reload
+ * @returns {Markup} The table and its dialog
  */
-export const CodexInstanceTable = ({ pool, run, open }) =>
-  html`<${DataTable}
-    caption=${`Instances of ${pool.name}`}
-    columns=${['Instance', 'State', 'Login', 'Desired', 'Seen', ACTIONS_COLUMN]}
-  >
-    ${(pool.slots ?? []).map(
-      (/** @type {any} */ slot) =>
-        html`<tr>
-          <td>${slot.n}</td>
-          <td><${StateBadge} state=${slot.status?.state} /></td>
-          <td><${SignedIn} slot=${slot} /></td>
-          <td>${slot.desired}</td>
-          <td><${Time} at=${slot.observedAt} /></td>
-          <td class="actions-cell">
-            <div class="row-actions">
+export const CodexInstances = ({ pool, run, reload }) => {
+  const [dialog, setDialog] = useState(
+    /** @type {{ pool: any, slot: number, what: 'pair' | 'login' } | null} */ (
+      null
+    )
+  );
+
+  return html`<${DataTable}
+      caption=${`Instances of ${pool.name}`}
+      columns=${['Instance', 'State', 'Login', 'Desired', 'Seen', ACTIONS_COLUMN]}
+    >
+      ${(pool.slots ?? []).map(
+        (/** @type {any} */ slot) =>
+          html`<tr>
+            <td>${slot.n}</td>
+            <td><${StateBadge} state=${slot.status?.state} /></td>
+            <td><${SignedIn} slot=${slot} /></td>
+            <td>${slot.desired}</td>
+            <td><${Time} at=${slot.observedAt} /></td>
+            <${ActionsCell}>
               ${
                 pool.local
                   ? html`<${ActionButton}
                       class="small"
-                      onClick=${() => open(slot.n, 'login')}
+                      onClick=${() => setDialog({ pool, slot: slot.n, what: 'login' })}
                       >Sign in<//
                     >`
                   : null
@@ -284,26 +294,19 @@ export const CodexInstanceTable = ({ pool, run, open }) =>
                 pool.options?.launch !== 'foreground'
                   ? html`<${ActionButton}
                       class="small primary"
-                      onClick=${() => open(slot.n, 'pair')}
+                      onClick=${() => setDialog({ pool, slot: slot.n, what: 'pair' })}
                       >Pair device<//
                     >`
                   : null
               }
-              ${
-                slot.desired === 'running'
-                  ? html`<${ActionButton}
-                      class="small"
-                      onClick=${() => run('drain', slot.n)}
-                      >Drain<//
-                    >`
-                  : html`<${ActionButton}
-                      class="small"
-                      onClick=${() => run('start', slot.n)}
-                      >Enable<//
-                    >`
-              }
-            </div>
-          </td>
-        </tr>`
-    )}
-  <//>`;
+              <${DrainButton} slot=${slot} run=${run} />
+            <//>
+          </tr>`
+      )}
+    <//>
+    <${CodexDialog}
+      open=${dialog}
+      onClose=${() => setDialog(null)}
+      onSignedIn=${() => void reload()}
+    />`;
+};

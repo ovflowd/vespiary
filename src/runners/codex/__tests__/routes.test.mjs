@@ -12,7 +12,6 @@ import { waitUntil } from '#test/wait.mjs';
 import { createRunnerFiles } from '../../files.mjs';
 import { createRunnersModule } from '../../index.mjs';
 import { createReconciler } from '../../reconciler.mjs';
-import { endsLiveWork } from '../../routes.mjs';
 import { START_MARKER } from '../constants.mjs';
 import { codexInstallManifest } from '../install.mjs';
 import { codexLayout } from '../manifest.mjs';
@@ -275,26 +274,5 @@ describe('codex runner routes', () => {
     });
 
     assert.equal(afterRefusal.length, pairings.length);
-  });
-});
-
-/**
- * A pool of a kind in a state, for `endsLiveWork`.
- *
- * @param {string} kind - The kind
- * @param {string} [state] - Its state
- * @returns {any} The pool
- */
-const poolOf = (kind, state = 'running') => ({ kind, status: { state } });
-
-describe('endsLiveWork', () => {
-  it('is a stop for Claude pools, and drain, restart or a failed start for Codex', () => {
-    assert.equal(endsLiveWork(poolOf('claude'), 'stop'), true);
-    assert.equal(endsLiveWork(poolOf('claude'), 'drain'), false);
-    assert.equal(endsLiveWork(poolOf('claude'), 'restart'), false);
-    assert.equal(endsLiveWork(poolOf('codex'), 'drain'), true);
-    assert.equal(endsLiveWork(poolOf('codex'), 'restart'), true);
-    assert.equal(endsLiveWork(poolOf('codex'), 'start'), false);
-    assert.equal(endsLiveWork(poolOf('codex', 'failed'), 'start'), true);
   });
 });

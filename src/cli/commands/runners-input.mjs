@@ -5,6 +5,7 @@ import { githubCredential, githubOptionValues } from './runners-github.mjs';
 
 /**
  * Kind options from `--option key=value`: numbers and booleans are parsed,
+ * an empty value is null, which puts the option back to its default, and
  * anything else stays a string.
  *
  * @param {[string, string][] | undefined} pairs - The options
@@ -17,6 +18,10 @@ const optionValues = pairs => {
 
   return Object.fromEntries(
     pairs.map(([key, value]) => {
+      if (value === '') {
+        return [key, null];
+      }
+
       if (/^-?\d+$/.test(value)) {
         return [key, Number(value)];
       }

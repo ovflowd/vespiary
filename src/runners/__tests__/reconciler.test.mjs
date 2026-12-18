@@ -230,6 +230,42 @@ describe('runner reconciler', () => {
     assert.equal(current.status.state, 'stopped');
   });
 
+  it('reconciles the other pools when one is of a kind this Vespiary does not know', async () => {
+    const pool = await addPool();
+    const future = await t.services.runners.addPool({
+      node: TEST_NODE_ID,
+      kind: 'github',
+      name: 'future',
+      instances: 1,
+      options: { scope: 'org:acme' },
+    });
+    // As a newer member of the cluster would have stored it.
+    await t.store.run('UPDATE runner_pools SET kind = ? WHERE id = ?', [
+      'future',
+      future.id,
+    ]);
+    await t.services.runners.setDesired(pool.id, { desired: 'running' });
+    /** @type {unknown[]} */
+    const warnings = [];
+    const log = /** @type {any} */ ({
+      child: () => log,
+      debug() {},
+      info() {},
+      warn: (/** @type {unknown[]} */ ...args) => warnings.push(args),
+      error() {},
+    });
+    ctx = { ...ctx, log };
+    const r = reconciler();
+
+    await r.tick();
+    await r.tick();
+
+    assert.deepEqual(driver.calls, [`start ${orchestratorUnit('claude')}`]);
+    const pools = await t.services.runners.listPools();
+    assert.equal(pools.find(item => item.name === 'future')?.kind, 'future');
+    assert.deepEqual(warnings, [], 'skipped quietly, not warned every tick');
+  });
+
   it('leaves a failed orchestrator alone until an admin restarts it', async () => {
     const pool = await addPool();
     const r = reconciler();

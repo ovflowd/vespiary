@@ -3,9 +3,12 @@ import { join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
 
+import { claudeKind } from './claude/kind.mjs';
 import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
 import { githubInstallChecks, githubPoolChecks } from './github/doctor.mjs';
+import { githubKind } from './github/kind.mjs';
+import { findKind } from './kinds.mjs';
 import { orchestratorOf, readManifest, runnerLayout } from './manifest.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
@@ -248,7 +251,7 @@ const poolChecks = async (manifest, pool, options) => {
  * @returns {Promise<DoctorCheck[]>} The checks
  */
 const checksOf = async (services, { manifest, pool, options }) => {
-  if (pool.kind !== 'github') {
+  if (pool.kind !== githubKind.id) {
     const checks = await poolChecks(manifest, pool, options);
 
     return checks;
@@ -269,6 +272,23 @@ const checksOf = async (services, { manifest, pool, options }) => {
 };
 
 /**
+ * The pools of a kind this Vespiary does not know, which its reconciler
+ * leaves alone.
+ *
+ * @param {RunnerPool[]} pools - This node's pools
+ * @returns {DoctorCheck[]} One failed check per such pool
+ */
+const unknownKindChecks = pools =>
+  pools
+    .filter(pool => findKind(pool.kind) === null)
+    .map(pool =>
+      check(`pool ${pool.name}`, false, [
+        '',
+        `kind ${pool.kind} is unknown to this Vespiary, which leaves the pool alone: update Vespiary on this node, or remove the pool`,
+      ])
+    );
+
+/**
  * Checks what this node needs for its runner pools: the install, the
  * binary, the units, the polkit rule, the secret files and health. It never
  * runs the vendor binary; the vendor's own `doctor` is an interactive
@@ -282,8 +302,12 @@ const checksOf = async (services, { manifest, pool, options }) => {
 export const runnerDoctor = async (services, nodeId, options) => {
   const settings = await services.settings.get('runners');
   const pools = await services.runners.listPools({ nodeId });
-  const codexPools = pools.filter(pool => pool.kind === 'codex');
-  const installPools = pools.filter(pool => pool.kind !== 'codex');
+  const codexPools = pools.filter(
+    pool => findKind(pool.kind)?.manifest === 'own'
+  );
+  const installPools = pools.filter(
+    pool => findKind(pool.kind)?.manifest === 'shared'
+  );
   const codexUsed = codexPools.length > 0 || settings.codex.enabled;
   const read = await manifestCheck(settings.manifest);
   const host = await runnerHostChecks(options);
@@ -294,15 +318,15 @@ export const runnerDoctor = async (services, nodeId, options) => {
   if (read.manifest) {
     const manifest = read.manifest;
 
-    if (manifest.kinds.includes('claude')) {
+    if (manifest.kinds.includes(claudeKind.id)) {
       const installed = await installChecks(manifest, options);
 
       checks.push(...installed);
     }
 
     if (
-      manifest.kinds.includes('github') ||
-      pools.some(pool => pool.kind === 'github')
+      manifest.kinds.includes(githubKind.id) ||
+      pools.some(pool => pool.kind === githubKind.id)
     ) {
       const installed = await githubInstallChecks(manifest, {
         systemdDir: options.systemdDir ?? '/etc/systemd/system',
@@ -333,6 +357,8 @@ export const runnerDoctor = async (services, nodeId, options) => {
 
     checks.push(...codex);
   }
+
+  checks.push(...unknownKindChecks(pools));
 
   return { checks, ok: checks.every(item => item.ok) };
 };

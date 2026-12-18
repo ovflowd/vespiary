@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { readTail } from '#core/fs.mjs';
 
-import { STARTUP_GRACE_MS } from '../constants.mjs';
+import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';
 import { kindOptions } from '../kinds.mjs';
 import { renderArgsEnv } from '../units.mjs';
 import { ALIVE, CODEX_UNIT, MCP_TOKEN_ENV } from './constants.mjs';
@@ -12,6 +12,7 @@ import { codexLayout, codexLoginUnit, codexUnit } from './manifest.mjs';
 import { isAuthError, readServerLog } from './status.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { LoginOutcome } from './login-state.mjs' */
 /**
  * @import {
  *   CodexManifest,
@@ -25,15 +26,6 @@ import { isAuthError, readServerLog } from './status.mjs';
  */
 
 /** @typedef {ReturnType<typeof codexLayout>} CodexLayout */
-/** @typedef {import('./login-state.mjs').LoginOutcome} LoginOutcome */
-
-/** A unit systemd does not know, or that never ran. */
-const INACTIVE = {
-  activeState: 'inactive',
-  subState: 'dead',
-  mainPid: 0,
-  result: 'success',
-};
 
 /**
  * Why a running instance is degraded when its log says nothing: Vespiary
@@ -371,7 +363,7 @@ const reconcileInstance = async (ctx, deps, input) => {
     });
   }
 
-  const unit = units.get(codexUnit(slot.n)) ?? INACTIVE;
+  const unit = units.get(codexUnit(slot.n)) ?? INACTIVE_UNIT;
   /** @type {LoginOutcome} */
   let login = SIGNED_OUT;
 
@@ -379,7 +371,7 @@ const reconcileInstance = async (ctx, deps, input) => {
     login = await settleLogin(deps, {
       slot,
       layout,
-      unit: units.get(codexLoginUnit(slot.n)) ?? INACTIVE,
+      unit: units.get(codexLoginUnit(slot.n)) ?? INACTIVE_UNIT,
       now,
     });
   }

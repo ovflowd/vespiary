@@ -1,34 +1,13 @@
 import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
 
 import { KV_ALERTS_KEY, KV_NAMESPACE } from './constants.mjs';
-import { RUNNER_KINDS } from './kinds.mjs';
+import { findKind } from './kinds.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RunnerPool } from './types.d.ts' */
 
 /** States in which a pool that should run is not serving sessions. */
 const DOWN_STATES = new Set(['down', 'failed', 'degraded', 'not-installed']);
-
-/**
- * What each GitHub pool problem says, raised once and cleared once; `{pool}`
- * is the pool's name. The text names the pool only: GitHub's messages stay
- * on the dashboard.
- *
- * @type {Record<string, string>}
- */
-const GITHUB_PROBLEMS = {
-  register:
-    'GitHub runner pool {pool} cannot register runners; see vespiary runners show {pool}.',
-  offline:
-    'A runner of GitHub pool {pool} has been offline on GitHub while idle for over two minutes.',
-  version:
-    'The runner version of GitHub pool {pool} stops getting jobs within 14 days.',
-  cleanup:
-    'A slot of GitHub pool {pool} failed its cleanup after a job and is out of service; check it, then run vespiary runners restart {pool}.',
-  disk: 'Free disk on the node of GitHub pool {pool} is below its floor; no new runners start.',
-  visibility:
-    'GitHub pool {pool} is blocked: its scope admits repositories it may not serve (public or internal); idle runners were removed.',
-};
 
 /**
  * Appends a runner alert. Its text names the pool, node and state only:
@@ -78,16 +57,19 @@ const isDown = (pool, now, downAfter) => {
  */
 const downText = pool => {
   const { state, busy = 0 } = pool.status;
-  const kind = RUNNER_KINDS[pool.kind];
-  const work = pool.kind === 'github' ? 'job(s)' : 'session(s)';
+  const kind = findKind(pool.kind);
   const sessions =
-    kind?.shape === 'standalone' ? '' : ` (${busy} ${work} still running)`;
+    !kind || kind.shape === 'standalone'
+      ? ''
+      : ` (${busy} ${kind.work}(s) still running)`;
 
   return `Runner pool ${pool.name} is ${state}${sessions}; ${kind?.serves ?? 'its sessions wait'}.`;
 };
 
 /**
- * Raises each problem of a GitHub pool once, and says once when it is gone.
+ * Raises each problem its kind names for a pool once (GitHub: cannot
+ * register, offline, version, cleanup, disk, visibility), and says once
+ * when it is gone.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
@@ -95,21 +77,27 @@ const downText = pool => {
  * alerts raised so far (changed in place) and the time
  * @returns {Promise<boolean>} Whether any alert was raised or cleared
  */
-const watchGithubPool = async (ctx, pool, { raised, now }) => {
+const watchProblems = async (ctx, pool, { raised, now }) => {
+  const known = findKind(pool.kind)?.problems;
+
+  if (!known) {
+    return false;
+  }
+
   const status = /** @type {Record<string, any>} */ (pool.status);
   const problems = new Set(
     Array.isArray(status.problems) ? status.problems : []
   );
   let changed = false;
 
-  for (const [problem, text] of Object.entries(GITHUB_PROBLEMS)) {
+  for (const [problem, text] of Object.entries(known.texts)) {
     const key = `${pool.id}:${problem}`;
     const active = pool.desired !== 'stopped' && problems.has(problem);
 
     if (active && raised[key] === undefined) {
       await raise(ctx, pool, {
         level: 'warn',
-        kind: `runner.github.${problem}`,
+        kind: `${known.alert}.${problem}`,
         text: text.replaceAll('{pool}', pool.name),
       });
       raised[key] = now;
@@ -117,8 +105,8 @@ const watchGithubPool = async (ctx, pool, { raised, now }) => {
     } else if (!active && raised[key] !== undefined) {
       await raise(ctx, pool, {
         level: 'info',
-        kind: 'runner.github.recovered',
-        text: `GitHub pool ${pool.name}: ${problem} resolved.`,
+        kind: `${known.alert}.recovered`,
+        text: `${known.noun} ${pool.name}: ${problem} resolved.`,
       });
       delete raised[key];
       changed = true;
@@ -164,7 +152,7 @@ const watchDown = async (ctx, pool, { raised, now, downAfter, repeat }) => {
   const down = isDown(pool, now, downAfter);
   const last = raised[pool.id];
   // Kinds that do not repeat alert once, then again only on recovery.
-  const again = RUNNER_KINDS[pool.kind]?.repeatAlerts !== false;
+  const again = findKind(pool.kind)?.repeatAlerts !== false;
 
   if (down && (last === undefined || (again && now - last >= repeat))) {
     await raise(ctx, pool, {
@@ -227,8 +215,8 @@ export const watchRunners = async ctx => {
     changed = changed || flipped;
   }
 
-  for (const pool of pools.filter(item => item.kind === 'github')) {
-    const flipped = await watchGithubPool(ctx, pool, { raised, now });
+  for (const pool of pools) {
+    const flipped = await watchProblems(ctx, pool, { raised, now });
 
     changed = changed || flipped;
   }

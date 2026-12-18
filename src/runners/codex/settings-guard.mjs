@@ -1,9 +1,9 @@
 import { conflict } from '#core/errors.mjs';
 
-/** @import { Services } from '#services/types.d.ts' */
+import { liveSlots } from '../kinds.mjs';
+import { codexKind } from './kind.mjs';
 
-/** Instance states in which a Codex server may be in the middle of turns. */
-const LIVE_STATES = new Set(['starting', 'running', 'degraded', 'stopping']);
+/** @import { Services } from '#services/types.d.ts' */
 
 /**
  * Whether a write to the `runners` section turns Codex runners off: a
@@ -48,14 +48,10 @@ export const refuseCodexOffWhileLive = async (services, write) => {
   const pools = await services.runners.listPools();
   let live = 0;
 
-  for (const pool of pools) {
-    if (pool.kind !== 'codex') {
-      continue;
-    }
-
+  for (const pool of pools.filter(item => item.kind === codexKind.id)) {
     const slots = await services.runners.listSlots(pool.id);
 
-    live += slots.filter(slot => LIVE_STATES.has(slot.status.state)).length;
+    live += liveSlots(pool.kind, slots);
   }
 
   if (live > 0) {

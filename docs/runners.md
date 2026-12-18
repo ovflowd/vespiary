@@ -88,8 +88,9 @@ vespiary runners start claude-<node name>
 vespiary runners doctor
 ```
 
-A pool starts `stopped`. `--label` names the runners on claude.ai (default: the pool name);
-`--no-mcp` keeps sessions off Vespiary's MCP server; `--option key=value` sets a kind option:
+A pool starts `stopped`. `--label` names the runners on claude.ai (default: the pool name), one
+word of letters, digits and `._/:@%+=,-`; `--no-mcp` keeps sessions off Vespiary's MCP server;
+`--option key=value` sets a kind option, and `--option key=` puts one back to its default:
 
 | Option             | Default | What it does                                                                                     |
 | ------------------ | ------- | ------------------------------------------------------------------------------------------------ |
@@ -112,8 +113,10 @@ A pool starts `stopped`. `--label` names the runners on claude.ai (default: the 
 | `vespiary runners stop <pool>/<n>`  | Ends that slot's session now, after a confirmation                                                                 |
 | `vespiary runners rm <pool>`        | Removes a stopped pool and revokes its slots' MCP tokens. `--delete-secret` also deletes the stored secret         |
 
-The dashboard's **Runners** page has the same actions, with the same confirmations. Every action is
-audited (`runner.pool.add|set|rm`, `runner.start|stop|restart|drain`, `runner.secret.set`).
+The dashboard's **Runners** page has the same actions, with the same confirmations, and adds and
+configures pools of every kind (**Add pool**, **Configure**) as `runners add` and `runners set` do.
+Every action is audited (`runner.pool.add|set|rm`, `runner.start|stop|restart|drain`,
+`runner.secret.set`).
 
 After a reboot, the daemon starts the pools whose desired state is `running`. Slots are never
 restarted: a work order works once.
@@ -207,14 +210,22 @@ All admin only:
 | Route                                                          | What                                                                                                                                     |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /runners`, `GET /runners/:pool`                           | Pools with their slots, warnings, whether each is on the answering node (`local`), and the kinds; one GitHub pool also has its last jobs |
-| `POST /runners`, `PATCH /runners/:pool[?force=true]`           | Add or change a pool; shrinking a Codex pool answers 409 without `force`                                                                 |
-| `PUT /runners/:pool/secret`                                    | Replace the environment secret                                                                                                           |
+| `POST /runners`, `PATCH /runners/:pool[?force=true]`           | Add or change a pool; an option set to `null` takes its default; shrinking a Codex pool answers 409 without `force`                      |
+| `PUT /runners/:pool/secret`                                    | Replace the pool's secret                                                                                                                |
 | `POST /runners/:pool/start\|stop\|restart\|drain`              | `{ "slot"?: n, "force"?: true }`; an action that ends live work answers 409 without `force`                                              |
 | `DELETE /runners/:pool[?deleteSecret=true]`                    | Remove a stopped pool (a GitHub pool once none of its registrations is left)                                                             |
 | `GET /runners/:pool/logs[?slot=n&lines=n]`                     | The end of a log, on the pool's node; a GitHub pool needs `slot`                                                                         |
 | `GET /runners/doctor`                                          | This node's install, units, secret and health                                                                                            |
 | `POST /runners/:pool/pair`                                     | Codex: `{ "slot"?: n }`, a pairing code shown once (`cache-control: no-store`)                                                           |
 | `POST /runners/:pool/login`, `GET /runners/:pool/login?slot=n` | Codex: start an instance's device-code sign-in, or read where it is                                                                      |
+
+Each kind in `kinds` says how its pools behave, so clients need no branch on its id: what a slot is
+called (`unit`) and runs (`work`), which slot states hold live work (`liveStates`), which actions
+end it (`endingActions`) and in what words (`ending`, with `{n}` for the count), what removing or
+shrinking a pool does (`removal`, `shrinkResets`), what its secret is (`secret`, or null), whether
+its sessions may get MCP (`mcp`) and whether the settings keep it off (`enabled`). A pool of a kind
+the answering Vespiary does not know, from a newer member of the cluster, is still listed, without
+warnings; actions on it answer 400, and it can be removed once stopped.
 
 ## Coder (Azure VM)
 
@@ -342,7 +353,9 @@ these units yet.
    needs the runner permission above next to whatever its jobs use, and `vespiary runners doctor`
    and the first registration name the permission when it is missing. The pool stores the
    account's id, uses a new secret as soon as the account has one, and the account cannot be
-   removed while a pool uses it.
+   removed while a pool uses it. On the dashboard, the Runners page's **Add pool** and
+   **Configure** pick the account from those under Integrations → Git, and Integrations → CI
+   tests a pool's credential and permissions.
 
 The daemon downloads `actions-runner-linux-<arch>-<version>.tar.gz`, the newest GitHub offers the
 scope, refuses it unless its SHA-256 matches the one GitHub's `downloads` endpoint lists, and keeps
@@ -493,9 +506,6 @@ check.
   filesystem. Put `<root>` (default `/var/lib/vespiary-runners`) on a filesystem of its own, or
   use XFS project quotas on `<root>/ci/slots` and `<root>/ci/home` yourself.
 - **Docker mode per pool.** `--docker` is chosen at install time for every slot of the node.
-- **Adding and configuring pools on the dashboard.** The Runners page shows GitHub pools, their
-  runners and jobs, and drains, stops and clears faults; adding a pool and changing its scope,
-  labels, limits or credential is CLI only (`vespiary runners add|set`), as for Claude pools.
 - **Autoscaling** with the runner scale set API, a preview API with only a Go client.
 - **Untested:** everything against real GitHub (JIT registration, the labels GitHub adds, whether
   DELETE refuses a busy runner, the deprecations endpoint), the units and the cleanup on a real

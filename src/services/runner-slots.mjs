@@ -1,3 +1,5 @@
+import { ALIVE_UNIT_STATES } from '#runners/constants.mjs';
+
 import { fromJson, num, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -36,10 +38,9 @@ export const slotsInUse = async ({ store }, nodeId) => {
     `SELECT s.status FROM runner_slots s JOIN runner_pools p ON p.id = s.pool_id WHERE p.node_id = ?`,
     [nodeId]
   );
-  const alive = new Set(['active', 'activating', 'deactivating', 'reloading']);
 
   return rows.filter(row =>
-    alive.has(String(fromJson(row.status, {}).activeState))
+    ALIVE_UNIT_STATES.has(String(fromJson(row.status, {}).activeState))
   ).length;
 };
 

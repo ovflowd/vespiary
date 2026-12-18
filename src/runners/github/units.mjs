@@ -2,11 +2,10 @@ import { invalid } from '#core/errors.mjs';
 
 import { RUNNERS_SLICE } from '../constants.mjs';
 import { runnerLayout } from '../manifest.mjs';
+import { DOCS, METADATA_DENY } from '../units.mjs';
 import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
 
 /** @import { RunnerManifest } from '../types.d.ts' */
-
-const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
 
 /**
  * Where root puts a slot start's JIT config or registration for the slot
@@ -14,14 +13,6 @@ const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
  * reads.
  */
 export const CI_START_DIR = '/run/vespiary-ci';
-
-/**
- * Link-local addresses, the cloud metadata services (169.254.169.254) and
- * Azure's wire server (168.63.129.16): a job must not reach instance
- * credentials.
- */
-export const CI_ADDRESS_DENY =
-  'IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16';
 
 /**
  * The GitHub part of an install, or an error when there is none.
@@ -99,7 +90,7 @@ export const renderCiUnit = manifest => {
     `MemoryMax=${github.memoryMax}`,
     `CPUQuota=${github.cpuQuota}`,
     'TasksMax=4096',
-    CI_ADDRESS_DENY,
+    METADATA_DENY,
     'NoNewPrivileges=yes',
     'PrivateTmp=yes',
     'RestrictSUIDSGID=yes',
@@ -147,7 +138,7 @@ export const renderCiUserSliceDropIn = manifest => {
     '[Slice]',
     `MemoryMax=${github.memoryMax}`,
     `CPUQuota=${github.cpuQuota}`,
-    CI_ADDRESS_DENY,
+    METADATA_DENY,
     `SocketBindDeny=tcp:${manifest.daemonPort}`,
     '',
   ].join('\n');

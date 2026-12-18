@@ -2,21 +2,28 @@ import { join } from 'node:path';
 
 import { reconcileCodexPool } from './codex/reconciler.mjs';
 import { sweepCodexInstances } from './codex/reset.mjs';
-import { STARTUP_GRACE_MS } from './constants.mjs';
+import {
+  ALIVE_UNIT_STATES,
+  INACTIVE_UNIT,
+  LIVE_SLOT_STATES,
+  STARTUP_GRACE_MS,
+} from './constants.mjs';
 import { createGithubReconciler } from './github/reconcile.mjs';
-import { kindOptions, runnerKind } from './kinds.mjs';
+import { findKind, kindOptions, runnerKind } from './kinds.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from './manifest.mjs';
 import { renderOrchestratorEnv, renderSlotEnv } from './units.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
+ *   CodexManifest,
  *   PoolStatus,
  *   Probe,
  *   ReconcilerDeps,
  *   RunnerManifest,
  *   RunnerPool,
  *   RunnerSlot,
+ *   RunnersSettings,
  *   SlotStatus,
  *   UnitState,
  * } from './types.d.ts'
@@ -24,17 +31,6 @@ import { renderOrchestratorEnv, renderSlotEnv } from './units.mjs';
 
 /** The longest untrusted vendor text kept in a status. */
 const MAX_VENDOR_TEXT = 500;
-
-/** A unit systemd does not know, or that never ran. */
-const INACTIVE = {
-  activeState: 'inactive',
-  subState: 'dead',
-  mainPid: 0,
-  result: 'success',
-};
-
-/** Unit states in which the process exists or is about to. */
-const ALIVE = new Set(['active', 'activating', 'deactivating', 'reloading']);
 
 /** The status of a pool on a node without the install. */
 const NOT_INSTALLED = {
@@ -44,7 +40,7 @@ const NOT_INSTALLED = {
 };
 
 /** Slot states that hold, or are about to hold, a session. */
-const LIVE = new Set(['busy', 'starting', 'stopping']);
+const LIVE = new Set(/** @type {readonly string[]} */ (LIVE_SLOT_STATES));
 
 /**
  * Advisory Claude Code settings seeded into every session's config. A
@@ -108,7 +104,7 @@ const slotState = (unit, seen) => {
  * @returns {string} The state
  */
 export const poolState = (pool, seen) => {
-  const alive = ALIVE.has(seen.unit.activeState) || seen.busy > 0;
+  const alive = ALIVE_UNIT_STATES.has(seen.unit.activeState) || seen.busy > 0;
 
   if (seen.unit.activeState === 'failed') {
     return 'failed';
@@ -437,7 +433,7 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
   const slotStatuses = [];
 
   for (const slot of known) {
-    const unit = states.get(slotUnit(slot.n)) ?? INACTIVE;
+    const unit = states.get(slotUnit(slot.n)) ?? INACTIVE_UNIT;
     const status = await reconcileSlot(ctx, deps, {
       pool,
       manifest,
@@ -449,7 +445,7 @@ const reconcilePool = async (ctx, deps, pool, manifest) => {
     slotStatuses.push({ n: slot.n, status });
   }
 
-  const unit = states.get(orchestrator) ?? INACTIVE;
+  const unit = states.get(orchestrator) ?? INACTIVE_UNIT;
   const now = ctx.clock.now();
   const applied = await driveOrchestrator(deps, pool, { unit, now });
   const probe = await probeIfActive(deps, unit, healthPort);
@@ -490,6 +486,12 @@ const readOrWarn = async (log, read, needed) => {
 };
 
 /**
+ * @typedef {{ manifest: RunnerManifest | null,
+ * codexManifest: CodexManifest | null, settings: RunnersSettings,
+ * ready: Set<number> }} TickInput
+ */
+
+/**
  * Reconciles this node's runner pools with systemd every tick: writes the
  * files the units and the hook read, starts and stops units toward the
  * desired state, mints each idle slot's MCP token, probes `/healthz`, and
@@ -509,6 +511,47 @@ export const createReconciler = (ctx, deps) => {
   const reconcileGithub = createGithubReconciler(ctx, deps, NOT_INSTALLED);
 
   /**
+   * A Claude pool, from the shared install.
+   *
+   * @param {RunnerPool} pool - The pool
+   * @param {TickInput} seen - What the tick read
+   * @returns {Promise<void>}
+   */
+  const claude = (pool, { manifest }) =>
+    reconcilePool(ctx, deps, pool, manifest);
+
+  /**
+   * A Codex pool, from its own install and the instances ready to use.
+   *
+   * @param {RunnerPool} pool - The pool
+   * @param {TickInput} seen - What the tick read
+   * @returns {Promise<void>}
+   */
+  const codex = (pool, { codexManifest, settings, ready }) =>
+    reconcileCodexPool(ctx, deps, {
+      pool,
+      manifest: codexManifest,
+      enabled: settings.codex.enabled,
+      ready,
+    });
+
+  /**
+   * A GitHub Actions pool, from the shared install.
+   *
+   * @param {RunnerPool} pool - The pool
+   * @param {TickInput} seen - What the tick read
+   * @returns {Promise<void>}
+   */
+  const github = (pool, { manifest }) => reconcileGithub(pool, manifest);
+
+  /**
+   * How each kind's pools are reconciled, by kind id.
+   *
+   * @type {Record<string, (pool: RunnerPool, seen: TickInput) => Promise<void>>}
+   */
+  const RECONCILERS = { claude, codex, github };
+
+  /**
    * Reconciles every pool of this node once; one failing pool does not
    * stop the others.
    *
@@ -517,7 +560,8 @@ export const createReconciler = (ctx, deps) => {
   const tick = async () => {
     const pools = await ctx.services.runners.listPools({ nodeId: ctx.nodeId });
     const settings = await ctx.services.settings.get('runners');
-    const codexPool = pools.find(pool => pool.kind === 'codex') ?? null;
+    const codexPool =
+      pools.find(pool => findKind(pool.kind)?.manifest === 'own') ?? null;
     // Read even with no Codex pool: a removed pool's instances still hold
     // its login until they are reset.
     const codexManifest = await readOrWarn(
@@ -542,7 +586,7 @@ export const createReconciler = (ctx, deps) => {
 
     let manifest = null;
 
-    if (pools.some(pool => pool.kind !== 'codex')) {
+    if (pools.some(pool => findKind(pool.kind)?.manifest === 'shared')) {
       manifest = await readOrWarn(
         log,
         () => deps.readManifest(settings.manifest),
@@ -550,20 +594,16 @@ export const createReconciler = (ctx, deps) => {
       );
     }
 
+    const seen = { manifest, codexManifest, settings, ready };
+
     for (const pool of pools) {
+      // A kind this Vespiary does not know is left to a member that does.
+      if (!Object.hasOwn(RECONCILERS, pool.kind)) {
+        continue;
+      }
+
       try {
-        if (pool.kind === 'codex') {
-          await reconcileCodexPool(ctx, deps, {
-            pool,
-            manifest: codexManifest,
-            enabled: settings.codex.enabled,
-            ready,
-          });
-        } else if (pool.kind === 'github') {
-          await reconcileGithub(pool, manifest);
-        } else {
-          await reconcilePool(ctx, deps, pool, manifest);
-        }
+        await RECONCILERS[pool.kind](pool, seen);
       } catch (error) {
         log.warn({ err: error, pool: pool.name }, 'runner reconcile failed');
       }

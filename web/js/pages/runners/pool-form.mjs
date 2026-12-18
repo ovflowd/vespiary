@@ -1,0 +1,179 @@
+import { confirmAction } from '../../components/dialog.mjs';
+import {
+  CheckField,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
+import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource, useSubmit } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { toast } from '../../lib/toast.mjs';
+import { kindView } from './kinds/index.mjs';
+import {
+  addBody,
+  changeBody,
+  restartText,
+  savePool,
+  usePoolDraft,
+} from './pool-draft.mjs';
+import { capitalized } from './slots.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { KindFieldsProps, RunnerKind } from './types.d.ts' */
+
+/**
+ * What a new pool needs that an existing one keeps: its kind, its node and
+ * its name.
+ *
+ * @param {KindFieldsProps & { kinds: RunnerKind[], nodes: any[] }} props
+ * - The form, its setters, the kinds that can be added and the runner nodes
+ * @returns {Markup} The fields
+ */
+const PlacementFields = ({ draft, set, kinds, nodes, errors }) =>
+  html`<${SelectField}
+      label="Kind"
+      value=${draft.kind}
+      onChange=${set('kind')}
+      options=${kinds.map(item => ({
+        value: item.id,
+        label: `${kindView(item.id).label}${item.experimental ? ' (experimental)' : ''}`,
+      }))}
+      hint=${kindView(draft.kind).hint}
+    />
+    <${SelectField}
+      label="Node"
+      value=${draft.node}
+      onChange=${set('node')}
+      options=${[
+        { value: '', label: 'Choose a node' },
+        ...nodes.map(node => ({ value: node.id, label: node.name })),
+      ]}
+      hint="Nodes with the runners capability. Install the slots there as root first (vespiary install runners)."
+      required=${true}
+      error=${errors.node}
+    />
+    <${TextField}
+      label="Name"
+      value=${draft.name}
+      onInput=${set('name')}
+      placeholder=${`${draft.kind}-<node name>`}
+      error=${errors.name}
+    />`;
+
+/**
+ * The fields every pool has: its size, its label where its kind shows one,
+ * and MCP access where its kind allows it.
+ *
+ * @param {KindFieldsProps} props - The form, its setters and the kind
+ * @returns {Markup} The fields
+ */
+const SizeFields = ({ draft, set, kind, errors }) =>
+  html`<div class="row">
+      <${TextField}
+        label=${`${capitalized(kind?.unit ?? 'slot')}s`}
+        type="number"
+        inputmode="numeric"
+        value=${draft.instances}
+        onInput=${set('instances')}
+        required=${true}
+        error=${errors.instances}
+        hint="At most what the node's install created."
+      />
+      ${
+        kindView(draft.kind).usesLabel
+          ? html`<${TextField}
+              label="Label"
+              value=${draft.label}
+              onInput=${set('label')}
+              placeholder=${draft.name || 'the pool name'}
+              error=${errors.label}
+              hint="How the runners appear where sessions start: one word, no spaces."
+            />`
+          : null
+      }
+    </div>
+    ${
+      kind?.mcp
+        ? html`<${CheckField}
+            label="Give sessions Vespiary's MCP server"
+            hint="As the runner role: jobs that follow their requests wait for your approval."
+            checked=${draft.mcp}
+            onChange=${set('mcp')}
+          />`
+        : null
+    }`;
+
+/**
+ * Adds a pool of any kind, or changes one: the fields every pool has, then
+ * its kind's options and credential. The CLI does the same with
+ * `vespiary runners add|set`.
+ *
+ * @param {{ pool: any, kinds: RunnerKind[], onDone: () => void }} props
+ * - The pool to change (null to add one), the kinds the API lists, and what
+ * to do once done
+ * @returns {Markup} The form
+ */
+export const PoolForm = ({ pool, kinds, onDone }) => {
+  const usable = kinds.filter(item => item.enabled || item.id === pool?.kind);
+  const fields = usePoolDraft(pool, usable[0]?.id ?? 'claude');
+  const { draft } = fields;
+  const nodes = useResource(signal => api.get('/nodes', { signal }), []);
+  /** @type {any[]} */
+  const runnerNodes = (nodes.data?.nodes ?? []).filter(
+    (/** @type {any} */ node) => (node.capabilities ?? []).includes('runners')
+  );
+  const kind = kinds.find(item => item.id === draft.kind);
+  const view = kindView(draft.kind);
+  const submit = useSubmit(async () => {
+    if (pool === null) {
+      await api.post('/runners', addBody(draft, view));
+      toast('Pool added, stopped until you start it.', 'ok');
+      onDone();
+
+      return;
+    }
+
+    const body = changeBody(draft, { view, mcp: Boolean(kind?.mcp), pool });
+    const secret = view.toSecret(draft);
+    const saved = await savePool(
+      { pool, body, secret },
+      { api, confirm: confirmAction, toast }
+    );
+    const restart = restartText(kind, pool, {
+      body,
+      secret: secret !== undefined,
+    });
+
+    if (saved) {
+      toast(`${pool.name} updated.`, 'ok');
+
+      if (restart) {
+        toast(restart, 'info');
+      }
+
+      onDone();
+    }
+  });
+  const props = { ...fields, pool, kind, errors: submit.errors };
+
+  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+    ${
+      pool === null
+        ? html`<${PlacementFields}
+            ...${props}
+            kinds=${usable}
+            nodes=${runnerNodes}
+          />`
+        : null
+    }
+    <${SizeFields} ...${props} />
+    <${view.Fields} ...${props} />
+    <${FormFooter}
+      busy=${submit.busy}
+      label=${pool === null ? 'Add pool' : 'Save'}
+      onCancel=${onDone}
+      error=${submit.error}
+    />
+  </form>`;
+};

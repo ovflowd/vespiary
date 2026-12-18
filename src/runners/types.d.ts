@@ -1,5 +1,9 @@
 import type { z } from 'zod';
 
+import type { Settings } from '#config/types.d.ts';
+import type { Services } from '#services/types.d.ts';
+import type { ModuleContext } from '#src/types.d.ts';
+
 import type { codexManifestSchema } from './codex/manifest.mjs';
 import type { DESIRED_STATES, RUNNER_ACTIONS } from './constants.mjs';
 import type { GithubDeps, GithubHostDeps } from './github/types.d.ts';
@@ -9,6 +13,7 @@ export type DesiredState = (typeof DESIRED_STATES)[number];
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 export type RunnerManifest = z.output<typeof manifestSchema>;
 export type CodexManifest = z.output<typeof codexManifestSchema>;
+export type RunnersSettings = Settings['runners'];
 
 /** What the reconciler last saw of a pool's vendor orchestrator. */
 export interface PoolStatus {
@@ -171,7 +176,7 @@ export interface InstallOptions {
   kinds: string[];
 }
 
-/** What a runner kind adds: its flags, options and health parsing. */
+/** What a runner kind adds: its flags, options and how its pools behave. */
 export interface RunnerKind {
   id: string;
   /** The provider whose CLI it runs, or null for a standalone kind. */
@@ -182,6 +187,13 @@ export interface RunnerKind {
    * `standalone`: each slot is one long-running server of its own (Codex).
    */
   shape: 'orchestrated' | 'standalone';
+  /**
+   * The manifest its install writes: `shared`, the one `vespiary install
+   * runners` keeps for every kind it installs (`runners.manifest`), or
+   * `own`, one of the kind's own (Codex: `--kind codex`,
+   * `runners.codex.manifest`).
+   */
+  manifest: 'shared' | 'own';
   /** What a pool that is down stops serving, for its alert. */
   serves: string;
   /** Whether `runner.down` repeats while a pool stays down. */
@@ -191,12 +203,71 @@ export interface RunnerKind {
   options: z.ZodType<Record<string, unknown>>;
   /** Whether its sessions may get Vespiary's MCP server. */
   mcp: boolean;
+  /** What one slot is called: `slot`, `instance`, `runner`. */
+  unit: string;
+  /** What runs in a slot, singular: `session`, `workflow job`. */
+  work: string;
+  /** Slot states that hold live work. */
+  liveStates: readonly string[];
+  /**
+   * The actions that end live work; `restart` also stands for a start of a
+   * failed pool, which restarts everything it runs.
+   */
+  endingActions: readonly RunnerAction[];
+  /** What the restart action is called for its pools. */
+  restartLabel: string;
+  /** Whether running pools pick changed options up only on a restart. */
+  restartForOptions: boolean;
+  /** Whether its logs are per slot only, with no pool-wide log. */
+  slotLogsOnly: boolean;
+  /**
+   * What its pool secret is, and whether a running pool reads a new one
+   * only when it restarts (Claude's orchestrator) instead of each time it
+   * uses it (GitHub's registrations); null when it takes none.
+   */
+  secret: { label: string; readAtStart: boolean } | null;
+  /** How its units sign in instead, when it takes no secret. */
+  signIn?: string;
+  /**
+   * What removing a pool does, for the confirmation; the CLI and the
+   * dashboard say what happens to a stored secret.
+   */
+  removal: string;
+  /** What a shrink does to the slots it drops, or null when nothing. */
+  shrinkResets: string | null;
+  /** Problems raised once and cleared once: `<alert>.<problem>`. */
+  problems?: { alert: string; noun: string; texts: Record<string, string> };
+  /**
+   * What ending live work does, for refusals and confirmations; `{n}` is
+   * how many slots hold it.
+   */
+  ending: string;
+  /** Why the runner settings keep its pools off, or null. */
+  disabled?(settings: RunnersSettings): string | null;
+  /** What its options loosen, for the pool's warnings. */
+  warnings?(options: Record<string, unknown>): string[];
+  /** Resolves what a pool's new fields refer to (a git account). */
+  resolveInput?<T extends { options?: Record<string, unknown> }>(
+    services: Pick<Services, 'git'>,
+    kind: string,
+    input: T
+  ): Promise<T>;
+  /** What a pool's detail adds, read on its node. */
+  details?(
+    ctx: ModuleContext,
+    pool: RunnerPool
+  ): Promise<Record<string, unknown>>;
   /** The vendor orchestrator's flags, for kinds that have one. */
   orchestratorArgs?(input: KindArgsInput): string[];
   /** One slot's flags, for kinds whose slots the vendor starts. */
   slotArgs?(input: KindArgsInput & { slot: number }): string[];
   /** Checks a secret before it is stored; throws `E_INVALID`. */
   checkSecret?(secret: string): void;
+  /**
+   * Refuses a change of options its pool cannot take now (GitHub: another
+   * scope or group while runners are registered under the old one).
+   */
+  checkChange?(pool: RunnerPool, options: Record<string, unknown>): void;
 }
 
 export interface KindArgsInput {

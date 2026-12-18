@@ -7,6 +7,7 @@ import {
   MAX_MESSAGE_CHARS,
   RUNNER_SCOPE_PREFIX,
 } from '#runners/constants.mjs';
+import { findKind } from '#runners/kinds.mjs';
 
 import { audit, clip, defineTool, isoTime, result } from './shared.mjs';
 
@@ -113,15 +114,22 @@ export const runnerTools = [
       const peers = [];
 
       for (const pool of pools) {
+        const kind = findKind(pool.kind);
+
+        // Only sessions with Vespiary's MCP server can read a message.
+        if (!kind?.mcp || !pool.mcpEnabled) {
+          continue;
+        }
+
         const slots = await call.services.runners.listSlots(pool.id);
 
         for (const slot of slots) {
           const address = `${pool.name}/${slot.n}`;
 
-          // A Codex instance is one long-running server: running is busy.
+          // A standalone slot is one long-running server: running is busy.
           const live =
             slot.status.state === 'busy' ||
-            (pool.kind === 'codex' && slot.status.state === 'running');
+            (kind.shape === 'standalone' && slot.status.state === 'running');
 
           if (live && address !== me.ref) {
             peers.push(address);

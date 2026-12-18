@@ -57,6 +57,15 @@ for (const driver of DRIVERS) {
         }),
         /invalid claude runner options/
       );
+      // The vendor gets the label as a flag of its own.
+      await assert.rejects(
+        t.services.runners.updatePool(pool.id, { label: 'Office runner' }),
+        /one word/
+      );
+      const labelled = await t.services.runners.updatePool(pool.id, {
+        label: ' office-1 ',
+      });
+      assert.equal(labelled.label, 'office-1');
     });
 
     it('adds a GitHub pool without MCP, checks its credential and counts live slots', async () => {
@@ -97,8 +106,15 @@ for (const driver of DRIVERS) {
       );
       const updated = await t.services.runners.updatePool(pool.id, {
         mcp: true,
+        options: { memory: '8G' },
       });
       assert.equal(updated.mcpEnabled, false);
+      assert.equal(updated.options.memory, '8G');
+      const cleared = await t.services.runners.updatePool(pool.id, {
+        options: { memory: null, group: null },
+      });
+      assert.equal('memory' in cleared.options, false, 'back to the install');
+      assert.equal(cleared.options.group, 'Default');
 
       const none = await t.services.runners.slotsInUse('n1');
       assert.equal(none, 0);

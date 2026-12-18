@@ -5,20 +5,24 @@ import { MAX_ID_LENGTH, MAX_TAIL_LINES } from '#api/constants.mjs';
 import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { readTail } from '#core/fs.mjs';
-import { addPoolSchema, updatePoolSchema } from '#services/runners.mjs';
+import { addPoolSchema, updatePoolSchema } from '#services/runner-schemas.mjs';
 
 import { codexLayout } from './codex/manifest.mjs';
-import {
-  CODEX_ROUTES,
-  refuseCodexSecret,
-  requireCodexEnabled,
-} from './codex/routes.mjs';
+import { CODEX_ROUTES } from './codex/routes.mjs';
 import { DEFAULT_LOG_LINES, RUNNER_ACTIONS } from './constants.mjs';
 import { runnerDoctor } from './doctor.mjs';
-import { KV_JOBS_PREFIX } from './github/constants.mjs';
-import { withAccount } from './github/credential.mjs';
-import { optionWarnings } from './github/options.mjs';
-import { kindOptions, RUNNER_KINDS } from './kinds.mjs';
+import {
+  endingText,
+  endsLiveWork,
+  findKind,
+  kindSummary,
+  liveSlots,
+  refuseSecret,
+  requireKindEnabled,
+  restarts,
+  RUNNER_KINDS,
+  runnerKind,
+} from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
 import { removePoolAndTokens } from './remove.mjs';
 
@@ -33,7 +37,7 @@ import { removePoolAndTokens } from './remove.mjs';
  *   RunnerPool,
  * } from './types.d.ts'
  */
-/** @import { GithubDeps, GithubHostDeps, GithubOptions } from './github/types.d.ts' */
+/** @import { GithubDeps, GithubHostDeps } from './github/types.d.ts' */
 
 /**
  * @typedef {ModuleContext & { probe: ProbeFn, deps: ReconcilerDeps,
@@ -72,6 +76,21 @@ const logsQuery = z.object({
 });
 
 /**
+ * What a pool's options loosen, by its kind. A pool of a kind this
+ * Vespiary does not know, or with options it no longer reads, still lists,
+ * with none.
+ *
+ * @param {RunnerPool} pool - The pool
+ * @returns {string[]} The warnings
+ */
+const poolWarnings = pool => {
+  const kind = findKind(pool.kind);
+  const options = kind?.options.safeParse(pool.options ?? {});
+
+  return options?.success ? (kind?.warnings?.(options.data) ?? []) : [];
+};
+
+/**
  * A pool with its slots, for the API, what its options loosen, and whether
  * it is on the node that answers: sign-in and pairing of a Codex instance
  * run there only.
@@ -83,16 +102,10 @@ const logsQuery = z.object({
  */
 const withSlots = async (ctx, pool) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
-  const warnings =
-    pool.kind === 'github'
-      ? optionWarnings(
-          /** @type {GithubOptions} */ (kindOptions(pool.kind, pool.options))
-        )
-      : [];
 
   return {
     ...pool,
-    warnings,
+    warnings: poolWarnings(pool),
     local: pool.nodeId === ctx.nodeId,
     slots: slots.map(({ tokenId: _tokenId, ...slot }) => slot),
   };
@@ -117,19 +130,13 @@ const listPools = async ctx => {
 
   return {
     pools: withAll,
-    kinds: Object.values(RUNNER_KINDS).map(kind => ({
-      id: kind.id,
-      title: kind.title,
-      experimental: kind.experimental,
-      shape: kind.shape,
-      enabled: kind.id !== 'codex' || settings.codex.enabled,
-      minVersion: kind.minVersion,
-    })),
+    kinds: Object.values(RUNNER_KINDS).map(kind => kindSummary(kind, settings)),
   };
 };
 
 /**
- * One pool with its slots.
+ * One pool with its slots, and what its kind adds to the detail (a GitHub
+ * pool's recent jobs).
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -139,17 +146,31 @@ const getPool = async (ctx, request) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const found = await ctx.services.runners.getPool(pool);
   const full = await withSlots(ctx, found);
+  const details = await findKind(found.kind)?.details?.(ctx, found);
 
-  if (found.kind !== 'github') {
-    return full;
+  return { ...full, ...details };
+};
+
+/**
+ * A pool's new fields with what they refer to resolved by its kind (a
+ * GitHub pool's git account, by label).
+ *
+ * @template {{ options?: Record<string, unknown> }} T
+ * @param {RunnersRouteContext} ctx - The route context
+ * @param {string} kind - The pool's kind
+ * @param {T} input - The fields given
+ * @returns {Promise<T>} The fields
+ */
+const resolveInput = async (ctx, kind, input) => {
+  const resolve = runnerKind(kind).resolveInput;
+
+  if (!resolve) {
+    return input;
   }
 
-  const jobs = await ctx.services.kv.get(
-    'runners',
-    `${KV_JOBS_PREFIX}${found.id}`
-  );
+  const resolved = await resolve(ctx.services, kind, input);
 
-  return { ...full, jobs: Array.isArray(jobs) ? jobs : [] };
+  return resolved;
 };
 
 /**
@@ -162,11 +183,13 @@ const getPool = async (ctx, request) => {
  */
 const addPool = async (ctx, request, reply) => {
   const body = validate(addPoolSchema, request.body, 'body');
+  const kind = runnerKind(body.kind);
+  const settings = await ctx.services.settings.get('runners');
 
-  refuseCodexSecret(body.kind, body.secret);
-  await requireCodexEnabled(ctx, body.kind, 'cannot add a Codex pool');
+  refuseSecret(kind, body.secret);
+  requireKindEnabled(kind, settings, `cannot add a ${kind.id} pool`);
 
-  const input = await withAccount(ctx.services, body.kind, body);
+  const input = await resolveInput(ctx, body.kind, body);
   const pool = await ctx.services.runners.addPool(input);
 
   await audit(ctx.services, request, {
@@ -186,10 +209,10 @@ const addPool = async (ctx, request, reply) => {
 };
 
 /**
- * Changes a pool's size, label, MCP access or options. Shrinking a Codex
- * pool stops the instances it drops and resets them, which signs them out
- * and forgets their paired devices, so it needs `?force=true`; the CLI
- * and the dashboard ask first.
+ * Changes a pool's size, label, MCP access or options. Shrinking a pool
+ * whose kind resets the slots it drops (Codex: signs them out and forgets
+ * their paired devices) needs `?force=true`; the CLI and the dashboard ask
+ * first.
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -200,9 +223,10 @@ const updatePool = async (ctx, request) => {
   const body = validate(updatePoolSchema, request.body, 'body');
   const { force } = validate(updateQuery, request.query, 'query');
   const found = await ctx.services.runners.getPool(pool);
+  const kind = runnerKind(found.kind);
 
   if (
-    found.kind === 'codex' &&
+    kind.shrinkResets !== null &&
     body.instances !== undefined &&
     body.instances < found.instances &&
     !force
@@ -210,12 +234,12 @@ const updatePool = async (ctx, request) => {
     const live = await liveSessions(ctx, found, undefined, body.instances);
 
     throw conflict(
-      `shrinking ${found.name} to ${body.instances} stops and resets instances ${body.instances + 1} to ${found.instances}: their ChatGPT login, paired devices and files are deleted${live > 0 ? `, and Codex turns running on ${live} of them end` : ''}`,
+      `shrinking ${found.name} to ${body.instances} stops and resets ${kind.unit}s ${body.instances + 1} to ${found.instances}: ${kind.shrinkResets}${live > 0 ? `, and the ${kind.work}s running on ${live} of them end` : ''}`,
       { live, confirm: 'force' }
     );
   }
 
-  const patch = await withAccount(ctx.services, found.kind, body);
+  const patch = await resolveInput(ctx, found.kind, body);
   const updated = await ctx.services.runners.updatePool(found.id, patch);
 
   await audit(ctx.services, request, {
@@ -228,59 +252,19 @@ const updatePool = async (ctx, request) => {
 };
 
 /**
- * How many live sessions a pool, a slot, or the slots above a size hold.
- * A Codex instance counts while its server runs, since it may be in the
- * middle of turns at any time.
+ * How many slots of a pool hold live work, by its kind: all of them, one,
+ * or those above a size.
  *
  * @param {RunnersRouteContext} ctx - The route context
  * @param {RunnerPool} pool - The pool
  * @param {number | undefined} slot - The slot, if one
  * @param {number} [above] - Only slots above this number
- * @returns {Promise<number>} The live sessions
+ * @returns {Promise<number>} The live slots
  */
 const liveSessions = async (ctx, pool, slot, above = 0) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
-  // A running Codex instance may be in the middle of turns at any time.
-  const states =
-    pool.kind === 'codex'
-      ? ['busy', 'starting', 'stopping', 'running', 'degraded']
-      : ['busy', 'starting', 'stopping'];
-  const live = slots.filter(
-    item =>
-      (slot === undefined || item.n === slot) &&
-      item.n > above &&
-      states.includes(item.status.state)
-  );
 
-  return live.length;
-};
-
-/**
- * Whether an action ends what is running. A stop always does. For Claude
- * pools nothing else does: sessions run in units of their own. A Codex
- * instance's turns run inside its server, so a drain (which stops it), a
- * restart, and a start of a failed pool (which restarts every instance)
- * end them too: the app-server lets them finish for up to five minutes,
- * the foreground mode ends them at once.
- *
- * @param {RunnerPool} pool - The pool
- * @param {string} action - The action
- * @returns {boolean} Whether it ends live work
- */
-export const endsLiveWork = (pool, action) => {
-  if (action === 'stop') {
-    return true;
-  }
-
-  if (pool.kind !== 'codex') {
-    return false;
-  }
-
-  return (
-    action === 'drain' ||
-    action === 'restart' ||
-    (action === 'start' && pool.status.state === 'failed')
-  );
+  return liveSlots(pool.kind, slots, { slot, above });
 };
 
 /**
@@ -293,12 +277,7 @@ export const endsLiveWork = (pool, action) => {
  * @returns {Error} The conflict to throw
  */
 const endingRefusal = (pool, { action, slot, live }) => {
-  const ends =
-    {
-      codex: `ends the Codex turns of ${live} running instance(s): the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once`,
-      github: `cancels ${live} running workflow job(s); GitHub marks them cancelled`,
-    }[pool.kind] ??
-    `ends ${live} live session(s); uncommitted work in them is lost`;
+  const ends = endingText(runnerKind(pool.kind), live);
   const target = slot ? `slot ${slot} of ${pool.name}` : pool.name;
 
   return conflict(`${ACTION_VERB[action]} ${target} ${ends}`, {
@@ -325,14 +304,18 @@ const act = async (ctx, request, reply) => {
   );
   const body = validate(actionBody, request.body, 'body');
   const pool = await ctx.services.runners.getPool(name);
-  const restart =
-    action === 'restart' ||
-    (action === 'start' && pool.status.state === 'failed');
+  const restart = restarts(pool, action);
   // A restart reaches every instance, whatever slot was named.
   const live = await liveSessions(ctx, pool, restart ? undefined : body.slot);
 
   if (action === 'start' || action === 'restart') {
-    await requireCodexEnabled(ctx, pool.kind, `cannot ${action} ${pool.name}`);
+    const settings = await ctx.services.settings.get('runners');
+
+    requireKindEnabled(
+      runnerKind(pool.kind),
+      settings,
+      `cannot ${action} ${pool.name}`
+    );
   }
 
   if (action === 'restart' && body.slot) {
@@ -376,7 +359,7 @@ const setSecret = async (ctx, request) => {
   const { secret } = validate(secretBody, request.body, 'body');
   const found = await ctx.services.runners.getPool(pool);
 
-  refuseCodexSecret(found.kind, secret);
+  refuseSecret(runnerKind(found.kind), secret);
 
   const updated = await ctx.services.runners.setSecret(found.id, secret);
 
@@ -425,7 +408,7 @@ const removePool = async (ctx, request, reply) => {
  * @returns {Promise<string>} The file
  */
 const logPath = async (settings, { pool, slot, deps }) => {
-  if (pool.kind === 'codex') {
+  if (runnerKind(pool.kind).manifest === 'own') {
     const manifest = await deps.readCodexManifest(settings.codex.manifest);
 
     if (!manifest) {
@@ -464,9 +447,11 @@ const readLogs = async (ctx, request) => {
   }
 
   const settings = await ctx.services.settings.get('runners');
-  if (found.kind === 'github' && query.slot === undefined) {
+  const kind = runnerKind(found.kind);
+
+  if (kind.slotLogsOnly && query.slot === undefined) {
     throw invalid(
-      'a GitHub Actions pool has a log per slot: pass <pool>/<slot>'
+      `a ${kind.id} pool has a log per ${kind.unit} only: pass <pool>/<n>`
     );
   }
 

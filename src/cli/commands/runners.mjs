@@ -1,20 +1,17 @@
 import { invalid } from '#core/errors.mjs';
-import { RUNNER_KIND_IDS } from '#runners/kinds.mjs';
+import { findKind, removalText, RUNNER_KIND_IDS } from '#runners/kinds.mjs';
 
 import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
 import { registerCodexRunnerCommands } from './runners-codex.mjs';
-import {
-  githubFlags,
-  printGithubPool,
-  printWarnings,
-} from './runners-github.mjs';
+import { githubFlags, printWarnings } from './runners-github.mjs';
 import { kindOptionValues, secretOption } from './runners-input.mjs';
-import { confirmEnding, patchPool } from './runners-live.mjs';
+import { confirmEnding, patchPool, restartNote } from './runners-live.mjs';
+import { POOL_COLUMNS, printPool } from './runners-print.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, CommandContext, Io } from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
 
 const POOL = 'pool name or id, or <pool>/<slot> for one slot';
 
@@ -36,75 +33,6 @@ const ACTIONS = /** @type {const} */ ([
 ]);
 
 /**
- * A pool's or slot's observed state.
- *
- * @param {any} row - The pool or slot
- * @returns {string} The state
- */
-const stateCell = row => row.status?.state ?? 'unknown';
-
-/**
- * How many sessions a pool serves.
- *
- * @param {any} row - The pool
- * @returns {number} The count
- */
-const busyCell = row => row.status?.busy ?? 0;
-
-/**
- * The runner id a slot's `/healthz` reported.
- *
- * @param {any} row - The slot
- * @returns {string} The id, or empty
- */
-const runnerCell = row => row.status?.runnerId ?? '';
-
-/** @type {Column[]} */
-const POOL_COLUMNS = [
-  { key: 'name' },
-  { key: 'kind' },
-  { key: 'node', from: 'nodeId' },
-  { key: 'desired' },
-  { key: 'state', get: stateCell },
-  { key: 'busy', get: busyCell, align: 'right' },
-  { key: 'slots', from: 'instances', align: 'right' },
-  { key: 'mcp', from: 'mcpEnabled', format: 'yesNo' },
-  { key: 'secret', from: 'hasSecret', format: 'yesNo' },
-];
-
-/** @type {Column[]} */
-const SLOT_COLUMNS = [
-  { key: 'slot', from: 'n', align: 'right' },
-  { key: 'desired' },
-  { key: 'state', get: stateCell },
-  { key: 'runner', get: runnerCell },
-  { key: 'seen', from: 'observedAt', format: 'time' },
-];
-
-/**
- * Whether Vespiary saw a Codex instance's sign-in succeed.
- *
- * @param {any} row - The instance
- * @returns {string} yes, no, or the last error
- */
-const signedInCell = row => {
-  if (row.status?.signedIn) {
-    return 'yes';
-  }
-
-  return row.status?.loginError ? 'failed' : 'no';
-};
-
-/** @type {Column[]} */
-const CODEX_COLUMNS = [
-  { key: 'instance', from: 'n', align: 'right' },
-  { key: 'desired' },
-  { key: 'state', get: stateCell },
-  { key: 'signed in', get: signedInCell },
-  { key: 'seen', from: 'observedAt', format: 'time' },
-];
-
-/**
  * Splits `<pool>/<slot>` into its parts.
  *
  * @param {string} target - The pool, or pool and slot
@@ -121,48 +49,20 @@ export const parseTarget = target => {
 };
 
 /**
- * Prints a pool and its slots.
+ * What to run after adding a Codex pool: sign an instance in, start, pair.
  *
- * @param {CommandContext} ctx - The command context
- * @param {any} pool - The pool
- * @returns {void}
+ * @param {string} name - The pool
+ * @returns {string} The commands
  */
-const printPool = (ctx, pool) => {
-  if (pool.kind === 'github') {
-    printGithubPool(ctx, pool);
+const codexNextSteps = name =>
+  `vespiary runners login ${name}/1, vespiary runners start ${name}, vespiary runners pair ${name}/1`;
 
-    return;
-  }
-
-  ctx.out.pairs([
-    ['name', pool.name],
-    ['id', pool.id],
-    ['kind', pool.kind],
-    ['node', pool.nodeId],
-    ['desired', pool.desired],
-    ['state', pool.status?.state ?? 'unknown'],
-    ['busy', pool.status?.busy ?? 0],
-    ['label', pool.label ?? pool.name],
-    ['mcp', pool.mcpEnabled ? 'yes' : 'no'],
-    ['secret', pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'],
-    ['options', JSON.stringify(pool.options)],
-  ]);
-
-  if (pool.status?.lastError) {
-    ctx.out.warn(`last error (from the runner): ${pool.status.lastError}`);
-  }
-
-  if (pool.kind === 'codex') {
-    ctx.out.warn(
-      'experimental: each instance is one ChatGPT login and its paired devices, not a pool of runners'
-    );
-    ctx.out.table(pool.slots ?? [], CODEX_COLUMNS, { empty: 'no instances' });
-
-    return;
-  }
-
-  ctx.out.table(pool.slots ?? [], SLOT_COLUMNS, { empty: 'no slots' });
-};
+/**
+ * What to run after `runners add`, by kind; others only start.
+ *
+ * @type {Map<string, (name: string) => string>}
+ */
+const NEXT_STEPS = new Map([['codex', codexNextSteps]]);
 
 /**
  * Registers `runners ls` and `show`.
@@ -189,8 +89,7 @@ const registerReads = (io, runners) => {
 
     ctx.out.result({ pools, kinds: body.kinds }, data =>
       ctx.out.table(data.pools, POOL_COLUMNS, {
-        empty:
-          'no runner pools (vespiary runners add claude|github --node <id>)',
+        empty: `no runner pools (vespiary runners add ${RUNNER_KIND_IDS.join('|')} --node <id>)`,
       })
     );
   });
@@ -283,24 +182,21 @@ const addPool = async (ctx, kind) => {
     instances,
     name: ctx.opts.name,
     label: ctx.opts.label,
-    mcp: kind === 'github' ? false : ctx.opts.mcp,
+    // Kinds without MCP (GitHub) store it off whatever is asked.
+    mcp: ctx.opts.mcp,
     secret,
     options: kindOptionValues(ctx) ?? {},
   });
 
   ctx.out.result(pool, data => {
-    ctx.out.success(`added ${data.name} (${data.instances} slots, stopped)`);
+    const unit = findKind(data.kind)?.unit ?? 'slot';
+    const next =
+      NEXT_STEPS.get(data.kind)?.(data.name) ??
+      `vespiary runners start ${data.name}`;
+
+    ctx.out.success(`added ${data.name} (${data.instances} ${unit}s, stopped)`);
     printWarnings(ctx, data);
-
-    if (data.kind === 'codex') {
-      ctx.out.line(
-        `  next: vespiary runners login ${data.name}/1, vespiary runners start ${data.name}, vespiary runners pair ${data.name}/1`
-      );
-
-      return;
-    }
-
-    ctx.out.line(`  next: vespiary runners start ${data.name}`);
+    ctx.out.line(`  next: ${next}`);
   });
 };
 
@@ -334,7 +230,10 @@ const registerChanges = (io, runners) => {
       intArg({ min: 1, max: 64 })
     )
     .option('--name <name>', 'pool name (default: <kind>-<node name>)')
-    .option('--label <label>', 'how the runners appear on claude.ai')
+    .option(
+      '--label <label>',
+      'how the runners appear on claude.ai: one word, no spaces'
+    )
     .option('--no-mcp', "don't give sessions Vespiary's MCP server")
     .option(
       '--secret <value>',
@@ -365,13 +264,20 @@ const registerSet = (io, runners) => {
     .command('set')
     .argument('<pool>', 'pool name or id')
     .option('--instances <n>', 'slots', intArg({ min: 1, max: 64 }))
-    .option('--label <label>', 'how the runners appear on claude.ai')
+    .option(
+      '--label <label>',
+      'how the runners appear on claude.ai: one word, no spaces'
+    )
     .option('--mcp <on|off>', "give sessions Vespiary's MCP server")
     .option(
       '--secret <value>',
       'replace the environment secret: -, @file or env:NAME'
     )
-    .option('--option <key=value>', 'a kind option (repeatable)', keyValue)
+    .option(
+      '--option <key=value>',
+      'a kind option (repeatable); key= puts it back to its default',
+      keyValue
+    )
     .option('--count <n>', 'GitHub: warm runners', intArg({ min: 1, max: 64 }))
     .description("change a pool's size, label, MCP access, options or secret");
 
@@ -393,17 +299,16 @@ const registerSet = (io, runners) => {
       );
     }
 
-    let body = null;
+    let body;
     let note = null;
 
     if (changes) {
-      const changed = await patchPool(ctx, client, pool, patch);
+      const changed = await patchPool(ctx, client, pool, { patch, secret });
 
       ({ body, note } = changed);
-    }
-
-    if (secret !== undefined) {
+    } else {
       body = await client.put(`/runners/${enc(pool)}/secret`, { secret });
+      note = restartNote(body, {}, true);
     }
 
     ctx.out.result(body, data => {
@@ -429,17 +334,21 @@ const registerRemove = (io, runners) => {
     .command('rm')
     .alias('remove')
     .argument('<pool>', 'pool name or id')
-    .option('--delete-secret', 'also delete the stored environment secret')
+    .option('--delete-secret', "also delete the pool's stored secret")
     .description('remove a stopped pool and revoke its MCP tokens');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, pool) => {
     const client = await ctx.client();
     const current = await client.get(`/runners/${enc(pool)}`);
+    // A kind this Vespiary does not know (a newer member's) names no secret.
+    const label = findKind(current.kind)?.secret?.label;
+    const secret =
+      current.hasSecret && label
+        ? ` The stored ${label} ${ctx.opts.deleteSecret ? 'is deleted too' : 'stays (--delete-secret deletes it)'}.`
+        : '';
 
     await ctx.confirm(
-      current.kind === 'codex'
-        ? `Remove runner pool ${pool}? Its node resets every instance: their ChatGPT logins, paired devices and files are deleted.`
-        : `Remove runner pool ${pool}?`
+      `Remove runner pool ${pool}? ${removalText(current.kind)}${secret}`
     );
 
     const query = ctx.opts.deleteSecret ? '?deleteSecret=true' : '';
