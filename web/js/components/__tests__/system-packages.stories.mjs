@@ -37,6 +37,12 @@ export const Available = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('rowheader', { name: 'tmux' })).toBeVisible();
+    // A table that scrolls sideways is out of a keyboard's reach: on a phone
+    // the versions wrap instead.
+    const wrap = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.table-wrap')
+    );
+    await expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth);
     canvas.getByRole('button', { name: 'Apply' }).click();
     await expect(args.onApply).toHaveBeenCalled();
   },
