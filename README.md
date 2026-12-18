@@ -121,7 +121,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/projects-import-dark.png">
-        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: one search over the repositories of every GitHub, GitLab and Gitea account and the file remotes, each result with its host's icon, visibility, default branch and last update">
+        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: one search over the repositories of every GitHub, GitLab and Gitea account and the file remotes, each result with its host's icon, visibility, default branch and last update, and a notice for the Gitea account whose token was refused">
       </picture>
     </td>
   </tr>
@@ -129,13 +129,27 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/nodes-dark.png">
-        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour, capabilities, and each node's Info, Update, Housekeeping and Files">
+        <img src="docs/assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their CPU, memory, disk, tunnel, labels, running jobs, CPU over the last hour, capabilities, and each node's Info, Update, Housekeeping, Files and Drain, plus Remove on satellites">
       </picture>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/runners-dark.png">
         <img src="docs/assets/screenshots/runners-light.png" alt="The Runners page: a claude.ai runner pool with two busy and one idle slot, and a GitHub Actions runner pool with its scope, runner group, labels and git account">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/people-dark.png">
+        <img src="docs/assets/screenshots/people-light.png" alt="The People page: a card for each person with their roles, aliases, description, permissions and chat identities, and under Dashboard passkeys each passkey with when it was last used, or an invite link still waiting">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/updates-dark.png">
+        <img src="docs/assets/screenshots/updates-light.png" alt="The Updates page: the updates available on each node, with an Update button for agent CLIs and the apt commands for system tools, and the system packages apt can upgrade on this node, with Apply, which asks for an approval, and the last system upgrade on another node">
       </picture>
     </td>
   </tr>
