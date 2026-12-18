@@ -18,6 +18,7 @@ import {
   findSqliteShell,
   runSqlitePeer,
   runSqliteShell,
+  startSqliteChurn,
 } from '#test/sqlite-peer.mjs';
 import { createTestStore } from '#test/stores.mjs';
 
@@ -35,6 +36,10 @@ const LINUX = process.platform === 'linux';
 const SQLITE_BUSY = 5;
 const HELD = { deleted: [], unlocked: [] };
 const COUNT = "SELECT count(*) AS n FROM kv WHERE namespace = 'test'";
+// While other processes opened and closed databases, reading /proc/locks
+// missed a lock of ours in up to one check in 50.
+const CHURNS = 4;
+const CHECKS_UNDER_CHURN = 500;
 const shell = await findSqliteShell();
 
 /**
@@ -147,6 +152,20 @@ describe("a SQLite store's hold on its files", { skip: !LINUX }, () => {
     const dropped = await inspectSqliteFiles(link);
 
     assert.deepEqual(dropped, { deleted: [], unlocked: ['test.db-shm'] });
+  });
+
+  it('sees the locks it holds while other processes take and drop theirs', async () => {
+    await using test = await createTestStore('sqlite');
+    await using _churn = await startSqliteChurn(
+      join(String(test.path), '..'),
+      CHURNS
+    );
+
+    for (let check = 0; check < CHECKS_UNDER_CHURN; check++) {
+      const files = await test.store.inspectFiles();
+
+      assert.deepEqual(files, HELD, `check ${check}`);
+    }
   });
 
   it('tightens the modes of all three files by path, keeping its locks', async () => {

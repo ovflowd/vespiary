@@ -14,8 +14,16 @@ export const SQLITE_FILE_MODE = 0o600;
 /** This process's open descriptors, as links to what each one holds. */
 export const PROC_FD_DIR = '/proc/self/fd';
 
-/** Every file lock on the host, with the pid that holds it. */
-export const PROC_LOCKS_FILE = '/proc/locks';
+/**
+ * This process's descriptors, each with the file locks taken through it.
+ */
+export const PROC_FDINFO_DIR = '/proc/self/fdinfo';
+
+/**
+ * A granted POSIX lock in a descriptor's fdinfo, as in
+ * `lock:\t1: POSIX  ADVISORY  READ <pid> <major>:<minor>:<inode> 128 128`.
+ */
+export const POSIX_LOCK_LINE = /^lock:\s+\d+:\s+POSIX\s/m;
 
 /** How Linux ends the link of a descriptor whose file was deleted. */
 export const DELETED_LINK_SUFFIX = ' (deleted)';

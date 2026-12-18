@@ -94,6 +94,12 @@ Each release's notes are its section of this file (see
   so a box no longer moves when its status changes, and on a wider screen the boxes of a group are
   all as tall as the tallest, with even spacing between the groups.
 
+- On a busy host, the daemon's check of its SQLite locks could log that it held no lock on
+  `vespiary.db` or `-shm`, and `vespiary doctor` and `GET /api/v1/status` report it, while it held
+  both: it read `/proc/locks`, which other processes' locks can shift mid-read so that it misses
+  one. It reads each of its own descriptors' locks from `/proc/self/fdinfo` now, which a lost lock
+  still fails.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

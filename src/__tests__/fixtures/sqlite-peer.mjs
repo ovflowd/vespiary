@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -6,9 +7,13 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const PEER_ENTRY = join(import.meta.dirname, 'sqlite-peer-entry.mjs');
+const CHURN_ENTRY = join(import.meta.dirname, 'sqlite-churn-entry.mjs');
 
 /** How long another program may take on the database. */
 const PEER_TIMEOUT_MS = 10_000;
+
+/** How long a churning program may run before it is killed anyway. */
+const CHURN_TIMEOUT_MS = 60_000;
 
 /**
  * @typedef {object} PeerOutcome
@@ -37,6 +42,75 @@ export const runSqlitePeer = async (path, action, sql = '') => {
   );
 
   return JSON.parse(stdout);
+};
+
+/**
+ * Starts a program that opens and closes SQLite databases of its own in
+ * `dir` in a loop, so POSIX locks on the host come and go while a test runs.
+ *
+ * @param {string} dir - Where its databases go
+ * @param {number} index - Which of several it is, to name its databases
+ * @returns {Promise<AsyncDisposable>} Stops it when disposed
+ */
+const startOneChurn = async (dir, index) => {
+  const child = spawn(process.execPath, [CHURN_ENTRY, dir, String(index)], {
+    env: { PATH: process.env.PATH ?? '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: CHURN_TIMEOUT_MS,
+  });
+
+  // Its first output, or its exit code if it ends before it gets that far.
+  const [first] = await Promise.race([
+    once(child.stdout, 'data'),
+    once(child, 'exit'),
+  ]);
+
+  if (!Buffer.isBuffer(first)) {
+    throw new Error(`the churning program exited with ${first}`);
+  }
+
+  return {
+    async [Symbol.asyncDispose]() {
+      const stopped = once(child, 'exit');
+
+      child.kill();
+      await stopped;
+    },
+  };
+};
+
+/**
+ * Starts `count` programs that open and close SQLite databases of their own
+ * in `dir` in a loop, so POSIX locks on the host come and go while a test
+ * runs. Several, since the kernel keeps its list of locks per CPU and only
+ * those listed before ours move our lines in `/proc/locks`.
+ *
+ * @param {string} dir - Where their databases go
+ * @param {number} count - How many to start
+ * @returns {Promise<AsyncDisposable>} Stops them all when disposed
+ */
+export const startSqliteChurn = async (dir, count) => {
+  const stack = new AsyncDisposableStack();
+  const starts = Array.from({ length: count }, (_, index) =>
+    startOneChurn(dir, index)
+  );
+  const started = await Promise.allSettled(starts);
+
+  for (const outcome of started) {
+    if (outcome.status === 'fulfilled') {
+      stack.use(outcome.value);
+    }
+  }
+
+  const failed = started.find(outcome => outcome.status === 'rejected');
+
+  if (failed) {
+    await stack.disposeAsync();
+
+    throw failed.reason;
+  }
+
+  return stack;
 };
 
 /**
