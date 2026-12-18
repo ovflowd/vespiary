@@ -102,7 +102,9 @@ describe('dashboard rights', () => {
       '/security',
       '/people',
       '/integrations/git',
+      '/integrations/runners',
       '/runners',
+      '/runners/ci',
       '/updates',
       '/setup/providers',
     ]) {
@@ -122,6 +124,11 @@ describe('dashboard rights', () => {
     );
     assert.ok(!paths(MEMBER).includes('/people'));
     assert.ok(paths(MEMBER).includes('/queue'));
+  });
+
+  it('lists runners under Integrations, not as a page of their own', () => {
+    assert.ok(paths(OWNER).includes('/integrations'));
+    assert.ok(!paths(OWNER).includes('/runners'));
   });
 
   it('keeps a person limited to some projects off the pages of every project', () => {

@@ -23,7 +23,6 @@ import { OverviewPage } from './pages/overview.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
 import { RequestsPage } from './pages/requests.mjs';
-import { RunnersPage } from './pages/runners.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
@@ -75,10 +74,15 @@ const ROUTES = [
   ['/approvals', 'Approvals', () => html`<${ApprovalsPage} />`],
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
-  ['/runners', 'Runners', () => html`<${RunnersPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
+  // The CI section became Runners, which holds every kind of pool.
+  [
+    '/integrations/ci',
+    'Integrations',
+    () => html`<${Redirect} to="/integrations/runners" />`,
+  ],
   [
     '/integrations/:section',
     'Integrations',
@@ -91,6 +95,16 @@ const ROUTES = [
     () => html`<${Redirect} to="/integrations/agents" />`,
   ],
   ['/git', 'Integrations', () => html`<${Redirect} to="/integrations/git" />`],
+  [
+    '/runners',
+    'Integrations',
+    () => html`<${Redirect} to="/integrations/runners" />`,
+  ],
+  [
+    '/runners/:rest',
+    'Integrations',
+    () => html`<${Redirect} to="/integrations/runners" />`,
+  ],
   ['/people', 'People', () => html`<${MessagingPage} />`],
   ['/messaging', 'People', () => html`<${Redirect} to="/people" />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],

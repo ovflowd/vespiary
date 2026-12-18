@@ -9,7 +9,6 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  PageHeader,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { splitFix } from '../lib/checks.mjs';
@@ -110,15 +109,16 @@ const PoolDialog = ({ form, kinds, close }) =>
   <//>`;
 
 /**
- * Runner pools of every kind on your nodes, each slot a user of its own.
- * What runner sessions ask for is untrusted, so jobs that follow their
- * requests wait for an approval. Kind-specific parts come from each kind's
- * view (`runners/kinds/`). GitHub pools pick their credential from the git
- * accounts on the Integrations page, which also tests it.
+ * Runner pools of every kind on your nodes, each slot a user of its own: the
+ * Runners section of the Integrations page. What runner sessions ask for is
+ * untrusted, so jobs that follow their requests wait for an approval.
+ * Kind-specific parts come from each kind's view (`runners/kinds/`). GitHub
+ * pools pick their credential from the git accounts in the Git section,
+ * which also tests it.
  *
- * @returns {Markup} The page
+ * @returns {Markup} The panel
  */
-export const RunnersPage = () => {
+export const RunnersPanel = () => {
   const runners = useResource(signal => api.get('/runners', { signal }), [], {
     events: ['runner.updated'],
     intervalMs: RUNNERS_REFRESH_MS,
@@ -143,10 +143,13 @@ export const RunnersPage = () => {
     void runners.reload();
   };
 
-  return html`<${PageHeader}
-      title="Runners"
-      description="Self-hosted runner pools on your nodes, of every kind: each slot runs as a user of its own. Jobs that follow a runner session's requests wait for your approval."
-    >
+  return html`<div class="stack">
+    <div class="row between">
+      <p class="muted">
+        Self-hosted runner pools on your nodes, of every kind: each slot runs as
+        a user of its own. Jobs that follow a runner session's requests wait for
+        your approval.
+      </p>
       <button
         type="button"
         class="primary"
@@ -154,7 +157,7 @@ export const RunnersPage = () => {
       >
         <${Icon} name="plus" />Add pool
       </button>
-    <//>
+    </div>
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
       loading=${runners.loading}
@@ -175,5 +178,6 @@ export const RunnersPage = () => {
       </div>
     <//>
     <${DoctorCard} />
-    <${PoolDialog} form=${form} kinds=${kinds} close=${close} />`;
+    <${PoolDialog} form=${form} kinds=${kinds} close=${close} />
+  </div>`;
 };

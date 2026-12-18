@@ -342,7 +342,7 @@ results. Satellites, whose store knows none of their jobs, only drop logs after 
 ### runners
 
 [Remote runners](runners.md). Pools themselves (node, size, secret, options) are not settings: add
-and change them with `vespiary runners` or on the Runners page.
+and change them with `vespiary runners` or under Integrations → Runners on the dashboard.
 
 | Setting                       | Default                            | What it does                                                                                                                                                                                                                                |
 | ----------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

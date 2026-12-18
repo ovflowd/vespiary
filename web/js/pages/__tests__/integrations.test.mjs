@@ -33,6 +33,7 @@ describe('Integrations page sections', () => {
   it('links each group to its section', () => {
     assert.equal(sectionOf('agent'), 'agents');
     assert.equal(sectionOf('file'), 'files');
+    assert.equal(sectionOf('ci'), 'runners');
     assert.equal(sectionOf('nope'), 'all');
     assert.equal(sectionPath('all'), '/integrations');
     assert.equal(sectionPath('chat'), '/integrations/chat');

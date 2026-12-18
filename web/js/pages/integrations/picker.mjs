@@ -24,8 +24,9 @@ const LOCAL_KINDS = new Set(['ollama', 'mlx']);
 
 /**
  * How to connect a kind whose form is elsewhere: GitHub Actions pools are
- * added on the Runners page once the slots are installed as root, and a
- * local runtime needs only a model.
+ * added in the Runners section once the slots are installed as root, and a
+ * local runtime needs only a model. The link to the section closes the
+ * dialog, which would otherwise stay open over it on the same page.
  *
  * @param {{ kind: any, onDone: () => void }} props - The kind and the close
  * handler
@@ -37,10 +38,13 @@ const AddedElsewhere = ({ kind, onDone }) =>
       kind.group === 'ci'
         ? html`<p>
             Install the runner slots on a node as root, then add the pool with
-            <strong>Add pool</strong> on the
-            <a href=${href('/runners')}>Runners</a> page, where it picks a
-            GitHub integration from the Git section or takes an App or token of
-            its own. Its slots, jobs and logs are there too.
+            <strong>Add pool</strong> in the
+            <a href=${href('/integrations/runners')} onClick=${onDone}
+              >Runners</a
+            >
+            section, where it picks a GitHub integration from the Git section or
+            takes an App or token of its own. Its slots, jobs and logs are there
+            too.
           </p>`
         : html`<p>
             ${kind.label} runs on each node. Set the model it serves, here or

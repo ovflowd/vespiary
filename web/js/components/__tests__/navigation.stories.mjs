@@ -102,3 +102,20 @@ export const FocusedCurrentPage = {
     await expect(getComputedStyle(link).outlineStyle).toBe('solid');
   },
 };
+
+/**
+ * Runners are a section of Integrations: a runner pool marks Integrations,
+ * and the sidebar has no Runners entry of its own.
+ *
+ * @type {StoryObj<typeof Navigation>}
+ */
+export const RunnersUnderIntegrations = {
+  beforeEach: () => open('/integrations/runners'),
+  play: async ({ canvasElement }) => {
+    await expect(currentLink(canvasElement)).toHaveTextContent('Integrations');
+    const labels = [...canvasElement.querySelectorAll('a')].map(link =>
+      link.textContent?.trim()
+    );
+    await expect(labels).not.toContain('Runners');
+  },
+};
