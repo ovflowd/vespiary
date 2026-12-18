@@ -23,7 +23,9 @@ describe('settings schema', () => {
       'security',
       'janitor',
       'runners',
+      'updates',
     ]);
+    assert.deepEqual(settings.updates, { advisories: true });
     assert.deepEqual(settings.instance, {
       name: 'vespiary',
       publicUrl: null,

@@ -311,7 +311,7 @@ export const withNodeLock = async (nodeId, work) => {
 
 /**
  * Forgets a node that left the cluster: its report, request, cancel mark,
- * cache and check.
+ * caches, check and the advisories its last alert named.
  * A request still pending is audited as cancelled; there is no node left to
  * undrain.
  *
@@ -333,7 +333,14 @@ export const forgetNode = async (services, nodeId) => {
     }
   }
 
-  for (const key of ['report', 'cancel', 'latest', 'check']) {
+  for (const key of [
+    'report',
+    'cancel',
+    'latest',
+    'check',
+    'advisories',
+    'advisory-alert',
+  ]) {
     await services.kv.delete(KV_NAMESPACE, `${key}:${nodeId}`);
   }
 

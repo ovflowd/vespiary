@@ -47,6 +47,8 @@ export type TimelineKind =
   | 'request'
   | 'paused'
   | 'resumed'
+  | 'security'
+  | 'security-resolved'
   | 'other';
 
 /** One of the events a timeline entry folds together. */

@@ -1,5 +1,6 @@
 import { jobTotal } from '#executor/capacity.mjs';
 
+import { advisoriesCheck } from './advisories.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
@@ -154,6 +155,10 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     satellite: config?.cluster.mode === 'satellite',
   });
   checks.push(...git);
+
+  const advisories = await advisoriesCheck(client, { up: daemon.up });
+
+  checks.push(advisories);
 
   if (daemon.settings && config) {
     checks.push(webauthnCheck(daemon.settings, config.listen));

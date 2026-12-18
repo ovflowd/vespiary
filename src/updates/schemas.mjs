@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  advisoriesSchema,
+  advisoryStatusSchema,
+} from './advisories/schemas.mjs';
 import { INSTALL_COMMAND } from './constants.mjs';
 
 /**
@@ -40,6 +44,7 @@ const itemSchema = z.strictObject({
   command: text(2000).nullable(),
   note: text(2000).nullable(),
   restartPending: z.boolean().optional(),
+  advisories: advisoriesSchema.optional(),
 });
 
 const resultSchema = z.strictObject({
@@ -95,6 +100,7 @@ const reportSchema = z.strictObject({
   items: z.array(itemSchema).max(50),
   last: resultSchema.nullable(),
   system: systemSchema.optional(),
+  advisories: advisoryStatusSchema.optional(),
 });
 
 /** What a satellite sends the primary every sync. */

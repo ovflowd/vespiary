@@ -14,6 +14,7 @@ import {
   janitorSchema,
   securitySchema,
 } from './sections/system.mjs';
+import { updatesSchema } from './sections/updates.mjs';
 
 /** @import { Settings, SettingsSection, ValuePath } from './types.d.ts' */
 
@@ -28,6 +29,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   security: securitySchema,
   janitor: janitorSchema,
   runners: runnersSchema,
+  updates: updatesSchema,
 });
 
 export const SETTINGS_SECTIONS = /** @type {SettingsSection[]} */ (

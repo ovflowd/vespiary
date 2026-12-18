@@ -368,6 +368,27 @@ describe('security, signer, janitor and MCP', () => {
     for (const item of items) {
       assert.match(all.stdout, new RegExp(`^${item.id}\\s`, 'm'));
     }
+    const security = await cli(['updates', 'ls', '--security'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.equal(security.code, 0, security.stderr);
+    assert.match(security.stdout, /no known security advisories/);
+    assert.match(
+      `${security.stdout}${security.stderr}`,
+      /could not check security advisories: api\.osv\.dev/,
+      'an offline lookup says so instead of failing'
+    );
+    const securityJson = await json(['updates', 'ls', '--security']);
+    assert.deepEqual(
+      securityJson.nodes[0].report.items,
+      [],
+      '--json keeps only components with advisories'
+    );
+    const both = await cli(['updates', 'ls', '--security', '--all'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(both.code, 0);
+    assert.match(both.stderr, /cannot be used with option '--all'/);
     const refused = await cli(['updates', 'apply', 'system:git', '--yes'], {
       env: { VESPIARY_SOCKET: d.socket },
     });

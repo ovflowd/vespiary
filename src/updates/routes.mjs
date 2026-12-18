@@ -13,6 +13,7 @@ import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 
+import { alertAdvisories } from './advisories/alerts.mjs';
 import { agentOf, busyJobs } from './apply.mjs';
 import { SYSTEM_PACKAGES_TARGET } from './constants.mjs';
 import { applyBody, checkBody, nodeParams, syncBody } from './schemas.mjs';
@@ -476,7 +477,10 @@ const syncUpdates = async (ctx, request) => {
   const seen = previous?.last?.requestId ?? null;
 
   if (body.report) {
-    await saveReport(ctx.services, { ...body.report, nodeId });
+    const report = { ...body.report, nodeId };
+
+    await saveReport(ctx.services, report);
+    await alertAdvisories(ctx, report);
   }
 
   const pending = await withNodeLock(nodeId, () =>

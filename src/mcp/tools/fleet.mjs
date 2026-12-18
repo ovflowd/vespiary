@@ -5,6 +5,7 @@ import { resolveProject } from '#git/grant.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { publicView } from '#services/git.mjs';
+import { securitySummary } from '#updates/advisories/view.mjs';
 import { getReport, getRequest } from '#updates/state.mjs';
 
 import { clip, defineTool, isoTime, result } from './shared.mjs';
@@ -222,8 +223,8 @@ export const fleetTools = [
     name: 'updates_status',
     title: 'Versions and updates',
     description:
-      'Per node: the agent CLIs, system tools and Vespiary versions it last reported, what is newer, and an update ' +
-      'pending or running on it.',
+      'Per node: the agent CLIs, system tools and Vespiary versions it last reported, what is newer, the known ' +
+      'security advisories of the installed versions (items[].advisories), and an update pending or running on it.',
     access: 'observe',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -255,6 +256,7 @@ export const fleetTools = [
       const lines = rows.map(
         row =>
           `- ${row.name} (${row.id}): Vespiary ${row.version}${row.report ? `, checked ${isoTime(row.report.checkedAt)}` : ', never checked'}` +
+          `${securitySummary(row.report)}` +
           `${row.request ? `, update of ${row.request.target} pending` : ''}`
       );
 

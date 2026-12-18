@@ -68,10 +68,11 @@ jobs run as (through the agent launcher when there is an agent user), and fails 
 role and bubblewrap cannot create a user namespace. It warns when commits are signed but authored as
 the default `vespiary@localhost`, whose signatures no forge verifies, and adds the [git
 checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
-key the host does not list (a profile whose key nothing can check is `info`, not a warning). On
-Linux it warns when the daemon holds no SQLite lock on its database, and fails when a file of it was
-deleted under the daemon. When the daemon does not answer, doctor checks a PostgreSQL store directly
-but never opens a SQLite one, since the daemon may still be running.
+key the host does not list (a profile whose key nothing can check is `info`, not a warning). It
+warns while an installed component has a [security advisory](updates.md#security-advisories) a
+newer version fixes. On Linux it warns when the daemon holds no SQLite lock on its database, and
+fails when a file of it was deleted under the daemon. When the daemon does not answer, doctor checks
+a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running.
 
 `vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
 connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
@@ -195,7 +196,8 @@ Most dashboard pages match the group of the same name. The others:
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there).
-- Updates: `updates ls|check|apply|cancel`.
+- Updates: `updates ls|check|apply|cancel`; its **Security only** is `updates ls --security`, which
+  keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--stderr` for the Stderr tab, `--setup` for Setup) and
   `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for

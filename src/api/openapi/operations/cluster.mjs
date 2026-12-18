@@ -142,7 +142,7 @@ const UPDATES = [
     tag: 'Updates',
     summary: 'List versions per node',
     description:
-      'Every node with its last report (the agent CLIs, system tools and Vespiary it runs, and what is newer) and its pending request.',
+      'Every node with its last report (the agent CLIs, system tools and Vespiary it runs, what is newer, and in `items[].advisories` the known security advisories of the installed versions, with `report.advisories` saying how that lookup went) and its pending request.',
     roles: READ,
   },
   {

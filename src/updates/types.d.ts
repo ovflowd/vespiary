@@ -1,6 +1,7 @@
 import type { InstallResult, InstallStep } from '#cli/types.d.ts';
 import type { CommandResult, RunOptions } from '#core/types.d.ts';
 
+import type { Advisory, AdvisoryStatus } from './advisories/types.d.ts';
 import type { PACKAGE_MANAGERS } from './constants.mjs';
 
 export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
@@ -43,6 +44,8 @@ export interface UpdateItem {
   note: string | null;
   /** Vespiary only: a newer version is on disk than the one running. */
   restartPending?: boolean;
+  /** Known advisories of the installed version, when it was looked up. */
+  advisories?: Advisory[];
 }
 
 export interface LatestVersion {
@@ -171,6 +174,8 @@ export interface NodeReport {
   last: ApplyResult | null;
   /** Absent from a node older than the root helper. */
   system?: SystemUpdates;
+  /** Absent from a node older than the advisory lookup. */
+  advisories?: AdvisoryStatus;
 }
 
 /** The system the updates module inspects and changes; tests stand in. */
@@ -188,6 +193,8 @@ export interface UpdatesDeps {
   fetchJson(url: string): Promise<unknown>;
   /** A GET that answers with any status, for sources with a rate limit. */
   fetchResponse(url: string): Promise<JsonResponse>;
+  /** A JSON POST with no credentials, for OSV's batch query. */
+  postJson(url: string, body: unknown): Promise<unknown>;
   run(
     command: string,
     args: string[],
