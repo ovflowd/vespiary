@@ -320,6 +320,10 @@ vespiary projects branches work octo/site
 vespiary projects import git:work octo/site --branch main --push --profile bot
 ```
 
+For trusted Git or Git-backed path projects, `vespiary projects set web reviewInstall true`
+enables [npm setup for read-only reviews](design/project-sources.md#security).
+Use `false` to restore the default. An explicit setup command takes precedence.
+
 The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
 URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything
 is created, unless the account can give jobs gh or glab, as for `git map set`). Token and OAuth

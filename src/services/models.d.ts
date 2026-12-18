@@ -135,6 +135,7 @@ export interface Project {
   source: string;
   defaultBranch: string | null;
   setupCommand: string | null;
+  reviewInstall?: boolean;
   pushBranches: boolean;
   labels: string[];
   providerOverrides: Record<string, unknown>;

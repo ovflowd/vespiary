@@ -9,6 +9,8 @@ approves. Reviews used to take 10 to 20 rounds; the cap is {{reviewRounds}} roun
 - **R00 is the full review.** The whole diff, every category at once (security, correctness, isolation, errors, tests,
   decisions); "list every blocker you find, not only the first"; for each blocker, search the diff for the same class
   of bug.
+- For BLOCKERs, queue a writable fix with the reviewed job as `parent_id` and omit `branch`. Review the new fix job
+  and use its branch for delivery. Run reviews with `mode: ro`.
 - **R01 and later verify.** Give the reviewer the previous BLOCKERs and the fix diff: it confirms each is fixed and
   reviews only lines changed since the last round. A new blocker is allowed only in changed lines (a regression) or
   when it is a security issue; anything else it finds in unchanged code is MINOR.

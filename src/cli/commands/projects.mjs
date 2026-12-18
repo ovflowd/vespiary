@@ -33,7 +33,7 @@ const PROJECT_COLUMNS = [
  * @returns {unknown} The typed value
  */
 const projectValue = (key, raw) => {
-  if (key === 'pushBranches') {
+  if (key === 'pushBranches' || key === 'reviewInstall') {
     return parseBoolean(raw);
   }
 

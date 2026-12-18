@@ -150,6 +150,9 @@ const folderWorkspace = async (context, job, project) => {
 
   const location = await locateFolder(context, project.source);
   if (!location) {
+    if (job.kind === 'review' && job.parentId) {
+      throw new PermanentJobError('review commit unavailable outside Git');
+    }
     if (job.mode === 'rw') {
       throw new PermanentJobError(
         `project ${project.name} is a plain folder, not a git repository: only read-only jobs can run there`

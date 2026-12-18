@@ -120,7 +120,10 @@ const registerAdd = (io, queue) => {
       'retries before parking',
       intArg({ min: 1, max: MAX_JOB_ATTEMPTS })
     )
-    .option('--review-of <job-id>', 'make this a review job of another job')
+    .option(
+      '--review-of <job-id>',
+      'review the recorded commit read-only (no --branch or --mode rw)'
+    )
     .description('enqueue a job');
 
   examples(add, [

@@ -622,6 +622,10 @@ daemon user's dotfiles, or start processes outside their own unit. Every job run
 user, though, so a job can read another job's files, including its token. A `path` project's setup
 command also runs as the agent user.
 
+Leave `reviewInstall` off for untrusted projects. The [optional npm install](design/project-sources.md#security)
+runs under the wrapper's user before the provider sandbox starts. It disables lifecycle
+scripts and restricts writes, but dependency URLs can still contact network services.
+
 Only the GitHub Actions runner units restrict setuid and setgid bits (`RestrictSUIDSGID=yes`). The
 daemon's unit can't: the daemon sets the setgid bit on the directories it shares with the agent
 user, so new entries keep its group, and under that setting the chmod fails and no isolated job

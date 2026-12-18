@@ -83,12 +83,23 @@ export const finalizeWorkspace = async (context, input) => {
     pushed: false,
     error: null,
   };
-  if (!workspace.isGit || !workspace.branch) {
+  if (!workspace.isGit) {
     return result;
   }
 
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   try {
+    if (!workspace.branch) {
+      const status = await context.run(
+        ['status', '--porcelain', '--untracked-files=normal'],
+        options
+      );
+      if (status.trim()) {
+        result.error =
+          'Detached HEAD has uncommitted changes that could not be saved to a branch';
+      }
+      return result;
+    }
     result.committed = await commitLeftovers(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();

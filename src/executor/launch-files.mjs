@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { MINUTE_MS } from '#core/constants.mjs';
-import { readTextFile, writeJsonAtomic } from '#core/fs.mjs';
+import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
@@ -15,10 +15,11 @@ import {
 import { chmodNoFollow } from './files.mjs';
 import { gitConfigEnv } from './git.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
+import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { Invocation } from '#providers/types.d.ts' */
-/** @import { Project } from '#services/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
 /**
  * @import {
  *   AgentEnvInput,
@@ -62,13 +63,27 @@ export const writeAgentFiles = async (runtime, item, invocation) => {
  * since it last succeeded there.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {{ jobId: string, project: Project, workspace: Workspace }} input
+ * @param {{ job: Job, project: Project, workspace: Workspace }} input
  * - The job, its project and workspace
  * @returns {Promise<LaunchSpec['setup']>} The setup, or null when there is
  * nothing to run
  */
-export const setupSpec = async (runtime, { jobId, project, workspace }) => {
-  const command = project.setupCommand;
+export const setupSpec = async (runtime, { job, project, workspace }) => {
+  const jobId = job.id;
+  let command = project.setupCommand;
+  if (
+    !command &&
+    project.reviewInstall === true &&
+    (project.sourceKind === 'git' || project.sourceKind === 'path') &&
+    workspace.isGit &&
+    job.kind === 'review' &&
+    job.mode === 'ro'
+  ) {
+    const locked = await pathExists(join(workspace.cwd, 'package-lock.json'));
+    if (locked) {
+      command = ['npm', ...REVIEW_ARGS].join(' ');
+    }
+  }
   if (!command) {
     return null;
   }
@@ -80,8 +95,13 @@ export const setupSpec = async (runtime, { jobId, project, workspace }) => {
     return null;
   }
 
+  if (!project.setupCommand) {
+    await checkInstallTree(workspace.root, workspace.cwd);
+  }
+
   return {
     command,
+    reviewInstall: !project.setupCommand,
     env: [...Object.keys(minimalEnv(runtime.baseEnv)), ...SETUP_ENV],
     timeoutMs: SETUP_TIMEOUT_MS,
   };

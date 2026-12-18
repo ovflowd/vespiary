@@ -441,6 +441,11 @@ Each release's notes are its section of this file (see
   repository. Jobs without a recorded destination stay local. Git URLs must be free of credentials.
   New Git projects from `init --project` and dashboard imports enable automatic pushing only
   with verified write access. The dashboard explains when clusters push branches.
+- Fix jobs link to the original job and use their own branch, starting from the base branch
+  when it already contains the reviewed work. They reject divergent histories and occupied
+  destinations. Reviews default to read-only and verify the parent commit in a detached
+  worktree. Migration 016 adds the project setting `reviewInstall`, off by default. Trusted
+  Git and Git-backed path projects can opt in to restricted npm installs for read-only reviews.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

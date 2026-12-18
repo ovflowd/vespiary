@@ -152,7 +152,12 @@ reaches Vespiary only through MCP, with an `orchestrator` token.
 It plans and delegates through MCP: it reads requests and finished jobs, queues jobs and reviews,
 publishes the board, and asks people with `notify_humans` or `request_approval`. Reviews are jobs of
 kind `review` with a parent. Its instructions cap the rounds at `swarm.review.maxRounds`, so a
-review never loops forever.
+review never loops forever. A writable follow-up records the source job as its parent and in
+`metadata.fixOf`. Its branch starts at the source tip, or at the current base if that tip is
+already an ancestor. The recorded commit is the minimum history for a fix. Stale ancestors
+are skipped, divergent tips and occupied fix branches fail. A review defaults to read-only
+and checks out its parent's recorded commit detached. A missing commit fails the review.
+[Review dependency installation](design/project-sources.md#security) requires project opt-in.
 
 A guard watches the pane. When the pane sits idle while work is waiting, the guard types a
 one-line nudge, never while a dialog is open. If it stays idle, the guard restarts the agent with
