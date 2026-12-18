@@ -121,7 +121,7 @@ word of letters, digits and `._/:@%+=,-`; `--no-mcp` keeps sessions off Vespiary
 | `vespiary runners stop <pool>/<n>`  | Ends that slot's session now, after a confirmation                                                                 |
 | `vespiary runners rm <pool>`        | Removes a stopped pool and revokes its slots' MCP tokens. `--delete-secret` also deletes the stored secret         |
 
-The dashboard's **Runners** page has the same actions, with the same confirmations, and adds and
+The dashboard's **Runners** section, under Integrations, has the same actions, with the same confirmations, and adds and
 configures pools of every kind (**Add pool**, **Configure**) as `runners add` and `runners set` do.
 Every action is audited (`runner.pool.add|set|rm`, `runner.start|stop|restart|drain`,
 `runner.secret.set`).
@@ -370,9 +370,9 @@ these units yet.
    needs the runner permission above next to whatever its jobs use, and `vespiary runners doctor`
    and the first registration name the permission when it is missing. The pool stores the
    account's id, uses a new secret as soon as the account has one, and the account cannot be
-   removed while a pool uses it. On the dashboard, the Runners page's **Add pool** and
-   **Configure** pick the account from those under Integrations → Git, and Integrations → CI
-   tests a pool's credential and permissions.
+   removed while a pool uses it. On the dashboard, **Add pool** and **Configure** under
+   Integrations → Runners pick the account from those under Integrations → Git, and the pool's
+   card under CI on Integrations → All tests its credential and permissions.
 
 The daemon downloads `actions-runner-linux-<arch>-<version>.tar.gz`, the newest GitHub offers the
 scope, refuses it unless its SHA-256 matches the one GitHub's `downloads` endpoint lists, and keeps
@@ -573,7 +573,7 @@ vespiary runners start codex-<node name>
 vespiary runners pair codex-<node name>/1      # a short-lived code for the Codex app
 ```
 
-The dashboard's Runners page has the same steps: **Sign in** and **Pair device** on each instance.
+The dashboard's Integrations → Runners section has the same steps: **Sign in** and **Pair device** on each instance.
 Turning `runners.codex.enabled` off stops every Codex instance at once and refuses new pools. While
 an instance runs, the settings API answers 409 with `confirm: "force"`, because its running turns
 end; `vespiary config set` and the dashboard's settings form say so and ask first (`--yes`, or

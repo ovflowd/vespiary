@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { SECTIONS } from '../../pages/integrations/sections.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -76,5 +77,33 @@ export const FocusedFromKeyboard = {
     const style = getComputedStyle(selected);
     await expect(style.boxShadow).toMatch(/inset/);
     await expect(Number.parseFloat(style.outlineOffset)).toBeLessThan(0);
+  },
+};
+
+/**
+ * The Integrations page's sections, Runners selected: six tabs that scroll
+ * sideways on a phone rather than wrap.
+ *
+ * @type {StoryObj<typeof Tabs>}
+ */
+export const IntegrationsSections = {
+  render: () =>
+    html`<${Tabs}
+        label="Integrations"
+        tabs=${SECTIONS}
+        value="runners"
+        onChange=${() => {}}
+      />
+      <${TabPanel} id="runners"><p>The runner pools.</p><//>`,
+  play: async ({ canvasElement }) => {
+    const list = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tablist"]')
+    );
+    await expect(
+      list.querySelector('[role="tab"][aria-selected="true"]')
+    ).toHaveTextContent('Runners');
+    await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(6);
+    await expect(getComputedStyle(list).overflowX).toBe('auto');
+    await expect(list.getBoundingClientRect().height).toBeLessThan(60);
   },
 };

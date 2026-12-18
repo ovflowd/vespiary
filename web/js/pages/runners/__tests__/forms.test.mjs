@@ -15,7 +15,7 @@ import { fieldErrors } from '../../../lib/api.mjs';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/runners' },
+  location: { hash: '#/integrations/runners' },
   addEventListener() {},
   history: { replaceState() {} },
 });

@@ -1,13 +1,14 @@
 /**
  * The sections of the Integrations page: `all`, then one per group, each at
- * `#/integrations/<id>`.
+ * `#/integrations/<id>`. Runners manages the pools of every kind, the `ci`
+ * group's GitHub Actions pools among them.
  */
 export const SECTIONS = [
   { id: 'all', label: 'All', group: null },
   { id: 'agents', label: 'Agents', group: 'agent' },
   { id: 'git', label: 'Git', group: 'git' },
   { id: 'files', label: 'File remotes', group: 'file' },
-  { id: 'ci', label: 'CI', group: 'ci' },
+  { id: 'runners', label: 'Runners', group: 'ci' },
   { id: 'chat', label: 'Chat', group: 'chat' },
 ];
 

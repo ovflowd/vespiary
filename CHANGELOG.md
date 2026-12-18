@@ -5,6 +5,12 @@ Each release's notes are its section of this file (see
 
 ## Unreleased
 
+- Runners moved from its own sidebar entry into the Integrations page, as a Runners section that
+  manages pools of every kind (Claude Code, Codex and GitHub Actions) and replaces the CI section.
+  `#/runners` and `#/integrations/ci` open it, so old links and bookmarks still work, and it stays
+  an owner's page. The GitHub Actions pools' integration cards, with **Test**, stay under CI on
+  the All section.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

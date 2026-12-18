@@ -176,8 +176,9 @@ export const GithubCredentialFields = props => {
       hint=${
         props.pool === null
           ? undefined
-          : html`<a href=${href('/integrations/ci')}>Integrations → CI</a> tests
-              the pool's credential and permissions.`
+          : html`Its card under CI on
+              <a href=${href('/integrations')}>Integrations → All</a> tests the
+              pool's credential and permissions.`
       }
     />
     <${SourceInputs} ...${props} accounts=${accounts.options} />

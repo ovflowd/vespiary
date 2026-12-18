@@ -31,13 +31,14 @@ const confirmNoAgents = node =>
 
 /**
  * Where a runner node's pools are managed. How instances that sign in one by
- * one (Codex) do it is on that page, with the pool.
+ * one (Codex) do it is there, with the pool.
  *
  * @returns {Markup} The note
  */
 const RunnersNote = () =>
   html`<p class="muted small">
-    Its pools are on the <a href=${href('/runners')}>Runners</a> page.
+    Its pools are under
+    <a href=${href('/integrations/runners')}>Integrations → Runners</a>.
   </p>`;
 
 /**
