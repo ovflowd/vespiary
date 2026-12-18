@@ -222,3 +222,31 @@ and throughput limits
 ([Azure managed disk types](https://learn.microsoft.com/azure/virtual-machines/disks-types)). The
 cache would help little: it starts empty on every start, since the VM is new each time, and the
 page cache already keeps what the VM reads again.
+
+## Upgrades
+
+A workspace installs Vespiary when it starts. On Azure, that is the release `vespiary_version`
+names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade
+before its primary. The Docker template runs `image` as the Docker host has it, pulling it only when
+the host has none, so `latest` there stays the release the host pulled first. In a
+[cluster](../cluster.md), pin an exact version and upgrade one workspace at a time, the primary
+first ([why](bare-metal.md#several-nodes)):
+
+1. On the primary, drain every node, the primary included, with `vespiary nodes drain <id>`, and
+   wait until they run nothing: an update stops the workspace, which ends the jobs on it, and the
+   satellites stop theirs while the primary is away for more than 47 seconds.
+2. Push the template with the new version (for Docker, `--variable image=<image>:<version>`):
+
+   ```sh
+   coder templates push vespiary-azure --variable azure_subscription_id=<subscription-id> \
+     --variable vespiary_version=0.1.0
+   ```
+
+   If your workspaces take the active template version whenever they start (automatic updates),
+   update the primary right after the push, before a satellite restarts.
+
+3. On Azure, stop the primary's orchestrators and Vespiary as in
+   [Stopping a workspace](#stopping-a-workspace). Then run `coder update <workspace>`. The drains
+   are in the primary's store, on the data disk or volume, so they survive the update. Once it is
+   back, undrain the primary and start its orchestrators again.
+4. Do the same for each satellite, then undrain it on the primary.

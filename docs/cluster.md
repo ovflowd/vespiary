@@ -27,10 +27,12 @@ one SQLite file you can back up, and losing a satellite loses only its running j
 to the queue. You can mix both: members for failover, and satellites joined to the members' public
 URL for capacity.
 
-Keep every node on the same minor version of Vespiary. `init --join` warns when the primary's
-differs. Upgrade the primary (and members) before the satellites: a newer satellite may send fields
-an older primary refuses, such as the per-provider limits of local model providers, and then
-leases nothing until the primary catches up.
+Run every node on the same version of Vespiary, except while you upgrade: drain the satellites,
+upgrade the primary (and members), then the satellites
+([Upgrades](deployment/bare-metal.md#several-nodes)). A newer primary takes everything an older
+satellite sends, but an older primary refuses fields a newer satellite adds, such as the
+per-provider limits of local model providers, and the satellite leases nothing until the primary
+catches up. `init --join` warns when the primary's minor version differs from the node's.
 
 ## How leadership works
 
@@ -70,7 +72,8 @@ posts an alert to the chat groups, and another when it comes back. A node with n
 `runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert. `vespiary nodes ls`, or the
 dashboard's Nodes page, shows each node's health, capacity and running jobs, and which one leads.
 
-To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new.
+To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new. The
+drain is stored, so it lasts through restarts of the node and of the primary until you undrain it.
 
 ```sh
 vespiary nodes live <node-id>        # ask a node how it is, over its tunnel
