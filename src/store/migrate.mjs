@@ -25,7 +25,8 @@ const lockMigrations = async (store, db) => {
 };
 
 /**
- * Applies one migration in its own transaction unless it was applied before.
+ * Applies one migration in its own transaction unless it was applied before:
+ * its DDL, then its backfill.
  *
  * @param {Store} store - The store being migrated
  * @param {Migration} migration - The migration
@@ -47,6 +48,11 @@ const applyMigration = (store, migration) =>
     await db.exec(
       store.driver === 'postgres' ? migration.postgres : migration.sqlite
     );
+
+    if (migration.backfill) {
+      await migration.backfill(db, { driver: store.driver, now: Date.now() });
+    }
+
     await db.run(
       'INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)',
       [migration.id, Date.now()]
@@ -56,8 +62,23 @@ const applyMigration = (store, migration) =>
   });
 
 /**
+ * Runs an applied migration's backfill again, for rows that cluster members
+ * still on an older version wrote after it was applied.
+ *
+ * @param {Store} store - The store being migrated
+ * @param {Migration} migration - The migration
+ * @returns {Promise<void>}
+ */
+const repeatBackfill = (store, migration) =>
+  store.tx(async db => {
+    await lockMigrations(store, db);
+    await migration.backfill?.(db, { driver: store.driver, now: Date.now() });
+  });
+
+/**
  * Applies pending migrations in order, each in its own transaction, and
- * records them in `schema_migrations`.
+ * records them in `schema_migrations`. A migration applied before runs its
+ * backfill again when it asks to.
  *
  * @param {Store} store - The store to migrate
  * @param {MigrateOptions} [options] - The migrations to apply (default: all)
@@ -81,6 +102,8 @@ export const migrate = async (store, options = {}) => {
 
     if (done) {
       applied.push(migration.id);
+    } else if (migration.repeatBackfill) {
+      await repeatBackfill(store, migration);
     }
   }
 

@@ -60,6 +60,21 @@ export interface Migration {
   id: string;
   sqlite: string;
   postgres: string;
+  /** Moves data the DDL cannot, in the migration's transaction, after it. */
+  backfill?: (db: Queryable, context: MigrationContext) => Promise<void>;
+  /**
+   * Runs the backfill again at every start once the migration is applied,
+   * for rows that cluster members still on an older version write after it.
+   * The backfill must be safe to repeat, on the schema of later migrations
+   * too.
+   */
+  repeatBackfill?: boolean;
+}
+
+export interface MigrationContext {
+  driver: StoreDriver;
+  /** The time the migration runs at. */
+  now: number;
 }
 
 export interface MigrateOptions {
