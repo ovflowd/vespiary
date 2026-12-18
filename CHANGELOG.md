@@ -336,6 +336,8 @@ Each release's notes are its section of this file (see
   `features.virtual_machine.graceful_shutdown`), and Coder doesn't document running stop scripts
   before Terraform, so nothing in the VM gets to stop Vespiary first: drain the node, stop the
   orchestrators, then run `sudo systemctl stop vespiary.socket vespiary && sync`.
+- Coder Azure VM template: cloud-init's users get integer uids. A string uid, deprecated since
+  cloud-init 22.3, left `cloud-init status` at `degraded done`.
 
 ## 0.3.0-rc.1 (2026-12-18)
 

@@ -60,6 +60,21 @@ describe('Coder template for Azure VMs', async () => {
     assert.ok(!String(user.groups ?? '').includes('sudo'));
   });
 
+  it('gives every user an integer uid and no deprecated key, which would leave cloud-init degraded', () => {
+    assert.ok(config.users.length > 0);
+    for (const user of config.users) {
+      // cloud-init 22.3 deprecated a string uid, and 18.3 to 24.2 the
+      // hyphenated keys.
+      assert.ok(
+        Number.isInteger(user.uid),
+        `${user.name}'s uid is ${JSON.stringify(user.uid)}`
+      );
+      for (const key of Object.keys(user)) {
+        assert.doesNotMatch(key, /-/, `${user.name}: ${key}`);
+      }
+    }
+  });
+
   it('attaches the data disk with no host cache and counts on no stop hook', () => {
     const attachment =
       /resource "azurerm_virtual_machine_data_disk_attachment" "home" \{([\s\S]*?)\n\}/.exec(
