@@ -110,8 +110,8 @@ export const SystemPackages = ({ nodeName, system, pending, onApply }) => {
                 entry =>
                   html`<tr key=${entry.name}>
                     <th scope="row">${entry.name}</th>
-                    <td class="nowrap">${entry.installed}</td>
-                    <td class="nowrap">${entry.candidate}</td>
+                    <td><code>${entry.installed}</code></td>
+                    <td><code>${entry.candidate}</code></td>
                   </tr>`
               )}
             <//>
