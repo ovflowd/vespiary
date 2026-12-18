@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { ApiError } from '../api.mjs';
+import {
+  awaitingAnswer,
+  chatLoadError,
+  clampWidth,
+  dayLabel,
+  matchCommands,
+  mergeMessages,
+  MIN_WIDTH,
+  plainText,
+  rateLimitText,
+  sameDay,
+  sentence,
+  shortcutLabel,
+  unreadOf,
+} from '../chat.mjs';
+
+/** @import { ChatMessage } from '../../types.d.ts' */
+
+/**
+ * A message of the thread.
+ *
+ * @param {number} id - Its id
+ * @param {Partial<ChatMessage>} [fields] - What differs
+ * @returns {ChatMessage} The message
+ */
+const message = (id, fields = {}) => ({
+  id,
+  direction: 'out',
+  kind: 'text',
+  text: `m${id}`,
+  parts: [],
+  requestId: null,
+  receivedAt: null,
+  createdAt: id,
+  ...fields,
+});
+
+const COMMANDS = [
+  { name: 'status', usage: '/status', help: 'at a glance' },
+  { name: 'queue', usage: '/queue', help: 'next jobs' },
+  { name: 'jobs', usage: '/jobs', help: 'running jobs' },
+  { name: 'job', usage: '/job <id>', help: 'one job' },
+];
+
+describe('dashboard chat state', () => {
+  it('merges a reload after a reconnect without duplicates, in order', () => {
+    const before = [message(1), message(3)];
+    const merged = mergeMessages(before, [
+      message(3, { text: 'newer copy' }),
+      message(2),
+      message(4),
+    ]);
+    assert.deepEqual(
+      merged.map(item => item.id),
+      [1, 2, 3, 4]
+    );
+    assert.equal(merged[2]?.text, 'newer copy');
+    assert.equal(mergeMessages(before, []), before);
+  });
+
+  it('counts only answers after the last one read', () => {
+    const thread = [
+      message(1),
+      message(2, { direction: 'in' }),
+      message(3),
+      message(4),
+    ];
+    assert.equal(unreadOf(thread, 0), 3);
+    assert.equal(unreadOf(thread, 3), 1);
+    assert.equal(unreadOf(thread, 4), 0);
+  });
+
+  it('works on an answer once a message was taken and nothing came back', () => {
+    assert.equal(awaitingAnswer([]), false);
+    assert.equal(awaitingAnswer([message(1, { direction: 'in' })]), false);
+    assert.equal(
+      awaitingAnswer([message(1, { direction: 'in', receivedAt: 5 })]),
+      true
+    );
+    assert.equal(
+      awaitingAnswer([
+        message(1, { direction: 'in', receivedAt: 5 }),
+        message(2),
+      ]),
+      false
+    );
+  });
+
+  it('suggests commands only for a slash and the start of a name', () => {
+    assert.deepEqual(
+      matchCommands('/jo', COMMANDS).map(command => command.name),
+      ['jobs', 'job']
+    );
+    assert.equal(matchCommands('/', COMMANDS).length, 4);
+    assert.deepEqual(matchCommands('/job 12', COMMANDS), []);
+    assert.deepEqual(matchCommands('hello /jo', COMMANDS), []);
+  });
+
+  it('says when a rate-limited message may be sent again', () => {
+    const now = 1_000_000;
+    const limited = new ApiError(429, 'E_RATE_LIMITED', 'too many', {
+      details: { retryAt: now + 125_000 },
+    });
+    assert.equal(
+      rateLimitText(limited, now),
+      'Too many messages. Try again in 3 min.'
+    );
+    assert.equal(rateLimitText(new Error('x'), now), null);
+  });
+
+  it('keeps the panel between its narrowest width and 60 % of the window', () => {
+    assert.equal(clampWidth(100, 1600), MIN_WIDTH);
+    assert.equal(clampWidth(2000, 1600), 960);
+    assert.equal(clampWidth(500, 1600), 500);
+    assert.equal(clampWidth(500, 400), MIN_WIDTH);
+  });
+});
+
+describe('chat copy', () => {
+  it('reads Markdown without its marks', () => {
+    assert.equal(
+      plainText(
+        '**Orchestrator** running, see [the job](#/jobs/1).\n```sh\nvespiary status\n```\n- `a1` done'
+      ),
+      'Orchestrator running, see the job. vespiary status a1 done'
+    );
+    assert.equal(plainText('snake_case_name'), 'snake_case_name');
+  });
+
+  it('names the day of a message', () => {
+    const now = new Date(2026, 11, 18, 15).getTime();
+    assert.equal(
+      dayLabel(new Date(2026, 11, 18, 0, 5).getTime(), now),
+      'Today'
+    );
+    assert.equal(
+      dayLabel(new Date(2026, 11, 17, 23).getTime(), now),
+      'Yesterday'
+    );
+    assert.doesNotMatch(dayLabel(new Date(2026, 11, 12).getTime(), now), /day/);
+    assert.ok(sameDay(now, new Date(2026, 11, 18, 1).getTime()));
+    assert.ok(!sameDay(now, new Date(2026, 11, 17, 23).getTime()));
+  });
+
+  it('turns server sentences into panel copy', () => {
+    assert.equal(sentence('type exe not accepted'), 'Type exe not accepted.');
+    assert.equal(sentence('Done.'), 'Done.');
+    assert.equal(sentence(' '), '');
+  });
+
+  it('tells a chat turned off from a node that is not the leader', () => {
+    const off = new ApiError(503, 'E_UNAVAILABLE', 'off', {
+      details: { reason: 'off' },
+    });
+    const follower = new ApiError(503, 'E_UNAVAILABLE', 'leader');
+    const other = new Error('boom');
+
+    assert.match(String(chatLoadError(off)?.message), /turned off/);
+    assert.match(String(chatLoadError(follower)?.message), /cluster leader/);
+    assert.equal(chatLoadError(other), other);
+    assert.equal(chatLoadError(null), null);
+  });
+
+  it('says the shortcut as the keyboard does', () => {
+    assert.equal(shortcutLabel('MacIntel'), '⌘⇧.');
+    assert.equal(shortcutLabel('Linux x86_64'), 'Ctrl+Shift+.');
+  });
+});

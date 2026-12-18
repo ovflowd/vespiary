@@ -32,6 +32,21 @@ say: hover, focus or tap it to read it.
 | Security     | Sessions, API tokens, the command gate and the audit log                                              |
 | Setup wizard | The first-run wizard ([below](#first-sign-in))                                                        |
 
+### Chat
+
+The chat button, at the foot of the sidebar or in the top bar on a phone, opens a panel beside the
+page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens and closes it, and Escape
+closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
+notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners
+and approvers can attach files with Attach, a drop or a pasted image. Drag the panel's edge, or
+focus it and use the arrow keys, to resize it; on a narrow screen it opens full screen. On a touch
+screen, Enter starts a new line and the send button sends. Closing the panel keeps what you typed
+and attached.
+
+It is one more chat channel, **Vespiary (web)** under Integrations → Chat
+([messaging.md](messaging.md#the-dashboards-own-chat)). It shows for people who may `ask` or
+`request`, while the chat is on, and only on the cluster leader's dashboard.
+
 ## What each person sees
 
 What the dashboard lets you do follows your roles on the People page, as in chat

@@ -1,4 +1,4 @@
-# Chat: WhatsApp, Telegram, Discord and Slack
+# Chat: WhatsApp, Telegram, Discord, Slack and the dashboard
 
 Vespiary posts progress, questions and approvals to chat, and takes requests and commands from it.
 Each **channel** is one bot on one platform, with one **group** (a group chat, or a Discord or Slack
@@ -172,6 +172,34 @@ vespiary messaging brief                          # preview the brief; --send po
 `messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per group.
 The rest wait for a free slot. Progress has its own budget of the same size, so it never crowds out
 questions. Approvals and alerts are never held back.
+
+## The dashboard's own chat
+
+Besides the chat apps, the dashboard has a chat of its own, listed first under Integrations → Chat
+as **Vespiary (web)**. It is built in: there is nothing to connect, no group and no secret, and it
+can't be removed. `messaging.web.enabled` turns it off and `messaging.web.retentionDays` (90 by
+default) sets how long it keeps messages and files. Its channel id is `web`: a chat app channel
+saved with that id before keeps running, and the dashboard chat stays off until that channel is
+renamed.
+
+Each person signed in to the dashboard has one thread with the orchestrator, opened with the chat
+button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
+and requests as above, for whoever may `ask` or `request`. A message from the dashboard becomes a
+request, and the answer comes back to the thread, with a link to the request. Approvals still work
+by typing `yes K7Q2` or `no K7Q2`. The thread has no separate conversations: the orchestrator gets
+the last answer it sent as context, as in any direct message.
+
+Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
+chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
+`$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
+hour is deleted at the next cleanup.
+
+Notices reach the dashboard chat only for someone no chat app reaches: a person with an identity on
+any running channel gets them there, as before. An approval notice in the thread shows the approval
+itself, with Approve and Deny for whoever may decide it.
+
+The chat runs on the cluster leader, which keeps its files. The dashboard of another node hides the
+button. Behind a load balancer, send the dashboard to the leader.
 
 ## Telegram
 

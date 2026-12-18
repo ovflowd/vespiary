@@ -39,6 +39,14 @@ const BROWSER_ONLY = new Set([
   'POST /auth/login/options',
   'POST /auth/login/verify',
   'POST /auth/logout',
+  // The dashboard chat is a session's own thread: tokens and the socket are
+  // refused, and the CLI has chat apps and `requests post` instead.
+  'GET /messaging/web/commands',
+  'GET /messaging/web/messages',
+  'POST /messaging/web/messages',
+  'POST /messaging/web/read',
+  'PUT /messaging/web/uploads',
+  'DELETE /messaging/web/uploads/x',
 ]);
 
 /**

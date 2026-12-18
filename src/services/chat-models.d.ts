@@ -1,0 +1,54 @@
+/** The dashboard chat's transcript, as `web-chat.mjs` stores it. */
+
+/** One part of a web chat message: what the panel renders, by reference. */
+export type WebChatPart =
+  | {
+      type: 'image' | 'file';
+      uploadId: string;
+      name: string;
+      mime: string;
+      size: number;
+    }
+  | { type: 'approval'; ref: string }
+  | { type: 'request'; requestId: string };
+
+export type WebChatKind = 'text' | 'progress' | 'approval' | 'notice';
+
+export interface WebChatMessageInput {
+  personId: string;
+  direction: 'in' | 'out';
+  kind: WebChatKind;
+  text: string;
+  parts?: WebChatPart[];
+  requestId?: string | null;
+}
+
+export interface WebChatMessage {
+  id: number;
+  direction: 'in' | 'out';
+  kind: WebChatKind;
+  text: string;
+  parts: WebChatPart[];
+  requestId: string | null;
+  /** When Vespiary took the person's message; null for its own. */
+  receivedAt: number | null;
+  createdAt: number;
+}
+
+export interface WebChatUploadInput {
+  personId: string;
+  kind: 'file' | 'image';
+  path: string;
+  /** The type its content was detected as, never what the browser said. */
+  mime: string;
+  size: number;
+  /** The browser's file name, sanitized. */
+  original: string;
+}
+
+export interface WebChatUpload extends WebChatUploadInput {
+  id: string;
+  messageId: number | null;
+  createdAt: number;
+  attachedAt: number | null;
+}

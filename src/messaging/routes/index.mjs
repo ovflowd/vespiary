@@ -5,6 +5,7 @@ import { CHANNEL_ROUTES } from './channels.mjs';
 import { IDENTITY_NAME_ROUTES } from './identity-names.mjs';
 import { LIVE_ROUTES } from './live.mjs';
 import { NOTIFY_ROUTES } from './notify.mjs';
+import { registerWebUploadRoute, WEB_CHAT_ROUTES } from './web.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -27,6 +28,7 @@ export const registerMessagingRoutes = async (app, ctx, getHub) => {
   const routeCtx = {
     services: ctx.services,
     clock: ctx.clock,
+    paths: ctx.paths,
     currentHub: getHub,
     /**
      * The running hub, for live operations.
@@ -51,5 +53,7 @@ export const registerMessagingRoutes = async (app, ctx, getHub) => {
     ...IDENTITY_NAME_ROUTES,
     ...LIVE_ROUTES,
     ...NOTIFY_ROUTES,
+    ...WEB_CHAT_ROUTES,
   ]);
+  await registerWebUploadRoute(app, routeCtx);
 };

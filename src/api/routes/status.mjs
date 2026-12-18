@@ -1,5 +1,7 @@
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
+import { isTrusted } from '#messaging/model.mjs';
+import { webChatOn } from '#messaging/web-chat.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
@@ -109,6 +111,27 @@ const fleetSummary = async (services, limited) => {
 };
 
 /**
+ * The store's driver and the files it holds, and the dashboard chat for this
+ * caller: whether it is on, and whether their person may attach files.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {ReturnType<typeof authOf>} auth - The caller
+ * @returns {Promise<Record<string, unknown>>} The `store` and `chat` fields
+ */
+const storeAndChat = async (ctx, auth) => {
+  const files = await ctx.services.health.files();
+  const messaging = await ctx.services.settings.get('messaging');
+
+  return {
+    store: { driver: ctx.config.store.driver, files },
+    chat: {
+      enabled: webChatOn(messaging),
+      files: isTrusted({ roles: auth.personRoles ?? [] }),
+    },
+  };
+};
+
+/**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * approvals, today's usage, the cluster and the hold on the store's files.
  * A caller limited to some projects counts the jobs, approvals and usage of
@@ -144,7 +167,7 @@ const getStatus = async (ctx, request) => {
   const windows = await services.usageWindows.ofOrchestrator(
     orchestrator?.data
   );
-  const files = await services.health.files();
+  const extras = await storeAndChat(ctx, auth);
 
   return {
     now,
@@ -176,7 +199,7 @@ const getStatus = async (ctx, request) => {
     approvals: { pending: pendingApprovals },
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),
-    store: { driver: ctx.config.store.driver, files },
+    ...extras,
   };
 };
 

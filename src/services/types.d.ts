@@ -44,8 +44,10 @@ import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
 import type { createUsageService } from './usage.mjs';
+import type { createWebChatService } from './web-chat.mjs';
 import type { createWebSessionsService } from './web-sessions.mjs';
 
+export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
 
 /** Module-level operations `(deps, ...args)` with their deps bound. */
@@ -166,6 +168,7 @@ export type SourceWritesService = ReturnType<typeof createSourceWritesService>;
 export type IntegrationCacheService = ReturnType<
   typeof createIntegrationCacheService
 >;
+export type WebChatService = ReturnType<typeof createWebChatService>;
 
 export interface FileRemotesDeps extends ServiceDeps {
   secretsService: SecretsService;
@@ -263,6 +266,7 @@ export interface Services {
   fileRemotes: FileRemotesService;
   sourceWrites: SourceWritesService;
   integrationCache: IntegrationCacheService;
+  webChat: WebChatService;
   usage: UsageService;
   usageWindows: UsageWindowsService;
   samples: SamplesService;

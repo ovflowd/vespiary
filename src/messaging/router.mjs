@@ -1,3 +1,4 @@
+import { hasErrorCode } from '#core/errors.mjs';
 import { nameUpdate } from '#services/identity-names.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 
@@ -7,6 +8,7 @@ import { linkAccount } from './chat-link.mjs';
 import { handleReaction } from './chat-reactions.mjs';
 import { recordInbound, replyTo } from './chat-utils.mjs';
 import { dispatchChatCommand } from './commands.mjs';
+import { WEB_CHANNEL_ID } from './constants.mjs';
 import { parseCommand } from './intent.mjs';
 import { platformMessageSchema } from './model.mjs';
 
@@ -49,6 +51,38 @@ const parseMessage = ({ log }, runtime, raw) => {
   );
 
   return null;
+};
+
+/**
+ * Who sent a message: the person with that chat identity, or on the
+ * dashboard chat the person themselves, whose session the server read the
+ * sender from.
+ *
+ * @param {RouterDeps} deps - People access
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {PlatformMessage} message - The message
+ * @returns {Promise<Person | null>} The person, or null for a stranger or
+ * someone removed since
+ */
+const senderOf = async ({ services }, runtime, message) => {
+  const { platformId } = message.sender;
+
+  if (runtime.id !== WEB_CHANNEL_ID) {
+    return services.people.findByIdentity(
+      /** @type {PersonPlatform} */ (runtime.config.platform),
+      platformId
+    );
+  }
+
+  try {
+    return await services.people.get(platformId);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+
+    throw error;
+  }
 };
 
 /**
@@ -105,6 +139,16 @@ const outOfScope = (deps, { runtime, message }, person) => {
 const runCommand = async (deps, inbound, command) => {
   const { runtime, person } = inbound;
 
+  if (command.name === 'link' && runtime.id === WEB_CHANNEL_ID) {
+    await replyTo(
+      deps,
+      inbound,
+      'No link code needed here: you are signed in.'
+    );
+
+    return;
+  }
+
   if (command.name === 'link') {
     await linkAccount(deps, inbound, command.args[0]);
 
@@ -146,7 +190,8 @@ const addressed = message =>
 
 /**
  * Remembers the name a sender's message carries for their identity, so the
- * dashboard can show it. A failed write only loses the name.
+ * dashboard can show it. A failed write only loses the name. The dashboard
+ * chat has no identity to name: its sender is the person.
  *
  * @param {RouterDeps} deps - Router dependencies
  * @param {Person} person - Who sent it
@@ -155,6 +200,10 @@ const addressed = message =>
  * @returns {Promise<void>}
  */
 const learnName = async (deps, person, runtime, sender) => {
+  if (runtime.id === WEB_CHANNEL_ID) {
+    return;
+  }
+
   const seen = {
     platform: /** @type {PersonPlatform} */ (runtime.config.platform),
     id: sender.platformId,
@@ -193,10 +242,7 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  const person = await deps.services.people.findByIdentity(
-    /** @type {PersonPlatform} */ (runtime.config.platform),
-    message.sender.platformId
-  );
+  const person = await senderOf(deps, runtime, message);
   const command = parseCommand(message.text);
 
   if (!person) {

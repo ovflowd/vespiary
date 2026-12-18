@@ -1,3 +1,5 @@
+import { WEB_CHANNEL_ID } from '../constants.mjs';
+
 /**
  * @import {
  *   PlatformFactory,
@@ -35,6 +37,7 @@ export const PLATFORM_SPECS = {
     pairs: false,
   },
   memory: { secrets: [], group: null, groupHint: 'any id', pairs: true },
+  web: { secrets: [], group: null, groupHint: 'no group', pairs: false },
 };
 
 /**
@@ -56,6 +59,8 @@ const importAdapter = name => {
       return import('./slack.mjs');
     case 'memory':
       return import('./memory.mjs');
+    case 'web':
+      return import('./web.mjs');
     default:
       throw new TypeError(`unknown messaging platform ${name}`);
   }
@@ -114,6 +119,10 @@ export const validateMessagingSettings = (section, value) => {
   }
 
   for (const channel of value?.channels ?? []) {
+    if (channel.id === WEB_CHANNEL_ID && value?.web?.enabled !== false) {
+      return `messaging channel id ${WEB_CHANNEL_ID} is the dashboard chat's: rename the channel, or turn the dashboard chat off`;
+    }
+
     const problem = channelProblem(channel);
 
     if (problem) {

@@ -38,6 +38,10 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Also accept approval replies in direct messages, not only in the group.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
   'messaging.rateLimit.perHour': 'Outgoing messages per hour per channel.',
+  'messaging.web.enabled':
+    "The dashboard's own chat, opened with the chat button or Ctrl+Shift+.",
+  'messaging.web.retentionDays':
+    'Older dashboard chat messages and their files are deleted.',
   'executor.launcher':
     'With systemd, jobs run as transient user units with cgroup accounting and survive restarts.',
   'security.gate.extraAsk': 'Extra command patterns that need an approval.',

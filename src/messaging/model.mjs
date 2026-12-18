@@ -11,6 +11,7 @@ const PLATFORM_LABELS = Object.freeze({
   discord: 'Discord',
   slack: 'Slack',
   memory: 'Memory',
+  web: 'Vespiary (web)',
 });
 
 const sender = z.strictObject({
@@ -28,6 +29,7 @@ const platformAttachment = z.strictObject({
     value => typeof value === 'function',
     'download must be a function'
   ),
+  stored: z.custom(value => typeof value === 'object').optional(),
 });
 
 /**
@@ -130,12 +132,18 @@ export const platformLabel = platform =>
     : platform;
 
 /**
- * The first id a person has on a platform, if any.
+ * The first id a person has on a platform, if any. On the dashboard's own
+ * chat it is the person's id: whoever is in People can be reached there.
  *
- * @param {{ identities: Partial<Record<string, string[]>> } | null} person
- * - Person, or null when unknown
+ * @param {{ id: string, identities: Partial<Record<string, string[]>> } | null}
+ * person - Person, or null when unknown
  * @param {string} platform - Platform id the identity is for
  * @returns {string | null} Their platform id, or null when they have none there
  */
-export const identityOn = (person, platform) =>
-  person?.identities[platform]?.[0] ?? null;
+export const identityOn = (person, platform) => {
+  if (platform === 'web') {
+    return person?.id ?? null;
+  }
+
+  return person?.identities[platform]?.[0] ?? null;
+};

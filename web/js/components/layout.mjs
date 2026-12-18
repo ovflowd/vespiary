@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import {
+  chatAvailable,
+  chatOpen,
+  clearChatDraft,
+  followChat,
+} from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { actorLabel } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
@@ -10,6 +16,7 @@ import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 
@@ -280,6 +287,7 @@ const UserRow = () => {
           <//>`
         : html`<span class="footer-who" title=${name}>${who}</span>`
     }
+    ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
     <${Tooltip} content=${THEME_TEXT[theme.value]}>
       <button
         type="button"
@@ -403,6 +411,42 @@ const skipToContent = event => {
 };
 
 /**
+ * Follows the signed-in person's chat while they have one, and opens or
+ * closes it with Ctrl+Shift+. (⌘⇧. on a Mac). Without one, the draft goes.
+ *
+ * @param {boolean} available - Whether they have a chat
+ * @returns {void}
+ */
+const useChat = available => {
+  useEffect(() => {
+    if (!available) {
+      chatOpen.value = false;
+      clearChatDraft();
+
+      return undefined;
+    }
+
+    const stop = followChat();
+    /** @param {KeyboardEvent} event - Any key press */
+    const onKey = event => {
+      const modifier = event.ctrlKey || event.metaKey;
+
+      if (modifier && event.shiftKey && event.code === 'Period') {
+        event.preventDefault();
+        chatOpen.value = !chatOpen.value;
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+
+    return () => {
+      stop();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [available]);
+};
+
+/**
  * The signed-in frame: skip link, top bar and sidebar on small screens, and the
  * page.
  *
@@ -414,8 +458,14 @@ export const Shell = ({ children }) => {
   usePageFocus(setNavOpen);
   useEscapeCloses(navOpen, setNavOpen);
   const instance = authState.value?.instance.name ?? 'Vespiary';
+  const chat = chatAvailable();
+  useChat(chat);
 
-  return html`<div class="shell" data-nav=${navOpen ? 'open' : 'closed'}>
+  return html`<div
+    class="shell"
+    data-nav=${navOpen ? 'open' : 'closed'}
+    data-chat=${chat && chatOpen.value ? 'open' : 'closed'}
+  >
     <a class="skip-link" href="#main" onClick=${skipToContent}
       >Skip to content</a
     >
@@ -431,6 +481,7 @@ export const Shell = ({ children }) => {
         <${Icon} name="menu" />
       </button>
       <strong>${instance}</strong>
+      ${chat ? html`<${ChatButton} class="topbar-chat" />` : null}
     </div>
     ${navOpen ? html`<button type="button" class="scrim" aria-label="Close navigation" onClick=${() => setNavOpen(false)}></button>` : null}
     <aside class="sidebar" id="sidebar">
@@ -442,5 +493,6 @@ export const Shell = ({ children }) => {
       <${SidebarFooter} />
     </aside>
     <main class="main" id="main" tabindex="-1">${children}</main>
+    ${chat ? html`<${ChatDock} />` : null}
   </div>`;
 };

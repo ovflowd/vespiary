@@ -77,6 +77,7 @@ export const EVENT_TYPES = Object.freeze([
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
+  'webchat.message',
   'janitor.pass',
   'daemon.log',
   'alert',
@@ -103,6 +104,7 @@ export const ID_PREFIX = Object.freeze({
   gitProfile: 'gp',
   fileRemote: 'fr',
   sourceWrite: 'sw',
+  webUpload: 'wu',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

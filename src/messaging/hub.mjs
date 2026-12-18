@@ -12,6 +12,7 @@ import {
   MESSAGE_MAP_TTL_MS,
   REQUEST_MESSAGE_NAMESPACE,
   TEST_TEXT,
+  WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { formatMessage } from './format.mjs';
 import { createNotifyIntake } from './intake.mjs';
@@ -24,6 +25,7 @@ import { createReplyRelay } from './replies.mjs';
 import { createRouter } from './router.mjs';
 import { runDetached } from './utils.mjs';
 import { createTranscriber } from './voice.mjs';
+import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Settings } from '#config/types.d.ts' */
@@ -398,7 +400,14 @@ export class Hub {
       }
 
       await this.#loadSettings();
-      await this.#channels.reconcile(this.#messaging.channels);
+
+      if (this.#messaging.web.enabled && webIdTaken(this.#messaging)) {
+        this.#log.warn(
+          `rename channel ${WEB_CHANNEL_ID} to run the dashboard chat`
+        );
+      }
+
+      await this.#channels.reconcile(channelsWithWeb(this.#messaging));
     }, 'reconcile failed');
   }
 
@@ -677,7 +686,7 @@ export class Hub {
 
   /**
    * Forgets which chat message started a request or announced an approval, once
-   * it is a month old.
+   * it is a month old, and the dashboard chat past its retention.
    *
    * @returns {Promise<void>}
    */
@@ -687,6 +696,7 @@ export class Hub {
 
     await kv.prune(REQUEST_MESSAGE_NAMESPACE, before);
     await kv.prune(APPROVAL_MESSAGES_NAMESPACE, before);
+    await pruneWebChat({ ...this.#ctx, log: this.#log }, this.#messaging);
   }
 }
 

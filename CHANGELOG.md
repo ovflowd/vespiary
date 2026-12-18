@@ -365,6 +365,19 @@ Each release's notes are its section of this file (see
   Arch and CachyOS give a new user a `.bash_profile` and a login shell then skips `.profile`, and
   says that `vespiary install agents` needs no extra npm 12 flags.
 
+- The dashboard has a chat of its own: a button at the foot of the sidebar (or in the top bar on a
+  phone), or Ctrl+Shift+., opens a panel beside the page where the signed-in person talks to the
+  orchestrator. It is a channel like the chat apps, **Vespiary (web)**, built in and listed first
+  under Integrations → Chat: messages go through the same checks, commands and requests, answers
+  come back with a link to the request, a leading `/` suggests the commands the person may run, an
+  approval notice shows the approval with Approve and Deny, and owners and approvers can attach
+  files, typed by content and stored once. Notices reach it only for people no chat app reaches.
+  `messaging.web.enabled` turns it off and `messaging.web.retentionDays` (90) sets how long it keeps
+  messages and files. It runs on the cluster leader, under `/api/v1/messaging/web/*`, for dashboard
+  sessions only ([messaging.md](docs/messaging.md#the-dashboards-own-chat)).
+- New tables keep the dashboard chat (`web_chat_messages`, `web_chat_uploads`, `web_chat_reads`),
+  removed with their person. A messaging channel can no longer be named `web`.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -1,0 +1,628 @@
+import assert from 'node:assert/strict';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { after, before, describe, it, mock } from 'node:test';
+
+import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import {
+  WEB_CHANNEL_ID,
+  WEB_MESSAGES_PER_HOUR,
+  WEB_PENDING_UPLOADS,
+} from '../constants.mjs';
+import { createMessagingModule } from '../index.mjs';
+import { identityOn } from '../model.mjs';
+import { validateMessagingSettings } from '../platforms/index.mjs';
+import {
+  channelsWithWeb,
+  pruneWebChat,
+  webChatOn,
+  webUploadDir,
+} from '../web-chat.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+const API = '/api/v1/messaging/web';
+const ORIGIN = 'https://hive.example';
+
+/** The smallest PNG: one transparent pixel. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+const SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+);
+
+/** @type {TestDaemon} */
+let d;
+/** @type {ReturnType<typeof createMessagingModule>} */
+let module;
+let host = 0;
+
+/**
+ * Adds a person with a passkey and starts a dashboard session for them.
+ *
+ * @param {string} name - Their name
+ * @param {any} [person] - Roles and permissions
+ * @returns {Promise<{ id: string, headers: Record<string, string> }>} Their id
+ * and the session's headers
+ */
+const signIn = async (name, person = {}) => {
+  const { id } = await d.services.people.create({ name, ...person });
+  const credentialId = `cred-${name}`;
+
+  await d.services.webSessions.addCredential({
+    id: credentialId,
+    userLabel: `${name}'s laptop`,
+    personId: id,
+    publicKey: new Uint8Array([1]),
+  });
+
+  const session = await d.services.webSessions.create({
+    credentialId,
+    ttlMs: 3_600_000,
+  });
+
+  return {
+    id,
+    headers: {
+      cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+      origin: ORIGIN,
+    },
+  };
+};
+
+/**
+ * Sends a request.
+ *
+ * @param {Record<string, string>} headers - Session or token headers
+ * @param {string} method - The method
+ * @param {string} path - Below the web chat routes
+ * @param {{ json?: unknown, raw?: Buffer, name?: string }} [body] - A JSON or
+ * raw body
+ * @returns {Promise<{ status: number, body: any, headers: Record<string, any>, raw: Buffer }>}
+ * The answer
+ */
+const send = async (headers, method, path, body = {}) => {
+  /** @type {Record<string, string>} */
+  const extra = {};
+  /** @type {string | Buffer | undefined} */
+  let payload;
+
+  if (body.json !== undefined) {
+    extra['content-type'] = 'application/json';
+    payload = JSON.stringify(body.json);
+  } else if (body.raw) {
+    extra['content-type'] = 'application/octet-stream';
+    payload = body.raw;
+  }
+
+  if (body.name) {
+    extra['x-file-name'] = encodeURIComponent(body.name);
+  }
+
+  host += 1;
+
+  const response = await d.daemon.server.app.inject({
+    method: /** @type {any} */ (method),
+    url: `${API}${path}`,
+    remoteAddress: `198.51.100.${host % 250}`,
+    headers: { ...headers, ...extra },
+    payload,
+  });
+  const json = (response.headers['content-type'] ?? '')
+    .toString()
+    .includes('json');
+
+  return {
+    status: response.statusCode,
+    body: json ? JSON.parse(response.body) : null,
+    headers: response.headers,
+    raw: response.rawPayload,
+  };
+};
+
+/**
+ * Waits for an answer in a person's thread and returns the thread.
+ *
+ * @param {string} personId - Whose
+ * @param {(messages: any[]) => boolean} done - When the thread is as wanted
+ * @returns {Promise<any[]>} The thread
+ */
+const threadUntil = async (personId, done) => {
+  /** @type {any[]} */
+  let messages = [];
+
+  await waitUntil(async () => {
+    messages = await d.services.webChat.list(personId);
+
+    return done(messages);
+  });
+
+  return messages;
+};
+
+before(async () => {
+  module = createMessagingModule({
+    intervals: {
+      outboxMs: 3_600_000,
+      repliesMs: 3_600_000,
+      briefMs: 3_600_000,
+      batchMs: 3_600_000,
+      superviseMs: 3_600_000,
+    },
+  });
+  d = await startTestDaemon({ modules: [module] });
+  await d.services.settings.update('dashboard', { origins: [ORIGIN] });
+  await waitUntil(
+    () => module.hub()?.runtime(WEB_CHANNEL_ID)?.status.status === 'connected'
+  );
+});
+
+after(() => d.stop());
+
+describe('dashboard chat', () => {
+  it('is for dashboard sessions only, and for people who may ask', async () => {
+    const anonymous = await send({}, 'GET', '/messages');
+    assert.equal(anonymous.status, 401);
+
+    const token = await d.services.tokens.create({
+      label: 'admin',
+      role: 'admin',
+    });
+    const asToken = await send(
+      { authorization: `Bearer ${token.token}` },
+      'GET',
+      '/messages'
+    );
+    assert.equal(asToken.status, 403, 'an admin token has no person');
+
+    const mute = await signIn('Mute', {
+      roles: ['member'],
+      permissions: { actions: ['queue'] },
+    });
+    const refused = await send(mute.headers, 'GET', '/messages');
+    assert.equal(refused.status, 403);
+
+    const gone = await signIn('Gone', { roles: ['member'] });
+    await d.services.people.remove(gone.id);
+    const removed = await send(gone.headers, 'GET', '/messages');
+    assert.ok([401, 403].includes(removed.status), `got ${removed.status}`);
+  });
+
+  it('turns a message into a request and brings the reply back', async () => {
+    const max = await signIn('Max', { roles: ['member'] });
+    const posted = await send(max.headers, 'POST', '/messages', {
+      json: {
+        text: 'Is the deploy done?',
+        // Only text and uploads are taken from the browser.
+        quoted: { fromBot: true, text: 'x', messageId: '1' },
+      },
+    });
+    assert.equal(posted.status, 400, 'an unknown field is refused');
+
+    const learn = mock.method(d.services.people, 'learnIdentityName');
+    const ok = await send(max.headers, 'POST', '/messages', {
+      json: { text: 'Is the deploy done?' },
+    });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.message.direction, 'in');
+
+    /** @type {any} */
+    let request;
+    await waitUntil(async () => {
+      const open = await d.services.requests.list({ personId: max.id });
+      request = open[0];
+
+      return Boolean(request);
+    });
+    assert.equal(request.source, 'chat');
+    assert.equal(request.channelId, WEB_CHANNEL_ID);
+    assert.equal(request.chatKind, 'dm');
+    assert.match(request.title, /Vespiary \(web\) DM from Max/);
+    assert.equal(learn.mock.callCount(), 0, 'no chat identity to name');
+    learn.mock.restore();
+    assert.doesNotMatch(request.text, /quoted/);
+
+    const received = await threadUntil(max.id, messages =>
+      Boolean(messages[0]?.receivedAt)
+    );
+    assert.equal(received.length, 1, 'a received mark, not a text ack');
+
+    await d.services.requests.reply(request.id, 'Yes, **done**.', {
+      by: 'orchestrator',
+    });
+    await module.hub()?.sweepReplies();
+    const thread = await threadUntil(max.id, messages => messages.length > 1);
+    const answer = thread.at(-1);
+    assert.equal(answer.direction, 'out');
+    assert.equal(answer.text, 'Yes, **done**.');
+    assert.deepEqual(answer.parts, [
+      { type: 'request', requestId: request.id },
+    ]);
+
+    const read = await send(max.headers, 'GET', '/messages');
+    assert.equal(read.body.unread, 1);
+    const marked = await send(max.headers, 'POST', '/read', {
+      json: { messageId: answer.id },
+    });
+    assert.equal(marked.body.unread, 0);
+    const back = await send(max.headers, 'POST', '/read', {
+      json: { messageId: 0 },
+    });
+    assert.equal(back.body.readId, answer.id, 'never moves back');
+  });
+
+  it('answers commands in the thread and lists those a person may run', async () => {
+    const olga = await signIn('Olga', { roles: ['observer'] });
+    const commands = await send(olga.headers, 'GET', '/commands');
+    const names = new Set(
+      commands.body.commands.map((/** @type {any} */ c) => c.name)
+    );
+    assert.ok(names.has('status'));
+    assert.ok(!names.has('cancel'), 'an observer may not cancel');
+
+    await send(olga.headers, 'POST', '/messages', { json: { text: '/link' } });
+    const thread = await threadUntil(olga.id, messages => messages.length > 1);
+    assert.match(thread.at(-1).text, /No link code needed/);
+  });
+
+  it('keeps one person out of another person thread', async () => {
+    const ana = await signIn('Ana', { roles: ['member'] });
+    const bob = await signIn('Bob', { roles: ['member'] });
+
+    await send(ana.headers, 'POST', '/messages', { json: { text: 'mine' } });
+    const theirs = await send(bob.headers, 'GET', '/messages');
+    assert.deepEqual(theirs.body.messages, []);
+  });
+
+  it('takes files from owners only, detects their type and serves them to the uploader', async () => {
+    const owner = await signIn('Claudio', { roles: ['owner'] });
+    const member = await signIn('Mia', { roles: ['member'] });
+
+    const untrusted = await send(member.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'pixel.png',
+    });
+    assert.equal(untrusted.status, 403);
+
+    const svg = await send(owner.headers, 'PUT', '/uploads', {
+      raw: SVG,
+      name: 'logo.png',
+    });
+    assert.equal(svg.status, 400, 'SVG never passes the type check');
+
+    const upload = await send(owner.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'Fünf pixel.png',
+    });
+    assert.equal(upload.status, 201);
+    assert.equal(upload.body.kind, 'image');
+    assert.equal(upload.body.mime, 'image/png');
+    assert.doesNotMatch(JSON.stringify(upload.body), /\/files\//);
+
+    const notMine = await send(
+      member.headers,
+      'GET',
+      `/uploads/${upload.body.id}`
+    );
+    assert.equal(notMine.status, 404);
+
+    const mine = await send(owner.headers, 'GET', `/uploads/${upload.body.id}`);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.headers['content-type'], 'image/png');
+    assert.equal(mine.headers['x-content-type-options'], 'nosniff');
+    assert.equal(mine.headers['cache-control'], 'private, no-store');
+    assert.match(String(mine.headers['content-security-policy']), /sandbox/);
+    assert.match(String(mine.headers['content-disposition']), /^inline;/);
+    assert.match(
+      String(mine.headers['content-disposition']),
+      /filename\*=UTF-8''F_nf%20pixel\.png/,
+      'decoded from the header, then sanitized'
+    );
+    assert.deepEqual(mine.raw, PNG);
+
+    const posted = await send(owner.headers, 'POST', '/messages', {
+      json: { text: 'Look', uploads: [upload.body.id] },
+    });
+    assert.equal(posted.status, 201);
+    assert.equal(posted.body.message.parts[0].type, 'image');
+
+    const again = await send(owner.headers, 'POST', '/messages', {
+      json: { text: 'Again', uploads: [upload.body.id] },
+    });
+    assert.equal(again.status, 400, 'an upload goes with one message');
+
+    /** @type {any} */
+    let request;
+    await waitUntil(async () => {
+      const open = await d.services.requests.list({ personId: owner.id });
+      request = open.find((/** @type {any} */ r) => r.text.includes('Look'));
+
+      return Boolean(request);
+    });
+    const stored = /** @type {any} */ (
+      await d.services.webChat.upload(owner.id, upload.body.id)
+    );
+    assert.ok(request.text.includes(stored.path), 'stored once, not twice');
+  });
+
+  it('refuses a file over the attachment limit before reading it', async () => {
+    const owner = await signIn('Ola', { roles: ['owner'] });
+    const messaging = await d.services.settings.get('messaging');
+    await d.services.settings.update('messaging', {
+      ...messaging,
+      attachments: { ...messaging.attachments, maxBytes: 16 },
+    });
+
+    try {
+      const big = await send(owner.headers, 'PUT', '/uploads', {
+        raw: PNG,
+        name: 'pixel.png',
+      });
+      assert.equal(big.status, 400);
+      assert.match(big.body.error.message, /attachment limit/);
+    } finally {
+      await d.services.settings.update('messaging', messaging);
+    }
+  });
+
+  it('deletes unsent uploads and files nobody knows', async () => {
+    const owner = await signIn('Pia', { roles: ['owner'] });
+    const upload = await send(owner.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'pixel.png',
+    });
+    const stored = /** @type {any} */ (
+      await d.services.webChat.upload(owner.id, upload.body.id)
+    );
+    const stray = join(webUploadDir(d.daemon.ctx.paths), 'stray.png');
+    await writeFile(stray, PNG);
+
+    const later = Date.now() + 2 * 3_600_000;
+    const messaging = await d.services.settings.get('messaging');
+    await pruneWebChat(
+      {
+        services: d.services,
+        paths: d.daemon.ctx.paths,
+        clock: { now: () => later },
+        log: d.daemon.ctx.log,
+      },
+      messaging
+    );
+
+    const forgotten = await d.services.webChat.upload(owner.id, upload.body.id);
+    assert.equal(forgotten, null);
+    await assert.rejects(stat(stored.path), { code: 'ENOENT' });
+    await assert.rejects(readFile(stray), { code: 'ENOENT' });
+  });
+
+  it('limits a person to their hourly messages', async () => {
+    const ivo = await signIn('Ivo', { roles: ['member'] });
+    const limiter = /** @type {any} */ (module.hub()).limiter;
+
+    for (let i = 0; i < WEB_MESSAGES_PER_HOUR; i += 1) {
+      limiter.take(`${WEB_CHANNEL_ID}:${ivo.id}`, WEB_MESSAGES_PER_HOUR);
+    }
+
+    const refused = await send(ivo.headers, 'POST', '/messages', {
+      json: { text: 'one more' },
+    });
+    assert.equal(refused.status, 429);
+    assert.equal(typeof refused.body.error.details.retryAt, 'number');
+  });
+
+  it('refuses writes from a foreign or missing Origin', async () => {
+    const owner = await signIn('Uma', { roles: ['owner'] });
+    const { origin: _origin, ...bare } = owner.headers;
+
+    for (const headers of [
+      { ...owner.headers, origin: 'https://evil.example' },
+      bare,
+    ]) {
+      const posted = await send(headers, 'POST', '/messages', {
+        json: { text: 'hi' },
+      });
+      assert.equal(posted.status, 403);
+
+      const uploaded = await send(headers, 'PUT', '/uploads', {
+        raw: PNG,
+        name: 'pixel.png',
+      });
+      assert.equal(uploaded.status, 403);
+    }
+  });
+
+  it('checks who uploads before reading the body', async () => {
+    const member = await signIn('Mo', { roles: ['member'] });
+    const big = await d.daemon.server.app.inject({
+      method: 'PUT',
+      url: `${API}/uploads`,
+      headers: {
+        ...member.headers,
+        'content-type': 'application/octet-stream',
+        'content-length': String(64 * 1024 * 1024 * 1024),
+      },
+      payload: PNG,
+    });
+    assert.equal(big.statusCode, 403, 'refused before the size check');
+  });
+
+  it('deletes an upload taken off before sending, and only that', async () => {
+    const owner = await signIn('Rui', { roles: ['owner'] });
+    const other = await signIn('Sol', { roles: ['owner'] });
+    const upload = await send(owner.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'pixel.png',
+    });
+    const stored = /** @type {any} */ (
+      await d.services.webChat.upload(owner.id, upload.body.id)
+    );
+
+    const theirs = await send(
+      other.headers,
+      'DELETE',
+      `/uploads/${upload.body.id}`
+    );
+    assert.equal(theirs.status, 404);
+
+    const removed = await send(
+      owner.headers,
+      'DELETE',
+      `/uploads/${upload.body.id}`
+    );
+    assert.equal(removed.status, 204);
+    const left = await d.services.webChat.pendingUploads(owner.id);
+    assert.equal(left, 0);
+    await assert.rejects(stat(stored.path), { code: 'ENOENT' });
+
+    const sent = await send(owner.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'pixel.png',
+    });
+    await send(owner.headers, 'POST', '/messages', {
+      json: { text: 'Sent', uploads: [sent.body.id] },
+    });
+    const late = await send(
+      owner.headers,
+      'DELETE',
+      `/uploads/${sent.body.id}`
+    );
+    assert.equal(late.status, 404, 'a sent file stays');
+  });
+
+  it('holds the waiting-files cap for uploads sent at once', async () => {
+    const owner = await signIn('Vic', { roles: ['owner'] });
+    const answers = await Promise.all(
+      Array.from({ length: WEB_PENDING_UPLOADS + 10 }, () =>
+        send(owner.headers, 'PUT', '/uploads', { raw: PNG, name: 'p.png' })
+      )
+    );
+    const stored = answers.filter(answer => answer.status === 201).length;
+
+    assert.ok(stored <= WEB_PENDING_UPLOADS, `stored ${stored}`);
+    assert.ok(answers.some(answer => answer.status === 409));
+    const waiting = await d.services.webChat.pendingUploads(owner.id);
+    assert.ok(waiting <= WEB_PENDING_UPLOADS, `waiting ${waiting}`);
+
+    const first = answers.find(answer => answer.status === 201);
+    await send(owner.headers, 'DELETE', `/uploads/${first?.body.id}`);
+    const next = await send(owner.headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'p.png',
+    });
+    assert.equal(next.status, 201, 'the slots of finished uploads are free');
+  });
+
+  it('leaves a channel saved with its id alone and stays off', () => {
+    const app = { id: WEB_CHANNEL_ID, platform: 'slack' };
+    const taken = /** @type {any} */ ({
+      web: { enabled: true },
+      channels: [app],
+    });
+    const ids = channelsWithWeb(taken).map(channel => channel.platform);
+    assert.deepEqual(ids, ['slack'], 'the saved channel keeps running');
+    assert.equal(webChatOn(taken), false);
+
+    assert.match(
+      String(validateMessagingSettings('messaging', taken)),
+      /rename the channel, or turn the dashboard chat off/
+    );
+    assert.equal(
+      validateMessagingSettings('messaging', {
+        ...taken,
+        web: { enabled: false },
+        channels: [],
+      }),
+      undefined
+    );
+
+    const free = /** @type {any} */ ({ web: { enabled: true }, channels: [] });
+    assert.deepEqual(
+      channelsWithWeb(free).map(channel => channel.id),
+      [WEB_CHANNEL_ID]
+    );
+  });
+
+  it('reaches people with no other channel, after their chat apps', () => {
+    const person = { id: 'pe_1', identities: { telegram: ['42'] } };
+    assert.equal(identityOn(person, 'web'), 'pe_1');
+    assert.equal(identityOn(person, 'telegram'), '42');
+    assert.equal(identityOn(null, 'web'), null);
+    const ids =
+      module
+        .hub()
+        ?.runtimes()
+        .map(runtime => runtime.id) ?? [];
+    assert.equal(ids.at(-1), WEB_CHANNEL_ID);
+  });
+
+  it('sends chat events to their own person only, owners included', async () => {
+    const owner = await signIn('Oscar', { roles: ['owner'] });
+    const other = await signIn('Nina', { roles: ['member'] });
+    /**
+     * Opens the event stream as a session and collects what it says.
+     *
+     * @param {Record<string, string>} headers - The session's headers
+     * @returns {Promise<{ text: () => string, close: () => void }>} The
+     * collected text so far, and a way to stop
+     */
+    const listen = async headers => {
+      const controller = new AbortController();
+      const response = await d.httpFetch('/api/v1/events', {
+        headers: { cookie: headers.cookie ?? '' },
+        signal: controller.signal,
+      });
+      let text = '';
+      const reader = /** @type {ReadableStream<Uint8Array>} */ (
+        response.body
+      ).getReader();
+      const decoder = new TextDecoder();
+
+      void (async () => {
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+
+            if (chunk.done) {
+              return;
+            }
+
+            text += decoder.decode(chunk.value);
+          }
+        } catch {
+          // Aborted.
+        }
+      })();
+
+      return { text: () => text, close: () => controller.abort() };
+    };
+
+    const ownerStream = await listen(owner.headers);
+    const otherStream = await listen(other.headers);
+
+    await waitUntil(
+      () =>
+        ownerStream.text().includes(': connected') &&
+        otherStream.text().includes(': connected')
+    );
+    await send(other.headers, 'POST', '/messages', { json: { text: 'hi' } });
+    await waitUntil(() => otherStream.text().includes('webchat.message'));
+    await new Promise(resolve => setTimeout(resolve, 200));
+
+    ownerStream.close();
+    otherStream.close();
+    assert.doesNotMatch(ownerStream.text(), /webchat/);
+    assert.match(otherStream.text(), new RegExp(other.id));
+
+    const recent = await d.services.eventsLog.recent({ limit: 100 });
+    assert.ok(
+      !recent.some(event => event.type.startsWith('webchat.')),
+      'never written to the events log'
+    );
+  });
+});

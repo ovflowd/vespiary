@@ -258,6 +258,7 @@ export const EVENT_TYPES = [
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
+  'webchat.message',
   'janitor.pass',
   'daemon.log',
   'alert',

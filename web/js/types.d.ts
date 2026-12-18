@@ -193,6 +193,8 @@ export interface Status {
   approvals: { pending: number };
   usage: { today: Record<string, number> };
   nodes: { total: number; draining: number; list: any[] };
+  /** Whether the dashboard chat is on, and the caller may attach files. */
+  chat?: { enabled: boolean; files: boolean };
 }
 
 /** One settings section as GET /settings/:section returns it. */
@@ -344,4 +346,52 @@ export interface NodeMetrics {
   load: (number | null)[];
   tempC: number | null;
   uptimeSec: number | null;
+}
+
+/** One part of a dashboard chat message, by reference: never markup. */
+export interface ChatPart {
+  type: 'image' | 'file' | 'approval' | 'request';
+  uploadId?: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  ref?: string;
+  requestId?: string;
+}
+
+/** A message of the signed-in person's chat with the orchestrator. */
+export interface ChatMessage {
+  id: number;
+  /** `in` from the person, `out` from Vespiary. */
+  direction: 'in' | 'out';
+  kind: 'text' | 'progress' | 'approval' | 'notice';
+  text: string;
+  parts: ChatPart[];
+  requestId: string | null;
+  /** When Vespiary took the person's message. */
+  receivedAt: number | null;
+  createdAt: number;
+}
+
+/** A chat command the person may run, for the composer's suggestions. */
+export interface ChatCommand {
+  name: string;
+  usage: string;
+  help: string;
+}
+
+/** A file attached in the composer. */
+export interface ChatFile {
+  key: number;
+  name: string;
+  state: 'uploading' | 'ready' | 'failed';
+  upload?: {
+    id: string;
+    kind: string;
+    name: string;
+    mime: string;
+    size: number;
+  };
+  error?: string;
+  controller?: AbortController;
 }

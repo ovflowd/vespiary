@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ChannelCard } from '../components/channels/channel-card.mjs';
 import { ChannelForm } from '../components/channels/channel-form.mjs';
+import { WebChatCard } from '../components/chat/web-card.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { PeoplePanel, useChatPlatforms } from '../components/people.mjs';
@@ -51,6 +52,7 @@ export const ChannelsPanel = () => {
       </button>
     <//>
     <${ErrorNotice} error=${messaging.error} retry=${messaging.reload} />
+    <div class="grid wide"><${WebChatCard} /></div>
     <${Loaded}
       loading=${messaging.loading}
       empty=${channels.length === 0}

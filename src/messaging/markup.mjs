@@ -268,6 +268,7 @@ export const bold = (platform, text) => {
     case 'telegram':
       return `<b>${escapeHtml(text)}</b>`;
     case 'discord':
+    case 'web':
       return `**${text}**`;
     case 'slack':
       return `*${escapeHtml(text)}*`;

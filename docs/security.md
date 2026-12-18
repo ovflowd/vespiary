@@ -806,6 +806,16 @@ description is free text an admin wrote: write it as you would a prompt.
 Permissions can also widen what a role gives: `vespiary people allow <name> approve` lets a
 `member` answer approvals. Give `approve` and `queue` only to people you would make approvers.
 
+The dashboard's own chat is a chat like the others, with less to trust. The server takes who sent a
+message from the session, never from the browser, which sends only the text and the ids of files it
+uploaded. A token or the socket, even an admin's, can't use it. Each request reads the person
+again, so a removed person or changed rights apply at once. A person reads only their own thread and
+files; another's answer `404`. The events that tell a panel of new messages carry ids only, go to
+that person's sessions alone (owners included) and are never written to the events log. Uploaded
+files are typed by their content, as other attachments, and served with `nosniff`, `no-store`, a
+`sandbox` Content-Security-Policy and same-origin resource policy; only PNG, JPEG, GIF and WebP show
+inline, anything else downloads.
+
 **WhatsApp** links to a number through an unofficial protocol. The number can be banned, and the
 linked session is a full-access credential for that number. Use a number you can afford to lose.
 

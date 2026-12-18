@@ -170,7 +170,7 @@ const READS = new Set([
  * Every other route that is not public, a read or an observer's needs an
  * owner's session (an admin), the socket or an admin token.
  *
- * @type {Record<string, 'queue' | 'approve' | 'request'>}
+ * @type {Record<string, 'queue' | 'approve' | 'request' | 'ask'>}
  */
 const ACTIONS = {
   'POST /api/v1/queue': 'queue',
@@ -184,6 +184,14 @@ const ACTIONS = {
   'POST /api/v1/approvals/:ref/approve': 'approve',
   'POST /api/v1/approvals/:ref/deny': 'approve',
   'POST /api/v1/requests': 'request',
+  // The dashboard chat: a session's own thread, refused to every token.
+  'GET /api/v1/messaging/web/messages': 'ask',
+  'POST /api/v1/messaging/web/messages': 'ask',
+  'POST /api/v1/messaging/web/read': 'ask',
+  'GET /api/v1/messaging/web/commands': 'ask',
+  'GET /api/v1/messaging/web/uploads/:id': 'ask',
+  'PUT /api/v1/messaging/web/uploads': 'ask',
+  'DELETE /api/v1/messaging/web/uploads/:id': 'ask',
 };
 
 /**
