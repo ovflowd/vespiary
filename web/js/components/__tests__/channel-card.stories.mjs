@@ -38,7 +38,7 @@ const WHATSAPP = {
 const UNPAIRED = {
   ...WHATSAPP,
   status: 'needs_pairing',
-  detail: 'pair from the dashboard or with `vespiary messaging pair`',
+  detail: 'no phone linked yet',
   linked: false,
   account: null,
 };

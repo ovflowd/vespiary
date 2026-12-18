@@ -25,7 +25,8 @@ export const integrationTools = [
     description:
       'What Vespiary is connected to: provider accounts and local models (agent), git accounts (git), SFTP, SCP and ' +
       'Samba remotes (file), GitHub Actions runner pools (ci, admins only) and chat channels (chat), each with its status (ok, ' +
-      'failing, untested, disabled) and what uses it. Read-only, never a secret; humans connect and test them.',
+      'failing, needs_pairing, needs_setup, untested, disabled; the needs_ ones are a step left for a human, not an error) and ' +
+      'what uses it. Read-only, never a secret; humans connect and test them.',
     access: 'read',
     input: z.strictObject({
       group: z.enum(INTEGRATION_GROUPS).optional().describe('only this group'),

@@ -344,7 +344,7 @@ describe('whatsapp platform', () => {
     await waitUntil(() => sock().ended);
     await tick();
     assert.equal(platform.status().status, 'needs_pairing');
-    assert.match(platform.status().detail ?? '', /pair from the dashboard/);
+    assert.equal(platform.status().detail, 'no phone linked yet');
     assert.equal(platform.status().reason, null, 'no window is open');
     await platform.stop();
   });

@@ -1,4 +1,5 @@
-import { Markdown } from '../markdown.mjs';
+import { html } from '../../lib/html.mjs';
+import { InlineCode, Markdown } from '../markdown.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -30,6 +31,7 @@ See [the pull request](https://github.com/ovflowd/vespiary/pull/1) or the
 export default {
   title: 'Data/Markdown',
   component: Markdown,
+  subcomponents: { InlineCode },
   args: { text: TEXT },
 };
 
@@ -42,4 +44,19 @@ export const Plain = { args: { text: 'One line from a person in chat.' } };
 /** @type {StoryObj<typeof Markdown>} */
 export const TooLongToParse = {
   args: { text: `${'A very long result. '.repeat(12_000)}` },
+};
+
+/**
+ * One line of server text, such as an integration's detail: its code spans
+ * as code, every other mark as written, never a link.
+ *
+ * @type {StoryObj<typeof Markdown>}
+ */
+export const InlineCodeOnly = {
+  render: () =>
+    html`<p class="muted small">
+      <${InlineCode}
+        text="SFTP · deploy@files.example.com:22 · host key not pinned yet: \`vespiary integrations pin file:web\` · see [docs](https://example.com) *as is*"
+      />
+    </p>`,
 };

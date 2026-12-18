@@ -181,13 +181,26 @@ const GROUPS = /** @type {Record<string, { tag: string, icon: string }>} */ ({
   chat: { tag: 'Chat', icon: 'messaging' },
 });
 
-/** How each status of an integration reads (a test keeps them complete). */
+/**
+ * How an integration's status shows: its words, its tone and an icon, so it
+ * never reads by colour alone.
+ *
+ * @typedef {{ label: string, tone: Tone, icon?: string }} StatusBadge
+ */
+
+/**
+ * How each status of an integration reads (a test keeps them complete). A
+ * phone to pair and a step to set up are steps left to do, in their own tone,
+ * never an error.
+ */
 export const INTEGRATION_STATUSES =
-  /** @type {Record<string, { label: string, tone: Tone }>} */ ({
-    ok: { label: 'Connected', tone: 'ok' },
-    failing: { label: 'Error', tone: 'danger' },
-    untested: { label: 'Not tested', tone: 'warn' },
-    disabled: { label: 'Disabled', tone: 'neutral' },
+  /** @type {Record<string, StatusBadge>} */ ({
+    ok: { label: 'Connected', tone: 'ok', icon: 'check' },
+    failing: { label: 'Error', tone: 'danger', icon: 'alert' },
+    needs_pairing: { label: 'Needs pairing', tone: 'info', icon: 'qr' },
+    needs_setup: { label: 'Needs setup', tone: 'info', icon: 'wrench' },
+    untested: { label: 'Not tested', tone: 'warn', icon: 'clock' },
+    disabled: { label: 'Disabled', tone: 'neutral', icon: 'pause' },
   });
 
 /**
@@ -209,19 +222,36 @@ export const kindInfo = (kind, group = '') =>
   };
 
 /**
- * An integration's status as words and a tone.
+ * An integration's status as words, a tone and an icon.
  *
- * @param {string} status - `ok`, `failing`, `untested` or `disabled`
- * @returns {{ label: string, tone: Tone }} The badge
+ * @param {string} status - Such as `ok`, `failing` or `needs_pairing`
+ * @returns {StatusBadge} The badge
  */
 export const integrationStatus = status =>
   INTEGRATION_STATUSES[status] ?? { label: status, tone: 'neutral' };
+
+/** Compares names as people read them: case aside, numbers by value. */
+const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/**
+ * Integrations in the order a group shows them: by name, then id. A status
+ * never moves a card, so one does not jump away from the pointer when a test
+ * fails or a pairing finishes; its tag says what needs attention.
+ *
+ * @template {{ id: string, name: string }} T
+ * @param {T[]} items - The integrations, in the API's order
+ * @returns {T[]} A sorted copy
+ */
+export const byName = items =>
+  items.toSorted(
+    (a, b) => NAMES.compare(a.name, b.name) || (a.id < b.id ? -1 : 1)
+  );
 
 /**
  * How many integrations of a kind there are, as a kind's badge says it.
  *
  * @param {number} count - The integrations of that kind
- * @returns {{ label: string, tone: Tone }} The badge
+ * @returns {StatusBadge} The badge
  */
 export const connectedStatus = count =>
   count > 0

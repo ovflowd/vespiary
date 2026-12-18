@@ -79,6 +79,21 @@ Each release's notes are its section of this file (see
   Forgejo, plain git, SFTP, SCP, Samba or a local folder), with the source's kind in words under its
   URL, and so do a project's edit dialog, the import steps and the Write-backs tab.
 
+- The Integrations page tells a step left to do from an error. A WhatsApp channel with no phone
+  linked yet reads **Needs pairing** instead of Error, also while a pairing window moves on to a new
+  QR code, and its box has **Pair**, which shows the QR code in a dialog right there. An SFTP or SCP
+  remote whose host key is not pinned yet, a connected channel with no group yet and a runner pool
+  whose slots are not installed on its node read **Needs setup**, with **Set up**, which opens their
+  section. Both have a tone and an icon of their own, as every status tag now has an icon, so none
+  reads by colour alone; a changed host key, a channel error and a failed or degraded pool stay
+  **Error**. `GET /integrations`, `integrations ls` and the MCP tool report them as `needs_pairing`
+  and `needs_setup`. A detail's commands show as code instead of between backticks, and nothing else
+  in it is formatted. WhatsApp's status says "no phone linked yet" instead of pointing to
+  `vespiary messaging pair`. In the All section, a group with nothing in it is a box in the grid with
+  **Connect**, which opens Add integration at that group's kinds, each group lists its boxes by name,
+  so a box no longer moves when its status changes, and on a wider screen the boxes of a group are
+  all as tall as the tallest, with even spacing between the groups.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

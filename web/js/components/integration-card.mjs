@@ -10,10 +10,10 @@ import { Badge, usePrefixedId } from './ui.mjs';
  * @property {string} [group] - Its group, for a kind the dashboard does not
  * know
  * @property {string} name - The heading, and the card's accessible name
- * @property {string} [description] - What it is, below the name
+ * @property {Markup} [description] - What it is, below the name
  * @property {string[]} [tags] - Its categories
- * @property {{ label: string, tone: Tone } | null} [status] - Its status,
- * the first tag
+ * @property {{ label: string, tone: Tone, icon?: string } | null} [status] -
+ * Its status, the first tag, with an icon so it reads without its colour
  * @property {() => void} [onPick] - Makes the whole card pick it, as Add
  * integration's kinds do
  * @property {Markup} [children] - What follows the tags, such as details and
@@ -32,7 +32,7 @@ import { Badge, usePrefixedId } from './ui.mjs';
 const Tags = ({ id, tags = [], status }) =>
   status || tags.length > 0
     ? html`<span class="integration-tags" id=${id}>
-        ${status ? html`<${Badge} tone=${status.tone}>${status.label}<//>` : null}
+        ${status ? html`<${Badge} tone=${status.tone} icon=${status.icon}>${status.label}<//>` : null}
         ${tags.map(tag => html`<${Badge} plain=${true}>${tag}<//>`)}
       </span>`
     : null;
@@ -111,3 +111,35 @@ export const IntegrationCard = props =>
   props.onPick
     ? html`<${PickCard} ...${props} />`
     : html`<${ArticleCard} ...${props} />`;
+
+/**
+ * @typedef {object} EmptyCardProps
+ * @property {string} group - The group, for its icon
+ * @property {string} text - One line on what is missing
+ * @property {string} label - The Connect button's accessible name, such as
+ * `Connect a git host`
+ * @property {() => void} onConnect - Opens what connects one
+ */
+
+/**
+ * A group with nothing in it yet, as a box in the group's grid: its icon, one
+ * line, and Connect.
+ *
+ * @param {EmptyCardProps} props - The group, its line and the Connect action
+ * @returns {Markup} The card
+ */
+export const EmptyIntegrationCard = ({ group, text, label, onConnect }) =>
+  html`<div class="card integration-card integration-empty">
+    <${IntegrationIcon} kind="" group=${group} />
+    <p class="integration-description">${text}</p>
+    <div class="row integration-actions">
+      <button
+        type="button"
+        class="small"
+        aria-label=${label}
+        onClick=${onConnect}
+      >
+        Connect
+      </button>
+    </div>
+  </div>`;

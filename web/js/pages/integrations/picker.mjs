@@ -142,48 +142,54 @@ export const countByKind = items => {
  * @property {any[]} kinds - The kinds the server offers
  * @property {Map<string, number> | null} counts - Integrations by
  * `<group>:<kind>`, or null when the list did not load
+ * @property {string | null} group - Only this group's kinds, or null for
+ * every group
  * @property {(kind: any) => void} onPick - What picking one does
  */
 
 /**
- * Every kind by group, as cards to pick, each saying whether one is
- * connected already.
+ * Every kind by group, or one group's, as cards to pick, each saying whether
+ * one is connected already.
  *
- * @param {KindListProps} props - The kinds, the counts and the pick handler
+ * @param {KindListProps} props - The kinds, the counts, the group and the
+ * pick handler
  * @returns {Markup} The picker
  */
-const KindList = ({ kinds, counts, onPick }) =>
+const KindList = ({ kinds, counts, group: only, onPick }) =>
   html`<div class="stack">
-    ${Object.entries(GROUP_TITLES).map(
-      ([group, title]) =>
-        html`<section class="stack" aria-label=${title}>
-          <h3>${title}</h3>
-          <div class="integration-grid picker">
-            ${kinds
-              .filter(kind => kind.group === group)
-              .map(kind => {
-                const info = kindInfo(kind.kind, kind.group);
-                const count = counts?.get(`${group}:${kind.kind}`) ?? 0;
+    ${Object.entries(GROUP_TITLES)
+      .filter(([group]) => !only || group === only)
+      .map(
+        ([group, title]) =>
+          html`<section class="stack" aria-label=${title}>
+            <h3>${title}</h3>
+            <div class="integration-grid picker">
+              ${kinds
+                .filter(kind => kind.group === group)
+                .map(kind => {
+                  const info = kindInfo(kind.kind, kind.group);
+                  const count = counts?.get(`${group}:${kind.kind}`) ?? 0;
 
-                return html`<${IntegrationCard}
-                  kind=${kind.kind}
-                  group=${kind.group}
-                  name=${kind.label}
-                  description=${info.description}
-                  tags=${[info.tag]}
-                  status=${counts ? connectedStatus(count) : null}
-                  onPick=${() => onPick(kind)}
-                />`;
-              })}
-          </div>
-        </section>`
-    )}
+                  return html`<${IntegrationCard}
+                    kind=${kind.kind}
+                    group=${kind.group}
+                    name=${kind.label}
+                    description=${info.description}
+                    tags=${[info.tag]}
+                    status=${counts ? connectedStatus(count) : null}
+                    onPick=${() => onPick(kind)}
+                  />`;
+                })}
+            </div>
+          </section>`
+      )}
     <${CliHint} cli="vespiary integrations kinds" />
   </div>`;
 
 /**
  * @typedef {object} AddBodyProps
  * @property {any} kind - The kind picked, or null to pick one
+ * @property {string | null} group - Only this group's kinds, or null
  * @property {(kind: any) => void} onPick - Picks a kind
  * @property {() => void} onDone - Closes the dialog
  */
@@ -196,7 +202,7 @@ const KindList = ({ kinds, counts, onPick }) =>
  * @param {AddBodyProps} props - The kind picked, the pick and close handlers
  * @returns {Markup} The picker or the form
  */
-const AddBody = ({ kind, onPick, onDone }) => {
+const AddBody = ({ kind, group, onPick, onDone }) => {
   const kinds = useResource(
     signal => api.get('/integrations/kinds', { signal }),
     []
@@ -225,6 +231,7 @@ const AddBody = ({ kind, onPick, onDone }) => {
           : html`<${KindList}
               kinds=${kinds.data?.kinds ?? []}
               counts=${items ? countByKind(items) : null}
+              group=${group}
               onPick=${onPick}
             />`
       }
@@ -234,16 +241,20 @@ const AddBody = ({ kind, onPick, onDone }) => {
 /**
  * @typedef {object} AddProps
  * @property {boolean} open - Whether the dialog is open
+ * @property {string | null} [group] - Only this group's kinds, as an empty
+ * group's Connect opens it
  * @property {() => void} onClose - Closes it, reloading what it changed
  */
 
 /**
- * "Add integration": a picker of every kind, then that kind's own form.
+ * "Add integration": a picker of every kind, or one group's, then that kind's
+ * own form.
  *
- * @param {AddProps} props - Whether it is open and the close handler
+ * @param {AddProps} props - Whether it is open, its group and the close
+ * handler
  * @returns {Markup} The dialog
  */
-export const AddIntegration = ({ open, onClose }) => {
+export const AddIntegration = ({ open, group = null, onClose }) => {
   const [kind, setKind] = useState(/** @type {any} */ (null));
   /** Closes the dialog and starts over at the picker. */
   const close = () => {
@@ -257,6 +268,6 @@ export const AddIntegration = ({ open, onClose }) => {
     onClose=${close}
     wide=${true}
   >
-    <${AddBody} kind=${kind} onPick=${setKind} onDone=${close} />
+    <${AddBody} kind=${kind} group=${group} onPick=${setKind} onDone=${close} />
   <//>`;
 };

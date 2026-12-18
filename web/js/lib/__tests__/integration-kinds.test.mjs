@@ -10,6 +10,7 @@ import { INTEGRATION_STATUSES as SERVER_STATUSES } from '#integrations/constants
 import { ICON_NAMES } from '../../components/icons.mjs';
 import { SIMPLE_ICONS } from '../../vendor/simple-icons/icons.mjs';
 import {
+  byName,
   connectedStatus,
   INTEGRATION_KINDS,
   INTEGRATION_STATUSES,
@@ -102,11 +103,43 @@ describe('integration statuses', () => {
     assert.deepEqual(integrationStatus('ok'), {
       label: 'Connected',
       tone: 'ok',
+      icon: 'check',
     });
     assert.deepEqual(integrationStatus('new'), {
       label: 'new',
       tone: 'neutral',
     });
+  });
+
+  it('shows a step left to do apart from an error, never by colour alone', () => {
+    const pairing = integrationStatus('needs_pairing');
+    const setup = integrationStatus('needs_setup');
+    const error = integrationStatus('failing');
+    assert.equal(pairing.label, 'Needs pairing');
+    assert.equal(setup.label, 'Needs setup');
+    assert.equal(error.label, 'Error');
+    assert.notEqual(pairing.tone, error.tone);
+    assert.notEqual(setup.tone, error.tone);
+    for (const badge of Object.values(INTEGRATION_STATUSES)) {
+      assert.ok(badge.icon && ICON_NAMES.includes(badge.icon), badge.label);
+    }
+    const icons = Object.values(INTEGRATION_STATUSES).map(badge => badge.icon);
+    assert.equal(new Set(icons).size, icons.length, 'one icon per status');
+  });
+
+  it('orders by name, whatever the status, so no card jumps', () => {
+    const items = [
+      { id: 'chat:b', name: 'team', status: 'ok' },
+      { id: 'chat:a', name: 'Team', status: 'failing' },
+      { id: 'chat:c', name: 'box 10', status: 'needs_pairing' },
+      { id: 'chat:d', name: 'box 9', status: 'disabled' },
+      { id: 'chat:e', name: 'alerts', status: 'needs_setup' },
+    ];
+    assert.deepEqual(
+      byName(items).map(item => item.id),
+      ['chat:e', 'chat:d', 'chat:c', 'chat:a', 'chat:b']
+    );
+    assert.equal(items[0]?.id, 'chat:b', 'the list given stays as it was');
   });
 
   it('counts the connected integrations of a kind', () => {

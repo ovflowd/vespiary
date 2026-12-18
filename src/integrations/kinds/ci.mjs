@@ -21,11 +21,12 @@ import {
  */
 
 /** Pool states the reconciler reports when the pool does not work. */
-const FAILING_STATES = new Set(['failed', 'down', 'degraded', 'not-installed']);
+const FAILING_STATES = new Set(['failed', 'down', 'degraded']);
 
 /**
  * Whether a pool works: a stopped pool is off on purpose; the reconciler's
- * state beats an older test.
+ * state beats an older test, and a failed test beats slots not installed on
+ * its node yet, a step left to do.
  *
  * @param {RunnerPool} pool - The pool
  * @param {LastTest | undefined} last - Its last test
@@ -44,6 +45,14 @@ const poolStatus = (pool, last) => {
 
   if (tested?.status === 'failing') {
     return tested;
+  }
+
+  if (pool.status.state === 'not-installed') {
+    return {
+      status: 'needs_setup',
+      detail:
+        'install its slots as root with `vespiary install runners --kind github`',
+    };
   }
 
   return {

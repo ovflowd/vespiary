@@ -71,9 +71,9 @@ const hostKeyAlert = async (services, remote, last) => {
 };
 
 /**
- * Whether a remote works: an SSH remote without a pinned host key cannot
- * connect at all, nor one whose server showed another key since; else the
- * last test says.
+ * Whether a remote works: an SSH remote cannot connect until its host key is
+ * pinned, a step left to do, and fails once its server showed another key
+ * since; else the last test says.
  *
  * @param {FileRemote} remote - The remote
  * @param {LastTest | undefined} last - Its last test
@@ -83,8 +83,8 @@ const hostKeyAlert = async (services, remote, last) => {
 const remoteStatus = (remote, last, alert) => {
   if (SSH_KINDS.includes(remote.kind) && !remote.hostKey) {
     return {
-      status: 'failing',
-      detail: `host key not pinned: vespiary integrations pin file:${remote.name}`,
+      status: 'needs_setup',
+      detail: `host key not pinned yet: \`vespiary integrations pin file:${remote.name}\``,
     };
   }
 

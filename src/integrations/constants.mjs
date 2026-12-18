@@ -12,9 +12,16 @@ export const INTEGRATION_GROUPS = /** @type {const} */ ([
   'chat',
 ]);
 
+/**
+ * Whether an integration works. `needs_pairing` (a phone to link with a QR
+ * code) and `needs_setup` (a step such as a host key pin, a chat group or an
+ * install) are no error: nothing failed, someone has a step left to do.
+ */
 export const INTEGRATION_STATUSES = /** @type {const} */ ([
   'ok',
   'failing',
+  'needs_pairing',
+  'needs_setup',
   'untested',
   'disabled',
 ]);

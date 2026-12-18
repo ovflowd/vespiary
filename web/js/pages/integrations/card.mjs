@@ -1,9 +1,11 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
+import { InlineCode } from '../../components/markdown.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
+import { PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { href } from '../../lib/router.mjs';
@@ -138,29 +140,80 @@ export const describeIntegration = item => {
 };
 
 /**
+ * Whether an integration is a chat channel left to pair by a QR code, which
+ * its card pairs right there.
+ *
+ * @param {any} item - The integration
+ * @returns {boolean} True for an unpaired WhatsApp channel
+ */
+export const pairsHere = item =>
+  item.group === 'chat' &&
+  item.status === 'needs_pairing' &&
+  (PLATFORMS.find(platform => platform.id === item.kind)?.pairs ?? false);
+
+/**
+ * The step an integration has left, as its card's first action: Pair, or
+ * Set up in its section.
+ *
+ * @param {{ item: any, manage: string, onPair: (item: any) => void }} props
+ * The integration, its section's path, and what opens its pairing
+ * @returns {Markup} The action, or nothing when no step is left
+ */
+const NextStep = ({ item, manage, onPair }) => {
+  if (pairsHere(item)) {
+    return html`<button
+      type="button"
+      class="small primary"
+      aria-label=${`Pair ${item.name}`}
+      onClick=${() => onPair(item)}
+    >
+      Pair
+    </button>`;
+  }
+
+  return item.status === 'needs_setup'
+    ? html`<a
+        class="button small primary"
+        href=${href(manage)}
+        aria-label=${`Set up ${item.name}`}
+        >Set up</a
+      >`
+    : null;
+};
+
+/**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens the integration's sign-in
+ * @property {(item: any) => void} onPair - Opens a chat channel's pairing
  */
 
 /**
  * One integration as a card: its kind, status, what uses it, and its
- * actions.
+ * actions, the step it has left first. Its detail comes from the server, with
+ * commands as code.
  *
- * @param {ItemProps} props - The integration, its usage, a reload and the
- * sign-in
+ * @param {ItemProps} props - The integration, its usage, a reload, the
+ * sign-in and the pairing
  * @returns {Markup} The card
  */
-export const IntegrationItem = ({ item, windows, reload, onSignIn }) => {
+export const IntegrationItem = ({
+  item,
+  windows,
+  reload,
+  onSignIn,
+  onPair,
+}) => {
   const manage = sectionPath(sectionOf(item.group));
+  const setUp = item.status === 'needs_setup';
 
   return html`<${IntegrationCard}
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
-    description=${describeIntegration(item)}
+    description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
     tags=${[kindInfo(item.kind, item.group).tag]}
     status=${integrationStatus(item.status)}
   >
@@ -170,6 +223,7 @@ export const IntegrationItem = ({ item, windows, reload, onSignIn }) => {
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
     <div class="row integration-actions">
+      <${NextStep} item=${item} manage=${manage} onPair=${onPair} />
       ${
         item.signIn
           ? html`<button
@@ -184,7 +238,7 @@ export const IntegrationItem = ({ item, windows, reload, onSignIn }) => {
       <${ActionButton} class="small" onClick=${() => runTest(item, reload)}
         >Test<//
       >
-      <a class="button small" href=${href(manage)}>Manage</a>
+      ${setUp ? null : html`<a class="button small" href=${href(manage)}>Manage</a>`}
       <${RemoveAction} item=${item} reload=${reload} />
     </div>
   <//>`;
