@@ -7,22 +7,23 @@
 cloud_final_modules:
   - [scripts-user, always]
 hostname: ${hostname}
+# Integer uids: cloud-init 22.3 deprecated strings, and a deprecation leaves `cloud-init status` degraded.
 users:
   # The human's account: the Coder terminal, with sudo for maintenance.
   - name: coder
-    uid: "1000"
+    uid: 1000
     groups: sudo
     sudo: ["ALL=(ALL) NOPASSWD:ALL"]
     shell: /bin/bash
   # The daemon and the orchestrator. No sudo: an agent that can become root defeats the gate and the approvals.
   - name: vespiary
-    uid: "1001"
+    uid: 1001
     shell: /bin/bash
     no_create_home: true
   # Jobs, in vespiary's group: they reach what the daemon opens to the group, never master.key, the database, the
   # admin socket or the git credentials (docs/security.md#agent-user).
   - name: vespiary-agent
-    uid: "1002"
+    uid: 1002
     primary_group: vespiary
     no_user_group: true
     homedir: /nonexistent
