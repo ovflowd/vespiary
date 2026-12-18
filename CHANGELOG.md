@@ -60,6 +60,25 @@ Each release's notes are its section of this file (see
   latest version could not be checked is named under the list, and keeps its node from being
   called up to date. Installed versions moved to each node's Info.
 
+- Import project opens on one search, as hosted platforms do it: a single list of the repositories
+  of every Git account (GitHub, GitLab, Gitea and Forgejo) and the file remotes, filtered as you
+  type, the most recently changed first. Each result shows its host's icon, its name, whether it is
+  private, the account, its default branch and when it last changed; chips narrow the list to one
+  account or the file remotes. The arrow keys and Enter pick a result from the search box, which
+  goes straight to the branch or folder and the settings, and Back returns to the search as it was.
+  Each account lists on its own, so a slow or failing host holds up no other: a failure shows by the
+  chips with the host's reason, a link to fix the account in Integrations and Try again. An account
+  that reaches more than 100 repositories first shows its 100 most recently changed, its chip
+  counting `100+`, and is searched on the daemon as you type; a failed search keeps the account
+  listed and offers to search again. An SSH key or a generic host is a result that asks for the
+  repository's URL. `GET /api/v1/sources/git/:account/repos` takes `limit` and `sort=recent` and
+  answers `matched`, each repository carries `updatedAt` (GitHub's last push, GitLab's last
+  activity, Gitea's last update), and a host's refusal reads as its message rather than its raw JSON
+  body.
+- The Projects page shows each project's source icon before its name (GitHub, GitLab, Gitea or
+  Forgejo, plain git, SFTP, SCP, Samba or a local folder), with the source's kind in words under its
+  URL, and so do a project's edit dialog, the import steps and the Write-backs tab.
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

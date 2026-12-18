@@ -185,15 +185,32 @@ export const gitSources = async deps => {
 };
 
 /**
+ * The most recently changed repository first; those the host gives no time
+ * for last, by path.
+ *
+ * @param {HostRepo} a - One repository
+ * @param {HostRepo} b - Another
+ * @returns {number} Their order
+ */
+const byRecency = (a, b) =>
+  (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.path.localeCompare(b.path);
+
+/**
  * The repositories a Git account's credential reaches, cached ten minutes
- * per account. Search filters the cached list.
+ * per account. Search filters the cached list, and a limit keeps a large
+ * account's answer small: the dashboard asks for its most recently changed
+ * repositories, and searches here when the account reaches more.
  *
  * @param {GitImportDeps} deps - Services and host access
  * @param {string} idOrLabel - The account
- * @param {{ search?: string, refresh?: boolean }} [query] - Words to match,
- * and whether to ask the host again
- * @returns {Promise<{ repos: HostRepo[], total: number, fetchedAt: number }>}
- * The matches, how many the account reaches and when they were listed
+ * @param
+ * {{ search?: string, refresh?: boolean, limit?: number, sort?: 'path' | 'recent' }}
+ * [query] - Words to match, whether to ask the host again, the most matches
+ * to return, and their order: by path, or most recently changed first
+ * @returns
+ * {Promise<{ repos: HostRepo[], matched: number, total: number, fetchedAt: number }>}
+ * The matches in that order, up to the limit, how many matched, how many the
+ * account reaches and when they were listed
  */
 export const accountRepos = async (deps, idOrLabel, query = {}) => {
   const account = await deps.services.git.getAccount(idOrLabel);
@@ -215,8 +232,15 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
     );
   }
 
+  let matches = searchRepos(repos, query.search ?? '');
+
+  if (query.sort === 'recent') {
+    matches = matches.toSorted(byRecency);
+  }
+
   return {
-    repos: searchRepos(repos, query.search ?? ''),
+    repos: query.limit ? matches.slice(0, query.limit) : matches,
+    matched: matches.length,
     total: repos.length,
     fetchedAt,
   };

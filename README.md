@@ -121,7 +121,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/projects-import-dark.png">
-        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: git accounts on GitHub, GitLab and Gitea to browse, and SCP and Samba file remotes">
+        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog over the projects table: one search over the repositories of every GitHub, GitLab and Gitea account and the file remotes, each result with its host's icon, visibility, default branch and last update">
       </picture>
     </td>
   </tr>

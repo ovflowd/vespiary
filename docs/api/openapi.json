@@ -5768,7 +5768,7 @@
           "Projects"
         ],
         "summary": "List the repositories a Git account reaches",
-        "description": "Roles: `admin`.\n\nFiltered by `search`, and cached for ten minutes unless `refresh=true`. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
+        "description": "Roles: `admin`.\n\nFiltered by `search`, every word in the path or description, and cached for ten minutes unless `refresh=true`. `sort=recent` puts the most recently changed first instead of ordering by path, and `limit` returns at most that many matches; `matched` says how many there are and `total` how many the account reaches. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
         "parameters": [
           {
             "name": "account",
@@ -5798,6 +5798,29 @@
               "type": [
                 "string",
                 "boolean"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "path",
+              "type": "string",
+              "enum": [
+                "path",
+                "recent"
               ]
             }
           }

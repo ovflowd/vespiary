@@ -4,6 +4,7 @@ import { ChipsField, TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
@@ -11,6 +12,8 @@ import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SyncFields } from './file-settings.mjs';
 import { GitFlow } from './git-import.mjs';
+import { ImportSearch } from './import-search.mjs';
+import { ALL } from './import-sources.mjs';
 import {
   childPath,
   fileProjectBody,
@@ -18,100 +21,28 @@ import {
   parentPath,
   projectNameFrom,
 } from './sources.mjs';
+import { useImportSources } from './use-listings.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { SourceEntry } from './import-sources.mjs' */
 
 /**
- * A Git account to import a repository from.
+ * Back, where the browsing is (the remote's icon, its name and the folder),
+ * and Up below the root.
  *
- * @param {{ account: any, onPick: (account: any) => void }} props - The
- * account and what picking it does
- * @returns {Markup} The choice
+ * @param {{ remote: any, path: string, onBack: () => void, onUp: () => void }}
+ * props - The remote, the folder, going back to the search and going up
+ * @returns {Markup} The bar
  */
-const AccountChoice = ({ account, onPick }) =>
-  html`<li>
-    <button type="button" class="choice" onClick=${() => onPick(account)}>
-      <strong>${account.label}</strong>
-      <span class="muted small"
-        >Git · ${account.host} ·
-        ${account.lists ? 'browse repositories' : 'type a URL'}</span
-      >
-    </button>
-  </li>`;
-
-/**
- * A file remote to import a folder from; an SSH one needs its key pinned.
- *
- * @param {{ remote: any, onPick: (remote: any) => void }} props - The remote
- * and what picking it does
- * @returns {Markup} The choice
- */
-const RemoteChoice = ({ remote, onPick }) => {
-  const unpinned = remote.kind !== 'smb' && !remote.hostKey;
-
-  return html`<li>
-    <button
-      type="button"
-      class="choice"
-      disabled=${unpinned}
-      title=${unpinned ? 'Pin its host key first' : undefined}
-      onClick=${() => onPick(remote)}
-    >
-      <strong>${remote.name}</strong>
-      <span class="muted small"
-        >${kindLabel(remote.kind)} ·
-        ${remote.host}${remote.share ? `/${remote.share}` : ''}</span
-      >
-    </button>
-  </li>`;
-};
-
-/**
- * Step 1: where the project comes from: a Git account, a file remote, or a
- * URL or folder typed by hand.
- *
- * @param {{ onRemote: (remote: any) => void, onAccount: (account: any) => void, onManual: () => void }}
- * props - What picking a remote, an account or the manual option does
- * @returns {Markup} The step
- */
-const PickSource = ({ onRemote, onAccount, onManual }) => {
-  const remotes = useResource(
-    signal => api.get('/sources/remotes', { signal }),
-    []
-  );
-  const accounts = useResource(
-    signal => api.get('/sources/git', { signal }),
-    []
-  );
-  /** @type {any[]} */
-  const list = remotes.data?.remotes ?? [];
-  /** @type {any[]} */
-  const gitAccounts = accounts.data?.accounts ?? [];
-
-  return html`<div class="stack">
-    <p class="muted">
-      Pick where the project comes from. Folders on a file remote are pulled
-      into a snapshot each job works on; changes go back only once someone
-      approves them.
-    </p>
-    <${ErrorNotice}
-      error=${remotes.error ?? accounts.error}
-      retry=${remotes.reload}
-    />
-    <${Loaded} loading=${remotes.loading || accounts.loading} empty=${false}>
-      <ul class="choice-list">
-        ${gitAccounts.map(account => html`<${AccountChoice} account=${account} onPick=${onAccount} />`)}
-        ${list.map(remote => html`<${RemoteChoice} remote=${remote} onPick=${onRemote} />`)}
-        <li>
-          <button type="button" class="choice" onClick=${onManual}>
-            <strong>Git URL or local folder</strong>
-            <span class="muted small">Type the source by hand</span>
-          </button>
-        </li>
-      </ul>
-    <//>
+const FolderBar = ({ remote, path, onBack, onUp }) =>
+  html`<div class="row">
+    <button type="button" class="small" onClick=${onBack}>Back</button>
+    <span class="with-icon">
+      <${IntegrationIcon} kind=${remote.kind} size="small" />
+      <code>${remote.name}:${path || '.'}</code>
+    </span>
+    ${path ? html`<button type="button" class="small" onClick=${onUp}>Up</button>` : null}
   </div>`;
-};
 
 /**
  * Step 2: browse a remote's folders and pick one.
@@ -134,21 +65,12 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
   const entries = listing.data?.entries ?? [];
 
   return html`<div class="stack">
-    <div class="row">
-      <button type="button" class="small" onClick=${onBack}>Back</button>
-      <code>${remote.name}:${path || '.'}</code>
-      ${
-        path
-          ? html`<button
-              type="button"
-              class="small"
-              onClick=${() => setPath(parentPath(path))}
-            >
-              Up
-            </button>`
-          : null
-      }
-    </div>
+    <${FolderBar}
+      remote=${remote}
+      path=${path}
+      onBack=${onBack}
+      onUp=${() => setPath(parentPath(path))}
+    />
     <${ErrorNotice} error=${listing.error} retry=${listing.reload} />
     <${Loaded}
       loading=${listing.loading}
@@ -164,7 +86,9 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
                   class="choice"
                   onClick=${() => setPath(childPath(path, entry.name))}
                 >
-                  <${Icon} name="projects" /> ${entry.name}/
+                  <span class="with-icon"
+                    ><${Icon} name="projects" />${entry.name}/</span
+                  >
                 </button>
               </li>`
             : html`<li class="muted small">
@@ -211,7 +135,14 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <p class="muted small">From <code>${remote.name}:${path || '.'}</code></p>
+    <p class="with-icon muted small">
+      <${IntegrationIcon} kind=${remote.kind} size="small" />
+      <span
+        >From
+        <code>${remote.name}:${path || '.'}</code>
+        (${kindLabel(remote.kind)})</span
+      >
+    </p>
     <div class="form-grid">
       <${TextField}
         label="Name"
@@ -234,26 +165,57 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
       busy=${form.busy}
       label="Import project"
       onCancel=${onBack}
+      cancelLabel="Back"
       error=${form.error}
     />
   </form>`;
 };
 
 /**
- * The Import project flow, as hosted platforms do it: pick a Git account or
- * file remote, browse its repositories or folders, adjust the settings,
- * create. A Git URL or local folder typed by hand falls back to the plain
- * form.
+ * A file remote's part of the import: browse to a folder, then its settings.
+ *
+ * @param {{ remote: any, onDone: (project: any) => void, onBack: () => void }}
+ * props - The remote, what to do once created, and going back to the search
+ * @returns {Markup} The current step
+ */
+const RemoteFlow = ({ remote, onDone, onBack }) => {
+  const [path, setPath] = useState(/** @type {string | null} */ (null));
+
+  return path === null
+    ? html`<${BrowseRemote}
+        remote=${remote}
+        onPick=${setPath}
+        onBack=${onBack}
+      />`
+    : html`<${FileSettings}
+        remote=${remote}
+        path=${path}
+        onDone=${onDone}
+        onBack=${() => setPath(null)}
+      />`;
+};
+
+/**
+ * The Import project flow, as hosted platforms do it: search the
+ * repositories of every Git account and the file remotes in one list, pick
+ * one, then its branch or folder and settings, and create. Back from there
+ * returns to the search as it was. A Git URL or local folder typed by hand
+ * falls back to the plain form.
  *
  * @param {{ onDone: (project: any) => void, onCancel: () => void }} props
  * - Called with the new project, and the cancel handler
  * @returns {Markup} The current step
  */
 export const ImportProject = ({ onDone, onCancel }) => {
-  const [remote, setRemote] = useState(/** @type {any} */ (null));
-  const [path, setPath] = useState(/** @type {string | null} */ (null));
-  const [account, setAccount] = useState(/** @type {any} */ (null));
+  const [query, setQuery] = useState('');
+  const [chip, setChip] = useState(ALL);
+  const [picked, setPicked] = useState(
+    /** @type {SourceEntry | null} */ (null)
+  );
   const [manual, setManual] = useState(false);
+  const sources = useImportSources(query);
+  /** Back to the search, as it was. */
+  const back = () => setPicked(null);
 
   if (manual) {
     return html`<${ProjectForm}
@@ -262,37 +224,31 @@ export const ImportProject = ({ onDone, onCancel }) => {
     />`;
   }
 
-  if (account) {
-    return html`<${GitFlow}
-      account=${account}
+  if (picked?.type === 'remote') {
+    return html`<${RemoteFlow}
+      remote=${picked.remote}
       onDone=${onDone}
-      onBack=${() => setAccount(null)}
+      onBack=${back}
     />`;
   }
 
-  if (!remote) {
-    return html`<${PickSource}
-        onRemote=${setRemote}
-        onAccount=${setAccount}
-        onManual=${() => setManual(true)}
-      />
-      <div class="row">
-        <button type="button" onClick=${onCancel}>Cancel</button>
-      </div>`;
-  }
-
-  if (path === null) {
-    return html`<${BrowseRemote}
-      remote=${remote}
-      onPick=${setPath}
-      onBack=${() => setRemote(null)}
+  if (picked) {
+    return html`<${GitFlow}
+      account=${picked.account}
+      repo=${picked.repo ?? null}
+      onDone=${onDone}
+      onBack=${back}
     />`;
   }
 
-  return html`<${FileSettings}
-    remote=${remote}
-    path=${path}
-    onDone=${onDone}
-    onBack=${() => setPath(null)}
+  return html`<${ImportSearch}
+    sources=${sources}
+    query=${query}
+    setQuery=${setQuery}
+    chip=${chip}
+    setChip=${setChip}
+    onPick=${setPicked}
+    onManual=${() => setManual(true)}
+    onCancel=${onCancel}
   />`;
 };

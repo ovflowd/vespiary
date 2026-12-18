@@ -1,5 +1,8 @@
 import { html } from '../../lib/html.mjs';
-import { INTEGRATION_KINDS } from '../../lib/integration-kinds.mjs';
+import {
+  INTEGRATION_KINDS,
+  LOCAL_KINDS,
+} from '../../lib/integration-kinds.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -37,11 +40,36 @@ export const OwnIcon = { args: { kind: 'slack' } };
  */
 export const UnknownKind = { args: { kind: 'matrix', group: 'chat' } };
 
+/**
+ * A project's local folder is no integration, and has an icon of its own.
+ *
+ * @type {StoryObj<typeof IntegrationIcon>}
+ */
+export const LocalFolder = { args: { kind: 'path' } };
+
+/**
+ * On a line of text, as before a project's name in a table row.
+ *
+ * @type {StoryObj<typeof IntegrationIcon>}
+ */
+export const Small = {
+  render: () =>
+    html`<ul class="stack">
+      ${['github', 'gitlab', 'gitea', 'git', 'sftp', 'scp', 'smb', 'path'].map(
+        kind =>
+          html`<li class="with-icon">
+            <${IntegrationIcon} kind=${kind} size="small" />
+            <strong>acme-${kind}</strong>
+          </li>`
+      )}
+    </ul>`,
+};
+
 /** @type {StoryObj<typeof IntegrationIcon>} */
 export const AllKinds = {
   render: () =>
     html`<ul class="grid">
-      ${Object.entries(INTEGRATION_KINDS).map(
+      ${Object.entries({ ...INTEGRATION_KINDS, ...LOCAL_KINDS }).map(
         ([kind, info]) =>
           html`<li class="row small">
             <${IntegrationIcon} kind=${kind} />${info.label}

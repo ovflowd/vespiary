@@ -13,6 +13,7 @@ import {
   importGitProject,
   repoBranches,
 } from '../git-import.mjs';
+import { reposQuery } from '../git-routes.mjs';
 
 const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -55,8 +56,13 @@ describe('importing from Git accounts', () => {
               clone_url: 'https://github.com/octo/site.git',
               description: 'The web site',
               permissions: { push: true },
+              pushed_at: '2026-12-17T10:00:00Z',
             },
-            { full_name: 'octo/api', default_branch: 'trunk' },
+            {
+              full_name: 'octo/api',
+              default_branch: 'trunk',
+              pushed_at: '2026-12-01T10:00:00Z',
+            },
           ],
         };
       },
@@ -85,6 +91,21 @@ describe('importing from Git accounts', () => {
     assert.deepEqual(
       found.repos.map(repo => repo.path),
       ['octo/site']
+    );
+    const page = await accountRepos(deps, 'pat', { search: 'octo', limit: 1 });
+    assert.deepEqual(
+      [page.repos.map(repo => repo.path), page.matched, page.total],
+      [['octo/api'], 2, 2],
+      'a limit cuts the matches by path and still counts them'
+    );
+    const recent = await accountRepos(deps, 'pat', {
+      limit: 1,
+      sort: 'recent',
+    });
+    assert.deepEqual(
+      [recent.repos.map(repo => repo.path), recent.matched],
+      [['octo/site'], 2],
+      'sorted by recency before the limit cuts'
     );
     assert.equal(listed, 1, 'the listing is cached');
     t.clock.advance(11 * 60_000);
@@ -245,5 +266,20 @@ describe('importing from Git accounts', () => {
       'https://git.example/team/r.git'
     );
     assert.deepEqual(branches, { branches: ['dev'], defaultBranch: 'dev' });
+  });
+});
+
+describe('the repository listing query', () => {
+  it('takes a limit up to the listing cap, and an order', () => {
+    assert.deepEqual(reposQuery.parse({ limit: '100' }), {
+      search: '',
+      refresh: false,
+      limit: 100,
+      sort: 'path',
+    });
+    assert.equal(reposQuery.parse({ sort: 'recent' }).sort, 'recent');
+    assert.equal(reposQuery.safeParse({ sort: 'stars' }).success, false);
+    assert.equal(reposQuery.safeParse({ limit: '0' }).success, false);
+    assert.equal(reposQuery.safeParse({ limit: '2001' }).success, false);
   });
 });

@@ -324,6 +324,9 @@ export const LIVE_RETRY_MS = 5000;
 /** Debounce of reloads triggered by live events. */
 export const LIVE_RELOAD_DEBOUNCE_MS = 300;
 
+/** Quiet time after typing in a search before it asks the server. */
+export const SEARCH_DEBOUNCE_MS = 250;
+
 /** Debounce of GET /status after live events. */
 export const STATUS_DEBOUNCE_MS = 400;
 

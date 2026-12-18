@@ -122,6 +122,26 @@ export const useResource = (loader, deps, options = {}) => {
 };
 
 /**
+ * A value that follows another once it has kept still for `ms`, so a search
+ * asks the server once the typing pauses rather than on every key.
+ *
+ * @template T
+ * @param {T} value - The value as typed
+ * @param {number} ms - How long it must keep still
+ * @returns {T} The value as of its last pause
+ */
+export const useDebounced = (value, ms) => {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+
+  return settled;
+};
+
+/**
  * Re-renders every `ms` so relative times ("3 min ago") stay right.
  *
  * @param {number} [ms] - Re-render period

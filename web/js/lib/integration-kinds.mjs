@@ -4,7 +4,8 @@
  * How the dashboard shows a kind of integration.
  *
  * @typedef {object} KindInfo
- * @property {string} group - `agent`, `git`, `file`, `ci` or `chat`
+ * @property {string} group - `agent`, `git`, `file`, `ci` or `chat`, or
+ * `local` for a project's local folder
  * @property {string} label - Its name, as `GET /integrations/kinds` gives it
  * @property {string} description - One line on what it connects
  * @property {string} tag - Its category
@@ -157,6 +158,20 @@ export const INTEGRATION_KINDS = /** @type {Record<string, KindInfo>} */ ({
   },
 });
 
+/**
+ * Project sources that are no integration, with an icon of their own too: a
+ * folder on the node itself.
+ */
+export const LOCAL_KINDS = /** @type {Record<string, KindInfo>} */ ({
+  path: {
+    group: 'local',
+    label: 'Local folder',
+    description: 'A folder on the node',
+    tag: 'Local',
+    icon: 'folder-open',
+  },
+});
+
 /** Each group's tag and icon, for a kind the dashboard does not know yet. */
 const GROUPS = /** @type {Record<string, { tag: string, icon: string }>} */ ({
   agent: { tag: AGENT, icon: 'terminal' },
@@ -179,12 +194,13 @@ export const INTEGRATION_STATUSES =
  * How to show a kind: its own entry, or its group's tag and icon for a kind
  * a newer server added.
  *
- * @param {string} kind - Such as `claude`, `github` or `sftp`
+ * @param {string} kind - Such as `claude`, `github`, `sftp` or `path`
  * @param {string} [group] - Its group, for a kind not listed above
  * @returns {KindInfo} The kind's label, description, tag and icon
  */
 export const kindInfo = (kind, group = '') =>
-  INTEGRATION_KINDS[kind] ?? {
+  INTEGRATION_KINDS[kind] ??
+  LOCAL_KINDS[kind] ?? {
     group,
     label: kind,
     description: '',

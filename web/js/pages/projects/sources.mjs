@@ -1,11 +1,33 @@
-/** Source kinds as people read them. */
+/** Source kinds, and the Git hosts of git projects, as people read them. */
 const KIND_LABELS = {
   git: 'git',
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  gitea: 'Gitea or Forgejo',
   path: 'local folder',
   sftp: 'SFTP',
   scp: 'SCP',
   smb: 'Samba',
 };
+
+/**
+ * The hosts whose kind needs no account to tell, as the daemon's
+ * `KNOWN_HOSTS` (a test keeps them equal).
+ */
+export const KNOWN_HOSTS = /** @type {Record<string, string>} */ ({
+  'github.com': 'github',
+  'gitlab.com': 'gitlab',
+});
+
+/** The icon of each Git host type: a generic host is plain git. */
+const HOST_ICONS = /** @type {Record<string, string>} */ ({
+  github: 'github',
+  gitlab: 'gitlab',
+  gitea: 'gitea',
+  generic: 'git',
+});
+
+const SCP_LIKE = /^(?:[\w.-]+@)?([\w.-]+):(?!\/\/)/u;
 
 /** File remote kinds and what each is for, for the add form. */
 export const REMOTE_KINDS = [
@@ -15,13 +37,71 @@ export const REMOTE_KINDS = [
 ];
 
 /**
- * A project's source kind as people read it.
+ * A project's source kind, or its Git host's, as people read it.
  *
- * @param {string} kind - `git`, `path`, `sftp`, `scp` or `smb`
+ * @param {string} kind - `git`, `path`, `sftp`, `scp` or `smb`, or a Git
+ * host's `github`, `gitlab` or `gitea`
  * @returns {string} The label
  */
 export const kindLabel = kind =>
   KIND_LABELS[/** @type {keyof typeof KIND_LABELS} */ (kind)] ?? kind;
+
+/**
+ * The host name of a git URL, port left out: `https://host/…`,
+ * `ssh://user@host:port/…` or scp-like `user@host:path`.
+ *
+ * @param {string} url - A git project's source
+ * @returns {string | null} The host in lower case, or null for a local path
+ */
+export const gitHostOf = url => {
+  const scp = SCP_LIKE.exec(url);
+
+  if (scp?.[1] && !url.includes('://')) {
+    return scp[1].toLowerCase();
+  }
+
+  try {
+    return new URL(url).hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The icon kind of a Git account: its host type's.
+ *
+ * @param {{ hostType: string }} account - The account
+ * @returns {string} `github`, `gitlab`, `gitea` or `git`
+ */
+export const accountIcon = account => HOST_ICONS[account.hostType] ?? 'git';
+
+/**
+ * The icon kind of a project's source, for IntegrationIcon: a git project's
+ * host type, from a Git account on its host or the hosts everyone knows,
+ * plain git otherwise; any other project's source kind.
+ *
+ * @param {{ sourceKind: string, source: string }} project - The project
+ * @param {{ host: string, hostType: string }[]} [accounts] - The Git
+ * accounts, when the dashboard has them
+ * @returns {string} The kind, which `kindLabel` words too
+ */
+export const sourceIcon = (project, accounts = []) => {
+  if (project.sourceKind !== 'git') {
+    return project.sourceKind;
+  }
+
+  const host = gitHostOf(project.source);
+  const account = accounts.find(
+    item =>
+      host !== null && item.host.toLowerCase().replace(/:\d+$/u, '') === host
+  );
+
+  if (account) {
+    return accountIcon(account);
+  }
+
+  return (host && KNOWN_HOSTS[host]) ?? 'git';
+};
 
 /**
  * Whether a project's files come from a file remote.

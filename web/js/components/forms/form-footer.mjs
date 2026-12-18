@@ -7,17 +7,23 @@ import { FormError } from '../ui.mjs';
 
 /**
  * The end of a form: its general error, an optional cancel button and the
- * submit button.
+ * submit button. A step of a longer flow calls its cancel button Back.
  *
  * @param
- * {{ busy: boolean, label: Markup, onCancel?: () => void, error: string | null }}
- * props - Whether it submits, the submit label, the cancel handler and the
- * general error
+ * {{ busy: boolean, label: Markup, onCancel?: () => void, cancelLabel?: string, error: string | null }}
+ * props - Whether it submits, the submit label, the cancel handler and its
+ * button's text (`Cancel` by default), and the general error
  * @returns {Markup} The error and the action row
  */
-export const FormFooter = ({ busy, label, onCancel, error }) =>
+export const FormFooter = ({
+  busy,
+  label,
+  onCancel,
+  cancelLabel = 'Cancel',
+  error,
+}) =>
   html`<${FormError} message=${error} />
     <${FormActions}>
-      ${onCancel ? html`<button type="button" onClick=${onCancel}>Cancel</button>` : null}
+      ${onCancel ? html`<button type="button" onClick=${onCancel}>${cancelLabel}</button>` : null}
       <${SubmitButton} busy=${busy}>${label}<//>
     <//>`;

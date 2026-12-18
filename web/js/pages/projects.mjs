@@ -4,6 +4,7 @@ import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
+import { IntegrationIcon } from '../components/integration-icon.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
@@ -28,6 +29,7 @@ import { RemotesPanel } from './projects/remotes-panel.mjs';
 import {
   isFileProject,
   kindLabel,
+  sourceIcon,
   syncBody,
   syncDraft,
 } from './projects/sources.mjs';
@@ -115,13 +117,16 @@ const BranchAndSync = ({ project, draft, set }) => {
 
 /**
  * Edits the source, branch, setup command, labels and push option of a
- * project; a file project has sync options instead of a branch.
+ * project; a file project has sync options instead of a branch. Its source's
+ * icon and kind head the form.
  *
- * @param {{ project: any, onDone: () => void, onCancel: () => void }} props
- * - The project, what to do after saving, and the cancel handler
+ * @param
+ * {{ project: any, icon: string, onDone: () => void, onCancel: () => void }}
+ * props - The project, its source's icon kind, what to do after saving, and
+ * the cancel handler
  * @returns {Markup} The form
  */
-const EditProject = ({ project, onDone, onCancel }) => {
+const EditProject = ({ project, icon, onDone, onCancel }) => {
   const file = isFileProject(project);
   const [draft, set] = useDraft({
     source: project.source,
@@ -159,6 +164,15 @@ const EditProject = ({ project, onDone, onCancel }) => {
   };
 
   return html`<form class="form" onSubmit=${submit}>
+    <p class="with-icon">
+      <${IntegrationIcon} kind=${icon} size="small" />
+      <span class="name-and-line">
+        <strong>${kindLabel(icon)}</strong>
+        <span class="muted small"
+          >Added <${Time} at=${project.createdAt}
+        /></span>
+      </span>
+    </p>
     <${TextField}
       label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
       value=${draft.source}
@@ -178,23 +192,28 @@ const EditProject = ({ project, onDone, onCancel }) => {
 };
 
 /**
- * One project in the projects table.
+ * One project in the projects table, its source's icon before its name and
+ * the source's kind in words under the source.
  *
  * @param
- * {{ project: any, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
- * props - The project and its edit and remove actions
+ * {{ project: any, icon: string, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
+ * props - The project, its source's icon kind, and its edit and remove
+ * actions
  * @returns {Markup} The table row
  */
-const ProjectRow = ({ project, onEdit, onRemove }) =>
+const ProjectRow = ({ project, icon, onEdit, onRemove }) =>
   html`<tr>
     <th scope="row">
-      <a href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
-        >${project.name}</a
-      >
+      <span class="with-icon nowrap">
+        <${IntegrationIcon} kind=${icon} size="small" />
+        <a href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
+          >${project.name}</a
+        >
+      </span>
     </th>
     <td class="small">
       <code>${project.source}</code>
-      <div class="muted">${kindLabel(project.sourceKind)}</div>
+      <div class="muted">${kindLabel(icon)}</div>
     </td>
     <td>
       ${project.defaultBranch ?? html`<span class="muted">default</span>`}
@@ -283,12 +302,12 @@ const removeProject = async project => {
  * The add and edit dialogs of the projects page.
  *
  * @param
- * {{ adding: boolean, editing: any, close: () => void, saved: () => void }}
- * props - Which dialog is open and with what, a close handler, and what to do
- * after a save
+ * {{ adding: boolean, editing: any, iconOf: (project: any) => string, close: () => void, saved: () => void }}
+ * props - Which dialog is open and with what, each project's source icon, a
+ * close handler, and what to do after a save
  * @returns {Markup} The dialogs
  */
-const ProjectDialogs = ({ adding, editing, close, saved }) =>
+const ProjectDialogs = ({ adding, editing, iconOf, close, saved }) =>
   html`<${Modal}
       open=${adding}
       title="Import a project"
@@ -303,7 +322,7 @@ const ProjectDialogs = ({ adding, editing, close, saved }) =>
       onClose=${close}
       wide=${true}
     >
-      ${editing ? html`<${EditProject} project=${editing} onDone=${saved} onCancel=${close} />` : null}
+      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} onDone=${saved} onCancel=${close} />` : null}
     <//>`;
 
 /**
@@ -313,6 +332,13 @@ const ProjectDialogs = ({ adding, editing, close, saved }) =>
  */
 const ProjectsPanel = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
+  // Tells a git project's host apart; without them, it is plain git.
+  const accounts = useResource(
+    signal => api.get('/git/accounts', { signal }),
+    []
+  );
+  /** @param {any} project - A project */
+  const iconOf = project => sourceIcon(project, accounts.data?.accounts ?? []);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
@@ -353,12 +379,13 @@ const ProjectsPanel = () => {
         caption="Projects"
         columns=${COLUMNS}
       >
-        ${list.map(project => html`<${ProjectRow} project=${project} onEdit=${setEditing} onRemove=${remove} />`)}
+        ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
     <${ProjectDialogs}
       adding=${adding}
       editing=${editing}
+      iconOf=${iconOf}
       close=${close}
       saved=${saved}
     />

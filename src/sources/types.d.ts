@@ -311,6 +311,12 @@ export interface HostRepo {
   sshUrl: string | null;
   webUrl: string | null;
   description: string | null;
+  /**
+   * When it last changed: GitHub's last push, GitLab's last activity,
+   * Gitea's last update. Null when the host does not say, or in a listing
+   * cached before Vespiary read it.
+   */
+  updatedAt?: number | null;
 }
 
 export interface BranchList {

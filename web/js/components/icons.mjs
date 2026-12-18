@@ -124,6 +124,10 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M10 16h.01',
   ],
   transfer: ['M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'],
+  'folder-open': [
+    'M3 18V5a2 2 0 0 1 2-2h4l2 3h7a2 2 0 0 1 2 2v2',
+    'M3 18l2.4-6.6A2 2 0 0 1 7.3 10H21a1 1 0 0 1 .95 1.3l-2.2 7.3A2 2 0 0 1 17.8 20H5a2 2 0 0 1-2-2z',
+  ],
   network: [
     'M16 16h6v6h-6z',
     'M2 16h6v6H2z',

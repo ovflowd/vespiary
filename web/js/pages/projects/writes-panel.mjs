@@ -1,4 +1,5 @@
 import { ChangeList, writeLines } from '../../components/change-list.mjs';
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
   Card,
   CliHint,
@@ -13,6 +14,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { kindLabel, sourceIcon } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -66,16 +68,36 @@ const FilesCell = ({ write }) => {
 };
 
 /**
+ * The project of a write back, its source's icon before its name.
+ *
+ * @param {{ id: string, project: any }} props - The project's id, and the
+ * project unless it is gone
+ * @returns {Markup} The name
+ */
+const ProjectName = ({ id, project }) =>
+  project
+    ? html`<span class="with-icon" title=${kindLabel(project.sourceKind)}>
+        <${IntegrationIcon} kind=${sourceIcon(project)} size="small" />
+        ${project.name}
+      </span>`
+    : id;
+
+/**
  * One write back in the table.
  *
- * @param {{ write: any, names: Map<string, string> }} props - The write, and
- * project names by id
+ * @param {{ write: any, projects: Map<string, any> }} props - The write, and
+ * the projects by id
  * @returns {Markup} The row
  */
-const WriteRow = ({ write, names }) =>
+const WriteRow = ({ write, projects }) =>
   html`<tr>
     <td><${StateBadge} state=${write.state} /></td>
-    <th scope="row">${names.get(write.projectId) ?? write.projectId}</th>
+    <th scope="row">
+      <${ProjectName}
+        id=${write.projectId}
+        project=${projects.get(write.projectId)}
+      />
+    </th>
     <td>
       <a href=${href(`/jobs/${encodeURIComponent(write.jobId)}`)}
         ><code class="small">${write.jobId}</code></a
@@ -101,10 +123,10 @@ export const WritesPanel = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const list = writes.data?.writes ?? [];
-  const names = new Map(
+  const byId = new Map(
     (projects.data?.projects ?? []).map(
       (/** @type {any} */ project) =>
-        /** @type {[string, string]} */ ([project.id, project.name])
+        /** @type {[string, any]} */ ([project.id, project])
     )
   );
 
@@ -125,7 +147,7 @@ export const WritesPanel = () => {
         caption="Writes back to file remotes"
         columns=${COLUMNS}
       >
-        ${list.map(write => html`<${WriteRow} write=${write} names=${names} />`)}
+        ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} />`)}
       <//>
     <//>
     <${CliHint} cli="vespiary projects writes" />
