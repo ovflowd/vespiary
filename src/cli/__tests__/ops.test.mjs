@@ -378,6 +378,17 @@ describe('security, signer, janitor and MCP', () => {
     });
     assert.notEqual(bare.code, 0);
     assert.match(bare.stderr, /apt-get/, 'git means system:git');
+    assert.match(human.stdout, /^system packages: git 1:2\.47\.2-0\.1 -> /m);
+    assert.match(human.stdout, /sudo vespiary install system-updates/);
+    const system = await cli(['updates', 'apply', 'system', '--yes'], {
+      env: { VESPIARY_SOCKET: d.socket },
+    });
+    assert.notEqual(system.code, 0);
+    assert.match(
+      system.stderr,
+      /system update helper is not installed/,
+      'system means the system packages'
+    );
     const unconfirmed = await cli(['updates', 'apply', 'claude'], {
       env: { VESPIARY_SOCKET: d.socket },
     });

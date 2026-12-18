@@ -159,6 +159,24 @@ Each release's notes are its section of this file (see
   version keep their role until removed. A passkey a cluster member on an older version stored without a person signs in read
   only until a member's next start gives it to the owner.
 
+- System packages from Vespiary: `sudo vespiary install system-updates` (off by default,
+  `--remove` takes it out) installs a root helper, a oneshot unit and a polkit rule that lets only
+  the daemon's user start only that unit, with no sudoers entry or setuid binary. The Updates page
+  and `vespiary updates ls` then list the installed packages on a fixed allowlist of Vespiary's own
+  dependencies (git, tmux, bubblewrap, gh, glab, the OpenSSH client, ca-certificates, uidmap,
+  polkitd, libatomic1) that apt has newer versions of, with **Apply** (`vespiary updates apply
+  system`). Each run files an `updates.system` approval naming every package and version; once
+  approved, the node drains, waits for all its jobs and the helper runs `apt-get update` and
+  `apt-get install --only-upgrade --no-remove`, with no prompts, a lock wait and time limits, its
+  output in the journal. apt may install or upgrade the dependencies a new version needs, but never
+  removes a package. The helper reads only a request file it checks (owner, mode, no links, no other
+  fields, only allowlisted and installed packages), and the daemon removes it after each run.
+  Satellites run their own helper, handed the request by the primary once approved. Elsewhere than
+  apt, and in containers, the commands are shown as before. Doctor's `system updates` check shows
+  the helper and its last run, and warns while agent jobs run as the daemon's user, which could start
+  the helper without an approval ([updates](docs/updates.md#system-packages),
+  [security](docs/security.md#system-package-upgrades)).
+
 ## 0.3.0-rc.2 (2026-12-18)
 
 The second pre-release of 0.3.0. It fixes a data-loss bug in 0.3.0-rc.1: the daemon could lose its

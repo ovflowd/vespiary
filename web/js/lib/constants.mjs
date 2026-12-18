@@ -277,6 +277,7 @@ export const SYSTEM_APPROVAL_KINDS = [
   'node.files.put',
   'source.write',
   'mcp.confirm',
+  'updates.system',
 ];
 
 /** The states an approval ends in, for the history's filter. */

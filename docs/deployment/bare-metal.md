@@ -217,6 +217,24 @@ To stop the daemon for good, stop both units (`systemctl stop vespiary.socket ve
 socket still up, the next request to the port starts the daemon again. Without systemd (Docker,
 Kubernetes, a shell), the daemon binds the address itself, as before.
 
+## System package updates
+
+Vespiary shows the commands that upgrade the system packages it depends on (git, tmux,
+bubblewrap and the rest). To let it run them itself, each run approved on the dashboard, the CLI or
+in chat, install the root helper once:
+
+```sh
+vespiary install system-updates --print   # what it writes
+vespiary install system-updates           # as root; --remove takes it out
+```
+
+It needs apt and polkit 0.106 or later (`polkitd`), and runs the helper with this Node.js, which
+must be root's (the tarball from nodejs.org unpacked as root, or a package). Set up the
+[agent user](../security.md#agent-user) first: without it, agent jobs run as `vespiary` and could start the
+helper without an approval. Run it again after an upgrade of Vespiary, to take the newer helper. [updates.md](../updates.md#system-packages) has how a
+run goes, and [security.md](../security.md#system-package-upgrades) what the daemon can and can't
+do with it.
+
 ## The dashboard and the CLI
 
 As `vespiary`, run `vespiary setup-code` for the one-time code that registers the first passkey. To

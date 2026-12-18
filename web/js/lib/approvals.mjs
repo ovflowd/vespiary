@@ -27,6 +27,7 @@ const KIND_LABELS = /** @type {Record<string, string>} */ ({
   'node.files.fetch': 'Fetch a file from a node',
   'node.files.put': 'Drop a file on a node',
   'mcp.confirm': 'Confirm an MCP tool call',
+  'updates.system': 'Upgrade system packages',
 });
 
 /** How each decision reads after "by". */
@@ -299,6 +300,26 @@ const clearEffect = detail => {
 };
 
 /**
+ * The package names of a system upgrade's detail.
+ *
+ * @param {unknown} packages - The detail's packages
+ * @returns {string} e.g. `git and tmux`
+ */
+const packageNames = packages => {
+  const names = Array.isArray(packages)
+    ? packages.map(entry => String(entry?.name ?? entry))
+    : [];
+
+  if (names.length === 0) {
+    return 'its packages';
+  }
+
+  return names.length === 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+};
+
+/**
  * What approving an approval does, as far as Vespiary knows: for its own
  * kinds, what it then does itself; for any other, that the requester is told
  * yes and acts on its own.
@@ -329,6 +350,11 @@ export const approvalEffect = (approval, context = {}) => {
     case 'node.files.put':
       return {
         text: `Vespiary drops ${detail.name} into ${node}:${detail.root} as a new file.`,
+        tone: 'warn',
+      };
+    case 'updates.system':
+      return {
+        text: `Vespiary drains ${node}, and once no job runs there its root helper upgrades ${packageNames(detail.packages)} with apt.`,
         tone: 'warn',
       };
     case 'mcp.confirm':

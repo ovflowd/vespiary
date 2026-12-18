@@ -32,6 +32,7 @@ import {
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
+import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { RuntimeStep } from '../runtime-types.d.ts' */
@@ -479,7 +480,7 @@ export const registerInstallCommands = (io, program) => {
   const install = program
     .command('install')
     .description(
-      'install agent CLIs, a local model runtime, a systemd service, GPU access, remote runners or shell completion'
+      'install agent CLIs, a local model runtime, a systemd service, GPU access, remote runners, the system update helper or shell completion'
     );
 
   registerInstallAgents(io, install);
@@ -487,6 +488,7 @@ export const registerInstallCommands = (io, program) => {
   registerInstallService(io, install);
   registerInstallGpu(io, install);
   registerInstallRunners(io, install);
+  registerInstallSystemUpdates(io, install);
 
   const completion = install
     .command('completion')

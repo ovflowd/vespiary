@@ -327,8 +327,9 @@ outcome is audited with ids and counts, never content or secrets.
 ## Approvals
 
 Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent,
-`queue_clear` from the orchestrator, its fetches from `read` roots and drops on nodes, and every
-write back to a [file remote](#file-remotes). A destructive tool called by an `operator` or `admin`
+`queue_clear` from the orchestrator, its fetches from `read` roots and drops on nodes, every
+write back to a [file remote](#file-remotes), and every
+[system package upgrade](#system-package-upgrades). A destructive tool called by an `operator` or `admin`
 MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a runner's live
 work) asks the person at the client, or files an approval when the client cannot ask
 ([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
@@ -602,9 +603,49 @@ An admin can have the daemon update an agent CLI it installed (the [Updates](upd
 `vespiary updates apply`). The daemon then runs npm, with the package's install scripts, as its own
 user, the same as `vespiary install agents`. It drains the node and never replaces a CLI a running job
 uses. It gets no new privilege: system packages and Vespiary itself need root or a restart, so it
-only shows the command for those, and never runs `sudo` or a package manager's install. The request
-and its outcome are audited (`updates.apply`, `updates.applied`, `updates.cancel.request`,
-`updates.cancel`).
+only shows the command for those, and never runs `sudo` or a package manager's install, unless root
+installed the system package helper below. The request and its outcome are audited
+(`updates.apply`, `updates.applied`, `updates.cancel.request`, `updates.cancel`).
+
+### System package upgrades
+
+`sudo vespiary install system-updates` is the one way the daemon reaches root, and it is off until
+root runs it ([updates.md](updates.md#system-packages)). It loosens the default above: with it, the
+daemon's user, and so anything that runs code as that user, can have apt upgrade a fixed set of
+installed packages from the host's configured apt sources. The boundary:
+
+- **What the daemon can do.** Start one unit, `vespiary-system-update.service`: the polkit rule
+  allows the verb `start`, on that unit, for that user, and nothing else. There is no sudoers entry,
+  no setuid binary, and no template unit whose instance name would carry input.
+- **What it can say.** Only the request file, which names packages. The helper takes no arguments
+  from the daemon, reads its config and its own code from root-owned files, and runs the root-owned
+  Node.js the install checked. It refuses a request that is a link or behind one, has other hard
+  links, is owned by another uid or writable by anyone else, is too large, has any field but
+  `version`, `id` and `packages`, or names a package off the allowlist. A requested package that is
+  not installed is left out (`--only-upgrade`).
+- **What apt may still do.** Upgrade a requested package to the candidate in root's apt sources,
+  and with it install or upgrade the dependencies that version needs, allowlisted or not, as any
+  `apt-get install` does. The maintainer scripts of every package it touches run as root.
+- **What it can't do.** Remove a package (`--no-remove`: apt stops instead), downgrade one, install
+  one of those requested that is not installed, add an apt source or key, pass an apt option, run a
+  command, or upgrade Node.js, Docker or Ollama directly. What apt installs comes from the sources
+  root configured, checked against their signing keys as any upgrade is.
+- **Who decides.** Every run needs an `updates.system` approval, which names the node and every
+  package with its versions; a person decides it like any other approval, and the request, the
+  approval and the outcome are audited. The approval gate is in the daemon, though: anything that
+  runs as the daemon's user can write a request and start the unit with whatever allowlisted
+  packages it likes, without one. That includes the orchestrator, always, and agent jobs unless an
+  [agent user](#agent-user) runs them, so a prompt-injected agent could trigger an upgrade, though
+  only of those packages to the candidates root's sources offer. Set up the agent user before you
+  install the helper; doctor warns while there is none. The daemon removes the request once a run
+  ends, so no file is left to start the unit on again. That is the trust you give the helper, which
+  is why it is opt-in.
+- **Where the result goes.** The helper writes its result only in `/var/lib/vespiary-system-update`,
+  a folder only root writes, so no link the daemon plants there leads root to write elsewhere.
+- **Satellites.** Each node runs its own helper, installed by its own root. A satellite runs the
+  upgrades its primary hands it, which the primary hands only once approved; a primary you do not
+  trust could still ask it to upgrade allowlisted packages, the same trust a satellite gives its
+  primary for the jobs it runs.
 
 ## Chat is untrusted input
 

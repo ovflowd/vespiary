@@ -1,6 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
-import { SYSTEM_TOOLS } from '#updates/constants.mjs';
+import { SYSTEM_PACKAGES_TARGET, SYSTEM_TOOLS } from '#updates/constants.mjs';
 import { aheadOfRelease, listedUpdate, unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
@@ -76,14 +76,18 @@ const itemColumns = node => {
 const stateCell = row => (aheadOfRelease(row) ? 'pre-release' : row.state);
 
 /**
- * The full id of a target: `claude` means `agent:claude` and `git` means
- * `system:git`, so a bare tool name gets the API's "run this command" answer
- * rather than a validation error.
+ * The full id of a target: `claude` means `agent:claude`, `system` the
+ * system packages and `git` `system:git`, so a bare tool name gets the API's
+ * "run this command" answer rather than a validation error.
  *
  * @param {string} target - What the user typed
  * @returns {string} The target id
  */
 export const targetId = target => {
+  if (target === 'system') {
+    return SYSTEM_PACKAGES_TARGET;
+  }
+
   if (AGENT_SHORTHANDS.has(target)) {
     return `agent:${target}`;
   }
@@ -102,10 +106,11 @@ const printUpdateState = ({ out }, node) => {
   if (node.request) {
     const detail = node.request.detail ? `: ${node.request.detail}` : '';
     const state = node.request.cancelling ? 'cancelling' : node.request.state;
+    const what = node.request.packages
+      ? `system packages (${node.request.packages.map((/** @type {any} */ entry) => entry.name).join(', ')})`
+      : `${node.request.target} ${node.request.version}`;
 
-    out.info(
-      `pending: ${node.request.target} ${node.request.version}, ${state}${detail}`
-    );
+    out.info(`pending: ${what}, ${state}${detail}`);
   }
 
   const last = node.report?.last;
@@ -114,7 +119,10 @@ const printUpdateState = ({ out }, node) => {
     return;
   }
 
-  const text = `last update: ${last.target} ${last.from ?? '?'} -> ${last.to ?? '?'}`;
+  const text =
+    last.target === SYSTEM_PACKAGES_TARGET
+      ? `last update: system packages, ${last.note ?? 'no change'}`
+      : `last update: ${last.target} ${last.from ?? '?'} -> ${last.to ?? '?'}`;
 
   if (last.ok) {
     out.success(text);
@@ -150,8 +158,52 @@ const printNode = (ctx, node, { all } = { all: true }) => {
   out.table(all ? items : items.filter(listedUpdate), itemColumns(node), {
     empty: node.report ? 'nothing to update' : 'run vespiary updates check',
   });
+  printSystem(ctx, node);
   out.line();
 };
+
+/**
+ * Prints what the root helper could upgrade on a node, and how.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} node - A row of `GET /updates`
+ * @returns {void}
+ */
+const printSystem = ({ out }, node) => {
+  const system = node.report?.system;
+  /** @type {any[]} */
+  const packages = system?.packages ?? [];
+
+  if (!system || packages.length === 0) {
+    return;
+  }
+
+  const list = packages
+    .map(entry => `${entry.name} ${entry.installed} -> ${entry.candidate}`)
+    .join(', ');
+  const where = node.self ? '' : ` --node ${node.id}`;
+
+  out.line(`system packages: ${list}`);
+
+  if (system.helper === 'installed') {
+    out.line(
+      `  apply: vespiary updates apply system${where} (needs an approval)`
+    );
+  } else if (system.helper !== 'unsupported') {
+    out.line(
+      '  the system update helper is not installed for this daemon: sudo vespiary install system-updates'
+    );
+  }
+};
+
+/**
+ * Whether the root helper has something to upgrade on a node.
+ *
+ * @param {any} node - A row of `GET /updates`
+ * @returns {boolean} True when it has
+ */
+export const hasSystemPackages = node =>
+  (node.report?.system?.packages?.length ?? 0) > 0;
 
 /**
  * The components no node could check, named with their node.
@@ -180,6 +232,7 @@ const printAvailable = (ctx, nodes) => {
     node =>
       !node.report ||
       node.request ||
+      hasSystemPackages(node) ||
       node.report.items.some((/** @type {any} */ item) => listedUpdate(item))
   );
   const unknown = uncheckedNames(nodes);
@@ -292,6 +345,43 @@ const registerReading = (io, updates) => {
 };
 
 /**
+ * Asks for an update of a target on a node, after the user confirms.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} target - What the user typed
+ * @returns {Promise<void>}
+ */
+const applyTarget = async (ctx, target) => {
+  const id = targetId(target);
+  const where = ctx.opts.node ? ` on ${ctx.opts.node}` : '';
+
+  await ctx.confirm(
+    id === SYSTEM_PACKAGES_TARGET
+      ? `Upgrade the system packages${where}? Once approved, the node stops taking jobs until it is done.`
+      : `Update ${id}${where}? The node stops taking jobs until it is done.`
+  );
+
+  const client = await ctx.client();
+  const body = await client.post('/updates/apply', {
+    node: ctx.opts.node,
+    target: id,
+    version: ctx.opts.version,
+    mode: ctx.opts.afterDrain ? 'after-drain' : 'now',
+    confirm: id,
+  });
+
+  ctx.out.result(body, data => {
+    const approval = data.request.approval;
+
+    ctx.out.success(
+      approval
+        ? `system packages requested; approve ${approval.ref} (vespiary approvals approve ${approval.ref}), then follow it with vespiary updates ls`
+        : `${data.request.target} ${data.request.version} requested; follow it with vespiary updates ls`
+    );
+  });
+};
+
+/**
  * Registers `updates apply` and `updates cancel`.
  *
  * @param {Io} io - The process streams and environment
@@ -301,38 +391,21 @@ const registerReading = (io, updates) => {
 const registerChanges = (io, updates) => {
   const apply = updates
     .command('apply')
-    .argument('<target>', 'agent:claude, agent:codex (or claude, codex)')
+    .argument(
+      '<target>',
+      'agent:claude, agent:codex (or claude, codex), or system for the system packages'
+    )
     .option('--node <id>', NODE)
     .option('--version <version>', 'an exact version (default: the latest)')
     .option(
       '--after-drain',
       'drain the node and wait for jobs that use the CLI instead of refusing'
     )
-    .description('update an agent CLI on a node');
-
-  bind(io, clientOptions(apply, { yes: true }), async (ctx, target) => {
-    const id = targetId(target);
-    const where = ctx.opts.node ? ` on ${ctx.opts.node}` : '';
-
-    await ctx.confirm(
-      `Update ${id}${where}? The node stops taking jobs until it is done.`
+    .description(
+      'update an agent CLI on a node, or its system packages once approved'
     );
 
-    const client = await ctx.client();
-    const body = await client.post('/updates/apply', {
-      node: ctx.opts.node,
-      target: id,
-      version: ctx.opts.version,
-      mode: ctx.opts.afterDrain ? 'after-drain' : 'now',
-      confirm: id,
-    });
-
-    ctx.out.result(body, data =>
-      ctx.out.success(
-        `${data.request.target} ${data.request.version} requested; follow it with vespiary updates ls`
-      )
-    );
-  });
+  bind(io, clientOptions(apply, { yes: true }), applyTarget);
 
   const cancel = updates
     .command('cancel')

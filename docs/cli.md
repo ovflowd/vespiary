@@ -164,14 +164,17 @@ The rest are groups of subcommands:
   pass `--apply`; `--node <id or name>` for another node, a satellite through its tunnel
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
   ([updates.md](updates.md)): `ls` (the updates available, and what could not be checked; `--all`
-  for every version), `check`, `apply`, `cancel`
+  for every version), `check`, `apply` (`apply system` for the system packages, once approved),
+  `cancel`
 - `mcp`: `tools [--role <role>]` lists the MCP tools a token role can call (`--json` with their
   input schemas), `serve --stdio [--role <role>]` is a local MCP server for clients that start one
   (an `operator` unless asked otherwise), and `clients` (`ls`, `rm`) the MCP clients that signed in
   with OAuth ([mcp.md](mcp.md))
-- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
+- `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)),
   `runners` as root ([runners.md](runners.md#set-up); `--kind github --max-slots <n>` for GitHub
-  Actions slots, `--kind codex` for Codex remote control)
+  Actions slots, `--kind codex` for Codex remote control), and `system-updates` as root, the helper
+  that lets the daemon upgrade its system packages with apt, each run approved
+  ([updates.md](updates.md#system-packages); `--remove` takes it out)
 
 `gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
 launcher, the commit signer and the signing program of [git profiles](#git).
@@ -500,5 +503,12 @@ runtime, or for rootless Docker AMD's device groups. It runs only what it may: r
 root, and otherwise it prints them as commands to run. `--print` only prints, `--user` picks whose
 Docker (default: the agent user), and `--docker rootless` configures that user's rootless Docker
 ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
+
+`vespiary install system-updates` (as root) installs the helper, its oneshot unit and the polkit
+rule that let the daemon upgrade its own system packages with apt, each run approved
+([updates.md](updates.md#system-packages)). `--user` and `--vespiary-home` name the daemon's user
+and data directory (`vespiary` and `/var/lib/vespiary` by default), `--node` the root-owned Node.js
+the unit runs, `--print` shows what it writes (with `--remove`, what that takes out, removing
+nothing), and `--remove` takes it all out.
 
 `vespiary install completion bash|zsh|fish` prints a completion script.

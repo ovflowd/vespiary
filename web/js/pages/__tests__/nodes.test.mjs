@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   aheadOfRelease,
   availableUpdates,
+  hasSystemPackages,
   hasUpdate,
   needsUpdate,
   uncheckedItems,
@@ -20,6 +21,7 @@ const { blockedActions } = await import('../nodes/node-actions.mjs');
 const { AddNodeDialog } = await import('../nodes/add-node.mjs');
 const { AvailableUpdates, ComponentsTable, UncheckedLine } =
   await import('../updates/node-updates.mjs');
+const { SystemSection } = await import('../updates/system-updates.mjs');
 
 /**
  * The components a tree renders, by name, with their props, depth first.
@@ -170,16 +172,75 @@ describe('the updates a node has', () => {
   });
 
   it("renders a node's Update dialog with its available updates only, and Info with every component", () => {
-    const rows = propsOf(AvailableUpdates({ node: NODE, reload }), 'UpdateRow');
+    const update = AvailableUpdates({ node: NODE, reload });
+    const [table] = propsOf(update, 'UpdatesTable');
     assert.deepEqual(
-      rows.map(row => row.item.id),
+      table.items.map((/** @type {any} */ item) => item.id),
       ['agent:claude', 'system:git', 'vespiary']
     );
+    const [system] = propsOf(update, 'SystemSection');
+    assert.equal(system.node, NODE);
     const info = propsOf(ComponentsTable({ node: NODE }), 'InfoRow');
     assert.deepEqual(
       info.map(row => row.item.id),
       ITEMS.map(item => item.id)
     );
+  });
+});
+
+describe('system packages on the Updates page', () => {
+  const run = {
+    id: 'r1',
+    ok: true,
+    startedAt: 1,
+    finishedAt: 2,
+    packages: [{ name: 'git', from: '1', to: '2' }],
+    skipped: [],
+  };
+  const node = {
+    id: 'n_1',
+    name: 'build-1',
+    request: null,
+    report: {
+      checkedAt: 1,
+      items: [],
+      last: null,
+      system: {
+        helper: 'installed',
+        packages: [{ name: 'tmux', installed: '3.3a-3', candidate: '3.3a-4' }],
+        lastRun: run,
+      },
+    },
+  };
+  it('lists a node with system packages to upgrade, and only then', () => {
+    assert.equal(hasSystemPackages(node), true);
+    assert.equal(needsUpdate(node), true);
+    const none = {
+      ...node,
+      report: {
+        ...node.report,
+        system: { ...node.report.system, packages: [] },
+      },
+    };
+    assert.equal(needsUpdate(none), false);
+  });
+
+  it('offers Apply, and leaves a run the last update shows to that notice', () => {
+    const [shown] = propsOf(SystemSection({ node, reload }), 'SystemPackages');
+    assert.equal(shown.pending, null);
+    assert.equal(shown.system.lastRun, run);
+
+    const closed = {
+      ...node,
+      request: { id: 'x', state: 'approval' },
+      report: { ...node.report, last: { requestId: 'r1' } },
+    };
+    const [props] = propsOf(
+      SystemSection({ node: closed, reload }),
+      'SystemPackages'
+    );
+    assert.equal(props.system.lastRun, null);
+    assert.match(props.pending, /already pending/);
   });
 });
 

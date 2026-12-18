@@ -148,3 +148,45 @@ export const MAX_ERROR_CHARS = 2000;
 
 /** A version number in a tool's `--version` line. */
 export const VERSION_IN_TEXT = /\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?/;
+
+/** The target of an upgrade of the system packages through the root helper. */
+export const SYSTEM_PACKAGES_TARGET = 'system:packages';
+
+/**
+ * What `vespiary install system-updates` installs, at fixed paths: the unit
+ * the daemon may start, the helper it runs (a root-owned copy of
+ * `system-helper.mjs`), the helper's config, the polkit rule, and the folder
+ * of the helper's result, which only root writes.
+ */
+export const SYSTEM_UPDATE_UNIT = 'vespiary-system-update.service';
+export const SYSTEM_UPDATE_FILES = Object.freeze({
+  unit: `/etc/systemd/system/${SYSTEM_UPDATE_UNIT}`,
+  helper: '/usr/local/libexec/vespiary/system-update.mjs',
+  config: '/etc/vespiary/system-update.json',
+  polkit: '/etc/polkit-1/rules.d/50-vespiary-system-update.rules',
+  resultDir: '/var/lib/vespiary-system-update',
+  result: '/var/lib/vespiary-system-update/result.json',
+});
+
+/**
+ * The command that installs the helper, as a node reports it for admins to
+ * copy and run as root: nothing but the options the install takes.
+ */
+export const INSTALL_COMMAND =
+  /^sudo vespiary install system-updates(?: --user [a-z_][\w-]{0,31})?(?: --vespiary-home \/[\w./+-]+)?$/;
+
+/** Where in its data folder the daemon writes the helper's request. */
+export const SYSTEM_UPDATE_REQUEST = 'system-update/request.json';
+
+/**
+ * The helper unit's own time limit: its apt commands' limits and some
+ * margin.
+ */
+export const SYSTEM_UPDATE_TIMEOUT_MS = 35 * 60_000;
+
+/**
+ * How long the daemon waits on `systemctl start` of the helper: longer than
+ * the unit's limit, so systemd stops a run that hangs before the daemon
+ * gives up on it and takes the node back into service.
+ */
+export const SYSTEM_UPDATE_WAIT_MS = SYSTEM_UPDATE_TIMEOUT_MS + 2 * 60_000;

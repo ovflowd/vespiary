@@ -12969,6 +12969,161 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "system": {
+                            "type": "object",
+                            "properties": {
+                              "helper": {
+                                "type": "string",
+                                "enum": [
+                                  "installed",
+                                  "missing",
+                                  "mismatch",
+                                  "unsupported"
+                                ]
+                              },
+                              "packages": {
+                                "maxItems": 32,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "pattern": "^[a-z0-9][a-z0-9+.-]{0,63}$"
+                                    },
+                                    "installed": {
+                                      "type": "string",
+                                      "maxLength": 128,
+                                      "pattern": "^[A-Za-z0-9.+~:-]+$"
+                                    },
+                                    "candidate": {
+                                      "type": "string",
+                                      "maxLength": 128,
+                                      "pattern": "^[A-Za-z0-9.+~:-]+$"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "installed",
+                                    "candidate"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "lastRun": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "maxLength": 100
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "ok": {
+                                        "type": "boolean"
+                                      },
+                                      "startedAt": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "finishedAt": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "packages": {
+                                        "maxItems": 32,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9][a-z0-9+.-]{0,63}$"
+                                            },
+                                            "from": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "maxLength": 128,
+                                                  "pattern": "^[A-Za-z0-9.+~:-]+$"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "const": ""
+                                                }
+                                              ]
+                                            },
+                                            "to": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "maxLength": 128,
+                                                  "pattern": "^[A-Za-z0-9.+~:-]+$"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "const": ""
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "from",
+                                            "to"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "skipped": {
+                                        "maxItems": 32,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9][a-z0-9+.-]{0,63}$"
+                                        }
+                                      },
+                                      "error": {
+                                        "type": "string",
+                                        "maxLength": 4000
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "ok",
+                                      "startedAt",
+                                      "finishedAt",
+                                      "packages",
+                                      "skipped"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "install": {
+                                "type": "string",
+                                "maxLength": 500,
+                                "pattern": "^sudo vespiary install system-updates(?: --user [a-z_][\\w-]{0,31})?(?: --vespiary-home \\/[\\w./+-]+)?$"
+                              }
+                            },
+                            "required": [
+                              "helper",
+                              "packages",
+                              "lastRun"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -13138,8 +13293,8 @@
         "tags": [
           "Updates"
         ],
-        "summary": "Update an agent CLI on a node",
-        "description": "Roles: `admin`.\n\n`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. See the updates guide for the whole sequence.",
+        "summary": "Update an agent CLI or the system packages on a node",
+        "description": "Roles: `admin`.\n\n`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. See the updates guide for the whole sequence.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13211,7 +13366,7 @@
           "Updates"
         ],
         "summary": "Cancel a node's pending update",
-        "description": "Roles: `admin`.\n\nThis node's own request closes at once (204). Another node's is marked (202): it stays drained until that node lets go of the request, or reports the install it had started.",
+        "description": "Roles: `admin`.\n\nThis node's own request closes at once (204), as does a system package upgrade still waiting for its approval, which is withdrawn. Another node's is marked (202): it stays drained until that node lets go of the request, or reports the install it had started.",
         "parameters": [
           {
             "name": "id",

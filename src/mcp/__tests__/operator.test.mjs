@@ -272,6 +272,23 @@ describe('MCP for people: the operator role and its tools', () => {
     const back = await ok(operator, 'node_undrain', { node: nodeId });
     assert.equal(back.data.node.draining, false);
 
+    // A system upgrade waiting for its approval has not drained the node.
+    await ok(operator, 'node_drain', { node: nodeId });
+    await addRequest(d.services, {
+      id: 'u2',
+      nodeId,
+      target: 'system:packages',
+      version: 'latest',
+      mode: 'after-drain',
+      requestedBy: 'cli',
+      requestedAt: 1,
+      drained: false,
+      state: 'approval',
+    });
+    const waiting = await ok(operator, 'node_undrain', { node: nodeId });
+    assert.equal(waiting.data.node.draining, false);
+    await d.services.kv.delete('updates', `request:${nodeId}`);
+
     const asked = await ok(operator, 'node_set_capabilities', {
       node: nodeId,
       disable: ['files'],

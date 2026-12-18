@@ -295,6 +295,29 @@ describe('what approving does', () => {
     assert.equal(approvalEffect(approval({ kind: 'runner.job' })).tone, 'warn');
   });
 
+  it('names the packages a system upgrade covers, and its node', () => {
+    const upgrade = approval({
+      kind: 'updates.system',
+      detail: {
+        node: 'n_1',
+        packages: [
+          { name: 'git', installed: '1', candidate: '2' },
+          { name: 'tmux', installed: '3.3a-3', candidate: '3.3a-4' },
+          { name: 'ca-certificates', installed: 'a', candidate: 'b' },
+        ],
+      },
+    });
+    assert.deepEqual(approvalEffect(upgrade, { nodeName: 'build-1' }), {
+      text: 'Vespiary drains build-1, and once no job runs there its root helper upgrades git, tmux and ca-certificates with apt.',
+      tone: 'warn',
+    });
+    assert.equal(kindLabel('updates.system'), 'Upgrade system packages');
+    assert.equal(
+      approvalEffect(approval({ kind: 'updates.system', detail: {} })).text,
+      'Vespiary drains the node, and once no job runs there its root helper upgrades its packages with apt.'
+    );
+  });
+
   it('says Vespiary cannot check what a kind of its own does not cover', () => {
     const effect = approvalEffect(approval({}));
     assert.equal(effect.tone, 'info');

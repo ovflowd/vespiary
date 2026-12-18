@@ -14,6 +14,7 @@ import { gitChecks } from './git.mjs';
 import { gpuCheck } from './gpu.mjs';
 import { runtimeChecks } from './runtime.mjs';
 import { sandboxCheck } from './sandbox.mjs';
+import { systemUpdatesCheck } from './system-updates.mjs';
 import { webauthnCheck } from './webauthn.mjs';
 
 /** @import { Check, Client } from '../types.d.ts' */
@@ -118,7 +119,18 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   });
   const { config } = environment;
   const tools = await toolChecks(environment.env);
-  const checks = [nodeCheck(), environment.check, ...tools, loaded.check];
+  const updates = await systemUpdatesCheck({
+    home: config?.home ?? null,
+    agentUser: config?.executor.agentUser ?? null,
+    env: environment.env,
+  });
+  const checks = [
+    nodeCheck(),
+    environment.check,
+    ...tools,
+    updates,
+    loaded.check,
+  ];
 
   if (config) {
     const permissions = await permissionsCheck(config);

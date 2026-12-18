@@ -79,7 +79,51 @@ export type LatestCache = Record<string, LatestVersion>;
 
 export type ApplyMode = 'now' | 'after-drain';
 
-export type RequestState = 'queued' | 'draining' | 'waiting' | 'running';
+/** `approval` while a system package upgrade waits for its approval. */
+export type RequestState =
+  | 'approval'
+  | 'queued'
+  | 'draining'
+  | 'waiting'
+  | 'running';
+
+/** An allowlisted package apt has a newer candidate for. */
+export interface SystemPackage {
+  name: string;
+  installed: string;
+  candidate: string;
+}
+
+/** What the root helper did on its last run, from its result file. */
+export interface SystemRun {
+  /** The request it ran, null when it could not read one. */
+  id: string | null;
+  ok: boolean;
+  startedAt: number;
+  finishedAt: number;
+  packages: { name: string; from: string; to: string }[];
+  /** Requested packages that were not installed. */
+  skipped: string[];
+  error?: string;
+}
+
+/**
+ * Whether the root helper can upgrade this node's packages: `installed`,
+ * `missing` (never installed), `mismatch` (installed for another data folder
+ * or user), or `unsupported` (not apt, or a container).
+ */
+export type HelperState = 'installed' | 'missing' | 'mismatch' | 'unsupported';
+
+/** A node's system packages as far as the root helper goes. */
+export interface SystemUpdates {
+  helper: HelperState;
+  /** Allowlisted packages with a newer candidate. */
+  packages: SystemPackage[];
+  lastRun: SystemRun | null;
+  /** The command that installs the helper for this node's user and data
+   * folder, unless unsupported. */
+  install?: string;
+}
 
 /** An update the owner asked for, until the node reports its outcome. */
 export interface UpdateRequest {
@@ -93,6 +137,10 @@ export interface UpdateRequest {
   requestedAt: number;
   /** Whether the request drained the node (and so undrains it after). */
   drained: boolean;
+  /** A system package upgrade: the packages as they were when asked for. */
+  packages?: SystemPackage[];
+  /** A system package upgrade: the approval it waits for or got. */
+  approval?: { id: string; ref: string } | null;
   state: RequestState;
   /** Why it waits, e.g. `2 job(s) use claude`. */
   detail?: string | null;
@@ -121,6 +169,8 @@ export interface NodeReport {
   latestCheckedAt: number | null;
   items: UpdateItem[];
   last: ApplyResult | null;
+  /** Absent from a node older than the root helper. */
+  system?: SystemUpdates;
 }
 
 /** The system the updates module inspects and changes; tests stand in. */
@@ -131,6 +181,10 @@ export interface UpdatesDeps {
   packageRoot: string;
   /** The version this daemon runs. */
   runningVersion: string;
+  /** The daemon's user id, null where there is none (Windows). */
+  uid: number | null;
+  /** The daemon's user name, null where there is none. */
+  user: string | null;
   fetchJson(url: string): Promise<unknown>;
   /** A GET that answers with any status, for sources with a rate limit. */
   fetchResponse(url: string): Promise<JsonResponse>;
@@ -144,6 +198,10 @@ export interface UpdatesDeps {
   writable(path: string): Promise<boolean>;
   exists(path: string): Promise<boolean>;
   readText(path: string): Promise<string>;
+  /** Writes a file only the daemon's user may read, atomically. */
+  writePrivate(path: string, text: string): Promise<void>;
+  /** Removes a file, when it is there. */
+  removeFile(path: string): Promise<void>;
   install(step: InstallStep, env: NodeJS.ProcessEnv): Promise<InstallResult>;
 }
 
