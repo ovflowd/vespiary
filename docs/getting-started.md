@@ -120,10 +120,12 @@ another machine, forward the port over SSH:
 ssh -L 7700:127.0.0.1:7700 you@server
 ```
 
-Enter a setup code, the one `init` or the daemon printed, and register a passkey.
-`vespiary setup-code` prints a new one, valid for 30 minutes. After that, setup is closed: add more
-passkeys from a logged-in session or with an invite (`vespiary auth invite`). For a permanent HTTPS
-address, see [dashboard.md](dashboard.md#reaching-it).
+Enter a setup code, the one `init` or the daemon printed, say who you are, and register a passkey:
+the first one is the owner's, so it is yours, as the owner `init` added or by the name you give.
+`vespiary setup-code` prints a new code, valid for 30 minutes. After that, setup is closed: add more
+passkeys from a logged-in session, or invite someone from the People page
+(`vespiary people invite <name>`). Every passkey is an admin of the dashboard, whatever the person's
+roles. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
 
 ## 6. Give it work
 

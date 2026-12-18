@@ -39,6 +39,9 @@ can then only be removed; `people add --identity` and `people link` warn about i
 `--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
 the direct message cannot be delivered, the question goes to the group instead.
 
+A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Roles
+don't limit those: every passkey is an admin.
+
 ### Aliases and descriptions
 
 **Aliases** are other names a person goes by. Chat commands (`/person bobby`), the CLI

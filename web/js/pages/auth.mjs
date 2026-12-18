@@ -12,6 +12,7 @@ import { navigate } from '../lib/router.mjs';
 import {
   authState,
   describePasskeyError,
+  deviceLabel,
   passkeySupportProblem,
   registerPasskey,
   signIn,
@@ -19,33 +20,17 @@ import {
 
 /** @import { Markup } from '../types.d.ts' */
 
-/** @typedef {{ label: string, expiresAt: number }} Invite */
-
-/** User-agent patterns and the device name each suggests, first match wins. */
-const DEVICES = /** @type {const} */ ([
-  [/iPhone/, 'iPhone'],
-  [/iPad/, 'iPad'],
-  [/Android/, 'Android phone'],
-  [/Mac OS X/, 'Mac'],
-  [/Windows/, 'Windows PC'],
-  [/Linux/, 'Linux PC'],
-]);
-
 /**
- * A sensible default name for the passkey being created on this device.
- *
- * @returns {string} e.g. `iPhone`, or `this device`
+ * @typedef {{ label: string, expiresAt: number, person: { name: string } | null }}
+ * Invite
  */
-const deviceLabel = () =>
-  DEVICES.find(([pattern]) => pattern.test(navigator.userAgent))?.[1] ??
-  'this device';
 
 /**
  * The passkey icon of the auth buttons, shown while idle.
  *
  * @returns {Markup} The icon
  */
-const keyIcon = () => html`<${Icon} name="key" />`;
+export const keyIcon = () => html`<${Icon} name="key" />`;
 
 /**
  * The card every signed-out page is laid out in; also sets the document title.
@@ -53,7 +38,7 @@ const keyIcon = () => html`<${Icon} name="key" />`;
  * @param {{ title: string, children: Markup }} props - Heading and content
  * @returns {Markup} The page
  */
-const AuthCard = ({ title, children }) => {
+export const AuthCard = ({ title, children }) => {
   const instance = authState.value?.instance.name;
   useEffect(() => {
     document.title = `${title} · Vespiary`;
@@ -78,7 +63,7 @@ const AuthCard = ({ title, children }) => {
  *
  * @returns {Markup} A warning, or nothing
  */
-const SupportNotice = () => {
+export const SupportNotice = () => {
   const problem = passkeySupportProblem();
 
   return problem
@@ -135,69 +120,10 @@ export const LoginPage = () => {
     <details>
       <summary>No passkey for this dashboard?</summary>
       <p class="small">
-        Ask an admin for an invite link (Security → Invites), or create one on
-        the server with
-        <code>vespiary auth invite --label "my laptop"</code>.
+        Ask an admin for an invite link (People → Invite), or create one on the
+        server with <code>vespiary people invite "your name"</code>.
       </p>
     </details>
-  <//>`;
-};
-
-/**
- * First run: proves possession of the setup code and registers the first
- * passkey, which closes setup.
- *
- * @returns {Markup} The page
- */
-export const FirstPasskeyPage = () => {
-  const [code, setCode] = useState('');
-  const [label, setLabel] = useState(deviceLabel);
-  const unsupported = passkeySupportProblem() !== null;
-
-  const form = useSubmit(
-    async () => {
-      await api.post('/auth/setup/check', { code });
-      await registerPasskey({
-        setupCode: code,
-        label: label.trim() || deviceLabel(),
-      });
-      navigate('/setup/providers');
-    },
-    { describe: describePasskeyError }
-  );
-
-  return html`<${AuthCard} title="Welcome to Vespiary">
-    <p>
-      Let's secure the dashboard first. You'll create a
-      <strong>passkey</strong> (Touch ID, Windows Hello, a phone or a security
-      key): it is the only way to sign in here.
-    </p>
-    <${SupportNotice} />
-    <form class="form" onSubmit=${form.onSubmit}>
-      <${TextField}
-        label="Setup code"
-        value=${code}
-        onInput=${setCode}
-        required=${true}
-        autocomplete="one-time-code"
-        placeholder="ABCD-EFGH"
-        mono=${true}
-        hint=${html`Printed once in the daemon log at startup. Get a fresh one with <code>vespiary setup-code</code>. It is valid for 30 minutes.`}
-      />
-      <${TextField}
-        label="Name for this passkey"
-        value=${label}
-        onInput=${setLabel}
-        hint="So you can tell your passkeys apart later, e.g. “work laptop”."
-      />
-      <${FormError} message=${form.error} />
-      <${SubmitButton}
-        busy=${form.busy}
-        disabled=${unsupported || !code.trim()}
-        icon=${keyIcon()}
-        >Create passkey and continue<//
-      >
-    </form>
   <//>`;
 };
 
@@ -209,7 +135,7 @@ export const FirstPasskeyPage = () => {
  * @returns {Markup} The explanation and form
  */
 const InviteForm = ({ code, invite }) => {
-  const [label, setLabel] = useState(invite.label);
+  const [label, setLabel] = useState(invite.label || deviceLabel());
   const unsupported = passkeySupportProblem() !== null;
   const form = useSubmit(
     async () => {
@@ -220,8 +146,10 @@ const InviteForm = ({ code, invite }) => {
   );
 
   return html`<p>
-      You were invited to add a passkey to this dashboard. Valid until
-      ${new Date(invite.expiresAt).toLocaleString()}; it works once.
+      You were invited to add a passkey to this dashboard
+      ${invite.person ? html`for <strong>${invite.person.name}</strong>` : null}.
+      It signs in with full admin rights. The invite is valid until
+      ${new Date(invite.expiresAt).toLocaleString()} and works once.
     </p>
     <${SupportNotice} />
     <form class="form" onSubmit=${form.onSubmit}>

@@ -9,6 +9,7 @@ import {
   inviteBody,
   inviteParams,
   passkeyParams,
+  passkeyUpdateBody,
   sessionParams,
 } from './schemas.mjs';
 
@@ -29,7 +30,7 @@ const createSetupCode = async (ctx, request, reply) => {
 
   if (!created) {
     throw conflict(
-      'setup is already complete: add passkeys with `vespiary auth invite` instead'
+      'setup is already complete: add passkeys with `vespiary people invite` instead'
     );
   }
 
@@ -65,7 +66,7 @@ const listPasskeys = async (ctx, request) => {
 
 /**
  * Removes a passkey. From the dashboard, the last one cannot go: that would
- * lock everybody out.
+ * lock everybody out. The CLI's socket may, since it can always invite again.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
@@ -73,30 +74,16 @@ const listPasskeys = async (ctx, request) => {
  * @returns {Promise<void>}
  */
 const removePasskey = async (ctx, request, reply) => {
-  const { webSessions } = ctx.services;
   const { id } = validate(passkeyParams, request.params, 'params');
   const auth = authOf(request);
-  const credential = await webSessions.getCredential(id);
+  const removed = await ctx.services.webSessions.removeCredential(id, {
+    keepLast: auth.via === 'web',
+  });
 
-  if (!credential) {
-    throw notFound(`passkey ${id} not found`);
-  }
-
-  if (auth.via === 'web') {
-    const all = await webSessions.listCredentials();
-
-    if (all.length === 1) {
-      throw conflict(
-        'this is the last passkey: add another one first, or remove it with `vespiary auth revoke`'
-      );
-    }
-  }
-
-  await webSessions.removeCredential(id);
   await audit(ctx.services, request, {
     action: 'auth.passkey.remove',
     target: id,
-    data: { label: credential.userLabel },
+    data: { label: removed.userLabel, person: removed.personName },
   });
 
   if (auth.via === 'web' && auth.credentialId === id) {
@@ -104,6 +91,47 @@ const removePasskey = async (ctx, request, reply) => {
   }
 
   reply.status(204);
+};
+
+/**
+ * Renames a passkey, or gives it to another person, by id, name or alias.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<ReturnType<typeof toPasskey>>} The passkey
+ */
+const updatePasskey = async (ctx, request) => {
+  const { id } = validate(passkeyParams, request.params, 'params');
+  const body = validate(passkeyUpdateBody, request.body, 'body');
+  let person;
+
+  if (body.person !== undefined) {
+    person = await ctx.services.people.get(body.person);
+  }
+
+  const { before, after } = await ctx.services.webSessions.updateCredential(
+    id,
+    { userLabel: body.label, personId: person?.id }
+  );
+
+  // Sessions are audited as `passkey:<label>`: the old name and person keep
+  // earlier entries readable after a rename or a move.
+  await audit(ctx.services, request, {
+    action: 'auth.passkey.update',
+    target: id,
+    data: {
+      label: after.userLabel,
+      person: after.personName,
+      personId: after.personId,
+      from: {
+        label: before.userLabel,
+        person: before.personName,
+        personId: before.personId,
+      },
+    },
+  });
+
+  return toPasskey(after, request.auth?.credentialId);
 };
 
 /**
@@ -122,6 +150,9 @@ const listSessions = async (ctx, request) => {
       id: session.idHash,
       label: session.userLabel,
       credentialId: session.credentialId,
+      person: session.personId
+        ? { id: session.personId, name: session.personName }
+        : null,
       createdAt: session.createdAt,
       expiresAt: session.expiresAt,
       lastSeenAt: session.lastSeenAt,
@@ -213,13 +244,15 @@ const revokeInvite = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'auth.invite.revoke',
     target: id,
+    data: { person: removed.person?.name, personId: removed.person?.id },
   });
 
   return { id, revoked: true };
 };
 
 /**
- * Creates an invite link that registers one more passkey.
+ * Creates an invite link that registers a passkey for a person, adding the
+ * person first when they are new.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
@@ -228,7 +261,8 @@ const revokeInvite = async (ctx, request) => {
  */
 const createInvite = async (ctx, request, reply) => {
   const body = validate(inviteBody, request.body, 'body');
-  const invite = await ctx.services.webSessions.createInvite({
+  const invite = await ctx.services.webSessions.inviteFor({
+    person: body.person,
     label: body.label,
     ttlMs: body.ttlHours * HOUR_MS,
   });
@@ -240,9 +274,23 @@ const createInvite = async (ctx, request, reply) => {
     port: ctx.config.listen.port,
   });
 
+  if (invite.created) {
+    await audit(ctx.services, request, {
+      action: 'person.create',
+      target: invite.person.id,
+      data: body.person,
+    });
+  }
+
   await audit(ctx.services, request, {
     action: 'auth.invite.create',
-    data: { label: invite.label, ttlHours: body.ttlHours },
+    target: invite.person.id,
+    data: {
+      person: invite.person.name,
+      idHash: invite.idHash,
+      label: invite.label,
+      ttlHours: body.ttlHours,
+    },
   });
 
   reply.header('cache-control', 'no-store');
@@ -266,6 +314,12 @@ export const ADMIN_ROUTES = [
     url: '/auth/passkeys',
     preHandler: admin,
     handler: listPasskeys,
+  },
+  {
+    method: 'PATCH',
+    url: '/auth/passkeys/:id',
+    preHandler: admin,
+    handler: updatePasskey,
   },
   {
     method: 'DELETE',

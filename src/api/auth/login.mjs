@@ -54,22 +54,29 @@ const currentSession = async (ctx, request, reply) => {
 };
 
 /**
- * The caller as the dashboard shows it.
+ * The caller as the dashboard shows it, with the person a web session's
+ * passkey belongs to, as the session's lookup found them.
  *
  * @param {Auth | null} auth - The caller
  * @returns
- * {{ actor: string, via: string, role: string, credentialId: string | null } | null}
+ * {{ actor: string, via: string, role: string, credentialId: string | null, person: { id: string, name: string } | null } | null}
  * The caller's public fields, or null when anonymous
  */
-const userOf = auth =>
-  auth
-    ? {
-        actor: auth.actor,
-        via: auth.via,
-        role: auth.role,
-        credentialId: auth.credentialId ?? null,
-      }
-    : null;
+const userOf = auth => {
+  if (!auth) {
+    return null;
+  }
+
+  return {
+    actor: auth.actor,
+    via: auth.via,
+    role: auth.role,
+    credentialId: auth.credentialId ?? null,
+    person: auth.personId
+      ? { id: auth.personId, name: auth.personName ?? '' }
+      : null,
+  };
+};
 
 /**
  * What the dashboard needs before it renders: setup state, the caller and
@@ -91,24 +98,29 @@ const authState = async (ctx, request, reply) => {
     session = await currentSession(ctx, request, reply);
   }
 
+  const user = userOf(auth ?? null);
+
   reply.header('cache-control', 'no-store');
 
   return {
     setup: { completed: setup.completed, codeActive: setup.codeActive },
     authenticated: Boolean(auth && auth.role !== 'node'),
-    user: userOf(auth),
+    user,
     session,
     instance: { name: instance.name, rpName: dashboard.rpName },
   };
 };
 
 /**
- * Checks a setup code before the browser starts a registration.
+ * Checks a setup code before the browser starts a registration. A right code
+ * also tells who the owners are, so the first passkey can be one of theirs,
+ * and which chat platforms have a channel, for the owner's chat identity.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ ok: true, expiresAt: number | null }>} When the code
- * expires
+ * @returns
+ * {Promise<{ ok: true, expiresAt: number | null, owners: { id: string, name: string }[], platforms: string[] }>}
+ * When the code expires, the owners and the platforms
  */
 const checkSetup = async (ctx, request) => {
   const body = validate(codeBody, request.body, 'body');
@@ -116,28 +128,46 @@ const checkSetup = async (ctx, request) => {
   await ctx.checkSetupCode(request, body.code);
 
   const state = await ctx.services.webSessions.setupState();
+  const owners = await ctx.services.people.withRoles(['owner']);
+  const messaging = await ctx.services.settings.get('messaging');
 
-  return { ok: true, expiresAt: state.codeExpiresAt };
+  return {
+    ok: true,
+    expiresAt: state.codeExpiresAt,
+    owners: owners.map(person => ({ id: person.id, name: person.name })),
+    platforms: [
+      ...new Set(messaging.channels.map(channel => channel.platform)),
+    ],
+  };
 };
 
 /**
- * Checks an invite code before the browser starts a registration.
+ * Checks an invite code before the browser starts a registration. An invite
+ * without a person, stored by a cluster member on an older version, fails
+ * here as registration would refuse it, until the next start gives it the
+ * owner.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<unknown>} The invite's label and expiry
+ * @returns
+ * {Promise<{ label: string, expiresAt: number, person: { name: string } }>}
+ * The invite's suggested passkey name, its expiry, and whose passkey it adds
  */
 const checkInvite = async (ctx, request) => {
   const body = validate(codeBody, request.body, 'body');
   const invite = await ctx.services.webSessions.checkInvite(body.code);
 
-  if (!invite) {
+  if (!invite?.person) {
     throw notFound(
       'this invite link is invalid or has expired: ask for a new one'
     );
   }
 
-  return invite;
+  return {
+    label: invite.label,
+    expiresAt: invite.expiresAt,
+    person: { name: invite.person.name },
+  };
 };
 
 /**
@@ -177,8 +207,8 @@ const loginOptions = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @param {FastifyReply} reply - The reply, which gets the session cookie
  * @returns
- * {Promise<{ signedIn: true, expiresAt: number, passkey: { id: string, label: string } }>}
- * The session expiry and the passkey used
+ * {Promise<{ signedIn: true, expiresAt: number, passkey: { id: string, label: string }, person: { id: string | null, name: string | null } }>}
+ * The session expiry, the passkey used and its person
  */
 const loginVerify = async (ctx, request, reply) => {
   const { webSessions } = ctx.services;
@@ -249,6 +279,7 @@ const loginVerify = async (ctx, request, reply) => {
     signedIn: true,
     expiresAt,
     passkey: { id: stored.id, label: stored.userLabel },
+    person: { id: stored.personId, name: stored.personName },
   };
 };
 

@@ -43,8 +43,12 @@ const loadChecks = async signal => {
     },
     {
       step: 'people',
-      label: 'Add the people who talk to Vespiary',
-      done: people.people.length > 0,
+      label: 'Link the chat accounts of the people who talk to Vespiary',
+      done: people.people.some((/** @type {any} */ person) =>
+        Object.values(person.identities).some(
+          ids => /** @type {string[]} */ (ids).length > 0
+        )
+      ),
     },
   ];
 };

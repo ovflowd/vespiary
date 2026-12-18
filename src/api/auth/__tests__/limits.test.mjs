@@ -87,7 +87,7 @@ describe('auth endpoints behind configured origins', () => {
       origin: 'https://hive.example.com',
     });
     const begun = await browser.json('/api/v1/auth/register/options', {
-      body: { setupCode: code, label: 'key' },
+      body: { setupCode: code, label: 'key', person: { name: 'Owner' } },
     });
     assert.equal(begun.status, 200, JSON.stringify(begun.body));
     assert.equal(begun.body.options.rp.id, 'example.com');
@@ -109,7 +109,7 @@ describe('auth endpoints behind configured origins', () => {
 
     const invite = await d.adminFetch('/api/v1/auth/invites', {
       method: 'POST',
-      body: { label: 'spare' },
+      body: { person: 'Owner', label: 'spare' },
     });
     const issued = await invite.json();
     const { url } = /** @type {{ url: string }} */ (issued);

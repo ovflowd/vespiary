@@ -23,6 +23,9 @@ export interface Auth {
   scope?: string | null;
   sessionHash?: string;
   credentialId?: string | null;
+  /** The person whose passkey started a web session. */
+  personId?: string | null;
+  personName?: string | null;
 }
 
 export interface SseEvent {

@@ -1,27 +1,20 @@
-import { HOUR_MS } from '#core/constants.mjs';
-
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { formatTime } from '../format.mjs';
-import { parseDurationSec } from '../values.mjs';
+import {
+  createInvite,
+  INVITE_COLUMNS,
+  inviteOptions,
+  PASSKEY_COLUMNS,
+  personCell,
+} from './people-access.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, CommandContext, Io } from '../types.d.ts' */
-
-const HOUR_SEC = HOUR_MS / 1000;
-
-/** @type {Column[]} */
-const PASSKEY_COLUMNS = [
-  { key: 'id', max: 24 },
-  { key: 'label' },
-  { key: 'created', from: 'createdAt', format: 'time' },
-  { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
-  { key: 'transports' },
-];
+/** @import { Column, Io } from '../types.d.ts' */
 
 /** @type {Column[]} */
 const SESSION_COLUMNS = [
   { key: 'id', max: 16 },
+  { key: 'person', get: personCell },
   { key: 'label', label: 'passkey' },
   { key: 'ip' },
   { key: 'userAgent', label: 'browser', max: 40 },
@@ -29,41 +22,51 @@ const SESSION_COLUMNS = [
   { key: 'expires', from: 'expiresAt', format: 'time' },
 ];
 
-/** @type {Column[]} */
-const INVITE_COLUMNS = [
-  { key: 'idHash', label: 'id' },
-  { key: 'label' },
-  { key: 'expires', from: 'expiresAt', format: 'time' },
-];
-
 /**
- * Creates a one-time passkey invite.
+ * Registers `auth rename` and `move`.
  *
- * @param {CommandContext} ctx - The command context
- * @returns {Promise<void>}
+ * @param {Io} io - The process streams and environment
+ * @param {Command} auth - The `auth` command
+ * @returns {void}
  */
-const createInvite = async ctx => {
-  const client = await ctx.client();
-  const invite = await client.post('/auth/invites', {
-    label: ctx.opts.label,
-    ...(ctx.opts.ttl
-      ? { ttlHours: Math.max(1, Math.ceil(ctx.opts.ttl / HOUR_SEC)) }
-      : {}),
+const registerPasskeyChanges = (io, auth) => {
+  const rename = auth
+    .command('rename')
+    .argument('<id>', 'passkey id')
+    .argument('<label>', 'its new name')
+    .description('rename a passkey');
+
+  bind(io, clientOptions(rename), async (ctx, id, label) => {
+    const client = await ctx.client();
+    const passkey = await client.patch(`/auth/passkeys/${enc(id)}`, {
+      label,
+    });
+
+    ctx.out.result(passkey, data =>
+      ctx.out.success(`renamed passkey ${data.id} to ${data.label}`)
+    );
   });
 
-  ctx.out.result(invite, data => {
-    ctx.out.line(data.url ?? `invite code: ${data.code}`);
-    ctx.out.line(
-      ctx.out.style(
-        'dim',
-        `for ${data.label}, expires ${formatTime(data.expiresAt)}; usable once`
-      )
+  const move = auth
+    .command('move')
+    .argument('<id>', 'passkey id')
+    .argument('<person>', "the person's name")
+    .description('give a passkey to another person');
+
+  bind(io, clientOptions(move), async (ctx, id, person) => {
+    const client = await ctx.client();
+    const passkey = await client.patch(`/auth/passkeys/${enc(id)}`, {
+      person,
+    });
+
+    ctx.out.result(passkey, data =>
+      ctx.out.success(`passkey ${data.label} is ${data.person?.name}'s now`)
     );
   });
 };
 
 /**
- * Registers `auth passkeys`, `revoke` and `invite`.
+ * Registers `auth passkeys`, `rename`, `move`, `revoke` and `invite`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} auth - The `auth` command
@@ -86,6 +89,8 @@ const registerPasskeys = (io, auth) => {
     );
   });
 
+  registerPasskeyChanges(io, auth);
+
   const revoke = auth
     .command('revoke')
     .argument('<id>', 'passkey id')
@@ -104,19 +109,14 @@ const registerPasskeys = (io, auth) => {
 
   const invite = auth
     .command('invite')
-    .option(
-      '--label <label>',
-      'who or which device the passkey is for',
-      'invited'
-    )
-    .option(
-      '--ttl <duration>',
-      'validity, 1h to 30d (default 24h)',
-      parseDurationSec
-    )
-    .description('one-time link to register another passkey');
+    .requiredOption('--person <name>', 'whose passkey it adds')
+    .description(
+      'one-time link that adds a passkey for a person, as `people invite`'
+    );
 
-  bind(io, clientOptions(invite), createInvite);
+  bind(io, clientOptions(inviteOptions(invite)), ctx =>
+    createInvite(ctx, ctx.opts.person)
+  );
 };
 
 /**

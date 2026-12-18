@@ -88,6 +88,8 @@ export interface AuthState {
     via: string;
     role: string;
     credentialId: string | null;
+    /** The person a web session's passkey belongs to. */
+    person: { id: string; name: string } | null;
   } | null;
   session: { expiresAt: number } | null;
   instance: { name: string; rpName: string };
@@ -105,11 +107,17 @@ export interface PasskeyInput {
   label?: string;
   setupCode?: string;
   invite?: string;
+  /** Whose passkey it is: a person's id or name, or the owner to add. */
+  person?: string | { name: string; identities?: Record<string, string[]> };
 }
 
 /** POST /auth/register/verify. */
 export interface RegisteredPasskey {
-  passkey: { id: string; label: string };
+  passkey: {
+    id: string;
+    label: string;
+    person: { id: string; name: string } | null;
+  };
   signedIn: boolean;
 }
 

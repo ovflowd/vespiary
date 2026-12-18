@@ -133,7 +133,7 @@ describe('printReport', () => {
 
     printReport(ctx, report({ setupCompleted: true }));
 
-    assert.match(text(), /add passkeys with `.*vespiary auth invite`/);
+    assert.match(text(), /add passkeys with `.*vespiary people invite <name>`/);
     assert.doesNotMatch(text(), /Next:/);
   });
 

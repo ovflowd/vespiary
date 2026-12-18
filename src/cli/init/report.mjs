@@ -90,7 +90,7 @@ const printDashboard = ({ out, io }, report) => {
     out.line(
       out.style(
         'dim',
-        `Dashboard setup is complete; add passkeys with \`${vespiary} auth invite\`.`
+        `Dashboard setup is complete; add passkeys with \`${vespiary} people invite <name>\`.`
       )
     );
   }

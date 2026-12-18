@@ -5,7 +5,13 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 
-import { conflict, invalid, unauthenticated } from '#core/errors.mjs';
+import {
+  conflict,
+  invalid,
+  notFound,
+  unauthenticated,
+  VespiaryError,
+} from '#core/errors.mjs';
 
 import { validate } from '../helpers.mjs';
 import { toPasskey } from './passkeys.mjs';
@@ -22,21 +28,145 @@ import {
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { output } from 'zod' */
 /** @import { RouteSpec } from '../types.d.ts' */
+/**
+ * @import {
+ *   Identities,
+ *   Person,
+ *   PersonTarget,
+ *   Platform,
+ *   WebAuthnCredential,
+ * } from '#services/types.d.ts'
+ */
 /** @import { AuthContext, Ceremony, CeremonyPurpose } from './types.d.ts' */
 
 /** @typedef {output<typeof registerOptionsBody>} RegisterOptionsBody */
 /** @typedef {output<typeof ceremonyBody>} CeremonyBody */
 
 /**
- * Works out why a passkey is being registered: the first-run setup, an
- * invite, or a signed-in admin adding one more.
+ * Checks the owner the first passkey is for, before the browser makes it: an
+ * existing owner, or a name nobody has yet.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {RegisterOptionsBody['person']} person - Who the owner is
+ * @returns {Promise<PersonTarget>} The owner
+ */
+const setupOwner = async (ctx, person) => {
+  if (person === undefined) {
+    throw invalid(
+      "say who you are: the first passkey is the owner's (person: a name)"
+    );
+  }
+
+  const existing = await findPerson(
+    ctx,
+    typeof person === 'string' ? person : person.name
+  );
+
+  if (typeof person === 'string') {
+    if (!existing) {
+      throw notFound(`person ${person} not found`);
+    }
+
+    if (!existing.roles.includes('owner')) {
+      throw invalid(
+        `${existing.name} is not an owner: give the owner's name, or a new name`
+      );
+    }
+
+    return existing.id;
+  }
+
+  if (existing) {
+    throw conflict(`${person.name} already names ${existing.name}: pick them`);
+  }
+
+  await assertIdentitiesFree(ctx, person.identities);
+
+  return person;
+};
+
+/**
+ * Rejects chat ids someone else has, before the browser makes a passkey the
+ * server would then refuse to store.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {Identities | undefined} identities - The new owner's chat ids
+ * @returns {Promise<void>}
+ */
+const assertIdentitiesFree = async (ctx, identities = {}) => {
+  for (const [platform, ids] of Object.entries(identities)) {
+    for (const id of ids ?? []) {
+      const owner = await ctx.services.people.findByIdentity(
+        /** @type {Platform} */ (platform),
+        id
+      );
+
+      if (owner) {
+        throw conflict(
+          `${platform} identity ${id} already belongs to ${owner.name}`
+        );
+      }
+    }
+  }
+};
+
+/**
+ * A person by id, name or alias, or null when there is none.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {string} idOrName - The person's id, name or alias
+ * @returns {Promise<Person | null>} The person
+ */
+const findPerson = async (ctx, idOrName) => {
+  try {
+    const person = await ctx.services.people.get(idOrName);
+
+    return person;
+  } catch (error) {
+    if (error instanceof VespiaryError && error.code === 'E_NOT_FOUND') {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Whose passkey a signed-in admin adds: the person they name, or their own.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The options request
+ * @param {RegisterOptionsBody['person']} person - The person named, if any
+ * @returns {Promise<string>} The person's id
+ */
+const sessionPerson = async (ctx, request, person) => {
+  if (person !== undefined && typeof person !== 'string') {
+    throw invalid('add the person first, then their passkey');
+  }
+
+  const wanted = person ?? request.auth?.personId;
+
+  if (!wanted) {
+    throw invalid('say whose passkey this is (person)');
+  }
+
+  const found = await ctx.services.people.get(wanted);
+
+  return found.id;
+};
+
+/**
+ * Works out why a passkey is being registered, and whose it is: the owner's
+ * at first-run setup, the invited person's, or, from a signed-in admin, their
+ * own or the person they name.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The options request
  * @param {RegisterOptionsBody} body - The validated body
  * @returns
- * {Promise<{ purpose: CeremonyPurpose, secret: string | null, label: string }>}
- * The purpose, the code to re-check on completion, and the passkey label
+ * {Promise<{ purpose: CeremonyPurpose, secret: string | null, label: string, person: PersonTarget }>}
+ * The purpose, the code to re-check on completion, the passkey label and its
+ * person
  */
 const registrationPurpose = async (ctx, request, body) => {
   const { webSessions } = ctx.services;
@@ -51,31 +181,46 @@ const registrationPurpose = async (ctx, request, body) => {
 
     await ctx.checkSetupCode(request, body.setupCode);
 
+    const owner = await setupOwner(ctx, body.person);
+
     return {
       purpose: 'setup',
       secret: body.setupCode,
       label: body.label ?? 'passkey',
+      person: owner,
     };
   }
 
   if (body.invite !== undefined) {
     const invite = await webSessions.checkInvite(body.invite);
 
-    if (!invite) {
+    if (!invite?.person) {
       throw unauthenticated(
         'this invite link is invalid or has expired: ask for a new one'
       );
     }
 
+    if (body.person !== undefined) {
+      throw invalid('an invite adds a passkey for its own person');
+    }
+
     return {
       purpose: 'invite',
       secret: body.invite,
-      label: body.label ?? invite.label ?? 'passkey',
+      label: body.label ?? (invite.label || 'passkey'),
+      person: invite.person.id,
     };
   }
 
   if (request.auth?.role === 'admin') {
-    return { purpose: 'session', secret: null, label: body.label ?? 'passkey' };
+    const person = await sessionPerson(ctx, request, body.person);
+
+    return {
+      purpose: 'session',
+      secret: null,
+      label: body.label ?? 'passkey',
+      person,
+    };
   }
 
   throw unauthenticated(
@@ -97,7 +242,7 @@ const registerOptions = async (ctx, request) => {
   const body = validate(registerOptionsBody, request.body, 'body');
   const dashboard = await ctx.dashboardSettings();
   const relyingParty = resolveRelyingParty(request, dashboard);
-  const { purpose, secret, label } = await registrationPurpose(
+  const { purpose, secret, label, person } = await registrationPurpose(
     ctx,
     request,
     body
@@ -132,6 +277,7 @@ const registerOptions = async (ctx, request) => {
     purpose,
     secret,
     label,
+    person,
   });
 
   return { ceremonyId, options };
@@ -227,36 +373,81 @@ const recheckPurpose = async (ctx, request, ceremony) => {
 };
 
 /**
- * Records the new passkey in the audit log, and closes setup when it was the
- * first one.
+ * Stores the passkey for its person; the first one also adds the owner when
+ * they are new, and closes setup.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {Ceremony} ceremony - The completed ceremony
+ * @param {Parameters<AuthContext['services']['webSessions']['addPasskeyFor']>[0]['credential']} credential
+ * - The verified passkey
+ * @returns
+ * {Promise<{ credential: WebAuthnCredential, person: Person, created: boolean }>}
+ * The stored passkey, its person, and whether they were added
+ */
+const storePasskey = async (ctx, ceremony, credential) => {
+  const { webSessions } = ctx.services;
+  const person = /** @type {PersonTarget} */ (ceremony.person);
+
+  if (ceremony.purpose === 'setup') {
+    const first = await webSessions.addFirstPasskey({ credential, person });
+
+    ctx.setupThrottle.reset();
+    ctx.log.info(
+      { passkey: credential.userLabel, owner: first.person.name },
+      'first passkey registered: setup is closed'
+    );
+
+    return first;
+  }
+
+  const added = await webSessions.addPasskeyFor({
+    credential,
+    person: /** @type {string} */ (person),
+  });
+
+  return { ...added, created: false };
+};
+
+/**
+ * Records the new passkey, and the owner it added, in the audit log.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The verify request
- * @param {{ id: string, label: string, purpose: Ceremony['purpose'] }} added
- * - The new passkey and why it was registered
+ * @param
+ * {{ credential: WebAuthnCredential, person: Person, created: boolean, purpose: Ceremony['purpose'] }}
+ * added - The new passkey, its person, whether they were added, and why it was
+ * registered
  * @returns {Promise<void>}
  */
 const recordPasskey = async (ctx, request, added) => {
-  if (added.purpose === 'setup') {
-    await ctx.services.webSessions.completeSetup();
-    ctx.setupThrottle.reset();
-    ctx.log.info(
-      { passkey: added.label },
-      'first passkey registered: setup is closed'
-    );
-  }
-
+  const { credential, person } = added;
   const actor =
     request.auth?.role === 'admin'
       ? request.auth.actor
-      : `passkey:${added.label}`;
+      : `passkey:${credential.userLabel}`;
+  const via = request.auth?.via ?? 'web';
+
+  if (added.created) {
+    await ctx.services.audit.record({
+      actor,
+      via,
+      action: 'person.create',
+      target: person.id,
+      data: { name: person.name, roles: person.roles, purpose: added.purpose },
+    });
+  }
 
   await ctx.services.audit.record({
     actor,
-    via: request.auth?.via ?? 'web',
+    via,
     action: 'auth.passkey.add',
-    target: added.id,
-    data: { label: added.label, purpose: added.purpose },
+    target: credential.id,
+    data: {
+      label: credential.userLabel,
+      purpose: added.purpose,
+      person: person.name,
+      personId: person.id,
+    },
   });
 };
 
@@ -296,11 +487,10 @@ const registerVerify = async (ctx, request, reply) => {
 
   await recheckPurpose(ctx, request, ceremony);
 
-  const label = ceremony.label ?? 'passkey';
   const { transports } = body.response.response;
-  const added = await webSessions.addCredential({
+  const stored = await storePasskey(ctx, ceremony, {
     id: credential.id,
-    userLabel: label,
+    userLabel: ceremony.label ?? 'passkey',
     publicKey: credential.publicKey,
     counter: credential.counter,
     transports: Array.isArray(transports)
@@ -308,12 +498,9 @@ const registerVerify = async (ctx, request, reply) => {
       : (credential.transports ?? []),
     aaguid: aaguid === EMPTY_AAGUID ? null : aaguid,
   });
+  const added = stored.credential;
 
-  await recordPasskey(ctx, request, {
-    id: added.id,
-    label,
-    purpose: ceremony.purpose,
-  });
+  await recordPasskey(ctx, request, { ...stored, purpose: ceremony.purpose });
 
   const signIn = ceremony.purpose !== 'session' || request.auth?.via !== 'web';
   let expiresAt = null;

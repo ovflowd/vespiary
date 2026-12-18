@@ -35,6 +35,8 @@ export interface Ceremony {
   /** The setup or invite code, re-checked when the ceremony completes. */
   secret: string | null;
   label: string | null;
+  /** Whose passkey a registration adds: an id, or the owner to add. */
+  person?: import('#services/types.d.ts').PersonTarget | null;
   expiresAt: number;
 }
 

@@ -16,7 +16,9 @@ import {
   listCredentials,
   removeCredential,
   touchCredential,
+  updateCredential,
 } from './web-credentials.mjs';
+import { addFirstPasskey, addPasskeyFor, inviteFor } from './web-people.mjs';
 import {
   checkInvite,
   completeSetup,
@@ -32,6 +34,7 @@ import {
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
+ *   PeopleService,
  *   ServiceDeps,
  *   WebAuthnCredential,
  *   WebSession,
@@ -40,10 +43,11 @@ import {
  */
 
 const SELECT_SESSIONS =
-  'SELECT s.*, c.user_label FROM web_sessions s LEFT JOIN webauthn_credentials c ON c.id = s.credential_id';
+  'SELECT s.*, c.user_label, c.person_id, p.name AS person_name FROM web_sessions s ' +
+  'LEFT JOIN webauthn_credentials c ON c.id = s.credential_id LEFT JOIN people p ON p.id = c.person_id';
 
 /**
- * Maps a `web_sessions` row joined with its credential's label.
+ * Maps a `web_sessions` row joined with its credential's label and person.
  *
  * @param {Row} row - The row
  * @returns {WebSession} The session
@@ -52,6 +56,8 @@ const toSession = row => ({
   idHash: row.id_hash,
   credentialId: row.credential_id ?? null,
   userLabel: row.user_label ?? null,
+  personId: row.person_id ?? null,
+  personName: row.person_name ?? null,
   createdAt: Number(row.created_at),
   expiresAt: Number(row.expires_at),
   lastSeenAt: Number(row.last_seen_at),
@@ -217,32 +223,42 @@ const pruneExpired = async ({ store, clock }) => {
 /**
  * Storage for the passkey dashboard: sessions (only SHA-256 of the session
  * id is stored), the one-time setup code, registration invites and WebAuthn
- * credentials. The WebAuthn ceremonies themselves live in `src/api/auth/`.
+ * credentials, each passkey and invite a person's. The WebAuthn ceremonies
+ * themselves live in `src/api/auth/`.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {{ people: PeopleService }} services - The people passkeys and
+ * invites belong to
  * @returns The web sessions service
  */
-export const createWebSessionsService = deps =>
-  bindOperations(deps, {
-    create,
-    verify,
-    revoke,
-    revokeByHash,
-    revokeAll,
-    list,
-    pruneExpired,
-    setupState,
-    createSetupCode,
-    verifySetupCode,
-    completeSetup,
-    createInvite,
-    checkInvite,
-    consumeInvite,
-    listInvites,
-    revokeInvite,
-    listCredentials,
-    getCredential,
-    addCredential,
-    touchCredential,
-    removeCredential,
-  });
+export const createWebSessionsService = (deps, { people }) =>
+  bindOperations(
+    { ...deps, people },
+    {
+      create,
+      verify,
+      revoke,
+      revokeByHash,
+      revokeAll,
+      list,
+      pruneExpired,
+      setupState,
+      createSetupCode,
+      verifySetupCode,
+      completeSetup,
+      createInvite,
+      inviteFor,
+      checkInvite,
+      consumeInvite,
+      listInvites,
+      revokeInvite,
+      listCredentials,
+      getCredential,
+      addCredential,
+      addFirstPasskey,
+      addPasskeyFor,
+      updateCredential,
+      touchCredential,
+      removeCredential,
+    }
+  );

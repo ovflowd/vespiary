@@ -87,7 +87,7 @@ export const NAV = [
     group: 'Configure',
   },
   {
-    path: '/messaging',
+    path: '/people',
     label: 'People',
     icon: 'people',
     group: 'Configure',
@@ -182,7 +182,10 @@ const Navigation = () =>
  */
 const SidebarFooter = () => {
   const current = status.value;
-  const actor = authState.value?.user?.actor;
+  const user = authState.value?.user;
+  const actor = user?.actor;
+  const passkey = actorLabel(actor);
+  const signedIn = user?.person ? `${user.person.name} · ${passkey}` : passkey;
 
   return html`<div class="sidebar-footer">
     <span role="status">
@@ -199,7 +202,7 @@ const SidebarFooter = () => {
             <span>v${current.node.version}</span>`
         : null
     }
-    <span class="truncate" title=${actor}>${actorLabel(actor)}</span>
+    <span class="truncate" title=${actor}>${signedIn}</span>
     <div class="row">
       <button
         type="button"

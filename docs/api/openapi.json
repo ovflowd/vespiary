@@ -5269,7 +5269,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nWith their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -14006,7 +14006,7 @@
           "Sign-in"
         ],
         "summary": "Check a setup code",
-        "description": "No sign-in needed.\n\nHas a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nA right code also gets the owners (`owners`), one of whom the first passkey may be for, and the platforms with a chat channel (`platforms`). Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14052,7 +14052,7 @@
           "Sign-in"
         ],
         "summary": "Check an invite code",
-        "description": "No sign-in needed.\n\nHas a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nIts expiry, the passkey name it suggests, and the name of the person whose passkey it adds. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14238,7 +14238,7 @@
           "Sign-in"
         ],
         "summary": "Start adding a passkey",
-        "description": "No sign-in needed.\n\nWith the setup code for the first passkey, an invite code, or from a signed-in session. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nWith the setup code for the first passkey, which is the owner's: `person` is an owner's id or name, or `{ name, identities }` to add the owner. With an invite code, for the invite's person. From a signed-in session, for `person` or the caller's own person. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": false,
           "content": {
@@ -14260,6 +14260,52 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "person": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'-]*$"
+                          },
+                          "identities": {
+                            "default": {},
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string",
+                              "enum": [
+                                "whatsapp",
+                                "telegram",
+                                "discord",
+                                "slack"
+                              ]
+                            },
+                            "additionalProperties": {
+                              "maxItems": 16,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            }
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -14436,7 +14482,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey, with its code in `url`.",
+        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Every passkey signs in as an admin, whatever the roles.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14444,6 +14490,47 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "person": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'-]*$"
+                          },
+                          "roles": {
+                            "default": [
+                              "member"
+                            ],
+                            "minItems": 1,
+                            "maxItems": 4,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "owner",
+                                "approver",
+                                "member",
+                                "observer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
                   "label": {
                     "type": "string",
                     "minLength": 1,
@@ -14457,7 +14544,7 @@
                   }
                 },
                 "required": [
-                  "label"
+                  "person"
                 ],
                 "additionalProperties": false
               }
@@ -14526,7 +14613,7 @@
           "Sign-in"
         ],
         "summary": "List passkeys",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nEach with the `person` it belongs to.",
         "responses": {
           "200": {
             "description": "OK",
@@ -14546,13 +14633,72 @@
       }
     },
     "/api/v1/auth/passkeys/{id}": {
+      "patch": {
+        "operationId": "updatePasskey",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Rename or move a passkey",
+        "description": "Roles: `admin`.\n\nA new `label`, or `person` by id or name to give it to.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "person": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
       "delete": {
         "operationId": "removePasskey",
         "tags": [
           "Sign-in"
         ],
         "summary": "Remove a passkey",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nEnds its sessions. A passkey session cannot remove the last passkey (409).",
         "parameters": [
           {
             "name": "id",

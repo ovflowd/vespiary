@@ -517,6 +517,7 @@ Passkey sign-in, the setup code, invites, passkeys and web sessions.
 | `POST /auth/invites`             | admin  | Create an invite          |
 | `DELETE /auth/invites/:id`       | admin  | Revoke an invite          |
 | `GET /auth/passkeys`             | admin  | List passkeys             |
+| `PATCH /auth/passkeys/:id`       | admin  | Rename or move a passkey  |
 | `DELETE /auth/passkeys/:id`      | admin  | Remove a passkey          |
 | `GET /auth/sessions`             | admin  | List web sessions         |
 | `DELETE /auth/sessions/:id`      | admin  | Revoke a web session      |
