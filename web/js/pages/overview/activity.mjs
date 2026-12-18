@@ -1,36 +1,24 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
+import { LiveIndicator } from '../../components/live-indicator.mjs';
+import { Timeline } from '../../components/timeline.mjs';
+import { Card, Empty, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { subscribe } from '../../lib/live.mjs';
+import { connection, subscribe } from '../../lib/live.mjs';
 import {
   ACTIVITY_LIMIT,
   ACTIVITY_TYPES,
-  describeEvent,
+  activityTimeline,
+  ENTRIES_SHOWN,
   mergeActivity,
 } from './feed.mjs';
 
 /** @import { LiveEvent, Markup } from '../../types.d.ts' */
 
 /**
- * One event of the feed on one line, the full text as its tooltip.
- *
- * @param {{ event: LiveEvent }} props - The event
- * @returns {Markup} The list item
- */
-const ActivityItem = ({ event }) => {
-  const text = describeEvent(event);
-
-  return html`<li class="small">
-    <span class="truncate" title=${text}>${text}</span
-    ><span class="muted nowrap"><${Time} at=${event.at} /></span>
-  </li>`;
-};
-
-/**
- * The latest jobs, requests, approvals and alerts, live.
+ * The latest jobs, requests, approvals and alerts as a timeline, live.
  *
  * @returns {Markup} The card
  */
@@ -52,15 +40,30 @@ export const Activity = () => {
     []
   );
   const events = mergeActivity(recent.data?.events ?? [], live);
+  const entries = activityTimeline(
+    events,
+    new Set(live.map(event => event.id))
+  ).slice(0, ENTRIES_SHOWN);
 
-  return html`<${Card} title="Live activity">
+  return html`<${Card}
+    title="Live activity"
+    class="activity-card"
+    actions=${html`<${LiveIndicator} state=${connection.value} />`}
+  >
     <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
     ${
-      events.length === 0
-        ? html`<p class="muted small">Events appear here as they happen.</p>`
-        : html`<ul class="bar-list activity-list" aria-live="polite">
-            ${events.map(event => html`<${ActivityItem} event=${event} />`)}
-          </ul>`
+      recent.loading && entries.length === 0
+        ? html`<${Loading} />`
+        : html`<${Timeline}
+            label="Latest events"
+            entries=${entries}
+            live=${true}
+            empty=${html`<${Empty} title="No activity yet">
+              <p class="small">
+                Jobs, requests, approvals and alerts appear here as they happen.
+              </p>
+            <//>`}
+          />`
     }
   <//>`;
 };

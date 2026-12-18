@@ -246,6 +246,17 @@ Each release's notes are its section of this file (see
   stopped, skips pairing and the group for a channel saved disabled or when pairing is put off,
   and says a channel is set up only once its group is picked.
 
+- The Overview's Live activity card is a timeline: the time on the left, a marker on a vertical
+  line and what happened on the right, each kind of event with an icon and a colour of its own, and
+  each entry linked to its job, request, approval, node or orchestrator. A job's consecutive events
+  fold into one entry with its progression (`queued → started → finished`), every event behind its
+  details, which also hold any text that two lines cut off. The feed now lists cancelled and
+  requeued jobs too, with who cancelled, resumed or retried one, and tells nodes going down and
+  coming back, and the orchestrator pausing on its usage limit and resuming, from other alerts.
+  Beside the title, a dot pulses while the event stream is live, and stands still and says
+  Reconnecting… or Offline, as the sidebar does, when it isn't. The job page's Timeline card uses
+  the same timeline.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

@@ -1,13 +1,14 @@
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Markdown } from '../../components/markdown.mjs';
-import { Card, Time } from '../../components/ui.mjs';
+import { Timeline } from '../../components/timeline.mjs';
+import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
 /**
  * The name of a project, by id.
@@ -23,15 +24,6 @@ const ProjectName = ({ id }) => {
 
   return html`${project.data?.name ?? id}`;
 };
-
-/**
- * A time, or a dash when it has not happened.
- *
- * @param {{ at: number | null | undefined }} props - Milliseconds since the
- * epoch
- * @returns {Markup} The relative time, or a dash
- */
-const MaybeTime = ({ at }) => (at ? html`<${Time} at=${at} />` : DASH);
 
 /**
  * Agent, branch and node of a job.
@@ -83,28 +75,89 @@ export const JobDetails = ({ job }) =>
     <//>
   <//>`;
 
+/** How a finished job's last entry reads, by its state. */
+const ENDINGS = /** @type {Record<string, [TimelineKind, string]>} */ ({
+  succeeded: ['finished', 'Finished'],
+  failed: ['failed', 'Failed'],
+  cancelled: ['cancelled', 'Cancelled'],
+  parked: ['parked', 'Parked'],
+});
+
+/**
+ * When a job was created, started and finished, and when it is retried, as
+ * timeline entries in that order.
+ *
+ * @param {any} job - The job
+ * @param {number} [now] - The time now, for the run time of a running job
+ * @returns {TimelineEntry[]} The entries
+ */
+export const jobTimeline = (job, now = Date.now()) => {
+  const ran = job.startedAt ? (job.finishedAt ?? now) - job.startedAt : null;
+  const exit =
+    job.exitCode === null || job.exitCode === undefined
+      ? null
+      : `exit code ${job.exitCode}`;
+  /** @type {TimelineEntry[]} */
+  const entries = [
+    {
+      key: 'created',
+      at: job.createdAt,
+      kind: 'queued',
+      label: 'Created',
+      text: `By ${job.createdBy}`,
+      // The date stays in view, as before the timeline: the relative time on
+      // the left alone would leave it to a tooltip.
+      note: dateTime(job.createdAt),
+    },
+  ];
+
+  if (job.startedAt) {
+    entries.push({
+      key: 'started',
+      at: job.startedAt,
+      kind: 'started',
+      label: 'Started',
+      // A resumed job keeps the start of its last run while it waits again.
+      note:
+        job.state === 'running' ? `Running for ${duration(ran)}` : undefined,
+    });
+  }
+
+  if (job.finishedAt) {
+    const [kind, label] = ENDINGS[job.state] ?? ['other', 'Finished'];
+    entries.push({
+      key: 'finished',
+      at: job.finishedAt,
+      kind,
+      label,
+      note: [ran === null ? null : `Ran for ${duration(ran)}`, exit]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+
+  if (job.availableAt && job.state === 'queued') {
+    entries.push({
+      key: 'retry',
+      at: job.availableAt,
+      kind: 'requeued',
+      label: 'Retries',
+      note: exit ? `The last attempt ended with ${exit}` : undefined,
+    });
+  }
+
+  return entries;
+};
+
 /**
  * When a job was created, started and finished, and how it ended.
  *
  * @param {{ job: any }} props - The job
  * @returns {Markup} The card
  */
-export const JobTimeline = ({ job }) => {
-  const ran = job.startedAt
-    ? (job.finishedAt ?? Date.now()) - job.startedAt
-    : null;
-
-  return html`<${Card} title="Timeline">
-    <${KeyValues}>
-      <${Entry} term="Created"
-        >${dateTime(job.createdAt)} by ${job.createdBy}<//
-      >
-      <${Entry} term="Started"><${MaybeTime} at=${job.startedAt} /><//>
-      <${Entry} term="Finished"><${MaybeTime} at=${job.finishedAt} /><//>
-      <${Entry} term="Run time">${duration(ran)}<//>
-      ${job.exitCode === null ? null : html`<${Entry} term="Exit code">${job.exitCode}<//>`}
-      ${job.availableAt && job.state === 'queued' ? html`<${Entry} term="Retry after"><${Time} at=${job.availableAt} /><//>` : null}
-    <//>
+export const JobTimeline = ({ job }) =>
+  html`<${Card} title="Timeline">
+    <${Timeline} label="What happened to the job" entries=${jobTimeline(job)} />
     ${
       job.resultSummary
         ? html`<hr />
@@ -112,4 +165,3 @@ export const JobTimeline = ({ job }) => {
         : null
     }
   <//>`;
-};

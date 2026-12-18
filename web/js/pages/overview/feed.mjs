@@ -1,19 +1,22 @@
-import { actorOf, headline } from '../../lib/approvals.mjs';
+import { describeEvent } from './event-lines.mjs';
 
-/** @import { LiveEvent } from '../../types.d.ts' */
+/** @import { LiveEvent, TimelineEntry } from '../../types.d.ts' */
+/** @import { Line } from './event-lines.mjs' */
 
 /**
  * The events the activity feed lists. Orchestrator state changes are left
  * out: a headless orchestrator flips between working and idle on every turn,
  * which would push the job events out of the feed. The orchestrator card shows
- * its state instead.
+ * its state instead, and the feed its pauses on a usage limit (alerts).
  */
 export const ACTIVITY_TYPES = [
   'job.queued',
   'job.started',
   'job.succeeded',
   'job.failed',
+  'job.requeued',
   'job.parked',
+  'job.cancelled',
   'request.posted',
   'approval.requested',
   'approval.decided',
@@ -21,85 +24,70 @@ export const ACTIVITY_TYPES = [
   'alert',
 ];
 
-/** Most events shown. */
-export const ACTIVITY_LIMIT = 12;
-
-/** How each job event starts its line. */
-const JOB_EVENTS = /** @type {Record<string, string>} */ ({
-  'job.queued': 'Job queued',
-  'job.started': 'Job started',
-  'job.succeeded': 'Job finished',
-  'job.failed': 'Job failed',
-  'job.parked': 'Job parked',
-});
+/**
+ * Most events loaded. A job's events fold into one entry, so this is more
+ * than the entries shown.
+ */
+export const ACTIVITY_LIMIT = 40;
 
 /**
- * One line for a job event.
- *
- * @param {LiveEvent} event - A `job.*` event
- * @returns {string} e.g. `Job failed: Fix login (exit 1)`
+ * Most entries shown: about as tall as the orchestrator and running jobs
+ * cards beside the feed.
  */
-const describeJob = event => {
-  const data = event.data ?? {};
-  const reason =
-    event.type === 'job.failed' && data.error ? ` (${data.error})` : '';
-
-  return `${JOB_EVENTS[event.type]}: ${data.title ?? event.subject?.id ?? ''}${reason}`;
-};
+export const ENTRIES_SHOWN = 8;
 
 /**
- * One line for an approval event: what was asked, or how it ended and who
- * decided.
+ * The feed as timeline entries, newest first. Consecutive events of one job
+ * (or one approval) fold into one entry that shows its progression, such as
+ * `queued → started → finished`, at the time of the latest. An entry is keyed
+ * by its latest event, so one that another event joins is a new entry: it
+ * animates in at the top and screen readers announce it again.
  *
- * @param {LiveEvent} event - An `approval.*` event
- * @returns {string} e.g. `Approval K7QF approved by Robin`
+ * @param {LiveEvent[]} events - Newest first, as `mergeActivity` returns them
+ * @param {Set<number>} [fresh] - Ids of events that arrived while the page was
+ * open: an entry whose latest event is one of them animates in
+ * @returns {TimelineEntry[]} The entries
  */
-const describeApproval = event => {
-  const data = event.data ?? {};
-  const name = `Approval ${data.ref ?? ''}`;
-  if (event.type === 'approval.requested') {
-    const what = data.summary ? headline(String(data.summary)) : '';
+export const activityTimeline = (events, fresh = new Set()) => {
+  /** @type {{ group: string | null, events: LiveEvent[], lines: Line[] }[]} */
+  const runs = [];
 
-    return `${name} requested${what ? `: ${what}` : ''}`;
-  }
-
-  if (event.type === 'approval.expired') {
-    return `${name} expired`;
-  }
-
-  const state = data.state === 'cancelled' ? 'withdrawn' : data.state;
-  const by = data.by ? ` by ${actorOf(data.by).name}` : '';
-
-  return `${name} ${state ?? 'decided'}${by}`;
-};
-
-/**
- * One line of the activity feed for an event.
- *
- * @param {LiveEvent} event - The event
- * @returns {string} What happened
- */
-export const describeEvent = event => {
-  const data = event.data ?? {};
-  switch (event.type) {
-    case 'request.posted':
-      return `New request${data.title ? `: ${data.title}` : ''}`;
-    case 'approval.requested':
-    case 'approval.decided':
-    case 'approval.expired':
-      return describeApproval(event);
-    case 'alert':
-      return data.text ?? 'Alert';
-    default: {
-      if (Object.hasOwn(JOB_EVENTS, event.type)) {
-        return describeJob(event);
-      }
-
-      const subject = event.subject?.id ?? '';
-
-      return `${event.type}${subject ? ` · ${subject}` : ''}`;
+  for (const event of events) {
+    const line = describeEvent(event);
+    const last = runs.at(-1);
+    if (line.group && last?.group === line.group) {
+      last.events.push(event);
+      last.lines.push(line);
+    } else {
+      runs.push({ group: line.group, events: [event], lines: [line] });
     }
   }
+
+  return runs.map(({ events: run, lines }) => {
+    const latest = /** @type {Line} */ (lines[0]);
+    const newest = /** @type {LiveEvent} */ (run[0]);
+    const folded = run.length > 1;
+
+    return {
+      key: newest.id,
+      at: newest.at,
+      kind: latest.kind,
+      label: folded ? (latest.noun ?? latest.label) : latest.label,
+      text: lines.find(line => line.text)?.text ?? latest.name,
+      href: latest.href,
+      note: latest.note,
+      steps: run
+        .map((event, index) => ({
+          key: event.id,
+          at: event.at,
+          kind: /** @type {Line} */ (lines[index]).kind,
+          label: /** @type {Line} */ (lines[index]).step,
+          note: lines[index]?.note,
+        }))
+        .toReversed(),
+      fresh: fresh.has(newest.id),
+    };
+  });
 };
 
 /**

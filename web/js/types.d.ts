@@ -29,6 +29,56 @@ export interface LiveEvent {
 /** State of the `/events` stream: `offline` once the browser gave up. */
 export type ConnectionState = 'connecting' | 'open' | 'offline';
 
+/** What a timeline entry is about, which picks its icon and colour. */
+export type TimelineKind =
+  | 'queued'
+  | 'started'
+  | 'finished'
+  | 'failed'
+  | 'cancelled'
+  | 'parked'
+  | 'requeued'
+  | 'node-down'
+  | 'node-up'
+  | 'approval-requested'
+  | 'approval-approved'
+  | 'approval-denied'
+  | 'approval-closed'
+  | 'request'
+  | 'paused'
+  | 'resumed'
+  | 'other';
+
+/** One of the events a timeline entry folds together. */
+export interface TimelineStep {
+  key: string | number;
+  at: number;
+  kind: TimelineKind;
+  /** What happened, as the progression names it: `started`. */
+  label: string;
+  note?: string;
+}
+
+/** One entry of a `Timeline`. */
+export interface TimelineEntry {
+  key: string | number;
+  /** When it happened; the latest step's time for a folded entry. */
+  at: number;
+  kind: TimelineKind;
+  /** What happened (`Job failed`), or what the steps are of (`Job`). */
+  label: string;
+  /** What it happened to: a job's title, a request's subject. */
+  text?: string;
+  /** Where `text` links to. */
+  href?: string;
+  /** More about it, such as why a job failed. */
+  note?: string;
+  /** The events it folds, oldest first; two or more show a progression. */
+  steps?: TimelineStep[];
+  /** Just arrived: it animates in. */
+  fresh?: boolean;
+}
+
 /** GET /auth/state. */
 export interface AuthState {
   setup: { completed: boolean; codeActive: boolean };

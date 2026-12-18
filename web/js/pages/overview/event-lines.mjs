@@ -1,0 +1,282 @@
+import {
+  actorOf,
+  approvalPath,
+  decisionText,
+  headline,
+  stateLabel,
+} from '../../lib/approvals.mjs';
+import { href } from '../../lib/router.mjs';
+import { orchestratorPath } from '../orchestrator/fleet.mjs';
+
+/** @import { LiveEvent, TimelineKind } from '../../types.d.ts' */
+
+/**
+ * What one event says in the feed.
+ *
+ * @typedef {object} Line
+ * @property {TimelineKind} kind - Its icon and colour
+ * @property {string} label - What happened, e.g. `Job failed`
+ * @property {string} step - The same in a job's progression: `failed`
+ * @property {string} [text] - What it happened to, e.g. the job's title
+ * @property {string} [name] - What names it without `text`: the job's id
+ * @property {string} [note] - More about it, e.g. why the job failed
+ * @property {string} [href] - Where `text` links to
+ * @property {string | null} group - Events of one subject that fold together
+ * share it; null for events that never fold
+ * @property {string} [noun] - What a folded entry's steps are of: `Job`
+ */
+
+/**
+ * Kind of each job event, which also names its step in the job's
+ * progression.
+ */
+const JOB_EVENTS = /** @type {Record<string, TimelineKind>} */ ({
+  'job.queued': 'queued',
+  'job.started': 'started',
+  'job.succeeded': 'finished',
+  'job.failed': 'failed',
+  'job.requeued': 'requeued',
+  'job.parked': 'parked',
+  'job.cancelled': 'cancelled',
+});
+
+/** Kind and label of the alerts the feed tells apart. */
+const ALERT_KINDS = /** @type {Record<string, [TimelineKind, string]>} */ ({
+  'node.stale': ['node-down', 'Node down'],
+  'node.recovered': ['node-up', 'Node back'],
+  'orchestrator.usage_limited': ['paused', 'Orchestrator paused'],
+  'orchestrator.usage_restored': ['resumed', 'Orchestrator resumed'],
+});
+
+/**
+ * Kind of each way an approval is decided; an expired or withdrawn one is
+ * closed.
+ */
+const DECISIONS = /** @type {Record<string, TimelineKind>} */ ({
+  approved: 'approval-approved',
+  denied: 'approval-denied',
+});
+
+/** Where the page of each subject that has one of its own starts. */
+const SUBJECT_PAGES = /** @type {Record<string, string>} */ ({
+  job: '/jobs/',
+  request: '/requests/',
+});
+
+/** The page listing each kind of subject that has none of its own. */
+const AREA_PAGES = /** @type {Record<string, string>} */ ({
+  approval: '/approvals',
+  node: '/nodes',
+  orchestrator: '/orchestrator',
+});
+
+/**
+ * The page an event's subject has, if it has one.
+ *
+ * @param {LiveEvent['subject']} subject - What the event is about; an empty
+ * id stands for its kind in general
+ * @returns {string | undefined} The link target
+ */
+const subjectHref = subject => {
+  const kind = subject?.kind ?? '';
+  const page = SUBJECT_PAGES[kind];
+  if (page && subject?.id) {
+    return href(`${page}${encodeURIComponent(subject.id)}`);
+  }
+
+  return Object.hasOwn(AREA_PAGES, kind)
+    ? href(/** @type {string} */ (AREA_PAGES[kind]))
+    : undefined;
+};
+
+/**
+ * Why a job is back in the queue. A human resuming or retrying it names
+ * themselves (`by`); the queue's own retries after a failure or a usage limit
+ * do not.
+ *
+ * @param {Record<string, any>} data - The `job.requeued` event's data
+ * @returns {string} e.g. `Resumed by Demo laptop`
+ */
+const requeueNote = data => {
+  if (data.reason === 'usage_limit') {
+    return 'Waits for its usage limit to reset';
+  }
+
+  if (!data.by) {
+    return 'Retries after a failed attempt';
+  }
+
+  const verb = data.reason === 'resume' ? 'Resumed' : 'Retried';
+
+  return `${verb} by ${actorOf(data.by).name}`;
+};
+
+/**
+ * Why a job event happened, when it says.
+ *
+ * @param {LiveEvent} event - A `job.*` event
+ * @returns {string | undefined} The note
+ */
+const jobNote = event => {
+  const data = event.data ?? {};
+  switch (event.type) {
+    case 'job.failed':
+      return data.error || undefined;
+    case 'job.requeued':
+      return requeueNote(data);
+    case 'job.parked':
+      return data.reason === 'held'
+        ? undefined
+        : 'Out of attempts: it needs a human';
+    case 'job.succeeded':
+      return data.branchNotPushed ? 'Its branch was not pushed' : undefined;
+    case 'job.cancelled':
+      return data.by ? `Cancelled by ${actorOf(data.by).name}` : undefined;
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * The line of a job event.
+ *
+ * @param {LiveEvent} event - A `job.*` event
+ * @returns {Line} e.g. `Job failed`, `Fix login`, `exit 1`
+ */
+const jobLine = event => {
+  const kind = /** @type {TimelineKind} */ (JOB_EVENTS[event.type]);
+  const step = event.data?.reason === 'held' ? 'held' : kind;
+  const id = String(event.subject?.id ?? event.data?.jobId ?? '');
+
+  return {
+    kind,
+    label: `Job ${step}`,
+    step,
+    text: event.data?.title || undefined,
+    name: id,
+    note: jobNote(event),
+    href: subjectHref({ kind: 'job', id }),
+    group: id ? `job:${id}` : null,
+    noun: 'Job',
+  };
+};
+
+/**
+ * The line of an approval event: what was asked, or how it ended and who
+ * decided, linked to the approval on its own.
+ *
+ * @param {LiveEvent} event - An `approval.*` event
+ * @returns {Line} e.g. `Approval denied`, `K7QF`, `Denied by Robin via
+ * Discord`
+ */
+const approvalLine = event => {
+  const data = event.data ?? {};
+  const ref = String(data.ref ?? event.subject?.id ?? '');
+  const common = {
+    name: ref,
+    href: ref ? href(approvalPath(ref)) : subjectHref(event.subject),
+    group: event.subject ? `approval:${event.subject.id}` : null,
+    noun: 'Approval',
+  };
+
+  if (event.type === 'approval.requested') {
+    const what = data.summary ? headline(String(data.summary)) : '';
+
+    return {
+      ...common,
+      kind: 'approval-requested',
+      label: 'Approval requested',
+      step: 'requested',
+      text: what ? `${ref}: ${what}` : undefined,
+    };
+  }
+
+  const state =
+    event.type === 'approval.expired'
+      ? 'expired'
+      : String(data.state ?? 'decided');
+  const step = stateLabel(state);
+
+  return {
+    ...common,
+    kind: DECISIONS[state] ?? 'approval-closed',
+    label: `Approval ${step}`,
+    step,
+    note: decisionText({
+      state,
+      decidedBy: data.by ?? null,
+      decidedVia: data.via ?? null,
+    }),
+  };
+};
+
+/**
+ * The line of an alert: a node going down or coming back, the orchestrator
+ * pausing on its usage limit or resuming, or anything else as a plain alert,
+ * linked to the orchestrator's own tab when it is about one.
+ *
+ * @param {LiveEvent} event - An `alert` event
+ * @returns {Line} e.g. `Node down`, `Node node-3 stopped heartbeating…`
+ */
+const alertLine = event => {
+  const data = event.data ?? {};
+  const [kind, label] = ALERT_KINDS[data.kind] ?? ['other', 'Alert'];
+  // An alert without a subject still names its area: `node.stale`.
+  const area = { kind: String(data.kind ?? '').split('.')[0] ?? '', id: '' };
+  // An orchestrator's subject is its node: its own tab is by its id.
+  const orchestrator = data.orchestratorId
+    ? href(orchestratorPath(String(data.orchestratorId)))
+    : undefined;
+
+  return {
+    kind,
+    label,
+    step: label,
+    text: data.text || undefined,
+    href: orchestrator ?? subjectHref(event.subject ?? area),
+    group: null,
+  };
+};
+
+/**
+ * What an event says in the activity feed.
+ *
+ * @param {LiveEvent} event - The event
+ * @returns {Line} Its line
+ */
+export const describeEvent = event => {
+  const data = event.data ?? {};
+  switch (event.type) {
+    case 'request.posted':
+      return {
+        kind: 'request',
+        label: 'Request opened',
+        step: 'opened',
+        text: data.title || undefined,
+        name: 'Untitled request',
+        note: data.from ? `From ${data.from}` : undefined,
+        href: subjectHref(event.subject),
+        group: null,
+      };
+    case 'approval.requested':
+    case 'approval.decided':
+    case 'approval.expired':
+      return approvalLine(event);
+    case 'alert':
+      return alertLine(event);
+    default: {
+      if (Object.hasOwn(JOB_EVENTS, event.type)) {
+        return jobLine(event);
+      }
+
+      return {
+        kind: 'other',
+        label: event.type,
+        step: event.type,
+        name: event.subject?.id ?? '',
+        href: subjectHref(event.subject),
+        group: null,
+      };
+    }
+  }
+};
