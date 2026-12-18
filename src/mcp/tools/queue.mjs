@@ -1,17 +1,24 @@
 import { z } from 'zod';
 
-import { enqueueFor } from '#runners/hold.mjs';
+import { enqueueWatched } from '#runners/hold.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
+import {
+  confirmIfPerson,
+  confirmInput,
+  confirmsDestructive,
+} from './confirm.mjs';
 import { queueClearTool } from './queue-clear.mjs';
+import { queueControlTools } from './queue-controls.mjs';
 import {
   assertMayRequest,
   assertNoUnauthorizedAsk,
 } from './request-checks.mjs';
 import {
   audit,
+  clip,
   defineTool,
   jobLine,
   jobSummary,
@@ -22,6 +29,29 @@ import {
 /** @import { ToolCall } from '../types.d.ts' */
 
 const jobId = z.string().min(1).max(100);
+const cancelInput = z.strictObject({
+  id: jobId,
+  reason: z.string().trim().min(1).max(500).optional(),
+});
+
+/**
+ * What a job action does, in Vespiary's words, for the person confirming
+ * it. Only people's own clients confirm, so only they pay for the lookup.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {string} verb - The action, e.g. `Cancel`
+ * @param {string} id - The job
+ * @returns {Promise<string>} The summary
+ */
+const jobAction = async (call, verb, id) => {
+  if (!confirmsDestructive(call.auth)) {
+    return `${verb} job ${id}`;
+  }
+
+  const job = await call.services.jobs.get(id);
+
+  return `${verb} job ${job.id} (${job.state}), titled "${clip(job.title, 120)}"`;
+};
 
 export const queueTools = [
   defineTool({
@@ -35,7 +65,7 @@ export const queueTools = [
       state: z.array(z.enum(JOB_STATES)).min(1).optional(),
       project: z.string().min(1).max(100).optional(),
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `queue_list`.
      *
@@ -65,7 +95,7 @@ export const queueTools = [
       'prompt self-contained (goal, constraints, how to verify, what to report). kind=review queues an adversarial ' +
       "review of parent_id's branch. mode ro gives a read-only checkout. Higher priority runs first. For work a " +
       'chat request asked for, pass request_id.',
-    access: 'orchestrator',
+    access: 'steer',
     input: z.strictObject({
       project: enqueueSchema.shape.project.describe('project name or id'),
       title: enqueueSchema.shape.title,
@@ -103,6 +133,7 @@ export const queueTools = [
             'from such senders are open'
         ),
     }),
+    annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `queue_enqueue`.
      *
@@ -117,9 +148,8 @@ export const queueTools = [
         await assertNoUnauthorizedAsk(call, args.project);
       }
 
-      const { job, approvalRef } = await enqueueFor(
+      const { job, approvalRef } = await enqueueWatched(
         call.services,
-        call.auth,
         {
           project: args.project,
           title: args.title,
@@ -168,13 +198,17 @@ export const queueTools = [
     name: 'queue_cancel',
     title: 'Cancel a job',
     description:
-      "Cancel a queued, running or parked job. A running job's process is stopped by its node.",
-    access: 'orchestrator',
-    input: z.strictObject({
-      id: jobId,
-      reason: z.string().trim().min(1).max(500).optional(),
-    }),
-    annotations: { destructiveHint: true },
+      "Cancel a queued, running or parked job. A running job's process is stopped by its node. The person " +
+      'confirms first (or a human approves, then call again with the same arguments and approval_ref).',
+    access: 'steer',
+    input: cancelInput.extend(confirmInput),
+    annotations: { destructiveHint: true, openWorldHint: false },
+    confirm: 'ask',
+    agentView: {
+      description:
+        "Cancel a queued, running or parked job. A running job's process is stopped by its node.",
+      input: cancelInput,
+    },
     /**
      * Runs `queue_cancel`.
      *
@@ -183,13 +217,32 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const job = await call.services.queue.cancel(args.id, {
-        by: call.actor.by,
-        reason: args.reason,
-      });
-      await audit(call, 'job.cancel', job.id, { reason: args.reason ?? null });
+      const summary = await jobAction(call, 'Cancel', args.id);
 
-      return result(`Cancelled ${job.id}.`, { job: jobSummary(job) });
+      return confirmIfPerson(call, {
+        tool: 'queue_cancel',
+        target: args.id,
+        summary,
+        args: { id: args.id, reason: args.reason ?? null },
+        ref: args.approval_ref,
+        waitSec: args.wait_sec,
+        /**
+         * Cancels the job.
+         *
+         * @returns The text and structured result
+         */
+        async act() {
+          const job = await call.services.queue.cancel(args.id, {
+            by: call.actor.by,
+            reason: args.reason,
+          });
+          await audit(call, 'job.cancel', job.id, {
+            reason: args.reason ?? null,
+          });
+
+          return result(`Cancelled ${job.id}.`, { job: jobSummary(job) });
+        },
+      });
     },
   }),
 
@@ -199,11 +252,12 @@ export const queueTools = [
     description:
       'Move a queued job one place up or down, or to the top or bottom of the queue. Crossing a job of another ' +
       'priority takes that priority.',
-    access: 'orchestrator',
+    access: 'steer',
     input: z.strictObject({
       id: jobId,
       to: z.enum(['up', 'down', 'top', 'bottom']),
     }),
+    annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `queue_move`.
      *
@@ -226,9 +280,13 @@ export const queueTools = [
     title: "Set a job's priority",
     description:
       'Set the priority of a queued or parked job (higher runs first; -1000..1000).',
-    access: 'orchestrator',
+    access: 'steer',
     input: z.strictObject({ id: jobId, priority: prioritySchema }),
-    annotations: { idempotentHint: true },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     /**
      * Runs `queue_set_priority`.
      *
@@ -250,130 +308,7 @@ export const queueTools = [
     },
   }),
 
-  defineTool({
-    name: 'queue_park',
-    title: 'Hold a queued job',
-    description:
-      'Hold a queued job: it stays out of scheduling (parked, reason held) until queue_resume.',
-    access: 'orchestrator',
-    input: z.strictObject({ id: jobId }),
-    /**
-     * Runs `queue_park`.
-     *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
-     */
-    async run(args, call) {
-      const job = await call.services.queue.park(args.id, call.actor);
-      await audit(call, 'job.park', job.id);
-
-      return result(`Parked ${job.id}.`, { job: jobSummary(job) });
-    },
-  }),
-
-  defineTool({
-    name: 'queue_resume',
-    title: 'Resume a parked job',
-    description:
-      'Put a parked or cancelled job back in the queue at its old place, with its attempts reset.',
-    access: 'orchestrator',
-    input: z.strictObject({ id: jobId }),
-    /**
-     * Runs `queue_resume`.
-     *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
-     */
-    async run(args, call) {
-      const job = await call.services.queue.resume(args.id, call.actor, {
-        release: call.auth.role === 'admin',
-      });
-      await audit(call, 'job.resume', job.id);
-
-      return result(`Resumed ${job.id}.`, { job: jobSummary(job) });
-    },
-  }),
-
-  defineTool({
-    name: 'job_retry',
-    title: 'Retry a job',
-    description:
-      'Queue a failed, parked or cancelled job again at the end of its priority, with a fresh attempt count.',
-    access: 'orchestrator',
-    input: z.strictObject({ id: jobId }),
-    /**
-     * Runs `job_retry`.
-     *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
-     */
-    async run(args, call) {
-      const job = await call.services.queue.retry(args.id, call.actor, {
-        release: call.auth.role === 'admin',
-      });
-      await audit(call, 'job.retry', job.id);
-
-      return result(`Requeued ${job.id}.`, { job: jobSummary(job) });
-    },
-  }),
-
-  defineTool({
-    name: 'job_rerun',
-    title: 'Rerun a finished job',
-    description:
-      'Queue a succeeded, failed or cancelled job again as a new job with the same project, prompt and options ' +
-      '(metadata.rerunOf names the original), except for an account pin, which queue_enqueue cannot set either. ' +
-      'Unlike job_retry, the original job and its result stay as they are. The same checks as queue_enqueue ' +
-      'without request_id apply, and a rerun can wait for a runner approval like any job you queue.',
-    access: 'orchestrator',
-    input: z.strictObject({ id: jobId }),
-    /**
-     * Runs `job_rerun`.
-     *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
-     */
-    async run(args, call) {
-      // queue_enqueue cannot pin an account, so neither can a rerun from here.
-      const input = await call.services.queue.rerunInput(args.id, {
-        keepAccount: false,
-        release: call.auth.role === 'admin',
-      });
-
-      if (call.auth.role !== 'admin') {
-        await assertNoUnauthorizedAsk(call, input.project);
-      }
-
-      const { job, approvalRef } = await enqueueFor(
-        call.services,
-        call.auth,
-        input,
-        call.actor
-      );
-      await audit(call, 'job.rerun', job.id, {
-        rerunOf: args.id,
-        projectId: job.projectId,
-        title: job.title,
-        approvalRef,
-      });
-
-      if (approvalRef) {
-        return result(
-          `Parked ${job.id}, a rerun of ${args.id}. A remote runner's request is open, so the job waits for a ` +
-            `human to approve ${approvalRef}; it is queued once approved and cancelled if denied.`,
-          { job: jobSummary(job), approvalRef }
-        );
-      }
-
-      return result(`Queued ${job.id} as a rerun of ${args.id}.`, {
-        job: jobSummary(job),
-      });
-    },
-  }),
+  ...queueControlTools,
 
   queueClearTool,
 
@@ -385,7 +320,11 @@ export const queueTools = [
       'job is acknowledged; see jobs_unacked.',
     access: 'orchestrator',
     input: z.strictObject({ ids: z.array(jobId).min(1).max(500) }),
-    annotations: { idempotentHint: true },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     /**
      * Runs `ack_jobs`.
      *
@@ -415,7 +354,7 @@ export const queueTools = [
     input: z.strictObject({
       limit: z.number().int().min(1).max(500).default(50),
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `jobs_unacked`.
      *

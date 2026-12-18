@@ -30,12 +30,14 @@ status. Every change an admin makes goes to the audit log (`GET /audit`).
 
 ## Routes
 
-Paths are under `/api/v1`. In the **Who** column, R means the read roles (`admin`, `orchestrator`,
-`observer`), O means `orchestrator` or `admin`, and A means `admin` only. "Own job" adds the job's
-own `agent` token, and `agent` means any job's `agent` token. A `node` token can use only the
-cluster routes.
+Paths are under `/api/v1`. In the **Who** column, R means the read roles (`admin`, `operator`,
+`orchestrator`, `observer`), O means `orchestrator` or `admin`, and A means `admin` only. An
+`operator` token reads like an observer's here; its control goes through [MCP](mcp.md#roles).
+"Own job" adds the job's own `agent` token, and `agent` means any job's `agent` token. A `node`
+token can use only the cluster routes.
 
-Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.md](mcp.md)) and:
+Outside `/api/v1` are the dashboard at `/`, the MCP server at `POST /mcp` ([mcp.md](mcp.md)), its
+OAuth endpoints under `/oauth/` and `/.well-known/` ([mcp.md](mcp.md#oauth)), and:
 
 - `GET /healthz`: liveness, no auth.
 - `GET /readyz`: no auth. Answers 503 with `{ "ok": false, "error": "E_UNAVAILABLE" }` until the
@@ -146,6 +148,7 @@ node that ran it.
 | `GET /people[/:id]`, `POST /people`, `PATCH\|DELETE /people/:id`                                                   | R, A | People: roles, `aliases`, `description`, `permissions` (`null` for the roles')                                                                                                                                                                           |
 | `POST /people/:id/identities`, `DELETE /people/:id/identities/:platform/:platformId`, `POST /people/:id/link-code` | A    | Identities and link codes                                                                                                                                                                                                                                |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                                                                | A    | API tokens. `POST` returns the token once                                                                                                                                                                                                                |
+| `GET /mcp/clients`, `DELETE /mcp/clients/:id`                                                                      | A    | MCP clients that signed in with OAuth, and removing one with every token it holds                                                                                                                                                                        |
 
 A provider's `detected.authenticated` is true when the CLI's default home or any enabled account
 works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a

@@ -1,45 +1,70 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-import { MCP_ROLES, READ_ROLES } from '#api/constants.mjs';
-import { forbidden, isVespiaryError, unauthenticated } from '#core/errors.mjs';
+import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import {
+  ELICIT_TIMEOUT_MS,
   INSTRUCTIONS,
-  JSONRPC_INTERNAL_ERROR,
-  JSONRPC_SERVER_ERROR,
-  RESOURCES,
+  MAX_CLIENT_NAME,
 } from './constants.mjs';
+import { registerPrompts } from './prompts.mjs';
+import { registerResources } from './resources.mjs';
+import { approvalTools } from './tools/approvals.mjs';
 import { claimTools } from './tools/claims.mjs';
+import { confirmsDestructive } from './tools/confirm.mjs';
+import { fleetTools } from './tools/fleet.mjs';
+import { historyTools } from './tools/history.mjs';
 import { integrationTools } from './tools/integrations.mjs';
 import { jobTools } from './tools/jobs.mjs';
 import { nodeFileTools } from './tools/node-files.mjs';
+import { nodeTools } from './tools/nodes.mjs';
 import { peopleTools } from './tools/people.mjs';
 import { queueTools } from './tools/queue.mjs';
 import { requestTools } from './tools/requests.mjs';
+import { runnerPoolTools } from './tools/runner-pools.mjs';
 import { runnerTools } from './tools/runners.mjs';
-import { canUse, jobSummary } from './tools/shared.mjs';
+import { canUse } from './tools/shared.mjs';
 import { statusTools } from './tools/status.mjs';
 
-/** @import { CallToolResult } from '@modelcontextprotocol/sdk/types.js' */
-/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js' */
+/** @import { CallToolResult, ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js' */
 /** @import { Auth, Role } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { ToolCall, ToolDefinition } from './types.d.ts' */
+/**
+ * @import {
+ *   Elicit,
+ *   McpClient,
+ *   ToolCall,
+ *   ToolDefinition,
+ *   ToolView,
+ * } from './types.d.ts'
+ */
+
+/**
+ * The tools by subject, in the order the reference in docs/mcp.md lists
+ * them.
+ *
+ * @type {readonly { title: string, tools: readonly ToolDefinition[] }[]}
+ */
+export const TOOL_GROUPS = Object.freeze([
+  { title: 'Status and usage', tools: statusTools },
+  { title: 'Queue', tools: queueTools },
+  { title: 'Jobs', tools: [...jobTools, ...historyTools] },
+  { title: 'Requests', tools: requestTools },
+  { title: 'Approvals', tools: approvalTools },
+  { title: 'People and projects', tools: peopleTools },
+  { title: 'Integrations', tools: integrationTools },
+  { title: 'Orchestrators, accounts and the fleet', tools: fleetTools },
+  { title: 'Work claims', tools: claimTools },
+  { title: 'Nodes', tools: nodeTools },
+  { title: 'Node files', tools: nodeFileTools },
+  { title: 'Runner pools', tools: runnerPoolTools },
+  { title: 'Runner sessions', tools: runnerTools },
+]);
 
 /** @type {readonly ToolDefinition[]} */
-export const TOOLS = Object.freeze([
-  ...statusTools,
-  ...requestTools,
-  ...claimTools,
-  ...queueTools,
-  ...jobTools,
-  ...peopleTools,
-  ...integrationTools,
-  ...runnerTools,
-  ...nodeFileTools,
-]);
+export const TOOLS = Object.freeze(TOOL_GROUPS.flatMap(group => group.tools));
 
 /**
  * The tools a role may use.
@@ -48,6 +73,20 @@ export const TOOLS = Object.freeze([
  * @returns {ToolDefinition[]} The tools
  */
 export const toolsFor = role => TOOLS.filter(tool => canUse(tool.access, role));
+
+/**
+ * How a tool presents itself to a caller: people's own clients (operator
+ * and admin) see how it is confirmed; Vespiary's agents see its agent view
+ * when it has one, without fields that mean nothing to them.
+ *
+ * @param {ToolDefinition} tool - The tool
+ * @param {Pick<Auth, 'role'>} auth - The caller
+ * @returns {ToolView} Its description and input schema
+ */
+export const toolView = (tool, auth) =>
+  tool.agentView && !confirmsDestructive(auth)
+    ? tool.agentView
+    : { description: tool.description, input: tool.input };
 
 /**
  * Runs a tool and turns its outcome into an MCP result: VespiaryErrors are
@@ -89,209 +128,113 @@ const runTool = async (tool, call, args) => {
 };
 
 /**
- * A resource read answer with a single text body.
+ * A client-supplied value as the audit log keeps it: short, without control
+ * characters.
  *
- * @param {URL} uri - The resource URI
- * @param {string} mimeType - Its content type
- * @param {string} text - Its body
- * @returns {{ contents: { uri: string, mimeType: string, text: string }[] }}
- * The answer
+ * @param {unknown} value - The value
+ * @returns {string} The value, cleaned; empty when it is not a string
  */
-const resourceText = (uri, mimeType, text) => ({
-  contents: [{ uri: uri.href, mimeType, text }],
-});
+const cleanText = value =>
+  typeof value === 'string'
+    ? value
+        .replaceAll(/\p{Cc}/gu, ' ')
+        .trim()
+        .slice(0, MAX_CLIENT_NAME)
+    : '';
 
 /**
- * Registers the board, and the queue for read roles. Runner sessions get
- * neither: anyone in the claude.ai organization can start one, so they see
- * only the clipped board `runner_status` gives.
+ * A client's name and version as the audit log keeps them.
  *
- * @param {McpServer} server - The MCP server
- * @param {ModuleContext} ctx - The module context
- * @param {Role} role - The caller's role
- * @returns {void}
+ * @param {{ name?: unknown, version?: unknown } | null | undefined} info
+ * - `clientInfo`, or a user agent as the name
+ * @returns {McpClient | null} The client, or null without a name
  */
-const registerResources = (server, ctx, role) => {
-  if (role === 'runner') {
-    return;
+export const clientOf = info => {
+  const name = cleanText(info?.name);
+  const version = cleanText(info?.version);
+
+  if (!name) {
+    return null;
   }
 
-  server.registerResource(
-    'board',
-    RESOURCES.board,
-    {
-      title: 'Status board',
-      description: "The orchestrator's published status board",
-      mimeType: 'text/markdown',
-    },
-    async uri => {
-      const board = await ctx.services.board.get();
-
-      return resourceText(
-        uri,
-        'text/markdown',
-        board.text || 'No status published yet.'
-      );
-    }
-  );
-
-  if (!(/** @type {readonly Role[]} */ (READ_ROLES).includes(role))) {
-    return;
-  }
-
-  server.registerResource(
-    'queue',
-    RESOURCES.queue,
-    {
-      title: 'Queue',
-      description:
-        'Queued, leased, running and parked jobs in scheduling order (JSON, without prompts)',
-      mimeType: 'application/json',
-    },
-    async uri => {
-      const jobs = await ctx.services.queue.list();
-
-      return resourceText(
-        uri,
-        'application/json',
-        JSON.stringify({ jobs: jobs.map(jobSummary) })
-      );
-    }
-  );
+  return version ? { name, version } : { name };
 };
 
 /**
- * A fresh MCP server holding only the tools and resources this caller's role
- * may use. Stateless Streamable HTTP needs one server per request anyway, so
- * filtering at registration keeps forbidden tools out of `tools/list` and
- * makes calling them fail as unknown.
+ * How a tool call asks the person at the client: a form elicitation sent on
+ * the call's own response stream, or null when the client cannot answer
+ * one (no session, or no `elicitation` capability).
+ *
+ * @param {McpServer} server - The server
+ * @param {RequestHandlerExtra<ServerRequest, ServerNotification>} extra - The
+ * call's context
+ * @returns {Elicit | null} The elicitation
+ */
+const elicitFor = (server, extra) => {
+  if (
+    !extra.sessionId ||
+    !server.server.getClientCapabilities()?.elicitation?.form
+  ) {
+    return null;
+  }
+
+  return params =>
+    server.server.elicitInput(params, {
+      relatedRequestId: extra.requestId,
+      signal: extra.signal,
+      timeout: ELICIT_TIMEOUT_MS,
+    });
+};
+
+/**
+ * A fresh MCP server holding only the tools, resources and prompts the
+ * caller's role may use: filtering at registration keeps forbidden tools out
+ * of `tools/list` and makes calling them fail as unknown.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {Auth} auth - The caller
+ * @param {McpClient | null} [client] - The client, when known before
+ * `initialize` (its user agent)
  * @returns {McpServer} The server
  */
-export const buildMcpServer = (ctx, auth) => {
+export const buildMcpServer = (ctx, auth, client = null) => {
   const role = /** @type {Exclude<Role, 'node'>} */ (auth.role);
   const server = new McpServer(
     { name: 'vespiary', title: 'Vespiary', version: VERSION },
     { instructions: INSTRUCTIONS[role] }
   );
-  /** @type {ToolCall} */
-  const call = {
-    ctx,
-    services: ctx.services,
-    auth,
-    actor: { by: auth.actor },
-    log: ctx.log.child({ component: 'mcp' }),
-  };
+  const log = ctx.log.child({ component: 'mcp' });
 
-  for (const tool of toolsFor(auth.role)) {
+  for (const tool of toolsFor(role)) {
+    const view = toolView(tool, auth);
+
     server.registerTool(
       tool.name,
       {
         title: tool.title,
-        description: tool.description,
-        inputSchema: tool.input,
+        description: view.description,
+        inputSchema: view.input,
         annotations: tool.annotations,
       },
-      (/** @type {any} */ args) => runTool(tool, call, args)
+      (/** @type {any} */ args, extra) =>
+        runTool(
+          tool,
+          {
+            ctx,
+            services: ctx.services,
+            auth,
+            actor: { by: auth.actor },
+            log,
+            client: clientOf(server.server.getClientVersion()) ?? client,
+            elicit: elicitFor(server, extra),
+          },
+          args
+        )
     );
   }
 
-  registerResources(server, ctx, auth.role);
+  registerResources(server, ctx, auth);
+  registerPrompts(server, role);
 
   return server;
-};
-
-/**
- * Answers GET and DELETE: a stateless server has no sessions to stream or
- * end.
- *
- * @param {FastifyRequest} _request - The request
- * @param {FastifyReply} reply - The reply
- * @returns {Promise<FastifyReply>} The 405 reply
- */
-const notAllowed = async (_request, reply) =>
-  reply
-    .status(405)
-    .header('allow', 'POST')
-    .send({
-      jsonrpc: '2.0',
-      error: {
-        code: JSONRPC_SERVER_ERROR,
-        message: 'stateless server: use POST',
-      },
-      id: null,
-    });
-
-/**
- * Throws unless the caller may use MCP.
- *
- * @param {FastifyRequest} request - The request
- * @param {FastifyReply} reply - The reply, for the auth challenge
- * @returns {Auth} The caller
- */
-const mcpCaller = (request, reply) => {
-  const auth = request.auth;
-
-  if (!auth) {
-    reply.header('www-authenticate', 'Bearer realm="vespiary"');
-
-    throw unauthenticated('MCP needs a bearer token');
-  }
-
-  if (!(/** @type {readonly Role[]} */ (MCP_ROLES).includes(auth.role))) {
-    throw forbidden(`role ${auth.role} cannot use MCP`);
-  }
-
-  return auth;
-};
-
-/**
- * Streamable HTTP at `/mcp`, stateless with JSON responses: every POST gets
- * its own server and transport, so any node of a cluster can answer any
- * call. Authentication is the API's (bearer token, unix socket or passkey
- * session).
- *
- * @param {FastifyInstance} app - The root scope
- * @param {ModuleContext} ctx - The module context
- * @returns {Promise<void>}
- */
-export const registerMcpRoutes = async (app, ctx) => {
-  const log = ctx.log.child({ component: 'mcp' });
-
-  app.post('/mcp', async (request, reply) => {
-    const server = buildMcpServer(ctx, mcpCaller(request, reply));
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-
-    reply.hijack();
-    reply.raw.on('close', () => {
-      void transport.close();
-      void server.close();
-    });
-
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(request.raw, reply.raw, request.body);
-    } catch (error) {
-      log.error({ err: error }, 'MCP request failed');
-
-      if (!reply.raw.headersSent) {
-        reply.raw.writeHead(500, { 'content-type': 'application/json' });
-        reply.raw.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            error: { code: JSONRPC_INTERNAL_ERROR, message: 'internal error' },
-            id: null,
-          })
-        );
-      }
-    }
-  });
-
-  app.get('/mcp', notAllowed);
-  app.delete('/mcp', notAllowed);
 };

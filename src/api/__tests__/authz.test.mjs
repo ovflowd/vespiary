@@ -31,6 +31,15 @@ const PUBLIC = {
     'a passkey for a setup code, an invite or a signed-in admin',
   'POST /api/v1/auth/register/verify':
     'finishes a ceremony register/options started',
+  'GET /.well-known/oauth-protected-resource':
+    'OAuth metadata MCP clients discover before signing in',
+  'GET /.well-known/oauth-protected-resource/mcp':
+    'the same metadata at the path-specific location',
+  'GET /.well-known/oauth-authorization-server':
+    'OAuth server metadata MCP clients discover before signing in',
+  'POST /oauth/register':
+    'dynamic client registration: a client id only; tokens need an admin to consent',
+  'GET /oauth/authorize': 'the consent page; approving needs a signed-in admin',
   'GET /mcp': 'answers 405: MCP takes POST only',
   'DELETE /mcp': 'answers 405: MCP takes POST only',
 };

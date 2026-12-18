@@ -1,12 +1,10 @@
 import { z } from 'zod';
 
-import { clusterView } from '#cluster/health.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
-import { runsAgents } from '#services/nodes.mjs';
 
 import { defineTool, isoTime, projectNames, result } from './shared.mjs';
 import { liveSnapshot, renderSnapshot, usageLine } from './snapshot.mjs';
@@ -19,7 +17,7 @@ export const statusTools = [
       "Read the orchestrator's latest published status board (what it is working on, blockers, next steps) and how old it is.",
     access: 'worker',
     input: z.strictObject({}),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `get_status`.
      *
@@ -59,7 +57,7 @@ export const statusTools = [
         .default('markdown')
         .describe('markdown for reading, json for the raw snapshot'),
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `get_live_status`.
      *
@@ -88,7 +86,11 @@ export const statusTools = [
       'its own section of the shared board.',
     access: 'orchestrator',
     input: z.strictObject({ text: boardTextSchema.min(1) }),
-    annotations: { idempotentHint: true },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     /**
      * Runs `set_status`.
      *
@@ -106,33 +108,6 @@ export const statusTools = [
   }),
 
   defineTool({
-    name: 'nodes_list',
-    title: 'Cluster nodes',
-    description:
-      "List the cluster's nodes with role, health (online/stale/draining), capabilities (agents/runners/files; a node without agents runs no jobs), capacity and which one leads.",
-    access: 'read',
-    input: z.strictObject({}),
-    annotations: { readOnlyHint: true },
-    /**
-     * Runs `nodes_list`.
-     *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
-     */
-    async run(_args, call) {
-      const view = await clusterView(call.ctx);
-      const now = call.ctx.clock.now();
-      const lines = view.nodes.map(
-        node =>
-          `- ${node.name} (${node.id}, ${node.role}${node.leader ? ', leader' : ''}): ${node.health}, does ${node.capabilities.join(', ') || 'nothing'}, capacity ${runsAgents(node) ? (node.capacity ?? 'default') : 0}, v${node.version}, seen ${ago(node.lastSeenAt, now)}`
-      );
-
-      return result(lines.join('\n') || 'No nodes registered.', view);
-    },
-  }),
-
-  defineTool({
     name: 'usage_summary',
     title: 'Token usage',
     description:
@@ -143,7 +118,7 @@ export const statusTools = [
       by: z.enum(USAGE_GROUPS).default('provider'),
       since: z.string().max(40).default('24h'),
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `usage_summary`.
      *

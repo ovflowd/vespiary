@@ -133,7 +133,10 @@ The rest are groups of subcommands:
   pass `--apply`
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
   ([updates.md](updates.md)): `ls`, `check`, `apply`, `cancel`
-- `mcp tools [--role <role>]` lists the MCP tools a token role can call
+- `mcp`: `tools [--role <role>]` lists the MCP tools a token role can call (`--json` with their
+  input schemas), `serve --stdio [--role <role>]` is a local MCP server for clients that start one
+  (an `operator` unless asked otherwise), and `clients` (`ls`, `rm`) the MCP clients that signed in
+  with OAuth ([mcp.md](mcp.md))
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)), and
   `runners` as root ([runners.md](runners.md#set-up); `--kind github --max-slots <n>` for GitHub
   Actions slots, `--kind codex` for Codex remote control)

@@ -152,7 +152,7 @@ export const holdJob = (deps, input, actor, hold) =>
         kind: RUNNER_JOB_KIND,
         summary:
           `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
-          'The orchestrator queued it while a remote runner session had a request open, so it may act on that ' +
+          `Queued by ${actor.by} while a remote runner session had a request open, so it may act on that ` +
           "session's words.",
         detail: { jobId: queued.id, requestIds: hold.requestIds },
         requestedBy: actor.by,

@@ -30,7 +30,7 @@ export const integrationTools = [
     input: z.strictObject({
       group: z.enum(INTEGRATION_GROUPS).optional().describe('only this group'),
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `list_integrations`.
      *

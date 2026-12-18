@@ -170,6 +170,17 @@ const NEW_CASES = [
     },
     'deny',
   ],
+  ['Bash', { command: 'vespiary mcp serve --stdio --role admin' }, 'deny'],
+  ['Bash', { command: 'VESPIARY_URL= vespiary mcp serve --stdio' }, 'deny'],
+  [
+    'Bash',
+    { command: 'claude mcp add vespiary -- vespiary mcp serve --stdio' },
+    'deny',
+  ],
+  ['Bash', { command: 'node bin/vespiary.mjs mcp serve --stdio' }, 'deny'],
+  ['Bash', { command: 'vespiary mcp tools --role operator' }, null],
+  ['Bash', { command: 'vespiary mcp clients ls' }, null],
+  ['Bash', { command: 'vespiary mcp clients rm oc_1' }, 'ask'],
   ['Bash', { command: 'vespiary tokens create --role admin' }, 'ask'],
   [
     'Bash',

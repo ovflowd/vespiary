@@ -3,16 +3,21 @@ import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createMcpModule } from '../index.mjs';
 import { TOOLS } from '../server.mjs';
+import {
+  call,
+  connect,
+  ok,
+  resourceText,
+  toolNames,
+} from './fixtures/client.mjs';
 
+/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { Approval } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -69,62 +74,43 @@ const READ = [
   'usage_summary',
   'nodes_list',
 ];
-
-/**
- * @param {string} url
- * @param {string} [token]
- */
-async function connect(url, token) {
-  const client = new Client({ name: 'vespiary-test', version: '1.0.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-    requestInit: token ? { headers: { authorization: `Bearer ${token}` } } : {},
-  });
-  await client.connect(transport);
-  return client;
-}
-
-/**
- * @param {Client} client
- * @param {string} name
- * @param {Record<string, unknown>} [args]
- * @returns {Promise<{ text: string, data: any, isError: boolean }>}
- */
-async function call(client, name, args = {}) {
-  const response = await client.callTool({ name, arguments: args });
-  const content = /** @type {{ type: string, text: string }[]} */ (
-    response.content
-  );
-  return {
-    text: content.map(part => part.text).join('\n'),
-    data: response.structuredContent,
-    isError: Boolean(response.isError),
-  };
-}
-
-/**
- * @param {Client} client
- * @param {string} name
- * @param {Record<string, unknown>} [args]
- */
-async function ok(client, name, args = {}) {
-  const response = await call(client, name, args);
-  assert.equal(response.isError, false, `${name} failed: ${response.text}`);
-  return response;
-}
-
-/** @param {Client} client */
-async function toolNames(client) {
-  const listed = await client.listTools();
-  return listed.tools.map(tool => tool.name).toSorted();
-}
-
-/**
- * @param {{ contents: ({ text: string } | { blob: string })[] }} resource
- */
-const resourceText = resource => {
-  const first = resource.contents[0];
-  return first && 'text' in first ? first.text : '';
-};
+/** Read tools people's clients get beyond the orchestrator's. */
+const OBSERVE = [
+  'jobs_list',
+  'node_get',
+  'orchestrators_list',
+  'accounts_status',
+  'usage_limits',
+  'git_overview',
+  'updates_status',
+];
+/** The orchestrator's queue and request tools an operator shares. */
+const STEER = [
+  'queue_enqueue',
+  'queue_cancel',
+  'queue_move',
+  'queue_set_priority',
+  'queue_park',
+  'queue_resume',
+  'queue_clear',
+  'job_retry',
+  'job_rerun',
+  'reply',
+  'notify_humans',
+];
+/** What people do by hand, which Vespiary's agents never get. */
+const OPERATE = [
+  'job_delete',
+  'approval_deny',
+  'approval_cancel',
+  'request_close',
+  'node_drain',
+  'node_undrain',
+  'node_set_capabilities',
+  'runners_list',
+  'runner_get',
+  'runner_control',
+];
 
 /**
  * The orchestrator fields GET /status and get_live_status share.
@@ -142,9 +128,9 @@ const picked = orchestrator => ({
 describe('MCP server', () => {
   /** @type {TestDaemon} */
   let d;
-  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'node', string>} */
+  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'operator' | 'node', string>} */
   const tokens = /** @type {any} */ ({});
-  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer', Client>} */
+  /** @type {Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'operator', Client>} */
   const clients = /** @type {any} */ ({});
 
   before(async () => {
@@ -155,6 +141,7 @@ describe('MCP server', () => {
       'orchestrator',
       'agent',
       'observer',
+      'operator',
       'node',
     ])) {
       const created = await d.services.tokens.create({ label: role, role });
@@ -165,6 +152,7 @@ describe('MCP server', () => {
       'orchestrator',
       'agent',
       'observer',
+      'operator',
     ])) {
       clients[role] = await connect(d.url, tokens[role]);
     }
@@ -187,14 +175,40 @@ describe('MCP server', () => {
     );
     assert.deepEqual(
       admin,
-      [...ORCHESTRATOR_ONLY, ...AGENT_PLUS, ...READ].toSorted()
+      [
+        ...ORCHESTRATOR_ONLY,
+        ...AGENT_PLUS,
+        ...READ,
+        ...OBSERVE,
+        ...OPERATE,
+        'audit_list',
+      ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);
-    assert.deepEqual(orchestrator, admin);
+    assert.deepEqual(
+      orchestrator,
+      [...ORCHESTRATOR_ONLY, ...AGENT_PLUS, ...READ].toSorted(),
+      "the orchestrator's tools stay as they were"
+    );
     const agent = await toolNames(clients.agent);
     assert.deepEqual(agent, [...AGENT_PLUS, ...WORKER].toSorted());
     const observer = await toolNames(clients.observer);
-    assert.deepEqual(observer, [...READ].toSorted());
+    assert.deepEqual(
+      observer,
+      [...READ, ...OBSERVE, 'list_requests'].toSorted()
+    );
+    const operator = await toolNames(clients.operator);
+    assert.deepEqual(
+      operator,
+      [
+        ...READ,
+        ...OBSERVE,
+        ...STEER,
+        ...OPERATE,
+        'list_requests',
+        'post_request',
+      ].toSorted()
+    );
 
     const listed = await clients.agent.listTools();
     const post = listed.tools.find(tool => tool.name === 'post_request');
@@ -415,7 +429,18 @@ describe('MCP server', () => {
     const resources = await clients.observer.listResources();
     assert.deepEqual(
       resources.resources.map(resource => resource.uri).toSorted(),
-      ['vespiary://board', 'vespiary://queue']
+      [
+        'vespiary://board',
+        'vespiary://nodes',
+        'vespiary://queue',
+        'vespiary://status',
+      ]
+    );
+    const orchestratorResources = await clients.orchestrator.listResources();
+    assert.deepEqual(
+      orchestratorResources.resources.map(resource => resource.uri).toSorted(),
+      ['vespiary://board', 'vespiary://queue'],
+      "the orchestrator's resources stay as they were"
     );
     const read = await clients.observer.readResource({
       uri: 'vespiary://board',
@@ -612,7 +637,7 @@ describe('MCP server', () => {
     const mismatch = await call(clients.orchestrator, 'queue_clear', {
       approval_ref: ref,
     });
-    assert.match(mismatch.text, /E_FORBIDDEN: .*different clear/);
+    assert.match(mismatch.text, /E_FORBIDDEN: .*different project/);
 
     await d.services.approvals.decide(ref, {
       approve: true,
@@ -635,8 +660,22 @@ describe('MCP server', () => {
       { project: 'demo', title: 'c', prompt: 'p' },
       { by: 'test' }
     );
-    const direct = await ok(clients.admin, 'queue_clear', {});
-    assert.equal(direct.data.cancelled, 1, 'admins (humans) clear directly');
+    const asAdmin = await ok(clients.admin, 'queue_clear', {});
+    assert.equal(
+      asAdmin.data.status,
+      'pending',
+      "an admin's client that cannot ask its person waits for an approval too"
+    );
+    await d.services.approvals.decide(asAdmin.data.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    const direct = await ok(clients.admin, 'queue_clear', {
+      approval_ref: asAdmin.data.ref,
+    });
+    assert.equal(direct.data.cancelled, 1);
   });
 
   it('queues chat notifications for the messaging module', async () => {

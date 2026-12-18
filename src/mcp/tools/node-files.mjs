@@ -9,11 +9,10 @@ import {
   NODE_FILES_PUT_KIND,
 } from '#services/constants.mjs';
 
-import { consume } from './queue-clear.mjs';
+import { approvalFor, onceApproved } from './gate.mjs';
 import { audit, clip, defineTool, isoTime, result } from './shared.mjs';
 
-/** @import { Approval } from '#services/types.d.ts' */
-/** @import { ToolCall, ToolResult } from '../types.d.ts' */
+/** @import { ToolResult } from '../types.d.ts' */
 
 const nodeRef = z.string().min(1).max(64);
 const rootName = z.string().min(1).max(32);
@@ -47,110 +46,6 @@ const formatBytes = bytes => {
   return `${value.toFixed(1)} ${units[unit]}`;
 };
 
-/**
- * Throws unless an approval is the one Vespiary filed for exactly this
- * operation, by this caller.
- *
- * @param {Approval} approval - The approval presented
- * @param {string} kind - The kind it must be
- * @param {Record<string, unknown>} detail - What it must have been granted for
- * @param {string} actor - The caller
- * @returns {void}
- */
-const assertMatches = (approval, kind, detail, actor) => {
-  if (approval.kind !== kind) {
-    throw forbidden(`approval ${approval.ref} is not a ${kind} approval`);
-  }
-
-  if (approval.requestedBy !== actor) {
-    throw forbidden(`approval ${approval.ref} was requested by someone else`);
-  }
-
-  for (const [key, value] of Object.entries(detail)) {
-    if (approval.detail[key] !== value) {
-      throw forbidden(
-        `approval ${approval.ref} was granted for a different ${key}`
-      );
-    }
-  }
-};
-
-/**
- * The approval an operation goes through: the one presented, checked
- * against the operation, or a new SYSTEM approval in Vespiary's own words,
- * waited on for up to `waitSec`.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {{ kind: string, summary: string, detail: Record<string, unknown>, ref?: string, waitSec: number }}
- * request - What to approve and how long to wait
- * @returns {Promise<Approval>} The approval in its current state
- */
-const approvalFor = async (call, request) => {
-  let approval;
-
-  if (request.ref) {
-    approval = await call.services.approvals.get(request.ref);
-    assertMatches(approval, request.kind, request.detail, call.auth.actor);
-  } else {
-    approval = await call.services.approvals.create(
-      {
-        kind: request.kind,
-        summary: request.summary,
-        detail: request.detail,
-        requestedBy: call.auth.actor,
-      },
-      { system: true }
-    );
-
-    await audit(call, 'approval.request', approval.ref, {
-      kind: request.kind,
-      ...request.detail,
-    });
-  }
-
-  if (approval.state === 'pending' && request.waitSec > 0) {
-    approval = await call.services.approvals.waitFor(
-      approval.id,
-      request.waitSec * 1000
-    );
-  }
-
-  return approval;
-};
-
-/**
- * Runs an operation once its approval is granted, or answers where the
- * approval stands.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {Approval} approval - The approval
- * @param {{ tool: string, act: () => Promise<ToolResult> }} next - The tool
- * to call again and the operation
- * @returns {Promise<ToolResult>} The operation's result, or the approval's state
- */
-const onceApproved = async (call, approval, next) => {
-  if (approval.state === 'pending') {
-    return result(
-      `This needs a human's approval: ${approval.ref} is pending (expires ${isoTime(approval.expiresAt)}). Call ${next.tool} again with approval_ref "${approval.ref}" once it is approved.`,
-      { status: 'pending', ref: approval.ref, expiresAt: approval.expiresAt }
-    );
-  }
-
-  if (approval.state !== 'approved') {
-    return result(
-      `Approval ${approval.ref} was ${approval.state}; nothing was done.`,
-      {
-        status: approval.state,
-        ref: approval.ref,
-      }
-    );
-  }
-
-  await consume(call, approval);
-
-  return next.act();
-};
-
 export const nodesFilesListTool = defineTool({
   name: 'nodes_files_list',
   title: 'List nodes that share files',
@@ -160,7 +55,7 @@ export const nodesFilesListTool = defineTool({
     "primary's policy. A node that is asleep or offline shows its error instead.",
   access: 'orchestrator',
   input: z.strictObject({}),
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: true, openWorldHint: false },
   /**
    * Runs `nodes_files_list`.
    *
@@ -202,7 +97,7 @@ export const nodeLsTool = defineTool({
     path: relPath.optional(),
     depth: z.number().int().min(1).max(MAX_LS_DEPTH).optional(),
   }),
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: true, openWorldHint: false },
   /**
    * Runs `node_ls`.
    *
@@ -245,7 +140,7 @@ export const nodeStatTool = defineTool({
     path: relPath,
     hash: z.boolean().optional(),
   }),
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: true, openWorldHint: false },
   /**
    * Runs `node_stat`.
    *
@@ -283,6 +178,7 @@ export const nodeFetchTool = defineTool({
     approval_ref: approvalRef,
     wait_sec: waitSec,
   }),
+  annotations: { destructiveHint: false, openWorldHint: false },
   /**
    * Runs `node_fetch`: at once when the policy allows, else once a human
    * approves.
@@ -369,7 +265,7 @@ export const nodePutTool = defineTool({
     approval_ref: approvalRef,
     wait_sec: waitSec,
   }),
-  annotations: { destructiveHint: false },
+  annotations: { destructiveHint: false, openWorldHint: false },
   /**
    * Runs `node_put` once a human approves.
    *

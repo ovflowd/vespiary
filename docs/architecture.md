@@ -10,9 +10,12 @@ orchestrator agent and starts one process per job.
 - **TCP** on `listen.host:listen.port` (default `127.0.0.1:7700`): the REST API at `/api/v1`, its
   event stream at `/api/v1/events`, MCP at `/mcp`, the dashboard at `/`, health checks at
   `/healthz` and `/readyz`, and Prometheus metrics at `/metrics`. The API, the events and MCP need a
-  passkey session or a bearer token. The health checks and the dashboard's files are open.
-  `/metrics` is open to requests made directly from this host and needs a read token from anywhere
-  else.
+  passkey session or a bearer token. The health checks and the dashboard's files are open, and so
+  are the OAuth endpoints MCP clients sign in through ([mcp.md](mcp.md#oauth)): the metadata under
+  `/.well-known/`, client registration (rate limited, at most 200 clients), the token and
+  revocation endpoints, and the consent page at `/oauth/authorize`, which approves only for a
+  passkey session. `/metrics` is open to requests made directly from this host and needs a read
+  token from anywhere else.
 - **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
   open it is the admin, with no password or token.
 
@@ -25,7 +28,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | providers    | Runs Claude Code, Codex, OpenCode, Grok, Perplexity, Ollama, MLX; parses output, counts usage    |
 | security     | The confirmation gate (`vespiary gate`, a Claude Code hook) and the optional commit signer       |
 | auth         | Passkeys, the setup code, invites and web sessions                                               |
-| mcp          | The MCP server at `/mcp`                                                                         |
+| mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through         |
 | cluster      | Leader election, node health and the routes satellites use                                       |
 | git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get            |
 | metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                            |

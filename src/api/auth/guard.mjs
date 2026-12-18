@@ -7,6 +7,11 @@ import {
   SESSION_COOKIE,
   SESSION_COOKIE_INSECURE,
 } from '../constants.mjs';
+import {
+  CLIENT_AUTH_PATHS,
+  OAUTH_SCOPE_PREFIX,
+  PATHS,
+} from './oauth/constants.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -17,6 +22,15 @@ import {
 /** @typedef {{ services: Services, isSocket: boolean, sessionTtlMs: () => Promise<number> }} AuthDeps */
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
+const BASIC = /^Basic\s/i;
+
+/**
+ * A request's path, without its query.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} The path
+ */
+const pathOf = request => request.url.split('?')[0] ?? '';
 
 /**
  * The session cookie name for a request's protocol.
@@ -104,7 +118,8 @@ const sessionAuth = async (sessionId, deps) => {
 /**
  * Resolves who is calling. Unix socket → admin. `Authorization: Bearer` →
  * that token's role (an invalid bearer is rejected outright, never downgraded
- * to anonymous). Session cookie → admin (passkey). Otherwise null.
+ * to anonymous; a token OAuth issued works on `/mcp` only). Session cookie →
+ * admin (passkey). Otherwise null.
  *
  * @param {FastifyRequest} request - The request
  * @param {AuthDeps} deps - The service layer, whether the request came over
@@ -118,8 +133,31 @@ export const resolveAuth = async (request, deps) => {
 
   const header = request.headers.authorization;
 
+  // OAuth clients authenticate to the token and revocation endpoints with
+  // HTTP Basic (client_secret_basic); those endpoints check it themselves.
+  if (
+    header !== undefined &&
+    BASIC.test(header) &&
+    CLIENT_AUTH_PATHS.has(pathOf(request))
+  ) {
+    return null;
+  }
+
   if (header !== undefined) {
-    return bearerAuth(header, deps.services);
+    const auth = await bearerAuth(header, deps.services);
+
+    // A token issued through OAuth was issued for the MCP server, its
+    // audience: it opens nothing else (MCP authorization spec).
+    if (
+      auth.scope?.startsWith(OAUTH_SCOPE_PREFIX) &&
+      pathOf(request) !== PATHS.resource
+    ) {
+      throw unauthenticated(
+        'this token was issued to an MCP client and works on /mcp only'
+      );
+    }
+
+    return auth;
   }
 
   const sessionId = sessionIdOf(request);
@@ -238,7 +276,8 @@ export const jobFor = (auth, requested) => {
 
 /**
  * Who posted a request, as stored in its `accountRef`: the token, so the
- * requests of one token stay together.
+ * requests of one token stay together. An OAuth client's token is replaced
+ * on every refresh, so its requests stay together under the client.
  *
  * @param {Auth} auth - The caller
  * @returns {string} The token reference, or the actor label without a token
@@ -246,6 +285,10 @@ export const jobFor = (auth, requested) => {
 export const callerRef = auth => {
   if (auth.role === 'runner') {
     return `runner:${auth.scope ?? 'unscoped'}#${auth.tokenId ?? auth.actor}`;
+  }
+
+  if (auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)) {
+    return auth.scope;
   }
 
   return auth.tokenId ? `token:${auth.tokenId}` : auth.actor;

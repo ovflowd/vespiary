@@ -70,6 +70,7 @@
     "lint:fix": "oxlint --deny-warnings --fix",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "docs:mcp": "node scripts/mcp-reference.mjs",
     "typecheck": "tsc && tsc -p tsconfig.web.json",
     "test": "node --test --experimental-test-module-mocks \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:coverage": "c8 node --test --experimental-test-module-mocks \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",

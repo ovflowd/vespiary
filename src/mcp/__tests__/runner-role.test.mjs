@@ -2,52 +2,14 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
+import { call, connect } from './fixtures/client.mjs';
 
+/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
-
-/**
- * An MCP client with a bearer token.
- *
- * @param {string} url - The daemon
- * @param {string} token - The token
- * @returns {Promise<Client>} The connected client
- */
-const connect = async (url, token) => {
-  const client = new Client({ name: 'vespiary-test', version: '1.0.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-    requestInit: { headers: { authorization: `Bearer ${token}` } },
-  });
-
-  await client.connect(transport);
-
-  return client;
-};
-
-/**
- * Calls a tool and flattens its answer.
- *
- * @param {Client} client - The client
- * @param {string} name - The tool
- * @param {Record<string, unknown>} [args] - Its input
- * @returns {Promise<{ text: string, data: any, isError: boolean }>} The answer
- */
-const call = async (client, name, args = {}) => {
-  const response = await client.callTool({ name, arguments: args });
-  const content = /** @type {{ text: string }[]} */ (response.content);
-
-  return {
-    text: content.map(part => part.text).join('\n'),
-    data: response.structuredContent,
-    isError: Boolean(response.isError),
-  };
-};
 
 describe('the runner MCP role', () => {
   /** @type {TestDaemon} */
@@ -182,6 +144,71 @@ describe('the runner MCP role', () => {
     assert.deepEqual(settled.released, [job[0]?.id]);
     const queuedNow = await d.services.queue.list({ state: 'queued' });
     assert.equal(queuedNow.length, 1);
+  });
+
+  it("holds every job a person queues over MCP, an admin's too, but none an admin queues over REST", async () => {
+    /** @type {Record<string, Client>} */
+    const people = {};
+    for (const role of /** @type {const} */ (['operator', 'admin'])) {
+      const created = await d.services.tokens.create({ label: role, role });
+      people[role] = await connect(d.url, created.token);
+    }
+    try {
+      const held = await call(people.operator, 'queue_enqueue', {
+        project: 'demo',
+        title: 'from a desktop client',
+        prompt: 'p',
+      });
+      assert.equal(held.isError, false, held.text);
+      assert.equal(held.data.job.state, 'parked');
+      const approval = await d.services.approvals.get(held.data.approvalRef);
+      assert.match(approval.summary, /Queued by token:operator while a remote/);
+      const around = await call(people.operator, 'queue_resume', {
+        id: held.data.job.id,
+      });
+      assert.match(around.text, /approve a remote runner's work/);
+
+      const admin = await call(people.admin, 'queue_enqueue', {
+        project: 'demo',
+        title: 'from an admin client',
+        prompt: 'p',
+      });
+      assert.equal(
+        admin.data.job.state,
+        'parked',
+        'an admin client is a model'
+      );
+      for (const tool of ['queue_resume', 'job_retry']) {
+        const release = await call(people.admin, tool, {
+          id: admin.data.job.id,
+        });
+        assert.equal(release.isError, true, `${tool}: ${release.text}`);
+        assert.match(release.text, /approve a remote runner's work/);
+      }
+      const { tools } = await people.admin.listTools();
+      assert.equal(
+        tools.some(tool => tool.name === 'approval_decide'),
+        false,
+        'nor approves its own hold: no MCP tool approves'
+      );
+      const hold = await d.services.approvals.get(admin.data.approvalRef);
+      assert.equal(hold.state, 'pending');
+
+      const response = await d.adminFetch('/api/v1/queue', {
+        method: 'POST',
+        body: { project: 'demo', title: 'from the CLI', prompt: 'p' },
+      });
+      const direct = await response.json();
+      assert.equal(response.status, 201, JSON.stringify(direct));
+      assert.equal(direct.state, 'queued');
+      for (const id of [held.data.job.id, admin.data.job.id, direct.id]) {
+        await d.services.queue.cancel(id, { by: 'admin' });
+      }
+    } finally {
+      for (const client of Object.values(people)) {
+        await client.close();
+      }
+    }
   });
 
   it('cancels a held job when its approval is denied, keeps holding for the window after runner requests close', async () => {

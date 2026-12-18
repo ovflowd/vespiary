@@ -80,6 +80,49 @@ Each release's notes are its section of this file (see
   breaks the approval's Markdown; and a write back whose list a chat announcement cuts can be
   denied from chat but approved only on the dashboard or with `vespiary approvals approve`.
 
+- MCP for your own agents and chat apps: Claude Code, Claude Desktop, claude.ai, Codex, Cursor and
+  other MCP clients can now query and steer Vespiary ([mcp.md](docs/mcp.md)). A new `operator`
+  role sits between `observer` and `admin`: it queues, cancels, retries, reruns, reorders and
+  clears jobs, deletes finished ones, posts, answers and closes requests, denies and withdraws
+  approvals, drains nodes, turns their capabilities off and stops or drains runner pools, but never
+  approves anything, never touches settings, accounts or secrets, and never turns a capability on
+  or starts a runner pool. New tools read jobs in every state, a node, the orchestrators, provider
+  accounts, usage windows, git accounts and profiles, versions and updates, and (admins) the audit
+  log; `vespiary://status` and `vespiary://nodes` resources and the `triage_queue` and
+  `pending_approvals` prompts come with them. Starting, stopping, restarting and nudging an orchestrator are not on MCP yet: use
+  `vespiary orchestrators` or the REST API. Every tool now declares whether it reads, changes or
+  destroys and whether it reaches outside Vespiary. The orchestrator, agents and runners see the
+  same tools, descriptions and arguments as before, apart from those hints.
+- Jobs a person's MCP client queues or reruns while a remote runner's request is open wait for a
+  `runner.job` approval, as the orchestrator's do, whatever the client's role: an `admin` client's
+  jobs used to go straight in. No MCP client can release a held job any more (`queue_resume`,
+  `job_retry` and `job_rerun` from an admin did): do it on the dashboard or with the CLI.
+- Destructive MCP tools called by an `operator` or `admin` client are confirmed first: a client
+  that supports elicitation asks its person in a form, any other gets an approval to complete and
+  calls again with the same arguments and `approval_ref`. An admin's `queue_clear` now waits for
+  that too, where it used to act at once. The client vouches for that form, not the server
+  ([mcp.md](docs/mcp.md#what-a-confirmation-proves)), so no MCP client approves anything, whatever
+  its role: `approval_deny` denies an approval and `approval_cancel` withdraws one, and a person
+  approves in chat, the dashboard or the CLI. Changes, confirmations, sessions and sign-ins are
+  audited with the client's name and, for OAuth clients, its id.
+- The gate denies `vespiary mcp serve` to Vespiary's own agents, as it denies the admin socket the
+  relay talks to, and asks before `vespiary mcp clients rm`.
+- OAuth 2.1 for `/mcp`: protected resource and authorization server metadata, dynamic client
+  registration, a consent page behind the dashboard's passkey session where you pick the role
+  (never `admin` by default), PKCE, rotating refresh tokens and revocation, so claude.ai
+  connectors can connect. Tokens issued this way work on `/mcp` only, and a client's session and
+  requests outlive its hourly token refresh. A code or refresh token used twice revokes every token
+  of that sign-in, a loopback redirect URI matches on any port, and expired state is swept hourly.
+  A request the consent page cannot answer is shown there, never sent back to the client before
+  you approve. `vespiary mcp clients ls|rm` lists and removes the clients.
+- `vespiary mcp serve --stdio [--role operator|observer|admin]`: a local MCP server for clients
+  that only start one, relaying to the daemon over its unix socket as an `operator` unless you ask
+  for another role (or to `--url` with a token), with confirmations passed through.
+- `docs/mcp.md` has connection guides per client, the roles, confirmations and what they prove,
+  OAuth, stdio and network notes, and a tool reference generated from the tools
+  (`node --run docs:mcp`); a test fails when it is stale. `vespiary mcp tools --json` prints each
+  tool's input schema, as the role asked for sees it.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.
