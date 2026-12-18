@@ -29,6 +29,7 @@ export const TOKEN_ROLES = [
   'observer',
   'node',
   'runner',
+  'operator',
 ];
 export const AUTH_KINDS = ['api_key', 'oauth_token', 'cli_login'];
 export const USAGE_GROUPS = [

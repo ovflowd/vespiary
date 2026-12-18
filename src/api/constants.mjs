@@ -6,17 +6,20 @@ export const ROLES = /** @type {const} */ ([
   'observer',
   'node',
   'runner',
+  'operator',
 ]);
 
 /**
  * Roles that may call read routes. Not `agent`: a job's agent is the caller
  * most exposed to prompt injection, so it reads only its own job, requests and
- * approvals. `node` tokens only reach the cluster routes.
+ * approvals. `node` tokens only reach the cluster routes. An `operator` reads
+ * like an observer over REST; its control is MCP's (docs/mcp.md#roles).
  */
 export const READ_ROLES = /** @type {const} */ ([
   'admin',
   'orchestrator',
   'observer',
+  'operator',
 ]);
 
 /**
@@ -29,6 +32,7 @@ export const MCP_ROLES = /** @type {const} */ ([
   'agent',
   'observer',
   'runner',
+  'operator',
 ]);
 
 /**
