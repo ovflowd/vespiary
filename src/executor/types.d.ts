@@ -246,11 +246,30 @@ export interface ExecutorJobStatus {
   launcher: LauncherKind | null;
 }
 
+/** How many jobs a node runs at once, and where the number comes from. */
+export interface JobCapacity {
+  /** The jobs it runs at once now; null when not known on this node. */
+  limit: number | null;
+  /**
+   * `capabilities` without the `agents` capability (0), `node` from its own
+   * `cluster.capacity`, `settings` from `swarm.maxConcurrentJobs`.
+   */
+  source: 'capabilities' | 'node' | 'settings';
+  /** `cluster.capacity` in the node's config, or null when unset. */
+  node: number | null;
+  /** `swarm.maxConcurrentJobs` of the settings it reads, or null when unknown here. */
+  settings: number | null;
+  /** Runner slots running on it, which take their share of its capacity. */
+  runnerSlots: number;
+}
+
 export interface ExecutorStatus {
   nodeId: string;
   ready: boolean;
   notReady: string | null;
   capacity: number;
+  /** Where `capacity` comes from. */
+  jobCapacity: JobCapacity;
   launcher: LauncherKind | null;
   jobs: ExecutorJobStatus[];
   deferred: string[];

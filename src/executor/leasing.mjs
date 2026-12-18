@@ -1,36 +1,14 @@
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
-import { runsAgents, runsProviderJobs } from '#services/nodes.mjs';
+import { runsProviderJobs } from '#services/nodes.mjs';
 
+import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
-
-/**
- * Whether this node's row says it runs agents. A node not registered yet
- * (the executor can start first) is taken to, as every node did before
- * capabilities existed.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @returns {Promise<boolean>} False when an admin switched `agents` off
- */
-const agentsEnabled = async runtime => {
-  try {
-    const node = await runtime.ctx.services.nodes.get(runtime.ctx.nodeId);
-
-    return runsAgents(node);
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return true;
-    }
-
-    throw error;
-  }
-};
 
 /**
  * How many jobs this node runs at once.
@@ -41,19 +19,9 @@ const agentsEnabled = async runtime => {
  * the runner slots (Claude sessions, GitHub runners) running on this node
  */
 export const capacity = async runtime => {
-  const agents = await agentsEnabled(runtime);
+  const own = await ownJobCapacity(runtime.ctx);
 
-  if (!agents) {
-    return 0;
-  }
-
-  const swarm = await runtime.ctx.services.settings.get('swarm');
-  const total = runtime.ctx.config.cluster.capacity ?? swarm.maxConcurrentJobs;
-  const runners = await runtime.ctx.services.runners.slotsInUse(
-    runtime.ctx.nodeId
-  );
-
-  return Math.max(total - runners, 0);
+  return own.limit ?? 0;
 };
 
 /**

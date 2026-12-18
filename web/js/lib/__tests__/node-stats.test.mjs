@@ -1,20 +1,64 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { jobCapacityText } from '#executor/capacity.mjs';
+
 import { capacityLabel, cpuScale } from '../node-stats.mjs';
 
+/**
+ * A node whose server reports the limit it applies.
+ *
+ * @param {{ node?: number | null } & Record<string, unknown>} jobCapacity -
+ * Its `jobCapacity`
+ */
+const node = jobCapacity => ({
+  capacity: jobCapacity.node ?? null,
+  jobCapacity: { node: null, settings: 3, runnerSlots: 0, ...jobCapacity },
+});
+
 describe('capacityLabel', () => {
-  it('says that a node with capacity 0 runs no jobs', () => {
-    assert.equal(capacityLabel(0), '0, runs no jobs');
+  const cases = [
+    { limit: 2, source: 'node', node: 2 },
+    { limit: 3, source: 'settings' },
+    { limit: 1, source: 'settings', runnerSlots: 2 },
+    { limit: 1, source: 'node', node: 2, runnerSlots: 1 },
+    { limit: null, source: 'settings', settings: null },
+    { limit: 0, source: 'node', node: 0 },
+    { limit: 0, source: 'capabilities' },
+    { limit: 0, source: 'settings', settings: 0 },
+  ];
+
+  it('shows the limit that applies and where it comes from', () => {
+    assert.equal(
+      capacityLabel(node({ limit: 2, source: 'node', node: 2 })),
+      '2 (cluster.capacity)'
+    );
+    assert.equal(
+      capacityLabel(node({ limit: 1, source: 'settings', runnerSlots: 2 })),
+      '1 (swarm.maxConcurrentJobs 3, less 2 runner slots)'
+    );
+    assert.equal(
+      capacityLabel(node({ limit: 0, source: 'settings', settings: 0 })),
+      '0 (swarm.maxConcurrentJobs, paused)'
+    );
   });
 
-  it('shows a set capacity as the number', () => {
-    assert.equal(capacityLabel(2), '2');
+  it('reads exactly as vespiary nodes ls and doctor do', () => {
+    for (const fields of cases) {
+      const viewed = node(fields);
+      assert.equal(
+        capacityLabel(viewed),
+        jobCapacityText(/** @type {any} */ (viewed.jobCapacity)),
+        JSON.stringify(fields)
+      );
+    }
   });
 
-  it('falls back to the settings default when unset', () => {
-    assert.equal(capacityLabel(null), 'settings default');
-    assert.equal(capacityLabel(undefined), 'settings default');
+  it('reads an older server, which reports only the configured capacity', () => {
+    assert.equal(capacityLabel({ capacity: 0 }), '0, runs no jobs');
+    assert.equal(capacityLabel({ capacity: 2 }), '2');
+    assert.equal(capacityLabel({ capacity: null }), 'settings default');
+    assert.equal(capacityLabel({}), 'settings default');
   });
 });
 

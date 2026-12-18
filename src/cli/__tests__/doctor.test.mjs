@@ -413,6 +413,94 @@ describe('doctor runtime checks', () => {
     }
   });
 
+  /**
+   * The capacity check for an executor's capacity.
+   *
+   * @param {any} jobCapacity - Its `jobCapacity`
+   * @param {any} [swarm] - The swarm settings
+   */
+  const capacity = (jobCapacity, swarm = { maxConcurrentJobs: 3 }) =>
+    runtimeChecks(
+      { orchestrator: { state: 'idle' } },
+      { ...healthy, swarm },
+      {
+        channels: null,
+        accounts: [],
+        executor: {
+          running: true,
+          ready: true,
+          capacity: jobCapacity.limit,
+          jobCapacity,
+        },
+      }
+    ).find(check => check.id === 'swarm');
+
+  it("shows the job limit this node's executor applies and where it comes from", () => {
+    // The field report: a satellite joined with --capacity 2, whose own
+    // settings keep the default of 3.
+    const satellite = capacity({
+      limit: 2,
+      source: 'node',
+      node: 2,
+      settings: 3,
+      runnerSlots: 0,
+    });
+    assert.equal(satellite?.status, 'ok');
+    assert.equal(
+      satellite?.detail,
+      '2 (cluster.capacity); swarm.maxConcurrentJobs 3 does not apply here'
+    );
+    const runners = capacity({
+      limit: 1,
+      source: 'settings',
+      node: null,
+      settings: 3,
+      runnerSlots: 2,
+    });
+    assert.equal(
+      runners?.detail,
+      '1 (swarm.maxConcurrentJobs 3, less 2 runner slots)'
+    );
+    const primary = capacity({
+      limit: 0,
+      source: 'node',
+      node: 0,
+      settings: 3,
+      runnerSlots: 0,
+    });
+    assert.equal(primary?.status, 'ok', 'capacity 0 is deliberate');
+    assert.match(primary?.detail ?? '', /^0 \(cluster\.capacity\);/);
+    const paused = capacity(
+      { limit: 0, source: 'settings', node: null, settings: 0, runnerSlots: 0 },
+      { maxConcurrentJobs: 0 }
+    );
+    assert.equal(paused?.status, 'warn');
+    assert.equal(
+      paused?.detail,
+      '0 (swarm.maxConcurrentJobs, paused); vespiary swarm max-jobs <n> resumes it'
+    );
+    const filesOnly = capacity({
+      limit: 0,
+      source: 'capabilities',
+      node: null,
+      settings: 3,
+      runnerSlots: 0,
+    });
+    assert.equal(filesOnly?.status, 'ok');
+    assert.equal(filesOnly?.detail, '0 (no agents capability)');
+
+    // A daemon too old to say: the settings' limit, in the same words.
+    const older = runtimeChecks(
+      { orchestrator: { state: 'idle' } },
+      { ...healthy, swarm: { maxConcurrentJobs: 3 } },
+      { channels: null, accounts: [], executor: null }
+    ).find(check => check.id === 'swarm');
+    assert.equal(
+      older?.detail,
+      "3 (swarm.maxConcurrentJobs), unless this node's cluster.capacity says otherwise"
+    );
+  });
+
   it('skips the orchestrator on a satellite, which never runs one', () => {
     const checks = runtimeChecks(
       {

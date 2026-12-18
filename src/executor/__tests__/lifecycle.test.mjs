@@ -34,6 +34,35 @@ describe('executor lifecycle', () => {
     });
     const after = await executor.status();
     assert.equal(after.capacity, 0);
+    assert.equal(after.jobCapacity.source, 'capabilities');
+  });
+
+  it('says which limit it leases by: its own cluster.capacity, else swarm.maxConcurrentJobs', async t => {
+    const h = await createExecutorHarness({ maxConcurrentJobs: 3 });
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const settings = await executor.status();
+    assert.equal(settings.capacity, 3);
+    assert.deepEqual(settings.jobCapacity, {
+      limit: 3,
+      source: 'settings',
+      node: null,
+      settings: 3,
+      runnerSlots: 0,
+    });
+    h.ctx.config.cluster.capacity = 2;
+    const node = await executor.status();
+    assert.equal(node.capacity, 2);
+    assert.deepEqual(node.jobCapacity, {
+      limit: 2,
+      source: 'node',
+      node: 2,
+      settings: 3,
+      runnerSlots: 0,
+    });
   });
 
   it('runs a rw job on a git project end to end: worktree, agent, usage, commit, push, cleanup', async t => {

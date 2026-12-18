@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { ownJobCapacity } from '#executor/capacity.mjs';
 
 import {
   HEARTBEAT_MS,
@@ -12,6 +13,8 @@ import {
 } from './constants.mjs';
 import { createNodeOps } from './node-ops.mjs';
 
+/** @import { Logger } from 'pino' */
+/** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeCapability, NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RemoteQueueClient, SatelliteOptions } from './types.d.ts' */
@@ -68,16 +71,43 @@ const mirrorCapabilities = async (ctx, self, capabilities) => {
 };
 
 /**
- * Heartbeats with the host stats and mirrors the primary's drain flag and
- * capabilities.
+ * The job limit this node applies, for its heartbeat. Liveness matters more
+ * than the limit, so a failure to work it out is logged and the heartbeat
+ * goes without it.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Logger} log - The satellite's logger
+ * @returns {Promise<{ jobCapacity?: JobCapacity }>} The limit, when known
+ */
+const capacityStats = async (ctx, log) => {
+  try {
+    const jobCapacity = await ownJobCapacity(ctx);
+
+    return { jobCapacity };
+  } catch (error) {
+    log.warn({ err: error }, 'could not work out the job limit to report');
+
+    return {};
+  }
+};
+
+/**
+ * Heartbeats with the host stats and the job limit this node applies, which
+ * comes from its own settings the primary cannot read, and mirrors the
+ * primary's drain flag and capabilities. The limit rides in the stats, which
+ * an older primary keeps without reading.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
+ * @param {Logger} log - The satellite's logger
  * @returns {Promise<void>}
  */
-const heartbeat = async (ctx, client) => {
+const heartbeat = async (ctx, client, log) => {
   const self = await ctx.services.nodes.get(ctx.nodeId);
-  const result = await client.nodeHeartbeat({ stats: self.stats });
+  const capacity = await capacityStats(ctx, log);
+  const result = await client.nodeHeartbeat({
+    stats: { ...self.stats, ...capacity },
+  });
 
   if (result.draining !== self.draining) {
     await ctx.services.nodes.setDraining(ctx.nodeId, result.draining, {
@@ -164,7 +194,7 @@ export const createSatelliteAgent = (ctx, options) => {
         });
       }
 
-      await heartbeat(ctx, client);
+      await heartbeat(ctx, client, log);
       failures = 0;
 
       return true;

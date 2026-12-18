@@ -58,8 +58,9 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 each account.
 
 `doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels,
-accounts, passkey origins, file permissions and disk space. It fails when the orchestrator, swarm or
-reviewer agent CLI is missing on a node that fills that role (a satellite never runs the
+accounts, passkey origins, file permissions and disk space, and says how many jobs this node runs at
+once and which setting decides it ([capacity](cluster.md#capacity)). It fails when the orchestrator,
+swarm or reviewer agent CLI is missing on a node that fills that role (a satellite never runs the
 orchestrator, and a node with capacity 0 runs no jobs), or when the executor leases no jobs, and
 prints the reason. A logged-out CLI warns only where it fills one of those roles on this node, and
 otherwise reads "not needed on this node". On Linux it runs bubblewrap, Codex's sandbox, as the user

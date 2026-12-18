@@ -1,3 +1,5 @@
+import { jobTotal } from '#executor/capacity.mjs';
+
 import { agentChecks } from './agents.mjs';
 import { daemonChecks } from './daemon.mjs';
 import {
@@ -25,6 +27,21 @@ import { webauthnCheck } from './webauthn.mjs';
  */
 
 /**
+ * How many jobs this node runs at once before runner slots take theirs, as
+ * the login rule counts it, from its executor.
+ *
+ * @param {any} executor - `GET /executor`, or null
+ * @returns {number | null} The capacity, or null when unknown
+ */
+const nodeCapacity = executor => {
+  if (executor?.jobCapacity) {
+    return jobTotal(executor.jobCapacity);
+  }
+
+  return executor?.capacity ?? null;
+};
+
+/**
  * Runs every check of this installation, in a fixed order: the platform, the
  * config and its files, the daemon and its store, the agent CLIs, what the
  * daemon reports, and the passkey origins. Never throws: each failure becomes
@@ -46,7 +63,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   }
 
   const daemon = await daemonChecks(client, config);
-  const capacity = daemon.runtime.executor?.capacity ?? null;
+  const capacity = nodeCapacity(daemon.runtime.executor);
   const agents = await agentChecks(daemon.settings, env, {
     home: config?.home ?? null,
     accounts: daemon.runtime.accounts,

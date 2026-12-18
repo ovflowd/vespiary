@@ -104,7 +104,10 @@ describe('node and provider views', () => {
       env: { VESPIARY_SOCKET: d.socket },
     });
     assert.equal(table.code, 0, table.stderr);
-    assert.match(table.stdout, /Agent CLIs on node .+, capacity \d+\)/);
+    assert.match(
+      table.stdout,
+      /Agent CLIs on node .+\), capacity \d+ \(swarm\.maxConcurrentJobs\)/
+    );
   });
 
   it('shows the executor and the metrics overview', async () => {

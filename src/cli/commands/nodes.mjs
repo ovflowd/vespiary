@@ -1,5 +1,6 @@
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
+import { jobCapacityText } from '#executor/capacity.mjs';
 
 import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
 import { SAMPLE_COLUMNS } from '../columns.mjs';
@@ -39,6 +40,18 @@ const tunnelCell = row => {
   return row.tunnel.connected ? 'up' : 'down';
 };
 
+/**
+ * The capacity column: the job limit a node applies and where it comes from,
+ * or the configured capacity from a daemon too old to say.
+ *
+ * @param {any} row - The node
+ * @returns {string} Such as `2 (cluster.capacity)`
+ */
+const capacityCell = row =>
+  row.jobCapacity
+    ? jobCapacityText(row.jobCapacity)
+    : String(row.capacity ?? '-');
+
 /** @type {Column[]} */
 const NODE_COLUMNS = [
   { key: 'id' },
@@ -47,7 +60,7 @@ const NODE_COLUMNS = [
   { key: 'health' },
   { key: 'leader', get: leaderCell },
   { key: 'running', align: 'right' },
-  { key: 'capacity', align: 'right' },
+  { key: 'capacity', get: capacityCell },
   { key: 'draining', format: 'yesNo' },
   { key: 'capabilities' },
   { key: 'tunnel', get: tunnelCell },

@@ -1019,6 +1019,15 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
       'number',
       'each node counts the jobs it holds'
     );
+    // No cluster.capacity: swarm.maxConcurrentJobs, whatever it is now.
+    const { limit, source, settings } = node.jobCapacity;
+    assert.equal(source, 'settings');
+    assert.equal(limit, settings);
+    const table = await ok(['nodes', 'ls']);
+    assert.match(
+      table.stdout,
+      new RegExp(` ${limit} \\(swarm\\.maxConcurrentJobs\\) `)
+    );
     const shown = await json(['nodes', 'show', node.id]);
     assert.equal(shown.id, node.id);
     await ok(['nodes', 'drain', node.id]);

@@ -72,6 +72,19 @@ posts an alert to the chat groups, and another when it comes back. A node with n
 `runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert. `vespiary nodes ls`, or the
 dashboard's Nodes page, shows each node's health, capacity and running jobs, and which one leads.
 
+### Capacity
+
+A node runs at most its own `cluster.capacity` jobs at once (`init --capacity`,
+`VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
+sets none, less the [runner slots](runners.md) running on it. A node without `agents` runs none.
+Members share their settings; a satellite reads its own, not the primary's, and reports its limit
+in its heartbeat. `vespiary nodes ls`, the dashboard, `vespiary executor`, `vespiary providers` and
+`vespiary doctor` show the limit that applies and where it comes from, as in
+`2 (cluster.capacity)`, `3 (swarm.maxConcurrentJobs)` or `0 (swarm.maxConcurrentJobs, paused)`;
+the JSON has them as `jobCapacity`. A satellite older than this release reports nothing, so the
+primary knows its limit only when its `cluster.capacity` is set. When an admin switches `agents` off
+for a satellite, the primary shows 0 at once, before the satellite's next heartbeat says so.
+
 To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new. The
 drain is stored, so it lasts through restarts of the node and of the primary until you undrain it.
 

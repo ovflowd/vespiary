@@ -30,7 +30,7 @@ cluster:
   nodeToken: null # satellite: a node token, as env:NAME or file:/path
   transport: tunnel # satellite: tunnel (default) or https (polling only)
   labels: [] # job labels this node accepts
-  capacity: null # jobs at once on this node; null = swarm.maxConcurrentJobs
+  capacity: null # jobs at once on this node; null = swarm.maxConcurrentJobs (cluster.md#capacity)
   gpuCapacity: 1 # jobs with the gpu label at once on this node
   capabilities: null # agents, runners, files; null = [agents]; first start only
 executor:
