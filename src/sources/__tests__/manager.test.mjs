@@ -79,9 +79,16 @@ describe('sources manager', () => {
    * @param {string} base - The snapshot commit it starts from
    * @param {{ id: string, text: string }} change - The branch suffix and
    * the new content
+   * @param {{ deps: SourcesDeps, propose: typeof proposeWrite }} [node] - The
+   * node the job ran on, and its write-back module
    * @returns {Promise<import('../types.d.ts').SourceWrite>} The write
    */
-  const proposeJob = async (project, base, { id, text }) => {
+  const proposeJob = async (
+    project,
+    base,
+    { id, text },
+    node = { deps, propose: proposeWrite }
+  ) => {
     const repoDir = t.paths.repo(project.name);
     const worktree = join(t.paths.home, `wt-${id}`);
     await git.run(['worktree', 'add', '-b', `vespiary/${id}`, worktree, base], {
@@ -94,7 +101,7 @@ describe('sources manager', () => {
       { project: project.name, title: id, prompt: 'p' },
       { by: 'test' }
     );
-    const write = await proposeWrite(deps, {
+    const write = await node.propose(node.deps, {
       project,
       jobId: queued.id,
       title: id,
@@ -284,6 +291,56 @@ describe('sources manager', () => {
     assert.equal(alerts.length, 1, 'the conflict is not silent');
     assert.equal(alerts[0]?.data.kind, 'source.write_conflict');
     assert.match(String(alerts[0]?.data.text), /index\.html/);
+  });
+
+  it('applies writes of one project one at a time across nodes too', async () => {
+    await pin();
+    const project = await t.services.projects.create({
+      name: 'site',
+      sourceKind: 'sftp',
+      remote: 'web',
+      source: 'www',
+    });
+    const snapshot = await refreshSnapshot(deps, project);
+    // Another member of the cluster: a process of its own, so a lock of its
+    // own; only the store is shared.
+    const other = /** @type {typeof import('../write-back.mjs')} */ (
+      await import(new URL('../write-back.mjs?node=b', import.meta.url).href)
+    );
+    const otherDeps = { ...deps, nodeId: 'node-b' };
+    const first = await proposeJob(project, snapshot.commit, {
+      id: 'a',
+      text: 'from a\n',
+    });
+    const second = await proposeJob(
+      project,
+      snapshot.commit,
+      { id: 'b', text: 'from b\n' },
+      { deps: otherDeps, propose: other.proposeWrite }
+    );
+    assert.equal(second.nodeId, 'node-b');
+    await approve(first);
+    await approve(second);
+
+    const together = await Promise.all([
+      settleWrites(deps),
+      other.settleWrites(otherDeps),
+    ]);
+    // The node that found the lease taken tries again on its next sweep.
+    const after = await Promise.all([
+      settleWrites(deps),
+      other.settleWrites(otherDeps),
+    ]);
+    const settled = [...together.flat(), ...after.flat()];
+    assert.deepEqual(settled.map(write => write.state).toSorted(), [
+      'applied',
+      'conflict',
+    ]);
+    const won = settled.find(write => write.state === 'applied');
+    const now = await readFile(join(server.dir, 'www', 'index.html'), 'utf8');
+    assert.equal(now, won?.id === first.id ? 'from a\n' : 'from b\n');
+    const lease = await t.services.leases.get(`source-write:${project.id}`);
+    assert.equal(lease?.expiresAt, 0, 'the lease is given back');
   });
 
   it('closes the pending writes of a removed project', async () => {

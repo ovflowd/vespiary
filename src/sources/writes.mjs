@@ -29,7 +29,7 @@ import { transportOf } from './transports.mjs';
 const SYMLINK_MODE = '120000';
 const GITLINK_MODE = '160000';
 const EXECUTABLE_MODE = '100755';
-const HIDDEN = 'under a link or special file on the remote';
+const HIDDEN = 'at or under something the snapshot left out';
 
 /**
  * Parses `git diff --raw -z` output into changes.
@@ -74,8 +74,9 @@ const notWritten = (entry, { smb, hidden }) => {
     return 'submodule';
   }
 
-  // A remote link or device the snapshot left out: a file "added" under or
-  // over it would go wherever it points.
+  // A remote link, device or unreadable file the snapshot left out: a file
+  // "added" under or over it would go wherever it points, or replace a file
+  // nobody compared.
   if (atOrUnder(entry.path, hidden)) {
     return HIDDEN;
   }
@@ -132,33 +133,28 @@ export const changeSet = async (git, repoDir, range) => {
 };
 
 /**
- * The mode a modified file gets: the remote's, with the execute bits the job
- * turned on or off. Turned on, execute follows each read bit, as
- * `chmod +x` would under a usual umask.
+ * The mode a modified file gets when the job turned its execute bits on or
+ * off: the remote's, with execute following each read bit, as `chmod +x`
+ * does under a usual umask, or without any execute bit.
  *
  * @param {number} remote - The remote file's mode
- * @param {{ before: string | undefined, after: string }} git - Its git mode
- * in the snapshot and in the job's commit
+ * @param {string} after - Its git mode in the job's commit
  * @returns {number} The mode
  */
-const keptMode = (remote, git) => {
-  if (git.before === undefined || git.before === git.after) {
-    return remote;
-  }
-
-  return git.after === EXECUTABLE_MODE
+const executeMode = (remote, after) =>
+  after === EXECUTABLE_MODE
     ? remote | ((remote & 0o444) >> 2)
     : remote & ~0o111;
-};
 
 /**
  * Reads the job's version of each added or modified file out of git into a
- * private folder, under flat names.
+ * private folder, under flat names. A modified file is written over in
+ * place and keeps its mode, unless the job turned execute on or off.
  *
  * @param {ApplyInput} input - The repository, the write and git
  * @param {string} dir - The folder
  * @param {Map<string, number>} modes - The remote's mode of each modified
- * file, which the new copy keeps
+ * file, where the transport can tell
  * @returns {Promise<WriteOp[]>} The operations, puts then deletes
  */
 const stageFiles = async (input, dir, modes) => {
@@ -188,24 +184,20 @@ const stageFiles = async (input, dir, modes) => {
     const content = await git.blob(repoDir, blob.id);
     // sftp and scp give a new remote file the local file's mode, less the
     // server's umask, as any upload would: the git mode keeps an
-    // executable executable.
+    // executable executable. A file that exists keeps its own.
     const fresh = blob.mode === EXECUTABLE_MODE ? 0o755 : 0o644;
     await writeFile(local, content, { mode: fresh, flag: 'wx' });
     await chmod(local, fresh);
     const remote = modes.get(change.path);
+    const was = before.get(change.path)?.mode;
 
     ops.push({
       action: 'put',
       path: change.path,
       local,
-      ...(remote === undefined
+      ...(remote === undefined || was === undefined || was === blob.mode
         ? {}
-        : {
-            mode: keptMode(remote, {
-              before: before.get(change.path)?.mode,
-              after: blob.mode,
-            }),
-          }),
+        : { mode: executeMode(remote, blob.mode) }),
     });
   }
 
@@ -221,10 +213,10 @@ const stageFiles = async (input, dir, modes) => {
 /**
  * Writes an approved change set back to its remote. The remote is read again
  * first: a file changed there since the snapshot, or a link where the job
- * writes, is a conflict, and then nothing is written. Every file goes to a
- * temporary name beside its target, then all are renamed into place, then
- * the deletes run; a modified file keeps its mode. A failure while files are
- * being renamed can still leave part of the write in place.
+ * writes, is a conflict, and then nothing is written. Every file is written
+ * over in place, so it keeps its owner, group, mode and ACLs, then the
+ * deletes run; a failed upload deletes nothing, but can leave the files
+ * before it written.
  *
  * @param {ApplyInput} input - The remote, credentials, tools, git, the
  * snapshot repository and the approved write

@@ -1,9 +1,13 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { createKeyedLocks } from '#core/schedule.mjs';
-import { collapseWhitespace } from '#core/text.mjs';
+import { createKeyedLocks, every } from '#core/schedule.mjs';
+import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 
-import { APPLYING_STALE_MS } from './constants.mjs';
+import {
+  APPLYING_STALE_MS,
+  WRITE_LEASE_MS,
+  WRITE_LEASE_PREFIX,
+} from './constants.mjs';
 import {
   alertOnHostKey,
   projectRemote,
@@ -28,12 +32,14 @@ import { applyWrite, changeSet } from './writes.mjs';
 const APPROVAL_TIMEOUT_SEC = 86_400;
 const SUMMARY_MAX = 2000;
 const TITLE_CHARS = 120;
-const HEADING_CHARS = 600;
+const WHERE_CHARS = 200;
+const WHERE_HEAD = 60;
 const ALERT_PATHS = 5;
 
 // One write per project at a time, from its conflict check to its new
 // snapshot: two approved writes checked side by side could both pass, and
-// the later one would overwrite the earlier one's change.
+// the later one would overwrite the earlier one's change. This lock keeps
+// this node's own sweeps apart; a lease in the store keeps nodes apart.
 const applying = createKeyedLocks();
 
 /**
@@ -56,23 +62,36 @@ const sameTarget = (write, remote) => {
 };
 
 /**
+ * A remote and folder short enough for an approval's first line: a long one
+ * keeps its start, with the remote's name, and its end, the folder itself.
+ *
+ * @param {string} where - `remote:folder`
+ * @returns {string} It, or its start and end around `…`
+ */
+const shortWhere = where =>
+  where.length > WHERE_CHARS
+    ? `${where.slice(0, WHERE_HEAD)}…${where.slice(where.length - (WHERE_CHARS - WHERE_HEAD - 1))}`
+    : where;
+
+/**
  * The first line of a write's approval: where it goes, for which job. The
  * folder and the title are shown as code: neither may turn into a link or
- * formatting in the dashboard or a chat.
+ * formatting in the dashboard or a chat. Each is cut before it is wrapped,
+ * never after: a cut through a code span would leave it open, and the
+ * change list after it would read as Markdown.
  *
  * @param {FileRemote} remote - The remote
  * @param {{ project: Project, jobId: string, title: string }} job - The
  * project, the job and its title
  * @returns {string} The heading
  */
-const approvalHeading = (remote, { project, jobId, title }) => {
-  const where = `${remote.name}:${project.source === '.' ? '' : project.source}`;
-  const shortTitle = collapseWhitespace(title).slice(0, TITLE_CHARS);
-
-  return `Write back to ${codeSpan(where)} for project ${project.name} (job ${jobId}, ${codeSpan(shortTitle)})`.slice(
-    0,
-    HEADING_CHARS
+export const approvalHeading = (remote, { project, jobId, title }) => {
+  const where = shortWhere(
+    `${remote.name}:${project.source === '.' ? '' : project.source}`
   );
+  const shortTitle = truncate(collapseWhitespace(title), TITLE_CHARS);
+
+  return `Write back to ${codeSpan(where)} for project ${project.name} (job ${jobId}, ${codeSpan(shortTitle)})`;
 };
 
 /**
@@ -351,8 +370,65 @@ const applyOne = async (deps, write) => {
 };
 
 /**
+ * Runs `task` while this node holds the store lease on a project's writes,
+ * renewed as long as it runs, so two nodes of a cluster never apply writes
+ * of one project side by side. Without the lease nothing runs: another node
+ * is writing, and a later sweep tries again.
+ *
+ * @template T
+ * @param {SourcesDeps} deps - The services, logger and node id
+ * @param {string} projectId - The project
+ * @param {() => Promise<T>} task - The work
+ * @returns {Promise<T | null>} What `task` returns, or null without the
+ * lease
+ */
+const withWriteLease = async (deps, projectId, task) => {
+  const { leases } = deps.services;
+  const name = `${WRITE_LEASE_PREFIX}${projectId}`;
+  const taken = await leases.acquire(name, deps.nodeId, WRITE_LEASE_MS);
+
+  if (!taken.acquired || !taken.lease) {
+    return null;
+  }
+
+  const { epoch } = taken.lease;
+  const renewal = every(
+    WRITE_LEASE_MS / 3,
+    async () => {
+      const held = await leases.renew(name, deps.nodeId, epoch, WRITE_LEASE_MS);
+
+      if (!held) {
+        deps.log.warn({ projectId }, 'the lease on a source write was lost');
+      }
+    },
+    error =>
+      deps.log.warn(
+        { err: error, projectId },
+        'renewing the lease on a source write failed'
+      )
+  );
+
+  try {
+    return await task();
+  } finally {
+    clearInterval(renewal);
+
+    try {
+      await leases.release(name, deps.nodeId, epoch);
+    } catch (error) {
+      // It runs out on its own; the write's outcome is what matters here.
+      deps.log.warn(
+        { err: error, projectId },
+        'releasing the lease on a source write failed'
+      );
+    }
+  }
+};
+
+/**
  * Settles one write by its approval: still pending, nothing; denied or
- * expired, closed; approved, claimed and applied.
+ * expired, closed; approved, claimed and applied, unless another node is
+ * applying a write of the same project, when it waits for a later sweep.
  *
  * @param {SourcesDeps} deps - Services, paths, tools, git, clock and node id
  * @param {SourceWrite} write - A `pending` or `applying` write
@@ -381,17 +457,19 @@ const settleOne = async (deps, write) => {
     });
   }
 
-  return applying.run(write.projectId, async () => {
-    const claimed = await services.sourceWrites.transition(write.id, {
-      from: [write.state],
-      to: 'applying',
-      ...(write.state === 'applying'
-        ? { before: deps.clock.now() - APPLYING_STALE_MS }
-        : {}),
-    });
+  return applying.run(write.projectId, () =>
+    withWriteLease(deps, write.projectId, async () => {
+      const claimed = await services.sourceWrites.transition(write.id, {
+        from: [write.state],
+        to: 'applying',
+        ...(write.state === 'applying'
+          ? { before: deps.clock.now() - APPLYING_STALE_MS }
+          : {}),
+      });
 
-    return applyOne(deps, claimed);
-  });
+      return applyOne(deps, claimed);
+    })
+  );
 };
 
 /**

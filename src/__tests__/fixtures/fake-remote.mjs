@@ -8,6 +8,8 @@ import { execFileSync } from 'node:child_process';
 //   FAKE_PASSWORD     the password a password login or the Samba auth file must give
 //   FAKE_REMOTE_LOG   file each call's tool, argv and environment names are appended to, as JSON lines
 //   FAKE_REMOTE_FAIL  a tool name that fails with a plain error
+//   FAKE_REMOTE_LOCKED a JSON list of server paths smbclient may not open, as a file another user
+//                     owns or a Windows server holds open
 import {
   appendFileSync,
   chmodSync,
@@ -19,8 +21,10 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -68,6 +72,25 @@ const server = path => {
   }
 
   return full;
+};
+
+/**
+ * Uploads a file as sftp and scp do without `-p`: over an existing file in
+ * place, which keeps its mode, owner and links; a new file gets the local
+ * file's mode, less the umask.
+ *
+ * @param {string} from - The local file
+ * @param {string} to - The server file
+ * @returns {void}
+ */
+const upload = (from, to) => {
+  const data = readFileSync(from);
+
+  if (existsSync(to)) {
+    writeFileSync(to, data);
+  } else {
+    writeFileSync(to, data, { mode: lstatSync(from).mode & 0o777 });
+  }
 };
 
 /**
@@ -291,7 +314,7 @@ const sftpCommand = line => {
         Number.parseInt(String(operands[0]), 8)
       );
     } else if (command === 'put') {
-      cpSync(String(operands[0]), server(String(operands[1])));
+      upload(String(operands[0]), server(String(operands[1])));
     } else if (command === 'rename') {
       renameSync(server(String(operands[0])), server(String(operands[1])));
     } else if (command === 'rm') {
@@ -351,6 +374,12 @@ const scp = () => {
   const [from = '', to = ''] = operands;
   const source = remotePath(from);
   const target = remotePath(to);
+
+  if (target !== null && !args.includes('-r')) {
+    upload(from, server(target));
+
+    return;
+  }
 
   cpSync(
     source === null ? from : server(source),
@@ -435,7 +464,10 @@ const shellCommand = argv => {
   const operands = rest.filter(word => !word.startsWith('-'));
 
   if (command === 'ls') {
-    shellList(rest.includes('-ld'), operands);
+    shellList(
+      rest.some(word => /^-[a-z]*d/u.test(word)),
+      operands
+    );
   } else if (command === 'chmod') {
     chmodSync(
       server(String(operands[1])),
@@ -503,6 +535,150 @@ const keyscan = () => {
 };
 
 /**
+ * Whether smbclient may not open a server file (FAKE_REMOTE_LOCKED).
+ *
+ * @param {string} full - The local path, links and all
+ * @returns {boolean} True when it is locked
+ */
+const isLocked = full => {
+  /** @type {string[]} */
+  const locked = env.FAKE_REMOTE_LOCKED
+    ? JSON.parse(env.FAKE_REMOTE_LOCKED)
+    : [];
+
+  try {
+    return locked.includes(relative(realpathSync(root), realpathSync(full)));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where a share path leads once Samba followed its links, or null when that
+ * is outside the share (`wide links = no`) or nowhere.
+ *
+ * @param {string} full - The local path
+ * @returns {string | null} The real local path
+ */
+const insideShare = full => {
+  try {
+    const real = realpathSync(full);
+
+    return relative(realpathSync(root), real).startsWith('..') ? null : real;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A share path as smbclient prints it: from the share's top, `\` separated.
+ *
+ * @param {string} base - The folder `-D` chose
+ * @param {string} path - The path under it, `\` or `/` separated
+ * @returns {string} `\folder\path`
+ */
+const dosPath = (base, path) =>
+  `\\${[base, path]
+    .filter(part => part && part !== '.')
+    .join('\\')
+    .replaceAll('/', '\\')}`;
+
+/**
+ * Appends a share folder to a tar as smbclient does: Samba follows every
+ * link inside the share and hides the others, and a file it may not open is
+ * left out with an error on stdout.
+ *
+ * @param {Buffer[]} out - The archive's blocks
+ * @param {string} dir - The local folder, links followed
+ * @param {{ prefix: string, base: string, path: string }} at - Its name in
+ * the archive, the folder `-D` chose and its path under it
+ * @returns {void}
+ */
+const smbTar = (out, dir, at) => {
+  for (const name of readdirSync(dir).toSorted()) {
+    const real = insideShare(join(dir, name));
+    const path = at.path ? `${at.path}/${name}` : name;
+    const named = `${at.prefix}/${name}`;
+
+    if (real === null) {
+      continue;
+    }
+
+    if (statSync(real).isDirectory()) {
+      out.push(tarHeader({ name: `${named}/`, size: 0, type: '5' }));
+      smbTar(out, real, { ...at, prefix: named, path });
+    } else if (isLocked(real)) {
+      process.stdout.write(
+        `NT_STATUS_ACCESS_DENIED opening remote file ${dosPath(at.base, path)}\n`
+      );
+    } else {
+      const data = readFileSync(real);
+      out.push(
+        tarHeader({ name: named, size: data.length, type: '0', mode: 0o644 })
+      );
+      out.push(data, Buffer.alloc((512 - (data.length % 512)) % 512));
+    }
+  }
+};
+
+/**
+ * smbclient's `readlink`: the target of a link the path itself is, the
+ * folders above it followed as the server does.
+ *
+ * @param {string} base - The folder `-D` chose
+ * @param {string} path - The `\` path asked
+ * @param {string} full - Its local path
+ * @returns {void}
+ */
+const smbReadlink = (base, path, full) => {
+  const shown = dosPath(base, path);
+  const info = lstatSync(full, { throwIfNoEntry: false });
+
+  if (!info) {
+    process.stdout.write(
+      `NT_STATUS_OBJECT_NAME_NOT_FOUND readlink on file ${shown}\n`
+    );
+  } else if (isLocked(full)) {
+    process.stdout.write(`NT_STATUS_ACCESS_DENIED readlink on file ${shown}\n`);
+  } else if (info.isSymbolicLink()) {
+    process.stdout.write(`${shown} -> ${readlinkSync(full)}\n`);
+  } else {
+    process.stdout.write(
+      `NT_STATUS_NOT_A_REPARSE_POINT readlink on file ${shown}\n`
+    );
+  }
+};
+
+/**
+ * smbclient's `allinfo`, as far as Vespiary reads it: the attributes of
+ * what the path leads to, links followed.
+ *
+ * @param {string} base - The folder `-D` chose
+ * @param {string} path - The `\` path asked
+ * @param {string} full - Its local path
+ * @returns {void}
+ */
+const smbAllinfo = (base, path, full) => {
+  const real = insideShare(full);
+
+  if (real === null) {
+    const status = existsSync(dirname(full))
+      ? 'NT_STATUS_OBJECT_NAME_NOT_FOUND'
+      : 'NT_STATUS_OBJECT_PATH_NOT_FOUND';
+    process.stdout.write(
+      `${status} getting alt name for ${dosPath(base, path)}\n`
+    );
+
+    return;
+  }
+
+  const folder = statSync(real).isDirectory();
+  process.stdout.write(
+    `altname: ${real.split('/').pop()}\ncreate_time:    Thu Dec 17 12:00:00 2026 UTC\nattributes: ${folder ? 'D (10)' : 'A (20)'}\n${folder ? '' : 'stream: [::$DATA], 1 bytes\n'}`
+  );
+};
+
+/**
  * Runs one smbclient command read from stdin.
  *
  * @param {string} base - The folder `-D` chose, on the server
@@ -525,11 +701,23 @@ const smbCommand = (base, line) => {
       const folder = dirname(at(operands[0]));
 
       for (const name of readdirSync(folder).toSorted()) {
-        const info = lstatSync(join(folder, name));
-        process.stdout.write(
-          `  ${name.padEnd(36)} ${info.isDirectory() ? 'D' : 'A'} ${String(info.size).padStart(8)}  Thu Dec 17 12:00:00 2026\n`
-        );
+        const real = insideShare(join(folder, name));
+
+        if (real !== null) {
+          const info = statSync(real);
+          process.stdout.write(
+            `  ${name.padEnd(36)} ${info.isDirectory() ? 'D' : 'A'} ${String(info.size).padStart(8)}  Thu Dec 17 12:00:00 2026\n`
+          );
+        }
       }
+    } else if (command === 'readlink') {
+      smbReadlink(base, String(operands[0]), at(operands[0]));
+    } else if (command === 'allinfo') {
+      smbAllinfo(base, String(operands[0]), at(operands[0]));
+    } else if (command === 'pwd') {
+      process.stdout.write(
+        `Current directory is \\\\files.example\\docs${dosPath(base, '')}\\\n`
+      );
     } else if (command === 'mkdir') {
       if (existsSync(at(operands[0]))) {
         process.stdout.write(
@@ -540,8 +728,6 @@ const smbCommand = (base, line) => {
       }
     } else if (command === 'put') {
       writeFileSync(at(operands[1]), readFileSync(String(operands[0])));
-    } else if (command === 'rename') {
-      renameSync(at(operands[0]), at(operands[1]));
     } else if (command === 'del') {
       rmSync(at(operands[0]));
     } else if (command !== 'exit') {
@@ -580,11 +766,11 @@ const smbclient = () => {
     const out = [];
     // Like smbclient's clitar.c: entries are named from the share's top
     // (`./<-D folder>/name`), not from the folder `-D` moved to.
-    tarFolder(
-      out,
-      server(base),
-      base === '.' ? '.' : `./${base.replaceAll('\\', '/')}`
-    );
+    smbTar(out, server(base), {
+      prefix: base === '.' ? '.' : `./${base.replaceAll('\\', '/')}`,
+      base,
+      path: '',
+    });
     out.push(Buffer.alloc(1024));
     writeFileSync(String(args[t + 1]), Buffer.concat(out));
 
@@ -592,6 +778,7 @@ const smbclient = () => {
   }
 
   const input = readFileSync(0, 'utf8');
+  process.stdout.write('Try "help" to get a list of possible commands.\n');
 
   for (const line of input.split('\n').filter(Boolean)) {
     smbCommand(base, line);

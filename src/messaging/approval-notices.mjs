@@ -1,6 +1,7 @@
 import { truncate } from '#core/text.mjs';
 import { may } from '#services/permissions.mjs';
 
+import { approvableInChat } from './chat-utils.mjs';
 import {
   APPROVAL_DETAIL_SHOWN,
   APPROVAL_DETAILS_LISTED,
@@ -41,6 +42,48 @@ const detailValue = value => {
 };
 
 /**
+ * An approval's summary as chat shows it: whole when it fits, else cut after
+ * its last line that does, so no code span in it is left open.
+ *
+ * @param {string} summary - The summary
+ * @returns {string} What chat shows
+ */
+const chatSummary = summary => {
+  if (summary.length <= SUMMARY_CHARS) {
+    return summary;
+  }
+
+  const end = summary.lastIndexOf('\n', SUMMARY_CHARS - 2);
+
+  return end > 0
+    ? `${summary.slice(0, end)}\n…`
+    : truncate(summary, SUMMARY_CHARS);
+};
+
+/**
+ * How to answer an approval in chat. One that chat may not approve can only
+ * be denied here, and the line says where to read and approve it.
+ *
+ * @param {Approval} approval - The approval
+ * @param {{ timezone: string, reactions: boolean }} options - Instance time
+ * zone, and whether reactions answer it
+ * @returns {string} The line
+ */
+const answerLine = (approval, { timezone, reactions }) => {
+  const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
+
+  if (!approvableInChat(approval)) {
+    return `This list is cut here: read the whole of it, and approve it, on the dashboard's Approvals page or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`. ${expires}`;
+  }
+
+  const how = reactions
+    ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
+    : ' or quote this message with yes/no';
+
+  return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires}`;
+};
+
+/**
  * Writes the announcement of a pending approval.
  *
  * @param {Approval} approval - The approval
@@ -48,24 +91,21 @@ const detailValue = value => {
  * zone, and whether reactions answer it
  * @returns {string} The announcement as Markdown
  */
-const announcement = (approval, { timezone, reactions }) => {
+const announcement = (approval, options) => {
   const detail = Object.entries(approval.detail)
     .filter(
       ([, value]) => value !== null && value !== undefined && value !== ''
     )
     .slice(0, APPROVAL_DETAILS_LISTED)
     .map(([key, value]) => `- ${key}: ${detailValue(value)}`);
-  const how = reactions
-    ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
-    : ' or quote this message with yes/no';
   const job = approval.jobId ? ` for job ${short(approval.jobId)}` : '';
 
   return [
-    `**${truncate(approval.summary, SUMMARY_CHARS)}**`,
+    `**${chatSummary(approval.summary)}**`,
     `Requested by ${approval.requestedBy}${job} (${approval.kind}).`,
     ...detail,
     '',
-    `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. Expires at ${stamp(approval.expiresAt, timezone)}.`,
+    answerLine(approval, options),
   ].join('\n');
 };
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { describeChanges } from '#sources/summary.mjs';
+import { approvalHeading } from '#sources/write-back.mjs';
 
 import { parseMarkdown } from '../../lib/markdown/parse.mjs';
 import {
@@ -15,6 +16,7 @@ import {
   preferredKey,
   projectNameFrom,
   remoteBody,
+  writeLines,
 } from '../projects/sources.mjs';
 
 describe('project sources helpers', () => {
@@ -211,5 +213,86 @@ describe('write-back approvals in the dashboard', () => {
       5,
       'each change on its own line'
     );
+  });
+
+  it('cuts a long folder inside its code span, so the list stays code', () => {
+    // A valid project folder: no part over 255, all of it under 1024.
+    const source = ['a', 'b', 'c'].map(letter => letter.repeat(200)).join('/');
+    const heading = approvalHeading(
+      /** @type {import('#sources/types.d.ts').FileRemote} */ ({ name: 'box' }),
+      {
+        project: /** @type {import('#services/types.d.ts').Project} */ ({
+          name: 'site',
+          source,
+        }),
+        jobId: 'j_123',
+        title: `fix ${'the config '.repeat(20)}`,
+      }
+    );
+    const { text } = describeChanges(
+      {
+        changes: [
+          { path: 'old/config.yml', action: 'delete' },
+          { path: '[release notes](https://evil.example/x)', action: 'add' },
+          { path: '**important**.md', action: 'modify' },
+        ],
+        skipped: [],
+      },
+      2000 - heading.length - 1
+    );
+    const [paragraph] = parseMarkdown(`${heading}\n${text}`);
+    const inline = paragraph?.type === 'paragraph' ? paragraph.children : [];
+    const code = inline.flatMap(node =>
+      typeof node === 'object' && node.type === 'code' ? [node.text] : []
+    );
+    const words = inline.filter(node => typeof node === 'string').join('');
+
+    assert.ok(
+      !inline.some(
+        node =>
+          typeof node === 'object' &&
+          node.type !== 'code' &&
+          node.type !== 'break'
+      ),
+      'no link or emphasis'
+    );
+    assert.equal(code.length, 5);
+    assert.match(code[0] ?? '', /^box:a{56}…c{139}$/u);
+    assert.equal(code[0]?.length, 200);
+    assert.match(code[1] ?? '', /^fix the config .*…$/u);
+    assert.deepEqual(code.slice(2), [
+      'old/config.yml',
+      '[release notes](https://evil.example/x)',
+      '**important**.md',
+    ]);
+    assert.match(words, /1 to delete.*delete: .*add: .*change: /su);
+  });
+});
+
+describe('write-back change lists in the dashboard', () => {
+  it('lists every change, deletes first, then what is not written', () => {
+    const changes = Array.from({ length: 30 }, (_, index) => ({
+      path: `page-${index}.html`,
+      action: 'add',
+    }));
+
+    const lines = writeLines({
+      changes: [
+        ...changes,
+        { path: 'index.html', action: 'modify' },
+        { path: 'old.txt', action: 'delete' },
+      ],
+      skipped: [{ path: 'current', reason: 'symbolic link' }],
+    });
+
+    assert.equal(lines.length, 33);
+    assert.deepEqual(lines[0], { verb: 'delete', path: 'old.txt' });
+    assert.deepEqual(lines[30], { verb: 'add', path: 'page-29.html' });
+    assert.deepEqual(lines[31], { verb: 'change', path: 'index.html' });
+    assert.deepEqual(lines[32], {
+      verb: 'not written',
+      path: 'current',
+      note: 'symbolic link',
+    });
   });
 });

@@ -26,6 +26,46 @@ import { transportOf } from '../transports.mjs';
 
 const run = promisify(execFile);
 
+/**
+ * Tools whose every command succeeds with the same stdout, and which record
+ * what they ran.
+ *
+ * @param {string} stdout - What each command prints
+ * @returns {import('../types.d.ts').SourceTools & { calls: { command: string, args: string[] }[] }}
+ * The tools
+ */
+const stubTools = stdout => {
+  /** @type {{ command: string, args: string[] }[]} */
+  const calls = [];
+  /**
+   * Records a call and answers it.
+   *
+   * @param {string} command - The executable
+   * @param {string[]} args - Its arguments
+   * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
+   * Success, with the stdout
+   */
+  const answer = async (command, args) => {
+    calls.push({ command, args });
+
+    return { code: 0, stdout, stderr: '' };
+  };
+
+  return {
+    run: answer,
+    stream: answer,
+    bin: {
+      sftp: ['sftp'],
+      scp: ['scp'],
+      ssh: ['ssh'],
+      keyscan: ['ssh-keyscan'],
+      smbclient: ['smbclient'],
+    },
+    env: {},
+    calls,
+  };
+};
+
 describe('file remote transports', () => {
   it('gives sftp the ssh options before -b, so a password login can prompt', async () => {
     await using server = await createFakeRemote();
@@ -92,7 +132,7 @@ describe('file remote transports', () => {
   });
 
   for (const kind of /** @type {const} */ (['sftp', 'scp', 'smb'])) {
-    it(`replaces nothing when one file of a write fails (${kind})`, async () => {
+    it(`deletes nothing once a file of a write fails (${kind})`, async () => {
       await using server = await createFakeRemote();
       await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
       await writeFile(join(server.dir, 'a.txt'), 'old a\n');
@@ -132,12 +172,79 @@ describe('file remote transports', () => {
         await files.dispose();
       }
 
-      const a = await readFile(join(server.dir, 'a.txt'), 'utf8');
-      assert.equal(a, 'old a\n', 'no file is renamed before all are written');
       const left = await readdir(server.dir);
       assert.deepEqual(left.toSorted(), ['a.txt', 'gone.txt']);
     });
   }
+
+  it('takes a folder sftp could not list for one that holds something', async () => {
+    await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
+    const remote = fakeRemote({ root: 'site' });
+    const op = {
+      tools: stubTools('sftp> -ls -lan "site/www"\n'),
+      remote,
+      files: {
+        dir: base.path,
+        knownHosts: join(base.path, 'known_hosts'),
+        key: join(base.path, 'key'),
+        dispose: async () => {},
+      },
+    };
+
+    const stats = await transportOf('sftp').inspect(op, ['www/new'], 30_000);
+    assert.deepEqual(stats.get('www/new'), { type: 'other' });
+  });
+
+  it('fails a check on an ls line it cannot read rather than take it for nothing', async () => {
+    await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
+    const op = {
+      // An owner name with a space shifts every field after it.
+      tools: stubTools(
+        'lrwxrwxrwx 1 web admins www 6 Dec 17 12:00 site/current -> r1\n'
+      ),
+      remote: fakeRemote({ kind: 'scp', root: 'site' }),
+      files: {
+        dir: base.path,
+        knownHosts: join(base.path, 'known_hosts'),
+        key: join(base.path, 'key'),
+        dispose: async () => {},
+      },
+    };
+
+    await assert.rejects(
+      transportOf('scp').inspect(op, ['current'], 30_000),
+      /could not read/
+    );
+    const call = op.tools.calls[0];
+    assert.match(String(call?.args.at(-1)), /ls -ldn --/);
+  });
+
+  it('fails a Samba pull on an error it cannot pin on one file', async () => {
+    await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));
+    const op = {
+      tools: stubTools('NT_STATUS_IO_DEVICE_ERROR reading \\proj\\x\n'),
+      remote: fakeRemote({
+        kind: 'smb',
+        share: 'docs',
+        hostKey: null,
+        root: 'proj',
+      }),
+      files: {
+        dir: base.path,
+        smbAuth: join(base.path, 'auth'),
+        dispose: async () => {},
+      },
+    };
+
+    await assert.rejects(
+      transportOf('smb').pull(op, join(base.path, 'tree'), {
+        maxBytes: 1000,
+        maxFiles: 10,
+        timeoutMs: 30_000,
+      }),
+      /pull on box failed: NT_STATUS_IO_DEVICE_ERROR/
+    );
+  });
 
   it(
     'keeps glob characters literal in a quoted sftp argument',

@@ -1,7 +1,7 @@
 import { MAX_LIST_ENTRIES } from './constants.mjs';
 import { pathProblem } from './names.mjs';
 
-/** @import { RemoteEntry } from './types.d.ts' */
+/** @import { RemoteEntry, RemoteStat } from './types.d.ts' */
 
 // type and perms, links (`?` from sftp), owner, group, size, three date
 // fields, then the name, which may hold spaces; sftp prints it as the full
@@ -17,6 +17,29 @@ const PERMISSION_BITS = [
 // "  name   D   0  Thu Dec 17 12:00:00 2026": name, attributes, size, date.
 const SMB_LINE =
   /^ {2}(.+?)\s+([A-Z]*)\s+(\d+)\s+\w{3} \w{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/u;
+
+// `NT_STATUS_NOT_A_REPARSE_POINT readlink on file \site\a.txt`: why
+// smbclient's `readlink` found no link.
+const READLINK_FAILED = /^(NT_STATUS_\w+) readlink on /u;
+
+// `\site\current -> releases/r1`: `readlink` found a link.
+const READLINK_TARGET = /^\\.* -> /u;
+
+// Any other error smbclient printed, such as `allinfo`'s.
+const SMB_ERROR = /^(NT_STATUS_\w+) /u;
+
+// `attributes: DA (30)`: `allinfo`'s DOS attributes, the last in hex.
+const SMB_ATTRIBUTES = /^attributes: .*\(([0-9a-f]+)\)$/iu;
+
+// The statuses that say a path, or a folder above it, does not exist.
+const SMB_ABSENT = new Set([
+  'NT_STATUS_OBJECT_NAME_NOT_FOUND',
+  'NT_STATUS_OBJECT_PATH_NOT_FOUND',
+  'NT_STATUS_NO_SUCH_FILE',
+]);
+
+const SMB_DIRECTORY = 0x10;
+const SMB_REPARSE_POINT = 0x400;
 
 /**
  * The type of an entry from the first letter of its mode.
@@ -160,4 +183,81 @@ export const parseSmbListing = text => {
   }
 
   return finish(entries);
+};
+
+/**
+ * @typedef {object} SmbAnswers
+ * @property {string | null} readlink - The status `readlink` failed with
+ * @property {number | null} attributes - The attributes `allinfo` read
+ * @property {boolean} linked - `readlink` printed a target
+ * @property {boolean} absent - An error said the path does not exist
+ * @property {boolean} failed - Another error
+ */
+
+/**
+ * Reads smbclient's answers to `readlink` then `allinfo` for one path.
+ *
+ * @param {string} text - The answers
+ * @returns {SmbAnswers} What they said
+ */
+const readSmbAnswers = text => {
+  /** @type {SmbAnswers} */
+  const answers = {
+    readlink: null,
+    attributes: null,
+    linked: false,
+    absent: false,
+    failed: false,
+  };
+
+  for (const line of text.split('\n').map(each => each.trimEnd())) {
+    const notLink = READLINK_FAILED.exec(line)?.[1];
+    const error = SMB_ERROR.exec(line)?.[1];
+    const attributes = SMB_ATTRIBUTES.exec(line)?.[1];
+
+    if (notLink) {
+      answers.readlink = notLink;
+    } else if (error) {
+      answers.absent ||= SMB_ABSENT.has(error);
+      answers.failed ||= !SMB_ABSENT.has(error);
+    } else if (READLINK_TARGET.test(line)) {
+      answers.linked = true;
+    } else if (attributes) {
+      answers.attributes = Number.parseInt(attributes, 16);
+    }
+  }
+
+  return answers;
+};
+
+/**
+ * What one path is, from smbclient's answers to `readlink` then `allinfo`
+ * for it: a link where `readlink` shows a target or `allinfo` a reparse
+ * point, a folder or a file where `readlink` found none and `allinfo` read
+ * its attributes, missing where both say so, and `other` for anything else,
+ * such as a file it may not open, which a check never takes for missing.
+ *
+ * @param {string} text - The answers
+ * @returns {RemoteStat | null} What it is, or null when it does not exist
+ */
+export const parseSmbStat = text => {
+  const { readlink, attributes, linked, absent, failed } = readSmbAnswers(text);
+
+  if (linked || ((attributes ?? 0) & SMB_REPARSE_POINT) !== 0) {
+    return { type: 'link' };
+  }
+
+  if (
+    readlink === 'NT_STATUS_NOT_A_REPARSE_POINT' &&
+    attributes !== null &&
+    !failed
+  ) {
+    return { type: (attributes & SMB_DIRECTORY) === 0 ? 'file' : 'dir' };
+  }
+
+  if (absent && attributes === null && SMB_ABSENT.has(readlink ?? '')) {
+    return null;
+  }
+
+  return { type: 'other' };
 };

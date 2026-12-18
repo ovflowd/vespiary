@@ -121,9 +121,12 @@ modified, deleted, from the git diff against the snapshot commit) and opens an a
    compared with the snapshot's manifest. A file changed on the remote since the snapshot is a
    **conflict**: nothing is written, the approval fails with the list, and the job's branch keeps
    the work. Re-running the job on a fresh pull is the way forward. No merging, no overwrite.
-2. Files are written to a temporary name beside the target and renamed into place (SFTP
-   `posix-rename` when the server has it; Samba renames), so a reader never sees half a file.
-   Deletes happen last and only for files the approver saw listed.
+2. Files are written over in place (sftp and smbclient `put`, `scp`), so a changed file keeps
+   its owner, group, mode, ACLs and hard links, and needs write permission on itself only. A
+   temporary name renamed into place would spare readers half a file, but the new file would be
+   the login user's, with the folder's defaults: a 0600 secret could turn world-readable, and a
+   file a group shares could leave the group. Deletes happen last, only once every upload went
+   through, and only for files the approver saw listed.
 3. A new snapshot is pulled and committed, so the next job starts from what is now there.
 
 A denied or expired approval leaves the remote untouched and the branch in place. Read-only jobs
