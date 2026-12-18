@@ -1,0 +1,291 @@
+import { hash } from 'node:crypto';
+
+import { newId, randomToken } from '#core/ids.mjs';
+
+import {
+  ACCESS_TTL_MS,
+  CODE_VERIFIER,
+  GRANT_ID_PREFIX,
+  OAUTH_SCOPE_PREFIX,
+  REFRESH_TTL_MS,
+} from './constants.mjs';
+import { OAuthError } from './errors.mjs';
+import { required } from './forms.mjs';
+
+/** @import { Clock } from '#core/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { RevokeForm, TokenForm } from './forms.mjs' */
+/** @import { OAuthStore } from './store.mjs' */
+/** @import { Grant, OAuthClient, TokenResponse } from './types.d.ts' */
+
+/** @typedef {{ services: Services, store: OAuthStore, clock: Clock }} GrantDeps */
+
+/**
+ * The PKCE S256 challenge of a verifier (RFC 7636 §4.2).
+ *
+ * @param {string} verifier - The code verifier
+ * @returns {string} Its challenge
+ */
+export const challengeOf = verifier => hash('sha256', verifier, 'base64url');
+
+/**
+ * The scope an access token carries: the client it was issued to.
+ *
+ * @param {string} clientId - The client
+ * @returns {string} The token scope
+ */
+export const tokenScope = clientId => `${OAUTH_SCOPE_PREFIX}${clientId}`;
+
+/**
+ * The label of a client's access tokens, which is also the actor its calls
+ * are audited and approvals are bound under (`token:<label>`). The name is
+ * the client's own word, so the id keeps two clients of one name apart.
+ *
+ * @param {OAuthClient} client - The client
+ * @returns {string} The label
+ */
+export const accessLabel = client => `oauth:${client.name} (${client.id})`;
+
+/** What a token request for a client removed meanwhile is told. */
+const REMOVED = 'the client was removed: register again';
+
+/**
+ * Issues an access token, an API token with the granted role that works on
+ * `/mcp` only, and a refresh token that replaces itself on every use. A
+ * client removed while this runs gets nothing: it is checked before, and
+ * again once both tokens exist, when a removal that missed them has already
+ * deleted the client, so they are taken back here.
+ *
+ * @param {GrantDeps} deps - The services, store and clock
+ * @param {OAuthClient} client - The client
+ * @param {Grant & { grantId: string }} grant - What was granted, by whom,
+ * and the grant it belongs to
+ * @returns {Promise<TokenResponse>} The token response
+ */
+const issue = async ({ services, store, clock }, client, grant) => {
+  const registered = await store.touchClient(client);
+
+  if (!registered) {
+    throw new OAuthError('invalid_client', REMOVED, 401);
+  }
+
+  const access = await services.tokens.create({
+    label: accessLabel(client),
+    role: grant.role,
+    ttl: ACCESS_TTL_MS,
+    scope: tokenScope(client.id),
+  });
+  const refresh = randomToken(32);
+  const now = clock.now();
+
+  await store.putRefresh(refresh, {
+    grantId: grant.grantId,
+    clientId: client.id,
+    role: grant.role,
+    resource: grant.resource,
+    approvedBy: grant.approvedBy,
+    createdAt: now,
+    expiresAt: now + REFRESH_TTL_MS,
+    accessTokenId: access.id,
+  });
+
+  const still = await store.getClient(client.id);
+
+  if (!still) {
+    await store.deleteRefresh(refresh);
+    await revokeQuietly(services, access.id);
+
+    throw new OAuthError('invalid_client', REMOVED, 401);
+  }
+
+  await store.prune();
+
+  return {
+    access_token: access.token,
+    token_type: 'Bearer',
+    expires_in: ACCESS_TTL_MS / 1000,
+    refresh_token: refresh,
+    scope: grant.role,
+  };
+};
+
+/**
+ * Revokes every token of a grant: its refresh tokens and the access tokens
+ * issued with them.
+ *
+ * @param {GrantDeps} deps - The services and store
+ * @param {string} grantId - The grant
+ * @returns {Promise<void>}
+ */
+const revokeGrant = async ({ services, store }, grantId) => {
+  const dropped = await store.dropGrant(grantId);
+
+  for (const record of dropped) {
+    await revokeQuietly(services, record.accessTokenId);
+  }
+};
+
+/**
+ * Answers a code or refresh token that cannot be used. One that was used
+ * before means someone else holds a copy, so the grant it belongs to is
+ * revoked, for the client and the thief alike; the client signs in again.
+ *
+ * @param {GrantDeps} deps - The services and store
+ * @param {'code' | 'refresh'} kind - What was presented
+ * @param {string} value - The code or refresh token
+ * @returns {Promise<never>} Always throws `invalid_grant`
+ */
+const refuseReplay = async (deps, kind, value) => {
+  const used = await deps.store.findUsed(kind, value);
+
+  if (used) {
+    await revokeGrant(deps, used.grantId);
+    await deps.services.audit.record({
+      actor: `oauth:${used.clientId}`,
+      via: 'oauth',
+      action: 'oauth.replay',
+      target: used.clientId,
+      data: { kind, grant: used.grantId },
+    });
+  }
+
+  throw new OAuthError(
+    'invalid_grant',
+    kind === 'code'
+      ? 'the code is unknown, used or expired'
+      : 'the refresh token is unknown, used or expired'
+  );
+};
+
+/**
+ * Redeems an authorization code (RFC 6749 §4.1.3) with its PKCE verifier.
+ * A code presented again revokes the tokens it gave (§4.1.2).
+ *
+ * @param {GrantDeps} deps - The services, store and clock
+ * @param {OAuthClient} client - The authenticated client
+ * @param {TokenForm} form - The token request
+ * @returns {Promise<TokenResponse>} The tokens
+ */
+export const exchangeCode = async (deps, client, form) => {
+  const code = required(form.code, 'code');
+  const verifier = required(form.code_verifier, 'code_verifier');
+  const record = await deps.store.takeCode(code);
+
+  if (!record || record.clientId !== client.id) {
+    return refuseReplay(deps, 'code', code);
+  }
+
+  const redirectUri = form.redirect_uri;
+
+  if (redirectUri !== undefined && redirectUri !== record.redirectUri) {
+    throw new OAuthError(
+      'invalid_grant',
+      'redirect_uri differs from the authorization request'
+    );
+  }
+
+  if (
+    !CODE_VERIFIER.test(verifier) ||
+    challengeOf(verifier) !== record.codeChallenge
+  ) {
+    throw new OAuthError('invalid_grant', 'the code verifier does not match');
+  }
+
+  const resource = form.resource;
+
+  if (resource !== undefined && resource !== record.resource) {
+    throw new OAuthError(
+      'invalid_target',
+      `tokens are issued for ${record.resource} only`
+    );
+  }
+
+  const grantId = newId(GRANT_ID_PREFIX, deps.clock.now());
+
+  await deps.store.putUsed('code', code, { grantId, clientId: client.id });
+
+  return issue(deps, client, { ...record, grantId });
+};
+
+/**
+ * Replaces a refresh token and its access token with new ones (RFC 6749 §6).
+ * The old access token is revoked at once. A refresh token presented again
+ * after it was replaced, or by another client, revokes the whole grant
+ * (RFC 9700 §4.14.2).
+ *
+ * @param {GrantDeps} deps - The services, store and clock
+ * @param {OAuthClient} client - The authenticated client
+ * @param {TokenForm} form - The token request
+ * @returns {Promise<TokenResponse>} The tokens
+ */
+export const refreshGrant = async (deps, client, form) => {
+  const token = required(form.refresh_token, 'refresh_token');
+  const record = await deps.store.takeRefresh(token);
+
+  if (!record) {
+    return refuseReplay(deps, 'refresh', token);
+  }
+
+  if (record.clientId !== client.id) {
+    await revokeQuietly(deps.services, record.accessTokenId);
+    await revokeGrant(deps, record.grantId);
+
+    throw new OAuthError(
+      'invalid_grant',
+      'the refresh token is unknown, used or expired'
+    );
+  }
+
+  await deps.store.putUsed('refresh', token, {
+    grantId: record.grantId,
+    clientId: client.id,
+  });
+  await revokeQuietly(deps.services, record.accessTokenId);
+
+  return issue(deps, client, record);
+};
+
+/**
+ * Revokes an API token, ignoring one already gone.
+ *
+ * @param {Services} services - The tokens service
+ * @param {string} id - The token id
+ * @returns {Promise<void>}
+ */
+export const revokeQuietly = async (services, id) => {
+  try {
+    await services.tokens.revoke(id);
+  } catch {
+    // Pruned or revoked already: nothing left to stop.
+  }
+};
+
+/**
+ * Revokes a refresh or access token the client holds (RFC 7009). Unknown
+ * tokens and tokens of other clients are left alone, and the answer is the
+ * same, so the endpoint tells nobody which tokens exist.
+ *
+ * @param {GrantDeps} deps - The services, store and clock
+ * @param {OAuthClient} client - The authenticated client
+ * @param {RevokeForm} form - The revocation request
+ * @returns {Promise<void>}
+ */
+export const revokeToken = async (deps, client, form) => {
+  const token = required(form.token, 'token');
+  const refresh = await deps.store.findRefresh(token);
+
+  if (refresh) {
+    if (refresh.clientId === client.id) {
+      await deps.store.deleteRefresh(token);
+      await revokeQuietly(deps.services, refresh.accessTokenId);
+    }
+
+    return;
+  }
+
+  const access = await deps.services.tokens.verify(token);
+
+  if (access?.scope === tokenScope(client.id)) {
+    await revokeQuietly(deps.services, access.id);
+  }
+};

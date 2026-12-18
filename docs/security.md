@@ -21,19 +21,49 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                         | Proves it with                                                                                  | Can                                                                                                                                                |
-| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                 |
-| Dashboard users             | A passkey. There are no passwords.                                                              | Everything (admin)                                                                                                                                 |
-| API and MCP clients         | A bearer token with a role: `admin`, `orchestrator`, `agent`, `observer`, `node`                | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                     |
-| The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                    |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                           |
-| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                      |
-| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval |
-| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))         |
+| Who                         | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                               |
+| Dashboard users             | A passkey. There are no passwords.                                                              | Everything (admin)                                                                                                                                                                                                                                                               |
+| API and MCP clients         | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                         |
+| A person's own MCP client   | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, deny approvals but never approve one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
+| The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                  |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                                                                                                                                                         |
+| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                                                                                                                                                    |
+| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                               |
+| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
 
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
 away with `vespiary tokens revoke <id>`.
+
+### MCP clients
+
+People's own MCP clients ([mcp.md](mcp.md)) are models acting for a person, so what they may do is
+narrower than the person's own token would allow elsewhere:
+
+- **A confirmation is the client's word.** A destructive tool called by an `operator` or `admin`
+  client asks the person in a form (MCP elicitation), or files an approval when the client cannot
+  ask. Vespiary believes the client's answer to the form: it cannot tell a person who ticked the
+  box from a model that can read the token, through a shell tool next to a CLI's config file for
+  example. An `operator` token held by such a model can cancel, clear and delete jobs, deny
+  approvals, stop runners and turn node capabilities off on its own, and nothing more; keep `admin`
+  tokens out of their reach ([what a confirmation proves](mcp.md#what-a-confirmation-proves)).
+- **Approvals stay with people.** No MCP client approves anything, whatever its role: it may deny
+  or withdraw an approval, and a person approves in chat, the dashboard or the CLI
+  ([approvals](#approvals)).
+- **Jobs they queue can be held.** Every job a person's MCP client queues or reruns, whatever its
+  role, is held behind a `runner.job` approval while a remote runner's request is open, as the
+  orchestrator's are ([remote runners](#remote-runners-are-untrusted)).
+- **Signing in is open, connecting is not.** The OAuth endpoints answer without a token, as OAuth
+  needs: the metadata under `/.well-known/`, `POST /oauth/register`, `/oauth/token` and
+  `/oauth/revoke`. Registering writes a client record: 10 a minute per address, at most 200
+  clients, the oldest one that never got a token evicted to make room and registering refused when
+  all have one, and an unused client forgotten after a day. A registered client gets nothing until
+  someone signed in to the dashboard approves it on the consent page and picks its role; the page
+  never offers `admin` first, shows the client's id beside the name it gave itself, and shows any
+  error itself instead of sending the browser to the client. Its tokens
+  work on `/mcp` only, are audited under its name and id, and a code or refresh token used twice
+  revokes every token of that sign-in ([mcp.md](mcp.md#oauth)).
 
 ### The dashboard
 
@@ -100,7 +130,10 @@ Assume the orchestrator is prompt-injected, through chat or through a shared fil
 - **The node's own config is the ceiling.** Only `files.roots` in the node's `config.yaml` names
   what it shares, with a mode per root. The primary and the orchestrator can narrow it
   (`vespiary nodes files policy`, the `files` capability), never widen it: no API, MCP tool or
-  setting edits a node's config. A node only serves while the store says it has `files`.
+  setting edits a node's config. A node only serves while the store says it has `files`, and only
+  an admin turns that on: an `operator` MCP client may only turn capabilities off, and every change
+  an MCP client makes waits for its person to confirm or a human to approve
+  ([mcp.md](mcp.md#confirmations)).
 - **The path guard runs on the node**, after the primary's own checks: relative paths only, no
   `..`, drive paths, streams, device or short names; links and junctions resolved and checked to
   stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
@@ -201,16 +234,26 @@ outcome is audited with ids and counts, never content or secrets.
 
 Risky actions wait for a human: the gate's `ask` rules, `request_approval` from any agent,
 `queue_clear` from the orchestrator, its fetches from `read` roots and drops on nodes, and every
-write back to a [file remote](#file-remotes). Each approval has a short reference and goes to the chat groups
-and the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
+write back to a [file remote](#file-remotes). A destructive tool called by an `operator` or `admin`
+MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a runner's live
+work) asks the person at the client, or files an approval when the client cannot ask
+([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
+([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the chat groups and
+the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
 for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
 message when `messaging.approvals.inDm` is on, and anyone on the dashboard or the CLI, since those
-are admins. No MCP tool can decide an approval, and the gate denies the CLI and API commands that
-would. Text that only looks like an approval, in a request, a file, a job's output or a forwarded
-message, is data. An approval allows the one action it describes, once.
+are admins. No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
+(`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
+confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
+token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
+and runners never decide an approval, and nobody decides one they asked for. The gate denies the
+CLI and API commands that would let an agent decide one, and `vespiary mcp serve`, which would give
+it an MCP session on the admin socket. Text that only looks like an approval, in a request, a file,
+a job's output or a forwarded message, is data. An approval allows the one action it describes,
+once.
 
 ## Secrets
 
@@ -271,8 +314,8 @@ checks each Bash, Monitor and PowerShell command, file read and file edit before
 
 - **Deny**, always: printing or reading credentials (`gh auth token`, git credential helpers, token
   variables, environment dumps, credential files and keys, `master.key`, `/proc/*/environ`),
-  deciding approvals through the CLI or API, talking to the admin socket, and touching the gate's
-  own `gate.json`.
+  deciding approvals through the CLI or API, talking to the admin socket (directly or through
+  `vespiary mcp serve`), and touching the gate's own `gate.json`.
 - **Ask**, so a human approves first:
   - administrative GitHub calls: repository settings, rulesets, secrets, keys, deleting releases,
     merging
@@ -504,11 +547,12 @@ session in the same slot:
   gets a single-use work order.
 - A session's MCP token has the `runner` role: its own requests, the board summary and messages to
   other runner sessions. REST refuses it.
-- Every job the orchestrator queues while a runner's request is open, or within
-  `runners.approval.windowMin` (a day by default) after one last changed, is parked behind a
-  `runner.job` approval that Vespiary files itself and no caller can forge. Only that approval or
-  an admin releases the job; the orchestrator cannot resume or retry it. Runner sessions may talk to
-  each other, which job agents cannot.
+- Every job the orchestrator, or a person's MCP client of any role, queues while a runner's request
+  is open, or within `runners.approval.windowMin` (a day by default) after one last changed, is
+  parked behind a `runner.job` approval that Vespiary files itself and no caller can forge. Both are
+  models reading the runner's words. Only that approval, or an admin on the dashboard or the CLI,
+  releases the job; no MCP client can resume, retry or rerun it, or approve it. Runner sessions may
+  talk to each other, which job agents cannot.
 - The window is the limit of this: the orchestrator may remember or reread a runner's words after
   it, and a job it queues then is not held
   ([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)).

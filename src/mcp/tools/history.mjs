@@ -1,0 +1,187 @@
+import { z } from 'zod';
+
+import { invalid } from '#core/errors.mjs';
+import { HISTORY_STATES, JOB_STATES } from '#services/constants.mjs';
+
+import { confirmThen, confirmInput } from './confirm.mjs';
+import {
+  audit,
+  defineTool,
+  jobLine,
+  jobSummary,
+  projectNames,
+  result,
+} from './shared.mjs';
+
+/** @import { removeSchema } from '#services/jobs.mjs' */
+
+const jobId = z.string().min(1).max(100);
+
+/** The most jobs one page of `jobs_list` holds. */
+const MAX_PAGE = 200;
+
+/** The ids an audit entry lists at most. */
+const AUDITED_IDS = 100;
+
+/**
+ * The service input of a delete: the ids named, or a filter with `all`.
+ *
+ * @param {{ ids?: string[], all?: boolean, project?: string,
+ * state?: (typeof HISTORY_STATES)[number][] }} args - The tool's arguments
+ * @returns {z.input<typeof removeSchema>} The input
+ */
+const deleteInput = args => {
+  if (args.ids && (args.all || args.project || args.state)) {
+    throw invalid('pass ids, or all with an optional project and state');
+  }
+
+  if (args.ids) {
+    return { ids: args.ids };
+  }
+
+  if (!args.all) {
+    throw invalid('pass ids, or all: true to delete every matching job');
+  }
+
+  return { all: true, project: args.project, state: args.state };
+};
+
+/**
+ * What a delete removes, in words.
+ *
+ * @param {z.input<typeof removeSchema>} input - The service input
+ * @returns {string} The summary
+ */
+const describeDelete = input => {
+  if ('ids' in input) {
+    return `Delete ${input.ids.length} finished job(s) from the history: ${input.ids.slice(0, 10).join(', ')}${input.ids.length > 10 ? ', ...' : ''}`;
+  }
+
+  const states = [input.state ?? HISTORY_STATES].flat().join(', ');
+  const scope = input.project
+    ? `of project ${input.project}`
+    : 'of every project';
+
+  return `Delete every ${states} job ${scope} from the history`;
+};
+
+/**
+ * What an approval of a delete covers: the same jobs, whatever order the
+ * ids or states came in.
+ *
+ * @param {z.input<typeof removeSchema>} input - The service input
+ * @returns {Record<string, unknown>} The arguments to digest
+ */
+const deleteArgs = input =>
+  'ids' in input
+    ? { ids: [...new Set(input.ids)].toSorted() }
+    : { ...input, state: [input.state ?? []].flat().toSorted() };
+
+export const historyTools = [
+  defineTool({
+    name: 'jobs_list',
+    title: 'Jobs in every state',
+    description:
+      'Jobs in any state, newest first, paged: filter by state, project and parent job; pass the last id as before ' +
+      'for older jobs, or the first as after for newer. Says how many match and where the page sits.',
+    access: 'observe',
+    input: z.strictObject({
+      state: z.array(z.enum(JOB_STATES)).min(1).optional(),
+      project: z.string().min(1).max(100).optional(),
+      parent: jobId.optional().describe('only the children of this job'),
+      before: jobId.optional().describe('only jobs older than this one'),
+      after: jobId.optional().describe('only jobs newer than this one'),
+      limit: z.number().int().min(1).max(MAX_PAGE).default(50),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    /**
+     * Runs `jobs_list`.
+     *
+     * @param args - The validated input
+     * @param call - The caller, its context and the services
+     * @returns The text and structured result
+     */
+    async run(args, call) {
+      if (args.before && args.after) {
+        throw invalid('pass before or after, not both');
+      }
+
+      const page = await call.services.jobs.page({
+        state: args.state,
+        project: args.project,
+        parentId: args.parent,
+        before: args.before,
+        after: args.after,
+        limit: args.limit,
+      });
+      const names = await projectNames(call.services);
+      const lines = page.jobs.map(job => jobLine(job, names));
+      const span = page.jobs.length
+        ? `Jobs ${page.offset + 1} to ${page.offset + page.jobs.length} of ${page.total}:`
+        : `No jobs here (${page.total} match).`;
+
+      return result([span, ...lines].join('\n'), {
+        jobs: page.jobs.map(jobSummary),
+        total: page.total,
+        offset: page.offset,
+      });
+    },
+  }),
+
+  defineTool({
+    name: 'job_delete',
+    title: 'Delete finished jobs',
+    description:
+      'Delete succeeded, failed or cancelled jobs from the history, with their results and samples (usage totals ' +
+      'stay): the ids named, or with all=true every job matching project and state. Jobs still in the queue are ' +
+      'skipped. The person confirms first (or a human approves, then call again with the same arguments and ' +
+      'approval_ref).',
+    access: 'operate',
+    input: z.strictObject({
+      ids: z.array(jobId).min(1).max(1000).optional(),
+      all: z
+        .boolean()
+        .optional()
+        .describe('delete every finished job matching project and state'),
+      project: z.string().min(1).max(100).optional(),
+      state: z.array(z.enum(HISTORY_STATES)).min(1).optional(),
+      ...confirmInput,
+    }),
+    annotations: { destructiveHint: true, openWorldHint: false },
+    confirm: 'ask',
+    /**
+     * Runs `job_delete` once confirmed.
+     *
+     * @param args - The validated input
+     * @param call - The caller, its context and the services
+     * @returns The text and structured result
+     */
+    async run(args, call) {
+      const input = deleteInput(args);
+
+      return confirmThen(call, {
+        tool: 'job_delete',
+        target: 'project' in input ? (input.project ?? null) : null,
+        summary: describeDelete(input),
+        args: deleteArgs(input),
+        ref: args.approval_ref,
+        waitSec: args.wait_sec,
+        /**
+         * Deletes the jobs and audits it.
+         *
+         * @returns The text and structured result
+         */
+        async act() {
+          const deleted = await call.services.jobs.remove(input, call.actor);
+          await audit(call, 'jobs.delete', null, {
+            ...('ids' in input ? {} : input),
+            deleted: deleted.deleted,
+            ids: deleted.ids.slice(0, AUDITED_IDS),
+          });
+
+          return result(`Deleted ${deleted.deleted} job(s).`, deleted);
+        },
+      });
+    },
+  }),
+];

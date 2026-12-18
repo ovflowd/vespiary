@@ -1,0 +1,215 @@
+import { hash } from 'node:crypto';
+
+import { z } from 'zod';
+
+import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
+import { MCP_CONFIRM_KIND } from '#services/constants.mjs';
+
+import { approvalFor, onceApproved } from './gate.mjs';
+import { audit, result } from './shared.mjs';
+
+/** @import { ElicitRequestFormParams } from '@modelcontextprotocol/sdk/types.js' */
+/** @import { Auth } from '#api/types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
+
+/**
+ * @typedef {object} Confirmable
+ * @property {string} tool - The tool, to call again with `approval_ref`
+ * @property {string | null} target - What it acts on, for the audit log
+ * @property {string} summary - What will happen, in Vespiary's words
+ * @property {Record<string, unknown>} args - The call's arguments that
+ * define the action (an approval covers exactly these)
+ * @property {string} [ref] - The approval the caller presents
+ * @property {number} waitSec - How long to wait for a decision
+ * @property {() => Promise<ToolResult>} act - The action
+ */
+
+/** The input fields of a tool that may wait for a human's approval. */
+export const confirmInput = {
+  approval_ref: z
+    .string()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe(
+      'the approval a first call returned, once a human approved it (only when your client cannot ask you to confirm)'
+    ),
+  wait_sec: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_APPROVAL_WAIT_SEC)
+    .default(0)
+    .describe("how long to wait for a human's decision on an approval"),
+};
+
+/**
+ * The form an elicitation shows: one box to tick.
+ *
+ * @type {ElicitRequestFormParams['requestedSchema']}
+ */
+const CONFIRM_SCHEMA = {
+  type: 'object',
+  properties: {
+    confirm: {
+      type: 'boolean',
+      title: 'Confirm',
+      description: 'Tick to go ahead',
+      default: false,
+    },
+  },
+  required: ['confirm'],
+};
+
+/**
+ * Whether a caller's destructive calls need confirming: people's own clients
+ * (operator and admin tokens). Vespiary's agents keep their own flows.
+ *
+ * @param {Pick<Auth, 'role'>} auth - The caller
+ * @returns {boolean} True for operator and admin callers
+ */
+export const confirmsDestructive = auth =>
+  auth.role === 'operator' || auth.role === 'admin';
+
+/**
+ * Sorts an object's keys at every level, so equal arguments hash equally.
+ *
+ * @param {unknown} value - Any JSON value
+ * @returns {unknown} The value with sorted keys
+ */
+const sorted = value => {
+  if (Array.isArray(value)) {
+    return value.map(sorted);
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .toSorted()
+        .map(key => [key, sorted(/** @type {any} */ (value)[key])])
+    );
+  }
+
+  return value;
+};
+
+/**
+ * A short digest of a call: an approval covers that call only.
+ *
+ * @param {string} tool - The tool
+ * @param {Record<string, unknown>} args - The arguments that define it
+ * @returns {string} The digest, hex
+ */
+export const callDigest = (tool, args) =>
+  hash('sha256', JSON.stringify([tool, sorted(args)]), 'hex').slice(0, 32);
+
+/**
+ * Asks the person at the client, through a form elicitation, whether to go
+ * ahead. No answer in time, or a client error, counts as no.
+ *
+ * @param {ToolCall} call - The caller, with its elicitation
+ * @param {string} message - What will happen
+ * @returns {Promise<boolean>} True only when they ticked the box and accepted
+ */
+const askPerson = async (call, message) => {
+  const elicit = /** @type {NonNullable<ToolCall['elicit']>} */ (call.elicit);
+
+  try {
+    const answer = await elicit({
+      mode: 'form',
+      message,
+      requestedSchema: CONFIRM_SCHEMA,
+    });
+
+    return answer.action === 'accept' && answer.content?.confirm === true;
+  } catch (error) {
+    call.log.warn({ err: error }, 'MCP confirmation failed');
+
+    return false;
+  }
+};
+
+/**
+ * Asks the person at the client to confirm and audits the answer.
+ *
+ * @param {ToolCall} call - The caller, with its elicitation
+ * @param {{ tool: string, target: string | null, summary: string }} action
+ * - The tool, what it acts on and what will happen
+ * @returns {Promise<boolean>} Whether they confirmed
+ */
+export const elicitConfirmation = async (call, { tool, target, summary }) => {
+  const confirmed = await askPerson(call, `Vespiary: ${summary}`);
+
+  await audit(
+    call,
+    confirmed ? 'mcp.confirm.accepted' : 'mcp.confirm.declined',
+    target,
+    { tool, summary }
+  );
+
+  return confirmed;
+};
+
+/**
+ * How an approval names the caller, for the people deciding it.
+ *
+ * @param {ToolCall} call - The caller
+ * @returns {string} The actor, its role and the client it uses
+ */
+const askedBy = call => {
+  const client = call.client
+    ? `, from a client calling itself "${call.client.name}"`
+    : '';
+
+  return `asked over MCP by ${call.auth.actor} (${call.auth.role}${client})`;
+};
+
+/**
+ * Runs a destructive action once confirmed: by the person at the client
+ * when it can ask (MCP elicitation), else by a human approving the approval
+ * this files, after which the client calls again with `approval_ref`. One
+ * approval covers exactly this call, once.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {Confirmable} action - The action and how to confirm it
+ * @returns {Promise<ToolResult>} The action's result, or where it stands
+ */
+export const confirmThen = async (call, action) => {
+  if (!action.ref && call.elicit) {
+    const confirmed = await elicitConfirmation(call, action);
+
+    if (!confirmed) {
+      return result(`Not done: "${action.summary}" was not confirmed.`, {
+        status: 'declined',
+      });
+    }
+
+    return action.act();
+  }
+
+  const match = {
+    tool: action.tool,
+    call: callDigest(action.tool, action.args),
+  };
+  const approval = await approvalFor(call, {
+    kind: MCP_CONFIRM_KIND,
+    summary: `${action.summary}; ${askedBy(call)}`,
+    detail: { ...match, target: action.target },
+    match,
+    ref: action.ref,
+    waitSec: action.waitSec,
+  });
+
+  return onceApproved(call, approval, { tool: action.tool, act: action.act });
+};
+
+/**
+ * Runs an action at once for Vespiary's agents, and after confirmation for
+ * people's own clients.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {Confirmable} action - The action and how to confirm it
+ * @returns {Promise<ToolResult>} The action's result, or where it stands
+ */
+export const confirmIfPerson = (call, action) =>
+  confirmsDestructive(call.auth) ? confirmThen(call, action) : action.act();

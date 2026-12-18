@@ -25,6 +25,7 @@ export const REASONS = Object.freeze({
     'gh api change to an organization, repository setting, key, secret or permission',
   ghApiListing: 'gh api DELETE or change to org/repo settings, keys, secrets',
   rawGithubApi: 'raw GitHub API call with credentials',
+  adminSocket: 'talking to the Vespiary admin socket',
 });
 
 const SECRET_ENV =
@@ -88,7 +89,9 @@ export const DENY = [
     /\/api\/v1\/approvals\/[^/\s]+\/(?:approve|deny)\b/,
     'deciding an approval (only a human may)',
   ],
-  [/vespiary\.sock\b/, 'talking to the Vespiary admin socket'],
+  [/vespiary\.sock\b/, REASONS.adminSocket],
+  // `mcp serve` relays MCP to the socket, as an operator or any role asked.
+  [/\bvespiary\b[^|;&]*\bmcp\s+serve\b/, REASONS.adminSocket],
 ];
 
 /**
@@ -168,7 +171,7 @@ export const ASK = [
   ],
   [/\b(?:shred|wipefs)\b|\bdd\s+if=/, 'destructive disk command'],
   [
-    /\bvespiary\b\s+(?:config\s+(?:set|edit|import)|tokens|accounts|secrets|people|auth|nodes\s+(?:rm|drain)|messaging\s+(?:add|rm|enable|disable|pair|use-group)|init|install|signer|orchestrator\s+(?:stop|restart|use)|projects\s+(?:rm|add|set)|queue\s+clear|swarm\s+use)\b/,
+    /\bvespiary\b\s+(?:config\s+(?:set|edit|import)|tokens|accounts|secrets|people|auth|nodes\s+(?:rm|drain)|messaging\s+(?:add|rm|enable|disable|pair|use-group)|init|install|signer|orchestrator\s+(?:stop|restart|use)|projects\s+(?:rm|add|set)|queue\s+clear|swarm\s+use|mcp\s+clients\s+rm)\b/,
     'Vespiary administration',
   ],
 ];

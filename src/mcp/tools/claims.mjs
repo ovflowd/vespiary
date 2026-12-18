@@ -61,6 +61,7 @@ export const claimTools = [
         .default(WORK_CLAIM_TTL_MIN)
         .describe('How long the claim lasts unless claimed again'),
     }),
+    annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `claim_work`.
      *
@@ -97,6 +98,11 @@ export const claimTools = [
       'Release a piece of work you claimed with claim_work, so another orchestrator may take it.',
     access: 'orchestrator',
     input: z.strictObject({ key: workKey }),
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     /**
      * Runs `release_work`.
      *
@@ -136,7 +142,7 @@ export const claimTools = [
       'List the pieces of work the orchestrators claimed and hold now, with who holds each and until when.',
     access: 'orchestrator',
     input: z.strictObject({}),
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `list_claims`.
      *

@@ -43,6 +43,8 @@ const ROLE_HINTS = /** @type {Record<string, string>} */ ({
     'What a worker may do: post requests, ask for approvals, report progress.',
   observer:
     'Read-only: status, queue, usage, metrics. Good for dashboards and Prometheus.',
+  operator:
+    "People's own MCP clients: steer the queue, answer requests, deny approvals, each destructive step confirmed. No settings, accounts or secrets.",
   node: 'For satellite nodes joining this one (vespiary init --join).',
 });
 

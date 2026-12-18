@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { startTestDaemon } from '#test/daemon.mjs';
+import { createProject } from '#test/services.mjs';
+import { addRequest } from '#updates/state.mjs';
+
+import { createMcpModule } from '../index.mjs';
+import { TOOLS } from '../server.mjs';
+import { call, connect, ok } from './fixtures/client.mjs';
+
+/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+/**
+ * Approves an approval as an owner would in chat.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} ref - The approval
+ * @returns {Promise<void>}
+ */
+const approve = async (d, ref) => {
+  await d.services.approvals.decide(ref, {
+    approve: true,
+    by: 'owner',
+    via: 'test',
+    roles: ['owner'],
+  });
+};
+
+describe('MCP for people: the operator role and its tools', () => {
+  /** @type {TestDaemon} */
+  let d;
+  /** @type {Client} */
+  let operator;
+  /** @type {Client} */
+  let observer;
+  /** @type {Client} */
+  let admin;
+
+  before(async () => {
+    d = await startTestDaemon({ modules: [createMcpModule()] });
+    await createProject(d.services, 'demo');
+    /** @type {Record<string, string>} */
+    const tokens = {};
+    for (const role of /** @type {const} */ ([
+      'operator',
+      'observer',
+      'admin',
+    ])) {
+      const created = await d.services.tokens.create({ label: role, role });
+      tokens[role] = created.token;
+    }
+    operator = await connect(d.url, tokens.operator);
+    observer = await connect(d.url, tokens.observer);
+    admin = await connect(d.url, tokens.admin);
+  });
+
+  after(async () => {
+    await operator.close();
+    await observer.close();
+    await admin.close();
+    await d.stop();
+  });
+
+  it('declares on every tool whether it only reads or may destroy, and if it reaches outside', () => {
+    // Denying refuses what waits on an approval, the safe way: it acts at once.
+    const unconfirmed = new Set(['approval_deny']);
+    for (const tool of TOOLS) {
+      const { readOnlyHint, destructiveHint, openWorldHint } = tool.annotations;
+      assert.ok(
+        readOnlyHint === true || typeof destructiveHint === 'boolean',
+        `${tool.name} says neither readOnlyHint nor destructiveHint`
+      );
+      assert.equal(typeof openWorldHint, 'boolean', tool.name);
+      assert.equal(
+        Boolean(tool.confirm),
+        Boolean(destructiveHint) &&
+          tool.access !== 'runner' &&
+          !unconfirmed.has(tool.name),
+        `${tool.name}: destructive tools say how they are confirmed`
+      );
+    }
+  });
+
+  it('gives an operator the operator instructions and refuses what it may not do', async () => {
+    assert.match(operator.getInstructions() ?? '', /operator, on behalf/);
+    const ack = await call(operator, 'ack_jobs', { ids: ['j_x'] });
+    assert.equal(ack.isError, true);
+    assert.match(ack.text, /not found/);
+    const audit = await call(operator, 'audit_list', {});
+    assert.equal(audit.isError, true);
+    const cancel = await call(observer, 'queue_cancel', { id: 'j_x' });
+    assert.equal(cancel.isError, true);
+  });
+
+  it('pages jobs in every state, and deletes finished ones once a human approves', async () => {
+    const job = await d.services.queue.enqueue(
+      { project: 'demo', title: 'old work', prompt: 'p' },
+      { by: 'test' }
+    );
+    await d.services.queue.cancel(job.id, { by: 'test' });
+
+    const listed = await ok(observer, 'jobs_list', { state: ['cancelled'] });
+    assert.deepEqual(
+      listed.data.jobs.map((/** @type {any} */ item) => item.id),
+      [job.id]
+    );
+    assert.match(listed.text, /Jobs 1 to 1 of 1/);
+    const both = await call(observer, 'jobs_list', { before: 'a', after: 'b' });
+    assert.match(both.text, /before or after, not both/);
+
+    const missing = await call(operator, 'job_delete', {});
+    assert.match(missing.text, /pass ids, or all/);
+
+    const asked = await ok(operator, 'job_delete', { ids: [job.id] });
+    assert.equal(asked.data.status, 'pending');
+    const approval = await d.services.approvals.get(asked.data.ref);
+    assert.equal(approval.kind, 'mcp.confirm');
+    assert.match(
+      approval.summary,
+      /Delete 1 finished job\(s\) from the history: .*asked over MCP by token:operator \(operator/
+    );
+    const kept = await d.services.jobs.get(job.id);
+    assert.equal(kept.state, 'cancelled');
+
+    const other = await call(operator, 'job_delete', {
+      ids: ['j_other'],
+      approval_ref: asked.data.ref,
+    });
+    assert.match(other.text, /E_FORBIDDEN: .*different call/);
+
+    await approve(d, asked.data.ref);
+    const deleted = await ok(operator, 'job_delete', {
+      ids: [job.id],
+      approval_ref: asked.data.ref,
+    });
+    assert.equal(deleted.data.deleted, 1);
+    await assert.rejects(d.services.jobs.get(job.id), /not found/);
+    const again = await call(operator, 'job_delete', {
+      ids: [job.id],
+      approval_ref: asked.data.ref,
+    });
+    assert.match(again.text, /already used/);
+
+    const entries = await d.services.audit.list({ action: 'jobs.delete' });
+    assert.equal(entries[0]?.actor, 'token:operator');
+    assert.equal(entries[0]?.via, 'mcp');
+  });
+
+  it('cancels a job for the orchestrator at once, but an operator only once a human approves', async () => {
+    const job = await d.services.queue.enqueue(
+      { project: 'demo', title: 'to cancel', prompt: 'p' },
+      { by: 'test' }
+    );
+    const asked = await ok(operator, 'queue_cancel', { id: job.id });
+    assert.equal(asked.data.status, 'pending');
+    assert.match(
+      asked.text,
+      /call queue_cancel again with the same arguments and approval_ref/i
+    );
+    const still = await d.services.jobs.get(job.id);
+    assert.equal(still.state, 'queued');
+
+    await d.services.approvals.decide(asked.data.ref, {
+      approve: false,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    const denied = await ok(operator, 'queue_cancel', {
+      id: job.id,
+      approval_ref: asked.data.ref,
+    });
+    assert.equal(denied.data.status, 'denied');
+    const untouched = await d.services.jobs.get(job.id);
+    assert.equal(untouched.state, 'queued');
+
+    const queued = await ok(operator, 'queue_enqueue', {
+      project: 'demo',
+      title: 'from an operator',
+      prompt: 'p',
+    });
+    assert.equal(queued.data.job.createdBy, 'token:operator');
+    const moved = await ok(operator, 'queue_set_priority', {
+      id: queued.data.job.id,
+      priority: 5,
+    });
+    assert.equal(moved.data.job.priority, 5);
+  });
+
+  it('lets operators and admins deny approvals but never approve one, nor decide one they asked for', async () => {
+    const pending = await d.services.approvals.create({
+      kind: 'git.push',
+      summary: 'push to main',
+      requestedBy: 'token:orchestrator',
+    });
+    for (const client of [operator, admin]) {
+      const { tools } = await client.listTools();
+      const names = new Set(tools.map(tool => tool.name));
+      assert.ok(names.has('approval_deny'));
+      assert.equal(names.has('approval_decide'), false);
+      const approving = await call(client, 'approval_decide', {
+        ref: pending.ref,
+        decision: 'approve',
+      });
+      assert.equal(approving.isError, true, 'no MCP tool approves');
+      const sneaked = await call(client, 'approval_deny', {
+        ref: pending.ref,
+        decision: 'approve',
+      });
+      assert.equal(sneaked.isError, true, 'approval_deny takes no decision');
+    }
+    const stillPending = await d.services.approvals.get(pending.ref);
+    assert.equal(stillPending.state, 'pending');
+
+    const denied = await ok(operator, 'approval_deny', { ref: pending.ref });
+    assert.equal(denied.data.approval.state, 'denied');
+    assert.equal(denied.data.approval.decidedBy, 'token:operator');
+    assert.equal(denied.data.approval.decidedVia, 'mcp');
+    assert.match(denied.text, / — requested by token:orchestrator$/);
+
+    const own = await ok(operator, 'queue_clear', {});
+    const self = await call(operator, 'approval_deny', { ref: own.data.ref });
+    assert.match(self.text, /withdraw it with approval_cancel/);
+    const withdrawn = await ok(operator, 'approval_cancel', {
+      ref: own.data.ref,
+    });
+    assert.equal(withdrawn.data.approval.state, 'cancelled');
+  });
+
+  it('posts, answers and closes requests', async () => {
+    const posted = await ok(operator, 'post_request', {
+      title: 'status?',
+      text: 'what is running',
+    });
+    const listed = await ok(observer, 'list_requests', {});
+    assert.ok(
+      listed.data.requests.some(
+        (/** @type {any} */ item) => item.id === posted.data.id
+      )
+    );
+    const closed = await ok(operator, 'request_close', {
+      id: posted.data.id,
+    });
+    assert.equal(closed.data.request.status, 'closed');
+    assert.equal('accountRef' in closed.data.request, false);
+  });
+
+  it('drains a node, refuses to undrain it during an update, and confirms every capability change', async () => {
+    const nodeId = d.daemon.ctx.nodeId;
+    const node = await ok(observer, 'node_get', { node: nodeId });
+    assert.equal(node.data.node.id, nodeId);
+    assert.equal(node.data.update, null);
+
+    const drained = await ok(operator, 'node_drain', { node: nodeId });
+    assert.equal(drained.data.node.draining, true);
+    await addRequest(d.services, {
+      id: 'u1',
+      nodeId,
+      target: 'claude',
+      version: '2.0.0',
+      mode: 'now',
+      requestedBy: 'cli',
+      requestedAt: 1,
+      drained: true,
+      state: 'waiting',
+    });
+    const blocked = await call(operator, 'node_undrain', { node: nodeId });
+    assert.match(blocked.text, /E_CONFLICT: an update of claude is pending/);
+    await d.services.kv.delete('updates', `request:${nodeId}`);
+    const back = await ok(operator, 'node_undrain', { node: nodeId });
+    assert.equal(back.data.node.draining, false);
+
+    const asked = await ok(operator, 'node_set_capabilities', {
+      node: nodeId,
+      disable: ['files'],
+    });
+    assert.equal(asked.data.status, 'pending');
+    const approval = await d.services.approvals.get(asked.data.ref);
+    assert.match(approval.summary, /turn off files/);
+    const widen = await call(operator, 'node_set_capabilities', {
+      node: nodeId,
+      enable: ['files'],
+    });
+    assert.equal(widen.isError, true);
+    assert.match(
+      widen.text,
+      /E_FORBIDDEN: only an admin turns a capability on/
+    );
+    const nothing = await call(operator, 'node_set_capabilities', {
+      node: nodeId,
+    });
+    assert.match(nothing.text, /E_INVALID/);
+    const was = await d.services.nodes.get(nodeId);
+    const adminAsked = await ok(admin, 'node_set_capabilities', {
+      node: nodeId,
+      enable: ['files'],
+    });
+    assert.equal(adminAsked.data.status, 'pending', 'an admin confirms too');
+    const still = await d.services.nodes.get(nodeId);
+    assert.deepEqual(still.capabilities, was.capabilities);
+    const unknown = await call(observer, 'node_get', { node: 'nope' });
+    assert.match(unknown.text, /E_NOT_FOUND/);
+  });
+
+  it('lists runner pools without their secrets, leaves starting them to admins, and confirms a stop', async () => {
+    const pool = await d.services.runners.addPool({
+      node: d.daemon.ctx.nodeId,
+      kind: 'claude',
+      name: 'pool',
+      instances: 1,
+      secret: 'environment-secret-value',
+    });
+    const listed = await ok(operator, 'runners_list', {});
+    assert.equal(listed.data.pools[0].name, 'pool');
+    assert.equal(JSON.stringify(listed.data).includes('secret'), false);
+    const one = await ok(operator, 'runner_get', { pool: 'pool' });
+    assert.equal(one.data.pool.slots.length, 1);
+
+    for (const action of ['start', 'restart']) {
+      const refused = await call(operator, 'runner_control', {
+        pool: 'pool',
+        action,
+      });
+      assert.equal(refused.isError, true, action);
+      assert.match(refused.text, /only an admin starts or restarts runners/);
+    }
+    const stopped = await d.services.runners.getPool(pool.id);
+    assert.equal(stopped.desired, 'stopped', 'an operator starts nothing');
+    const started = await ok(admin, 'runner_control', {
+      pool: 'pool',
+      action: 'start',
+    });
+    assert.equal(started.data.pool.desired, 'running');
+    const restart = await call(admin, 'runner_control', {
+      pool: 'pool',
+      action: 'restart',
+      slot: 1,
+    });
+    assert.match(restart.text, /never restarted/);
+    const stop = await ok(operator, 'runner_control', {
+      pool: pool.id,
+      action: 'stop',
+    });
+    assert.equal(stop.data.status, 'pending');
+    const unchanged = await d.services.runners.getPool(pool.id);
+    assert.equal(unchanged.desired, 'running');
+  });
+
+  it('reads orchestrators, accounts, limits, git, updates and, for admins, the audit log', async () => {
+    const orchestrators = await ok(observer, 'orchestrators_list', {});
+    assert.equal(orchestrators.data.orchestrators[0].id, 'main');
+    await d.services.accounts.create({
+      provider: 'claude',
+      label: 'work',
+      authKind: 'api_key',
+      secret: 'sk-ant-not-a-real-key-000000',
+    });
+    const accounts = await ok(observer, 'accounts_status', {});
+    assert.equal(accounts.data.accounts[0].label, 'work');
+    assert.equal(JSON.stringify(accounts.data).includes('sk-ant'), false);
+    const limits = await ok(observer, 'usage_limits', {});
+    assert.deepEqual(limits.data.limits, []);
+    const git = await ok(observer, 'git_overview', {});
+    assert.deepEqual(git.data.projects[0].project, 'demo');
+    const updates = await ok(observer, 'updates_status', {});
+    assert.equal(updates.data.nodes[0].id, d.daemon.ctx.nodeId);
+    const audit = await ok(admin, 'audit_list', { action: 'node.drain' });
+    assert.equal(audit.data.entries[0].actor, 'token:operator');
+  });
+
+  it('gives people the live status and nodes as resources, and two prompts', async () => {
+    const prompts = await operator.listPrompts();
+    assert.deepEqual(prompts.prompts.map(prompt => prompt.name).toSorted(), [
+      'pending_approvals',
+      'triage_queue',
+    ]);
+    const triage = await operator.getPrompt({
+      name: 'triage_queue',
+      arguments: { project: 'demo' },
+    });
+    const text = /** @type {any} */ (triage.messages[0]).content.text;
+    assert.match(text, /for project demo/);
+    assert.match(text, /Act only after I agree/);
+    const watching = await observer.getPrompt({ name: 'pending_approvals' });
+    assert.match(
+      /** @type {any} */ (watching.messages[0]).content.text,
+      /read-only/
+    );
+
+    const status = await observer.readResource({ uri: 'vespiary://status' });
+    assert.match(JSON.stringify(status.contents), /Orchestrator/i);
+    const nodes = await observer.readResource({ uri: 'vespiary://nodes' });
+    const view = JSON.parse(/** @type {any} */ (nodes.contents[0]).text);
+    assert.equal(view.nodes[0].id, d.daemon.ctx.nodeId);
+  });
+});
