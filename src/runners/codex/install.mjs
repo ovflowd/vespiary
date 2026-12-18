@@ -14,6 +14,7 @@ import {
   DEFAULT_CODEX_ROOT,
 } from './constants.mjs';
 import { codexLayout } from './manifest.mjs';
+import { renderCodexCredential, renderCodexRun } from './scripts.mjs';
 import {
   renderCodexLoginUnit,
   renderCodexPairUnit,
@@ -52,6 +53,11 @@ const checkCodexOptions = resolved => {
     if (!/^\/[\w./-]+$/.test(path)) {
       throw invalid(`${path} is not a plain absolute path`);
     }
+  }
+
+  // It is written into root's script and the polkit rule.
+  if (!/^[a-z_][\w-]{0,31}$/.test(resolved.vespiaryUser)) {
+    throw invalid(`${resolved.vespiaryUser} is not a user name`);
   }
 
   // CODEX_HOME under the temporary directory makes Codex refuse its helper
@@ -145,9 +151,15 @@ const dir = (path, owner, group, mode) => ({
  *
  * @param {string} path - The file
  * @param {string} content - Its contents
+ * @param {number} [mode] - Its mode
  * @returns {InstallStep} The step
  */
-const file = (path, content) => ({ kind: 'write', path, content, mode: 0o644 });
+const file = (path, content, mode = 0o644) => ({
+  kind: 'write',
+  path,
+  content,
+  mode,
+});
 
 /**
  * One user per instance, without a login shell, cron or at.
@@ -231,6 +243,12 @@ export const planCodexInstall = given => {
         options.binary,
         layout.binary,
       ]),
+      file(
+        join(layout.binDir, 'codex-credential'),
+        renderCodexCredential(manifest, options.vespiaryUser),
+        0o755
+      ),
+      file(join(layout.binDir, 'codex-run'), renderCodexRun(manifest), 0o755),
       file(
         join(SYSTEMD_DIR, `${CODEX_UNIT}@.service`),
         renderCodexUnit(manifest, options)

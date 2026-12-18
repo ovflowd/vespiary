@@ -5,6 +5,7 @@ import { invalid, unavailable } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
+import { renderRunnerCredential, renderRunnerRun } from './claude/scripts.mjs';
 import {
   DEFAULT_DAEMON_PORT,
   DEFAULT_FIRST_UID,
@@ -84,6 +85,11 @@ const checkInstallOptions = resolved => {
     if (!/^\/[\w./-]+$/.test(path)) {
       throw invalid(`${path} is not a plain absolute path`);
     }
+  }
+
+  // It is written into root's scripts and the polkit rule.
+  if (!/^[a-z_][\w-]{0,31}$/.test(resolved.vespiaryUser)) {
+    throw invalid(`${resolved.vespiaryUser} is not a user name`);
   }
 
   if (!/^\d+[KMGT]?$/.test(resolved.memoryMax)) {
@@ -268,7 +274,8 @@ const dirSteps = (manifest, options) => {
 };
 
 /**
- * The units, drop-ins, polkit rule, hook and reset script.
+ * The units, drop-ins, polkit rule, hook, reset script, and the scripts
+ * that hand the units their credentials and flags.
  *
  * @param {RunnerManifest} manifest - The install
  * @param {InstallOptions} options - The install
@@ -312,7 +319,17 @@ const fileSteps = (manifest, options) => {
       renderSpawnHook(manifest),
       0o755
     ),
-    file(layout.resetScript, renderResetScript(manifest), 0o755),
+    file(
+      layout.resetScript,
+      renderResetScript(manifest, options.vespiaryUser),
+      0o755
+    ),
+    file(
+      join(layout.binDir, 'runner-credential'),
+      renderRunnerCredential(manifest, options.vespiaryUser),
+      0o755
+    ),
+    file(join(layout.binDir, 'runner-run'), renderRunnerRun(manifest), 0o755),
     file(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`),
   ];
 };

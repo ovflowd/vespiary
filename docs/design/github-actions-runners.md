@@ -22,7 +22,9 @@ The code is `src/runners/github/`; the user docs are
   `agents` is bounded by the pool's count only.
 - **JIT handover:** a 0600 file the daemon writes, which root's `slot-credential`
   (`ExecStartPre=+`) renames into a root-only spool, checks (regular, one link, the daemon's,
-  0600, small) and copies to `/run/vespiary-ci/<n>.start` for the slot user. Not `LoadCredential=`:
+  0600, small; the daemon named at install, in a directory root entered once it checked it) and
+  copies, at most the size checked, to `/run/vespiary-ci/<n>.start` for the slot user, with the
+  checks the Claude and Codex scripts share. Not `LoadCredential=`:
   systemd reads its source as root, following links, from a directory the daemon writes. `slot-run` exports only `ACTIONS_RUNNER_INPUT_JITCONFIG` from it and execs the listener.
   Persistent runners get `config.sh` inputs from the same credential in `slot-prepare`, and the
   listener never gets the token. Not an `EnvironmentFile=`: systemd reloads one for every command,

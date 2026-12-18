@@ -345,7 +345,7 @@ const fileSteps = (manifest, options) => {
     ),
     file(
       join(layout.ciBin, 'slot-credential'),
-      renderSlotCredential(manifest),
+      renderSlotCredential(manifest, options.vespiaryUser),
       0o755
     ),
     file(

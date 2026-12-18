@@ -1,6 +1,8 @@
 import { access, constants, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { readTextFile } from '#core/fs.mjs';
+
 import { kindOptions } from '../kinds.mjs';
 import {
   CODEX_LOGIN_UNIT,
@@ -73,6 +75,27 @@ const manifestCheck = async path => {
 };
 
 /**
+ * Whether the server unit is there and current: one from before root
+ * handed it its MCP token has systemd read the daemon's files as root
+ * (`EnvironmentFile=`).
+ *
+ * @param {string | null} text - What is installed, or null when nothing
+ * @returns {DoctorCheck} The check
+ */
+const serverUnitCheck = text => {
+  const name = `unit ${CODEX_UNIT}@.service`;
+
+  if (text === null) {
+    return check(name, false, ['', 'missing']);
+  }
+
+  return check(name, text.includes('codex-credential'), [
+    'installed',
+    'installed before root handed out its MCP token: run sudo vespiary install runners --kind codex again',
+  ]);
+};
+
+/**
  * The binary, units and polkit rule the Codex install wrote.
  *
  * @param {CodexManifest} manifest - The install
@@ -92,12 +115,11 @@ const installChecks = async (manifest, where) => {
     ]),
   ];
 
-  for (const unit of [
-    CODEX_UNIT,
-    CODEX_PAIR_UNIT,
-    CODEX_LOGIN_UNIT,
-    CODEX_RESET_UNIT,
-  ]) {
+  const server = await readTextFile(join(systemdDir, `${CODEX_UNIT}@.service`));
+
+  checks.push(serverUnitCheck(server));
+
+  for (const unit of [CODEX_PAIR_UNIT, CODEX_LOGIN_UNIT, CODEX_RESET_UNIT]) {
     const present = await exists(join(systemdDir, `${unit}@.service`));
 
     checks.push(

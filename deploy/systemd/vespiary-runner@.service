@@ -1,6 +1,6 @@
 # One remote runner slot (%i) as its own user: one claude.ai session, then the slot is reset. Started by the
-# spawn-runner hook with a single-use work order, so the session never holds the environment secret. Rendered
-# by `vespiary install runners`.
+# spawn-runner hook with a single-use work order, which root checks and copies for the slot user, so the session
+# never holds the environment secret. Rendered by `vespiary install runners`.
 
 [Unit]
 Description=Vespiary remote runner slot %i
@@ -12,14 +12,12 @@ Type=exec
 Slice=vespiary-runners.slice
 User=vespiary-runner-%i
 Group=vespiary-runner-%i
-EnvironmentFile=/var/lib/vespiary-runners/config/slot-%i/runner.env
 Environment=SELF_HOSTED_RUNNER_HOST_CONFIG_DIR=/var/lib/vespiary-runners/config/slot-%i
 Environment=HOME=/var/lib/vespiary-runners/home/%i
 Environment=DISABLE_AUTOUPDATER=1
-LoadCredential=work-order:/var/lib/vespiary-runners/orders/%i.jwt
 ExecStartPre=+/var/lib/vespiary-runners/bin/session-reset %i pre
-ExecStart=/var/lib/vespiary-runners/bin/claude self-hosted-runner --environment-secret-file %d/work-order $RUNNER_ARGS
-ExecStartPost=+/bin/rm -f /var/lib/vespiary-runners/orders/%i.jwt
+ExecStartPre=+/var/lib/vespiary-runners/bin/runner-credential slot %i
+ExecStart=/var/lib/vespiary-runners/bin/runner-run slot %i
 ExecStopPost=+/var/lib/vespiary-runners/bin/session-reset %i post
 StandardOutput=append:/var/lib/vespiary-runners/logs/slot-%i.log
 StandardError=inherit

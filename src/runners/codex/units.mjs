@@ -9,6 +9,7 @@ import {
   START_MARKER,
 } from './constants.mjs';
 import { codexLayout } from './manifest.mjs';
+import { CODEX_CREDENTIALS_DIR } from './scripts.mjs';
 
 /** @import { CodexManifest, InstallOptions } from '../types.d.ts' */
 
@@ -84,12 +85,15 @@ export const renderCodexUnit = (manifest, limits) => {
     'Type=simple',
     ...instanceLines(manifest),
     `WorkingDirectory=${layout.root}/work/%i`,
-    `EnvironmentFile=${layout.root}/config/%i/codex.env`,
-    `EnvironmentFile=-${layout.root}/config/%i/mcp.env`,
+    // Root's copy of the MCP token, never the daemon's file: systemd reads
+    // an EnvironmentFile as root, following links, and hands it to every
+    // command, root's included. The flags reach Codex through codex-run.
+    `EnvironmentFile=-${CODEX_CREDENTIALS_DIR}/%i.env`,
+    `ExecStartPre=+${layout.binDir}/codex-credential %i`,
     installConfig(manifest),
     // The status reader trusts only what follows the newest marker.
     `ExecStartPre=/bin/echo ${START_MARKER}`,
-    `ExecStart=${layout.binary} $CODEX_ARGS`,
+    `ExecStart=${layout.binDir}/codex-run %i`,
     `StandardOutput=append:${layout.root}/logs/codex-%i.log`,
     'StandardError=inherit',
     'Restart=on-failure',

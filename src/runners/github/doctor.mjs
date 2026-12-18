@@ -1,6 +1,9 @@
 import { access, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { readTextFile } from '#core/fs.mjs';
+
+import { CREDENTIAL_MARK } from '../credential-shell.mjs';
 import { runnerLayout } from '../manifest.mjs';
 import { createGithubClient } from './client.mjs';
 import { CI_UNIT, VERSION_WARN_MS } from './constants.mjs';
@@ -103,6 +106,37 @@ const dockerCheck = async () => {
 };
 
 /**
+ * Whether root's `slot-credential` checks the daemon's directory against
+ * the daemon user named at install. One from before took the daemon's uid
+ * from the directory itself, so a directory swapped for a link to someone
+ * else's passed.
+ *
+ * @param {string | null} text - The installed script, or null when none
+ * @returns {DoctorCheck} The check
+ */
+const credentialScriptCheck = text => {
+  const name = 'github slot-credential';
+
+  if (text === null) {
+    return check(
+      name,
+      false,
+      'missing: run sudo vespiary install runners --kind github again'
+    );
+  }
+
+  const current = text.includes(CREDENTIAL_MARK);
+
+  return check(
+    name,
+    current,
+    current
+      ? 'current'
+      : 'written before it checked the daemon user named at install: run sudo vespiary install runners --kind github again'
+  );
+};
+
+/**
  * The install's GitHub part: the unit, the scripts and rootless Docker.
  *
  * @param {RunnerManifest} manifest - The install
@@ -125,6 +159,7 @@ export const githubInstallChecks = async (manifest, options) => {
   const layout = runnerLayout(manifest);
   const unit = await can(join(options.systemdDir, `${CI_UNIT}@.service`));
   const cleanup = await can(join(layout.ciBin, 'slot-cleanup'), constants.X_OK);
+  const credential = await readTextFile(join(layout.ciBin, 'slot-credential'));
   const checks = [
     check(
       'github install',
@@ -133,6 +168,7 @@ export const githubInstallChecks = async (manifest, options) => {
         ? `${github.slots.length} slot(s), ${github.arch}, Docker ${github.docker}`
         : `${CI_UNIT}@.service or the cleanup script is missing: run vespiary install runners --kind github again`
     ),
+    credentialScriptCheck(credential),
   ];
 
   if (github.docker === 'rootless') {

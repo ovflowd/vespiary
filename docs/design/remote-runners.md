@@ -35,8 +35,10 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
                        ▼
                     copies the order to orders/<n>.jwt, systemctl start vespiary-runner@<n>
                        ▼
-                    vespiary-runner@<n>  (user vespiary-runner-<n>, LoadCredential=work-order)
-                       one session, then exit; ExecStopPost resets the slot as root
+                    vespiary-runner@<n>  (user vespiary-runner-<n>)
+                       ExecStartPre=+ runner-credential: root takes orders/<n>.jwt, hands a copy
+                       ExecStart= runner-run: one session, then exit
+                       ExecStopPost=+ resets the slot as root
 ```
 
 - **Hook.** Bash, root-owned, run as the orchestrator user. It reads the enabled slots the daemon
@@ -48,8 +50,18 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
 - **Slot.** `Restart=no` (a work order works once), `KillMode=mixed`, `MemoryMax`/`CPUQuota` on the
   unit and on the user's slice where rootless containers run, no link-local addresses, no binding
   of the daemon's or other runners' health ports, no access to the daemon's home, the agent
-  launcher, the signer, the orders or the orchestrator's config. `ExecStartPost=+` deletes the
-  order file once systemd has copied it into the credentials.
+  launcher, the signer, the orders or the orchestrator's config.
+- **Credentials through root.** No unit loads a file the daemon or the orchestrator writes: systemd
+  reads `LoadCredential=` and `EnvironmentFile=` sources as root, following links, so their writer
+  could have it copy another root-only file into the unit. Root's `runner-credential`
+  (`ExecStartPre=+`) enters the writer's directory once it checked it belongs to the user named at
+  install. A slot's work order is single-use, so root renames it into a root-only spool, out of the
+  orchestrator user's reach, and checks it there; the orchestrator's environment secret must stay
+  the daemon's (deleting it revokes it), so root reads it as the daemon, without following a link
+  or waiting on a FIFO. Either must be a regular, single-link 0600 file of its writer; root copies
+  at most the size it checked and hands the unit's user a 0400 copy in `/run/vespiary-runners`.
+  `runner-run` then starts the vendor binary as the unit's user, with the daemon's flags read word
+  by word. GitHub's `slot-credential` and Codex's `codex-credential` share these checks.
 - **Reset** (`session-reset`, root, before and after each session): prune the user's Docker
   (images too unless `keepImages`), stop `user@<uid>.service` and kill every process, remove the
   crontab and its files in `/var/tmp`, `/dev/shm` and `/dev/mqueue`, delete the slot's
@@ -60,9 +72,9 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
   users with fixed uids and non-overlapping subordinate ranges, linger, cron and at denials, the
   directories with their owners and modes, and `/etc/vespiary/runners.json`, the manifest of what
   the daemon may drive. `deploy/systemd/` ships the rendered defaults; a test keeps them equal.
-- **Requirements.** systemd 251 or later (`LoadCredential=`, `SocketBind*`, `%d`) and polkit
-  0.106 or later (JavaScript rules): Ubuntu 24.04 or Debian 12. Ubuntu 20.04, the existing runner
-  VM, and 22.04 cannot run these units; the install refuses them.
+- **Requirements.** systemd 250 or later (`SocketBind*` needs 249) and polkit 0.106 or later
+  (JavaScript rules): Ubuntu 24.04 or Debian 12. Ubuntu 20.04, the existing runner VM, and 22.04
+  cannot run these units; the install refuses them.
 
 ## Store and settings
 
@@ -85,12 +97,12 @@ thresholds.
 | `drain\|stop <p>/<n>` | One slot out of rotation, or its session ended after confirmation                                                        |
 | `rm`                  | Only a stopped pool; revokes the slots' tokens, optionally deletes the secret                                            |
 
-The reconciler (`src/runners/reconciler.mjs`, every `runners.pollSec`) writes the secret (0600, read
-by systemd as root into the orchestrator's credentials), the orchestrator's and each slot's flags
-(plain words only, checked before they reach an environment file), the slots file and advisory
-session settings; starts and stops units toward the desired state; mints each idle slot's MCP token;
-probes `/healthz` on loopback; and stores pool and slot status. Vendor text (`last_error`,
-`runner_id`) is clipped, shown to admins only and never put in alerts.
+The reconciler (`src/runners/reconciler.mjs`, every `runners.pollSec`) writes the secret (0600,
+which root reads for the orchestrator at its start), the orchestrator's and each slot's flags (plain
+words only, checked when written and again by `runner-run`), the slots file and advisory session
+settings; starts and stops units toward the desired state; mints each idle slot's MCP token; probes
+`/healthz` on loopback; and stores pool and slot status. Vendor text (`last_error`, `runner_id`) is
+clipped, shown to admins only and never put in alerts.
 
 ## Sessions, MCP and approvals
 
@@ -131,8 +143,8 @@ repeat them.
 The orchestrator mode keeps the environment secret off every session. What remains: a session can
 read anything its own user can, including its (spent) work order; the secret file sits on the same
 host as the sessions, protected by file modes and unit sandboxing rather than a host boundary (the
-vendor prefers spawning on another host). Rotate on claude.ai and with `runners set --secret`;
-2.1.347 and later re-read the file per poll.
+vendor prefers spawning on another host). Rotate on claude.ai and with `runners set --secret`,
+then restart the orchestrator: it reads root's copy, which root refreshes only at its start.
 
 ## Codex
 
@@ -169,11 +181,13 @@ Vespiary's own Codex jobs. The first version left it out for these reasons. It i
 
 ## Not verified on a real host
 
-Everything live against claude.ai. In particular: the units under systemd 251+, the polkit
+Everything live against claude.ai. In particular: the units under systemd 250+, the polkit
 `unit`/`verb` details, the hook's work-order hand-off and late-registration behaviour, session
 survival across an orchestrator restart, the reset script with rootless Docker, the global dockerd
 user unit, whether the hook inherits the orchestrator's environment (the secret is given by file
-only, so it carries none), and the advisory `settings.json` deny on `/run/credentials`. The planned
+only, so it carries none), `runner-credential` as root under systemd (its checks ran in tests as
+an ordinary user), and the advisory `settings.json` deny on `/run/credentials` and
+`/run/vespiary-runners`. The planned
 live test is on the Coder workspace `codex-vm`, which runs Ubuntu 20.04 and therefore needs either
 an OS upgrade or a separate 24.04 VM first.
 

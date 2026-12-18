@@ -9,7 +9,9 @@ import { startFakeGithub } from '#test/fake-github.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { runnerDoctor } from '../../doctor.mjs';
+import { runnerLayout } from '../../manifest.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
+import { renderSlotCredential } from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -119,6 +121,41 @@ describe('GitHub runner doctor', () => {
       checks['pool ci permissions']?.detail ?? '',
       /"Administration: read" \(repository\)/
     );
+  });
+
+  it("says when root's slot-credential predates the daemon user named at install", async () => {
+    const manifest = githubManifest(
+      githubInstallOptions(
+        {
+          maxSlots: 1,
+          root: join(dir, 'root'),
+          vespiaryHome: join(dir, 'home'),
+          arch: 'x64',
+        },
+        null
+      ),
+      null
+    );
+    const script = join(runnerLayout(manifest).ciBin, 'slot-credential');
+
+    let checks = await doctor();
+    assert.equal(checks['github slot-credential']?.ok, false);
+    assert.match(checks['github slot-credential']?.detail ?? '', /missing/);
+
+    await mkdir(runnerLayout(manifest).ciBin, { recursive: true });
+    await writeFile(script, '#!/bin/bash\ndaemon=$(stat -c %u -- "$inbox")\n', {
+      mode: 0o755,
+    });
+    checks = await doctor();
+    assert.equal(checks['github slot-credential']?.ok, false);
+    assert.match(
+      checks['github slot-credential']?.detail ?? '',
+      /install runners --kind github again/
+    );
+
+    await writeFile(script, renderSlotCredential(manifest, 'vespiary'));
+    checks = await doctor();
+    assert.equal(checks['github slot-credential']?.ok, true);
   });
 
   it('says when a pool has no credential', async () => {

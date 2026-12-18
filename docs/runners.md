@@ -47,6 +47,12 @@ The `claude` kind runs the vendor's `claude self-hosted-runner` in orchestrator 
 - The daemon on that node reconciles every `runners.pollSec` (10 s): it writes the secret and the
   flags, starts and stops units toward the pool's desired state, probes `/healthz` on loopback and
   stores what it saw. It never owns runner processes, so restarting the daemon ends no session.
+- Root, not systemd, reads what the daemon and the orchestrator write for the units
+  (`<root>/bin/runner-credential`, before each start): it takes the work order, or reads the secret
+  as the daemon, only as a regular, single-link 0600 file of its writer, inside a directory it
+  checked, and hands the unit's user a 0400 copy under `/run/vespiary-runners`. The flags reach the
+  vendor binary through `<root>/bin/runner-run`, as the unit's user. Nothing the daemon writes is an
+  `EnvironmentFile=` or a `LoadCredential=` source, which systemd would read as root.
 
 Runner kinds are separate from providers. A provider has models, accounts and swarm roles; a runner
 kind has a binary, flags and a health check. GitHub Actions runners and Codex remote control are
@@ -54,11 +60,12 @@ the other kinds.
 
 ## Requirements
 
-- Linux with systemd 251 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer.
-  `LoadCredential=` (247), `SocketBindDeny=` (249) and `%d` (251) need that systemd, and the rule
-  that lets the daemon drive exactly these units needs a polkit that reads JavaScript rules. Ubuntu
-  22.04 (systemd 249, polkit 0.105) and 20.04 (systemd 245) cannot run them: the units fail to
-  load `%d`, and polkit ignores the rule. `vespiary install runners` checks both and refuses.
+- Linux with systemd 250 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer.
+  `SocketBindDeny=` needs systemd 249, and the rule that lets the daemon drive exactly these units
+  needs a polkit that reads JavaScript rules. On Ubuntu 22.04 (systemd 249, polkit 0.105) and 20.04
+  (systemd 245) polkit ignores the rule, and an older systemd would load the units without
+  `SocketBindDeny=`, so they could bind the daemon's port. `vespiary install runners` checks both
+  and refuses.
 - The `claude` binary, version 2.1.341 or later (`--health-host`), installed by root.
 - For containers in sessions: `uidmap` and `docker-ce-rootless-extras` (rootless Docker for each
   slot user).
@@ -67,7 +74,8 @@ the other kinds.
 
 ## Set up
 
-As root, create the slot users, units, polkit rule, hook and reset script:
+As root, create the slot users, units, polkit rule, hook, reset script and the scripts that hand the
+units their credentials:
 
 ```sh
 sudo vespiary install runners --instances 4 --binary /usr/local/bin/claude
@@ -146,14 +154,21 @@ the runner reported; that text comes from the vendor process and is shown to adm
 ## Secrets
 
 The environment secret is stored encrypted like every Vespiary secret. The daemon on the pool's node
-writes it to `$VESPIARY_HOME/runners/claude/environment-secret` (0600), and systemd hands it to the
-orchestrator as a credential. **Sessions never get it**: their slot gets a single-use, short-lived
-work order, spent once the runner registers and deleted from disk right after start. The value
-never appears in API responses, the audit log or alerts.
+writes it to `$VESPIARY_HOME/runners/claude/environment-secret` (0600). At each orchestrator start,
+root checks that file is the daemon's regular, single-link 0600 file, reads it as the daemon (never
+following a link), and copies it to `/run/vespiary-runners/claude.secret` (0400, the orchestrator
+user's), removed when the orchestrator stops. **Sessions never get it**: their slot gets a
+single-use, short-lived work order, which root moves out of the orchestrator's directory before the
+slot starts and hands the slot user as `/run/vespiary-runners/slot-<n>.order`, deleted by the reset
+after the session. The value never appears in API responses, the audit log or alerts.
 
-Replace it with `vespiary runners set <pool> --secret @file`; the orchestrator picks it up at its
-next start (2.1.347 and later re-read it on every poll). On claude.ai, keys issued earlier keep
-working until you revoke them.
+Units installed before `runner-credential` existed still have systemd read these files as root;
+`vespiary runners doctor` says so. Run `sudo vespiary install runners` again to replace them.
+
+Replace it with `vespiary runners set <pool> --secret @file`. The orchestrator reads root's copy,
+which root refreshes only when the orchestrator starts, so the new secret takes effect once you
+restart it: `vespiary runners restart <pool>` (sessions keep running), as `runners set` and the
+dashboard remind you. On claude.ai, keys issued earlier keep working until you revoke them.
 
 ## Sessions and MCP
 
@@ -283,7 +298,7 @@ these units yet.
   `$VESPIARY_HOME/runners/github/slot-<n>.env` (0600, the daemon's). Root's `slot-credential`
   (`ExecStartPre=+`) renames it into a root-only spool, where the daemon can no longer swap it,
   accepts it only as a regular file with one link, owned by the daemon, mode 0600 and at most 64 KiB
-  (a link is moved as a link and refused, never followed), and copies it to
+  (a link is moved as a link and refused, never followed), and copies at most that much of it to
   `/run/vespiary-ci/<n>.start`, 0400 and the slot user's, in a directory only root writes. `slot-run`
   passes it to the runner as `ACTIONS_RUNNER_INPUT_JITCONFIG`; the runner reads the variable and
   clears it, so job steps do not inherit it. They can still read their own runner's registration,
@@ -544,7 +559,7 @@ sudo vespiary install runners --kind codex --instances 1 --binary /usr/local/bin
 It needs the same systemd and polkit as Claude runners, and Codex 0.177.4 or later installed by
 root. It writes `/etc/vespiary/runners-codex.json`, the units `vespiary-codex@.service`,
 `vespiary-codex-pair@.service`, `vespiary-codex-login@.service` and `vespiary-codex-reset@.service`,
-and
+root's scripts `codex-credential` and `codex-run` in `<root>/bin`, and
 `/etc/polkit-1/rules.d/50-vespiary-codex.rules`, with files under `/var/lib/vespiary-codex` by
 default (never under `/tmp`, where Codex refuses its helper binaries). Then, as the admin:
 
@@ -662,9 +677,16 @@ asks first. Vespiary never restarts an instance for them by itself.
 
 Unless the pool says `--no-mcp`, each instance gets a `runner` token: the daemon writes a
 `config.toml` that adds Vespiary's MCP server (copied into CODEX_HOME on every start, so a session's
-changes to it do not survive a restart) and the token in an environment file. The token lives as
-long as the instance keeps MCP and is revoked when the pool loses MCP or is removed. The environment
-file is readable by systemd only (mode 0600, the daemon's), not by the instance's user. Sessions get the
+changes to it do not survive a restart) and the token in `<root>/config/<n>/mcp.env` (0600, the
+daemon's, unreadable by the instance's user). The token lives as long as the instance keeps MCP and
+is revoked when the pool loses MCP or is removed. Systemd never reads the daemon's file: at each
+start root's `codex-credential` enters the instance's config directory once it checked it is the
+daemon's, accepts `mcp.env` only as a regular, single-link 0600 file of the daemon's, reads it as
+the daemon (never following a link), and writes the token line alone to
+`/run/vespiary-codex/<n>.env`, which only root reads and systemd loads into the server's
+environment. The flags reach Codex through `codex-run`, as the instance's user, word by word. Units
+installed before these scripts still have systemd read the daemon's files as root: `vespiary runners
+doctor` says so, and `sudo vespiary install runners --kind codex` replaces them. Sessions get the
 same `runner` role as Claude's: their requests are untrusted, and **every job that follows from one
 is held for a human** (the Approvals page, `vespiary approvals approve`, or chat).
 
@@ -695,6 +717,8 @@ See also [security.md](security.md).
 
 Nothing here has run against claude.ai yet. The two live tests so far, on an Ubuntu 20.04 host,
 confirmed that it cannot run the units and that the vendor flags exist in 2.1.351 and 2.1.352. These are
-untested on a supported host: the units under systemd 251+, the polkit rule's `unit` and `verb` details, the hook's work-order hand-off and slot
+untested on a supported host: the units under systemd 250+, the polkit rule's `unit` and `verb` details, the hook's work-order hand-off and slot
 selection, session survival across an orchestrator restart, rootless Docker through the global user
-unit, the reset script, and the advisory `settings.json` deny on `/run/credentials`.
+unit, the reset script, `runner-credential` as root under systemd (its checks ran in tests as an
+ordinary user), and the advisory `settings.json` deny on `/run/credentials` and
+`/run/vespiary-runners`.

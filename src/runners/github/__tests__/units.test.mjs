@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { startFakeGithub } from '#test/fake-github.mjs';
+import { runRootScript, statAnswers } from '#test/root-script.mjs';
 
 import {
   installManifest,
@@ -43,6 +44,8 @@ import {
   renderSlotPrepare,
   renderSlotRun,
 } from '../units.mjs';
+
+/** @import { RootScriptOptions } from '#test/types.d.ts' */
 
 /**
  * A GitHub install for tests.
@@ -127,7 +130,7 @@ describe('GitHub runner units', () => {
   it('writes scripts that parse as bash', () => {
     const manifest = manifestOf();
     for (const script of [
-      renderSlotCredential(manifest),
+      renderSlotCredential(manifest, 'vespiary'),
       renderSlotPrepare(manifest),
       renderSlotRun(manifest),
       renderSlotCleanup(manifest),
@@ -170,25 +173,17 @@ describe('GitHub runner units', () => {
       const home = join(root, 'home');
       const inbox = join(home, 'runners', 'github');
       const out = join(root, 'run');
-      const shims = join(root, 'shims');
       const secret = join(root, 'shadow');
       await mkdir(inbox, { recursive: true });
-      await mkdir(shims);
       await writeFile(secret, 'root:secret\n', { mode: 0o600 });
-      // No root here: the shim drops the owner and group install would set.
-      await writeFile(
-        join(shims, 'install'),
-        `#!/bin/bash\nargs=()\nwhile [ $# -gt 0 ]; do case $1 in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac; done\nexec /usr/bin/install "\${args[@]}"\n`,
-        { mode: 0o755 }
-      );
       const script = renderSlotCredential(
-        manifestOf({ root: join(root, 'r'), vespiaryHome: home })
+        manifestOf({ root: join(root, 'r'), vespiaryHome: home }),
+        'vespiary'
       ).replaceAll('/run/vespiary-ci', out);
-      const run = () =>
-        spawnSync('bash', ['-c', script, 'x', '1'], {
-          env: { PATH: `${shims}:${process.env.PATH}` },
-          encoding: 'utf8',
-        });
+      // As this user, which is also the daemon's unless `writer` says not.
+      const run = (
+        /** @type {Omit<RootScriptOptions, 'dir'>} */ options = {}
+      ) => runRootScript(script, ['1'], { ...options, dir: root });
       const given = join(inbox, 'slot-1.env');
 
       await writeFile(given, 'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n', {
@@ -213,6 +208,45 @@ describe('GitHub runner units', () => {
       assert.equal(open.status, 1);
       assert.match(open.stderr, /mode 644/);
       assert.equal(existsSync(join(out, '1.start')), false);
+
+      // A daemon that kept the file open and grows it after root's check.
+      await writeFile(given, 'x=1\n', { mode: 0o600 });
+      const grown = run({ growFile: { name: '/taken', bytes: 70_000 } });
+      assert.equal(grown.status, 1);
+      assert.match(grown.stderr, /too large/);
+      assert.equal(existsSync(join(out, '1.start')), false);
+      assert.deepEqual(statAnswers(root, '/copy'), ['65537'], 'copied no more');
+
+      // The daemon swapped its directory for a link to someone else's.
+      const elsewhere = join(root, 'elsewhere');
+      await mkdir(elsewhere);
+      await writeFile(join(elsewhere, 'slot-1.env'), 'theirs\n', {
+        mode: 0o600,
+      });
+      await rm(inbox, { recursive: true });
+      await symlink(elsewhere, inbox);
+      const swapped = run();
+      assert.equal(swapped.status, 1);
+      assert.match(swapped.stderr, /no directory/);
+      assert.equal(existsSync(join(elsewhere, 'slot-1.env')), true);
+
+      // A directory of someone other than the daemon named at install, as
+      // the directory's own owner no longer vouches for it.
+      await rm(inbox);
+      await mkdir(inbox);
+      await writeFile(given, 'mine\n', { mode: 0o600 });
+      const foreign = run({ writer: '999999' });
+      assert.equal(foreign.status, 1);
+      assert.match(foreign.stderr, /is not its writer's/);
+      assert.equal(existsSync(given), true);
+
+      // The daemon swaps its directory for a link right after root checked
+      // it: root stays in the directory it entered.
+      const raced = run({ swapDir: { dir: inbox, to: elsewhere } });
+      assert.equal(raced.status, 0, raced.stderr);
+      const kept = await readFile(join(out, '1.start'), 'utf8');
+      assert.equal(kept, 'mine\n', "the checked directory's file");
+      assert.equal(existsSync(join(elsewhere, 'slot-1.env')), true);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -125,8 +125,9 @@ const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
     scope,
   });
 
-  // Only systemd reads it (EnvironmentFile=), so the instance user, and the
-  // sessions it runs, get no copy on disk.
+  // Only root reads it, and hands systemd the token line alone
+  // (codex-credential), so the instance user, and the sessions it runs, get
+  // no copy on disk.
   await deps.files.write(path, `${MCP_TOKEN_ENV}=${token.token}\n`, 0o600);
   await ctx.services.runners.setSlotToken(pool.id, slot.n, token.id);
 
