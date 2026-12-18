@@ -7,6 +7,7 @@ import { parseBoolean } from '../values.mjs';
 import { registerGitBrowseCommands } from './project-git.mjs';
 import { registerImportCommands } from './project-import.mjs';
 import { registerProjectSourceCommands } from './project-sources.mjs';
+import { registerWriteCommand } from './project-writes.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -227,6 +228,7 @@ export const registerProjectCommands = (io, program) => {
 
   registerListAndAdd(io, projects);
   registerImportCommands(io, projects);
+  registerWriteCommand(io, projects);
   registerGitBrowseCommands(io, projects);
   registerProjectSourceCommands(io, projects);
 

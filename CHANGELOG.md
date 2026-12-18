@@ -250,6 +250,14 @@ Each release's notes are its section of this file (see
   orchestrator; requests store who closed them and when, in new `closed_at` and `closed_by` columns
   that the upgrade fills in for requests closed before.
 
+- A write back's files open in a dialog instead of a long list: **View changes** on Projects →
+  Write-backs and on its approval shows them as a tree, each with its status and lines added and
+  removed, beside the selected file's diff. The table cell and the approval show the counts
+  instead (`26 files +10 ~2 −2`, and how many are not written). The diffs come from
+  `GET /sources/writes/:id/files` and `GET /sources/writes/:id/diff?path=`, which take only a path
+  the write changes, cut a patch at 512 KiB and answer a person limited to other projects as if
+  there were no write.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

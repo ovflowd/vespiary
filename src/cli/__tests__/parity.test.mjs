@@ -428,6 +428,8 @@ async function fileRemoteRoutes() {
   const site = await json(['projects', 'show', 'site']);
   assert.deepEqual(site.sync, { maxAgeMin: 10, exclude: ['cache', '*.log'] });
   await run(['projects', 'writes', '--project', 'site'], { check: true });
+  await run(['projects', 'write', 'sw_none']);
+  await run(['projects', 'write', 'sw_none', 'index.html']);
   await run(['projects', 'rm', 'site', '--yes'], { check: true });
   await run(['projects', 'sources', 'rm', 'web', '--yes'], { check: true });
 }

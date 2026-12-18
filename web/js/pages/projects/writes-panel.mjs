@@ -1,4 +1,4 @@
-import { ChangeList, writeLines } from '../../components/change-list.mjs';
+import { WriteChanges } from '../../components/changes-dialog.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
   Badge,
@@ -54,24 +54,6 @@ const OutcomeCell = ({ write }) => {
 };
 
 /**
- * How many files a write changes, opening to every one of them and what it
- * leaves out: an approval lists only the first.
- *
- * @param {{ write: any }} props - The write
- * @returns {Markup} The cell
- */
-const FilesCell = ({ write }) => {
-  const lines = writeLines(write);
-
-  return lines.length === 0
-    ? html`<span class="muted">0</span>`
-    : html`<details>
-        <summary>${write.changes.length}</summary>
-        <${ChangeList} lines=${lines} label=${`Files of write ${write.id}`} />
-      </details>`;
-};
-
-/**
  * The project of a write back, its source's icon before its name.
  *
  * @param {{ id: string, project: any }} props - The project's id, and the
@@ -107,7 +89,12 @@ const WriteRow = ({ write, projects }) =>
         ><code class="small">${write.jobId}</code></a
       >
     </td>
-    <td><${FilesCell} write=${write} /></td>
+    <td>
+      <${WriteChanges}
+        write=${write}
+        title=${`Changes to ${projects.get(write.projectId)?.name ?? write.projectId}`}
+      />
+    </td>
     <td><${OutcomeCell} write=${write} /></td>
     <td><${Time} at=${write.updatedAt} /></td>
   </tr>`;

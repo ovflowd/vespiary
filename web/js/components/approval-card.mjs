@@ -13,7 +13,7 @@ import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { ActionButton } from './buttons.mjs';
-import { ChangeList, changeCounts, writeLines } from './change-list.mjs';
+import { WriteChanges } from './changes-dialog.mjs';
 import { Deadline } from './deadline.mjs';
 import { Icon } from './icons.mjs';
 import { ItemCard } from './item-card.mjs';
@@ -93,28 +93,26 @@ const AskedBy = ({ approval }) => {
 };
 
 /**
- * What is asked: the summary, labelled with who wrote it. A write back's
- * list is shown whole from the write itself, its summary's first line above
- * it; the summary's own list stops after 20 files.
+ * What is asked: the summary, labelled with who wrote it. A write back shows
+ * its summary's first line, its counts and a button that opens every file
+ * and its diff; the summary's own list stops after 20 files.
  *
  * @param {{ approval: any, write?: any }} props - The approval and its write
  * back
  * @returns {Markup} The section
  */
 const Asked = ({ approval, write }) => {
-  const lines = write ? writeLines(write) : null;
-  const text = lines ? approval.summary.split('\n')[0] : approval.summary;
+  const text = write ? approval.summary.split('\n')[0] : approval.summary;
 
   return html`<div class="approval-asked">
     <p class="eyebrow">${summaryVoice(approval.kind)}</p>
     <${Markdown} text=${text} />
     ${
-      lines
-        ? html`<p class="small muted">${changeCounts(lines)}</p>
-            <${ChangeList}
-              lines=${lines}
-              label=${`Files of ${approval.ref}`}
-            />`
+      write
+        ? html`<${WriteChanges}
+            write=${write}
+            title=${`Changes of ${approval.ref}`}
+          />`
         : null
     }
     ${

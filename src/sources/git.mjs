@@ -3,7 +3,7 @@ import { git, gitEnv, gitTry } from '#executor/git.mjs';
 
 import { MAX_BLOB_BYTES, SOURCE_GIT_TIMEOUT_MS } from './constants.mjs';
 
-/** @import { SourceGit } from './types.d.ts' */
+/** @import { SourceGit, SourceGitOptions } from './types.d.ts' */
 
 /**
  * git for snapshot repositories: an argument array, the daemon's environment
@@ -20,14 +20,14 @@ export const createSourceGit = (env = minimalEnv(process.env)) => {
      * Runs git, throwing on a non-zero exit.
      *
      * @param {string[]} args - git's arguments
-     * @param {{ cwd: string, timeoutMs?: number }} options - Where and how
-     * long
+     * @param {SourceGitOptions} options - Where, how long and any variables
+     * to add
      * @returns {Promise<string>} git's stdout
      */
     run: (args, options) =>
       git(args, {
         cwd: options.cwd,
-        env: bound,
+        env: { ...bound, ...options.env },
         timeoutMs: options.timeoutMs ?? SOURCE_GIT_TIMEOUT_MS,
       }),
 
@@ -35,14 +35,14 @@ export const createSourceGit = (env = minimalEnv(process.env)) => {
      * Runs git where a failure is an answer.
      *
      * @param {string[]} args - git's arguments
-     * @param {{ cwd: string, timeoutMs?: number }} options - Where and how
-     * long
+     * @param {SourceGitOptions} options - Where, how long and any variables
+     * to add
      * @returns {Promise<string | null>} git's stdout, or null on failure
      */
     probe: (args, options) =>
       gitTry(args, {
         cwd: options.cwd,
-        env: bound,
+        env: { ...bound, ...options.env },
         timeoutMs: options.timeoutMs ?? SOURCE_GIT_TIMEOUT_MS,
       }),
 

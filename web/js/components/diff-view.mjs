@@ -1,0 +1,172 @@
+import { useMemo, useState } from 'preact/hooks';
+
+import { plural } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { noLinesReason, parsePatch } from '../lib/patch.mjs';
+import { CopyButton } from './buttons.mjs';
+import { StatusMark } from './tree-view.mjs';
+import { ErrorNotice, Loading } from './ui.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+/** @import { TreeFile } from '../lib/file-tree.mjs' */
+/** @import { PatchLine } from '../lib/patch.mjs' */
+
+/** Lines a patch shows before a button shows the rest. */
+const PATCH_ROW_LIMIT = 3000;
+
+/** The sign each kind of line shows. */
+const SIGNS = /** @type {Record<string, string>} */ ({
+  add: '+',
+  delete: '−',
+});
+
+/**
+ * One line of a patch: a hunk header or note across the row, or a line with
+ * its numbers and sign.
+ *
+ * @param {{ line: PatchLine }} props - The line
+ * @returns {Markup} The table row
+ */
+const PatchRow = ({ line }) =>
+  line.kind === 'hunk' || line.kind === 'note'
+    ? html`<tr class=${line.kind}>
+        <td colspan="4">${line.text}</td>
+      </tr>`
+    : html`<tr class=${line.kind}>
+        <td class="number">${line.old ?? ''}</td>
+        <td class="number">${line.new ?? ''}</td>
+        <td class="sign">${SIGNS[line.kind] ?? ''}</td>
+        <td class="text">${line.text}</td>
+      </tr>`;
+
+/**
+ * A patch as a table of lines: old and new line numbers, the sign, the
+ * text. Every line is a text node: nothing in a file turns into markup.
+ *
+ * @param {{ patch: string, path: string }} props - The patch and its file
+ * @returns {Markup} The table
+ */
+export const PatchTable = ({ patch, path }) => {
+  const lines = useMemo(() => parsePatch(patch), [patch]);
+
+  const [limit, setLimit] = useState(PATCH_ROW_LIMIT);
+
+  if (lines.length === 0) {
+    return html`<p class="muted">${noLinesReason(patch)}</p>`;
+  }
+
+  const hidden = lines.length - limit;
+
+  return html`<table class="patch">
+    <caption class="sr-only">
+      Changes to ${path}
+    </caption>
+    <thead class="sr-only">
+      <tr>
+        <th scope="col">Old line</th>
+        <th scope="col">New line</th>
+        <th scope="col">Change</th>
+        <th scope="col">Text</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${lines.slice(0, limit).map(line => html`<${PatchRow} line=${line} />`)}
+    </tbody>
+    ${
+      hidden > 0
+        ? html`<tfoot>
+            <tr>
+              <td colspan="4">
+                <button
+                  type="button"
+                  class="small"
+                  onClick=${() => setLimit(lines.length)}
+                >
+                  Show ${plural(hidden, 'more line')}
+                </button>
+              </td>
+            </tr>
+          </tfoot>`
+        : null
+    }
+  </table>`;
+};
+
+/**
+ * What a loaded diff shows: its patch, or why there is none.
+ *
+ * @param {{ diff: any, path: string }} props - The diff and its file
+ * @returns {Markup} The content
+ */
+const DiffContent = ({ diff, path }) => {
+  if (diff.binary) {
+    return html`<p class="muted">Binary file: its changes are not shown.</p>`;
+  }
+
+  if (diff.truncated && !diff.patch) {
+    return html`<p class="muted">Too large to show here.</p>`;
+  }
+
+  return html`${
+      diff.truncated
+        ? html`<p class="muted small">Cut short: only the start is shown.</p>`
+        : null
+    } <${PatchTable} key=${path} patch=${diff.patch} path=${path} />`;
+};
+
+/**
+ * One file's diff, loaded when it is shown: its status and path with a copy
+ * button, then the patch, or why there is none.
+ *
+ * @param
+ * {{ write: string, file: TreeFile, load: (write: string, path: string, signal: AbortSignal) => Promise<any> }}
+ * props - The write, the file and what loads its diff
+ * @returns {Markup} The pane
+ */
+export const DiffView = ({ write, file, load }) => {
+  const diff = useResource(
+    signal => load(write, file.path, signal),
+    [write, file.path]
+  );
+  let content = null;
+
+  if (diff.loading) {
+    content = html`<${Loading} label="Loading the diff…" />`;
+  } else if (diff.error) {
+    content = html`<${ErrorNotice}
+      error=${diff.error}
+      retry=${diff.reload}
+      title="Could not load the diff"
+    />`;
+  } else if (diff.data) {
+    content = html`<${DiffContent} diff=${diff.data} path=${file.path} />`;
+  }
+
+  return html`<section class="diff-view" aria-label=${`Diff of ${file.path}`}>
+    <header class="diff-head">
+      <${StatusMark} status=${file.status} />
+      <code class="diff-path">${file.path}</code>
+      ${
+        file.oldPath
+          ? html`<span class="muted small"
+              >from <code>${file.oldPath}</code></span
+            >`
+          : null
+      }
+      <${CopyButton}
+        text=${file.path}
+        label="Copy path"
+        name=${`Copy path ${file.path}`}
+      />
+    </header>
+    <div
+      class="diff-body"
+      role="region"
+      aria-label=${`Lines of ${file.path}`}
+      tabindex="0"
+    >
+      ${content}
+    </div>
+  </section>`;
+};

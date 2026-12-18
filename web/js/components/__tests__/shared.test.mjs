@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CopyValue } from '../buttons.mjs';
-import { ChangeList, changeCounts, writeLines } from '../change-list.mjs';
+import { ChangeList, writeLines } from '../change-list.mjs';
 import { deadlineText, deadlineTone } from '../deadline.mjs';
 import { KeyValues } from '../key-values.mjs';
 import { FilterBar, Pager } from '../list-controls.mjs';
@@ -230,17 +230,6 @@ describe('ChangeList', () => {
       action: index === 0 ? 'delete' : 'add',
     })),
     skipped: [{ path: 'hero.mp4', reason: 'excluded by the project' }],
-  });
-
-  it('counts what it adds, deletes and leaves out', () => {
-    assert.equal(
-      changeCounts(lines),
-      '11 to add or change, 1 to delete, 1 not written'
-    );
-    assert.equal(
-      changeCounts(lines.slice(0, 2)),
-      '1 to add or change, 1 to delete'
-    );
   });
 
   it('scrolls a long list in a named region that takes focus', () => {

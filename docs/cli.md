@@ -380,6 +380,8 @@ it stay, and the write ends as `failed`, with an alert. A write whose remote or 
 changed after the approval was filed fails without writing, and removing a project denies its
 pending writes and withdraws their approvals. `vespiary projects writes` and the Projects page's
 Write-backs tab show each write and its outcome; approve or deny with `vespiary approvals`.
+`vespiary projects write <id>` lists a write's files with their lines added and removed, and
+`vespiary projects write <id> <path>` prints one file's diff.
 
 ## Orchestrators
 

@@ -54,26 +54,6 @@ export const writeLines = write => [
 ];
 
 /**
- * How many lines add or change, delete, and are left out.
- *
- * @param {ChangeLine[]} lines - The lines
- * @returns {string} e.g. `24 to add or change, 2 to delete, 1 not written`
- */
-export const changeCounts = lines => {
-  const deletes = lines.filter(line => line.verb === 'delete').length;
-  const skipped = lines.filter(line => line.verb === 'not written').length;
-  const parts = [
-    `${lines.length - deletes - skipped} to add or change`,
-    `${deletes} to delete`,
-  ];
-  if (skipped > 0) {
-    parts.push(`${skipped} not written`);
-  }
-
-  return parts.join(', ');
-};
-
-/**
  * Files and what happens to each, every one of them: the verb as a badge in
  * its tone, the path as code. A long list scrolls in a box of its own, which
  * is a named region that takes keyboard focus so it can be scrolled without a

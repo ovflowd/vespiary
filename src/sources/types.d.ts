@@ -190,15 +190,16 @@ export interface SyncOptions {
   exclude: string[];
 }
 
+export interface SourceGitOptions {
+  cwd: string;
+  timeoutMs?: number;
+  /** Variables added to git's environment. */
+  env?: Record<string, string>;
+}
+
 export interface SourceGit {
-  run(
-    args: string[],
-    options: { cwd: string; timeoutMs?: number }
-  ): Promise<string>;
-  probe(
-    args: string[],
-    options: { cwd: string; timeoutMs?: number }
-  ): Promise<string | null>;
+  run(args: string[], options: SourceGitOptions): Promise<string>;
+  probe(args: string[], options: SourceGitOptions): Promise<string | null>;
   blob(cwd: string, id: string): Promise<Buffer>;
 }
 
