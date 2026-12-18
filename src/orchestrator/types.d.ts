@@ -150,6 +150,11 @@ export interface GuardState {
   usageLimit: UsageLimitEpisode | null;
   /** The sign-in or first-run screen it has waited on since then, if any. */
   screen: { kind: SetupScreen; since: number } | null;
+  /**
+   * The select prompt the session waits on (what tells it apart, since when,
+   * and whether the humans were told), if any.
+   */
+  prompt: { key: string; since: number; alerted: boolean } | null;
 }
 
 /** A pause of the orchestrator on its provider's usage limit. */
@@ -178,6 +183,11 @@ export interface PaneObservation {
   activity?: boolean;
   /** A sign-in or first-run screen it waits on (tmux only). */
   screen?: SetupScreen | null;
+  /**
+   * A select prompt it waits on, which only a human answers: the CLI's name,
+   * the prompt's title and its options (tmux only)
+   */
+  prompt?: { cli: string; title: string; options: string[] } | null;
   /**
    * It waits to sign in, and a restart would pick up a login: a signed-in
    * account, or its own account's login written since it started.
@@ -230,6 +240,18 @@ export interface PaneView {
   dialog: boolean;
   screen: SetupScreen | null;
   limited: UsageLimit | null;
+  /** A select prompt that is not a permission dialog or a sign-in screen. */
+  prompt: PanePrompt | null;
+}
+
+/** A select prompt the CLI waits on. Vespiary reports it, never answers it. */
+export interface PanePrompt {
+  /** The id of the prompt the provider names, or null for any other. */
+  id: string | null;
+  /** Its question or title. */
+  title: string;
+  /** Its option labels, as far as the pane shows them. */
+  options: string[];
 }
 
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */

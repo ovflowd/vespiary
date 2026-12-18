@@ -167,6 +167,16 @@ describe('claude', () => {
     assert.equal(run.env.VESPIARY_STATUS_LINE_FILE, '/v/s l.json');
   });
 
+  it("pins the orchestrator's TUI to the classic renderer, and only the TUI", () => {
+    const tui = adapter.buildInteractive(orchestratorOptions('claude'));
+    assert.equal(settingsOf(tui, '--settings').tui, 'default');
+    const headless = adapter.buildHeadlessTurn?.(orchestratorOptions('claude'));
+    assert.ok(headless);
+    assert.equal(settingsOf(headless, '--settings').tui, undefined);
+    const job = adapter.buildExec(buildOptions({ settings }));
+    assert.equal(settingsOf(job, '--settings').tui, undefined);
+  });
+
   it('signs a login account in with claude auth login', () => {
     assert.deepEqual(adapter.login?.args, ['auth', 'login']);
   });

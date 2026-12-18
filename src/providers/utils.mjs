@@ -220,4 +220,13 @@ export const copyPaneHints = hints => ({
   reply: [...hints.reply],
   login: [...hints.login],
   setup: [...hints.setup],
+  ...(hints.select && { select: [...hints.select] }),
+  ...(hints.question && { question: [...hints.question] }),
+  ...(hints.prompts && {
+    prompts: hints.prompts.map(prompt => ({
+      ...prompt,
+      match: [...prompt.match],
+      ...(prompt.options && { options: [...prompt.options] }),
+    })),
+  }),
 });

@@ -279,6 +279,36 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('records leader.changed only when the leading node changes, not on each restart of the same one', async () => {
+      const t = await twoNodes(driver);
+      try {
+        for (let restart = 0; restart < 3; restart++) {
+          const again = t.elector('n_alpha', t.services);
+          await again.start();
+          assert.equal(again.isLeader(), true);
+          await again.stop();
+        }
+        const leaders = () =>
+          t
+            .eventsOf('leader.changed')
+            .map(event => [event.data.nodeId, event.data.leader]);
+        assert.deepEqual(leaders(), [['n_alpha', true]]);
+
+        await t.b.start();
+        assert.equal(t.b.isLeader(), true);
+        await t.b.stop();
+        await t.a.start();
+        assert.deepEqual(leaders(), [
+          ['n_alpha', true],
+          ['n_beta', true],
+          ['n_alpha', true],
+        ]);
+      } finally {
+        await t.a.stop();
+        await t.cleanup();
+      }
+    });
+
     it('never makes a satellite the leader', async () => {
       const t = await twoNodes(driver);
       try {

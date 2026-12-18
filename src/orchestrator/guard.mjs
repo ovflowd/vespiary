@@ -21,6 +21,11 @@
  * first-run screen (theme, security notes, folder trust) that no prompt gets
  * past, and a nudge typed there would answer it. Such a screen is a state of
  * its own (needs_login, needs_setup) with one alert and no wakes.
+ *
+ * A CLI release can add a select dialog of its own (an offer to try a new
+ * renderer) that holds every prompt back. Vespiary never answers one: it gets
+ * no wakes and, if it stays, one alert naming it, so the session no longer
+ * waits on it in silence.
  */
 
 import { describeReset, USAGE_LIMIT_FALLBACK_MS } from '#providers/limits.mjs';
@@ -40,7 +45,7 @@ import {
   nudgeText,
   usageRetryText,
 } from './messages.mjs';
-import { screenPass } from './screens.mjs';
+import { screenPass, watchPrompt } from './screens.mjs';
 
 /**
  * @import {
@@ -77,6 +82,7 @@ export const initialGuardState = now => ({
   dialog: null,
   usageLimit: null,
   screen: null,
+  prompt: null,
 });
 
 /**
@@ -500,6 +506,27 @@ const pausedResult = (state, input, earlier) => {
 };
 
 /**
+ * The pass over a session that is gone: nothing it showed counts any more.
+ *
+ * @param {GuardState} state - The guard state
+ * @param {PendingWork} pending - The waiting work
+ * @returns {GuardResult} The stopped result
+ */
+const stoppedResult = (state, pending) => ({
+  state: {
+    ...state,
+    signature: null,
+    dialog: null,
+    screen: null,
+    prompt: null,
+  },
+  status: 'stopped',
+  idleMs: 0,
+  pending,
+  actions: [],
+});
+
+/**
  * One guard pass: tracks the agent's activity and dialogs, and decides which
  * alerts, nudges, heartbeats or restarts are due.
  *
@@ -521,13 +548,7 @@ export const evaluateGuard = ({
   };
   const pending = nudgeableWork(state, allPending);
   if (!observation.alive) {
-    return {
-      state: { ...state, signature: null, dialog: null, screen: null },
-      status: 'stopped',
-      idleMs: 0,
-      pending,
-      actions: [],
-    };
+    return stoppedResult(state, pending);
   }
 
   trackActivity(state, observation, now);
@@ -550,11 +571,12 @@ export const evaluateGuard = ({
     state.heartbeatsInRow = 0;
   }
 
-  const quiet = !observation.busy && !observation.dialog;
+  const quiet = !observation.busy && !observation.dialog && !observation.prompt;
   const actions = [
     limitAlert,
     watchDialog(state, observation, { now, dialogAlertMs }),
-    stale
+    watchPrompt(state, observation, now),
+    stale && !observation.prompt
       ? staleAlert(state, { now, idleMs, dialog: observation.dialog })
       : null,
     quiet ? wakeAction(state, { now, idleMs, pending, settings }) : null,

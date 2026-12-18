@@ -6,11 +6,20 @@
  * session that waits to sign in is restarted once a signed-in account can be
  * used (or its own account's login was written since it started), since the
  * CLI reads its login only when it starts.
+ *
+ * A select prompt (one a newer CLI added, or one the seeded config should have
+ * kept away) blocks the session the same way. Vespiary never presses a key in
+ * one, whatever the pane seems to show: a preview or a question can look like
+ * any screen. It gets one alert if it stays, and one when it is gone.
  */
 
-import { ALERT_COOLDOWN_MS, SCREEN_RESTART_MIN_MS } from './constants.mjs';
+import {
+  ALERT_COOLDOWN_MS,
+  PROMPT_ALERT_MS,
+  SCREEN_RESTART_MIN_MS,
+} from './constants.mjs';
+import { describePrompt } from './pane.mjs';
 
-/** @import { SetupScreen } from '#providers/types.d.ts' */
 /**
  * @import {
  *   GuardAction,
@@ -34,17 +43,28 @@ const SCREEN_ALERTS = Object.freeze({
 });
 
 /**
+ * What a select prompt's alerts call it: the CLI and the prompt's title and
+ * options.
+ *
+ * @param {NonNullable<PaneObservation['prompt']>} prompt - The prompt
+ * @returns {string} "a Claude Code prompt: "Title" (options: A / B)"
+ */
+const promptText = prompt =>
+  `a ${prompt.cli} prompt: ${describePrompt(prompt)}`;
+
+/**
  * Follows a sign-in or first-run screen: one alert when it appears (at most
  * one an hour per kind, so a session that keeps landing on it does not spam),
  * and fresh activity once it is gone, so the time spent on it does not count
  * as idle.
  *
  * @param {GuardState} state - The guard state, updated in place
- * @param {SetupScreen | null} screen - The screen the pane shows, if any
+ * @param {PaneObservation} observation - The screen the pane shows and the
+ * prompt it is, if any
  * @param {number} now - The current time
  * @returns {GuardAction | null} The alert, if one is due
  */
-const trackScreen = (state, screen, now) => {
+const trackScreen = (state, { screen = null, prompt = null }, now) => {
   const current = state.screen;
   if (!screen) {
     if (current) {
@@ -68,11 +88,16 @@ const trackScreen = (state, screen, now) => {
 
   state.alerts[key] = now;
 
+  const alert = SCREEN_ALERTS[screen];
+
   return {
     type: 'alert',
     level: 'warn',
     broadcast: true,
-    ...SCREEN_ALERTS[screen],
+    kind: alert.kind,
+    text: prompt
+      ? `The orchestrator is waiting on ${promptText(prompt)}, part of its first-run setup. Vespiary never answers it: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).`
+      : alert.text,
   };
 };
 
@@ -88,7 +113,7 @@ const trackScreen = (state, screen, now) => {
  * @returns {GuardResult | null} The result, or null when no screen shows
  */
 export const screenPass = (state, observation, { now, pending }) => {
-  const alert = trackScreen(state, observation.screen ?? null, now);
+  const alert = trackScreen(state, observation, now);
   if (!state.screen) {
     return null;
   }
@@ -111,5 +136,61 @@ export const screenPass = (state, observation, { now, pending }) => {
     idleMs: now - state.lastActivityAt,
     pending,
     actions,
+  };
+};
+
+/**
+ * Follows a select prompt the session waits on (a dialog a newer CLI added,
+ * or one its config should have kept away). Vespiary never answers it, so
+ * one that stays raises one alert with what it asks and how to answer it,
+ * and once it is gone, a second one saying so. The same prompt coming back
+ * within the cooldown is not raised again.
+ *
+ * @param {GuardState} state - The guard state, updated in place
+ * @param {PaneObservation} observation - What the pane shows
+ * @param {number} now - The current time
+ * @returns {GuardAction | null} The alert, if one is due
+ */
+export const watchPrompt = (state, observation, now) => {
+  const prompt = observation.prompt ?? null;
+  const current = state.prompt;
+  const key = prompt ? promptText(prompt) : null;
+  if (current && current.key !== key) {
+    state.prompt = null;
+    if (current.alerted) {
+      return {
+        type: 'alert',
+        kind: 'orchestrator.prompt_cleared',
+        level: 'info',
+        broadcast: true,
+        text: `The orchestrator is no longer waiting on ${current.key}.`,
+      };
+    }
+  }
+
+  if (!prompt || !key) {
+    return null;
+  }
+
+  const shown = state.prompt ?? { key, since: now, alerted: false };
+  state.prompt = shown;
+  const alertKey = `prompt:${key}`;
+  if (
+    shown.alerted ||
+    now - shown.since < PROMPT_ALERT_MS ||
+    now - (state.alerts[alertKey] ?? 0) < ALERT_COOLDOWN_MS
+  ) {
+    return null;
+  }
+
+  state.prompt = { ...shown, alerted: true };
+  state.alerts[alertKey] = now;
+
+  return {
+    type: 'alert',
+    kind: 'orchestrator.prompt',
+    level: 'warn',
+    broadcast: true,
+    text: `The orchestrator is waiting on ${key}. Vespiary never answers it, and no message or wake reaches the orchestrator until someone does: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).`,
   };
 };

@@ -57,6 +57,7 @@ describe('pane classification', () => {
       dialog: false,
       screen: null,
       limited: null,
+      prompt: null,
     });
     const live = `${old}\nDo you want to proceed?\n❯ 1. Yes\n`;
     assert.equal(classifyPane(live, HINTS).dialog, true);
@@ -321,6 +322,39 @@ describe('resume prompt', () => {
       continued: true,
     });
     assert.match(continued, /previous conversation on this node continues/);
+  });
+
+  it('names a leadership change once, not the clean restarts of the same node', async () => {
+    await using t = await createTestServices();
+    /**
+     * @param {string} nodeId
+     * @param {boolean} leader
+     * @param {string} reason
+     */
+    const changed = (nodeId, leader, reason) =>
+      t.services.eventsLog.append('leader.changed', {
+        subject: { kind: 'node', id: nodeId },
+        data: { nodeId, leader, epoch: 1, reason },
+      });
+    await changed('n_alpha', true, 'acquired');
+    for (let restart = 0; restart < 4; restart++) {
+      await changed('n_alpha', false, 'stopping');
+      await changed('n_alpha', true, 'acquired');
+    }
+    await changed('n_alpha', false, 'fenced');
+    await changed('n_beta', true, 'acquired');
+    const text = await buildResumePrompt({
+      services: t.services,
+      now: t.clock.now(),
+      reason: 'x',
+      nodeName: 'beta',
+      continued: false,
+    });
+    const lines = text.split('\n').filter(line => /leader\.changed/.test(line));
+    assert.deepEqual(
+      lines.map(line => line.replace(/^.*leader\.changed /, '')),
+      ['n_beta', 'n_alpha', 'n_alpha']
+    );
   });
 
   it('flags an unacknowledged job whose branch was not pushed', async () => {
