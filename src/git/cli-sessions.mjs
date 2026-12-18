@@ -1,3 +1,4 @@
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict } from '#core/errors.mjs';
 
 import {
@@ -181,7 +182,9 @@ const settleCliLogin = async (deps, input, run, wanted) => {
   if (exit.code !== 0) {
     return {
       state: 'failed',
-      detail: `${run.cli} exited with code ${exit.code ?? 'none'} before the sign-in finished`,
+      detail: cliMissing(exit, run.command ?? deps.host[run.cli] ?? run.cli)
+        ? missingCliMessage(run.cli, deps.host.node)
+        : `${run.cli} exited with code ${exit.code ?? 'none'} before the sign-in finished`,
     };
   }
 

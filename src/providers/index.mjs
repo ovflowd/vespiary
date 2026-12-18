@@ -4,6 +4,7 @@ import { registerModelRoutes } from './local/model-routes.mjs';
 import { registerModelManager } from './local/registry.mjs';
 import { createLoginSessions } from './login-sessions.mjs';
 import { clearStaleLogins, createLoginTerminals } from './login-terminal.mjs';
+import { registerLoginTools } from './login-tools.mjs';
 import { listProviders } from './registry.mjs';
 import { validateProviderRoles } from './roles.mjs';
 import { registerProviderRoutes } from './routes.mjs';
@@ -56,6 +57,20 @@ const startModels = (ctx, detector, fetcher) => {
 };
 
 /**
+ * Shares the command and environment between sign-ins and account tests.
+ *
+ * @param {ModuleContext} ctx - This node
+ * @param {NodeJS.ProcessEnv} [env] - CLI search path
+ */
+const loginSettings = (ctx, env) => ({
+  home: ctx.paths.home,
+  node: ctx.config.cluster.nodeName,
+  env,
+  /** Reads command overrides again for each sign-in and test. */
+  providers: () => ctx.services.settings.get('providers'),
+});
+
+/**
  * The providers module: validates role settings against what each provider
  * can do, registers account testers, serves provider status and runs guided
  * sign-ins.
@@ -87,13 +102,7 @@ export const createProvidersModule = (options = {}) => {
       services: ctx.services,
       log: ctx.log,
       clock: ctx.clock,
-      home: ctx.paths.home,
-      /**
-       * Reads the settings when a sign-in starts.
-       *
-       * @returns {Promise<Settings['providers']>} The `providers` section
-       */
-      providers: () => ctx.services.settings.get('providers'),
+      ...loginSettings(ctx, options.env),
       terminals:
         options.terminals ?? createLoginTerminals({ runDir: ctx.paths.run }),
       /**
@@ -132,15 +141,10 @@ export const createProvidersModule = (options = {}) => {
       );
 
       for (const adapter of listProviders()) {
-        const test = createAccountTester(adapter, {
-          home: ctx.paths.home,
-          /**
-           * Reads the settings at test time, so a tester sees later edits.
-           *
-           * @returns {Promise<Settings['providers']>} The `providers` section
-           */
-          providers: () => services.settings.get('providers'),
-        });
+        const test = createAccountTester(
+          adapter,
+          loginSettings(ctx, options.env)
+        );
         /** @type {AccountTester} */
         const tester = async (account, credential) => {
           const result = await test(account, credential);
@@ -175,6 +179,7 @@ export const createProvidersModule = (options = {}) => {
      * @param {ModuleContext} ctx - The module context
      */
     async routes(app, ctx) {
+      registerLoginTools(app, ctx, detector, options.env);
       registerProviderRoutes(app, ctx, detector, loginsFor(ctx));
       registerModelRoutes(app, ctx);
     },

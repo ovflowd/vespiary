@@ -31,6 +31,10 @@ const FAKE_EDITOR = fileURLToPath(import.meta.resolve('#test/fake-editor.mjs'));
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
 const BROWSER_ONLY = new Set([
+  // The CLI checks PATH and installs locally with `install agents` and
+  // `install tools`. Only the browser asks the daemon to do that for it.
+  'GET /login-tools',
+  'POST /login-tools/x',
   'GET /auth/state',
   'POST /auth/setup/check',
   'POST /auth/invites/check',

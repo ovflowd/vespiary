@@ -45,6 +45,7 @@ const GLOBAL = {
   'GET /api/v1/nodes/:id': 'a node',
   'GET /api/v1/nodes/:id/live': "a node's health",
   'GET /api/v1/nodes/:id/samples': "a node's load",
+  'GET /api/v1/login-tools': 'the sign-in CLIs',
   'GET /api/v1/providers': 'the agent CLIs',
   'GET /api/v1/providers/:id': 'an agent CLI',
   'GET /api/v1/providers/:id/models': "an agent CLI's models",

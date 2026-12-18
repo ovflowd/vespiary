@@ -176,7 +176,7 @@ const latestVersion = async (name, download) => {
  * @param {ToolHost} host - The machine
  * @returns {Promise<ToolDownload>} The download
  */
-const releaseDownload = async (name, host) => {
+export const releaseDownload = async (name, host) => {
   const { release, docs } = TOOLS[name];
   const os = release.os[host.platform];
   const arch = ARCHES[host.arch];

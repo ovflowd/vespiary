@@ -1,3 +1,4 @@
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 
@@ -32,6 +33,7 @@ import { getProvider } from './registry.mjs';
 
 /**
  * @typedef {object} LoginSessionsDeps
+ * @property {string} [node] - Node name
  * @property {Pick<Services, 'accounts' | 'audit'>} services - Accounts to
  * test and update, and the audit log
  * @property {Pick<Logger, 'info' | 'warn'>} log - The daemon's logger
@@ -67,6 +69,7 @@ import { getProvider } from './registry.mjs';
  * @property {boolean} busy - Whether a tick is running
  * @property {boolean} starting - Whether its CLI is still being started; the
  * account stays taken until it is, even when the session was cancelled
+ * @property {string} command - Resolved executable
  * @property {LoginTerminal | null} terminal - The CLI, while it runs
  * @property {NodeJS.Timeout | null} timer - The poll timer
  */
@@ -350,7 +353,14 @@ const tick = async (manager, session) => {
   const exit = await terminal.exit();
   const output = readLoginOutput(session.flow, raw);
 
-  if (output.failure) {
+  if (exit && cliMissing(exit, session.command)) {
+    await finish(
+      manager,
+      session,
+      'failed',
+      missingCliMessage(session.adapter.label, manager.deps.node)
+    );
+  } else if (output.failure) {
     await finish(manager, session, 'failed', output.failure);
   } else if (
     settled(session, output, { now, exited: exit !== null }) ||
@@ -502,6 +512,7 @@ const start = async (manager, account, { method, owner }) => {
     codeSent: false,
     busy: false,
     starting: true,
+    command: '',
     terminal: null,
     timer: null,
   };
@@ -511,7 +522,9 @@ const start = async (manager, account, { method, owner }) => {
   let terminal;
 
   try {
-    terminal = await startCli(deps, account, flow);
+    const started = await startCli(deps, account, flow);
+    terminal = started.terminal;
+    session.command = started.command;
   } catch (error) {
     manager.sessions.delete(session.id);
     throw error;

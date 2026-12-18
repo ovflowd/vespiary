@@ -78,7 +78,7 @@ describe('orchestrator launcher', () => {
     await writeFile(envFile, '{}', { mode: 0o600 });
     const result = await runLauncher([envFile, join(dir, 'no-such-agent')]);
     assert.equal(result.code, 127);
-    assert.match(result.stderr, /cannot start/);
+    assert.match(result.stderr, /isn't installed on/);
   });
 
   it('explains its usage', async () => {

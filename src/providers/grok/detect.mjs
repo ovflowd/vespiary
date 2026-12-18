@@ -1,4 +1,4 @@
-import { detectVersion, probeCommand } from '../detect.mjs';
+import { detectVersion, missingVersion, probeCommand } from '../detect.mjs';
 
 /** @import { DetectOptions, DetectResult } from '../types.d.ts' */
 
@@ -18,6 +18,12 @@ const detectGrokBuild = async (command, env) => {
   }
 
   const help = await probeCommand(command, ['--help'], env);
+  if (help.missing) {
+    return missingVersion(command);
+  }
+  if (help.failure) {
+    return { installed: false, detail: help.failure, errorCode: 'EXEC_FAILED' };
+  }
   if (!help.output.includes('streaming-json')) {
     return {
       installed: false,
@@ -42,7 +48,11 @@ export const detectGrok = async opts => {
       opts.command ?? settings.command ?? 'grok',
       opts.env
     );
-    if (cli.installed || settings.via === 'cli') {
+    if (
+      cli.installed ||
+      cli.errorCode === 'EXEC_FAILED' ||
+      settings.via === 'cli'
+    ) {
       return cli;
     }
   }

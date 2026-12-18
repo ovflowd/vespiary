@@ -7434,6 +7434,80 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/login-tools": {
+      "get": {
+        "operationId": "listLoginTools",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check sign-in CLIs on this node",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nChecks the configured agent commands, gh and glab on the answering node and gives their install commands.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/login-tools/{id}": {
+      "post": {
+        "operationId": "installLoginTool",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Install a missing sign-in CLI",
+        "description": "Roles: `admin`.\n\nRuns the Vespiary installer on this node and checks that the configured command is executable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "opencode",
+                "grok",
+                "copilot",
+                "gh",
+                "glab"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "listProviders",

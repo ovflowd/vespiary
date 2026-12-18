@@ -60,6 +60,7 @@ export type LaunchSpec = z.output<typeof launchSpecSchema>;
 export interface ChildExit {
   code: number | null;
   signal: string | null;
+  errorCode?: string;
   spawnError: string | null;
 }
 

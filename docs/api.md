@@ -261,6 +261,8 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
 | Route                           | Who   | What                                |
 | ------------------------------- | ----- | ----------------------------------- |
+| `GET /login-tools`              | read  | Check sign-in CLIs on this node     |
+| `POST /login-tools/:id`         | admin | Install a missing sign-in CLI       |
 | `GET /providers`                | read  | List the providers                  |
 | `GET /providers/:id`            | read  | Read a provider                     |
 | `GET /providers/:id/models`     | read  | List a local runtime's models       |

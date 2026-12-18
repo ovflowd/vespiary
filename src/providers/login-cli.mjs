@@ -1,5 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 
+import { which } from '#cli/system.mjs';
+import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 
@@ -87,12 +89,19 @@ const loginEnv = (deps, adapter, home) => ({
 });
 
 /**
+ * Explains how to restore the default command.
+ * @param {string} id - Provider
+ */
+export const commandRepair = id =>
+  `Fix providers.${id}.command on this node or reset it to ${id}.`;
+
+/**
  * Starts a flow's CLI in the account's home.
  *
  * @param {LoginSessionsDeps} deps - Settings and the terminal factory
  * @param {Account} account - The account
  * @param {LoginFlow} flow - The flow
- * @returns {Promise<LoginTerminal>} The running CLI
+ * @returns {Promise<{terminal:LoginTerminal,command:string}>} The running CLI
  */
 export const startCli = async (deps, account, flow) => {
   const adapter = getProvider(account.provider);
@@ -100,6 +109,16 @@ export const startCli = async (deps, account, flow) => {
   const settings = /** @type {{ command?: string }} */ (
     providers[adapter.id] ?? {}
   );
+  const command = settings.command ?? adapter.id;
+  const found = await which(command, deps.env ?? process.env);
+  if (!found) {
+    if (command !== adapter.id) {
+      throw unavailable(commandRepair(adapter.id));
+    }
+    throw unavailable(
+      `${missingCliMessage(adapter.label, deps.node)}. Run vespiary install agents ${adapter.id}`
+    );
+  }
   const home = accountHome(deps.home, account.id);
   await mkdir(home, { recursive: true, mode: ACCOUNT_HOME_MODE });
 
@@ -107,14 +126,14 @@ export const startCli = async (deps, account, flow) => {
     const overrides = await flow.prepare?.(home);
     const terminal = await deps.terminals({
       name: `vespiary-login-${account.id}`,
-      command: settings.command ?? adapter.id,
+      command,
       args: flow.args,
       env: { ...loginEnv(deps, adapter, home), ...overrides },
       cwd: home,
       tty: flow.tty,
     });
 
-    return terminal;
+    return { terminal, command: found };
   } catch (error) {
     const reason = /** @type {Error} */ (error).message;
     throw unavailable(

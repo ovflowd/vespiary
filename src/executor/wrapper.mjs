@@ -3,6 +3,7 @@ import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import {
   readJson,
@@ -300,6 +301,9 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
   if (setupFailed) {
     finalReason = 'setup-error';
     error = setupError;
+  } else if (cliMissing(exit, run.spec.command, run.env, run.spec.cwd)) {
+    finalReason = 'spawn-error';
+    error = missingCliMessage(run.adapter?.label ?? run.spec.command);
   } else if (exit.spawnError) {
     finalReason = 'spawn-error';
     error = `could not start ${run.spec.command}: ${exit.spawnError}`;

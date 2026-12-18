@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 /**
  * Runs inside the tmux pane: `node launch.mjs <env-file> <command> [args...]`.
  * The provider's environment (credentials, the orchestrator token) travels in a
@@ -5,10 +6,9 @@
  * line or in the tmux server's environment. The command gets exactly that
  * environment and the pane's terminal.
  */
-
-import { spawn } from 'node:child_process';
 import { readFile, unlink } from 'node:fs/promises';
 
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { exitStatus } from '#core/process.mjs';
 
 export const LAUNCHER_PATH = import.meta.filename;
@@ -55,7 +55,16 @@ const run = (command, args, env) => {
 
   return exitStatus(child, error => {
     process.stderr.write(
-      `vespiary: cannot start ${command}: ${error.message}\n`
+      cliMissing(
+        {
+          code: null,
+          errorCode: /** @type {NodeJS.ErrnoException} */ (error).code,
+        },
+        command,
+        env
+      )
+        ? `${missingCliMessage(command)}\n`
+        : `vespiary: cannot start ${command}: ${error.message}\n`
     );
   });
 };

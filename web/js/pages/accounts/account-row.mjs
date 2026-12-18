@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { LoginTool } from '../../components/login-tool.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Badge, Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
@@ -143,7 +144,9 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
       ${account.label}
       <div class="muted small">${account.id}</div>
     </th>
-    <td>${providerLabel(account.provider)}</td>
+    <td>
+      ${providerLabel(account.provider)}<${LoginTool} id=${account.provider} />
+    </td>
     <td class="small">
       ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}
       ${account.secret?.set ? html`<div class="muted mono" title="SHA-256 prefix of the stored value">${account.secret.fingerprint}</div>` : null}

@@ -9,6 +9,7 @@ import { canSignIn } from '../../lib/login.mjs';
 import { Icon } from '../icons.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
+import { LoginTool } from '../login-tool.mjs';
 import { Badge, Card, ErrorNotice, Loaded } from '../ui.mjs';
 import { AccountForm } from './account-form.mjs';
 
@@ -68,6 +69,7 @@ export const AccountCards = ({ accounts, onSignIn }) =>
           subtitle=${`${providerLabel(account.provider)} · ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}`}
           aside=${html`<${Badge} tone=${state.tone}>${state.text}<//>`}
         >
+          <${LoginTool} id=${account.provider} />
           ${
             state.signIn
               ? html`<div class="row end">

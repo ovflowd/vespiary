@@ -7,6 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { GitLoginTool } from '../../components/login-tool.mjs';
 import {
   DeviceCode,
   QrCode,
@@ -305,8 +306,10 @@ export const DeviceSignIn = ({ account, onDone }) => {
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onDone}>Cancel</button>
-      <${SubmitButton} busy=${submit.busy} disabled=${!ready(draft)}
-        >Get a code<//
+      <${GitLoginTool} method=${draft.method} hostType=${draft.hostType}
+        ><${SubmitButton} busy=${submit.busy} disabled=${!ready(draft)}
+          >Get a code<//
+        ><//
       >
     <//>
   </form>`;

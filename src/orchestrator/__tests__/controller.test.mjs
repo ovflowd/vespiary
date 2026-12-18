@@ -1242,14 +1242,17 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     });
     await h.close();
 
-    await open({ detected: { installed: false, detail: 'spawn fake ENOENT' } });
+    await open({
+      detected: {
+        installed: false,
+        errorCode: 'ENOENT',
+        detail: 'spawn fake ENOENT',
+      },
+    });
     await h.orchestrator.tick();
     await idle(h);
     const status = await h.orchestrator.status();
-    assert.equal(
-      status.error,
-      'Fake Claude is not installed: spawn fake ENOENT'
-    );
+    assert.match(status.error ?? '', /^Fake Claude isn't installed on .+/);
     assert.equal(h.provider.turns.length, 0);
   });
 
