@@ -23,4 +23,5 @@ workspace's **Vespiary** button if you gave its URL as the dashboard URL paramet
 `http://localhost:7700` after `coder port-forward <workspace> --tcp 7700:7700`.
 
 [docs/deployment/coder.md](https://github.com/ovflowd/vespiary/blob/main/docs/deployment/coder.md)
-has the full guide, including what cloud-init sets up and why the `vespiary` user has no `sudo`.
+has the full guide, including what cloud-init sets up, why the `vespiary` user has no `sudo` and
+how to stop a workspace cleanly (a stop detaches the data disk from the running VM).

@@ -323,6 +323,20 @@ Each release's notes are its section of this file (see
   group, so the session is only missing from `who`
   ([bare-metal](docs/deployment/bare-metal.md#the-service)).
 
+- Coder Azure VM template: the data disk has no host cache (`caching = "None"`, was `ReadWrite`).
+  Azure refuses a host cache on disks over 4095 GB, so the largest data disk the template offers,
+  4096 GiB, failed to attach and its workspace to start. Azure also supports `ReadWrite` only for
+  programs that write their cached data out themselves, and warns that others can lose data if the
+  VM crashes: Vespiary syncs its store, `config.yaml` and `master.key`, but not job output, logs or
+  agent CLI state. Writes, and reads the VM's page cache misses, now go to the disk at its own
+  limits; the host cache started empty on every start anyway.
+  [Stopping a workspace](docs/deployment/coder.md#stopping-a-workspace) says what a stop keeps and
+  how to stop cleanly. A stop detaches the disk from the VM while it still runs, then deletes the
+  VM, which the `azurerm` provider does without shutting it down since 4.26 (5.0 removed
+  `features.virtual_machine.graceful_shutdown`), and Coder doesn't document running stop scripts
+  before Terraform, so nothing in the VM gets to stop Vespiary first: drain the node, stop the
+  orchestrators, then run `sudo systemctl stop vespiary.socket vespiary && sync`.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

@@ -140,7 +140,8 @@ sudo -u vespiary -H sh -c 'PATH=$HOME/.local/bin:$PATH CODEX_HOME=/home/vespiary
 ```
 
 Stopping the workspace deletes the VM. Running jobs end and go back to the queue. To let them
-finish, drain first with `vespiary nodes drain <id>`.
+finish, drain first with `vespiary nodes drain <id>`, and stop Vespiary yourself
+([Stopping a workspace](#stopping-a-workspace)).
 
 The store is `/home/vespiary/vespiary.db` on the managed disk. Never open it with `sqlite3` or copy
 it while the daemon runs, not even for an upgrade: back it up with
@@ -169,3 +170,55 @@ version), cloud-init installs `polkitd` and `uidmap`, the `claude` binary under
 rebuild keeps the slots' files. Then add a pool and its environment secret over the CLI, never as a
 template parameter ([runners.md](../runners.md#coder-azure-vm)). A stop or rebuild ends every
 runner session: drain the pool first. The template does not install rootless Docker for the slots.
+
+### Stopping a workspace
+
+To the VM, a stop is a power cut. Terraform first detaches the data disk from the VM while it still
+runs, since the attachment depends on the VM, then deletes the VM. Nothing in the VM gets to stop
+Vespiary before the disk goes:
+
+- The `azurerm` provider deletes a VM without shutting it down. Since 4.26 it no longer powers the
+  VM off first, and 5.0 removed `features.virtual_machine.graceful_shutdown`, which only ever
+  applied to that power-off. Whatever Azure's own delete does in the VM comes after the detach.
+- Coder doesn't document running the agent's stop scripts (`coder_script` with `run_on_stop`)
+  before Terraform. They run when the agent's process is told to stop, which here could only be
+  the VM shutting down, if Azure's delete shuts it down at all, and that comes after the detach. A
+  proposal to stop agents before Terraform runs was closed as not planned
+  ([coder/coder#6175](https://github.com/coder/coder/issues/6175)). The template has none.
+
+What survives anyway is every change Vespiary reported done. Its SQLite store syncs each commit to
+the disk (WAL with `synchronous = FULL`), and it syncs `config.yaml` and `master.key` as it writes
+them. What else the VM wrote out should be on the disk too: the data disk has no host cache, and
+Azure warns of unflushed writes only for a forced detach, which the provider doesn't use. What can
+be lost is what the VM still held in memory, written without a sync in about the last 30 seconds:
+job output and logs, agent CLI state, the orchestrator's transcript, files a job was writing.
+Running jobs go back to the queue anyway. Coder's autostop, or any other stop nobody prepared the
+workspace for, loses the same: those last seconds of writes, and the running jobs.
+
+For a planned stop, or a `coder update`, which stops the workspace first:
+
+1. Drain the node on the primary with `vespiary nodes drain <id>`, and wait until
+   `vespiary nodes ls` shows it runs nothing. With remote runner slots, drain the pool too
+   (`vespiary runners drain <pool>`) and wait until its sessions end.
+2. If the workspace is the primary, stop its orchestrator with `vespiary orchestrator stop`, and
+   any other with `vespiary orchestrators stop <id>`. The daemon leaves their sessions running when
+   it stops, so they would go on writing. They stay stopped until you start them again.
+3. In the workspace's terminal, stop the daemon and its socket, which would otherwise start it again
+   at the dashboard's next health check, then write everything out:
+
+   ```sh
+   sudo systemctl stop vespiary.socket vespiary && sync
+   ```
+
+4. Stop or update the workspace. Once it is back, undrain the node with
+   `vespiary nodes undrain <id>`, and start the orchestrators again with
+   `vespiary orchestrator start` (`vespiary orchestrators start <id>`).
+
+The template attaches the data disk with no host cache (`caching = "None"`). Azure refuses a host
+cache on disks over 4095 GB, which the data disk size allows, and supports `ReadWrite` caching only
+for programs that write their cached data out themselves, warning that others can lose data if the
+VM crashes. Each write, and each read the VM's own page cache misses, goes to the disk at its IOPS
+and throughput limits
+([Azure managed disk types](https://learn.microsoft.com/azure/virtual-machines/disks-types)). The
+cache would help little: it starts empty on every start, since the VM is new each time, and the
+page cache already keeps what the VM reads again.
