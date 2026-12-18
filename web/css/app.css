@@ -1438,7 +1438,7 @@ dialog > .dialog-body {
 }
 dialog header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
 }
@@ -3112,6 +3112,11 @@ button.live-indicator:hover {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
+/* Node cards are a little wider than the default grid's 18rem cells, so
+   their stats, chart and action row have room. */
+.grid.node-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+}
 /* Each node card spans five rows of the grid (header, stats, CPU chart,
    capabilities, actions) and shares them with the cards beside it, so the
    same sections line up across a row whatever their content. */
@@ -3205,8 +3210,21 @@ button .count {
 .node-card .row-actions {
   justify-content: flex-start;
 }
+/* A count on an icon button sits on its top-right corner, like the chat
+   button's unread count, instead of beside the icon. */
+button.icon:has(> .count) {
+  position: relative;
+}
 button.icon > .count {
-  margin-left: 0.15rem;
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  min-width: 1.1rem;
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: 0.65rem;
+  line-height: 1.1rem;
+  pointer-events: none;
 }
 /* Every node's updates line up: the same columns at the same widths, rows
    kept tight. */
