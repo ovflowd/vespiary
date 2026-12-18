@@ -298,6 +298,9 @@ export const CANCELLED_EXIT_CODE = 130;
 
 export const STATUS_LABEL_WIDTH = 16;
 
+/** `vespiary backup` writes an owner-only file: it holds every secret, encrypted. */
+export const BACKUP_FILE_MODE = 0o600;
+
 export const NODE_ERROR_EXCERPT = 200;
 
 export const DEFAULT_AUDIT_TAIL = 50;

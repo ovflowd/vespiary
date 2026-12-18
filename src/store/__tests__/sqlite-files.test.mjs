@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
-import { chmod, open, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  open,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
+import { hasErrorCode } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import {
   findSqliteShell,
@@ -13,6 +23,7 @@ import { createTestStore } from '#test/stores.mjs';
 
 import { openStore } from '../index.mjs';
 import {
+  checkSqliteCopy,
   inspectSqliteFiles,
   restrictSqliteFiles,
   sqliteFiles,
@@ -257,6 +268,81 @@ describe("a SQLite store's hold on its files", { skip: !LINUX }, () => {
       assert.deepEqual(files, HELD);
     }
   );
+});
+
+describe('a SQLite backup', () => {
+  it('copies the database through the store, checked and with the mode of the empty file it fills', async () => {
+    await using test = await createTestStore('sqlite');
+    const copy = join(String(test.path), '..', 'copy.db');
+
+    await put(test.store, 'kept');
+    await writeFile(copy, '', { mode: 0o600 });
+    await test.store.backup(copy);
+
+    const db = new DatabaseSync(copy, { readOnly: true });
+    const rows = db.prepare(COUNT).all();
+
+    db.close();
+
+    const info = await stat(copy);
+
+    assert.equal(rows[0]?.n, 1);
+    assert.equal(info.mode & 0o777, 0o600);
+
+    if (LINUX) {
+      const files = await test.store.inspectFiles();
+
+      assert.deepEqual(files, HELD);
+    }
+  });
+
+  it('refuses a file with something in it, and a transaction', async () => {
+    await using test = await createTestStore('sqlite');
+    const taken = join(String(test.path), '..', 'taken.db');
+
+    await writeFile(taken, 'not a database');
+    await assert.rejects(
+      test.store.backup(taken),
+      /output file already exists|not a database/
+    );
+
+    const kept = await readFile(taken, 'utf8');
+
+    assert.equal(kept, 'not a database');
+    await assert.rejects(
+      test.store.tx(() => test.store.backup(`${taken}.2`)),
+      error => hasErrorCode(error, 'E_CONFLICT')
+    );
+  });
+
+  it('is refused by a PostgreSQL store, which pg_dump backs up', async () => {
+    const postgres = openStore({
+      driver: 'postgres',
+      url: 'postgres://127.0.0.1:1/none',
+    });
+
+    try {
+      await assert.rejects(postgres.backup('/nowhere'), /pg_dump/);
+    } finally {
+      await postgres.close();
+    }
+  });
+
+  it('refuses a damaged copy', async () => {
+    await using test = await createTestStore('sqlite');
+    const copy = join(String(test.path), '..', 'damaged.db');
+
+    await writeFile(copy, '', { mode: 0o600 });
+    await test.store.backup(copy);
+
+    const bytes = await readFile(copy);
+
+    // The first page's b-tree header: a page type SQLite has no such thing as.
+    bytes[100] = 0xff;
+    await writeFile(copy, bytes);
+
+    assert.throws(() => checkSqliteCopy(copy), /failed its check|malformed/);
+  });
 });
 
 describe('where the files cannot be checked', () => {

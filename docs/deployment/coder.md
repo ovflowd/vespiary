@@ -142,6 +142,23 @@ sudo -u vespiary -H sh -c 'PATH=$HOME/.local/bin:$PATH CODEX_HOME=/home/vespiary
 Stopping the workspace deletes the VM. Running jobs end and go back to the queue. To let them
 finish, drain first with `vespiary nodes drain <id>`.
 
+The store is `/home/vespiary/vespiary.db` on the managed disk. Never open it with `sqlite3` or copy
+it while the daemon runs, not even for an upgrade: back it up with
+`vespiary backup /home/vespiary/vespiary-$(date +%F).db` (the `vespiary` function runs it as
+`vespiary`, so the copy is that user's, mode 0600) and restore it as in
+[bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on
+the database, and fails when a file of it was deleted under it: then restart `vespiary.service`
+before you stop the workspace, since only a clean stop saves what the daemon wrote there.
+
+A workspace on 0.3.0-rc.1 or earlier has no `vespiary backup`, and its daemon may have lost its
+locks. Before you update or stop it, stop the daemon cleanly in its terminal, which writes the
+write-ahead log back into `vespiary.db`, and copy the file only then:
+
+```sh
+sudo systemctl stop vespiary.socket vespiary
+sudo install -o vespiary -g vespiary -m 0600 /home/vespiary/vespiary.db /home/vespiary/vespiary-$(date +%F).db
+```
+
 With **Remote runner slots** above 0 (and the `runner_version` variable for the Claude Code
 version), cloud-init installs `polkitd` and `uidmap`, the `claude` binary under
 `/opt/vespiary-runner-cli`, and runs `vespiary install runners` with everything under `/home` so a

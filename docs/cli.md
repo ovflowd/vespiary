@@ -45,6 +45,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | `vespiary daemon`     | Runs the daemon in the foreground, one per home                                       |
 | `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage                  |
 | `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure    |
+| `vespiary backup`     | Copies the SQLite store through the daemon, the only safe way while it runs           |
 | `vespiary setup-code` | Prints a one-time code for registering the first passkey                              |
 | `vespiary version`    | Prints the version                                                                    |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                             |
@@ -67,6 +68,11 @@ within 14 days, and profiles whose key the host does not list. On Linux it warns
 holds no SQLite lock on its database, and fails when a file of it was deleted under the daemon.
 When the daemon does not answer, doctor checks a PostgreSQL store directly but never opens a SQLite
 one, since the daemon may still be running.
+
+`vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
+connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
+may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)). With PostgreSQL,
+use `pg_dump`.
 
 The rest are groups of subcommands:
 

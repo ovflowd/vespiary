@@ -127,7 +127,7 @@ outside the reference.
 
 ### Status
 
-The instance at a glance, the orchestrator board, usage and the audit log.
+The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
 | Route               | Who          | What                                                  |
 | ------------------- | ------------ | ----------------------------------------------------- |
@@ -137,6 +137,7 @@ The instance at a glance, the orchestrator board, usage and the audit log.
 | `GET /usage`        | read         | Report tokens and cost                                |
 | `GET /usage/limits` | read         | List the usage windows last seen                      |
 | `GET /audit`        | admin        | Read the audit log                                    |
+| `GET /backup`       | admin        | Download a backup of this node's SQLite store         |
 
 ### Events
 

@@ -276,16 +276,65 @@ and neither agents nor `vespiary` can read its key.
 
 ## Backups
 
-Back up `VESPIARY_HOME`, or at least:
+No other program may open a live `vespiary.db`; use `vespiary backup`. That rules out `sqlite3`
+(`.backup`, `-readonly` and plain queries alike), database browsers, and `cp`, `rsync` or a backup
+agent copying the file while the daemon runs: a copy of the file misses what is still in
+`vespiary.db-wal`, and another program's connection holds the daemon's writes up or, on a daemon
+that lost its locks (up to 0.3.0-rc.1, every node with an agent user), crashes it or deletes the
+write-ahead log under it.
 
-- `master.key`, stored apart from the rest: it decrypts the secrets.
-- `vespiary.db`, with `sqlite3 vespiary.db ".backup backup.db"`, which is safe while the daemon
-  runs. With PostgreSQL, use its own backups.
+`vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
+consistent snapshot) and checked with `PRAGMA quick_check`, and writes it atomically, owner-only
+(mode 0600). It refuses to replace a file unless you pass `--force`, and each backup is audited as
+`store.backup`. The daemon makes the copy on its main thread, so its other work waits until it is
+done: a fraction of a second for a small database, longer for one of several hundred megabytes. As
+root:
+
+```sh
+install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
+sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).db
+```
+
+From another machine, it works over `--url` with an admin token (`GET /api/v1/backup`). With
+PostgreSQL it refuses: back the database up with `pg_dump`.
+
+Back up as well:
+
+- `master.key`, stored apart from the database's copies: it decrypts the secrets in them.
 - `config.yaml`.
 
 Clones and worktrees can be fetched again.
 
+To restore a copy, stop the daemon first, and remove the `-wal` and `-shm` of the database it
+replaces, which SQLite would otherwise apply to the copy:
+
+```sh
+systemctl stop vespiary.socket vespiary
+install -o vespiary -g vespiary -m 0600 /var/backups/vespiary/vespiary-2026-12-18.db /var/lib/vespiary/vespiary.db
+rm -f /var/lib/vespiary/vespiary.db-wal /var/lib/vespiary/vespiary.db-shm
+systemctl start vespiary.socket vespiary
+```
+
+The janitor then removes the folders of jobs newer than the copy: move `jobs/` aside first to keep
+their results ([configuration.md](../configuration.md#janitor)).
+
 ## Upgrades
+
+Back up first, with `vespiary backup` as in [Backups](#backups), never with `sqlite3` or a copy of
+the live file. A daemon of 0.3.0-rc.1 or earlier has no backup route (`vespiary backup` gets a 404
+from it) and may have lost its locks, so stop it cleanly instead and copy the file only then: the
+clean stop writes the write-ahead log back into `vespiary.db`, even one deleted under the daemon.
+As root:
+
+```sh
+systemctl stop vespiary.socket vespiary
+install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
+install -o vespiary -g vespiary -m 0600 /var/lib/vespiary/vespiary.db /var/backups/vespiary/vespiary-$(date +%F).db
+```
+
+If a `vespiary.db-wal` is still there after the stop, the daemon did not stop cleanly: start it and
+stop it again before you copy. Then go on below, but start the daemon with
+`systemctl start vespiary.socket vespiary` where it restarts it.
 
 As root, install the new release's tarball as in [Install](#install), checked against its
 `SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again), and then:
@@ -299,4 +348,6 @@ Jobs keep running through the restart, and migrations run when the daemon starts
 bound through it, and requests sent meanwhile are answered once the new daemon is up. The first
 `install service` after upgrading from a version without `vespiary.socket` stops the daemon before
 it starts the socket, since the socket can't bind the port while the old daemon holds it. To upgrade an
-agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`.
+agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then run `vespiary doctor`:
+on Linux its `store files` check says whether the daemon holds SQLite's locks on its database and
+whether a file of it was deleted under it, which only a restart mends.

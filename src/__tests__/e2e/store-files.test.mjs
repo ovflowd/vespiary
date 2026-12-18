@@ -26,7 +26,7 @@ describe(
   "the daemon's hold on its SQLite store",
   { skip: process.platform !== 'linux' },
   () => {
-    it('keeps the locks through start, a janitor pass and doctor, and outlives another program', async () => {
+    it('keeps the locks through start, a janitor pass, a backup and doctor, and outlives another program', async () => {
       await using d = await startTestDaemon({
         modules: [createJanitorModule({ intervalMs: 0 })],
       });
@@ -60,6 +60,13 @@ describe(
 
       assert.equal(janitor.status, 200);
       await assertHeld('after a janitor pass');
+
+      const backup = await cli(['backup', join(temp.path, 'copy.db')], {
+        env: { VESPIARY_HOME: d.home },
+      });
+
+      assert.equal(backup.code, 0, backup.stderr);
+      await assertHeld('after a backup');
 
       const doctor = await cli(['doctor', '--json'], {
         env: { VESPIARY_HOME: d.home, HOME: temp.path, PATH: noTools },

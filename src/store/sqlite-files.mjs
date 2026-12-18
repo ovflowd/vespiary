@@ -11,6 +11,7 @@
 import { chmodSync } from 'node:fs';
 import { readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { isNotFound } from '#core/fs.mjs';
 
@@ -186,5 +187,28 @@ export const inspectSqliteFiles = async path => {
     };
   } catch {
     return null;
+  }
+};
+
+/**
+ * Checks a copy of the database with `PRAGMA quick_check`, on a connection
+ * of its own that only reads it.
+ *
+ * @param {string} file - The copy
+ * @returns {void}
+ * @throws {Error} When the copy is damaged
+ */
+export const checkSqliteCopy = file => {
+  const copy = new DatabaseSync(file, { readOnly: true });
+
+  try {
+    const rows = copy.prepare('PRAGMA quick_check').all();
+    const result = rows.map(row => String(row.quick_check)).join('; ');
+
+    if (result !== 'ok') {
+      throw new Error(`the copy failed its check: ${result}`);
+    }
+  } finally {
+    copy.close();
   }
 };

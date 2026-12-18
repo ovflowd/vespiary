@@ -21,7 +21,7 @@ export const TAGS = [
   {
     name: 'Status',
     description:
-      'The instance at a glance, the orchestrator board, usage and the audit log.',
+      'The instance at a glance, the orchestrator board, usage, the audit log and backups.',
   },
   {
     name: 'Events',

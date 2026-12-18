@@ -1,3 +1,5 @@
+import type { FileHandle } from 'node:fs/promises';
+
 import type { Logger } from 'pino';
 
 import type { Settings, SettingsSection } from '#config/types.d.ts';
@@ -13,6 +15,7 @@ import type {
 import type { createAccountsService } from './accounts.mjs';
 import type { createApprovalsService } from './approvals.mjs';
 import type { createAuditService } from './audit.mjs';
+import type { createBackupService } from './backup.mjs';
 import type { createBoardService } from './board.mjs';
 import type { createEventsLogService } from './events-log.mjs';
 import type { createFileRemotesService } from './file-remotes.mjs';
@@ -129,6 +132,7 @@ export interface CreateServicesOptions {
 export type AccountsService = ReturnType<typeof createAccountsService>;
 export type ApprovalsService = ReturnType<typeof createApprovalsService>;
 export type AuditService = ReturnType<typeof createAuditService>;
+export type BackupService = ReturnType<typeof createBackupService>;
 export type BoardService = ReturnType<typeof createBoardService>;
 export type EventsLogService = ReturnType<typeof createEventsLogService>;
 export type JobsService = ReturnType<typeof createJobsService>;
@@ -263,6 +267,15 @@ export interface Services {
     /** Which of a SQLite store's files the daemon holds unlocked or deleted; null where it cannot tell. */
     files(): Promise<StoreFileHealth | null>;
   };
+  backup: BackupService;
+}
+
+/** A copy of the store, deleted from disk and open for reading. */
+export interface StoreBackup {
+  /** The copy; whoever reads it closes it. */
+  handle: FileHandle;
+  size: number;
+  sha256: string;
 }
 
 export interface SettingsEntry {

@@ -47,7 +47,8 @@ The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL wh
 share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
 action does the same thing wherever you start it.
 
-SQLite runs it in WAL mode and locks
+No other program may open a live `vespiary.db`; `vespiary backup` copies it through the daemon's
+own connection ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
 it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon
 opened and closed a descriptor of its own on `vespiary.db` or `vespiary.db-shm`, it would drop
 every lock SQLite holds there, and another program would take the database for unused, rebuild
@@ -319,7 +320,7 @@ The claims are in the store under orchestrator ids, so each orchestrator keeps i
 | `master.key`                 | The key that encrypts secrets. Back it up.                                               |
 | `vespiary.db`                | The SQLite store                                                                         |
 | `node-id`                    | This node's id                                                                           |
-| `run/`                       | The unix socket and the pidfile                                                          |
+| `run/`                       | The unix socket, the pidfile, and a backup's copy while `vespiary backup` makes it       |
 | `repos/<project>/`           | Clones                                                                                   |
 | `worktrees/<project>/<job>/` | Job worktrees                                                                            |
 | `jobs/<job>/`                | `prompt.md`, `output.jsonl`, `stderr.log`, `result.md`, `status.json`, `pid`, `scratch/` |

@@ -93,7 +93,10 @@ docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac
 - **No Docker inside jobs.** The image has no Docker CLI or socket. Do not mount the host's Docker
   socket: it gives every agent root on the host.
 - **Back up** the data volume (`vespiary_vespiary-data` with Compose, `vespiary-data` with
-  `docker run`), and keep a separate copy of the `master.key` in it.
+  `docker run`) only while the container is stopped, and keep a separate copy of the `master.key`
+  in it. While it runs, nothing else may open or copy `vespiary.db`: run
+  `docker exec vespiary vespiary backup /var/lib/vespiary/backup.db`, `docker cp` the copy out and
+  delete it ([bare-metal.md](bare-metal.md#backups)).
 - **Upgrade** with `docker compose pull && docker compose up -d`. Migrations run on start. With an
   image built from the checkout, run `git pull`, build again (`docker build` as above, or
   `docker compose build --pull` with the CLIs built in), then `docker compose up -d`.

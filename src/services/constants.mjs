@@ -308,3 +308,13 @@ export const ORCHESTRATOR_STATE_PAGE = 200;
 export const ORCHESTRATOR_STATE_SCAN = 5000;
 
 export const LEASE_TOKEN_BYTES = 24;
+
+/**
+ * A backup's copy is made in its own folder under `run/` with this prefix, and
+ * deleted once open: a folder left with it is from a daemon that stopped
+ * before it sent the copy.
+ */
+export const BACKUP_DIR_PREFIX = 'backup-';
+export const BACKUP_FILE_NAME = 'vespiary.db';
+/** A backup holds every secret, encrypted, and every token's hash. */
+export const BACKUP_FILE_MODE = 0o600;

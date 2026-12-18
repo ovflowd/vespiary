@@ -24,7 +24,7 @@ export const storeFilesProblem = files => {
   if (files.unlocked.length > 0) {
     return {
       level: 'warn',
-      text: `the daemon holds no SQLite lock on ${files.unlocked.join(', ')}: another program that opens the database can crash the daemon or delete its write-ahead log. Restart the daemon`,
+      text: `the daemon holds no SQLite lock on ${files.unlocked.join(', ')}: another program that opens the database can crash the daemon or delete its write-ahead log. Restart the daemon, and copy the database only with vespiary backup`,
     };
   }
 

@@ -43,7 +43,7 @@ export const isNotFound = error =>
  * @param {string} dir - The directory
  * @returns {Promise<void>}
  */
-const syncDir = async dir => {
+export const syncDir = async dir => {
   try {
     await using handle = await open(dir, 'r');
 
