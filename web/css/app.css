@@ -824,7 +824,8 @@ button.badge.neutral:hover {
 /* The copy button beside a badge. Its negative margin keeps the line, and
    so the table row, as tall as a badge's alone. The selector outranks
    button.small and button.icon.small. */
-button.icon.small.copy-icon {
+button.icon.small.copy-icon,
+.data-cell > button.icon.small {
   width: 1.6rem;
   min-width: 1.6rem;
   height: 1.6rem;
@@ -1369,6 +1370,8 @@ tbody tr:last-child > :is(td, th) {
 /* Dialogs */
 
 dialog {
+  white-space: normal;
+  font-size: 1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1398,6 +1401,31 @@ dialog header {
 }
 dialog header h2 {
   margin: 0;
+}
+
+/* The data of a table row: a few fields and a button on one line, the rest
+   in a modal, where nested objects indent under their key. */
+.data-cell {
+  white-space: nowrap;
+}
+/* Keys may be long (snake_case, sentences): cap their column and wrap them. */
+.kv.data-tree {
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+}
+.data-tree dt {
+  overflow-wrap: anywhere;
+}
+.data-tree .data-tree {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--border);
+}
+.data-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+.data-string {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Log and code views */

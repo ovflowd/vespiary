@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 
+import { DataCell } from '../../components/data-details.mjs';
 import { TextField } from '../../components/fields.mjs';
+import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import {
   Card,
@@ -15,6 +17,7 @@ import { api } from '../../lib/api.mjs';
 import { DASH, dateTime } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -22,7 +25,59 @@ import { html } from '../../lib/html.mjs';
 const AUDIT_LIMIT = '200';
 
 /**
- * One audit entry, its data folded.
+ * The dashboard page of an audit target, for the kinds of id that have one.
+ *
+ * @param {string | null} target - The entry's target
+ * @returns {string | null} The page's path, or null
+ */
+const targetPath = target => {
+  if (target?.startsWith('j_')) {
+    return `/jobs/${target}`;
+  }
+
+  if (target?.startsWith('r_')) {
+    return `/requests/${target}`;
+  }
+
+  return null;
+};
+
+/**
+ * The target of an entry, a link to its page when it has one.
+ *
+ * @param {{ target: string | null }} props - The entry's target
+ * @returns {Markup} The target
+ */
+const Target = ({ target }) => {
+  if (!target) {
+    return DASH;
+  }
+
+  const path = targetPath(target);
+
+  return path
+    ? html`<a href=${href(path)}><code>${target}</code></a>`
+    : html`<code>${target}</code>`;
+};
+
+/**
+ * What the details of an entry say before its data: who did it, through
+ * which surface, when, and to what.
+ *
+ * @param {{ entry: any }} props - An entry of GET /audit
+ * @returns {Markup} The facts
+ */
+const EntryFacts = ({ entry }) =>
+  html`<${KeyValues} small=${true}>
+    <${Entry} term="Actor">
+      ${entry.actor} <span class="muted">via ${entry.via}</span>
+    <//>
+    <${Entry} term="When">${dateTime(entry.at)} (<${Time} at=${entry.at} />)<//>
+    <${Entry} term="Target"><${Target} target=${entry.target} /><//>
+  <//>`;
+
+/**
+ * One audit entry, its data summed up in one line.
  *
  * @param {{ entry: any }} props - An entry of GET /audit
  * @returns {Markup} The table row
@@ -38,15 +93,13 @@ const AuditRow = ({ entry }) =>
     </td>
     <td><code>${entry.action}</code></td>
     <td class="small">${entry.target ?? DASH}</td>
-    <td class="small">
-      ${
-        entry.data && Object.keys(entry.data).length
-          ? html`<details>
-              <summary>show</summary>
-              <pre class="mono">${JSON.stringify(entry.data, null, 2)}</pre>
-            </details>`
-          : DASH
-      }
+    <td class="small nowrap">
+      <${DataCell}
+        data=${entry.data}
+        title=${entry.action}
+        name=${`Details of ${entry.action}, ${dateTime(entry.at)}`}
+        facts=${html`<${EntryFacts} entry=${entry} />`}
+      />
     </td>
   </tr>`;
 

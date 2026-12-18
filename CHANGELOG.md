@@ -159,6 +159,11 @@ Each release's notes are its section of this file (see
 - Integrations sections and Projects tabs put their button on the right; Git → Repositories links
   to the Projects page's import dialog. The sidebar footer is compact: the node with its version
   linked to the release, the person's initials, and icon buttons for the theme and signing out.
+- The audit log's Data column is one line per entry: up to three short fields as badges (such as
+  `project=api`) and a details button. It opens a dialog with who did it and through what, when
+  (exact and relative), the target (linked when it is a job or request), every field as a list
+  with nested objects indented and arrays as lists, and **Copy JSON**. Values the server redacted
+  are left out and counted instead of shown as `[redacted]`.
 
 - The project's setup command now writes to its own log, `setup.log`, with the command, its exit
   code and how long it took, instead of the agent's stderr. The Job page shows it in a Setup tab,
