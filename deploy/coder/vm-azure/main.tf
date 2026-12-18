@@ -677,12 +677,16 @@ resource "azurerm_linux_virtual_machine" "main" {
   tags = local.tags
 }
 
+# A stop destroys this before the VM, so the disk leaves a VM that is still running, and nothing in the VM gets to stop
+# Vespiary first (docs/deployment/coder.md#stopping-a-workspace). No host cache: Azure refuses one on disks over
+# 4095 GB, which home_size allows, and supports ReadWrite only for programs that write their cached data out themselves.
+# The cache would start empty on every start anyway, since the VM is new each time.
 resource "azurerm_virtual_machine_data_disk_attachment" "home" {
   count              = data.coder_workspace.me.transition == "start" ? 1 : 0
   managed_disk_id    = azurerm_managed_disk.home.id
   virtual_machine_id = azurerm_linux_virtual_machine.main[0].id
   lun                = "10"
-  caching            = "ReadWrite"
+  caching            = "None"
 }
 
 resource "coder_metadata" "vm" {

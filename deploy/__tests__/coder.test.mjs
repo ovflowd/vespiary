@@ -60,6 +60,20 @@ describe('Coder template for Azure VMs', async () => {
     assert.ok(!String(user.groups ?? '').includes('sudo'));
   });
 
+  it('attaches the data disk with no host cache and counts on no stop hook', () => {
+    const attachment =
+      /resource "azurerm_virtual_machine_data_disk_attachment" "home" \{([\s\S]*?)\n\}/.exec(
+        main
+      )?.[1] ?? '';
+    // Azure refuses a host cache on disks over 4095 GB, which home_size allows.
+    assert.match(attachment, /^\s*caching\s+= "None"$/m);
+    // A stop detaches the disk from the running VM: azurerm 4.26 stopped
+    // powering the VM off before deleting it, 5.0 removed graceful_shutdown,
+    // and Coder does not document running stop scripts before Terraform
+    // (docs/deployment/coder.md#stopping-a-workspace).
+    assert.doesNotMatch(main, /graceful_shutdown|run_on_stop/);
+  });
+
   it('installs its packages from runcmd, because its final modules leave out the one that reads packages:', () => {
     assert.deepEqual(config.cloud_final_modules, [['scripts-user', 'always']]);
     assert.equal(config.packages, undefined, 'packages: never runs');
