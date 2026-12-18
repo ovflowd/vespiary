@@ -104,7 +104,7 @@ const AccountRow = ({ account }) =>
       <${ActionButton}
         class="small danger"
         onClick=${() => removeAccount(account)}
-        >Remove<//
+        ><${Icon} name="trash" />Remove<//
       >
     <//>
   </tr>`;

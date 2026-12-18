@@ -154,7 +154,7 @@ const ProjectRow = ({ row, data, onEdit }) =>
     </td>
     <${ActionsCell}>
       <button type="button" class="small" onClick=${() => onEdit(row)}>
-        Edit
+        <${Icon} name="edit" />Edit
       </button>
       ${row.mapped ? html`<${ActionButton} class="small" onClick=${() => resetMapping(row)}>Use defaults<//>` : null}
     <//>

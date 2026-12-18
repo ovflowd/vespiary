@@ -1,5 +1,6 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -79,7 +80,9 @@ const UpdateButton = ({ count, onClick }) =>
     aria-label=${count ? `Update (${count} available)` : undefined}
     onClick=${onClick}
   >
-    Update${count ? html` <span class="count" aria-hidden="true">${count}</span>` : null}
+    <${Icon}
+      name="updates"
+    />Update${count ? html` <span class="count" aria-hidden="true">${count}</span>` : null}
   </button>`;
 
 /**
@@ -154,7 +157,7 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     class="small"
     onClick=${() => open('info')}
   >
-    Info
+    <${Icon} name="info" />Info
   </button>`;
   if (!isAdmin()) {
     return html`<${RowActions}>${info}<//>`;
@@ -183,9 +186,11 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
           : null
       }
       <${ActionButton} class="small" onClick=${() => run(toggleDrain)}
-        >${node.draining ? 'Undrain' : 'Drain'}<//
+        ><${Icon}
+          name=${node.draining ? 'play' : 'pause'}
+        />${node.draining ? 'Undrain' : 'Drain'}<//
       >
-      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}>Remove<//>`}
+      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
     <//>
     ${reasons.map(reason => html`<p class="muted small">${reason}</p>`)}`;
 };

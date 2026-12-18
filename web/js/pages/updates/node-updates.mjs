@@ -5,6 +5,7 @@ import {
 } from '../../components/advisories.mjs';
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
 import {
@@ -139,7 +140,7 @@ const ItemAction = ({ node, item, busy, reload }) => {
       disabled=${busy}
       title=${busy ? 'An update is already pending on this node' : undefined}
       onClick=${update}
-      >Update<//
+      ><${Icon} name="updates" />Update<//
     >`;
   }
 
@@ -269,7 +270,7 @@ const PendingRequest = ({ node, reload }) => {
           : null
       }
     </span>
-    ${cancellable ? html`<${ActionButton} class="small" onClick=${cancel}>Cancel<//>` : null}
+    ${cancellable ? html`<${ActionButton} class="small" onClick=${cancel}><${Icon} name="stop" />Cancel<//>` : null}
   <//>`;
 };
 
@@ -475,7 +476,9 @@ export const NodeUpdatesCard = ({ node, reload, security = false }) => {
 
   return html`<${Card}
     title=${`${node.name}${node.self ? ' (this node)' : ''}`}
-    actions=${html`<${ActionButton} class="small" onClick=${check}>Check now<//>`}
+    actions=${html`<${ActionButton} class="small" onClick=${check}
+      ><${Icon} name="refresh" />Check now<//
+    >`}
   >
     <div class="card-flow">
       <${CheckedLine} node=${node} />

@@ -1,4 +1,5 @@
 import { html } from '../lib/html.mjs';
+import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
 
@@ -139,7 +140,7 @@ export const EmptyIntegrationCard = ({ group, text, label, onConnect }) =>
         aria-label=${label}
         onClick=${onConnect}
       >
-        Connect
+        <${Icon} name="link" />Connect
       </button>
     </div>
   </div>`;

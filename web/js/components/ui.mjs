@@ -166,7 +166,7 @@ export const ErrorNotice = ({
 
   return html`<${Notice} tone="danger" role="alert" title=${title}>
     <p>${error.message}</p>
-    ${retry ? html`<button type="button" class="small" onClick=${retry}>Try again</button>` : null}
+    ${retry ? html`<button type="button" class="small" onClick=${retry}><${Icon} name="refresh" />Try again</button>` : null}
   <//>`;
 };
 

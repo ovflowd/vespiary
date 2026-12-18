@@ -147,7 +147,7 @@ const PasskeyItem = ({ passkey, onEdit, reload }) =>
         aria-label=${`Edit passkey ${passkey.label}`}
         onClick=${() => onEdit(passkey)}
       >
-        Edit
+        <${Icon} name="edit" />Edit
       </button>
       <${ActionButton}
         class="small icon danger"
@@ -227,7 +227,7 @@ export const PersonPasskeys = ({
         aria-label=${`Invite ${person.name} to add a passkey`}
         onClick=${() => onInvite(person)}
       >
-        Invite
+        <${Icon} name="key" />Invite
       </button>
     </div>
   </section>`;

@@ -1,0 +1,16 @@
+{
+  "package": "libphonenumber-js",
+  "version": "1.13.19",
+  "integrity": "sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==",
+  "license": "MIT",
+  "bundle": {
+    "path": "bundle/libphonenumber-min.js",
+    "sha256": "1b478ed90a010e33d43d9785ccb5f4a686a26de3181725282e127c07cf2d6ff9"
+  },
+  "sha256": {
+    "libphonenumber.mjs": "02a09952379ec97bd88922eeeca6bf13b6c7d0417b63b0e057d684c87335854e",
+    "libphonenumber.d.mts": "1f290b93ac00e87b111896482ff0ffab50843f2cd6cc522c211cffa9adc5f3a0",
+    "LICENSE": "ea6fc5fe0f905c5fdedd8f160f1dd73ce739004fc5f35656b35258aea126dbde",
+    "LICENSE.Apache": "59899c6091b540582ed617e8eeaac4919dc985ccfc35459ee9752b699be5205b"
+  }
+}

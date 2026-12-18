@@ -399,6 +399,13 @@ owners open this page.
   the trash button removes it and ends its sessions. Removing a person removes their passkeys and
   open invites too.
 
+Each person's chat identities show with their platform's mark: a WhatsApp number formatted for
+dialling from abroad, such as +49 1511 2345678, though it is stored as its digits; a username
+after an @; a user ID muted and marked ID. The WhatsApp field takes a number with its country
+code, formatted or as bare digits, and warns when it doesn't fit that country. Telegram,
+Discord and Slack name senders by user ID, so a username added there never matches their
+messages: the field says so.
+
 There is always an owner: the last one can't lose the role or be removed, from anywhere. The
 dashboard also never removes the last passkey, or the person holding every passkey left, and never
 leaves no owner with a passkey, whether by removing or moving the owner's last passkey or by taking

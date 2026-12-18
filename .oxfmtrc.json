@@ -29,7 +29,8 @@
     "coverage/**",
     "deploy/helm/vespiary/templates/**",
     "docs/api/openapi.json",
-    "web/vendor/**"
+    "web/vendor/**",
+    "web/js/vendor/libphonenumber/libphonenumber.mjs"
   ],
   "overrides": [
     {

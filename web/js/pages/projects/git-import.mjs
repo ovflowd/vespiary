@@ -7,6 +7,7 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
@@ -34,7 +35,9 @@ const TypedRepo = ({ account, onPick, onBack }) => {
 
   return html`<div class="stack">
     <div class="row">
-      <button type="button" class="small" onClick=${onBack}>Back</button>
+      <button type="button" class="small" onClick=${onBack}>
+        <${Icon} name="back" />Back
+      </button>
       <span class="with-icon">
         <${IntegrationIcon} kind=${accountIcon(account)} size="small" />
         <strong>${account.label}</strong>

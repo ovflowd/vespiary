@@ -77,7 +77,9 @@ export const SignerPanel = () => {
       <${ErrorNotice} error=${signer.error} retry=${signer.reload} />
       ${state}
       <div class="row end">
-        <${ActionButton} class="small" onClick=${signer.reload}>Check again<//>
+        <${ActionButton} class="small" onClick=${signer.reload}
+          ><${Icon} name="refresh" />Check again<//
+        >
       </div>
     <//>
     <${CliHint} cli="vespiary signer status" />

@@ -7,11 +7,13 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
 import { navigate } from '../../lib/router.mjs';
 import {
   describePasskeyError,
@@ -31,14 +33,6 @@ import { AuthCard, keyIcon, SupportNotice } from '../auth.mjs';
 
 /** The select's value for an owner who is not listed yet. */
 const NEW_OWNER = '';
-
-/** What a user id looks like on each platform. */
-const ID_PLACEHOLDERS = /** @type {Record<string, string>} */ ({
-  whatsapp: '4915112345678',
-  telegram: '123456789',
-  discord: '80351110224678912',
-  slack: 'U0123ABCD',
-});
 
 /**
  * Asks for the setup code and checks it.
@@ -104,10 +98,10 @@ const ChatIdentity = ({
       options=${platforms.map(item => ({ value: item, label: platformLabel(item) }))}
     />
     <${TextField}
-      label="Your user id there"
+      label=${isPhonePlatform(platform) ? 'Your number there' : 'Your user ID there'}
       value=${id}
       onInput=${setId}
-      placeholder=${ID_PLACEHOLDERS[platform]}
+      placeholder=${identityPlaceholder(platform)}
       error=${error}
       hint="Lets Vespiary recognize your messages. You can leave it empty and link your account from the People page later."
     />
@@ -238,7 +232,9 @@ const OwnerStep = ({ code, check, onBack }) => {
     />
     <${FormError} message=${form.error} />
     <${FormActions}>
-      <button type="button" onClick=${onBack}>Back</button>
+      <button type="button" onClick=${onBack}>
+        <${Icon} name="back" />Back
+      </button>
       <${SubmitButton}
         busy=${form.busy}
         disabled=${unsupported || (draft.who === NEW_OWNER && !draft.name.trim())}

@@ -6,6 +6,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import {
   QrCode,
   SIGN_IN_QR_ALT,
@@ -160,7 +161,9 @@ const StopRunning = ({ accountId, onStopped }) => {
   return html`<div class="stack">
     <${FormError} message=${error} />
     <${FormActions}>
-      <button type="button" onClick=${stop}>Stop the running sign-in</button>
+      <button type="button" onClick=${stop}>
+        <${Icon} name="stop" />Stop the running sign-in
+      </button>
     <//>
   </div>`;
 };
@@ -333,7 +336,7 @@ const StartForm = ({ info, onStart, busy }) => {
               disabled=${busy}
               onClick=${() => onStart(method)}
             >
-              Start sign-in
+              <${Icon} name="login" />Start sign-in
             </button>
           <//>`
         : null
@@ -406,7 +409,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
     }
     ${info.loading && !session ? null : body}
     <${FormActions}>
-      ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}>Try again</button>` : null}
+      ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}><${Icon} name="refresh" />Try again</button>` : null}
       <button type="button" class=${ended ? 'primary' : ''} onClick=${onClose}>
         ${session && !ended ? 'Cancel' : 'Close'}
       </button>

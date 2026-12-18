@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
 import { Card } from '../../components/ui.mjs';
@@ -43,7 +44,7 @@ const AddedAccounts = ({ list, onSignIn }) =>
                     class="small"
                     onClick=${() => onSignIn(account)}
                   >
-                    Sign in
+                    <${Icon} name="login" />Sign in
                   </button>`
                 : null
             }

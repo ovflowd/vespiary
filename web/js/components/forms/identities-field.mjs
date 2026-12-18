@@ -1,7 +1,13 @@
 import { PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  identityDraft,
+  identityName,
+  identityPlaceholder,
+} from '../../lib/identities.mjs';
 import { href } from '../../lib/router.mjs';
 import { ChipsField, Fieldset } from '../fields.mjs';
+import { Identity, PlatformIcon } from '../identity.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -14,14 +20,6 @@ import { ChipsField, Fieldset } from '../fields.mjs';
 
 /** Where the dashboard sets up a chat channel, outside the setup wizard. */
 const CHAT_SETUP_PATH = '/integrations/chat';
-
-/** What a user id looks like on each platform. */
-const IDENTITY_PLACEHOLDERS = /** @type {Record<string, string>} */ ({
-  whatsapp: '4915112345678',
-  telegram: '123456789',
-  discord: '80351110224678912',
-  slack: 'U0123ABCD',
-});
 
 /**
  * The platforms to ask for identities on: those with a chat channel, then
@@ -75,8 +73,8 @@ const noChannelHint = (label, values) =>
 const IdentitiesIntro = ({ anyChannel, chatSetup }) =>
   anyChannel
     ? html`<p class="muted small">
-        Enter this person’s user id on each platform. It’s easier to save,
-        create a link code and have them send
+        Enter this person’s number or user ID on each platform. It’s easier to
+        save, create a link code and have them send
         <code>/link CODE</code> from the chat app.
       </p>`
     : html`<p class="muted small">
@@ -119,9 +117,13 @@ export const IdentitiesField = ({
         label=${hasChannel ? label : `${label} (no channel)`}
         values=${values}
         onChange=${(/** @type {string[]} */ next) => onChange({ ...identities, [id]: next })}
-        placeholder=${IDENTITY_PLACEHOLDERS[id]}
+        placeholder=${identityPlaceholder(id)}
         canAdd=${hasChannel}
         hint=${hasChannel ? undefined : noChannelHint(label, values)}
+        icon=${html`<${PlatformIcon} platform=${id} />`}
+        display=${(/** @type {string} */ value) => html`<${Identity} platform=${id} id=${value} />`}
+        name=${(/** @type {string} */ value) => identityName(id, value)}
+        parse=${(/** @type {string} */ draft) => identityDraft(id, draft)}
       />`;
     })}
   <//>`;

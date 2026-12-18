@@ -36,12 +36,14 @@ import { useImportSources } from './use-listings.mjs';
  */
 const FolderBar = ({ remote, path, onBack, onUp }) =>
   html`<div class="row">
-    <button type="button" class="small" onClick=${onBack}>Back</button>
+    <button type="button" class="small" onClick=${onBack}>
+      <${Icon} name="back" />Back
+    </button>
     <span class="with-icon">
       <${IntegrationIcon} kind=${remote.kind} size="small" />
       <code>${remote.name}:${path || '.'}</code>
     </span>
-    ${path ? html`<button type="button" class="small" onClick=${onUp}>Up</button>` : null}
+    ${path ? html`<button type="button" class="small" onClick=${onUp}><${Icon} name="up" />Up</button>` : null}
   </div>`;
 
 /**

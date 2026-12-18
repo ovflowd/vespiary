@@ -116,7 +116,7 @@ export const ReplyForm = ({ id, closed, onSent }) => {
         disabled=${busy || !text.trim()}
         aria-busy=${busy ? 'true' : undefined}
       >
-        Send reply
+        <${Icon} name="send" />Send reply
       </button>
     </div>
   </form>`;

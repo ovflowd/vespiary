@@ -73,7 +73,7 @@ const TokenRow = ({ token, onRevoke }) =>
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
     <${ActionsCell}>
-      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}>Revoke<//>`}
+      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}><${Icon} name="trash" />Revoke<//>`}
     <//>
   </tr>`;
 

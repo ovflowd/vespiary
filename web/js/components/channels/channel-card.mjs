@@ -107,6 +107,23 @@ const ChannelDetails = ({ channel }) =>
     ${channel.enabled ? null : html`<${Entry} term="State"><${Badge} tone="warn">disabled<//><//>`}
   <//>`;
 
+/** The icons of the channel actions that have one. */
+const ACTION_ICONS = /** @type {Record<string, string>} */ ({
+  pair: 'qr',
+  connect: 'link',
+  edit: 'edit',
+  enable: 'play',
+});
+
+/**
+ * The icon before a channel action's label, if it has one.
+ *
+ * @param {{ action: string }} props - The action
+ * @returns {Markup} The icon, or nothing
+ */
+const ActionIcon = ({ action }) =>
+  ACTION_ICONS[action] ? html`<${Icon} name=${ACTION_ICONS[action]} />` : null;
+
 /**
  * The card's buttons for the actions that apply to the channel now, the next
  * step as the primary one.
@@ -127,14 +144,14 @@ const StateActions = ({ next, more, run }) => {
         ? html`<${ActionButton}
             class="small primary"
             onClick=${() => run(next.action)}
-            >${next.label}<//
+            ><${ActionIcon} action=${next.action} />${next.label}<//
           >`
         : null
     }
     ${more.map(
       button =>
         html`<${ActionButton} class="small" onClick=${() => run(button.action)}
-          >${button.label}<//
+          ><${ActionIcon} action=${button.action} />${button.label}<//
         >`
     )}
   </div>`;
@@ -204,7 +221,7 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
     <span class="spacer"></span>
     <div class="row">
       ${channel.enabled ? html`<${ActionButton} class="small" onClick=${toggle}>Disable<//>` : null}
-      ${actions.next?.action === 'edit' ? null : html`<button type="button" class="small" onClick=${() => onOpen('edit')}>Edit</button>`}
+      ${actions.next?.action === 'edit' ? null : html`<button type="button" class="small" onClick=${() => onOpen('edit')}><${Icon} name="edit" />Edit</button>`}
       <${ActionButton}
         class="small danger"
         onClick=${remove}

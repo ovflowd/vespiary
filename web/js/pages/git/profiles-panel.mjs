@@ -108,7 +108,7 @@ const ProfileRow = ({ profile }) =>
       <${ActionButton}
         class="small danger"
         onClick=${() => removeProfile(profile)}
-        >Remove<//
+        ><${Icon} name="trash" />Remove<//
       >
     <//>
   </tr>`;

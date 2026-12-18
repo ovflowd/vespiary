@@ -1,5 +1,6 @@
 import { useEffect } from 'preact/hooks';
 
+import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { Loading, PageHeader } from '../components/ui.mjs';
 import { html } from '../lib/html.mjs';
@@ -72,7 +73,9 @@ export const SecurityPage = () => {
       title="Security"
       description="Sessions, API tokens, the command gate and the audit log. Passkeys and invites are on the People page, and commit signing is under Integrations → Git."
     >
-      <a class="button" href=${href('/people')}>Passkeys and invites</a>
+      <a class="button" href=${href('/people')}
+        ><${Icon} name="key" />Passkeys and invites</a
+      >
     <//>
     <${Tabs}
       label="Security"
