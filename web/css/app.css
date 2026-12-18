@@ -575,6 +575,9 @@ form.row {
 .small {
   font-size: 0.85rem;
 }
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
 .nowrap {
   white-space: nowrap;
 }

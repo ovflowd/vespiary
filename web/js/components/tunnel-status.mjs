@@ -224,24 +224,35 @@ const Calls = ({ view }) => {
 
   return html`<${DataTable}
     caption="Calls by op or path"
-    columns=${['Call', 'Way', 'Total', 'Errors', 'Timed out']}
+    columns=${['Call', 'Total', 'Errors']}
   >
     ${rows.map(
       row =>
         html`<tr>
-          <td><code class="small">${row.key}</code></td>
-          <td class="small nowrap">${row.direction}</td>
+          <td>
+            <code class="small break-anywhere">${row.key}</code>
+            <div class="muted small">${row.direction}</div>
+          </td>
           <td class="num">${num(row.total)}</td>
-          <td class="num">
-            ${row.failed ? html`<${Badge} tone="warn">${num(row.failed)}<//>` : 0}
-          </td>
-          <td class="num">
-            ${row.timedOut ? html`<${Badge} tone="warn">${num(row.timedOut)}<//>` : 0}
-          </td>
+          <td>${CallErrors(row)}</td>
         </tr>`
     )}
   <//>`;
 };
+
+/**
+ * A call's failures and time-outs, or 0 when it had none.
+ *
+ * @param {{ failed: number, timedOut: number }} row - The call's counts
+ * @returns {Markup | number} The badges, or 0
+ */
+const CallErrors = ({ failed, timedOut }) =>
+  failed || timedOut
+    ? html`<span class="row wrap">
+        ${failed ? html`<${Badge} tone="warn">${num(failed)} failed<//>` : null}
+        ${timedOut ? html`<${Badge} tone="warn">${num(timedOut)} timed out<//>` : null}
+      </span>`
+    : 0;
 
 /**
  * What the primary saw of a satellite's tunnel since it started: its state,
