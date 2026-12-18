@@ -1,6 +1,8 @@
 import { isVespiaryError } from '#core/errors.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
+  MODEL_REJECTION,
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
@@ -47,7 +49,7 @@ const alert = async (runtime, jobId, text) => {
       data: { level: 'warn', kind: 'job', jobId, text },
     });
   } catch (error) {
-    runtime.log.warn({ err: error }, 'could not raise alert');
+    runtime.log.warn({ err: scrubError(error) }, 'could not raise alert');
   }
 };
 
@@ -169,6 +171,8 @@ const commitAndPush = async (runtime, item, settings) => {
   try {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
+      project: grant.pushProject,
+      account: grant.transport,
       job,
       push,
       gitUser: grant.identity ?? settings.gitUser,
@@ -205,8 +209,7 @@ const releaseGit = async (runtime, item) => {
 };
 
 /**
- * Commits and pushes what a successful read-write job left, recording the
- * outcome in `metadata`.
+ * Saves writable branches and reports unsaved detached changes in metadata.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -216,14 +219,28 @@ const releaseGit = async (runtime, item) => {
  */
 const saveBranch = async (runtime, item, metadata) => {
   const { workspace, job } = item.state;
-  if (!workspace || job.mode !== 'rw') {
+  if (
+    !workspace ||
+    (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
+  ) {
     return;
   }
 
   const settings = await runtime.ctx.services.settings.get('executor');
   let git;
   try {
-    git = await commitAndPush(runtime, item, settings);
+    if (workspace.branch) {
+      git = await commitAndPush(runtime, item, settings);
+    } else {
+      git = await runtime.workspaces.finalize({
+        workspace,
+        job,
+        push: false,
+        gitUser: settings.gitUser,
+        signing: null,
+        pushEnv: {},
+      });
+    }
   } catch (error) {
     git = {
       commit: null,
@@ -233,22 +250,29 @@ const saveBranch = async (runtime, item, metadata) => {
       error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
     };
   }
-  Object.assign(metadata, {
-    commit: git.commit,
-    commits: git.commits,
-    committed: git.committed,
-    pushed: git.pushed,
-    // Null, not absent: completing merges into the old metadata, so a clean
-    // run must overwrite the error an earlier one left.
-    gitError: git.error,
-  });
+  const gitError = git.error
+    ? scrubText(git.error, Infinity, item.token)
+    : null;
+  if (job.mode === 'rw') {
+    Object.assign(metadata, {
+      repositoryIdentity: workspace.repositoryIdentity ?? null,
+      commit: git.commit,
+      commits: git.commits,
+      committed: git.committed,
+      pushed: git.pushed,
+      pushSkipped:
+        item.state.localBranches && !git.error && git.commits > 0
+          ? 'project-disabled'
+          : null,
+    });
+  }
+  // Null, not absent: completing merges into the old metadata, so a clean
+  // run must overwrite the error an earlier one left.
+  metadata.gitError = gitError;
 
-  if (git.error) {
-    await alert(
-      runtime,
-      item.id,
-      `Job ${item.id} finished, but its branch was not saved: ${git.error}`
-    );
+  if (gitError) {
+    const text = `Job ${item.id} finished, but its branch was not saved: ${gitError}`;
+    await alert(runtime, item.id, text);
   }
 };
 
@@ -310,7 +334,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setCooldown(accountId, {
           until: cooldownUntil(limit, now),
-          error: `usage limit: ${limit.text.slice(0, RATE_LIMIT_NOTE_CHARS)}`,
+          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
@@ -320,7 +344,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setError(
           accountId,
-          `rate limited: ${failure.slice(0, RATE_LIMIT_NOTE_CHARS)}`
+          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
         )
     );
   }
@@ -358,13 +382,12 @@ const fail = async (runtime, item, status) => {
     : [...events].find(event => causedExit(event, status, stderrTail, killed));
   const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
   const diagnosis = describeFailure(item, status, stderrTail);
-  const failure = resource ?? diagnosis + context;
+  const message = resource ?? diagnosis + context;
+  const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
-  const limit =
-    !resource && status && item.stopping === null
-      ? usageLimitOf(output, now)
-      : null;
+  const agentFailed = !resource && status && item.stopping === null;
+  const limit = agentFailed ? usageLimitOf(output, now) : null;
   if (!resource) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
@@ -372,6 +395,11 @@ const fail = async (runtime, item, status) => {
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
       error: failure,
+      modelRejected: Boolean(
+        agentFailed &&
+        status.reason !== 'setup-error' &&
+        MODEL_REJECTION.test(output)
+      ),
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&
@@ -402,7 +430,8 @@ const fail = async (runtime, item, status) => {
  */
 const finishFailed = async (runtime, item, { error, metadata }) => {
   if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
-    runtime.log.error({ jobId: item.id, err: error }, 'finishing a job failed');
+    const err = scrubError(error);
+    runtime.log.error({ jobId: item.id, err }, 'finishing a job failed');
 
     return;
   }

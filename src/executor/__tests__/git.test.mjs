@@ -25,14 +25,14 @@ describe('gitConfigEnv', () => {
     assert.deepEqual(
       gitConfigEnv([
         ['gpg.format', 'ssh'],
-        ['safe.directory', '*'],
+        ['safe.directory', '/job'],
       ]),
       {
         GIT_CONFIG_COUNT: '2',
         GIT_CONFIG_KEY_0: 'gpg.format',
         GIT_CONFIG_VALUE_0: 'ssh',
         GIT_CONFIG_KEY_1: 'safe.directory',
-        GIT_CONFIG_VALUE_1: '*',
+        GIT_CONFIG_VALUE_1: '/job',
       }
     );
   });

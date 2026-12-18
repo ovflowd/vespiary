@@ -1,5 +1,7 @@
 import { VespiaryError } from '#core/errors.mjs';
-import { commandFailure, runCommand } from '#core/process.mjs';
+import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { ASKPASS_PASSWORD_ENV } from '#git/constants.mjs';
 
 import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
 
@@ -33,23 +35,57 @@ export const gitEnv = env => {
  * process we do not control the arguments of.
  *
  * @param {GitConfigPair[]} pairs - Config keys and values, in order
+ * @param {number} [offset] - Number of entries already in the job environment
  * @returns {Record<string, string>} The variables that carry them, or none for
  * no pairs
  */
-export const gitConfigEnv = pairs => {
+export const gitConfigEnv = (pairs, offset = 0) => {
   if (pairs.length === 0) {
     return {};
   }
 
   const entries = pairs.flatMap(([key, value], index) => [
-    [`GIT_CONFIG_KEY_${index}`, key],
-    [`GIT_CONFIG_VALUE_${index}`, value],
+    [`GIT_CONFIG_KEY_${offset + index}`, key],
+    [`GIT_CONFIG_VALUE_${offset + index}`, value],
   ]);
 
   return {
-    GIT_CONFIG_COUNT: String(pairs.length),
+    GIT_CONFIG_COUNT: String(offset + pairs.length),
     ...Object.fromEntries(entries),
   };
+};
+
+/**
+ * Remote diagnostics can contain arbitrary secrets, even outside headers.
+ *
+ * @param {string} diagnostic - Transient Git output
+ * @returns {string} Public reason
+ */
+const pushFailure = diagnostic => {
+  if (/GH013/.test(diagnostic)) {
+    return 'rejected (GH013)';
+  }
+  if (/hook declined/i.test(diagnostic)) {
+    return 'hook declined';
+  }
+  if (/non-fast-forward|fetch first/i.test(diagnostic)) {
+    return 'non-fast-forward';
+  }
+  if (
+    /authentication|permission denied|could not read username|403|401/i.test(
+      diagnostic
+    )
+  ) {
+    return 'authentication failed';
+  }
+  if (
+    /could not resolve|unable to access|timed out|connection|network/i.test(
+      diagnostic
+    )
+  ) {
+    return 'network error';
+  }
+  return 'rejected';
 };
 
 /**
@@ -70,9 +106,17 @@ export const git = async (args, options) => {
     return result.stdout;
   }
 
+  const password = options.env[ASKPASS_PASSWORD_ENV];
+  const diagnostic = commandFailure(result);
+  if (args.includes('push') || args.includes('ls-remote')) {
+    throw new VespiaryError(
+      'E_INTERNAL',
+      `git transport failed: ${pushFailure(diagnostic)}`
+    );
+  }
   throw new VespiaryError(
     'E_INTERNAL',
-    `git ${args[0] ?? ''} failed: ${commandFailure(result).slice(0, GIT_ERROR_MAX)}`
+    `git ${args[0] ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
   );
 };
 
@@ -93,3 +137,21 @@ export const gitTry = async (args, options) => {
     return null;
   }
 };
+
+/**
+ * The environment git runs with: the minimal one, plus what git needs to
+ * authenticate.
+ *
+ * @param {NodeJS.ProcessEnv} baseEnv - The daemon's environment
+ * @returns {Record<string, string>} The git environment
+ */
+export const gitEnvironmentFrom = baseEnv =>
+  gitEnv({
+    ...minimalEnv(baseEnv),
+    ...Object.fromEntries(
+      GIT_AUTH_ENV.filter(name => baseEnv[name]).map(name => [
+        name,
+        baseEnv[name],
+      ])
+    ),
+  });

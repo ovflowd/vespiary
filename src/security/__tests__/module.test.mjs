@@ -171,6 +171,9 @@ describe('security module', () => {
   });
 
   it('reports the signer as unreachable when it is not running', async () => {
+    await daemon.services.settings.update('executor', {
+      signing: { socket: join(daemon.home, 'missing.sock') },
+    });
     const response = await daemon.adminFetch('/api/v1/security/signer');
     /** @type {any} */
     const body = await response.json();

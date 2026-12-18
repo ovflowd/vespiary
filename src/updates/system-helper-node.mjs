@@ -89,7 +89,7 @@ export const checkNodeVersion = value =>
  * @returns {number} Below 0 when a is older, 0 when the same, above when
  * newer
  */
-export const compareNodeVersions = (a, b) => {
+const compareNodeVersions = (a, b) => {
   const left = a.split('.').map(Number);
   const right = b.split('.').map(Number);
 
@@ -338,7 +338,7 @@ export const findNodeInstall = async (path, deps) => {
  * @param {string} dir - The release folder
  * @returns {Promise<void>}
  */
-export const checkBundledOnly = async dir => {
+const checkBundledOnly = async dir => {
   /** @type {string[]} */
   let entries;
 

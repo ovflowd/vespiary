@@ -197,7 +197,11 @@ export const settleHeldJobs = async deps => {
   for (const row of rows) {
     const hold = fromJson(row.metadata, {}).runnerHold;
 
-    if (!hold?.approvalId || hold.released) {
+    if (
+      typeof hold?.approvalId !== 'string' ||
+      !hold.approvalId ||
+      hold.released === true
+    ) {
       continue;
     }
 

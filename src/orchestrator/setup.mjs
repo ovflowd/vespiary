@@ -1,6 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
@@ -77,8 +78,10 @@ const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
     force: redetect,
   });
   if (!detected.installed) {
-    const what =
-      detected.errorCode === 'EACCES' ? 'cannot be run' : 'is not installed';
+    if (detected.errorCode === 'ENOENT') {
+      throw invalid(missingCliMessage(adapter.label));
+    }
+    const what = detected.errorCode ? 'cannot be run' : 'is not installed';
 
     throw invalid(
       `${adapter.label} ${what}${detected.detail ? `: ${detected.detail}` : ''}`

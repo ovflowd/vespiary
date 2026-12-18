@@ -46,6 +46,7 @@ before(async () => {
       accounts: [],
       settings: {
         providers: {
+          codex: { preferredModels: ['gpt-5.5'] },
           ollama: {
             url: `http://127.0.0.1:${port}`,
             model: 'qwen3-coder:30b',
@@ -94,9 +95,11 @@ describe('local models', () => {
     assert.match(show.stdout, /server: +http:\/\/127\.0\.0\.1:\d+ \(running\)/);
   });
 
-  it('refuses a model list for a provider that is not local', async () => {
+  it('lists preferred models for a remote provider', async () => {
     const response = await d.adminFetch('/api/v1/providers/codex/models');
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.models, [{ name: 'gpt-5.5' }]);
   });
 
   it('refuses an account for a local model provider', async () => {

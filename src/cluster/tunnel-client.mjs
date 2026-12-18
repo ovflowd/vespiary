@@ -240,7 +240,7 @@ const helloFrame = (state, node, announce) =>
  * it was welcomed, its close code and the primary's close text
  * @returns {void}
  */
-const closed = (state, node, { welcomed, code, reason }) => {
+const closed = (state, node, { welcomed, code }) => {
   state.welcomed = false;
   state.socket = null;
   failPending(state);
@@ -252,7 +252,7 @@ const closed = (state, node, { welcomed, code, reason }) => {
       since: state.since,
     });
     node.log.info(
-      { code, reason: reason.toString() },
+      { code, reason: closeReason(code) },
       'tunnel to the primary closed'
     );
   }
@@ -353,7 +353,10 @@ const logFailure = (node, { error, failures }) => {
       ? 'the primary has no tunnel (an older version): calls use HTTPS'
       : 'could not open the tunnel to the primary, calls use HTTPS meanwhile';
 
-  node.log[loud ? 'warn' : 'debug']({ err: error, status, failures }, message);
+  node.log[loud ? 'warn' : 'debug'](
+    { error: failureOf(error)?.message, status, failures },
+    message
+  );
 };
 
 /**

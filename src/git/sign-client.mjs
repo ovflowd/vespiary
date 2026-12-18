@@ -4,10 +4,10 @@ import { buffer as readAll } from 'node:stream/consumers';
 
 import { writeFileAtomic } from '#core/fs.mjs';
 import { exitStatus } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { CLI_ENTRY, shellJoin } from '#core/shell.mjs';
-import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 
-import { SIGN_TIMEOUT_MS } from './constants.mjs';
+import { GPG_SIG_CREATED, SIGN_TIMEOUT_MS } from './constants.mjs';
 
 /** @import { FetchLike } from './types.d.ts' */
 
@@ -51,6 +51,42 @@ const passThrough = (command, args, options) => {
 };
 
 /**
+ * Reject additional output before writing anything to Git.
+ *
+ * @param {{signature?:unknown,status?:unknown}} body - Untrusted response
+ * @param {string} format - Requested signature format
+ * @param {string} token - Job credential
+ * @returns {void}
+ */
+const validateSignature = (body, format, token) => {
+  const { signature, status } = body ?? {};
+  const ssh = format === 'ssh';
+  const armor = ssh
+    ? /^-----BEGIN SSH SIGNATURE-----\n(?:[A-Za-z0-9+/]{1,76}={0,2}\n)+-----END SSH SIGNATURE-----\n?$/
+    : /^-----BEGIN PGP SIGNATURE-----\n\n(?:[A-Za-z0-9+/]{1,76}={0,2}\n)+(?:=[A-Za-z0-9+/]{4}\n)?-----END PGP SIGNATURE-----\n?$/;
+  if (
+    typeof signature !== 'string' ||
+    signature.length > 65536 ||
+    signature.includes(token) ||
+    !armor.test(signature)
+  ) {
+    throw new Error(
+      ssh
+        ? 'the daemon did not return an SSH signature'
+        : 'invalid OpenPGP signature'
+    );
+  }
+  if (
+    !ssh &&
+    (typeof status !== 'string' ||
+      status.includes(token) ||
+      !GPG_SIG_CREATED.test(status))
+  ) {
+    throw new Error('invalid OpenPGP signing status');
+  }
+};
+
+/**
  * Asks the daemon to sign a payload for this job.
  *
  * @param {GitSignOptions} options - The environment and fetch
@@ -69,6 +105,7 @@ const requestSignature = async (options, request) => {
 
   const fetchFn = options.fetch ?? ((target, init) => fetch(target, init));
   const response = await fetchFn(`${url.replace(/\/+$/, '')}/api/v1/git/sign`, {
+    redirect: 'error',
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,
@@ -82,9 +119,16 @@ const requestSignature = async (options, request) => {
   });
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body?.error?.message ?? `HTTP ${response.status}`);
+    throw new Error(
+      scrubText(
+        String(body?.error?.message ?? `HTTP ${response.status}`),
+        300,
+        token
+      )
+    );
   }
 
+  validateSignature(body, request.format, token);
   return body;
 };
 
@@ -114,12 +158,6 @@ export const runGitSign = async options => {
 
       const data = await readFile(buffer);
       const result = await requestSignature(options, { format: 'ssh', data });
-      if (
-        typeof result.signature !== 'string' ||
-        !result.signature.startsWith(SIGNATURE_PREFIX)
-      ) {
-        throw new Error('the daemon did not return an SSH signature');
-      }
 
       // git names the buffer with a fresh temp name and reads `<buffer>.sig`
       // back, so the file never exists yet: `wx` refuses anything already
@@ -146,7 +184,7 @@ export const runGitSign = async options => {
     return 0;
   } catch (error) {
     options.stderr.write(
-      `vespiary git-sign: ${error instanceof Error ? error.message : String(error)}\n`
+      `vespiary git-sign: ${scrubText(error instanceof Error ? error.message : String(error), 300, options.env.VESPIARY_TOKEN)}\n`
     );
 
     return 1;

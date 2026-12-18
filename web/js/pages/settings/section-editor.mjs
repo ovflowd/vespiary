@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
 import { FormActions } from '../../components/fields.mjs';
@@ -268,10 +268,34 @@ const useSectionDraft = section => {
 const useOpenTab = ({ section, entries, tab, query, matches }) => {
   const open =
     entries && tab && entries.includes(tab) ? tab : (entries?.[0] ?? null);
+  const redirect = useRef(
+    /** @type {{ from: string, to: string } | null} */ (null)
+  );
   useEffect(() => {
-    const first = matches?.entries.keys().next().value;
-    if (open && first && !matches?.entries.has(open)) {
-      navigate(settingsPath(section, first, query), {
+    if (!open) {
+      return;
+    }
+
+    // A manual tab change supersedes the last search redirect.
+    if (redirect.current?.to !== open) {
+      redirect.current = null;
+    }
+    const prefix = query.trim().toLowerCase();
+    const typingSection = [section, humanize(section)].some(name =>
+      name.toLowerCase().startsWith(prefix)
+    );
+    const first = typingSection
+      ? undefined
+      : matches?.entries.keys().next().value;
+    const original = redirect.current?.from ?? open;
+    if (first && matches?.entries.has(open)) {
+      return;
+    }
+    const next = first ?? original;
+    if (next !== open) {
+      redirect.current =
+        next === original ? null : { from: original, to: next };
+      navigate(settingsPath(section, next, query), {
         replace: true,
         keepFocus: true,
       });

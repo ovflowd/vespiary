@@ -171,7 +171,7 @@ for (const driver of DRIVERS) {
         code: 'E_CONFLICT',
         message: /used by site/,
       });
-      await t.services.projects.remove('site');
+      await t.services.projects.remove(project.id);
       await t.services.fileRemotes.remove('web');
       const left = await t.services.fileRemotes.list();
       assert.deepEqual(left, []);

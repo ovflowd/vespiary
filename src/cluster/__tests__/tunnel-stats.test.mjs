@@ -21,6 +21,7 @@ import { createClusterModule } from '../index.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
 import {
   bareUrl,
+  failureOf,
   clientState,
   silenceOf,
   timingsOf,
@@ -146,13 +147,22 @@ describe('tunnel stats', () => {
     assert.equal(stats.view().traffic.bytesIn, 15);
   });
 
+  it('strips credentials from tunnel errors before clipping', () => {
+    const failure = failureOf(
+      new Error(
+        'wss://user:hidden@primary.example.com/path?token=hidden Bearer hidden'
+      )
+    );
+    assert.doesNotMatch(String(failure?.message), /hidden/);
+  });
+
   it('names close codes and never keeps the peer’s own text', () => {
     assert.equal(closeReason(4000), 'replaced');
     assert.equal(closeReason(4001), 'revoked');
     assert.equal(closeReason(1006), 'dropped');
     assert.equal(closeReason(4999), 'closed');
     assert.equal(
-      bareUrl('https://user:secret@primary.example.com/x'),
+      bareUrl('https://user:secret@primary.example.com/x?key=hidden#secret'),
       'https://primary.example.com/x'
     );
   });

@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
 import { createTmux, createTmuxRunner } from '#orchestrator/tmux.mjs';
@@ -17,6 +17,7 @@ import {
   LOGIN_TMUX_SOCKET,
   LOGIN_TMUX_WIDTH,
 } from './constants.mjs';
+import { stripTerminalStrings } from './login-output.mjs';
 
 /** @import { Tmux } from '#orchestrator/types.d.ts' */
 /**
@@ -26,6 +27,44 @@ import {
  *   LoginTerminalOptions,
  * } from './types.d.ts'
  */
+
+/**
+ * Stop the launcher and its native CLI even if the launcher exits first.
+ *
+ * @param {number} pid - The login process group leader
+ * @returns {Promise<void>}
+ */
+const stopGroup = async pid => {
+  /** @param {NodeJS.Signals | 0} signal - Signal for the whole login group */
+  const signalGroup = signal => {
+    try {
+      return process.kill(-pid, signal);
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ESRCH') {
+        return false;
+      }
+      throw error;
+    }
+  };
+  // The launcher can exit first. Its native child may even have closed
+  // the pipes, so probe the group throughout the grace period.
+  if (signalGroup('SIGTERM')) {
+    const deadline = Date.now() + LOGIN_STOP_GRACE_MS;
+    while (signalGroup(0)) {
+      if (Date.now() >= deadline) {
+        signalGroup('SIGKILL');
+        // An orphan with no inherited pipes need not delay the launcher's
+        // close event. Allow it to exit, but don't wait forever on zombies.
+        const killed = Date.now() + LOGIN_STOP_GRACE_MS;
+        while (signalGroup(0) && Date.now() < killed) {
+          await sleep(25);
+        }
+        break;
+      }
+      await sleep(25);
+    }
+  }
+};
 
 /**
  * Runs a sign-in's CLI on pipes, for CLIs that print their link and code
@@ -41,29 +80,36 @@ export const startPipeTerminal = async options => {
     cwd: options.cwd,
     env: options.env,
     stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
     windowsHide: true,
   });
+  const closed = new Promise(resolve => child.once('close', resolve));
   let output = '';
   /** @type {{ code: number | null } | null} */
   let exited = null;
-  /** @param {Buffer} chunk - Output of the program */
-  const keep = chunk => {
-    if (output.length < LOGIN_OUTPUT_MAX_CHARS) {
-      output = `${output}${chunk.toString('utf8')}`.slice(
-        0,
-        LOGIN_OUTPUT_MAX_CHARS
-      );
-    }
-  };
-
-  child.stdout.on('data', keep);
-  child.stderr.on('data', keep);
+  let remaining = LOGIN_OUTPUT_MAX_CHARS;
+  for (const pipe of [child.stdout, child.stderr]) {
+    const strip = stripTerminalStrings();
+    // setEncoding gives each pipe its own streaming UTF-8 decoder.
+    pipe.setEncoding('utf8').on('data', (/** @type {string} */ chunk) => {
+      if (remaining > 0) {
+        const part = chunk.slice(0, remaining);
+        remaining -= part.length;
+        output += strip(part);
+      }
+    });
+  }
   child.stdin.on('error', () => {});
   child.on('exit', code => {
     exited = { code };
   });
-  child.on('error', () => {
-    exited = { code: null };
+  child.on('error', error => {
+    exited = {
+      code:
+        /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT'
+          ? EXIT_CANNOT_START
+          : null,
+    };
   });
 
   return {
@@ -97,20 +143,12 @@ export const startPipeTerminal = async options => {
      * @returns {Promise<void>}
      */
     async stop() {
-      if (exited || child.exitCode !== null) {
+      const { pid } = child;
+      if (!pid) {
         return;
       }
-
-      const ended = once(child, 'exit');
-      child.kill('SIGTERM');
-      const winner = await Promise.race([
-        ended.then(() => 'exited'),
-        sleep(LOGIN_STOP_GRACE_MS, 'late'),
-      ]);
-
-      if (winner === 'late') {
-        child.kill('SIGKILL');
-      }
+      await stopGroup(pid);
+      await closed;
     },
   };
 };

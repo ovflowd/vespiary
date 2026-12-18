@@ -8,6 +8,7 @@ import {
   rerunBody,
 } from '#api/routes/queue.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
+import { modelSchema } from '#services/queue/model.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
@@ -61,7 +62,7 @@ export const QUEUE_OPERATIONS = [
     id: 'enqueueJob',
     tag: 'Queue',
     summary: 'Queue a job',
-    description: `${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`parentId\` or \`metadata\`.`,
+    description: `Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. ${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`parentId\` or \`metadata\`.`,
     roles: ORCHESTRATOR,
     action: 'queue',
     body: enqueueSchema,
@@ -73,7 +74,8 @@ export const QUEUE_OPERATIONS = [
     id: 'clearQueue',
     tag: 'Queue',
     summary: 'Cancel every queued or parked job',
-    description: 'Of one project, or of one of the two states, when asked.',
+    description:
+      'The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
     roles: ADMIN,
     body: clearBody,
   },
@@ -119,6 +121,17 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     action: 'queue',
     params: idParams,
     body: moveBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/model`,
+    id: 'setJobModel',
+    tag: 'Queue',
+    summary: "Set a job's model",
+    roles: ADMIN,
+    action: 'queue',
+    params: idParams,
+    body: modelSchema,
   },
   {
     method: 'POST',

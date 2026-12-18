@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes as descendants } from '../../__tests__/nodes.mjs';
 import { CopyCommand } from '../buttons.mjs';
 import { installCommands, InstalledBadge, LoginBadge } from '../providers.mjs';
 import { Badge } from '../ui.mjs';
@@ -152,24 +153,6 @@ describe('installCommands', () => {
     );
   });
 });
-
-/**
- * A rendered tree's nodes, the root first.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any[]} The node and every node below it
- */
-const descendants = node => {
-  if (Array.isArray(node)) {
-    return node.flatMap(descendants);
-  }
-
-  if (!node || typeof node !== 'object') {
-    return [];
-  }
-
-  return [node, ...[node.props?.children].flat().flatMap(descendants)];
-};
 
 /**
  * What a provider's installed cell shows: its badge's label, tone and

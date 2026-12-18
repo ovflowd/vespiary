@@ -14,7 +14,7 @@
  * @param {string} text - Such as `v24.12.0` or `24.12.0-1`
  * @returns {Triple | null} Major, minor and patch
  */
-export const parseVersion = text => {
+const parseVersion = text => {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(text.trim());
 
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -169,7 +169,7 @@ const meets = (version, { op, version: bound }) => {
  * @param {string} range - Such as `^22.23.4 || ^24.22.1`
  * @returns {Comparator[][] | null} The sets
  */
-export const parseRange = range => {
+const parseRange = range => {
   const sets = [];
 
   for (const alternative of range.split('||')) {

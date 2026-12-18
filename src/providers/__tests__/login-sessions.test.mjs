@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import {
+  chmod,
+  stat,
+  symlink,
+  rename,
   mkdir,
   mkdtemp,
   readdir,
@@ -10,10 +14,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { hasErrorCode } from '#core/errors.mjs';
+import { pathExists } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { createTmux } from '#orchestrator/tmux.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -81,7 +86,7 @@ const makeAccount = async (fields, behaviour = {}) => {
     ...fields,
   });
   const dir = accountHome(home, account.id);
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFile(join(dir, 'fake-login.json'), JSON.stringify(behaviour));
 
   return account;
@@ -127,7 +132,10 @@ const setup = (options = {}) => {
         update: async (/** @type {string} */ id, /** @type {any} */ patch) => {
           updates.push({ id, secret: patch.secret });
         },
-        test: async (/** @type {string} */ id) => {
+        test: async (
+          /** @type {string} */ id,
+          /** @type {string | undefined} */ stage
+        ) => {
           const account = /** @type {Account} */ (accounts.get(id));
           const tester = createAccountTester(getProvider(account.provider), {
             home,
@@ -135,7 +143,7 @@ const setup = (options = {}) => {
           });
           const secret = updates.findLast(item => item.id === id)?.secret;
 
-          return tester(account, secret ?? null);
+          return tester(account, secret ?? null, stage);
         },
       },
     }),
@@ -219,6 +227,177 @@ describe('guided sign-in', () => {
       ]
     );
     assert.doesNotMatch(JSON.stringify(t.audits), /openai|ABCD/);
+  });
+
+  for (const entry of ['.', 'config.json', 'settings.json']) {
+    it(`refuses a linked Copilot ${entry} before starting`, async () => {
+      const t = setup();
+      const account = await makeAccount({
+        provider: 'copilot',
+        authKind: 'cli_login',
+      });
+      const path = join(accountHome(home, account.id), entry);
+      const target = `${path}-outside`;
+      if (entry === '.') {
+        await rename(path, target);
+      } else {
+        await writeFile(target, '{}');
+      }
+      await symlink(target, path);
+      try {
+        await assert.rejects(t.start(account), /unsafe/);
+      } finally {
+        await t.logins.stopAll();
+      }
+    });
+  }
+
+  it('tightens an existing Copilot home and token on replacement', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const dir = accountHome(home, account.id);
+    const file = join(dir, 'config.json');
+    await chmod(dir, 0o755);
+    await writeFile(file, '{}');
+    await chmod(file, 0o644);
+    await writeFile(join(dir, 'approved'), '');
+    const started = await t.start(account);
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done');
+    const directory = await stat(dir);
+    const token = await stat(file);
+    assert.equal(token.mode & 0o777, 0o600);
+    assert.equal(directory.mode & 0o777, 0o700);
+  });
+
+  it('accepts a Copilot username differing only in case', async () => {
+    const t = setup();
+    const account = await makeAccount(
+      { provider: 'copilot', authKind: 'cli_login' },
+      { mode: 'caseOnly' }
+    );
+    await writeFile(join(accountHome(home, account.id), 'approved'), '');
+    const started = await t.start(account);
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'done', done.detail ?? '');
+  });
+
+  for (const mode of [
+    'noop',
+    'other',
+    'legacy',
+    'unchanged',
+    'unchangedWithEmpty',
+    'unchangedOtherUser',
+    'unchangedOtherHost',
+    'multiUserReuse',
+    'kelvin',
+    'dotless',
+    'dotted',
+    'splitOsc',
+    'splitDcs',
+    'splitApc',
+    'splitEsc',
+    'hiddenDcs',
+    'hiddenOsc',
+    'ansiMismatch',
+    'unparseable',
+    'verificationFailure',
+  ]) {
+    it(`keeps the previous Copilot login on ${mode} success`, async () => {
+      const t = setup();
+      const account = await makeAccount(
+        { provider: 'copilot', authKind: 'cli_login' },
+        { mode }
+      );
+      const dir = accountHome(home, account.id);
+      const file = join(dir, 'config.json');
+      const host =
+        mode === 'unchangedOtherHost'
+          ? 'https://example.org'
+          : 'https://github.com';
+      const login = mode === 'unchangedOtherUser' ? 'bob' : 'octocat';
+      const users = [{ host, login }];
+      if (mode === 'multiUserReuse') {
+        users.push({ host, login: 'bob' });
+      }
+      const previous = JSON.stringify({
+        loggedInUsers: users,
+        authTokens: {
+          [`${host}:${login}:github`]: {
+            token: mode.startsWith('unchanged') ? 'gho_fake' : 'old',
+          },
+          ...(mode === 'multiUserReuse' && {
+            'https://github.com:bob:github': { token: 'gho_fake' },
+          }),
+          ...(mode === 'unchangedWithEmpty' && {
+            'https://github.com:other:github': { token: '' },
+          }),
+        },
+      });
+      await writeFile(file, previous);
+      await writeFile(join(dir, 'approved'), '');
+      const started = await t.start(account);
+      const done = await t.until(started.id, ['done', 'failed']);
+      assert.equal(done.state, 'failed');
+      const saved = await readFile(file, 'utf8');
+      assert.equal(saved, previous);
+      if (mode === 'legacy') {
+        assert.match(done.detail ?? '', /missing Copilot token/);
+      }
+      if (mode === 'verificationFailure') {
+        const during = await readFile(join(dir, 'during-test'), 'utf8');
+        assert.equal(during, previous);
+        assert.match(done.detail ?? '', /not logged in/);
+      }
+    });
+  }
+
+  for (const provider of ['copilot', 'codex', 'grok']) {
+    it(`holds ${provider} until its stubborn descendant stops`, async () => {
+      const t = setup();
+      const account = await makeAccount(
+        { provider, authKind: 'cli_login' },
+        { mode: 'descendant' }
+      );
+      const beat = join(accountHome(home, account.id), 'heartbeat');
+      const started = await t.start(account);
+      try {
+        await waitUntil(() => pathExists(beat));
+        const cancelled = t.logins.cancel(started.id, OWNER);
+        await assert.rejects(t.start(account), /already running/);
+        await cancelled;
+        const beforeStop = await stat(beat);
+        await sleep(120);
+        const afterStop = await stat(beat);
+        assert.equal(afterStop.mtimeMs, beforeStop.mtimeMs);
+        await t.start(account);
+      } finally {
+        await t.logins.stopAll();
+      }
+    });
+  }
+
+  it('keeps an expired pipe login reserved until shutdown completes', async () => {
+    const t = setup({ timeoutMs: 1000 });
+    const account = await makeAccount(
+      { provider: 'copilot', authKind: 'cli_login' },
+      { mode: 'descendant' }
+    );
+    const dir = accountHome(home, account.id);
+    const started = await t.start(account);
+    try {
+      await waitUntil(() => pathExists(join(dir, 'heartbeat')));
+      await t.until(started.id, ['expired']);
+      await assert.rejects(t.start(account), /already running/);
+    } finally {
+      await t.logins.stopAll();
+    }
+    const files = await readdir(dir);
+    assert.ok(!files.some(name => name.startsWith('.login-')));
   });
 
   it("prepares Copilot's private home and verifies its saved device login", async () => {
@@ -488,9 +667,10 @@ describe('guided sign-in', () => {
       terminals: startPipeTerminal,
       pollMs: 20,
     });
-    const started = await logins.start(account, { owner: OWNER });
-    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
-    assert.match(logins.get(started.id, OWNER).detail ?? '', /could not start/);
+    await assert.rejects(
+      logins.start(account, { owner: OWNER }),
+      /Fix providers\.grok\.command/
+    );
   });
 
   it(
@@ -632,6 +812,42 @@ const scripted = (terminals, env) => {
 };
 
 describe('guided sign-in edge cases', () => {
+  it('preserves exit 127 when the configured CLI still exists', async () => {
+    const terminals = scriptedTerminals({ output: '', exit: { code: 127 } });
+    terminals.stopGate.resolve();
+    const { logins } = scripted(terminals);
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
+    assert.match(
+      logins.get(started.id, OWNER).detail ?? '',
+      /exited with code 127/
+    );
+  });
+
+  it('scrubs terminal errors before showing sign-in details', async () => {
+    const terminals = scriptedTerminals({
+      /** @returns {string} The terminal output */
+      get output() {
+        throw new Error('Authorization: Bearer leaked glpat-hidden');
+      },
+    });
+    terminals.stopGate.resolve();
+    const { logins } = scripted(terminals);
+    const account = await makeAccount({
+      provider: 'claude',
+      authKind: 'oauth_token',
+    });
+    const started = await logins.start(account, { owner: OWNER });
+    await waitUntil(() => logins.get(started.id, OWNER).state === 'failed');
+    const ended = logins.get(started.id, OWNER);
+    assert.match(ended.detail ?? '', /redacted/);
+    assert.doesNotMatch(JSON.stringify(ended), /leaked|hidden/);
+  });
+
   it('stores no token when the sign-in is cancelled while it verifies', async () => {
     const terminals = scriptedTerminals({
       output:
@@ -645,8 +861,9 @@ describe('guided sign-in edge cases', () => {
     });
     const started = await logins.start(account, { owner: OWNER });
     await waitUntil(() => logins.get(started.id, OWNER).state === 'verifying');
-    await logins.cancel(started.id, OWNER);
+    const cancelling = logins.cancel(started.id, OWNER);
     terminals.stopGate.resolve();
+    await cancelling;
     // What the sign-in does once its CLI stopped are promise callbacks: one
     // event-loop turn runs them all.
     await setImmediate();

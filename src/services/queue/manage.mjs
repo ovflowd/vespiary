@@ -5,6 +5,7 @@ import {
   MAX_JOB_ATTEMPTS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
+import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -15,6 +16,7 @@ import {
   QUEUE_STATES,
 } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
+import { checkJobs } from '../job-set.mjs';
 import {
   forUpdate,
   fromJson,
@@ -27,6 +29,9 @@ import {
   toJson,
   whereClause,
 } from '../utils.mjs';
+import { linkWork } from './continuation.mjs';
+import { initialMetadata } from './metadata.mjs';
+import { defaultModel } from './model.mjs';
 import {
   endRank,
   jobSubject,
@@ -46,7 +51,7 @@ export const enqueueSchema = z.strictObject({
   kind: z.enum(['agent', 'review']).default('agent'),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
-  model: z.string().min(1).max(200).nullable().optional(),
+  model: modelId.nullable().optional(),
   accountId: z.string().min(1).nullable().optional(),
   mode: z.enum(['rw', 'ro']).optional(),
   baseRef: z.string().min(1).max(200).nullable().optional(),
@@ -67,27 +72,6 @@ export const enqueueSchema = z.strictObject({
   maxAttempts: z.number().int().min(1).max(MAX_JOB_ATTEMPTS).optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
-
-/**
- * Rejects a parent job id that does not exist.
- *
- * @param {QueueDeps} deps - The store
- * @param {string | null | undefined} parentId - The parent job id
- * @returns {Promise<void>}
- */
-const assertParentExists = async ({ store }, parentId) => {
-  if (!parentId) {
-    return;
-  }
-
-  const parent = await store.get('SELECT id FROM jobs WHERE id = ?', [
-    parentId,
-  ]);
-
-  if (!parent) {
-    throw invalid(`parent job ${parentId} not found`);
-  }
-};
 
 /**
  * The labels a job needs: its own, its project's, and the GPU label when it
@@ -124,8 +108,12 @@ export const enqueue = async (deps, input, actor) => {
     data.kind === 'review' ? swarm.review.provider : undefined;
   const provider = data.provider ?? kindProvider ?? swarm.provider;
 
+  if (data.model === undefined) {
+    data.model = await defaultModel(deps, project.providerOverrides, provider);
+  }
   await tx.run(async () => {
-    await assertParentExists(deps, data.parentId);
+    data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
+    await linkWork(deps, project.id, data);
 
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
@@ -143,9 +131,9 @@ export const enqueue = async (deps, input, actor) => {
         data.kind,
         data.parentId ?? null,
         provider,
-        data.model ?? (provider === swarm.provider ? swarm.model : null),
+        data.model ?? null,
         data.accountId ?? null,
-        data.mode ?? swarm.defaultMode,
+        data.mode,
         data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
         toJson(jobLabels(data, project.labels)),
@@ -156,7 +144,7 @@ export const enqueue = async (deps, input, actor) => {
         actor.by,
         now,
         now,
-        toJson(data.metadata),
+        toJson(initialMetadata(data.metadata)),
       ]
     );
     await tx.append(
@@ -327,7 +315,7 @@ export const releaseHold = (row, options) => {
     metadata.runnerHold
   );
 
-  if (!hold || hold.released) {
+  if (!hold || hold.released === true) {
     return metadata;
   }
 
@@ -430,13 +418,14 @@ export const retry = async (deps, id, actor, options = {}) => {
  * Cancels every queued (or parked) job, optionally of one project.
  *
  * @param {QueueDeps} deps - The store, transactor, clock and projects
- * @param {{ project?: string, state?: 'queued' | 'parked' }} filter - The
+ * @param {{ project?: string, expected?: string, state?: 'queued' | 'parked' }} filter - The
  * state to clear (default queued) and a project
  * @param {Actor} actor - Who cleared the queue
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<{ cancelled: number, ids: string[] }>} The cancelled
  * jobs
  */
-export const clear = async (deps, filter, actor) => {
+export const clear = async (deps, filter, actor, options) => {
   const { store, tx, clock } = deps;
   const state = filter.state ?? 'queued';
 
@@ -447,7 +436,7 @@ export const clear = async (deps, filter, actor) => {
   let project = null;
 
   if (filter.project) {
-    project = await deps.projects.get(filter.project);
+    project = await deps.projects.get(filter.project, options);
   }
 
   return tx.run(async () => {
@@ -458,6 +447,7 @@ export const clear = async (deps, filter, actor) => {
     const now = clock.now();
     const ids = rows.map(row => /** @type {string} */ (row.id));
 
+    checkJobs(ids, filter.expected);
     for (const jobId of ids) {
       await store.run(
         "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",

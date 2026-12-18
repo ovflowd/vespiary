@@ -2,13 +2,17 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { safeRemote } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
+import { pushDefault } from './push-default.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -40,6 +44,7 @@ const gitSource = z
   .string()
   .min(1)
   .max(2000)
+  .refine(safeRemote, 'use a credential-free Git URL')
   .refine(
     value => !value.startsWith('-') && !/[\s\0]/.test(value),
     'not a valid git url'
@@ -81,9 +86,15 @@ const remoteFolder = z
 const fields = {
   defaultBranch: gitRef.nullable().optional(),
   setupCommand: z.string().min(1).max(4000).nullable().optional(),
+  reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: z.record(z.string(), z.unknown()).optional(),
+  providerOverrides: z
+    .record(
+      z.string(),
+      z.union([modelId, z.looseObject({ model: modelId.nullish() }), z.null()])
+    )
+    .optional(),
 };
 
 export const createSchema = z.discriminatedUnion('sourceKind', [
@@ -91,6 +102,7 @@ export const createSchema = z.discriminatedUnion('sourceKind', [
     name: projectName,
     sourceKind: z.literal('git'),
     source: gitSource,
+    autoPush: z.union([z.literal(true), z.string().min(1).max(100)]).optional(),
     ...fields,
   }),
   z.strictObject({
@@ -131,9 +143,13 @@ const toProject = row => ({
   id: row.id,
   name: row.name,
   sourceKind: row.source_kind,
-  source: row.source,
+  source:
+    row.source_kind === 'git' && !safeRemote(row.source)
+      ? scrubText(row.source, Infinity)
+      : row.source,
   defaultBranch: row.default_branch ?? null,
   setupCommand: row.setup_command ?? null,
+  reviewInstall: fromFlag(row.review_install),
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
   providerOverrides: fromJson(row.provider_overrides, {}),
@@ -207,6 +223,8 @@ const changedColumns = data => {
     source: data.source,
     default_branch: data.defaultBranch,
     setup_command: data.setupCommand,
+    review_install:
+      data.reviewInstall === undefined ? undefined : toFlag(data.reviewInstall),
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
@@ -239,12 +257,15 @@ const list = async ({ store }) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<Project | null>} The project, or null
  */
-const find = async ({ store }, idOrName) => {
+const find = async ({ store }, idOrName, options = {}) => {
   const row = await store.get(
-    'SELECT * FROM projects WHERE id = ? OR name = ?',
-    [idOrName, idOrName]
+    options.idOnly
+      ? 'SELECT * FROM projects WHERE id = ?'
+      : 'SELECT * FROM projects WHERE id = ? OR name = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1',
+    options.idOnly ? [idOrName] : [idOrName, idOrName, idOrName]
   );
 
   return row ? toProject(row) : null;
@@ -255,10 +276,11 @@ const find = async ({ store }, idOrName) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<Project>} The project
  */
-const get = async (deps, idOrName) => {
-  const project = await find(deps, idOrName);
+const get = async (deps, idOrName, options) => {
+  const project = await find(deps, idOrName, options);
 
   if (!project) {
     throw notFound(`project ${idOrName} not found`);
@@ -271,7 +293,7 @@ const get = async (deps, idOrName) => {
  * Registers a project: a git URL to clone, a local path, or a folder on a
  * file remote.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
  * @returns {Promise<Project>} The project
  */
@@ -280,6 +302,13 @@ const create = async (deps, input) => {
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
+  let push = {
+    enabled: data.pushBranches ?? false,
+    accountId: /** @type {string|null} */ (null),
+  };
+  if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
+    push = await pushDefault(deps, data.source, data.autoPush);
+  }
 
   await tx.run(async () => {
     const existing = await store.get('SELECT id FROM projects WHERE name = ?', [
@@ -291,8 +320,8 @@ const create = async (deps, input) => {
     }
 
     await store.run(
-      `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, push_branches, labels,
-         provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
+         provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
@@ -300,7 +329,8 @@ const create = async (deps, input) => {
         data.source,
         data.defaultBranch ?? null,
         data.setupCommand ?? null,
-        toFlag(data.pushBranches ?? false),
+        toFlag(data.reviewInstall ?? false),
+        toFlag(push.enabled),
         toJson(data.labels ?? []),
         toJson(data.providerOverrides ?? {}),
         remoteId,
@@ -308,6 +338,9 @@ const create = async (deps, input) => {
         clock.now(),
       ]
     );
+    if (push.accountId) {
+      await deps.git.setMapping(id, { accountId: push.accountId });
+    }
   });
 
   return get(deps, id);
@@ -425,12 +458,12 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  * closed.
  *
  * @param {ServiceDeps} deps - The store and transactor
- * @param {string} idOrName - The project id or name
- * @returns {Promise<void>}
+ * @param {string} id - The project id
+ * @returns {Promise<Project>} The removed project
  */
-const remove = (deps, idOrName) =>
+const remove = (deps, id) =>
   deps.tx.run(async () => {
-    const project = await get(deps, idOrName);
+    const project = await get(deps, id, { idOnly: true });
     const active = await deps.store.get(
       "SELECT COUNT(*) AS n FROM jobs WHERE project_id = ? AND state IN ('queued', 'leased', 'running')",
       [project.id]
@@ -449,12 +482,14 @@ const remove = (deps, idOrName) =>
       project.id,
     ]);
     await closeWrites(deps, project.id);
+
+    return project;
   });
 
 /**
  * The repositories and directories jobs run in.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
  * @returns The projects service
  */
 export const createProjectsService = deps =>

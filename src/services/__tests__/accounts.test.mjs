@@ -170,6 +170,22 @@ describe('accounts service', () => {
     assert.equal(offline.lastErrorClass, 'network');
   });
 
+  it('passes the pending login home to the tester and records verification', async () => {
+    const { accounts } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'pending',
+      authKind: 'cli_login',
+    });
+    accounts.registerTester('codex', async (_account, _secret, stage) => ({
+      ok: stage === 'pending-home',
+    }));
+    const result = await accounts.test(id, 'pending-home');
+    assert.equal(result.ok, true);
+    const saved = await accounts.get(id);
+    assert.equal(saved.lastVerifiedAt, t.clock.now());
+  });
+
   it('discards late successes and failures after a credential replacement', async () => {
     const { accounts } = t.services;
     const { id } = await accounts.create({
@@ -366,6 +382,29 @@ describe('accounts service', () => {
       later.map(account => account.label),
       ['c', 'b', 'a']
     );
+  });
+
+  it('scrubs provider cooldown errors in storage and legacy listings', async () => {
+    const { accounts } = t.services;
+    const a = await accounts.create({
+      provider: 'claude',
+      label: 'test',
+      authKind: 'api_key',
+      secret: 'fake',
+    });
+    const error = 'Authorization: Bearer opaqueCooldown';
+    await accounts.setCooldown(a.id, { until: t.clock.now() + 1000, error });
+    const stored = await t.store.get(
+      'SELECT last_error FROM accounts WHERE id = ?',
+      [a.id]
+    );
+    assert.doesNotMatch(JSON.stringify(stored), /opaqueCooldown/);
+    await t.store.run('UPDATE accounts SET last_error = ? WHERE id = ?', [
+      error,
+      a.id,
+    ]);
+    const listed = await accounts.list();
+    assert.doesNotMatch(JSON.stringify(listed), /opaqueCooldown/);
   });
 
   it('rules a usage-limited account out until its reset, and reports exhausted providers', async () => {

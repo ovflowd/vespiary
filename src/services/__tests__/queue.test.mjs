@@ -67,6 +67,70 @@ for (const driver of DRIVERS) {
       assert.equal(queued?.data.title, 'first');
     });
 
+    it('pins a branchless parent and keeps an explicit parent over a destination owner', async () => {
+      const commit = 'a'.repeat(40);
+      const parent = await enqueue('parent', { metadata: { commit } });
+      const review = await enqueue('review', {
+        kind: 'review',
+        parentId: parent.id,
+        baseRef: 'main',
+      });
+      assert.equal(review.baseRef, commit);
+      assert.equal(review.metadata.reviewCommit, commit);
+      assert.equal(review.mode, 'ro');
+      await enqueue('owner', { branch: 'other' });
+      const fix = await enqueue('fix', {
+        parentId: parent.id,
+        branch: 'other',
+      });
+      assert.equal(fix.metadata.fixOf, parent.id);
+      assert.equal(fix.metadata.fixCommit, commit);
+      assert.equal(fix.branch, 'other');
+    });
+
+    it('rejects writable parent reviews and explicit review destinations', async () => {
+      const parent = await enqueue('parent');
+      const review = { kind: 'review', parentId: parent.id };
+      const branch = 'review-output';
+      for (const options of [
+        { mode: 'rw', branch },
+        { mode: 'rw' },
+        { branch },
+      ]) {
+        await assert.rejects(
+          enqueue('review', { ...review, ...options }),
+          /read-only.*output branch/
+        );
+      }
+      await expectOrder(['parent']);
+    });
+
+    it('links branch continuations and review blockers to the reviewed job', async () => {
+      const work = await enqueue('work', {
+        metadata: { commit: 'b'.repeat(40) },
+        branch: 'feature',
+        baseRef: 'main',
+      });
+      const review = await enqueue('review', {
+        kind: 'review',
+        mode: 'ro',
+        parentId: work.id,
+      });
+      assert.equal(review.baseRef, work.metadata.commit);
+      for (const options of [
+        { branch: 'feature' },
+        { parentId: review.id },
+        { baseRef: 'feature' },
+      ]) {
+        const fix = await enqueue('fix', options);
+        assert.equal(fix.parentId, work.id);
+        assert.equal(fix.metadata.fixOf, work.id);
+        assert.equal(fix.metadata.fixBranch, 'feature');
+        assert.equal(fix.branch, null);
+        assert.equal(fix.baseRef, 'main');
+      }
+    });
+
     it('validates input and the project', async () => {
       await assert.rejects(enqueue(''), { code: 'E_INVALID' });
       await assert.rejects(
@@ -388,7 +452,7 @@ for (const driver of DRIVERS) {
       const parent = await enqueue('parent');
       const child = await enqueue('child', {
         mode: 'rw',
-        kind: 'review',
+        kind: 'agent',
         parentId: parent.id,
       });
       await t.services.queue.cancel(parent.id, by);
@@ -405,7 +469,7 @@ for (const driver of DRIVERS) {
       assert.equal(copy.branch, null);
       assert.equal(copy.parentId, null);
       assert.equal(copy.mode, 'rw');
-      assert.equal(copy.kind, 'review');
+      assert.equal(copy.kind, 'agent');
 
       const fallback = await enqueue('fallback', { mode: 'rw' });
       const second = await t.services.queue.lease({ nodeId: 'n1' });
@@ -687,6 +751,268 @@ for (const driver of DRIVERS) {
       assert.equal(parked.attempts, 1);
     });
 
+    it('reserves scheduling history at enqueue', async () => {
+      const job = await enqueue('client', {
+        metadata: {
+          providerCooldowns: { codex: t.clock.now() + 1000 },
+          attemptedTargets: { '["codex",null]': null },
+          usageLimitUntil: 1000,
+          usageLimitRequeues: 20,
+          fallback: { reason: 'fake' },
+          custom: 'kept',
+        },
+      });
+      assert.deepEqual(job.metadata, { custom: 'kept' });
+    });
+
+    for (const withFallback of [false, true]) {
+      it(`leases past malformed history with fallbacks ${withFallback ? 'on' : 'off'}`, async () => {
+        const { queue, settings } = t.services;
+        if (withFallback) {
+          await settings.update('swarm', { fallbacks: ['grok:next'] });
+        }
+        const first = await enqueue('legacy', { model: 'bad' });
+        const healthy = await enqueue('healthy');
+        const poison = { toString: null };
+        await t.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+          JSON.stringify({
+            providerCooldowns: { codex: poison, grok: [t.clock.now() + 1000] },
+            attemptedTargets: {
+              '["codex","bad"]': withFallback
+                ? poison
+                : String(t.clock.now() + 1000),
+              '["grok","next"]': poison,
+            },
+            usageLimitUntil: poison,
+            usageLimitRequeues: poison,
+          }),
+          first.id,
+        ]);
+        const request = { nodeId: 'n1', unavailable: {} };
+        const lease = await queue.lease(request);
+        assert.equal(lease?.id, first.id);
+        assert.equal(lease?.provider, 'codex');
+        const next = await queue.lease(request);
+        assert.equal(next?.id, healthy.id);
+        const retry = await queue.fail(first.id, String(lease?.leaseToken), {
+          error: 'weekly limit',
+          usageLimited: { availableAt: t.clock.now() + 60000 },
+        });
+        assert.equal(retry.metadata.usageLimitRequeues, 1);
+        const replacement = await queue.lease(request);
+        assert.equal(replacement?.provider, withFallback ? 'grok' : undefined);
+      });
+    }
+
+    it('remembers every CLI cooldown until reset', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', {
+        fallbacks: ['grok', 'claude', 'ollama:qwen:8b'],
+      });
+      const job = await enqueue('cycle');
+      for (const provider of ['codex', 'grok', 'claude', 'ollama']) {
+        const lease = await queue.lease({ nodeId: 'n1' });
+        assert.equal(lease?.provider, provider);
+        await queue.fail(job.id, String(lease?.leaseToken), {
+          error: 'weekly limit',
+          usageLimited: {
+            availableAt: t.clock.now() + (provider === 'grok' ? 1000 : 60000),
+          },
+        });
+      }
+      const wait = await queue.lease({ nodeId: 'n1' });
+      assert.equal(wait, null);
+      t.clock.advance(1000);
+      const reset = await queue.lease({ nodeId: 'n1' });
+      assert.equal(reset?.provider, 'grok');
+    });
+
+    it('advances past rejected models and stops at exhaustion', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('providers', {
+        codex: { preferredModels: ['bad', 'other'] },
+      });
+      await settings.update('swarm', { fallbacks: ['codex:bad', 'grok:last'] });
+      const job = await enqueue('reject', { maxAttempts: 5 });
+      for (const model of ['bad', 'other', 'last']) {
+        const lease = await queue.lease({ nodeId: 'n1' });
+        assert.equal(lease?.model, model);
+        const result = await queue.fail(job.id, String(lease?.leaseToken), {
+          error: `unknown model ${model}`,
+        });
+        assert.equal(result.state, model === 'last' ? 'failed' : 'queued');
+      }
+    });
+
+    it('drops only provider delays on a manual switch', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('switch');
+      const first = await queue.lease({ nodeId: 'n1' });
+      await queue.fail(job.id, String(first?.leaseToken), {
+        error: 'weekly limit',
+        usageLimited: { availableAt: t.clock.now() + 60000 },
+      });
+      await queue.setModel(job.id, { provider: 'claude' }, by);
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.provider, 'claude');
+      assert.equal(next?.metadata.fallback, undefined);
+      await queue.fail(job.id, String(next?.leaseToken), {
+        error: 'temporary',
+      });
+      await queue.setModel(job.id, { provider: 'grok' }, by);
+      const wait = await queue.lease({ nodeId: 'n1' });
+      assert.equal(wait, null);
+    });
+
+    it('uses satellite account eligibility with primary policy', async () => {
+      const { queue, settings, accounts } = t.services;
+      await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
+      const account = await accounts.create({
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'cli_login',
+      });
+      await accounts.setCooldown(account.id, {
+        until: t.clock.now() + 60000,
+        error: 'weekly',
+      });
+      await settings.update('providers', { claude: { enabled: false } });
+      await enqueue('satellite');
+      const lease = await queue.lease({
+        nodeId: 'n1',
+        noFileProjects: true,
+        unavailable: { codex: 'has no enabled accounts' },
+      });
+      assert.equal(lease?.provider, 'claude');
+    });
+
+    it('skips missing first and fallback CLIs despite unknown auth', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok', 'claude'] });
+      await enqueue('missing');
+      const lease = await queue.lease({
+        nodeId: 'n1',
+        unavailable: { codex: 'is unavailable', grok: 'is unavailable' },
+      });
+      assert.equal(lease?.provider, 'claude');
+    });
+
+    it('validates model ids consistently across queue and settings', async () => {
+      const { queue, settings, projects } = t.services;
+      const job = await enqueue('valid', { model: 'vendor/model:tag' });
+      for (const model of ['bad\0id', 'x'.repeat(201)]) {
+        await assert.rejects(enqueue('invalid', { model }));
+        await assert.rejects(
+          queue.setModel(job.id, { provider: 'codex', model }, by)
+        );
+        await assert.rejects(
+          settings.update('swarm', { fallbacks: [`ollama:${model}`] })
+        );
+        await assert.rejects(
+          settings.update('providers', { codex: { preferredModels: [model] } })
+        );
+        await assert.rejects(
+          projects.update(project.id, {
+            providerOverrides: { codex: { model } },
+          })
+        );
+      }
+    });
+
+    it('preserves a null model across a preference change on rerun', async () => {
+      const { queue, settings } = t.services;
+      const job = await enqueue('default');
+      const lease = await queue.lease({ nodeId: 'n1' });
+      await queue.complete(job.id, String(lease?.leaseToken), {});
+      await settings.update('providers', {
+        codex: { preferredModels: ['new'] },
+      });
+      const copy = await queue.rerun(job.id, by);
+      assert.equal(copy.model, null);
+      const fresh = await enqueue('fresh');
+      assert.equal(fresh.model, 'new');
+    });
+
+    it('snapshots preferences below explicit and project models and locks changes at lease', async () => {
+      const { settings, projects, queue } = t.services;
+      await settings.update('providers', {
+        codex: { preferredModels: ['first', 'second'] },
+      });
+      const preferred = await enqueue('preferred');
+      assert.equal(preferred.model, 'first');
+      await projects.update(project.id, {
+        providerOverrides: { codex: { model: 'project' } },
+      });
+      const scoped = await enqueue('project');
+      assert.equal(scoped.model, 'project');
+      const explicit = await enqueue('explicit', { model: 'custom' });
+      assert.equal(explicit.model, 'custom');
+      const changed = await queue.setModel(
+        preferred.id,
+        { provider: 'codex' },
+        by
+      );
+      assert.equal(changed.model, 'project');
+      await queue.lease({ nodeId: 'n1' });
+      await assert.rejects(
+        queue.setModel(preferred.id, { provider: 'grok' }, by),
+        /queued/
+      );
+    });
+    it('skips unavailable accounts and preserves pins, capacity and model tags', async () => {
+      const { settings, accounts, queue } = t.services;
+      await assert.rejects(
+        settings.update('swarm', { fallbacks: ['unknown:x'] })
+      );
+      await settings.update('swarm', {
+        fallbacks: ['codex', 'grok', 'ollama:qwen3:8b'],
+      });
+      const account = await accounts.create({
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'cli_login',
+      });
+      await accounts.setCooldown(account.id, {
+        until: t.clock.now() + 3600000,
+        error: 'weekly usage limit',
+      });
+      await enqueue('pinned', { accountId: account.id });
+      const job = await enqueue('free');
+      const request = { nodeId: 'n1', signedOut: ['grok'] };
+      const held = await queue.lease({
+        ...request,
+        providerLimits: { ollama: 0 },
+      });
+      assert.equal(held, null);
+      const leased = await queue.lease(request);
+      assert.equal(leased?.id, job.id);
+      assert.equal(leased?.provider, 'ollama');
+      assert.equal(leased?.model, 'qwen3:8b');
+      assert.match(JSON.stringify(leased?.metadata), /weekly limit/);
+    });
+    it('uses the next provider default on a CLI usage limit without skipping retry backoff', async () => {
+      const { settings, queue } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      await settings.update('providers', {
+        grok: { preferredModels: ['grok-4'] },
+      });
+      const job = await enqueue('cli');
+      const first = await queue.lease({ nodeId: 'n1' });
+      await queue.fail(job.id, String(first?.leaseToken), {
+        error: 'weekly limit',
+        usageLimited: { availableAt: t.clock.now() + 60000 },
+      });
+      const second = await queue.lease({ nodeId: 'n1' });
+      assert.equal(second?.provider, 'grok');
+      assert.equal(second?.model, 'grok-4');
+      await queue.fail(job.id, String(second?.leaseToken), {
+        error: 'retry',
+        retryable: true,
+      });
+      const wait = await queue.lease({ nodeId: 'n1' });
+      assert.equal(wait, null);
+    });
     it('holds the jobs of a provider whose every account waits for a reset', async () => {
       const accounts = t.services.accounts;
       const a = await accounts.create({
@@ -861,6 +1187,24 @@ for (const driver of DRIVERS) {
       await assert.rejects(t.services.queue.cancel(leased.id, by), {
         code: 'E_CONFLICT',
       });
+    });
+
+    it('scrubs failed jobs before persistence and event delivery', async () => {
+      const job = await enqueue('failure');
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      await t.services.queue.fail(job.id, String(lease?.leaseToken), {
+        error: 'Bearer opaqueAgentFailure',
+        retryable: false,
+      });
+      const stored = await t.store.get('SELECT error FROM jobs WHERE id = ?', [
+        job.id,
+      ]);
+      const failed = t.eventsOf('job.failed');
+      assert.equal(failed.length, 1);
+      assert.doesNotMatch(
+        JSON.stringify([stored, failed]),
+        /opaqueAgentFailure/
+      );
     });
 
     it('emits events only after commit', async () => {

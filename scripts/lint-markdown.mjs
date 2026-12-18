@@ -38,11 +38,15 @@ const GIT_TIMEOUT_MS = 30_000;
  * @returns {Promise<string[]>} Their paths below it, with `/`, sorted
  */
 export const markdownFiles = async (root = ROOT) => {
-  const { stdout } = await run('git', ['ls-files', '-z', '--', '*.md'], {
-    cwd: root,
-    env: minimalEnv(process.env),
-    timeout: GIT_TIMEOUT_MS,
-  });
+  const { stdout } = await run(
+    'git',
+    ['-c', `safe.directory=${resolve(root)}`, 'ls-files', '-z', '--', '*.md'],
+    {
+      cwd: root,
+      env: minimalEnv(process.env),
+      timeout: GIT_TIMEOUT_MS,
+    }
+  );
   const listed = stdout
     .split('\0')
     .filter(path => path && !path.startsWith(VENDORED));

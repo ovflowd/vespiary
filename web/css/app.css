@@ -1431,6 +1431,13 @@ dialog {
 dialog.wide {
   width: min(52rem, calc(100vw - 2rem));
 }
+dialog:has(.device-dialog, .device-sign-in) {
+  width: min(26rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+}
+dialog:has(.device-dialog, .device-sign-in) > .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}
 dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
@@ -1963,6 +1970,44 @@ ol.guide {
   padding-left: 1.25rem;
   display: grid;
   gap: 0.35rem;
+}
+
+form.device-dialog > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-sign-in {
+  width: min(100%, 26rem);
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.device-sign-in p {
+  margin-bottom: 0.35rem;
+}
+.device-sign-in .secret-once {
+  justify-content: center;
+  text-align: start;
+}
+.device-sign-in .secret-once a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-sign-in .secret-once button {
+  flex-shrink: 0;
+}
+.device-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.device-sign-in .device-code code {
+  font-size: clamp(1.25rem, 6vw, 1.65rem);
+  letter-spacing: 0.08em;
 }
 
 .qr {
@@ -2570,26 +2615,59 @@ button.live-indicator:hover {
 .setup-rail a:hover {
   background: var(--surface-2);
 }
+.setup-rail li {
+  position: relative;
+}
+/* The line between markers fills in as steps are done. */
+.setup-rail li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(0.6rem + 0.8rem - 1px);
+  top: calc(50% + 0.8rem);
+  height: calc(100% - 1.6rem + 0.15rem);
+  width: 2px;
+  background: var(--border);
+  transition: background-color 0.45s ease-out;
+}
+.setup-rail li[data-state='done']:not(:last-child)::after {
+  background: var(--accent);
+}
 .setup-rail-mark {
+  position: relative;
+  z-index: 1;
   display: inline-grid;
   place-items: center;
   flex: none;
+  box-sizing: border-box;
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  background: var(--surface-2);
+  border: 2px solid var(--border);
+  background: var(--surface);
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 700;
-  transition: background-color 0.45s ease-out;
+  line-height: 1;
+  transition:
+    background-color 0.45s ease-out,
+    border-color 0.45s ease-out;
+}
+.setup-rail-mark svg {
+  width: 0.9rem;
+  height: 0.9rem;
 }
 .setup-rail [data-state='done'] .setup-rail-mark {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-contrast);
 }
-.setup-rail [data-state='current'] .setup-rail-mark {
-  background: var(--accent-soft);
+.setup-rail [data-state='current'] .setup-rail-mark,
+.setup-rail [aria-current='step'] .setup-rail-mark {
+  border-color: var(--accent);
   color: var(--accent);
+}
+.setup-rail [data-state='skipped'] .setup-rail-mark {
+  border-style: dashed;
 }
 .setup-rail [data-state='skipped'] .setup-rail-label {
   color: var(--muted);
@@ -3108,6 +3186,12 @@ button.live-indicator:hover {
   .setup-rail [aria-current='step'] {
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
     box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .setup-rail li:not(:last-child)::after {
+    left: calc(50% + 0.8rem);
+    top: calc(50% - 1px);
+    width: calc(100% - 1.6rem + 0.25rem);
+    height: 2px;
   }
   .setup-rail-label {
     position: absolute;
@@ -4762,6 +4846,13 @@ button.chat-thumb {
   align-items: flex-end;
   gap: 0.35rem;
 }
+.chat-input > button.icon {
+  flex: none;
+  box-sizing: border-box;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
 .chat-input textarea {
   flex: 1;
   min-width: 0;
@@ -4854,4 +4945,33 @@ button.chat-thumb {
   .chat-commands li.active {
     outline: 2px solid Highlight;
   }
+}
+
+.transcript {
+  position: relative;
+  max-height: 70vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.transcript > * {
+  padding: 0.6rem 0.9rem;
+}
+.transcript > * + * {
+  border-top: 1px solid var(--border);
+}
+.transcript summary {
+  cursor: pointer;
+}
+.transcript details:not([open]) summary code {
+  display: inline-block;
+  max-width: min(100%, 70ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.transcript summary code {
+  white-space: pre-wrap;
 }

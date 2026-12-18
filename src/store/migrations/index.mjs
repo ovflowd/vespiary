@@ -13,9 +13,10 @@ import * as requestClosed from './012_request_closed.mjs';
 import * as identityNames from './013_identity_names.mjs';
 import * as gitCliAccounts from './014_git_cli_accounts.mjs';
 import * as webChat from './015_web_chat.mjs';
-import * as accountVerification from './016_account_verification.mjs';
-import * as accountFailure from './017_account_failure.mjs';
-import * as credentialRevision from './018_credential_revision.mjs';
+import * as reviewInstall from './016_review_install.mjs';
+import * as accountVerification from './017_account_verification.mjs';
+import * as accountFailure from './018_account_failure.mjs';
+import * as credentialRevision from './019_credential_revision.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -36,6 +37,7 @@ export const MIGRATIONS = [
   identityNames,
   gitCliAccounts,
   webChat,
+  reviewInstall,
   accountVerification,
   accountFailure,
   credentialRevision,

@@ -10,6 +10,7 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { gitEnv } from '../git.mjs';
+import { publish, repositoryIdentity } from '../publish.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -64,6 +65,189 @@ const project = source =>
   });
 
 describe('job workspaces', () => {
+  it('pins a detached review even when the branch moves and rejects a missing commit', async t => {
+    const { source, manager } = await setup(t);
+    const reviewCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['commit', '--allow-empty', '-m', 'later']);
+    const review = job('j_review', {
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      baseRef: 'main',
+      metadata: { reviewCommit },
+    });
+    const tree = await manager.prepare(review, project(source));
+    assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), reviewCommit);
+    assert.equal(git(tree.cwd, ['branch', '--show-current']), '');
+    await writeFile(join(tree.cwd, 'README.md'), 'previous attempt');
+    await assert.rejects(
+      manager.prepare(review, project(source)),
+      /tracked changes/
+    );
+    git(tree.cwd, ['commit', '-am', 'drift']);
+    await assert.rejects(
+      manager.prepare(review, project(source)),
+      /expected detached/
+    );
+    await assert.rejects(
+      manager.prepare(
+        {
+          ...review,
+          id: 'j_missing',
+          metadata: { reviewCommit: 'f'.repeat(40) },
+        },
+        project(source)
+      ),
+      /unavailable/
+    );
+  });
+
+  it('starts a review without a recorded commit from its base ref', async t => {
+    const { source, manager } = await setup(t);
+    const head = git(source, ['rev-parse', 'HEAD']);
+    /** @type {[string, Record<string, unknown>][]} */
+    const reviews = [
+      ['j_legacy', {}],
+      ['j_nocommit', { reviewCommit: null }],
+    ];
+    for (const [id, metadata] of reviews) {
+      const tree = await manager.prepare(
+        job(id, {
+          kind: 'review',
+          mode: 'ro',
+          parentId: 'j_work',
+          baseRef: 'main',
+          metadata,
+        }),
+        project(source)
+      );
+      assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), head);
+    }
+  });
+
+  it('reports unsaved edits on detached HEAD without committing them', async t => {
+    const { source, manager } = await setup(t);
+    const review = job('j_detached', { mode: 'ro', kind: 'review' });
+    const workspace = await manager.prepare(review, project(source));
+    const finalize = () =>
+      manager.finalize({
+        workspace,
+        job: review,
+        push: true,
+        gitUser: { name: 'test', email: null },
+        signing: null,
+        pushEnv: {},
+      });
+    const clean = await finalize();
+    assert.equal(clean.error, null);
+    await writeFile(join(workspace.cwd, 'edit'), 'unsaved');
+    const result = await finalize();
+    assert.match(result.error ?? '', /Detached HEAD.*uncommitted changes/);
+    assert.equal(result.committed, false);
+    assert.equal(result.pushed, false);
+    assert.equal(git(workspace.cwd, ['status', '--porcelain']), '?? edit');
+  });
+
+  it('ignores a merged stale local ref and rejects divergent source tips', async t => {
+    const { source, manager } = await setup(t);
+    const remote = {
+      ...project(source),
+      sourceKind: /** @type {const} */ ('git'),
+      source: `file://${source}`,
+    };
+    const clone = await manager.prepare(job('j_first'), remote);
+    git(clone.cwd, ['branch', 'feature']);
+    git(source, ['branch', 'base']);
+    git(source, ['commit', '--allow-empty', '-m', 'unmerged']);
+    git(source, ['branch', 'feature']);
+    const fixCommit = git(source, ['rev-parse', 'HEAD']);
+    const fix = job('j_fix', {
+      baseRef: 'base',
+      metadata: { fixOf: 'j_first', fixBranch: 'feature', fixCommit },
+    });
+    const tree = await manager.prepare(fix, remote);
+    assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), fixCommit);
+    const retry = await manager.prepare(
+      { ...fix, branch: tree.branch, attempts: 1 },
+      remote
+    );
+    assert.equal(retry.created, false);
+    await assert.rejects(
+      manager.prepare({ ...fix, branch: 'other' }, remote),
+      /cannot verify/
+    );
+    git(clone.cwd, ['commit', '--allow-empty', '-m', 'diverged']);
+    git(clone.cwd, ['branch', '-f', 'feature', 'HEAD']);
+    await assert.rejects(
+      manager.prepare({ ...fix, id: 'j_diverged' }, remote),
+      /divergent/
+    );
+  });
+
+  it('refuses occupied fix destinations including checked out branches', async t => {
+    const { source, manager } = await setup(t);
+    git(source, ['branch', 'feature']);
+    git(source, ['branch', 'occupied']);
+    for (const branch of ['occupied', 'main']) {
+      const fix = job('j_fix', {
+        branch,
+        metadata: { fixOf: 'j_work', fixBranch: 'feature' },
+      });
+      await assert.rejects(manager.prepare(fix, project(source)), /occupied/);
+    }
+  });
+
+  it('forks retained work and uses main once it includes the work', async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    const original = await manager.prepare(job('j_work'), repo);
+    git(original.cwd, ['commit', '--allow-empty', '-m', 'work']);
+    const tip = git(original.cwd, ['rev-parse', 'HEAD']);
+    const fix = await manager.prepare(
+      job('j_fix', { branch: original.branch }),
+      repo
+    );
+    assert.equal(fix.branch, 'vespiary/j_fix');
+    assert.equal(git(fix.cwd, ['rev-parse', 'HEAD']), tip);
+    assert.equal(
+      git(original.cwd, ['branch', '--show-current']),
+      original.branch
+    );
+
+    git(source, ['merge', '--ff-only', tip]);
+    git(source, ['commit', '--allow-empty', '-m', 'later']);
+    const later = await manager.prepare(
+      job('j_later', {
+        metadata: { fixOf: 'j_work', fixBranch: original.branch },
+      }),
+      repo
+    );
+    assert.equal(later.branch, 'vespiary/j_later');
+    assert.equal(
+      git(later.cwd, ['rev-parse', 'HEAD']),
+      git(source, ['rev-parse', 'main'])
+    );
+  });
+
+  it('continues a remote branch on a node without the original worktree', async t => {
+    const { source, manager } = await setup(t);
+    git(source, ['commit', '--allow-empty', '-m', 'work']);
+    git(source, ['branch', 'feature']);
+    git(source, ['branch', 'base', 'HEAD~1']);
+    const fix = await manager.prepare(
+      job('j_remote', {
+        baseRef: 'base',
+        metadata: { fixOf: 'j_work', fixBranch: 'feature' },
+      }),
+      { ...project(source), sourceKind: 'git', source: `file://${source}` }
+    );
+    assert.equal(fix.branch, 'vespiary/j_remote');
+    assert.equal(
+      git(fix.cwd, ['rev-parse', 'HEAD']),
+      git(source, ['rev-parse', 'feature'])
+    );
+  });
+
   it('runs a project that is a folder inside a repository in that folder of the worktree', async t => {
     const { source, manager } = await setup(t);
     await mkdir(join(source, 'pkg'));
@@ -84,6 +268,7 @@ describe('job workspaces', () => {
     const { source, manager } = await setup(t);
     /** @type {string[]} */
     const order = [];
+    const started = Promise.withResolvers();
     const { promise: held, resolve: release } = Promise.withResolvers();
     const first = manager.prepare(
       job('j_lock1', { mode: 'ro' }),
@@ -91,6 +276,7 @@ describe('job workspaces', () => {
       {},
       async () => {
         order.push('first before');
+        started.resolve(undefined);
         await held;
         order.push('first done');
       }
@@ -104,7 +290,8 @@ describe('job workspaces', () => {
       }
     );
 
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await started.promise;
+    assert.deepEqual(order, ['first before']);
     release(undefined);
     await Promise.all([first, second]);
     assert.deepEqual(order, ['first before', 'first done', 'second before']);
@@ -139,4 +326,70 @@ describe('job workspaces', () => {
       PermanentJobError
     );
   });
+});
+
+it('rejects default, protected and diverged job destinations', async t => {
+  const { source } = await setup(t);
+  const local = await createSourceRepo();
+  t.after(() => rm(local, { recursive: true, force: true }));
+  git(local, ['remote', 'add', 'origin', source]);
+  git(source, ['commit', '--allow-empty', '-m', 'remote only']);
+  git(source, ['branch', 'vespiary/j_existing']);
+  const options = { cwd: local, env: gitEnv(process.env) };
+  const target = project(local);
+  const identity = await repositoryIdentity(target, options);
+  assert.ok(identity);
+  const input = {
+    project: target,
+    identity,
+    options,
+    env: options.env,
+    id: 'j_existing',
+    commit: git(local, ['rev-parse', 'HEAD']),
+  };
+  for (const branch of [
+    'main',
+    'release',
+    'vespiary/another',
+    'vespiary/j_existing',
+  ]) {
+    await assert.rejects(publish({ ...input, branch }), /push refused/);
+  }
+  git(source, ['symbolic-ref', 'HEAD', 'refs/heads/vespiary/j_existing']);
+  await assert.rejects(
+    publish({ ...input, branch: 'vespiary/j_existing' }),
+    /default/
+  );
+});
+
+it('binds a job to one repository even when the project and clone both change', async t => {
+  const { source } = await setup(t);
+  const local = await createSourceRepo();
+  t.after(() => rm(local, { recursive: true, force: true }));
+  git(local, ['remote', 'add', 'origin', source]);
+  const options = { cwd: local, env: gitEnv(process.env) };
+  /** @type {Project} */
+  const original = { ...project(source), sourceKind: 'git' };
+  const identity = await repositoryIdentity(original, options);
+  assert.ok(identity);
+  git(local, ['remote', 'set-url', 'origin', local]);
+  const input = {
+    project: { ...original, source: local },
+    identity,
+    options,
+    env: options.env,
+    id: 'j_demo',
+    branch: 'vespiary/j_demo',
+    commit: git(local, ['rev-parse', 'HEAD']),
+  };
+  await assert.rejects(publish(input), /changed/);
+  await assert.rejects(publish({ ...input, identity: null }), /missing/);
+  const path = project(local);
+  const before = await repositoryIdentity(path, options);
+  git(local, ['remote', 'set-url', '--add', '--push', 'origin', local]);
+  git(local, ['remote', 'set-url', '--add', '--push', 'origin', source]);
+  await assert.rejects(
+    publish({ ...input, project: path, identity: before }),
+    /ambiguous/
+  );
 });

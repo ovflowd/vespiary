@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  realpath,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -35,13 +42,12 @@ describe('install system-updates', () => {
   });
 
   it('runs the helper only with a binary root alone may replace', async () => {
-    await assert.doesNotReject(assertRootOwned('/'));
-
-    if (ROOT) {
-      return;
+    const root = await stat('/');
+    if (root.uid === 0 && (root.mode & 0o022) === 0) {
+      await assert.doesNotReject(assertRootOwned('/'));
+    } else {
+      await assert.rejects(assertRootOwned('/'), /is not root's alone/);
     }
-
-    await assert.rejects(assertRootOwned(dir), /is not root's alone/);
   });
 
   it('hands the helper the node on PATH, links unresolved, when it is the one running', async () => {
@@ -110,6 +116,10 @@ describe('install system-updates', () => {
   });
 
   describe('as a user other than root', { skip: ROOT }, () => {
+    it('rejects a helper binary under a user-owned directory', async () => {
+      await assert.rejects(assertRootOwned(dir), /is not root's alone/);
+    });
+
     it('refuses to install or remove anything', async () => {
       for (const args of [[], ['--remove']]) {
         const result = await cli(['install', 'system-updates', ...args]);

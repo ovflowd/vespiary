@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from './constants.mjs';
 
+export const modelId = z
+  .string()
+  .regex(/^[^\p{Cc}]*$/u)
+  .trim()
+  .min(1)
+  .max(200);
+
 export const providerId = z.enum(PROVIDER_IDS);
 
 /** A provider an account can belong to: local models need none. */

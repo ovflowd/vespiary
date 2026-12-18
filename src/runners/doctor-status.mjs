@@ -11,7 +11,7 @@ export const NOT_NEEDED = 'only needed to run pools on this node';
  * @param {RunnerPool[]} pools - The pools on this node that need the install
  * @returns {DoctorStatus} The status a failed install check gets
  */
-export const installNeed = pools => {
+const installNeed = pools => {
   if (pools.length === 0) {
     return 'info';
   }

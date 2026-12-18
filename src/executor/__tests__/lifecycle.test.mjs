@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -13,6 +13,7 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { pushJob } from '../push-job.mjs';
 import { stateFile } from '../state.mjs';
 
 describe('executor lifecycle', () => {
@@ -170,6 +171,51 @@ describe('executor lifecycle', () => {
     );
   });
 
+  it('explains a local commit and pushes it later without rerunning the job', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const project = await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      autoPush: true,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    assert.equal(project.pushBranches, false);
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
+      { by: 'test' }
+    );
+    await assert.rejects(pushJob(h.ctx, job.id), /no unpushed commit/);
+    await executor.start();
+    const done = await waitForState(h.services, job.id, ['succeeded']);
+    assert.equal(done.pushSkipped, 'project-disabled');
+    assert.equal(done.pushError, null);
+    const result = await h.services.jobs.readResult(job.id);
+    assert.match(result ?? '', /keeps branches local/);
+    // The remote accepted the object but the database write failed.
+    const record = t.mock.method(h.services.jobs, 'recordPush', () => {
+      throw new Error('recording failed');
+    });
+    await assert.rejects(pushJob(h.ctx, job.id), /recording failed/);
+    record.mock.restore();
+    assert.equal(
+      git(source, ['rev-parse', `vespiary/${job.id}`]),
+      done.metadata.commit
+    );
+    const sent = await pushJob(h.ctx, job.id);
+    assert.equal(sent.metadata.pushed, true);
+    assert.equal(sent.pushSkipped, null);
+    const repeated = await pushJob(h.ctx, job.id);
+    assert.deepEqual(repeated.metadata, sent.metadata);
+  });
+
   it('a job whose push is rejected still succeeds, with the reason as its pushError', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
@@ -177,7 +223,7 @@ describe('executor lifecycle', () => {
     const hook = join(source, '.git', 'hooks', 'pre-receive');
     await writeFile(
       hook,
-      '#!/bin/sh\necho "GH013: Commits must have verified signatures." >&2\nexit 1\n'
+      '#!/bin/sh\necho "GH013: Commits must have verified signatures. https://user:leaked@example.org ghp_leaked PRIVATE-TOKEN: leaked Bearer leaked arbitrary-leaked" >&2\nexit 1\n'
     );
     await chmod(hook, 0o755);
     const executor = h.executor();
@@ -210,12 +256,21 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.committed, true);
     assert.equal(done.metadata.pushed, false);
-    assert.match(done.pushError ?? '', /GH013/);
+    assert.equal(done.pushError, 'git transport failed: rejected (GH013)');
+    assert.doesNotMatch(JSON.stringify(done.metadata), /leaked/);
     assert.equal(
       git(source, ['branch', '--list', `vespiary/${job.id}`]),
       '',
       'the branch never reached the remote'
     );
+    assert.equal(done.pushSkipped, null);
+    await assert.rejects(pushJob(h.ctx, job.id), /GH013/);
+    const rejected = await h.services.jobs.get(job.id);
+    assert.doesNotMatch(JSON.stringify(rejected.metadata), /leaked/);
+    await chmod(hook, 0o644);
+    const sent = await pushJob(h.ctx, job.id);
+    assert.equal(sent.pushError, null);
+    assert.equal(sent.metadata.pushed, true);
   });
 
   it('a clean push clears the push error an earlier run left', async t => {
@@ -257,7 +312,61 @@ describe('executor lifecycle', () => {
     assert.equal(done.pushError, null);
   });
 
-  it('runs a read-only job in a detached worktree and makes no commit', async t => {
+  it('refuses a tracked workspace node_modules link before npm can delete sibling files', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const sibling = h.paths.job('j_sibling').dir;
+    await mkdir(sibling, { recursive: true });
+    const marker = join(sibling, 'marker');
+    await writeFile(marker, 'kept');
+    await writeFile(join(source, 'package.json'), '{"workspaces":["pkg"]}');
+    await writeFile(
+      join(source, 'package-lock.json'),
+      '{"lockfileVersion":3,"packages":{"":{},"pkg":{"name":"pkg"},"node_modules/pkg":{"resolved":"pkg","link":true}}}'
+    );
+    await mkdir(join(source, 'pkg'));
+    await writeFile(join(source, 'pkg/package.json'), '{"name":"pkg"}');
+    await symlink(sibling, join(source, 'pkg/node_modules'));
+    git(source, ['add', '-f', '.']);
+    git(source, ['commit', '-m', 'linked workspace']);
+    const project = await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      source,
+    });
+    t.mock.method(h.services.projects, 'get', async () => ({
+      ...project,
+      reviewInstall: true,
+    }));
+    const review = await h.services.queue.enqueue(
+      {
+        project: 'local',
+        title: 'Review',
+        prompt: 'Review',
+        kind: 'review',
+        mode: 'ro',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, review.id, [
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+    const content = await readFile(marker, 'utf8');
+    assert.equal(content, 'kept');
+    assert.match(done.error ?? '', /unsafe review install input/);
+  });
+
+  it('records unsaved detached edits on the completed review', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -270,6 +379,63 @@ describe('executor lifecycle', () => {
       name: 'local',
       sourceKind: 'path',
       source,
+      setupCommand: 'echo unsaved > edit',
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'local',
+        title: 'Review',
+        prompt: 'Read only.',
+        provider: 'claude',
+        kind: 'review',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+    ]);
+    assert.match(done.pushError ?? '', /Detached HEAD.*uncommitted changes/);
+    assert.equal(done.metadata.commit, undefined);
+  });
+
+  it('installs dev dependencies for a read-only review in a detached worktree and makes no commit', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    await writeFile(
+      join(source, 'package.json'),
+      JSON.stringify({ devDependencies: { checker: 'file:checker' } })
+    );
+    await writeFile(
+      join(source, 'package-lock.json'),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { devDependencies: { checker: 'file:checker' } },
+          checker: { version: '1.0.0', dev: true },
+          'node_modules/checker': { resolved: 'checker', link: true },
+        },
+      })
+    );
+    await mkdir(join(source, 'checker'));
+    await writeFile(
+      join(source, 'checker/package.json'),
+      '{"name":"checker","version":"1.0.0"}'
+    );
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'local dependency']);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      reviewInstall: true,
+      source,
     });
     const job = await h.services.queue.enqueue(
       {
@@ -278,6 +444,7 @@ describe('executor lifecycle', () => {
         prompt: 'Read only.',
         provider: 'claude',
         mode: 'ro',
+        kind: 'review',
       },
       { by: 'test' }
     );
@@ -290,6 +457,12 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.commit, undefined);
     const worktree = h.paths.worktree('local', job.id);
+    const installed = await pathExists(
+      join(worktree, 'node_modules/checker/package.json')
+    );
+    assert.ok(installed);
+    const shared = await pathExists(join(source, 'node_modules'));
+    assert.equal(shared, false);
     assert.equal(
       git(worktree, ['rev-parse', 'HEAD']),
       git(source, ['rev-parse', 'main'])

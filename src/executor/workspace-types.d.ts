@@ -1,11 +1,13 @@
 import type { Logger } from 'pino';
 
 import type { Paths } from '#core/types.d.ts';
+import type { PushProject, Transport } from '#git/types.d.ts';
 import type { Job, Project } from '#services/types.d.ts';
 
 export type GitConfigPair = [string, string];
 
 export interface Workspace {
+  repositoryIdentity?: string | null;
   /** Where the agent runs. */
   cwd: string;
   /** The worktree's top level (cwd is below it for a folder inside a repository). */
@@ -57,6 +59,8 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  project?: PushProject;
+  account?: Pick<Transport, 'host' | 'kind'> | null;
   workspace: Workspace;
   job: Job;
   push: boolean;

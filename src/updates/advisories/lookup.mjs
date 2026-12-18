@@ -1,3 +1,5 @@
+import { scrubText } from '#services/logs.mjs';
+
 import {
   ADVISORY_BUDGET_MS,
   ADVISORY_MIN_INTERVAL_MS,
@@ -44,7 +46,7 @@ import { ranked } from './text.mjs';
  * @returns {string} The message
  */
 const reason = error =>
-  String(error instanceof Error ? error.message : error)
+  scrubText(String(error instanceof Error ? error.message : error))
     .replaceAll(/\s+/g, ' ')
     .slice(0, 200);
 

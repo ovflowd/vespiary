@@ -10,26 +10,26 @@
 export const MAX_LOG_TEXT = 300;
 
 /** A URL's `user:password@`, and its query and fragment. */
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi;
-const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/gi;
+const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]*@/gi;
+const URL_QUERY = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s?#]+)[?#]\S*/gi;
 // Diagnostics may fold credentials across unindented lines. Once a header
 // starts there is no reliable delimiter before the end of the diagnostic.
 const HEADER =
-  /\b((?:(?:x-|anthropic-|openai-|x-goog-)?api-key|(?:proxy-)?authorization|cookie|private-token|x-access-token)["']?[ \t]*:(?:[ \t]+(?:bearer|basic)\b)?|(?:bearer|basic)(?=\s))\s*[\s\S]*/i;
+  /\b((?:(?:x-|anthropic-|openai-|x-goog-)?api-key|(?:proxy-)?authorization|cookie|(?:[\w-]+-)?(?:token|api-key|auth-key))["']?[ \t]*:|(?:bearer|basic)(?=\s))\s*[\s\S]*/i;
 
 /** `token <value>`, as GitHub's authorization header has it. */
 const TOKEN_HEADER = /\b(token)\s+([\w.~+/=-]{8,})/gi;
 
 /** `NAME=value` where the name looks like a credential's. */
 const SECRET_ASSIGNMENT =
-  /\b(\w*(?:token|secret|key|password|passwd|credential)\w*)=[^\s&;,]+/gi;
+  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&;,]+)/gi;
 
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
 /** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
 const KNOWN_TOKENS =
-  /\b(?:(?:gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
 
 /** @typedef {string | null | undefined} Credential */
 
@@ -353,13 +353,12 @@ export const secretMatcher = secrets => {
 export const containsSecret = (value, secret) => secretMatcher([secret])(value);
 
 /**
- * @param {string} text - Diagnostic
- * @param {number} max - Output limit
- * @param {Forms} forms - Known credential spellings
- * @returns {string} Clean diagnostic
+ * Mask whole blocks before terminal controls can erase their opening markers.
+ * @param {string} text - Raw diagnostic
+ * @returns {string} Diagnostic without private keys or header values
  */
-const cleanText = (text, max, forms) => {
-  const clean = (maskSecrets(text, forms) ?? text)
+export const maskDiagnosticBlocks = text =>
+  text
     .replaceAll(
       /PuTTY-User-Key-File[\s\S]*?(?:Private-MAC:[^\r\n]*|$)/gi,
       '[redacted]'
@@ -368,7 +367,17 @@ const cleanText = (text, max, forms) => {
       /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----|$)/g,
       '[redacted]'
     )
-    .replace(HEADER, '$1 [redacted]')
+    .replace(HEADER, '$1 [redacted]');
+
+/**
+ * @param {string} text - Diagnostic
+ * @param {number} max - Output limit
+ * @param {Forms} forms - Known credential spellings
+ * @returns {string} Clean diagnostic
+ */
+const cleanText = (text, max, forms) => {
+  const clean = maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+    .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')

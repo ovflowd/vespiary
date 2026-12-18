@@ -108,14 +108,16 @@ const WhereItRuns = ({ job, nodeName }) =>
       ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
     <//>
     <${JobResources} job=${job} />
+    ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
     <${Entry} term="Branch">
       ${
         job.branch
           ? html`<span class="value-line">
-              <${LongValue} value=${job.branch} label="branch" />
-              ${job.baseRef ? html`<span class="nowrap">from <code>${job.baseRef}</code></span>` : null}
-            </span>`
+                <${LongValue} value=${job.branch} label="branch" />
+                ${job.baseRef ? html`<span class="nowrap">from <code>${job.baseRef}</code></span>` : null}
+              </span>
+              ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}`
           : DASH
       }
     <//>

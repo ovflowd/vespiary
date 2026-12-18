@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
@@ -46,17 +47,20 @@ const JobOptions = ({ draft, set, errors }) => {
     <${SelectField}
       label="Provider"
       value=${draft.provider}
-      onChange=${set('provider')}
+      onChange=${(/** @type {string} */ id) => {
+        set('provider')(id);
+        set('model')('');
+      }}
       options=${[
         { value: '', label: 'Swarm default' },
         ...providerOptions(nodes, draft.provider),
       ]}
     />
-    <${TextField}
+    <${ModelPicker}
+      provider=${draft.provider}
       label="Model"
       value=${draft.model}
       onInput=${set('model')}
-      placeholder="provider default"
       error=${errors.model}
     />
     <${SelectField}

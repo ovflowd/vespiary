@@ -2,6 +2,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ConfirmHost, confirmAction } from '../dialog.mjs';
+import { opened } from './opened.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ConfirmOptions } from '../../types.d.ts' */
@@ -15,19 +16,6 @@ import { ConfirmHost, confirmAction } from '../dialog.mjs';
  */
 const ask = options => {
   void confirmAction(options);
-};
-
-/**
- * Waits for the modal to open: it opens in an effect after the render, and
- * axe would otherwise check a closed, hidden dialog.
- *
- * @param {{ canvasElement: HTMLElement }} context - The story's root
- * @returns {Promise<void>} Settles once the dialog is open
- */
-const opened = async ({ canvasElement }) => {
-  await waitFor(() =>
-    expect(canvasElement.querySelector('dialog')?.open).toBe(true)
-  );
 };
 
 /** @type {Meta<typeof ConfirmHost>} */

@@ -154,21 +154,21 @@ const digest = value => (value === null ? null : hash('sha256', value));
  * @param {AccountsDeps} deps - Store and clock
  * @param {Account} account - Account being checked
  * @param {AccountTester} tester - Provider check
- * @param {{value:string|null, revision:number}} credential - Credential before the check
+ * @param {{value:string|null, revision:number, stage?:string}} credential - Credential before the check
  * @returns {Promise<{ok:boolean,detail?:string}>} Safe response
  */
 export const verify = async (
   deps,
   account,
   tester,
-  { value: secretValue, revision: testedRevision }
+  { value: secretValue, revision: testedRevision, stage }
 ) => {
   const { id } = account;
   const tested = digest(secretValue);
   /** @type {AccountTestResult} */
   let result;
   try {
-    result = await tester(account, secretValue);
+    result = await tester(account, secretValue, stage);
   } catch (error) {
     result = {
       ok: false,

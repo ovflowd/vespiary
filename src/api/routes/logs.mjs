@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { findByIdOrName } from '#core/ids.mjs';
 import {
   ADMIN_EVENT_TYPES,
   LOG_CATEGORIES,
@@ -63,7 +64,7 @@ const nodeIdOf = async (ctx, ref) => {
 
   const nodes = await ctx.services.nodes.list();
 
-  return nodes.find(node => node.id === ref || node.name === ref)?.id ?? ref;
+  return findByIdOrName(nodes, ref, 'node')?.id ?? ref;
 };
 
 /**

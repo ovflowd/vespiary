@@ -303,10 +303,13 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
   checks it against `api.github.com/user`, which doesn't prove a Copilot plan.
 - A **login** account signs in with `copilot login --device-code` in the account's `COPILOT_HOME`.
   In **Connect GitHub Copilot**, scan the QR code or open the GitHub link and enter the device
-  code. The CLI polls GitHub until you approve. Vespiary points `HOME` at the account directory
-  and sets `storeTokenPlaintext: true` in its `settings.json` before login so the CLI can save the
-  token without a terminal or system keychain. After the CLI exits, Vespiary checks for a token
-  in `config.json` under `authTokens`. Isolated jobs get a copy of that file. Their changes never
+  code. The CLI polls GitHub until you approve. Vespiary points `HOME` and `COPILOT_HOME` at a
+  private staging directory and enables `storeTokenPlaintext` in the account and staged settings
+  so the CLI can save a token without a terminal or system keychain. Guided sign-in requires a
+  fresh, nonempty `authTokens` entry for the GitHub user reported by the CLI. Vespiary tests the
+  staged login before atomically replacing the account's `config.json`. General detection still
+  recognizes legacy `logged_in_users` for existing keychain installs, but that list alone cannot
+  complete guided sign-in. Isolated jobs get a copy of `config.json`. Their changes never
   go back to the account because the file also holds the folders Copilot trusts.
 
 Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so

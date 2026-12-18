@@ -1,4 +1,8 @@
+import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#services/logs.mjs';
+
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { publish, repositoryIdentity } from './publish.mjs';
 
 /**
  * @import {
@@ -17,6 +21,23 @@ import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
  */
 const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+
+/**
+ * A job the previous release started, then picked up again after an upgrade,
+ * never recorded its origin: record it now, as that release pushed to
+ * whatever origin was. An origin found unsafe at the start is recorded as
+ * null and still refused.
+ *
+ * @param {FinalizeInput['workspace']} workspace - The job's workspace
+ * @param {NonNullable<FinalizeInput['project']>} project - The job's project
+ * @param {GitOptions} options - git options for the worktree
+ * @returns {Promise<void>}
+ */
+const recordLegacyIdentity = async (workspace, project, options) => {
+  if (workspace.repositoryIdentity === undefined) {
+    workspace.repositoryIdentity = await repositoryIdentity(project, options);
+  }
+};
 
 /**
  * Commits whatever the agent left uncommitted, as the configured user and
@@ -59,40 +80,6 @@ const commitLeftovers = async (context, input, options) => {
 };
 
 /**
- * Pushes the job's branch to origin.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {FinalizeInput} input - The workspace and the environment pushes run
- * with
- * @param {GitOptions} options - git options for the worktree
- * @returns {Promise<string | null>} Why the push was skipped, or null once it
- * went through
- */
-const pushBranch = async (context, input, options) => {
-  const remote = await context.probe(['remote', 'get-url', 'origin'], options);
-  if (remote === null) {
-    return 'push skipped: the repository has no origin remote';
-  }
-
-  await context.run(
-    [
-      'push',
-      '--quiet',
-      '--set-upstream',
-      'origin',
-      `HEAD:refs/heads/${input.workspace.branch}`,
-    ],
-    {
-      cwd: options.cwd,
-      env: context.worktreeEnv(input.workspace, input.pushEnv),
-      timeoutMs: GIT_TIMEOUTS.push,
-    }
-  );
-
-  return null;
-};
-
-/**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
  * gets recorded.
@@ -113,12 +100,23 @@ export const finalizeWorkspace = async (context, input) => {
     pushed: false,
     error: null,
   };
-  if (!workspace.isGit || !workspace.branch) {
+  if (!workspace.isGit) {
     return result;
   }
 
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   try {
+    if (!workspace.branch) {
+      const status = await context.run(
+        ['status', '--porcelain', '--untracked-files=normal'],
+        options
+      );
+      if (status.trim()) {
+        result.error =
+          'Detached HEAD has uncommitted changes that could not be saved to a branch';
+      }
+      return result;
+    }
     result.committed = await commitLeftovers(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();
@@ -132,11 +130,25 @@ export const finalizeWorkspace = async (context, input) => {
     }
 
     if (input.push && result.commits > 0) {
-      result.error = await pushBranch(context, input, options);
-      result.pushed = result.error === null;
+      if (!input.project) {
+        throw conflict('missing project for push');
+      }
+      await recordLegacyIdentity(workspace, input.project, options);
+      await publish({
+        project: input.project,
+        account: input.account,
+        identity: workspace.repositoryIdentity,
+        id: input.job.id,
+        recordedBranch: input.job.branch,
+        branch: workspace.branch,
+        commit: result.commit,
+        options,
+        env: context.worktreeEnv(workspace, input.pushEnv),
+      });
+      result.pushed = true;
     }
   } catch (error) {
-    result.error = /** @type {Error} */ (error).message;
+    result.error = scrubText(/** @type {Error} */ (error).message);
   }
 
   return result;

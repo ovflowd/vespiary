@@ -1,10 +1,12 @@
 import { notFound } from '#core/errors.mjs';
 
 import {
+  cliSnapshot,
   createAccount,
   defaultAccount,
   getAccount,
   listAccounts,
+  refreshCliSecret,
   recordAccountCheck,
   removeAccount,
   updateAccount,
@@ -131,8 +133,10 @@ export const createGitService = (deps, { secrets }) =>
       listAccounts,
       getAccount,
       defaultAccount,
+      cliSnapshot,
       createAccount,
       updateAccount,
+      refreshCliSecret,
       recordAccountCheck,
       removeAccount,
       listProfiles,

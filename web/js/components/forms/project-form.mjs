@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
+import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
+import { ChipsField, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -112,9 +113,31 @@ const BranchAndSetup = ({ draft, set, errors }) =>
  * @property {(project: any) => void | Promise<void>} onDone - Called with the
  * new project
  * @property {() => void} [onCancel] - The cancel handler
+ * @property {(source:string) => string} [accountFor] - Account picked for a clone URL
  * @property {(source: string | null) => Markup} [gitFields] - More fields for
  * a git project, given its URL as typed (null for a local folder)
  */
+
+/**
+ * Automatic checks the selected credential before enabling pushes.
+ *
+ * @param {{ kind?:string,value:boolean|undefined, onChange:(value:boolean|undefined)=>void }} props - Explicit choice or automatic
+ * @returns {Markup} The push setting
+ */
+export const PushSelect = ({ kind = 'git', value, onChange }) => {
+  const selected = value ? 'yes' : 'no';
+  return html`<${SelectField}
+    label="Push job branches to the remote"
+    value=${value === undefined ? 'auto' : selected}
+    onChange=${(/** @type {string} */ next) => onChange(next === 'auto' ? undefined : next === 'yes')}
+    options=${[
+      { value: 'auto', label: 'Automatic' },
+      { value: 'yes', label: 'Yes' },
+      { value: 'no', label: 'No' },
+    ]}
+    hint=${clusterPush(kind) ? CLUSTER_PUSH_NOTE : 'Automatic keeps branches local for folders and when push access cannot be verified.'}
+  />`;
+};
 
 /**
  * Registers a project (git URL or local folder). POST /projects.
@@ -123,7 +146,7 @@ const BranchAndSetup = ({ draft, set, errors }) =>
  * cancel handler and the page's own git fields
  * @returns {Markup} The form
  */
-export const ProjectForm = ({ onDone, onCancel, gitFields }) => {
+export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
   const [draft, set] = useDraft({
     name: '',
     sourceKind: 'git',
@@ -131,7 +154,9 @@ export const ProjectForm = ({ onDone, onCancel, gitFields }) => {
     defaultBranch: '',
     setupCommand: '',
   });
-  const [pushBranches, setPushBranches] = useState(false);
+  const [push, setPush] = useState(
+    /** @type {boolean|undefined} */ (undefined)
+  );
   const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
 
   const form = useSubmit(async () => {
@@ -141,7 +166,9 @@ export const ProjectForm = ({ onDone, onCancel, gitFields }) => {
       source: draft.source.trim(),
       defaultBranch: draft.defaultBranch.trim() || null,
       setupCommand: draft.setupCommand.trim() || null,
-      pushBranches,
+      ...(push === undefined && draft.sourceKind === 'git'
+        ? { autoPush: accountFor?.(draft.source.trim()) || true }
+        : { pushBranches: push ?? false }),
       labels,
     });
     toast(`Project ${draft.name.trim()} added.`, 'ok');
@@ -159,12 +186,7 @@ export const ProjectForm = ({ onDone, onCancel, gitFields }) => {
       placeholder="gpu, large"
       hint="Jobs only run on nodes whose labels match."
     />
-    <${CheckField}
-      label="Push job branches to the remote"
-      checked=${pushBranches}
-      onChange=${setPushBranches}
-      hint="Needed in a cluster so the other nodes see work done on this one."
-    />
+    <${PushSelect} kind=${draft.sourceKind} value=${push} onChange=${setPush} />
     <${FormFooter}
       busy=${form.busy}
       label="Add project"

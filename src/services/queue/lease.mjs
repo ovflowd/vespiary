@@ -11,12 +11,13 @@ import {
   RESULT_SUMMARY_MAX,
   RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { pushErrorOf, toLeasedJob } from '../job-model.mjs';
+import { branchOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
-import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
+import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
+import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
 /**
@@ -204,14 +205,22 @@ const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[], gpuWaits: boolean }} filter - The
+ * @param {{ now: number, skip: string[], gpuWaits: boolean, routing: boolean, offset:number }} filter - The
  * current time, providers the node may not take now (its platform never
  * runs them, or they are at their limit), and whether GPU jobs must wait
  * @returns {Promise<Row[]>} The candidates
  */
-const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
+const findCandidates = (
+  { store },
+  request,
+  { now, skip, gpuWaits, routing, offset }
+) => {
   /** @type {SqlValue[]} */
-  const params = [now, request.nodeId, toJson(request.labels ?? [])];
+  const params = [
+    ...(routing ? [] : [now]),
+    request.nodeId,
+    toJson(request.labels ?? []),
+  ];
   let projectFilter = '';
 
   if (request.projects?.length) {
@@ -233,7 +242,9 @@ const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
     params.push(...skip);
   }
 
-  params.push(now, now);
+  if (!routing) {
+    params.push(now, now);
+  }
 
   let gpuFilter = '';
   if (gpuWaits) {
@@ -243,50 +254,61 @@ const findCandidates = ({ store }, request, { now, skip, gpuWaits }) => {
 
   return store.all(
     `SELECT * FROM jobs
-     WHERE state = 'queued' AND (available_at IS NULL OR available_at <= ?)
+     WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
        ${fileFilter}
        ${providerFilter}
-       AND ${NOT_LIMITED}
+       ${routing ? '' : `AND ${NOT_LIMITED}`}
        ${gpuFilter}
-     ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES}`,
+     ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES} OFFSET ${offset}`,
     params
   );
 };
 
 /**
- * Claims the first candidate still queued. Candidates are read without
- * locks; the guarded UPDATE claims one, and a row another node claimed first
- * (Postgres re-checks the WHERE after waiting on its lock) just moves on to
- * the next.
- *
- * @param {QueueDeps} deps - The store and lease TTL
- * @param {Row[]} candidates - The candidates, best first
- * @param {{ nodeId: string, now: number }} claim - The node and the time
- * @returns {Promise<Row | undefined>} The claimed candidate
+ * Claim in queue order, paging past unavailable targets without starving later jobs.
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{now:number,skip:string[],gpuWaits:boolean}} filter - Capacity and time
+ * @returns {Promise<Row|undefined>} Claimed job
  */
-const claimFirst = async (
-  { store, leaseTtlMs },
-  candidates,
-  { nodeId, now }
-) => {
+const claimFirst = async (deps, request, filter) => {
+  const { now, skip } = filter;
+  const policy = await fallbackPolicy(deps, request);
+  const routing = policy && { ...policy, skip, now };
   const token = randomToken(LEASE_TOKEN_BYTES);
+  const lease = { nodeId: request.nodeId, token, now };
 
-  for (const candidate of candidates) {
-    const updated = await store.run(
-      `UPDATE jobs SET state = 'leased', lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
-       WHERE id = ? AND state = 'queued'`,
-      [nodeId, token, now + leaseTtlMs, now, candidate.id]
-    );
-
-    if (updated.changes === 1) {
+  for (let offset = 0; ; offset += LEASE_CANDIDATES) {
+    const candidates = await findCandidates(deps, request, {
+      ...filter,
+      skip: skip.filter(id => !policy?.reasons.has(id)),
+      routing: Boolean(policy),
+      offset,
+    });
+    for (const candidate of candidates) {
+      let decision;
+      if (routing) {
+        decision = await routeJob(deps, candidate, routing);
+        if (decision === null) {
+          continue;
+        }
+      }
+      const claimed = await claim(deps, candidate, lease);
+      if (!claimed) {
+        continue;
+      }
+      if (decision) {
+        await recordFallback(deps, candidate, decision);
+      }
       return candidate;
     }
+    if (candidates.length < LEASE_CANDIDATES) {
+      return undefined;
+    }
   }
-
-  return undefined;
 };
 
 /**
@@ -326,15 +348,7 @@ const leaseInTx = async (deps, request) => {
   const full = await fullProviders(deps, request);
   const skip = [...new Set([...platformSkips(node), ...full])];
   const gpuWaits = await gpuFull(deps, request);
-  const candidates = await findCandidates(deps, request, {
-    now,
-    skip,
-    gpuWaits,
-  });
-  const row = await claimFirst(deps, candidates, {
-    nodeId: request.nodeId,
-    now,
-  });
+  const row = await claimFirst(deps, request, { now, skip, gpuWaits });
 
   if (!row) {
     return null;
@@ -465,7 +479,10 @@ export const complete = async (deps, id, token, result = {}) => {
     assertHolder(row, token);
 
     const now = clock.now();
-    const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+    const { metadata, pushError, pushSkipped } = branchOutcome({
+      ...fromJson(row.metadata, {}),
+      ...result.metadata,
+    });
 
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
@@ -495,7 +512,8 @@ export const complete = async (deps, id, token, result = {}) => {
       projectId: row.project_id,
       nodeId: row.lease_node,
       title: row.title,
-      branchNotPushed: pushErrorOf(metadata) !== null,
+      branchNotPushed: Boolean(pushError || pushSkipped),
+      pushSkipped,
     });
   });
 
@@ -521,6 +539,7 @@ export const fail = async (deps, id, token, failure) => {
       error: failure.error,
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,
+      modelRejected: failure.modelRejected,
       usageLimited: failure.usageLimited,
       guardToken: token,
     });

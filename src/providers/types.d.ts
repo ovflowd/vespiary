@@ -521,10 +521,12 @@ export type TestResult = AccountTestResult;
 
 export type AccountTester = (
   account: Account,
-  credential: string | null
+  credential: string | null,
+  stage?: string
 ) => Promise<TestResult>;
 
 export interface TesterDeps {
+  node?: string;
   fetch?: typeof fetch;
   /** VESPIARY_HOME */
   home: string;

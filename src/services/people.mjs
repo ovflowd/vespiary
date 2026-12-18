@@ -159,7 +159,7 @@ const idByAlias = async ({ store }, name) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The person's id, name or alias
- * @param {{ lock?: boolean }} [options] - Lock the row, inside a transaction
+ * @param {{ lock?: boolean, idOnly?: boolean }} [options] - Lock the row, inside a transaction
  * that rewrites it from what it read
  * @returns {Promise<Person>} The person
  */
@@ -167,11 +167,13 @@ const get = async (deps, idOrName, options = {}) => {
   const { store } = deps;
   const lock = options.lock ? forUpdate(store) : '';
   let row = await store.get(
-    `SELECT * FROM people WHERE id = ? OR name = ?${lock}`,
-    [idOrName, idOrName]
+    options.idOnly
+      ? `SELECT * FROM people WHERE id = ?${lock}`
+      : `SELECT * FROM people WHERE id = ? OR name = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1${lock}`,
+    options.idOnly ? [idOrName] : [idOrName, idOrName, idOrName]
   );
 
-  if (!row) {
+  if (!row && !options.idOnly) {
     const id = await idByAlias(deps, idOrName);
 
     if (id) {
@@ -206,11 +208,9 @@ const list = async ({ store }) => {
  * @returns {Promise<void>}
  */
 const assertNameFree = async ({ store }, name) => {
-  const existing = await store.get('SELECT id FROM people WHERE name = ?', [
-    name,
-  ]);
+  const row = await store.get('SELECT id FROM people WHERE name = ?', [name]);
 
-  if (existing) {
+  if (row) {
     throw conflict(`person ${name} already exists`);
   }
 };
@@ -403,17 +403,17 @@ const update = async (deps, idOrName, patch, options = {}) => {
  * does whoever holds every passkey left, or the owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
- * @param {string} idOrName - The person's id or name
+ * @param {string} personId - The person's id
  * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to remove the
  * last passkeys
  * @returns {Promise<{ person: Person, passkeys: number }>} Who was removed,
  * and how many passkeys went with them
  */
-const remove = (deps, idOrName, options = {}) =>
+const remove = (deps, personId, options = {}) =>
   deps.tx.run(async () => {
     await lockPeople(deps);
 
-    const person = await get(deps, idOrName, { lock: true });
+    const person = await get(deps, personId, { lock: true, idOnly: true });
 
     await assertOwnerLeft(deps, person, []);
 
@@ -464,14 +464,14 @@ const link = async (deps, idOrName, platform, platformUserId) => {
  * Unlinks a chat identity from a person.
  *
  * @param {ServiceDeps} deps - The store and transactor
- * @param {string} idOrName - The person's id or name
+ * @param {string} personId - The person's id
  * @param {Platform} platform - The chat platform
  * @param {string} platformUserId - The id to unlink
  * @returns {Promise<Person>} The updated person
  */
-const unlink = (deps, idOrName, platform, platformUserId) =>
+const unlink = (deps, personId, platform, platformUserId) =>
   deps.tx.run(async () => {
-    const person = await get(deps, idOrName, { lock: true });
+    const person = await get(deps, personId, { lock: true, idOnly: true });
     const unwanted = normalizeId(platform, platformUserId);
 
     // A number stored before numbers were normalized is compared normalized
@@ -483,7 +483,7 @@ const unlink = (deps, idOrName, platform, platformUserId) =>
       ),
     });
 
-    return get(deps, person.id);
+    return get(deps, person.id, { idOnly: true });
   });
 
 /**

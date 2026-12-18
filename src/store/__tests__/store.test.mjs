@@ -54,6 +54,13 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
+      const review = first.indexOf('016_review_install');
+      assert.ok(review >= 0);
+      assert.deepEqual(first.slice(review + 1, review + 4), [
+        '017_account_verification',
+        '018_account_failure',
+        '019_credential_revision',
+      ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
       for (const table of TABLES) {

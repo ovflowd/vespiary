@@ -4,6 +4,7 @@ import { MAX_CONCURRENT_JOBS, MAX_JOB_ATTEMPTS } from '../constants.mjs';
 import {
   envMap,
   extraArgs,
+  modelId,
   nonNegativeInt,
   origin,
   positiveInt,
@@ -33,7 +34,7 @@ export const orchestratorInstanceSchema = z.strictObject({
     message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
   }),
   provider: providerId.default('claude'),
-  model: z.string().min(1).nullable().default(null),
+  model: modelId.nullable().default(null),
   account: z.string().min(1).nullable().default(null),
   mode: z.enum(['tmux', 'headless']).default('tmux'),
   enabled: z.boolean().default(true),
@@ -42,7 +43,7 @@ export const orchestratorInstanceSchema = z.strictObject({
 export const orchestratorSchema = z
   .strictObject({
     provider: providerId.default('claude'),
-    model: z.string().min(1).nullable().default(null),
+    model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
     enabled: z.boolean().default(true),
@@ -78,7 +79,22 @@ export const orchestratorSchema = z
 export const swarmSchema = z
   .strictObject({
     provider: providerId.default('codex'),
-    model: z.string().min(1).nullable().default(null),
+    model: modelId.nullable().default(null),
+    fallbacks: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(220)
+          .refine(spec => {
+            const [id, ...model] = spec.split(':');
+            return (
+              providerId.safeParse(id).success &&
+              (!model.length || modelId.safeParse(model.join(':')).success)
+            );
+          }, 'Expected provider or provider:model')
+      )
+      .default([]),
     maxConcurrentJobs: nonNegativeInt.max(MAX_CONCURRENT_JOBS).default(3),
     maxAttempts: positiveInt.max(MAX_JOB_ATTEMPTS).default(3),
     defaultMode: z.enum(['rw', 'ro']).default('rw'),
@@ -94,6 +110,7 @@ export const swarmSchema = z
   .prefault({});
 
 const providerCommon = {
+  preferredModels: z.array(modelId).default([]),
   enabled: z.boolean().default(true),
   extraArgs,
   env: envMap,
@@ -106,7 +123,7 @@ const providerCommon = {
  */
 const localCommon = {
   ...providerCommon,
-  model: z.string().min(1).nullable().default(null),
+  model: modelId.nullable().default(null),
   maxConcurrentJobs: positiveInt.max(MAX_CONCURRENT_JOBS).default(1),
 };
 
@@ -149,20 +166,20 @@ export const providersSchema = z
         ...providerCommon,
         command: z.string().min(1).default('grok'),
         via: z.enum(['auto', 'cli', 'opencode']).default('auto'),
-        model: z.string().min(1).nullable().default(null),
+        model: modelId.nullable().default(null),
       })
       .prefault({}),
     copilot: z
       .strictObject({
         ...providerCommon,
         command: z.string().min(1).default('copilot'),
-        model: z.string().min(1).nullable().default(null),
+        model: modelId.nullable().default(null),
       })
       .prefault({}),
     perplexity: z
       .strictObject({
         ...providerCommon,
-        model: z.string().min(1).default('sonar-pro'),
+        model: modelId.default('sonar-pro'),
       })
       .prefault({}),
     ollama: z

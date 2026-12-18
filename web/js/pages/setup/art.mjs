@@ -174,7 +174,7 @@ const COMB = [
  *
  * @returns {Markup} The drawing
  */
-export const WelcomeArt = () =>
+const WelcomeArt = () =>
   html`<${Art} name="welcome">
     <path class="art-rail" d="M8 58h34M158 58h34" />
     ${COMB.map(
@@ -205,7 +205,7 @@ export const WelcomeArt = () =>
  *
  * @returns {Markup} The drawing
  */
-export const CodeArt = () =>
+const CodeArt = () =>
   html`<${Art} name="code">
     <${Cell} x=${100} y=${58} r=${34} class="art-draw" state="current">
       <${Glyph} glyph=${code()} scale=${1.6} />
@@ -217,7 +217,7 @@ export const CodeArt = () =>
  *
  * @returns {Markup} The drawing
  */
-export const PasskeyArt = () =>
+const PasskeyArt = () =>
   html`<${Art} name="passkey">
     <${Cell} x=${52} y=${74} r=${14} state="todo" class="art-pop" i=${1} />
     <${Cell} x=${148} y=${74} r=${14} state="todo" class="art-pop" i=${2} />
@@ -238,7 +238,7 @@ const WORKERS = [-150, -90, -30, 30, 90, 150];
  *
  * @returns {Markup} The drawing
  */
-export const AgentsArt = () =>
+const AgentsArt = () =>
   html`<${Art} name="agents">
     ${WORKERS.map(degrees => {
       const angle = (degrees * Math.PI) / 180;
@@ -287,7 +287,7 @@ const TAGS = [26, 58, 90];
  *
  * @returns {Markup} The drawing
  */
-export const AccountsArt = () =>
+const AccountsArt = () =>
   html`<${Art} name="accounts">
     ${TAGS.map(
       (y, i) =>
@@ -331,7 +331,7 @@ export const AccountsArt = () =>
  *
  * @returns {Markup} The drawing
  */
-export const ProjectArt = () =>
+const ProjectArt = () =>
   html`<${Art} name="project">
     <path class="art-line art-draw" pathLength="1" d="M14 66H186" />
     <path
@@ -364,7 +364,7 @@ export const ProjectArt = () =>
  *
  * @returns {Markup} The drawing
  */
-export const ChatArt = () =>
+const ChatArt = () =>
   html`<${Art} name="chat">
     <path class="art-rail" d="M74 56H112" />
     <${Cell} x=${50} y=${56} r=${24} state="done" class="art-pop" />
@@ -394,7 +394,7 @@ export const ChatArt = () =>
  *
  * @returns {Markup} The drawing
  */
-export const PeopleArt = () =>
+const PeopleArt = () =>
   html`<${Art} name="people">
     <path class="art-line art-draw" pathLength="1" d="M58 70L100 48L142 70" />
     <${Cell} x=${58} y=${70} r=${21} state="todo" class="art-pop" i=${1}>

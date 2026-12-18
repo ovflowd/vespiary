@@ -18,6 +18,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { createClusterModule } from '../../index.mjs';
 import { getTunnelHub } from '../../tunnel-hub.mjs';
 import { FILE_LIMITS, FILES_QUEUE_NS, QUEUE_MS } from '../constants.mjs';
+import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles } from '../primary.mjs';
 import { asleep, deliverQueued, enqueueDrop, listQueued } from '../queue.mjs';
 
@@ -133,6 +134,13 @@ describe('what waits for the person on a node', () => {
       }
     );
 
+    if (!supportsAnchoredWalk()) {
+      assert.equal(put.status, 403);
+      assert.equal(put.body.error.code, 'E_FORBIDDEN');
+      const entries = await readdir(join(dir.path, 'Inbox'));
+      assert.deepEqual(entries, []);
+      return;
+    }
     assert.equal(put.status, 200);
     assert.equal(put.body.held, true);
     const empty = await readdir(join(dir.path, 'Inbox'));
@@ -175,6 +183,10 @@ describe('what waits for the person on a node', () => {
 
     const args = { node: nodeId, root: 'inbox', source: 'outgoing/report.txt' };
     const asked = await run(d, 'node_put', args);
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(asked, { code: 'E_FORBIDDEN' });
+      return;
+    }
 
     await d.services.approvals.decide(asked.ref, {
       approve: true,
@@ -203,6 +215,10 @@ describe('what waits for the person on a node', () => {
   it('asks the person on the node before anyone approves a fetch', async () => {
     const args = { node: nodeId, root: 'docs', path: 'plan.md' };
     const first = await run(d, 'node_fetch', args);
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(first, { code: 'E_FORBIDDEN' });
+      return;
+    }
 
     assert.equal(first.code, 'E_CONFLICT');
     const pending = await d.services.approvals.list({ state: 'pending' });
@@ -219,7 +235,6 @@ describe('what waits for the person on a node', () => {
       body: {},
     });
     const asked = await run(d, 'node_fetch', args);
-
     assert.equal(asked.status, 'pending');
   });
 });
@@ -294,6 +309,10 @@ describe('drops queued for a node that is asleep', () => {
 
     const args = { node: 'sleepy', root: 'inbox', source: 'outgoing/late.txt' };
     const asked = await run(d, 'node_put', args);
+    if (!supportsAnchoredWalk()) {
+      assert.deepEqual(asked, { code: 'E_FORBIDDEN' });
+      return;
+    }
 
     await d.services.approvals.decide(asked.ref, {
       approve: true,
@@ -314,6 +333,10 @@ describe('drops queued for a node that is asleep', () => {
 
   it('sends a drop only from the member that queued it', async () => {
     await using d = await withSleepy();
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(queue(d, 'mine'), { code: 'E_FORBIDDEN' });
+      return;
+    }
     const queued = await queue(d, 'mine');
     /** @type {string[]} */
     const sent = [];
@@ -339,6 +362,10 @@ describe('drops queued for a node that is asleep', () => {
 
   it('expires a drop of a member that left the cluster, and a queued file no drop names', async () => {
     await using d = await withSleepy();
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(queue(d, 'orphaned'), { code: 'E_FORBIDDEN' });
+      return;
+    }
     const queued = await queue(d, 'orphaned');
     const ctx = d.daemon.ctx;
     const gone = { ...queued, member: 'n_gone' };
@@ -398,6 +425,10 @@ describe('drops queued for a node that is asleep', () => {
       scope: 'orchestrator:x',
     });
 
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(queue(d, 'revoked'), { code: 'E_FORBIDDEN' });
+      return;
+    }
     await queue(d, 'revoked', {
       actor: 'token:dropper',
       via: 'token',
@@ -449,6 +480,10 @@ describe('drops queued for a node that is asleep', () => {
 
   it('refuses to cancel a drop that is being sent', async () => {
     await using d = await withSleepy();
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(queue(d, 'busy'), { code: 'E_FORBIDDEN' });
+      return;
+    }
     const queued = await queue(d, 'busy');
     const [entry] = await listQueued(d.daemon.ctx);
 
@@ -487,6 +522,10 @@ describe('drops queued for a node that is asleep', () => {
       return queued;
     };
 
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(put('one'), { code: 'E_FORBIDDEN' });
+      return;
+    }
     const first = await put('one');
 
     assert.equal(first.queued, true);
@@ -586,6 +625,12 @@ describe('drops queued for a node that is asleep', () => {
     );
 
     const files = createNodeFiles(primary.daemon.ctx);
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(files.stageBytes(Buffer.from('woke up')), {
+        code: 'E_FORBIDDEN',
+      });
+      return;
+    }
     const staged = await files.stageBytes(Buffer.from('woke up'));
     const node = await files.sharingNode('laptop');
 

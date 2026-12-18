@@ -10,13 +10,27 @@ import {
   followFile,
   printJobTable,
   printPageNote,
+  projectFilter,
   fetchProjectNames,
   showJob,
 } from '../jobs.mjs';
+import { prettyLogs } from '../transcript.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, CommandContext, Io } from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
+
+/** @param {CommandContext} ctx - Requested output modes */
+const validateLogs = ctx => {
+  if (
+    ctx.opts.pretty &&
+    (ctx.opts.stderr || ctx.opts.setup || (ctx.opts.json && ctx.opts.follow))
+  ) {
+    throw new InvalidArgumentError(
+      '--pretty cannot be combined with --stderr, --setup or --json --follow'
+    );
+  }
+};
 
 /**
  * Prints a job's output, stderr or setup log, or follows it.
@@ -26,6 +40,7 @@ import { JOB_ID } from './queue-changes.mjs';
  * @returns {Promise<void>}
  */
 const printLogs = async (ctx, id) => {
+  validateLogs(ctx);
   const client = await ctx.client();
   let kind = 'output';
   if (ctx.opts.stderr) {
@@ -37,8 +52,19 @@ const printLogs = async (ctx, id) => {
   const tail = ctx.opts.tail ?? DEFAULT_LOG_TAIL;
   const path = `/jobs/${enc(id)}/${kind}`;
 
+  let pretty;
+  if (ctx.opts.pretty && kind === 'output' && !ctx.opts.json) {
+    const job = await client.get(`/jobs/${enc(id)}`);
+    pretty = prettyLogs(
+      job.provider,
+      text => ctx.io.stdout.write(text),
+      ctx.io.stdout.isTTY ? ctx.out.style : undefined
+    );
+  }
+
   if (ctx.opts.follow) {
-    await followFile(ctx, { client, path, tail });
+    await followFile(ctx, { client, path, tail }, pretty);
+    pretty?.('', true);
 
     return;
   }
@@ -47,13 +73,15 @@ const printLogs = async (ctx, id) => {
 
   if (ctx.opts.json) {
     ctx.out.result({ id, kind, text });
+  } else if (pretty) {
+    pretty(String(text), true);
   } else {
     ctx.io.stdout.write(String(text));
   }
 };
 
 /**
- * Registers `jobs ls` and `jobs show`.
+ * Registers `jobs ls`, `jobs show` and `jobs push`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} jobs - The `jobs` command
@@ -104,6 +132,16 @@ const registerListing = (io, jobs) => {
     });
   });
 
+  const push = jobs
+    .command('push')
+    .argument('<id>', JOB_ID)
+    .description("push a finished job's existing commit");
+  bind(io, clientOptions(push), async (ctx, id) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/push`, {});
+    ctx.out.result(job, () => ctx.out.success(`Pushed ${job.branch}`));
+  });
+
   const show = jobs
     .command('show')
     .argument('<id>', JOB_ID)
@@ -150,18 +188,26 @@ const deleteJobs = async (ctx, named) => {
 
   /** @type {{ ids: string[] } | { all: true, project?: string, state?: string[] }} */
   let filter = { ids };
-  let count = ids.length;
 
   if (ctx.opts.all) {
+    const scope = await projectFilter(client, ctx.opts.project);
     const matching = {
       all: /** @type {const} */ (true),
-      ...(ctx.opts.project ? { project: ctx.opts.project } : {}),
+      ...scope,
       ...(ctx.opts.state ? { state: ctx.opts.state } : {}),
     };
 
     filter = matching;
-    count = await countMatching(client, matching);
   }
+
+  const { count, expected } = await client.post('/jobs/delete', {
+    ...filter,
+    preview: true,
+  });
+  const scope =
+    'project' in filter && filter.project
+      ? ` of project ${ctx.opts.project} (${filter.project})`
+      : '';
 
   if (count === 0) {
     ctx.out.result({ deleted: 0, ids: [] }, () =>
@@ -172,44 +218,21 @@ const deleteJobs = async (ctx, named) => {
   }
 
   await ctx.confirm(
-    `Delete ${count} finished job(s) and their logs and results?`
+    `Delete ${count} finished job(s)${scope} and their logs and results?`
   );
 
-  const result = await client.post('/jobs/delete', filter);
+  const result = await client.post('/jobs/delete', { ...filter, expected });
 
   ctx.out.result(result, data => {
     ctx.out.success(`deleted ${data.deleted} job(s)`);
 
     // The server skips named jobs that are unknown or not finished.
-    if (!ctx.opts.all && data.deleted < count) {
-      ctx.out.info(`skipped ${count - data.deleted}: unknown or not finished`);
-    }
-
-    // `--all` deletes what matches when it runs, so jobs that finished since
-    // the count go too: say so rather than leave the numbers disagreeing.
-    if (ctx.opts.all && data.deleted > count) {
+    if (!ctx.opts.all && data.deleted < ids.length) {
       ctx.out.info(
-        `${data.deleted - count} of them finished after the count was confirmed`
+        `skipped ${ids.length - data.deleted}: unknown or not finished`
       );
     }
   });
-};
-
-/**
- * How many finished jobs a delete filter matches.
- *
- * @param {Client} client - The daemon
- * @param {{ project?: string, state?: string[] }} filter - The filter
- * @returns {Promise<number>} The count
- */
-const countMatching = async (client, filter) => {
-  const page = await client.get('/jobs', {
-    project: filter.project,
-    state: filter.state ?? [...HISTORY_STATES],
-    limit: 1,
-  });
-
-  return page.total;
 };
 
 /**
@@ -246,6 +269,7 @@ const registerDelete = (io, jobs) => {
 const registerOutput = (io, jobs) => {
   const logs = jobs
     .command('logs')
+    .option('--pretty', 'render agent output as a transcript')
     .argument('<id>', JOB_ID)
     .option('-f, --follow', 'keep streaming until the job finishes')
     .option(

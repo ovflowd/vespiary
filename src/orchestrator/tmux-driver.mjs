@@ -15,7 +15,7 @@ import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
-  describeQuickExit,
+  describeQuickExit as quickExit,
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
@@ -371,21 +371,21 @@ export class TmuxDriver {
    * Handles a session that ended: a quick exit counts as a failed start; then a
    * new one starts.
    *
-   * @param {number | null} exitStatus - The program's exit status
+   * @param {number | null} code - The program's exit status
    * @returns {Promise<void>}
    */
-  async #ended(exitStatus) {
+  async #ended(code) {
     const { runtime } = this;
     const session = runtime.session;
     if (session && runtime.clock.now() - session.startedAt < QUICK_EXIT_MS) {
-      runtime.lastError = describeQuickExit(exitStatus, this.#exitText);
+      runtime.lastError = quickExit(code, this.#exitText);
       await this.#failed(
         runtime.clock.now(),
         `The orchestrator exits right after starting (3 times in a row): ${runtime.lastError}. Check the provider CLI and its login: vespiary orchestrator status, vespiary doctor.`
       );
     } else if (session) {
       this.#quickExits = 0;
-      runtime.log.info({ exitStatus }, 'the orchestrator session ended');
+      runtime.log.info({ exitStatus: code }, 'the orchestrator session ended');
     }
 
     runtime.session = null;

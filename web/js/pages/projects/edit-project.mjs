@@ -5,6 +5,7 @@ import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -34,6 +35,7 @@ const PushOption = ({ project, checked, onChange }) =>
     : html`<${CheckField}
         label="Push job branches to the remote"
         checked=${checked}
+        hint=${clusterPush(project.sourceKind) ? CLUSTER_PUSH_NOTE : (!checked && 'Branches stay local while this is off. New projects keep it off when write access cannot be verified.') || undefined}
         onChange=${onChange}
       />`;
 

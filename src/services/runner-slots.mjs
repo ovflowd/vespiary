@@ -1,3 +1,4 @@
+import { scrubRecord } from '#core/scrub.mjs';
 import { ALIVE_UNIT_STATES } from '#runners/constants.mjs';
 
 import { fromJson, num, toJson } from './utils.mjs';
@@ -20,7 +21,7 @@ import { fromJson, num, toJson } from './utils.mjs';
 export const recordSlotStatus = async ({ store, clock }, poolId, n, status) => {
   await store.run(
     'UPDATE runner_slots SET status = ?, observed_at = ? WHERE pool_id = ? AND n = ?',
-    [toJson(status), clock.now(), poolId, n]
+    [toJson(scrubRecord(status)), clock.now(), poolId, n]
   );
 };
 
@@ -54,7 +55,7 @@ const toSlot = row => ({
   poolId: row.pool_id,
   n: Number(row.n),
   desired: row.desired,
-  status: { state: 'unknown', ...fromJson(row.status, {}) },
+  status: { state: 'unknown', ...scrubRecord(fromJson(row.status, {})) },
   tokenId: row.token_id ?? null,
   observedAt: num(row.observed_at),
 });

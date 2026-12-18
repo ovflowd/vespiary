@@ -100,13 +100,16 @@ The rest are groups of subcommands:
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
-  `review`
+  `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `rerun`, `move`, `prio`,
-  `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
+  `model`, `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
   and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
-- `jobs`, in every state: `ls`, `show`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
-  branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`. `ls` pages
+- `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
+  branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`.
+  An admin can run `vespiary jobs push <id>` on the node that ran a successful read-write job.
+  It pushes the saved commit with the current project credentials, even if automatic pushing
+  is off. It needs the local repository and does not rerun the job or force a push. `ls` pages
   with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
   does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
   and `rm --all [--project <name>] [--state <states>]` every one that matches
@@ -125,7 +128,7 @@ The rest are groups of subcommands:
   sign-in, whoever started it.
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
-  account, roles): `ls`, `show`, and `models` for a local runtime's models
+  account, roles): `ls`, `show`, and `models` for configured or locally installed models
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`, `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
@@ -208,8 +211,11 @@ Most pages match the group of the same name.
   `nodes tunnel <id>` for a satellite's Tunnel.
 - Updates: `updates ls|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
-- Job: `jobs logs <id> -f` (`--stderr` for the Stderr tab, `--setup` for Setup) and
-  `jobs result|usage|samples <id>`.
+- Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,
+  `--setup` for Setup) and
+  `jobs result|usage|samples <id>`. Use `jobs logs <id> --pretty -f` to follow Claude Code or Codex
+  messages, commands and exit statuses. The transcript masks common credentials. Raw output may
+  contain secrets.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,
@@ -237,6 +243,32 @@ the page as JSON, or with `--follow` one entry per line, each shaped as `GET /lo
 vespiary logs --category alerts --since 7d
 vespiary logs --level error --follow
 ```
+
+## Job models and fallback order
+
+```sh
+vespiary config set providers.codex.preferredModels '["gpt-5.5","gpt-5.4"]'
+vespiary queue model j_123 ollama:qwen3:8b
+vespiary swarm fallbacks set codex:gpt-5.5 grok ollama:qwen3:8b
+vespiary swarm show
+```
+
+Use `queue add --provider provider:model` for a new job or **Model** on a queued row.
+An explicit model wins over the project's `providerOverrides` (for example
+`{"codex":{"model":"gpt-5.5"}}`), then the first preferred model, the matching swarm model
+and the provider default. Edit preferences in Settings → Providers or on an agent's
+Integrations card. A star marks preferred suggestions.
+
+A confirmed model rejection tries the remaining preferred models before the fallback
+list, within the job's attempt limit. A rerun keeps the original model, including a CLI default.
+
+Settings → Swarm lists fallback targets in order. The executing node reports unavailable
+CLIs, runtimes and accounts. The primary applies its order and skips providers until their
+usage limits reset. When a provider is signed out or its
+accounts are cooling down or out of usage, the queue tries the first eligible alternative.
+A bare provider uses its defaults. The job records the switch and reason in
+`metadata.fallback`. Pinned jobs keep their account. Run `vespiary swarm fallbacks set`
+without targets to turn fallback off.
 
 ## Examples
 
@@ -316,6 +348,10 @@ vespiary projects repos work --search site    # what the account's credential re
 vespiary projects branches work octo/site
 vespiary projects import git:work octo/site --branch main --push --profile bot
 ```
+
+For trusted Git or Git-backed path projects, `vespiary projects set web reviewInstall true`
+enables [npm setup for read-only reviews](design/project-sources.md#security).
+Use `false` to restore the default. An explicit setup command takes precedence.
 
 The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
 URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything
@@ -459,10 +495,16 @@ vespiary git map ls
 `--cli-login` needs gh or glab on the node that holds the store (`vespiary install tools gh,glab`).
 The daemon runs `gh auth login --web` or `glab auth login --device` there with a home of its own,
 `$VESPIARY_HOME/git/cli-logins/<name>/` (0700), so the daemon user's own gh and glab logins and
-the desktop keyring are never read or changed. The account (method `cli`) reads its token from that
-login each time it is used, which has the CLI refresh an expiring one, and keeps a copy for the
-nodes that do not hold the login. Signing the same label in again replaces the login; removing the
-account deletes it. A `cli` account cannot take a token with `git accounts set --secret`: sign it in
+the desktop keyring are never read or changed.
+
+The member that completed sign-in owns the login. It reads the token from gh or glab on every
+use, at startup and every 30 minutes. Other members, including a satellite's primary, can use
+the encrypted copy until its expiry. If the owner misses a refresh, `vespiary doctor` and
+`git accounts test` report the problem. After expiry, the error names the owner and its last
+successful refresh. Restart that member or sign the same label in again on another member to
+move ownership. Removing the account deletes its local login.
+
+A `cli` account cannot take a token with `git accounts set --secret`: sign it in
 again instead, and `--cli-login` refuses `--secret`, `--from-gh`, `--from-glab`, `--method` and the
 other secret flags. glab signs in to a self-managed GitLab only with glab's own OAuth application
 registered there or the client id of one the instance has (`--client-id`), and with `--api-url`

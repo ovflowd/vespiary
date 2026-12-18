@@ -8,6 +8,7 @@ import { createMetricsModule } from '#metrics/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { requiresSshKeygen } from '#test/host.mjs';
 import {
   CLAUDE_BIN,
   debianHost,
@@ -73,6 +74,7 @@ before(async () => {
       people: [],
       accounts: [],
       settings: {
+        executor: { signing: { socket: join(scratch.dir, 'missing.sock') } },
         providers: {
           claude: { command: '/nonexistent/claude' },
           codex: { command: '/nonexistent/codex' },
@@ -213,10 +215,13 @@ describe('security, signer, janitor and MCP', () => {
     assert.deepEqual(log.entries, []);
   });
 
-  it('reports the signer and prepares a signing key', async () => {
+  it('reports signer status without a signing key', async () => {
     const status = await json(['signer', 'status']);
     assert.equal(status.enabled, false);
     assert.equal(status.reachable, false);
+  });
+
+  it('prepares a signing key', { skip: requiresSshKeygen() }, async () => {
     const setup = await json([
       'signer',
       'setup',

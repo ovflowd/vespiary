@@ -44,7 +44,7 @@ const TokenTotals = ({ totals, byModel }) =>
  * GET /jobs/:id/samples, oldest first, and whether the job is active
  * @returns {Markup} The charts and the latest figures
  */
-export const LoadCharts = ({ points, active }) => {
+const LoadCharts = ({ points, active }) => {
   if (points.length < 2) {
     return html`<p class="muted small">
       ${active ? 'Samples appear while the job runs.' : 'No samples were recorded.'}

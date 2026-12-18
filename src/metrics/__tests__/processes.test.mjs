@@ -9,16 +9,12 @@ import { describe, it } from 'node:test';
 import { createPaths } from '#core/paths.mjs';
 import { processStartTime } from '#executor/proc.mjs';
 import { stateDir, stateFile } from '#executor/state.mjs';
+import { requiresProc } from '#test/host.mjs';
 
 import { createProcessSampler } from '../processes.mjs';
 
 describe('process sampling', () => {
-  it("measures a running job's process tree and its worktree", async t => {
-    const start = await processStartTime(process.pid);
-    if (start === null) {
-      t.skip('no /proc');
-      return;
-    }
+  it("measures a running job's process tree and its worktree", async () => {
     await using temp = await mkdtempDisposable(
       join(tmpdir(), 'vespiary-metrics-')
     );
@@ -51,6 +47,11 @@ describe('process sampling', () => {
     let now = 1_000;
     const sampler = createProcessSampler({ paths, now: () => now });
     const first = await sampler.sample();
+    const unavailable = await requiresProc();
+    if (unavailable) {
+      assert.deepEqual(first, { jobs: [], orchestrator: null });
+      return;
+    }
     assert.equal(first.jobs.length, 1);
     assert.equal(first.jobs[0]?.id, jobId);
     assert.equal(first.jobs[0]?.cpuPct, null, 'a rate needs two readings');

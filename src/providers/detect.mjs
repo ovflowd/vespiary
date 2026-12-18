@@ -1,10 +1,25 @@
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { DETECT_TIMEOUT_MS, VERSION_PATTERN } from './constants.mjs';
 import { firstLine } from './utils.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { DetectOptions, DetectResult } from './types.d.ts' */
+
+/**
+ * Describes a missing binary during either probe.
+ *
+ * @param {string} command - CLI name
+ * @returns {DetectResult} The failed detection
+ */
+export const missingVersion = command => ({
+  installed: false,
+  errorCode: 'ENOENT',
+  detail: missingCliMessage(command),
+});
 
 /**
  * Why a CLI could not be started: missing, not executable, or the error as is.
@@ -15,8 +30,6 @@ import { firstLine } from './utils.mjs';
  */
 const spawnFailure = (command, result) => {
   switch (result.errorCode) {
-    case 'ENOENT':
-      return `${command} not found on PATH`;
     case 'EACCES':
       return `${command} is not executable (EACCES)`;
     default:
@@ -38,11 +51,15 @@ export const detectVersion = async (command, env, args = ['--version']) => {
     env,
     timeoutMs: DETECT_TIMEOUT_MS,
   });
+  if (cliMissing(result, command, env)) {
+    return missingVersion(command);
+  }
   if (result.code === null) {
     return {
       installed: false,
-      errorCode: result.errorCode,
-      detail: spawnFailure(command, result),
+      errorCode:
+        result.errorCode === 'ENOENT' ? 'EXEC_FAILED' : result.errorCode,
+      detail: scrubText(spawnFailure(command, result)),
     };
   }
 
@@ -50,7 +67,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
   if (result.code !== 0) {
     return {
       installed: true,
-      detail: firstLine(output) || `exit code ${result.code}`,
+      detail: firstLine(scrubText(output)) || `exit code ${result.code}`,
     };
   }
 
@@ -58,7 +75,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
 
   return version
     ? { installed: true, version }
-    : { installed: true, detail: firstLine(output) };
+    : { installed: true, detail: firstLine(scrubText(output)) };
 };
 
 /**
@@ -67,7 +84,7 @@ export const detectVersion = async (command, env, args = ['--version']) => {
  * @param {string} command - The CLI to run
  * @param {string[]} args - Arguments of the check
  * @param {Record<string, string> | undefined} env - Environment of the check
- * @returns {Promise<{ ok: boolean, output: string }>} Exit status and combined
+ * @returns {Promise<{ ok: boolean, output: string, missing: boolean, failure?:string }>} Exit status and combined
  * output
  */
 export const probeCommand = async (command, args, env) => {
@@ -76,7 +93,15 @@ export const probeCommand = async (command, args, env) => {
     timeoutMs: DETECT_TIMEOUT_MS,
   });
 
-  return { ok: result.code === 0, output: `${result.stdout}${result.stderr}` };
+  return {
+    failure:
+      result.code === EXIT_CANNOT_START || result.code === null
+        ? `${command} ${args[0]} failed (${result.errorCode ?? result.code})`
+        : undefined,
+    missing: cliMissing(result, command, env),
+    ok: result.code === 0,
+    output: `${result.stdout}${result.stderr}`,
+  };
 };
 
 /**
@@ -98,5 +123,11 @@ export const detectWithLogin = async (cli, opts) => {
 
   const status = await probeCommand(command, cli.statusArgs, opts.env);
 
+  if (status.missing) {
+    return missingVersion(command);
+  }
+  if (status.failure) {
+    return { ...found, authenticated: false, detail: status.failure };
+  }
   return { ...found, authenticated: status.ok };
 };

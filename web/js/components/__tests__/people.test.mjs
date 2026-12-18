@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes } from '../../__tests__/nodes.mjs';
+
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
   location: { hash: '#/people' },
@@ -9,24 +11,6 @@ globalThis.window = /** @type {any} */ ({
 });
 const { PersonForm } = await import('../forms/person-form.mjs');
 const { PeopleDialogs, platformsOf } = await import('../people.mjs');
-
-/**
- * Every element node of a tree, depth first, without calling components.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any[]} The nodes
- */
-const nodes = node => {
-  if (node === null || typeof node !== 'object') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(nodes);
-  }
-
-  return [node, ...nodes(node.props?.children)];
-};
 
 describe('platformsOf', () => {
   it('is unknown until the channels load', () => {

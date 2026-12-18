@@ -1080,6 +1080,11 @@ describe('orchestrator controller (headless mode)', () => {
       what: 'the wake turn',
     });
     await idle(h);
+    const pane = await h.orchestrator.pane();
+    assert.match(
+      pane.text,
+      /^prompt: Vespiary woke you because something changed:/
+    );
   });
 
   it('reports a failing turn and records the error on the status', async () => {
@@ -1242,14 +1247,17 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     });
     await h.close();
 
-    await open({ detected: { installed: false, detail: 'spawn fake ENOENT' } });
+    await open({
+      detected: {
+        installed: false,
+        errorCode: 'ENOENT',
+        detail: 'spawn fake ENOENT',
+      },
+    });
     await h.orchestrator.tick();
     await idle(h);
     const status = await h.orchestrator.status();
-    assert.equal(
-      status.error,
-      'Fake Claude is not installed: spawn fake ENOENT'
-    );
+    assert.match(status.error ?? '', /^Fake Claude isn't installed on .+/);
     assert.equal(h.provider.turns.length, 0);
   });
 

@@ -21,6 +21,20 @@ or the committed document is out of date. It does not describe the answers' JSON
 
 The [MCP server](mcp.md) at `/mcp` has its own reference: its tools are listed there.
 
+## Destructive operations
+
+Use the resolved project or person ID for `DELETE /projects/:id`, `DELETE /people/:id` and
+`DELETE /people/:id/identities/:platform/:platformId`. The optional `project` field of
+`POST /queue/clear` and `POST /jobs/delete` also requires an ID. These routes no longer
+accept names. Git account, profile and mapping deletion also require the account, profile
+and project ID respectively, as does `POST /git/profiles/:id/check` for the profile.
+Look up the resource first and keep its ID through confirmation.
+
+To confirm a bulk operation, send its body with `"preview": true`. The response contains
+`count` and `expected` and leaves the jobs untouched. Repeat the same request without
+`preview`, including the returned `expected` digest. If the matching job IDs changed, the
+operation fails with HTTP 409 (`E_CONFLICT`). Preview again before asking for confirmation.
+
 ## Authentication
 
 | Via             | How                                           | Role                                                          |
@@ -170,6 +184,7 @@ The queue in the order it runs, and the controls that queue, move, park and canc
 | `POST /jobs/:id/retry`    | may queue               | Retry a job                             |
 | `POST /jobs/:id/rerun`    | orchestrator, may queue | Queue a finished job again as a new job |
 | `POST /jobs/:id/move`     | may queue               | Move a job up or down the queue         |
+| `POST /jobs/:id/model`    | may queue               | Set a job's model                       |
 | `POST /jobs/:id/priority` | may queue               | Set a job's priority                    |
 
 ### Jobs
@@ -186,6 +201,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `GET /jobs/:id/result`  | read, agent | Read a job's result report             |
 | `GET /jobs/:id/usage`   | read, agent | Report a job's token usage             |
 | `GET /jobs/:id/samples` | read, agent | Read a job's CPU and memory samples    |
+| `POST /jobs/:id/push`   | admin       | Push a finished job's branch           |
 | `DELETE /jobs/:id`      | admin       | Delete a finished job from the history |
 | `POST /jobs/delete`     | admin       | Delete finished jobs from the history  |
 
@@ -244,28 +260,30 @@ Encrypted values other settings refer to as `secret:<id>`. Values go in, never o
 
 The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
-| Route                           | Who   | What                                |
-| ------------------------------- | ----- | ----------------------------------- |
-| `GET /providers`                | read  | List the providers                  |
-| `GET /providers/:id`            | read  | Read a provider                     |
-| `GET /providers/:id/models`     | read  | List a local runtime's models       |
-| `GET /models/catalogue`         | read  | Search the local model catalogue    |
-| `GET /models`                   | read  | List the nodes' local models        |
-| `POST /models/pull`             | admin | Pull a local model onto a node      |
-| `POST /models/remove`           | admin | Remove a local model from a node    |
-| `GET /accounts`                 | read  | List provider accounts              |
-| `GET /accounts/:id`             | read  | Read a provider account             |
-| `POST /accounts`                | admin | Add a provider account              |
-| `PATCH /accounts/:id`           | admin | Change a provider account           |
-| `DELETE /accounts/:id`          | admin | Remove a provider account           |
-| `POST /accounts/:id/test`       | admin | Check an account's credentials      |
-| `GET /accounts/:id/login`       | read  | Show how to sign an account in      |
-| `POST /accounts/:id/login`      | admin | Start a guided sign-in              |
-| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in |
-| `GET /login-sessions/:id`       | admin | Follow a guided sign-in             |
-| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code  |
-| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in  |
-| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in             |
+| Route                           | Who   | What                                     |
+| ------------------------------- | ----- | ---------------------------------------- |
+| `GET /login-tools`              | read  | Check sign-in CLIs on this node          |
+| `POST /login-tools/:id`         | admin | Install a missing sign-in CLI            |
+| `GET /providers`                | read  | List the providers                       |
+| `GET /providers/:id`            | read  | Read a provider                          |
+| `GET /providers/:id/models`     | read  | List known and preferred provider models |
+| `GET /models/catalogue`         | read  | Search the local model catalogue         |
+| `GET /models`                   | read  | List the nodes' local models             |
+| `POST /models/pull`             | admin | Pull a local model onto a node           |
+| `POST /models/remove`           | admin | Remove a local model from a node         |
+| `GET /accounts`                 | read  | List provider accounts                   |
+| `GET /accounts/:id`             | read  | Read a provider account                  |
+| `POST /accounts`                | admin | Add a provider account                   |
+| `PATCH /accounts/:id`           | admin | Change a provider account                |
+| `DELETE /accounts/:id`          | admin | Remove a provider account                |
+| `POST /accounts/:id/test`       | admin | Check an account's credentials           |
+| `GET /accounts/:id/login`       | read  | Show how to sign an account in           |
+| `POST /accounts/:id/login`      | admin | Start a guided sign-in                   |
+| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in      |
+| `GET /login-sessions/:id`       | admin | Follow a guided sign-in                  |
+| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code       |
+| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in       |
+| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in                  |
 
 ### Projects
 
@@ -277,7 +295,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `GET /projects/:id`                  | read  | Read a project                                      |
 | `POST /projects`                     | admin | Add a project                                       |
 | `PATCH /projects/:id`                | admin | Change a project                                    |
-| `DELETE /projects/:id`               | admin | Remove a project                                    |
+| `DELETE /projects/:id`               | admin | Remove a project by ID                              |
 | `GET /projects/:id/snapshot`         | read  | Read a file project's last snapshot                 |
 | `POST /projects/:id/pull`            | admin | Pull a file project now                             |
 | `GET /sources/git`                   | admin | List the Git accounts projects can be imported from |
@@ -316,7 +334,7 @@ Who Vespiary knows: roles, permissions and chat identities.
 | `PATCH /people/:id`                                   | admin | Change a person                          |
 | `DELETE /people/:id`                                  | admin | Remove a person                          |
 | `POST /people/:id/identities`                         | admin | Link a chat identity to a person         |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity                   |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID      |
 | `POST /people/:id/link-code`                          | admin | Create a link code                       |
 | `POST /people/identity-names`                         | admin | Look up the names behind chat identities |
 

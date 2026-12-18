@@ -291,6 +291,31 @@ describe(
       assert.equal(done.resultSummary, 'Done: all good.');
     });
 
+    it('reports a local branch and pushes the saved commit through the CLI', async () => {
+      await vespiary([
+        'projects',
+        'add',
+        'local',
+        '--git',
+        `file://${join(dir, 'repo')}`,
+        '--no-push',
+        '--setup',
+        'echo change > change.txt',
+      ]);
+      const job = await vespiary(
+        ['queue', 'add', '--project', 'local', '--title', 'Save locally', '-'],
+        { stdin: 'Add a file.\n' }
+      );
+      const done = await waitForJob(job.id, ['succeeded', 'failed', 'parked']);
+      assert.equal(done.pushSkipped, 'project-disabled');
+      assert.equal(done.pushError, null);
+      const sent = await vespiary(['jobs', 'push', job.id]);
+      assert.equal(sent.metadata.commit, done.metadata.commit);
+      const shown = await vespiary(['jobs', 'show', job.id]);
+      assert.equal(shown.metadata.pushed, true);
+      assert.equal(shown.pushSkipped, null);
+    });
+
     it('picks a running job up again after the daemon is killed', async () => {
       await vespiary([
         'config',

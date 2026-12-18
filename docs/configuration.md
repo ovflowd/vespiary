@@ -197,17 +197,18 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### swarm
 
-| Key                       | Default | Meaning                                                                                          |
-| ------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                |
-| `swarm.model`             | `null`  | Default model for jobs                                                                           |
-| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                               |
-| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                             |
-| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                  |
-| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                        |
-| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                         |
-| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes. |
-| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                     |
+| Key                       | Default | Meaning                                                                                              |
+| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                    |
+| `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
+| `swarm.model`             | `null`  | Default model for jobs                                                                               |
+| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
+| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                 |
+| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
+| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                            |
+| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                             |
+| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
+| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
 
 ### providers
 
@@ -215,6 +216,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 
 | Key                                  | Default                  | Meaning                                                                                                             |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the default for new jobs.                                                         |
 | `providers.<id>.enabled`             | `true`                   | `false` refuses jobs and the orchestrator role for this provider                                                    |
 | `providers.<id>.extraArgs`           | `[]`                     | Arguments added to every run                                                                                        |
 | `providers.<id>.env`                 | `{}`                     | Non-secret environment variables for every run (keys go in accounts)                                                |

@@ -98,6 +98,7 @@ const projectSeed = project => ({
   source: project.source,
   defaultBranch: project.defaultBranch,
   setupCommand: project.setupCommand,
+  reviewInstall: project.reviewInstall,
   pushBranches: project.pushBranches,
   labels: project.labels,
   providerOverrides: project.providerOverrides,

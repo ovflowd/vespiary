@@ -71,7 +71,7 @@ export const fetchLimited = async (url, options) => {
   const fetchImpl = options.fetch ?? fetch;
   const response = await fetchImpl(url, {
     headers: options.headers,
-    redirect: 'follow',
+    redirect: 'error',
     signal: AbortSignal.timeout(options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS),
   });
 

@@ -236,6 +236,7 @@ export const UnknownKind = {
 
 /** @type {StoryObj<typeof IntegrationCard>} */
 export const AllGroups = {
+  globals: { viewport: { value: 'large' } },
   render: () =>
     html`<div class="integration-groups">
       ${[
@@ -263,19 +264,36 @@ export const AllGroups = {
     </div>`,
   play: async ({ canvasElement }) => {
     const groups = canvasElement.querySelectorAll('.integration-group');
+    await expect(groups).toHaveLength(3);
     const first = groups[0].getBoundingClientRect();
-    const card = groups[0]
-      .querySelector('.integration-card')
-      ?.getBoundingClientRect();
-    for (const group of groups) {
-      if (group.getBoundingClientRect().left > first.left) {
-        const box = group
-          .querySelector('.integration-card')
-          ?.getBoundingClientRect();
-        await expect(group.getBoundingClientRect().top).toBe(first.top);
-        await expect(box?.top).toBe(card?.top);
-        await expect(box?.height).toBe(card?.height);
-      }
+    const second = groups[1].getBoundingClientRect();
+    await expect(second.left).toBeGreaterThan(first.left);
+    await expect(second.top).toBe(first.top);
+
+    const cards = canvasElement.querySelectorAll('.integration-card');
+    await expect(cards).toHaveLength(3);
+    const card = cards[0].getBoundingClientRect();
+    const adjacent = cards[1].getBoundingClientRect();
+    await expect(adjacent.top).toBe(card.top);
+    await expect(adjacent.height).toBe(card.height);
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const NarrowGroups = {
+  globals: { viewport: { value: 'small' } },
+  render: AllGroups.render,
+  play: async ({ canvasElement }) => {
+    const grid = canvasElement.querySelector('.integration-groups');
+    const cards = canvasElement.querySelectorAll('.integration-card');
+    await expect(cards).toHaveLength(3);
+    const width = grid?.getBoundingClientRect().width;
+    let bottom = 0;
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      await expect(rect.width).toBe(width);
+      await expect(rect.top).toBeGreaterThanOrEqual(bottom);
+      bottom = rect.bottom;
     }
   },
 };

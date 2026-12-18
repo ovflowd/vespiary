@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createPrivateKey, sign, timingSafeEqual } from 'node:crypto';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
@@ -8,7 +8,7 @@ import {
   APP_JWT_TTL_SEC,
   GITLAB_TOOLS_SCOPES,
 } from './constants.mjs';
-import { ownerRepo } from './hosts.mjs';
+import { hostIdentifier, ownerRepo } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { HostDeps } from './types.d.ts' */
@@ -60,6 +60,41 @@ export const appJwt = (appId, privateKey, now) => {
 };
 
 /**
+ * @param {unknown} value - Provider token
+ * @param {string} authorizer - Credential used to mint it
+ * @returns {string} Independent job credential
+ */
+export const mintedToken = (value, authorizer) => {
+  if (
+    typeof value !== 'string' ||
+    !/^[a-zA-Z0-9._~+/-]{7,4096}={0,2}$/u.test(value)
+  ) {
+    throw invalid('invalid minted token');
+  }
+  const candidate = Buffer.from(value);
+  const original = Buffer.from(authorizer);
+  if (
+    candidate.length === original.length
+      ? timingSafeEqual(candidate, original)
+      : value.includes(authorizer)
+  ) {
+    throw invalid('invalid minted token');
+  }
+  return value;
+};
+
+/**
+ * @param {number} id - Provider id
+ * @returns {number} A usable resource id
+ */
+const resourceId = id => {
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw invalid('invalid token resource id');
+  }
+  return id;
+};
+
+/**
  * The installation of a GitHub App on a repository.
  *
  * @param {HostDeps} deps - fetch and the clock
@@ -80,7 +115,7 @@ export const installationFor = async (deps, app, path) => {
     `find the App's installation on ${path} (install the App there)`
   );
 
-  return Number(response.body?.id);
+  return resourceId(response.body?.id);
 };
 
 /**
@@ -108,10 +143,18 @@ export const mintInstallationToken = async (deps, app, request) => {
   );
   expectOk(response, 'mint an installation token');
   const expires = response.body?.expires_at;
+  const expiresAt =
+    typeof expires === 'string' ? Date.parse(expires) : Number.NaN;
+  if (
+    expires !== undefined &&
+    (!Number.isFinite(expiresAt) || expiresAt <= deps.now())
+  ) {
+    throw invalid('invalid installation token expiry');
+  }
 
   return {
-    token: String(response.body?.token ?? ''),
-    expiresAt: expires ? Date.parse(expires) : null,
+    token: mintedToken(response.body?.token, jwt),
+    expiresAt: expires === undefined ? null : expiresAt,
   };
 };
 
@@ -130,9 +173,22 @@ export const appInfo = async (deps, app) => {
   });
   expectOk(response, 'GET /app');
 
+  const grants = response.body?.permissions;
+  const permissions =
+    grants && typeof grants === 'object' && !Array.isArray(grants)
+      ? Object.fromEntries(
+          Object.entries(grants)
+            .slice(0, 256)
+            .filter(
+              ([name, level]) =>
+                hostIdentifier(name, jwt) === name &&
+                (level === 'read' || level === 'write' || level === 'admin')
+            )
+        )
+      : {};
   return {
-    slug: String(response.body?.slug ?? app.appId),
-    permissions: response.body?.permissions ?? {},
+    slug: hostIdentifier(response.body?.slug ?? app.appId, jwt),
+    permissions,
   };
 };
 
@@ -194,8 +250,8 @@ export const mintProjectToken = async (deps, request) => {
   );
 
   return {
-    token: String(response.body?.token ?? ''),
-    id: Number(response.body?.id),
+    token: mintedToken(response.body?.token, request.token),
+    id: resourceId(response.body?.id),
     expiresAt: Date.parse(`${expires}T00:00:00Z`),
   };
 };

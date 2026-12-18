@@ -630,6 +630,8 @@ describe('queue, jobs, requests, approvals and board', () => {
     );
     const moved = await json(['queue', 'ls']);
     assert.equal(moved.jobs[0].id, second.id);
+    const changed = await json(['queue', 'model', first.id, 'ollama:qwen3:8b']);
+    assert.equal(changed.model, 'qwen3:8b');
     await ok(['queue', 'prio', first.id, '10']);
     const shown = await json(['queue', 'show', first.id]);
     assert.equal(shown.priority, 10);
@@ -796,12 +798,26 @@ describe('queue, jobs, requests, approvals and board', () => {
 
 describe('swarm and orchestrator settings', () => {
   it('changes swarm settings with dedicated commands', async () => {
+    await ok([
+      'swarm',
+      'fallbacks',
+      'set',
+      'codex:gpt-5.5',
+      'grok',
+      'ollama:qwen3:8b',
+    ]);
     await ok(['swarm', 'use', 'codex:gpt-5.5']);
     await ok(['swarm', 'max-jobs', '4']);
     await ok(['swarm', 'review', 'on']);
     await ok(['swarm', 'review', 'rounds', '2']);
     const { value: swarm } = await json(['swarm', 'show']);
     assert.equal(swarm.provider, 'codex');
+    assert.deepEqual(swarm.fallbacks, [
+      'codex:gpt-5.5',
+      'grok',
+      'ollama:qwen3:8b',
+    ]);
+    await ok(['swarm', 'fallbacks', 'set']);
     assert.equal(swarm.model, 'gpt-5.5');
     assert.equal(swarm.maxConcurrentJobs, 4);
     assert.deepEqual(swarm.review, {
@@ -1182,9 +1198,15 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     });
     const bus = d.daemon.ctx.events;
     const listening = bus.listenerCount('*');
+    let output = '';
     const pending = cli(
       ['logs', '--follow', '--json', '--category', 'alerts', '--limit', '1'],
-      { env }
+      {
+        env,
+        onStdout(text) {
+          output += text;
+        },
+      }
     );
 
     await waitUntil(() => bus.listenerCount('*') > listening);
@@ -1192,8 +1214,13 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     await d.services.eventsLog.append('alert', {
       data: { level: 'warn', kind: 'test', text: 'while following' },
     });
-    await new Promise(resolve => setTimeout(resolve, 500));
-    process.emit('SIGINT');
+    try {
+      await waitUntil(() => output.includes('while following'), {
+        what: 'the live alert on stdout',
+      });
+    } finally {
+      process.emit('SIGINT');
+    }
 
     const result = await pending;
     const lines = result.stdout
@@ -1259,4 +1286,14 @@ describe('errors', () => {
     const body = JSON.parse(result.stderr);
     assert.equal(body.error.code, 'E_NOT_FOUND');
   });
+});
+
+it('rejects conflicting pretty log modes before opening a stream', async () => {
+  for (const flags of [['--setup'], ['--stderr'], ['--json', '--follow']]) {
+    const result = await cli(['jobs', 'logs', 'id', '--pretty', ...flags], {
+      env,
+    });
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--pretty cannot be combined/u);
+  }
 });

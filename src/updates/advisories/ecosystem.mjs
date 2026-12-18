@@ -5,7 +5,7 @@ import { QUERY_TIMEOUT_MS } from '../constants.mjs';
 /** @import { UpdatesDeps } from '../types.d.ts' */
 
 /** Where the distribution names itself. */
-export const OS_RELEASE = '/etc/os-release';
+const OS_RELEASE = '/etc/os-release';
 
 /**
  * The fields of an os-release file.

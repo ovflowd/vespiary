@@ -371,7 +371,7 @@ describe('sources manager', () => {
     });
 
     await t.services.queue.cancel(write.jobId, { by: 'test' });
-    await t.services.projects.remove('site');
+    await t.services.projects.remove(project.id);
 
     const closed = await t.services.sourceWrites.get(write.id);
     assert.equal(closed.state, 'denied');

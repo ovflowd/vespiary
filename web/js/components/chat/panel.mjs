@@ -46,7 +46,7 @@ import {
 const RESIZE_STEP = 16;
 
 /** The shortcut that opens and closes the panel, as `aria-keyshortcuts` says it. */
-export const CHAT_SHORTCUT = 'Control+Shift+Period';
+const CHAT_SHORTCUT = 'Control+Shift+Period';
 
 /** The open panel's id, for the chat button's `aria-controls`. */
 const DOCK_ID = 'chat-dock';

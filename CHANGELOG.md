@@ -402,8 +402,6 @@ Each release's notes are its section of this file (see
 - Settings groups now have tabs with direct links. Search opens the matching tab, and the
   terminal button beside the section title shows its CLI commands.
 - Integration cards in the same row now line up on the All page.
-- Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
-  checks that Copilot saved the token before reporting success.
 - Nodes now links to tunnel settings and explains where satellite tunnel status appears.
 
 - Updated the dashboard and setup guides and added a [comparison](docs/comparison.md) with
@@ -417,6 +415,66 @@ Each release's notes are its section of this file (see
 
 - Systemd jobs default to 6 GiB and 2,048 tasks. The Job page and `jobs show` display usage and
   limits, and say when a job is waiting for memory. Reinstall the agent service to apply the limits.
+
+- Fixed several security issues. Private approval notices respect project permissions and chat
+  limits. Dashboard downloads reject symbolic links, and node transfers reject replaced links.
+  Logs, live events, alerts, audit entries, model errors and tunnel status hide more credentials.
+  Git and Copilot device links must match the sign-in host. Git sign-ins reject mismatched accounts,
+  and cancelling a pending sign-in prevents account storage. Sensitive requests, including update
+  checks and Node.js downloads, refuse redirects. The executor skips signals when it cannot verify
+  a recorded process identity.
+
+- Edit or check a Git commit profile from its row. Changing signing methods also works
+  through `vespiary git profiles set`. Stale dashboard edits are rejected, and clearing the
+  signer public key (`--no-public-key`) restores the node’s key. Key errors omit tool output
+  that could expose private key data.
+  **HTTP compatibility change.** Project and person deletion, identity unlinking and the
+  project filters for queue clearing and bulk job deletion now require IDs. The same applies
+  to deleting Git accounts, profiles and mappings and checking Git profiles. Resolve names
+  and labels first. See [destructive operations](docs/api.md#destructive-operations).
+  Bulk confirmations now reject changes to the matching jobs. In chat, send `/clear [project]`
+  and copy the confirmation command from the reply.
+- Jobs explain why branches stayed local. Owners can publish a saved commit with **Push branch**
+  or `vespiary jobs push <id>`. Pushes only create the job's generated branch on its original
+  repository. Jobs without a recorded destination stay local. Git URLs must be free of credentials.
+  New Git projects from `init --project` and dashboard imports enable automatic pushing only
+  with verified write access. The dashboard explains when clusters push branches.
+- Fix jobs link to the original job and use their own branch, starting from the base branch
+  when it already contains the reviewed work. They reject divergent histories and occupied
+  destinations. Reviews default to read-only and verify the parent commit in a detached
+  worktree. Migration 016 adds the project setting `reviewInstall`, off by default. Trusted
+  Git and Git-backed path projects can opt in to restricted npm installs for read-only reviews.
+- Settings search now opens the right tab for searches like “messaging voice” and finds
+  standalone settings by their General tab name.
+- Account cards and sign-in dialogs show missing CLIs on the node. Owners can install them
+  there and continue signing in.
+- Pick a model when queuing a job or starting an orchestrator, and change it while queued.
+  Preferred models appear first and set the default for new jobs. Set a fallback order for
+  unavailable accounts or rejected models. The queue shows why a job switched, and reruns
+  keep the original model.
+- A CLI that exits before reading its input can no longer crash the daemon during sign-in
+  or credential lookup.
+
+- Git accounts signed in with gh or glab now refresh across cluster members. If the shared token
+  expires, Vespiary tells you which member holds the login and when it last refreshed.
+
+- Git now trusts only the job's own worktree when Vespiary launches an agent under another user.
+  Jobs can run the full test suite even when the sandbox exposes host process IDs through
+  `/proc`, without Vespiary incorrectly reporting them as dead.
+
+- Git checks and sign-ins, runner startup, account cooldowns, agent failures, signing tools and
+  file remotes redact credentials in diagnostics. Stored checks and failure records are also
+  scrubbed when read. Repository imports reject credential-bearing clone URLs, and Git signing
+  validates the signature and status before forwarding them.
+- Fixed GitHub Copilot sign-in on headless servers. The dashboard shows the device code and
+  checks that Copilot saved the token before reporting success.
+
+- Job output now shows a live transcript for Codex and Claude Code. Switch to Raw to see the
+  original stream, or use `vespiary jobs logs <id> --pretty` in the terminal.
+- Device sign-in and WhatsApp pairing now fit in a narrow dialog with a centred QR code.
+
+- Git account setup and reauthorization now share the same device sign-in options. This cleanup
+  also removes unused exports and consolidates test helpers.
 - Account rows show compact usage meters with timestamps in tooltips. Sign in appears only when
   needed, with an icon to sign in again on connected accounts.
 - Failing accounts now show the error, its time and a suggested fix in the status tooltip.

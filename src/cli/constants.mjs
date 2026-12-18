@@ -158,6 +158,7 @@ export const PROJECT_KEYS = Object.freeze(
     defaultBranch: 'defaultBranch',
     setup: 'setupCommand',
     setupCommand: 'setupCommand',
+    reviewInstall: 'reviewInstall',
     push: 'pushBranches',
     pushBranches: 'pushBranches',
     labels: 'labels',

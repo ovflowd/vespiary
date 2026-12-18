@@ -70,6 +70,7 @@ const login = async () => {
   );
 
   if (config.mode === 'fail') {
+    process.stderr.write('Authorization: Bearer gho_leaked glpat-leaked\n');
     return 1;
   }
 
@@ -125,7 +126,7 @@ const printToken = () => {
  */
 const credential = () => {
   const request = readFileSync(0, 'utf8');
-  if (!existsSync(tokenFile) || !/host=gitlab\.com/.test(request)) {
+  if (!existsSync(tokenFile) || !request.includes('host=')) {
     return 1;
   }
 

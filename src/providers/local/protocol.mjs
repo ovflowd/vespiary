@@ -16,7 +16,7 @@ export const MODEL_OPS = /** @type {const} */ ([
 export const runtimeId = z.enum(['ollama', 'mlx']);
 
 /** An Ollama name (`qwen3:8b`, `user/model:tag`) or a Hugging Face repo. */
-export const modelName = z
+const modelName = z
   .string()
   .min(1)
   .max(200)
@@ -50,7 +50,7 @@ const installedSchema = z.strictObject({
   loaded: z.boolean(),
 });
 
-export const nodeModelsSchema = z.strictObject({
+const nodeModelsSchema = z.strictObject({
   runtimes: z
     .array(
       z.strictObject({

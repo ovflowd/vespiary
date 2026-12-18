@@ -12,6 +12,7 @@ import {
 } from '../lib/provider-hosts.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { installation } from './login-tool.mjs';
 import { Badge, Card, DataTable, ErrorNotice, Loading } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -296,7 +297,7 @@ export const ProviderStatus = () => {
       refresh > 0
         ? api.get('/providers?refresh=1', { signal })
         : api.get('/providers', { signal }),
-    [refresh]
+    [refresh, installation.value]
   );
   const unsupported =
     providers.error instanceof ApiError && providers.error.status === 404;

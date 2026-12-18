@@ -54,6 +54,7 @@ export interface Job {
    * succeeded), or null.
    */
   pushError: string | null;
+  pushSkipped: 'project-disabled' | null;
   /** The 1-based place among queued jobs (queue listings only). */
   position?: number;
 }
@@ -90,6 +91,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  signedOut?: string[];
+  unavailable?: Record<string, string>;
   /**
    * Most jobs of a provider the node runs at once, such as one per GPU for a
    * local model; a provider at its limit is skipped, not the whole node.
@@ -105,6 +108,7 @@ export interface LeaseRequest {
 }
 
 export interface JobFailure {
+  modelRejected?: boolean;
   error: string;
   retryable?: boolean;
   exitCode?: number | null;
@@ -134,6 +138,7 @@ export interface Project {
   source: string;
   defaultBranch: string | null;
   setupCommand: string | null;
+  reviewInstall?: boolean;
   pushBranches: boolean;
   labels: string[];
   providerOverrides: Record<string, unknown>;
@@ -269,10 +274,7 @@ export interface AccountTestResult {
   failure?: AccountFailure;
 }
 
-export type AccountTester = (
-  account: Account,
-  credential: string | null
-) => Promise<AccountTestResult>;
+export type { AccountTester } from '#providers/types.d.ts';
 
 export interface PickOptions {
   /** An account the run must use. */

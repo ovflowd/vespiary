@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes as elements } from '../../__tests__/nodes.mjs';
 import { MAX_MARKDOWN_CHARS } from '../../lib/markdown/parse.mjs';
 import { InlineCode, Markdown } from '../markdown.mjs';
 
@@ -49,24 +50,6 @@ const toHtml = node => {
   }
 
   return `<${node.type}${attributes}>${toHtml(children)}</${node.type}>`;
-};
-
-/**
- * Every element of a rendered tree.
- *
- * @param {any} node - A Preact node, string or array
- * @returns {any[]} The elements, depth first
- */
-const elements = node => {
-  if (Array.isArray(node)) {
-    return node.flatMap(elements);
-  }
-
-  if (!node || typeof node !== 'object') {
-    return [];
-  }
-
-  return [node, ...elements(node.props.children)];
 };
 
 /**

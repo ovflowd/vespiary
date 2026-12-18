@@ -48,6 +48,7 @@ const openaiModels = z.object({
  */
 const getJson = async (fetcher, url, schema) => {
   const response = await fetcher(url, {
+    redirect: 'error',
     signal: AbortSignal.timeout(RUNTIME_PROBE_TIMEOUT_MS),
   });
   if (!response.ok) {

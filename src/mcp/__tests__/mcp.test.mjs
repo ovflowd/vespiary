@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -475,7 +476,7 @@ describe('MCP server', () => {
     const worker = await connect(d.url, scoped.token);
     try {
       await ok(worker, 'report_progress', {
-        text: 'tests green, writing docs',
+        text: 'tests green, writing docs Bearer dummy123',
       });
       const other = await call(worker, 'report_progress', {
         text: 'x',
@@ -494,7 +495,11 @@ describe('MCP server', () => {
       const json = await ok(clients.observer, 'get_live_status', {
         format: 'json',
       });
-      assert.equal(json.data.running[0].progress, 'tests green, writing docs');
+      assert.doesNotMatch(live.text, /dummy123/);
+      assert.equal(
+        json.data.running[0].progress,
+        'tests green, writing docs Bearer [redacted]'
+      );
       assert.equal(json.data.leader.nodeId, nodeId);
 
       const files = d.daemon.ctx.paths.job(job.id);
@@ -812,14 +817,25 @@ describe('MCP server', () => {
   });
 
   it('reports projects without embedded credentials, usage and nodes', async () => {
-    await d.services.projects.create({
+    const project = {
       name: 'secret-repo',
-      sourceKind: 'git',
-      source: 'https://user:hunter2@git.example.com/org/repo.git',
+      sourceKind: /** @type {const} */ ('git'),
+      source: 'https://git.example.com/org/repo.git',
+    };
+    const source = 'https://user:hunt@er2@git.example.com/org/repo.git';
+    await assert.rejects(d.services.projects.create({ ...project, source }), {
+      code: 'E_INVALID',
     });
+    await d.services.projects.create(project);
+    // Simulate a project imported before the credential check.
+    using db = new DatabaseSync(d.daemon.ctx.paths.db);
+    db.prepare('UPDATE projects SET source = ? WHERE name = ?').run(
+      source,
+      project.name
+    );
     const projects = await ok(clients.observer, 'list_projects');
-    assert.doesNotMatch(projects.text, /hunter2/);
-    assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);
+    assert.doesNotMatch(projects.text, /hunt|er2@/);
+    assert.doesNotMatch(JSON.stringify(projects.data), /hunt|er2@/);
 
     await d.services.usage.record({
       provider: 'codex',

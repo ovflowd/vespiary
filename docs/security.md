@@ -10,6 +10,8 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   own account on your laptop. On a systemd host, set up the [agent user](#agent-user).
 - Give it narrow credentials: a fine-grained GitHub token or deploy key per repository that can push
   branches and nothing more, and provider keys with spend limits.
+- New Git projects from `init --project` or dashboard import can automatically publish job
+  branches. Review the project's push setting and account before queueing work.
 - Protect the default branch, so merging takes a human review on GitHub, not only in Vespiary.
 - Keep the providers' sandboxes on, such as Codex's `workspace-write` and Claude Code's permission
   modes ([providers.md](providers.md)). The [confirmation gate](#the-confirmation-gate) is no
@@ -228,8 +230,8 @@ The Logs page, `GET /api/v1/logs` and `vespiary logs` read two tables the cluste
   Credentials in URLs, authorization headers, `NAME=value` pairs whose name looks like a
   credential's, and GitHub, Anthropic, OpenAI, Slack and Telegram tokens and JWTs are taken out. The
   same message is kept once per 10 minutes, and at most 60 an hour. Events keep ids, never secrets,
-  prompts, chat messages or the commands an approval is about; a job's progress line is kept as the
-  agent wrote it.
+  prompts, chat messages or the commands an approval is about; a job's progress line is scrubbed before the
+  daemon stores it.
 - **The audit log:** every change an admin makes, and failed passkey sign-ins: at most one a minute
   per address (an IPv6 address counts by its /64) and 10 a minute in all, each with its address and
   how many failures went unlogged before it. Values under keys that look like credentials are
@@ -304,6 +306,12 @@ through a shared file; what holds then:
   `..`, drive paths, streams, device or short names; links and junctions resolved and checked to
   stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
   and password managers that config can only add to; Vespiary's own home and config never served.
+  On Linux, listings, reads, staging and drops walk the checked path one directory at a time
+  through `/proc/self/fd` with link following disabled on each component. A parent replaced with
+  a link cannot redirect the next lookup. Shared file operations require Linux with procfs.
+  This rules out macOS and Windows.
+  Without this anchored walk, Vespiary refuses reads, listings, hashing, staging, inbox drops,
+  held and queued file access, and downloads.
 - **Writes are create-only drops** into `inbox` roots: no overwrite, delete or rename, no
   executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine). A drop
   is staged, checked and copied through file handles opened without following a symlink, and the
@@ -484,9 +492,11 @@ sign-in answers only the token or web session that started it: another admin get
   tmux on its own socket, `vespiary-login`; its environment reaches it in a 0600 file deleted on
   read, and a pasted code goes in through a tmux buffer loaded from stdin, never as a command-line
   argument. Device flows (Codex, Grok, Copilot) run on pipes.
-- For Copilot device login, Vespiary sets both `HOME` and `COPILOT_HOME` to the daemon's private
-  account directory (0700). It sets `storeTokenPlaintext: true` in that directory's `settings.json`
-  so Copilot saves the token in plain text in `config.json` without using the system keychain.
+- For Copilot device login, Vespiary points both `HOME` and `COPILOT_HOME` at a fresh private
+  directory inside the account home (0700). It sets `storeTokenPlaintext: true` in `settings.json`
+  so Copilot saves the token without using the system keychain. After a successful exit, Vespiary
+  checks for a new token matching the signed-in user and atomically replaces the account's
+  plaintext `config.json` (0600).
   Protect backups of this directory like other credential files. Isolated jobs receive a copy of
   `config.json` and cannot write their changes back to the account.
 - A sign-in ends after 15 minutes, one runs per account and at most four per node, and stopping the
@@ -497,9 +507,11 @@ sign-in answers only the token or web session that started it: another admin get
   always prints the link.
 - A daemon that crashes leaves its sign-ins behind, since the unit stops only the daemon
   (`KillMode=process`). The next start kills the `vespiary-login` tmux server, which ends Claude
-  Code sign-ins. A device flow on pipes (Codex, Grok) keeps polling until its device code expires
-  (15 minutes for Codex): it can only finish a login someone completes with the code shown before
-  the crash, in the account's own home.
+  Code sign-ins. A device flow on pipes (Codex, Grok, Copilot) can keep polling until its device
+  code expires (15 minutes for Codex). Someone with the code shown before the crash can still
+  complete the flow. A Copilot token saved after the crash stays in a private `.login-*` directory.
+  The restarted daemon never installs it. Start a new sign-in and remove the abandoned directory
+  once the old CLI has exited.
 
 ## The confirmation gate
 
@@ -588,6 +600,12 @@ Detached jobs, including the fallback when the user service manager is unavailab
 admission only. The limits require the corresponding systemd controllers and cover processes
 inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
 
+The daemon signals a process group from a saved PID only when it can verify the leader's start
+time. Each setup command and agent runs under a dedicated group leader connected to the wrapper
+by a private IPC channel. If the wrapper dies during the command, the leader kills its own group
+when the channel closes. This also works when the daemon cannot see start times in its PID
+namespace. The recorded agent PID identifies that group leader.
+
 The system unit ([deploy/systemd/vespiary.service](../deploy/systemd/vespiary.service)) runs jobs as
 a second user, `vespiary-agent`, so they can't reach the daemon's secrets. Set it with
 `VESPIARY_AGENT_USER` or `executor.agentUser` in config.yaml. It is never a runtime setting, so an
@@ -607,6 +625,10 @@ and a copy of just their account's CLI login files. They can't reach `master.key
 daemon user's dotfiles, or start processes outside their own unit. Every job runs as the same agent
 user, though, so a job can read another job's files, including its token. A `path` project's setup
 command also runs as the agent user.
+
+Leave `reviewInstall` off for untrusted projects. The [optional npm install](design/project-sources.md#security)
+runs under the wrapper's user before the provider sandbox starts. It disables lifecycle
+scripts and restricts writes, but dependency URLs can still contact network services.
 
 Only the GitHub Actions runner units restrict setuid and setgid bits (`RestrictSUIDSGID=yes`). The
 daemon's unit can't: the daemon sets the setgid bit on the directories it shares with the agent
@@ -707,6 +729,21 @@ folder or repository is trusted, and job worktrees are not affected (jobs run in
 only user settings, see [providers.md](providers.md)).
 
 ## Updates
+
+An owner can install a missing sign-in CLI on the dashboard's node. The daemon installs agents
+with npm under its own `~/.local` prefix. For `gh` and `glab` it checks the vendor's release
+archive against the published SHA-256 list before installing in `~/.local/bin`. That directory
+must be on the daemon's PATH. The dashboard offers manual instructions when it cannot install
+there safely. A custom command that cannot be found needs a settings change or a manual install.
+The audit log records the actor, node, tool and outcome under `login-tool.install`. Installer
+output can contain credentials and is discarded.
+
+Dashboard installation requires Linux, `/usr/bin/python3` with ctypes, and procfs with child
+and PID namespace information. A dedicated child subreaper adopts orphaned descendants, including
+those that start a new session. It kills and reaps remaining children before the daemon releases
+the node update lock. If the supervisor disappears mid-install, the lock stays held until the
+daemon restarts. Check for surviving installers before restarting. On unsupported hosts use the
+manual install command.
 
 An admin can have the daemon update an agent CLI it installed (the [Updates](updates.md) page or
 `vespiary updates apply`). The daemon then runs npm, with the package's install scripts, as its own
@@ -984,6 +1021,10 @@ Who sees what:
   files. The first connection to a host
   records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
   and a changed key fails later commands.
+- **Branch pushes without a Git account** use credential settings defined directly in the
+  daemon's system and global Git configuration. Both automatic and manual pushes ignore
+  `include` and `includeIf` when collecting credentials because included files can point into
+  a clone or worktree that a job can edit. Define any required helper directly in that configuration.
 - **Agents** never get a long-lived token or a private key. A GitHub App account mints the
   daemon's token for the job's one repository, with Contents and Metadata only, valid for an hour
   and revoked when the job ends; the agent never sees it. With a project's `tools` on, a
@@ -1025,7 +1066,17 @@ Who sees what:
   instead of the desktop keyring, and never reads or changes the daemon user's own logins. Only
   the link and the code are taken from its output; the token is read with `gh auth token` or
   glab's credential helper, never logged, and kept encrypted as the account's secret for nodes that
-  do not hold the login. Anyone who can read `$VESPIARY_HOME` can read the token, as with the
+  do not hold the login. The master key protects the shared access token, its expiry, the owner
+  node ID and the last refresh time. Only the owner runs the CLI and holds its refresh credentials.
+  Members require more than 60 seconds of remaining lifetime after refresh, at grant dispatch
+  and at transport preparation to allow for residual clock skew and satellite delivery. This margin
+  cannot cover an arbitrarily delayed git operation. A satellite refuses a grant too close to
+  expiry at preparation. If the token expires later, the host can reject git authentication
+  and the operation fails. The satellite cannot refresh the login locally. A missed
+  30-minute refresh raises a warning after five minutes of grace.
+  When GitHub gives no expiry, a verified identity from its user endpoint allows
+  sharing for one hour. Repeating sign-in moves ownership and replaces the shared record. The
+  old member removes its unused local login on restart. Anyone who can read `$VESPIARY_HOME` can read the token, as with the
   master key. A gh token carries gh's default scopes (`repo`, `read:org`, `gist`), so like other
   GitHub sign-ins it is never handed to jobs. Logins that no account uses are removed when the
   daemon starts and when their account is removed; while any `cli` account's record cannot be

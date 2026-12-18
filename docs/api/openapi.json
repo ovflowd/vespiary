@@ -826,7 +826,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -885,7 +885,8 @@
                       {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 200
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -1016,7 +1017,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`.\n\nOf one project, or of one of the two states, when asked.",
+        "description": "Roles: `admin`.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -1024,6 +1025,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "preview": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
                   "project": {
                     "type": "string",
                     "minLength": 1
@@ -1348,6 +1357,87 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/model": {
+      "post": {
+        "operationId": "setJobModel",
+        "tags": [
+          "Queue"
+        ],
+        "summary": "Set a job's model",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "opencode",
+                      "grok",
+                      "copilot",
+                      "perplexity",
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "provider"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "queue"
+      }
+    },
     "/api/v1/jobs/{id}/priority": {
       "post": {
         "operationId": "setJobPriority",
@@ -1538,7 +1628,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1830,7 +1920,7 @@
           "Jobs"
         ],
         "summary": "Read a job's result report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1974,6 +2064,44 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/jobs/{id}/push": {
+      "post": {
+        "operationId": "pushJob",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Push a finished job's branch",
+        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs/delete": {
       "post": {
         "operationId": "deleteJobs",
@@ -1981,7 +2109,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1991,6 +2119,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "ids": {
                         "minItems": 1,
                         "maxItems": 1000,
@@ -2010,6 +2146,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "all": {
                         "type": "boolean",
                         "const": true
@@ -3062,7 +3206,9 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
@@ -3182,7 +3328,9 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "minLength": 1
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
                                 },
                                 {
                                   "type": "null"
@@ -3255,12 +3403,23 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
                           }
                         ]
+                      },
+                      "fallbacks": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 220
+                        }
                       },
                       "maxConcurrentJobs": {
                         "default": 3,
@@ -3338,6 +3497,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3384,6 +3553,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3431,6 +3610,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3465,6 +3654,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3506,7 +3705,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3520,6 +3721,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3552,7 +3763,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3566,6 +3779,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3591,7 +3814,9 @@
                           "model": {
                             "default": "sonar-pro",
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           }
                         },
                         "additionalProperties": false
@@ -3600,6 +3825,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3627,7 +3862,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3656,6 +3893,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3683,7 +3930,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -4652,7 +4901,7 @@
           "Projects"
         ],
         "summary": "Add a project",
-        "description": "Roles: `admin`.\n\nOn a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
+        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4674,6 +4923,19 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 2000
+                      },
+                      "autoPush": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        ]
                       },
                       "defaultBranch": {
                         "anyOf": [
@@ -4700,6 +4962,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -4717,7 +4982,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4768,6 +5064,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -4785,7 +5084,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4876,6 +5206,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -4893,7 +5226,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4985,6 +5349,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5002,7 +5369,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5094,6 +5492,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5111,7 +5512,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5277,6 +5709,9 @@
                       }
                     ]
                   },
+                  "reviewInstall": {
+                    "type": "boolean"
+                  },
                   "pushBranches": {
                     "type": "boolean"
                   },
@@ -5294,7 +5729,38 @@
                     "propertyNames": {
                       "type": "string"
                     },
-                    "additionalProperties": {}
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -5324,7 +5790,7 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Remove a project",
+        "summary": "Remove a project by ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -5799,7 +6265,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nWith their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -5900,7 +6366,7 @@
         "tags": [
           "People"
         ],
-        "summary": "Unlink a chat identity",
+        "summary": "Unlink a chat identity by person ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -6401,7 +6867,7 @@
           "Projects"
         ],
         "summary": "Import a project from a Git account",
-        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7341,6 +7807,80 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/login-tools": {
+      "get": {
+        "operationId": "listLoginTools",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check sign-in CLIs on this node",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nChecks the configured agent commands, gh and glab on the answering node and gives their install commands.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/login-tools/{id}": {
+      "post": {
+        "operationId": "installLoginTool",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Install a missing sign-in CLI",
+        "description": "Roles: `admin`.\n\nRuns the Vespiary installer on this node and checks that the configured command is executable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "opencode",
+                "grok",
+                "copilot",
+                "gh",
+                "glab"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "listProviders",
@@ -7441,8 +7981,8 @@
         "tags": [
           "Providers"
         ],
-        "summary": "List a local runtime's models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
+        "summary": "List known and preferred provider models",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nConfigured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
         "parameters": [
           {
             "name": "id",
@@ -8631,7 +9171,9 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -10681,7 +11223,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -10919,7 +11461,7 @@
           "Git"
         ],
         "summary": "Remove a git account",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the account ID.",
         "parameters": [
           {
             "name": "id",
@@ -10990,7 +11532,7 @@
           "Git"
         ],
         "summary": "Start a device sign-in",
-        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
+        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11005,7 +11547,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -11343,7 +11885,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {
@@ -11386,7 +11928,7 @@
           "Git"
         ],
         "summary": "Change a commit profile",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nKeeps the existing key unless signing changes or a replacement is requested. Switching to ssh or gpg generates a key unless privateKey is supplied. Pass expectedUpdatedAt from the profile to reject stale edits with 409. Set publicKey to null to use the node’s signer key.",
         "parameters": [
           {
             "name": "id",
@@ -11421,6 +11963,35 @@
                     "maxLength": 254,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "signing": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "signer",
+                      "ssh",
+                      "gpg"
+                    ]
+                  },
+                  "generate": {
+                    "type": "boolean"
+                  },
+                  "privateKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "publicKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16384
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "signerSocket": {
                     "anyOf": [
@@ -11462,12 +12033,16 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 255
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -11498,7 +12073,7 @@
           "Git"
         ],
         "summary": "Remove a commit profile and its key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11531,7 +12106,7 @@
           "Git"
         ],
         "summary": "Check that the host lists a profile's key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11678,7 +12253,7 @@
           "Git"
         ],
         "summary": "Put a project back on the defaults",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the project ID.",
         "parameters": [
           {
             "name": "project",
@@ -13500,6 +14075,50 @@
                       "maxLength": 100
                     }
                   },
+                  "unavailable": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "is disabled",
+                        "is unavailable",
+                        "is signed out",
+                        "has no enabled accounts",
+                        "hit its weekly limit",
+                        "has no account outside cooldown or usage limits"
+                      ]
+                    }
+                  },
+                  "signedOut": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    }
+                  },
                   "providerLimits": {
                     "type": "object",
                     "propertyNames": {
@@ -13898,6 +14517,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "modelRejected": {
+                    "type": "boolean"
                   },
                   "retryable": {
                     "type": "boolean"

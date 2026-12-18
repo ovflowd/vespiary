@@ -114,8 +114,8 @@ export const queueTools = [
     description:
       'Queue a job for the swarm: a worker agent runs the prompt in its own git worktree of the project. Write the ' +
       'prompt self-contained (goal, constraints, how to verify, what to report). kind=review queues an adversarial ' +
-      "review of parent_id's branch. mode ro gives a read-only checkout. Higher priority runs first. For work a " +
-      'chat request asked for, pass request_id.',
+      "review of parent_id's recorded commit. Reviews default to ro. With parent_id, omit branch and use ro. " +
+      'Higher priority runs first. For work a chat request asked for, pass request_id.',
     access: 'steer',
     input: z.strictObject({
       project: enqueueSchema.shape.project.describe('project name or id'),
@@ -391,8 +391,11 @@ export const queueTools = [
           ? `\n  result: ${job.resultSummary.replaceAll(/\s+/g, ' ').slice(0, 300)}`
           : '';
         const error = job.error ? `\n  error: ${job.error.slice(0, 300)}` : '';
-        const push = job.pushError
-          ? `\n  branch not pushed: ${job.pushError.replaceAll(/\s+/g, ' ').slice(0, 300)}`
+        const reason = job.pushSkipped
+          ? 'this project keeps branches local'
+          : job.pushError;
+        const push = reason
+          ? `\n  branch not pushed: ${reason.replaceAll(/\s+/g, ' ').slice(0, 300)}`
           : '';
 
         return `${jobLine(job, names)}${summary}${error}${push}`;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { conflict, notFound } from '#core/errors.mjs';
 import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   CLEAR_EVENT_IDS,
@@ -16,6 +17,8 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { recordPush } from './job-push.mjs';
+import { checkJobs, jobDigest } from './job-set.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -68,10 +71,11 @@ const get = async ({ store }, id) => {
  *
  * @param {JobsDeps} deps - The projects
  * @param {JobQuery} query - The filters and cursors
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<SqlCondition[] | null>} The conditions, or null when no
  * job can match (only unknown states asked for)
  */
-const conditionsOf = async ({ projects }, query) => {
+const conditionsOf = async ({ projects }, query, options) => {
   const states =
     query.state === undefined
       ? undefined
@@ -84,7 +88,7 @@ const conditionsOf = async ({ projects }, query) => {
   let projectId = null;
 
   if (query.project) {
-    const project = await projects.get(query.project);
+    const project = await projects.get(query.project, options);
 
     projectId = project.id;
   }
@@ -242,7 +246,7 @@ const readOutput = async (deps, id, options = {}) => {
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
  * @param {keyof typeof JOB_LOG_FILE} kind - Which log
- * @param {{ tail?: number }} [options] - How many lines
+ * @param {{ tail?: number, follow?:boolean }} [options] - How many lines
  * @returns {ReturnType<typeof readTailOrGzipped>} The lines
  */
 const readFile = async (deps, id, kind, options = {}) => {
@@ -250,7 +254,8 @@ const readFile = async (deps, id, kind, options = {}) => {
 
   return readTailOrGzipped(
     deps.paths.job(id)[JOB_LOG_FILE[kind]],
-    options.tail ?? OUTPUT_TAIL_LINES
+    options.tail ?? OUTPUT_TAIL_LINES,
+    { follow: options.follow }
   );
 };
 
@@ -264,12 +269,15 @@ const readFile = async (deps, id, kind, options = {}) => {
  * @returns {Promise<string | null>} The result, or null when there is none
  */
 const readResult = async (deps, id) => {
-  await get(deps, id);
+  const job = await get(deps, id);
+  const note = job.pushSkipped
+    ? "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n"
+    : '';
 
   const text = await readTextFile(deps.paths.job(id).result);
 
   if (text !== null) {
-    return text;
+    return note + text;
   }
 
   const row = await deps.store.get(
@@ -277,7 +285,7 @@ const readResult = async (deps, id) => {
     [id]
   );
 
-  return row?.text ?? null;
+  return row ? note + row.text : note.trim() || null;
 };
 
 /**
@@ -292,7 +300,10 @@ const readResult = async (deps, id) => {
  */
 const progress = async (deps, id, text, actor) => {
   const job = await get(deps, id);
-  const line = text.replaceAll(/\s+/g, ' ').trim().slice(0, PROGRESS_TEXT_MAX);
+  const line = scrubText(text, Infinity)
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, PROGRESS_TEXT_MAX);
 
   if (!line) {
     return;
@@ -392,13 +403,23 @@ const ack = (deps, ids, actor) =>
     return { acked };
   });
 
+export const bulkFields = {
+  preview: z.literal(true).optional(),
+  expected: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+};
+
 export const removeSchema = z.union([
   z.strictObject({
+    ...bulkFields,
     ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_DELETE_IDS),
   }),
   // A filter delete needs `all: true`, so a client that sends an empty body
   // by mistake cannot wipe the whole history.
   z.strictObject({
+    ...bulkFields,
     all: z.literal(true),
     project: z.string().min(1).optional(),
     state: z
@@ -406,6 +427,32 @@ export const removeSchema = z.union([
       .optional(),
   }),
 ]);
+
+/**
+ * Counts the complete target set without paging or resolving names.
+ *
+ * @param {JobsDeps} deps - The store and projects
+ * @param {z.input<typeof removeSchema> | {project?: string, state?: 'queued' | 'parked'}} input - The resolved operation
+ * @returns {Promise<{count: number, expected: string}>} The confirmation snapshot
+ */
+const preview = async (deps, input) => {
+  const query =
+    'ids' in input
+      ? { ids: input.ids, state: [...HISTORY_STATES] }
+      : {
+          project: input.project,
+          state:
+            'all' in input
+              ? [input.state ?? HISTORY_STATES].flat()
+              : (input.state ?? 'queued'),
+        };
+  const conditions = await conditionsOf(deps, query, { idOnly: true });
+  const { where, params } = whereClause(conditions ?? []);
+  const rows = await deps.store.all(`SELECT id FROM jobs ${where}`, params);
+  const ids = rows.map(row => /** @type {string} */ (row.id));
+
+  return { count: ids.length, expected: jobDigest(ids) };
+};
 
 /**
  * Deletes the rows of finished jobs: their stored results and samples, then
@@ -445,17 +492,22 @@ const deleteRows = async ({ store }, ids) => {
  * @param {JobsDeps} deps - The store, transactor and projects
  * @param {z.input<typeof removeSchema>} input - Job ids, or a filter
  * @param {Actor} actor - Who deleted them
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<{ deleted: number, ids: string[] }>} How many jobs were
  * deleted, and the ids of at most MAX_DELETE_IDS of them
  */
-const remove = async (deps, input, actor) => {
+const remove = async (deps, input, actor, options) => {
   const target = parseInput(removeSchema, input, 'jobs to delete');
   const states =
     'ids' in target ? HISTORY_STATES : (target.state ?? HISTORY_STATES);
-  const conditions = await conditionsOf(deps, {
-    state: [states].flat(),
-    project: 'ids' in target ? undefined : target.project,
-  });
+  const conditions = await conditionsOf(
+    deps,
+    {
+      state: [states].flat(),
+      project: 'ids' in target ? undefined : target.project,
+    },
+    options
+  );
   const ids = 'ids' in target ? [...new Set(target.ids)] : [];
   const { where, params } = whereClause([
     ...(conditions ?? []),
@@ -469,6 +521,7 @@ const remove = async (deps, input, actor) => {
     );
     const deleted = rows.map(row => /** @type {string} */ (row.id));
 
+    checkJobs(deleted, target.expected);
     await deleteRows(deps, deleted);
 
     // The jobs can no longer be looked up, so the event names their projects
@@ -544,7 +597,9 @@ export const createJobsService = (deps, { projects }) =>
       progress,
       unacked,
       ack,
+      preview,
       remove,
       removeOne,
+      recordPush,
     }
   );

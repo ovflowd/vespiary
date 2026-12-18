@@ -7,6 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { GitLoginTool } from '../../components/login-tool.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
@@ -16,6 +17,7 @@ import {
   DeviceProgress,
   ready,
   SIGN_IN_HINTS,
+  signInMethods,
   startBody,
 } from './device-sign-in.mjs';
 import { PublicKey } from './shared.mjs';
@@ -24,11 +26,7 @@ import { PublicKey } from './shared.mjs';
 
 const HOST_TYPES = ['github', 'gitlab', 'gitea', 'generic'];
 
-/** Ways to sign in with a code, on GitHub and GitLab only. */
-const SIGN_IN_METHODS = [
-  { value: 'cli', label: 'Sign in with device code' },
-  { value: 'oauth', label: 'Device code with your own app (client ID)' },
-];
+const SIGN_IN_METHODS = signInMethods('Sign in with device code');
 
 /** Methods that sign in with a code instead of taking a secret. */
 const SIGN_IN = new Set(SIGN_IN_METHODS.map(method => method.value));
@@ -266,15 +264,20 @@ export const AccountForm = ({
       <//>`;
   }
 
-  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+  return html`<form
+    class=${signIn ? 'stack device-dialog' : 'stack'}
+    onSubmit=${submit.onSubmit}
+  >
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
       <button type="button" onClick=${onCancel}>Cancel</button>
-      <${SubmitButton}
-        busy=${submit.busy}
-        disabled=${signIn ? !ready(draft) : !draft.label.trim()}
-        >${signIn ? 'Get a code' : 'Add'}<//
+      <${GitLoginTool} method=${draft.method} hostType=${draft.hostType}
+        ><${SubmitButton}
+          busy=${submit.busy}
+          disabled=${signIn ? !ready(draft) : !draft.label.trim()}
+          >${signIn ? 'Get a code' : 'Add'}<//
+        ><//
       >
     <//>
   </form>`;

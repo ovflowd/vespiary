@@ -253,9 +253,9 @@ export const registerProviderCommands = (io, program) => {
 
   const models = providers
     .command('models')
-    .argument('<id>', 'a local model provider: ollama or mlx')
+    .argument('<id>', 'provider id')
     .option('--refresh', 'ask the runtime again instead of using the cache')
-    .description('models a local runtime on this node has');
+    .description('known models or installed local models');
 
   bind(io, clientOptions(models), async (ctx, id) => {
     const client = await ctx.client();
@@ -264,6 +264,10 @@ export const registerProviderCommands = (io, program) => {
     });
 
     ctx.out.result(body, data => {
+      if (!data.url) {
+        ctx.out.table(data.models, [{ key: 'name' }]);
+        return;
+      }
       ctx.out.line(
         ctx.out.style(
           'dim',

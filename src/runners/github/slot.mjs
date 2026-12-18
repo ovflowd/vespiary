@@ -1,4 +1,5 @@
 import { newShortCode } from '#core/ids.mjs';
+import { scrubError } from '#core/scrub.mjs';
 
 import {
   BASE_LABELS,
@@ -486,7 +487,16 @@ export const startSlot = async (pass, { slot, next }, names) => {
       await pass.deregister(made.id);
     }
 
-    throw error;
+    // The original cause may itself contain the registration credential.
+    // oxlint-disable-next-line preserve-caught-error
+    throw new Error(
+      scrubError(
+        error,
+        Infinity,
+        made.start.persistent?.token,
+        made.start.jitConfig
+      )
+    );
   }
 
   Object.assign(next, {

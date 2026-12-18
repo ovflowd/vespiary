@@ -232,6 +232,7 @@ const ManualImport = ({ onDone, onCancel }) => {
   return html`<${ProjectForm}
     onDone=${created}
     onCancel=${onCancel}
+    accountFor=${(/** @type {string} */ source) => accountOnHost(source, list, account)}
     gitFields=${(/** @type {string | null} */ source) =>
       html`<${AccountField}
         source=${source}

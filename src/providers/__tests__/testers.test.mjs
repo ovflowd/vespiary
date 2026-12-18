@@ -29,7 +29,10 @@ const fakeFetch = status => {
       url: String(url),
       headers: /** @type {Record<string, string>} */ (init?.headers),
     });
-    return new Response('{}', { status });
+    return new Response(JSON.stringify(init?.headers), {
+      status,
+      headers: init?.headers,
+    });
   };
   return { fn, calls };
 };
@@ -72,6 +75,18 @@ describe('account testers', () => {
     const result = await test(account({ authKind: 'api_key' }), 'xai-bad');
     assert.equal(result.ok, false);
     assert.match(result.detail ?? '', /401/);
+    assert.doesNotMatch(JSON.stringify(result), /xai-bad/);
+  });
+
+  it('scrubs an API key from a network failure', async () => {
+    const test = createAccountTester(createGrokAdapter(), {
+      ...deps,
+      fetch: async () => {
+        throw new Error('connection refused opaqueSecret');
+      },
+    });
+    const result = await test(account({ authKind: 'api_key' }), 'opaqueSecret');
+    assert.match(result.detail ?? '', /connection refused \[redacted\]/);
   });
 
   it('recognises Claude Code OAuth tokens without a network call', async () => {

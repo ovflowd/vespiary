@@ -92,6 +92,7 @@ const requestInit = (method, body, options) => {
     headers,
     body: raw || body === undefined ? body : JSON.stringify(body),
     credentials: 'same-origin',
+    redirect: 'error',
     signal: options.signal,
     keepalive: options.keepalive,
   };

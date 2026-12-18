@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import { createManualClock } from '#test/clock.mjs';
 
 import { FILE_LIMITS } from '../constants.mjs';
+import { supportsAnchoredWalk } from '../directory.mjs';
 import { commitDrop, writeChunk } from '../drops.mjs';
 import { shareState } from '../roots.mjs';
 
@@ -41,13 +42,20 @@ describe('drop commit', () => {
       enabled: async () => true,
     });
     const data = Buffer.from('checked bytes');
-    await writeChunk(state, {
+    const writing = writeChunk(state, {
       root: 'inbox',
       upload: 'upload-0001',
       offset: 0,
       size: data.length,
       data: data.toString('base64'),
     });
+
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(writing, { code: 'E_FORBIDDEN' });
+      await assert.rejects(stat(stagingDir), { code: 'ENOENT' });
+      return;
+    }
+    await writing;
 
     // The inbox target is named only once the part has been hashed, so
     // rewriting the part in place here lands between the check and the copy.

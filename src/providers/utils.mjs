@@ -20,30 +20,7 @@ import { MAX_DETAIL_LENGTH } from './constants.mjs';
 export const firstLine = text =>
   text.split('\n', 1)[0]?.trim().slice(0, MAX_DETAIL_LENGTH) ?? '';
 
-/**
- * Parses one line of a JSON event stream, skipping anything that is not a JSON
- * object (banners, progress output, arrays).
- *
- * @param {string} line - One line of the stream
- * @returns {Record<string, any> | null} The event, or null when the line holds
- * none
- */
-export const parseJsonLine = line => {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith('{')) {
-    return null;
-  }
-
-  try {
-    const value = JSON.parse(trimmed);
-
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? value
-      : null;
-  } catch {
-    return null;
-  }
-};
+export { parseJsonLine } from '#web/lib/provider-lines.mjs';
 
 /**
  * A token count as reported by a CLI: a non-negative integer, zero when absent

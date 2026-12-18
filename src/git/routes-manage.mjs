@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { audit, authOf, validate } from '#api/helpers.mjs';
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { publicView } from '#services/git.mjs';
 
@@ -44,14 +44,11 @@ export const accountPatch = z.strictObject({
   isDefault: z.boolean().optional(),
 });
 
-export const profilePatch = z.strictObject({
-  name: z.string().trim().min(1).max(64).optional(),
-  userName: z.string().trim().min(1).max(200).optional(),
-  userEmail: z.email().max(254).optional(),
-  signerSocket: z.string().startsWith('/').nullable().optional(),
-  accountId: z.string().min(1).max(100).nullable().optional(),
-  githubUser: profileBody.shape.githubUser,
-  hosts: z.array(z.string().min(1).max(255)).max(32).optional(),
+export const profilePatch = profileBody.partial().extend({
+  expectedUpdatedAt: z.number().int().optional(),
+  publicKey: profileBody.shape.publicKey.nullable(),
+  signing: profileBody.shape.signing.removeDefault().optional(),
+  generate: z.boolean().optional(),
   isDefault: z.boolean().optional(),
 });
 
@@ -168,9 +165,9 @@ const updateAccount = async (ctx, request) => {
  */
 const removeAccount = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
-  const account = await ctx.services.git.getAccount(id);
+  const account = await ctx.services.git.getAccount(id, { idOnly: true });
   const login = await cliLoginName(ctx.services, account);
-  await ctx.services.git.removeAccount(id);
+  await ctx.services.git.removeAccount(account.id, { idOnly: true });
   if (login) {
     await removeCliLoginDir(cliLoginDir(ctx.paths.home, login));
   }
@@ -196,6 +193,18 @@ const testAccountRoute = async (ctx, request) => {
 };
 
 /**
+ * Labels can be shared by tokens and passkeys. Bind sign-ins to the caller
+ * that started them and keep the label for the audit log.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} The sign-in owner key
+ */
+const deviceOwner = request => {
+  const auth = authOf(request);
+  return `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`;
+};
+
+/**
  * Starts a device sign-in (admin): Vespiary's own, or gh or glab's.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -208,10 +217,14 @@ const startDevice = async (ctx, request, reply) => {
   const hostType = /** @type {'github' | 'gitlab'} */ (
     hostTypeOf(body.host, body.hostType)
   );
-  const session = await ctx.devices.start(authOf(request).actor, {
-    ...body,
-    hostType,
-  });
+  reply.header('cache-control', 'no-store');
+  const session = await ctx.devices.start(
+    { key: deviceOwner(request), actor: authOf(request).actor },
+    {
+      ...body,
+      hostType,
+    }
+  );
   reply.status(201);
 
   return session;
@@ -222,12 +235,14 @@ const startDevice = async (ctx, request, reply) => {
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
  * @returns {Promise<unknown>} The session
  */
-const pollDevice = (ctx, request) => {
+const pollDevice = (ctx, request, reply) => {
+  reply.header('cache-control', 'no-store');
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.devices.pollNow(id, authOf(request).actor);
+  return ctx.devices.pollNow(id, deviceOwner(request));
 };
 
 /**
@@ -244,7 +259,7 @@ const deviceQr = (ctx, request, reply) => {
   const { format } = validate(signInQrQuery, request.query, 'query');
   reply.header('cache-control', 'no-store');
 
-  return signInQr(ctx.devices.link(id, authOf(request).actor), format);
+  return signInQr(ctx.devices.link(id, deviceOwner(request)), format);
 };
 
 /**
@@ -257,7 +272,23 @@ const deviceQr = (ctx, request, reply) => {
 const cancelDevice = (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.devices.cancel(id, authOf(request).actor);
+  return ctx.devices.cancel(id, deviceOwner(request));
+};
+
+/**
+ * Resolves signing options against this node's executor settings.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {unknown} body - A complete profile request
+ * @returns The service input
+ */
+const prepareProfile = async (ctx, body) => {
+  const executor = await ctx.services.settings.get('executor');
+
+  return profileInput(keyTools(ctx.host), body, {
+    signerPublicKey: executor.signing.publicKey,
+    signerSocket: executor.signing.socket,
+  });
 };
 
 /**
@@ -269,14 +300,8 @@ const cancelDevice = (ctx, request) => {
  * @returns {Promise<unknown>} The profile with its public key (201)
  */
 const addProfile = async (ctx, request, reply) => {
-  const executor = await ctx.services.settings.get('executor');
-  const input = await profileInput(keyTools(ctx.host), request.body, {
-    signerPublicKey: executor.signing.publicKey,
-    signerSocket: executor.signing.socket,
-  });
-  const profile = await ctx.services.git.createProfile(
-    /** @type {any} */ (input)
-  );
+  const input = await prepareProfile(ctx, request.body);
+  const profile = await ctx.services.git.createProfile(input);
   await audit(ctx.services, request, {
     action: 'git.profile.create',
     target: profile.id,
@@ -285,6 +310,34 @@ const addProfile = async (ctx, request, reply) => {
   reply.status(201);
 
   return publicView(profile);
+};
+
+/**
+ * Rejects key options a signing kind cannot use.
+ *
+ * @param {string} signing - Effective signing kind
+ * @param {z.infer<typeof profilePatch>} patch - Requested changes
+ * @returns {boolean} Whether Vespiary holds the key
+ */
+const validateSigning = (
+  signing,
+  { generate, privateKey, publicKey, signerSocket }
+) => {
+  if (generate && privateKey) {
+    throw invalid('choose either generate or privateKey');
+  }
+  const held = signing === 'ssh' || signing === 'gpg';
+  if (!held && (generate || privateKey)) {
+    throw invalid('only ssh and gpg profiles can import or generate a key');
+  }
+  if (
+    signing !== 'signer' &&
+    (publicKey !== undefined || signerSocket !== undefined)
+  ) {
+    throw invalid('only signer profiles accept a public key or signer socket');
+  }
+
+  return held;
 };
 
 /**
@@ -297,7 +350,49 @@ const addProfile = async (ctx, request, reply) => {
 const updateProfile = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const patch = validate(profilePatch, request.body, 'body');
-  const profile = await ctx.services.git.updateProfile(id, patch);
+  const current = await ctx.services.git.getProfile(id);
+  const {
+    expectedUpdatedAt = current.updatedAt,
+    signing = current.signing,
+    generate,
+    privateKey,
+    publicKey,
+    signerSocket,
+    ...changes
+  } = patch;
+  if (expectedUpdatedAt !== current.updatedAt) {
+    throw conflict('Git profile changed. Reload it and retry your edit.');
+  }
+  const held = validateSigning(signing, patch);
+  let replacement;
+  if (
+    signing !== current.signing ||
+    generate ||
+    privateKey ||
+    (publicKey !== undefined && publicKey !== current.publicKey)
+  ) {
+    const keepSigner = signing === 'signer' && current.signing === signing;
+    replacement = await prepareProfile(ctx, {
+      name: current.name,
+      userName: current.userName,
+      userEmail: current.userEmail,
+      ...changes,
+      signing,
+      generate: generate ?? (held && !privateKey),
+      privateKey,
+      publicKey: publicKey ?? undefined,
+      signerSocket:
+        signerSocket === undefined && keepSigner
+          ? current.signerSocket
+          : signerSocket,
+    });
+  }
+  const profile = await ctx.services.git.updateProfile(current.id, {
+    ...changes,
+    expectedUpdatedAt,
+    signerSocket,
+    replacement,
+  });
   await audit(ctx.services, request, {
     action: 'git.profile.update',
     target: profile.id,
@@ -391,7 +486,9 @@ const setMapping = async (ctx, request) => {
  */
 const removeMapping = async (ctx, request, reply) => {
   const params = validate(projectParams, request.params, 'params');
-  const project = await ctx.services.projects.get(params.project);
+  const project = await ctx.services.projects.get(params.project, {
+    idOnly: true,
+  });
   await ctx.services.git.removeMapping(project.id);
   await audit(ctx.services, request, {
     action: 'git.mapping.delete',

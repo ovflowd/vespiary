@@ -40,7 +40,7 @@ const depsOf = (t, host, clock = { now: NOW }) => ({
  *
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - The services
  * @param {Record<string, unknown>} [fields] - Fields to change
- * @returns {Promise<unknown>} The profile
+ * @returns {Promise<{ id: string, updatedAt: number }>} The profile
  */
 const addDefault = (t, fields = {}) =>
   t.services.git.createProfile({
@@ -58,9 +58,9 @@ describe('git profile checks against GitHub without an account', () => {
     await using t = await createTestServices();
     const host = createFakeHost({ [OCTO_KEYS]: { body: [{ key: KEY }] } });
     const deps = depsOf(t, host);
-    await addDefault(t);
+    const { id } = await addDefault(t);
 
-    const before = await checkProfile(deps, 'default');
+    const before = await checkProfile(deps, id);
     assert.equal(before.status, 'info');
     assert.match(before.detail, /^can't check the key \(optional/);
     assert.match(
@@ -72,12 +72,12 @@ describe('git profile checks against GitHub without an account', () => {
     const listed = doctor.find(check => check.id === 'git-profile-default');
     assert.equal(listed?.status, 'info');
 
-    const changed = await t.services.git.updateProfile('default', {
+    const changed = await t.services.git.updateProfile(id, {
       githubUser: 'octo',
     });
     assert.equal(changed.githubUser, 'octo');
     assert.equal(changed.lastCheck, null, 'a new user makes the check stale');
-    const after = await checkProfile(deps, 'default');
+    const after = await checkProfile(deps, id);
     assert.equal(after.status, 'ok', after.detail);
     assert.equal(after.login, 'octo');
     assert.match(
@@ -89,18 +89,18 @@ describe('git profile checks against GitHub without an account', () => {
       [['https://api.github.com/users/octo/ssh_signing_keys', undefined]],
       'one listing, the SSH one, without a token'
     );
-    const stored = await t.services.git.getProfile('default');
+    const stored = await t.services.git.getProfile(id);
     assert.equal(stored.lastCheck?.status, 'ok');
 
     await assert.rejects(
-      t.services.git.updateProfile('default', { githubUser: '-octo' }),
+      t.services.git.updateProfile(id, { githubUser: '-octo' }),
       { code: 'E_INVALID' }
     );
     await assert.rejects(
-      t.services.git.updateProfile('default', { githubUser: 'octo_corp' }),
+      t.services.git.updateProfile(id, { githubUser: 'octo_corp' }),
       /an Enterprise Managed User, whose login has an underscore, cannot be checked without a token/
     );
-    const cleared = await t.services.git.updateProfile('default', {
+    const cleared = await t.services.git.updateProfile(id, {
       githubUser: null,
     });
     assert.equal(cleared.githubUser, null);
@@ -125,7 +125,7 @@ describe('git profile checks against GitHub without an account', () => {
         body: [{ key_id: 'AAAA', subkeys: [{ key_id: 'EFB07D0C08579088' }] }],
       },
     });
-    await addDefault(t, {
+    const { id } = await addDefault(t, {
       userEmail: '583231+octo@users.noreply.github.com',
       signing: 'gpg',
       secret: 'ARMORED',
@@ -133,13 +133,13 @@ describe('git profile checks against GitHub without an account', () => {
       keyId: 'C9B501A35C38EC86F9BCB335EFB07D0C08579088',
     });
     const deps = depsOf(t, host);
-    const check = await checkProfile(deps, 'default');
+    const check = await checkProfile(deps, id);
     assert.equal(check.status, 'ok', check.detail);
     assert.match(
       check.detail,
       /^verified: github\.com user octo lists the key, and 583231\+octo@users\.noreply\.github\.com is their noreply address$/
     );
-    await checkProfile(deps, 'default');
+    await checkProfile(deps, id);
     assert.deepEqual(
       host.calls.map(call => [call.url, call.headers.authorization]),
       [
@@ -160,10 +160,10 @@ describe('git profile checks against GitHub without an account', () => {
         body: [],
       },
     });
-    await addDefault(t, {
+    const { id } = await addDefault(t, {
       userEmail: '583231+oldname@users.noreply.github.com',
     });
-    const renamed = await checkProfile(depsOf(t, host), 'default');
+    const renamed = await checkProfile(depsOf(t, host), id);
     assert.equal(renamed.status, 'ok', renamed.detail);
     assert.equal(renamed.login, 'octo');
     assert.match(
@@ -172,17 +172,17 @@ describe('git profile checks against GitHub without an account', () => {
     );
 
     owner = 'stranger';
-    const mistyped = await checkProfile(depsOf(t, host), 'default');
+    const mistyped = await checkProfile(depsOf(t, host), id);
     assert.equal(mistyped.status, 'fail');
     assert.match(
       mistyped.detail,
       /^key not on that account: github\.com user stranger lists no such SSH signing key\..*is user stranger now, not oldname/
     );
 
-    await t.services.git.updateProfile('default', {
+    await t.services.git.updateProfile(id, {
       userEmail: '9+octo@users.noreply.github.com',
     });
-    const unknown = await checkProfile(depsOf(t, host), 'default');
+    const unknown = await checkProfile(depsOf(t, host), id);
     assert.equal(unknown.status, 'fail');
     assert.equal(
       unknown.detail,
@@ -195,24 +195,24 @@ describe('git profile checks against GitHub without an account', () => {
     const host = createFakeHost({
       [OCTO_KEYS]: { body: [{ key: 'ssh-ed25519 AAAAother x' }] },
     });
-    await addDefault(t, { githubUser: 'octo' });
-    const missing = await checkProfile(depsOf(t, host), 'default');
+    const { id } = await addDefault(t, { githubUser: 'octo' });
+    const missing = await checkProfile(depsOf(t, host), id);
     assert.equal(missing.status, 'fail');
     assert.match(
       missing.detail,
       /^key not on that account: github\.com user octo lists no such SSH signing key\. .*settings\/ssh\/new, as a Signing Key/
     );
 
-    await t.services.git.updateProfile('default', { githubUser: 'nobody' });
-    const nobody = await checkProfile(depsOf(t, host), 'default');
+    await t.services.git.updateProfile(id, { githubUser: 'nobody' });
+    const nobody = await checkProfile(depsOf(t, host), id);
     assert.equal(nobody.status, 'fail');
     assert.match(nobody.detail, /github\.com has no user nobody/);
 
-    await t.services.git.updateProfile('default', {
+    await t.services.git.updateProfile(id, {
       githubUser: null,
       userEmail: 'gone@users.noreply.github.com',
     });
-    const renamed = await checkProfile(depsOf(t, host), 'default');
+    const renamed = await checkProfile(depsOf(t, host), id);
     assert.match(renamed.detail, /noreply email names no current user/);
   });
 
@@ -222,23 +222,23 @@ describe('git profile checks against GitHub without an account', () => {
     const host = createFakeHost({ [OCTO_KEYS]: () => ({ body: keys }) });
     const clock = { now: NOW };
     const deps = depsOf(t, host, clock);
-    await addDefault(t, { githubUser: 'octo' });
+    const { id } = await addDefault(t, { githubUser: 'octo' });
 
-    const missing = await checkProfile(deps, 'default');
+    const missing = await checkProfile(deps, id);
     assert.equal(missing.status, 'fail');
     keys = [{ key: KEY }];
-    const added = await checkProfile(deps, 'default');
+    const added = await checkProfile(deps, id);
     assert.equal(added.status, 'ok', 'a key just added shows at once');
     assert.equal(host.calls.length, 2);
 
     clock.now += KEY_CACHE_MS - 1;
-    const cached = await checkProfile(deps, 'default');
+    const cached = await checkProfile(deps, id);
     assert.equal(cached.status, 'ok');
     assert.equal(host.calls.length, 2, 'no request while the listing is fresh');
 
     clock.now += 1;
     keys = [];
-    const removed = await checkProfile(deps, 'default');
+    const removed = await checkProfile(deps, id);
     assert.equal(removed.status, 'fail');
     assert.equal(host.calls.length, 3);
   });
@@ -258,16 +258,16 @@ describe('git profile checks against GitHub without an account', () => {
     const host = createFakeHost({ [OCTO_KEYS]: () => answer });
     const clock = { now: NOW };
     const deps = depsOf(t, host, clock);
-    await addDefault(t, { githubUser: 'octo' });
+    const { id } = await addDefault(t, { githubUser: 'octo' });
 
-    const limited = await checkProfile(deps, 'default');
+    const limited = await checkProfile(deps, id);
     assert.equal(limited.status, 'warn');
     assert.match(
       limited.detail,
       /^can't check now: github\.com .* until 2026-12-18 12:10 UTC/
     );
     clock.now += 5 * 60_000;
-    const waiting = await checkProfile(deps, 'default');
+    const waiting = await checkProfile(deps, id);
     assert.equal(waiting.status, 'warn');
     assert.equal(host.calls.length, 1, 'no request before the reset');
 
@@ -280,9 +280,9 @@ describe('git profile checks against GitHub without an account', () => {
         'x-ratelimit-reset': String(reset + 3600),
       },
     };
-    const last = await checkProfile(deps, 'default');
+    const last = await checkProfile(deps, id);
     assert.equal(last.status, 'fail', 'the last request still answers');
-    const next = await checkProfile(deps, 'default');
+    const next = await checkProfile(deps, id);
     assert.equal(next.status, 'warn', 'and the one after waits');
     assert.equal(host.calls.length, 2);
 
@@ -292,11 +292,11 @@ describe('git profile checks against GitHub without an account', () => {
       body: { message: 'slow down' },
       headers: { 'retry-after': '30' },
     };
-    const throttled = await checkProfile(deps, 'default');
+    const throttled = await checkProfile(deps, id);
     assert.equal(throttled.status, 'warn');
     assert.equal(host.calls.length, 3);
     clock.now += 29_000;
-    await checkProfile(deps, 'default');
+    await checkProfile(deps, id);
     assert.equal(host.calls.length, 3, 'retry-after is honoured');
     clock.now += 1000;
     answer = {
@@ -304,22 +304,22 @@ describe('git profile checks against GitHub without an account', () => {
       body: { message: 'You have exceeded a secondary rate limit.' },
       headers: {},
     };
-    const secondary = await checkProfile(deps, 'default');
+    const secondary = await checkProfile(deps, id);
     assert.equal(secondary.status, 'warn', 'a limit named only in the message');
     assert.equal(host.calls.length, 4);
     clock.now += 59_000;
-    await checkProfile(deps, 'default');
+    await checkProfile(deps, id);
     assert.equal(host.calls.length, 4, 'waits a minute when it says no time');
   });
 
   it('cannot check when GitHub does not answer, without failing the profile', async () => {
     await using t = await createTestServices();
-    await addDefault(t, { githubUser: 'octo' });
+    const { id } = await addDefault(t, { githubUser: 'octo' });
     const deps = depsOf(t, {
       calls: [],
       fetch: () => Promise.reject(new Error('getaddrinfo ENOTFOUND')),
     });
-    const check = await checkProfile(deps, 'default');
+    const check = await checkProfile(deps, id);
     assert.equal(check.status, 'warn');
     assert.match(
       check.detail,
@@ -344,23 +344,23 @@ describe('git profile checks with an account', () => {
       appId: '12',
       secret: 'pem',
     });
-    await addDefault(t, {
+    const { id } = await addDefault(t, {
       accountId: app.id,
       userEmail: '1+other@users.noreply.github.com',
     });
-    const unnamed = await checkProfile(depsOf(t, host), 'default');
+    const unnamed = await checkProfile(depsOf(t, host), id);
     assert.equal(unnamed.status, 'info');
     assert.match(
       unnamed.detail,
       /account app is a GitHub App, not a user.*--github-user <login>\)$/
     );
 
-    await t.services.git.updateProfile('default', { githubUser: 'octo' });
-    const named = await checkProfile(depsOf(t, host), 'default');
+    await t.services.git.updateProfile(id, { githubUser: 'octo' });
+    const named = await checkProfile(depsOf(t, host), id);
     assert.equal(named.status, 'ok', named.detail);
     assert.match(named.detail, /^verified: github\.example\.com user octo/);
 
-    await t.services.git.updateProfile('default', { githubUser: 'private' });
+    await t.services.git.updateProfile(id, { githubUser: 'private' });
     const hidden = await checkProfile(
       depsOf(
         t,
@@ -369,7 +369,7 @@ describe('git profile checks with an account', () => {
             { status: 401, body: { message: 'Requires authentication' } },
         })
       ),
-      'default'
+      id
     );
     assert.equal(hidden.status, 'info', 'a host that lists keys only to users');
     assert.equal(
@@ -384,7 +384,7 @@ describe('git profile checks with an account', () => {
             { status: 403, body: { message: 'Forbidden' } },
         })
       ),
-      'default'
+      id
     );
     assert.equal(forbidden.status, 'info', 'a 403 that is no rate limit');
     assert.match(forbidden.detail, /\(HTTP 403: Forbidden\)/);
@@ -399,8 +399,8 @@ describe('git profile checks with an account', () => {
       method: 'ssh',
       secret: 'k',
     });
-    await addDefault(t, { accountId: ssh.id });
-    const check = await checkProfile(depsOf(t, createFakeHost({})), 'default');
+    const { id } = await addDefault(t, { accountId: ssh.id });
+    const check = await checkProfile(depsOf(t, createFakeHost({})), id);
     assert.equal(check.status, 'info');
     assert.match(
       check.detail,
@@ -418,11 +418,11 @@ describe('git profile checks with an account', () => {
       method: 'token',
       secret: 'github_pat_bot',
     });
-    await addDefault(t, {
+    const { id } = await addDefault(t, {
       accountId: token.id,
       userEmail: 'octo@users.noreply.github.com',
     });
-    const check = await checkProfile(depsOf(t, host), 'default');
+    const check = await checkProfile(depsOf(t, host), id);
     assert.equal(check.status, 'ok', check.detail);
     assert.deepEqual(
       host.calls.map(call => call.url),
@@ -448,8 +448,11 @@ describe('git profile checks with an account', () => {
       method: 'token',
       secret: 'glpat',
     });
-    await addDefault(t, { accountId: lab.id, githubUser: 'ignored' });
-    const check = await checkProfile(depsOf(t, host), 'default');
+    const { id } = await addDefault(t, {
+      accountId: lab.id,
+      githubUser: 'ignored',
+    });
+    const check = await checkProfile(depsOf(t, host), id);
     assert.equal(check.status, 'fail');
     assert.match(check.detail, /gitlab\.example\.com user octo lists no such/);
     assert.doesNotMatch(check.detail, /settings\/ssh/);
@@ -465,8 +468,8 @@ describe('git profile checks with an account', () => {
       method: 'ssh',
       secret: 'k',
     });
-    await t.services.git.updateProfile('default', { accountId: ssh.id });
-    const nameless = await checkProfile(depsOf(t, host), 'default');
+    await t.services.git.updateProfile(id, { accountId: ssh.id });
+    const nameless = await checkProfile(depsOf(t, host), id);
     assert.equal(nameless.status, 'info');
     assert.match(
       nameless.detail,
@@ -485,8 +488,14 @@ describe('git profile checks stored before a profile could name a GitHub user', 
 
   it('shows a profile nothing can check as info in doctor, whatever an older check stored', async () => {
     await using t = await createTestServices();
-    const profile = /** @type {{ id: string }} */ (await addDefault(t));
-    await t.services.git.recordProfileCheck(profile.id, STALE);
+    const profile = /** @type {{ id: string, updatedAt: number }} */ (
+      await addDefault(t)
+    );
+    await t.services.git.recordProfileCheck(
+      profile.id,
+      profile.updatedAt,
+      STALE
+    );
     const checks = await doctorChecks(t.services, NOW);
     const check = checks.find(item => item.id === 'git-profile-default');
     assert.equal(check?.status, 'info');

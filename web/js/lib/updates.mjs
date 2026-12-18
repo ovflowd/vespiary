@@ -112,3 +112,5 @@ export const needsUpdate = node =>
   Boolean(node.request) ||
   listedItems(node).length > 0 ||
   hasSystemPackages(node);
+
+export const INSTALL_HELPER = 'sudo vespiary install system-updates';

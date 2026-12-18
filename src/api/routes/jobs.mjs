@@ -6,8 +6,10 @@ import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { pushJob } from '#executor/push-job.mjs';
 import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   requireAdmin,
@@ -88,7 +90,7 @@ export const tailQuery = z.object({
 const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
   const { jobs } = ctx.services;
   const source = await jobFileSource(ctx, jobId, kind);
-  const initial = await source.tail(tail);
+  const initial = await source.tail(tail, true);
   const holds = await accessHolds(ctx.services, authOf(request));
   const stream = openSse(request, reply, { streams: ctx.streams });
 
@@ -115,7 +117,9 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
       return;
     }
 
-    const chunk = await source.from(offset);
+    const job = await jobs.get(jobId);
+    const finished = FINISHED.has(job.state);
+    const chunk = await source.from(offset, finished);
 
     offset = chunk.offset ?? offset;
 
@@ -125,9 +129,7 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
       return;
     }
 
-    const job = await jobs.get(jobId);
-
-    if (FINISHED.has(job.state)) {
+    if (finished) {
       stream.send({ event: 'end', data: { state: job.state } });
       stream.close();
     }
@@ -198,11 +200,17 @@ const deleteJob = async (ctx, request) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted jobs
+ * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string}>} The deleted jobs
  */
 const deleteJobs = async (ctx, request) => {
   const body = validate(removeSchema, request.body, 'body');
-  const result = await ctx.services.jobs.remove(body, actorOf(request));
+  if (body.preview) {
+    return ctx.services.jobs.preview(body);
+  }
+
+  const result = await ctx.services.jobs.remove(body, actorOf(request), {
+    idOnly: true,
+  });
 
   await audit(ctx.services, request, {
     action: 'jobs.delete',
@@ -424,6 +432,35 @@ const ownJob = requireReadOrOwnJob();
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/jobs/:id/push',
+    preHandler: requireAdmin(),
+    /**
+     * Publishes one saved branch with the project's current account.
+     *
+     * @param {RouteContext} ctx - Daemon
+     * @param {FastifyRequest} request - Job id and actor
+     * @returns {Promise<import('#services/types.d.ts').Job>} Updated job
+     */
+    async handler(ctx, request) {
+      const { id } = validate(idParams, request.params, 'params');
+      let job;
+      try {
+        job = await pushJob(ctx, id);
+      } catch (error) {
+        const reason = scrubText(/** @type {Error} */ (error).message);
+        await audit(ctx.services, request, {
+          action: 'job.push.failed',
+          target: id,
+          data: { reason },
+        });
+        throw error;
+      }
+      await audit(ctx.services, request, { action: 'job.push', target: id });
+      return job;
+    },
+  },
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',

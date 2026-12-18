@@ -5,7 +5,7 @@ import { defaultSettings } from '#config/settings.mjs';
 import { createMlxAdapter } from '#providers/local/index.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
-import { providerLimits } from '../leasing.mjs';
+import { nodeAvailability, providerLimits } from '../leasing.mjs';
 import { chooseModel } from '../prepare.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -38,6 +38,39 @@ const jobOf = provider =>
   );
 
 describe('local model routing', () => {
+  it('reports missing CLIs and stopped runtimes even with no satellite fallback policy', async () => {
+    const settings = defaultSettings();
+    const runtime = /** @type {ExecutorRuntime} */ (
+      /** @type {unknown} */ ({
+        paths: { home: 'unused' },
+        ctx: {
+          config: { cluster: { mode: 'satellite' } },
+          services: {
+            settings: {
+              get: async (/** @type {keyof Settings} */ key) => settings[key],
+            },
+            accounts: { list: async () => [] },
+          },
+        },
+        detector: {
+          status: async (/** @type {string} */ id) => ({
+            detected: {
+              installed: id !== 'codex',
+              local: id === 'ollama' ? { running: false } : undefined,
+            },
+            login: { authenticated: null },
+          }),
+        },
+      })
+    );
+    const report = await nodeAvailability(runtime);
+    assert.equal(report?.ollama, 'is unavailable');
+    if (process.platform !== 'darwin') {
+      assert.equal(report?.codex, 'is unavailable');
+      assert.equal(report?.claude, undefined);
+    }
+  });
+
   it('leases no job of a local provider the node cannot run', async () => {
     const providers = defaultSettings().providers;
     const linux = await providerLimits(runtimeWith(providers), {

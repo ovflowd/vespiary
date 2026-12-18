@@ -1,3 +1,5 @@
+import { claudeBlocks, claudeFailed } from '#web/lib/provider-lines.mjs';
+
 import { claudeRateLimitWindow } from '../usage-windows.mjs';
 import {
   messageUsageFields,
@@ -17,7 +19,7 @@ import {
  */
 const parseAssistant = message => {
   /** @type {any[]} */
-  const blocks = Array.isArray(message.content) ? message.content : [];
+  const blocks = claudeBlocks(message);
   const text = blocks
     .filter(block => block?.type === 'text')
     .map(block => String(block.text ?? ''))
@@ -55,9 +57,7 @@ const parseResult = result => {
   const event = {
     type: 'result',
     text: typeof result.result === 'string' ? result.result : '',
-    isError:
-      result.is_error === true ||
-      (typeof result.subtype === 'string' && result.subtype !== 'success'),
+    isError: claudeFailed(result),
     sessionId: result.session_id,
   };
   const usage = runTotalUsage(result);

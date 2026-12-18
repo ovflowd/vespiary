@@ -60,6 +60,7 @@ export interface JobState {
   workspace: Workspace | null;
   guard: GuardSnapshot | null;
   push: boolean;
+  localBranches?: boolean;
   tokenId: string | null;
   /** Written with credentials (MCP config): removed at the end. */
   secretFiles: string[];
@@ -219,6 +220,7 @@ export interface LaunchSpecInput {
 }
 
 export interface AgentEnvInput {
+  workspace: Pick<Workspace, 'root' | 'isGit'>;
   jobId: string;
   project: Project;
   endpoint: AgentEndpoint | null;

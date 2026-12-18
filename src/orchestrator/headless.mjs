@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import {
   newestWindows,
   observed,
@@ -140,17 +142,28 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
  *
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it could not start
- * @param {string} command - The program, for the error message
+ * @param {{command:string, env:NodeJS.ProcessEnv}} invocation - Spawn target
+ * @param {string} cwd - Working directory
  * @returns {Promise<number | null>} The exit code; null when it could not start
  * or was killed by a signal
  */
-const exited = async (child, turn, command) => {
+const exited = async (child, turn, { command, env }, cwd) => {
   try {
     const [code] = await once(child, 'close');
 
     return code;
   } catch (error) {
-    turn.error = `cannot start ${command}: ${/** @type {Error} */ (error).message}`;
+    turn.error = cliMissing(
+      {
+        code: null,
+        errorCode: /** @type {NodeJS.ErrnoException} */ (error).code,
+      },
+      command,
+      env,
+      cwd
+    )
+      ? missingCliMessage(command)
+      : `cannot start ${command}: ${/** @type {Error} */ (error).message}`;
 
     return null;
   }
@@ -202,7 +215,7 @@ export const runHeadlessTurn = async ({
     windows: [],
   };
   const release = enforceLimits(child, turn, { timeoutMs, signal });
-  const exit = exited(child, turn, invocation.command);
+  const exit = exited(child, turn, invocation, cwd);
   collectOutput(child, turn, parseLine);
   child.stdin?.on('error', () => {});
   child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);
@@ -210,6 +223,9 @@ export const runHeadlessTurn = async ({
   release();
   const written = await readWrittenWindows(adapter ?? null, invocation.env);
 
+  if (cliMissing({ code: exitCode }, invocation.command, invocation.env, cwd)) {
+    turn.error = missingCliMessage(invocation.command);
+  }
   if (exitCode !== 0 && !turn.error) {
     turn.error =
       turn.stderr.trim().split('\n').at(-1) || `exit code ${exitCode}`;
@@ -220,7 +236,9 @@ export const runHeadlessTurn = async ({
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),
-    error: turn.error,
+    error: turn.error
+      ? scrubText(turn.error, Infinity, invocation.env?.VESPIARY_TOKEN)
+      : null,
     windows: newestWindows(turn.windows, written),
   };
 };

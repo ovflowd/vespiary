@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { renderer } from '../../../__tests__/nodes.mjs';
+
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
   location: { hash: '#/queue' },
@@ -9,34 +11,9 @@ globalThis.window = /** @type {any} */ ({
 });
 const { JobRow } = await import('../job-row.mjs');
 
-/**
- * Renders function components (not DOM elements) down to elements, enough to
- * read text and classes.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any} The node with its function components called
- */
-const expand = node => {
-  if (node === null || typeof node !== 'object') {
-    return node;
-  }
-
-  if (Array.isArray(node)) {
-    return node.map(expand);
-  }
-
-  if (
-    typeof node.type === 'function' &&
-    ['JobTitle', 'PriorityBadge'].includes(node.type.name)
-  ) {
-    return expand(node.type(node.props));
-  }
-
-  return {
-    ...node,
-    props: { ...node.props, children: expand(node.props?.children) },
-  };
-};
+const expand = renderer(type =>
+  ['JobTitle', 'PriorityBadge'].includes(type.name)
+);
 
 /**
  * Every text piece of a tree.

@@ -6,6 +6,7 @@ import { ActionButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { PriorityButton } from './job-priority.mjs';
+import { JobModelButton } from './model-picker.mjs';
 import { RowActions } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -121,6 +122,47 @@ const JobButton = ({
  */
 
 /**
+ * Older local jobs have a commit but no explicit skip reason.
+ *
+ * @param {any} job - Job in the queue or on its own page
+ * @returns {boolean} Whether to offer a one-time push
+ */
+const canPush = job =>
+  isAdmin() &&
+  job.state === 'succeeded' &&
+  job.mode === 'rw' &&
+  job.branch &&
+  job.metadata?.pushed === false &&
+  job.metadata.commit &&
+  job.metadata.commits > 0 &&
+  !('sourceWrite' in job.metadata) &&
+  !job.metadata.sourceWriteError;
+
+/**
+ * Pushes the saved commit and refreshes the job after either outcome.
+ *
+ * @param {JobActionsProps} props - The job and refresh callback
+ * @returns {Markup} The push action when available
+ */
+const PushBranch = ({ job, reload }) => {
+  if (!canPush(job)) {
+    return null;
+  }
+  /** Publishes one branch without changing the project's setting. */
+  const push = async () => {
+    try {
+      await api.post(`/jobs/${encodeURIComponent(job.id)}/push`, {});
+      toast('Branch pushed.', 'ok');
+    } finally {
+      reload();
+    }
+  };
+  return html`<${JobButton} label="Push branch" onClick=${push}
+    >Push branch<//
+  >`;
+};
+
+/**
  * Queue controls for one job; which ones show depends on its state. Those
  * the signed-in person may not take say why; deleting, an owner's, shows to
  * owners only.
@@ -174,6 +216,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
   const finished = FINISHED.has(job.state);
 
   return html`<${RowActions}>
+    <${PushBranch} job=${job} reload=${reload} />
     ${
       queued
         ? MOVES.map(
@@ -189,6 +232,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
           )
         : null
     }
+    ${queued ? html`<${JobModelButton} job=${job} reload=${reload} denied=${denied} />` : null}
     ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} reload=${reload} denied=${denied} />` : null}
     ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}><${Icon} name="pause" />Park<//>` : null}
     ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}><${Icon} name="play" />Resume<//>` : null}

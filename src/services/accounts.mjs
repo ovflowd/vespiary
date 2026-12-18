@@ -503,9 +503,10 @@ const registerTester = ({ testers }, provider, tester) => {
  *
  * @param {AccountsDeps} deps - The store, clock, secrets service and testers
  * @param {string} id - The account id
+ * @param {string} [stage] - Private home for a pending CLI login
  * @returns {Promise<{ ok: boolean, detail?: string }>} The test's outcome
  */
-const test = async (deps, id) => {
+const test = async (deps, id, stage) => {
   const row = await getRow(deps, id);
   const account = await toAccount(deps, row);
   const tester = deps.testers.get(account.provider);
@@ -520,6 +521,7 @@ const test = async (deps, id) => {
   return verify(deps, account, tester, {
     value: secretValue,
     revision: row.credential_revision,
+    stage,
   });
 };
 
