@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { conflict, notFound } from '#core/errors.mjs';
 import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
+import { JOB_LOG_FILE } from '#core/paths.mjs';
 
 import {
   CLEAR_EVENT_IDS,
@@ -236,18 +237,19 @@ const readOutput = async (deps, id, options = {}) => {
 };
 
 /**
- * The last lines of a job's stderr log.
+ * The last lines of one of a job's logs: its output, stderr or setup.
  *
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
+ * @param {keyof typeof JOB_LOG_FILE} kind - Which log
  * @param {{ tail?: number }} [options] - How many lines
  * @returns {ReturnType<typeof readTailOrGzipped>} The lines
  */
-const readLog = async (deps, id, options = {}) => {
+const readFile = async (deps, id, kind, options = {}) => {
   await get(deps, id);
 
   return readTailOrGzipped(
-    deps.paths.job(id).stderr,
+    deps.paths.job(id)[JOB_LOG_FILE[kind]],
     options.tail ?? OUTPUT_TAIL_LINES
   );
 };
@@ -537,7 +539,7 @@ export const createJobsService = (deps, { projects }) =>
       counts,
       files,
       readOutput,
-      readLog,
+      readFile,
       readResult,
       progress,
       unacked,

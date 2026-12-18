@@ -40,6 +40,14 @@ const safeSegment = value => {
 };
 
 /**
+ * The job file each log kind the API serves reads: the agent's output, its
+ * stderr, and the project's setup command.
+ */
+export const JOB_LOG_FILE = Object.freeze(
+  /** @type {const} */ ({ output: 'output', log: 'stderr', setup: 'setup' })
+);
+
+/**
  * The files a job writes in its own directory.
  *
  * @param {string} dir - The job directory
@@ -50,6 +58,7 @@ const jobPaths = dir => ({
   prompt: join(dir, 'prompt.md'),
   output: join(dir, 'output.jsonl'),
   stderr: join(dir, 'stderr.log'),
+  setup: join(dir, 'setup.log'),
   result: join(dir, 'result.md'),
   status: join(dir, 'status.json'),
   pidfile: join(dir, 'pid'),

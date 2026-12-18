@@ -2,6 +2,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
+import { LongValue } from '../long-value.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -9,7 +10,7 @@ import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
 export default {
   title: 'Actions/CopyButton',
   component: CopyButton,
-  subcomponents: { CopyCommand, CopyValue, SecretOnce },
+  subcomponents: { CopyCommand, CopyValue, SecretOnce, LongValue },
   args: { text: 'vespiary status' },
 };
 
@@ -28,6 +29,38 @@ export const WithName = {
         name: 'Copy fix for polkit rule',
       })
     ).toHaveTextContent('Copy');
+  },
+};
+
+/** @type {StoryObj<typeof CopyButton>} */
+export const Compact = {
+  args: { compact: true, label: 'Copy job id', name: 'Copy job id j_01ma29' },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', {
+        name: 'Copy job id j_01ma29',
+      })
+    ).toBeVisible();
+  },
+};
+
+/**
+ * A long path on one line: its start gives way, its last segment stays.
+ *
+ * @type {StoryObj<typeof CopyButton>}
+ */
+export const LongPath = {
+  render: () =>
+    html`<div style="max-width: 18rem">
+      <${LongValue}
+        value="/var/lib/vespiary/worktrees/acme-web/j_01ma29xsncq7zacrbqwq90"
+        label="worktree path"
+      />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', { name: 'Copy worktree path' })
+    ).toBeVisible();
   },
 };
 

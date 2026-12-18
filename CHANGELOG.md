@@ -160,6 +160,18 @@ Each release's notes are its section of this file (see
   to the Projects page's import dialog. The sidebar footer is compact: the node with its version
   linked to the release, the person's initials, and icon buttons for the theme and signing out.
 
+- The project's setup command now writes to its own log, `setup.log`, with the command, its exit
+  code and how long it took, instead of the agent's stderr. The Job page shows it in a Setup tab,
+  `GET /api/v1/jobs/:id/setup` and `vespiary jobs logs <id> --setup` read it, and Stderr holds
+  only the agent's. Older jobs keep their setup output in Stderr. The Job page also shows the
+  node by name, keeps branch and worktree on one line with a copy button, says when a finished
+  job recorded no CPU samples, and opens the prompt from a card that shows its first line.
+- Codex jobs and the headless Codex orchestrator run `codex exec` with
+  `-c approval_policy="never"`, after `providers.codex.extraArgs`, which also lose any
+  `-a`/`--ask-for-approval`. `codex exec` cannot ask anyone, so a profile or `config.toml` that
+  asked for approval made it reject every request; Vespiary's own approvals and the sandbox gate
+  jobs.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

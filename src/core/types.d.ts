@@ -112,6 +112,7 @@ export interface JobPaths {
   prompt: string;
   output: string;
   stderr: string;
+  setup: string;
   result: string;
   status: string;
   pidfile: string;

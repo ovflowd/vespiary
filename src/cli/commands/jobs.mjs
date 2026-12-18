@@ -19,7 +19,7 @@ import { JOB_ID } from './queue-changes.mjs';
 /** @import { Client, CommandContext, Io } from '../types.d.ts' */
 
 /**
- * Prints a job's output or stderr log, or follows it.
+ * Prints a job's output, stderr or setup log, or follows it.
  *
  * @param {CommandContext} ctx - The command context
  * @param {string} id - The job
@@ -27,7 +27,13 @@ import { JOB_ID } from './queue-changes.mjs';
  */
 const printLogs = async (ctx, id) => {
   const client = await ctx.client();
-  const kind = ctx.opts.stderr ? 'log' : 'output';
+  let kind = 'output';
+  if (ctx.opts.stderr) {
+    kind = 'log';
+  } else if (ctx.opts.setup) {
+    kind = 'setup';
+  }
+
   const tail = ctx.opts.tail ?? DEFAULT_LOG_TAIL;
   const path = `/jobs/${enc(id)}/${kind}`;
 
@@ -245,6 +251,10 @@ const registerOutput = (io, jobs) => {
     .option(
       '--stderr',
       "the agent's stderr log instead of its JSON output stream"
+    )
+    .option(
+      '--setup',
+      "the project's setup command's log instead of the agent's output"
     )
     .option(
       '-n, --tail <lines>',

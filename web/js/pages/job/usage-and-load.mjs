@@ -40,13 +40,15 @@ const TokenTotals = ({ totals, byModel }) =>
 /**
  * CPU and memory charts of a job's run.
  *
- * @param {{ points: any[] }} props - Samples of GET /jobs/:id/samples, oldest
- * first
+ * @param {{ points: any[], active: boolean }} props - Samples of
+ * GET /jobs/:id/samples, oldest first, and whether the job is active
  * @returns {Markup} The charts and the latest figures
  */
-const LoadCharts = ({ points }) => {
+export const LoadCharts = ({ points, active }) => {
   if (points.length < 2) {
-    return html`<p class="muted small">Samples appear while the job runs.</p>`;
+    return html`<p class="muted small">
+      ${active ? 'Samples appear while the job runs.' : 'No samples were recorded.'}
+    </p>`;
   }
 
   const last = points.at(-1);
@@ -93,15 +95,34 @@ export const UsageAndLoad = ({ jobId, active }) => {
     { intervalMs }
   );
   const totals = usage.data?.totals;
+  let tokens = null;
+  if (totals) {
+    tokens = html`<${TokenTotals}
+      totals=${totals}
+      byModel=${usage.data?.byModel ?? []}
+    />`;
+  } else if (!usage.error) {
+    tokens = html`<${Loading} />`;
+  }
 
-  return html`<div class="grid pair">
+  let load = null;
+  if (samples.data) {
+    load = html`<${LoadCharts}
+      points=${samples.data.samples ?? []}
+      active=${active}
+    />`;
+  } else if (!samples.error) {
+    load = html`<${Loading} />`;
+  }
+
+  return html`<div class="grid pair top">
     <${Card} title="Tokens">
       <${ErrorNotice} error=${usage.error} />
-      ${totals ? html`<${TokenTotals} totals=${totals} byModel=${usage.data?.byModel ?? []} />` : html`<${Loading} />`}
+      ${tokens}
     <//>
     <${Card} title="CPU and memory">
       <${ErrorNotice} error=${samples.error} />
-      <${LoadCharts} points=${samples.data?.samples ?? []} />
+      ${load}
     <//>
   </div>`;
 };

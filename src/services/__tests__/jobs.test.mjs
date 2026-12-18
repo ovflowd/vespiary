@@ -26,11 +26,14 @@ for (const driver of DRIVERS) {
       await mkdir(files.dir, { recursive: true });
       await writeFile(files.output, '{"type":"text"}\n{"type":"usage"}\n');
       await writeFile(files.stderr, 'warn\n');
+      await writeFile(files.setup, '[vespiary] setup: npm ci\n');
       await writeFile(files.result, '# Done\n');
       const output = await t.services.jobs.readOutput(job.id, { tail: 1 });
       assert.equal(output.text, '{"type":"usage"}\n');
-      const log = await t.services.jobs.readLog(job.id);
+      const log = await t.services.jobs.readFile(job.id, 'log');
       assert.equal(log.text, 'warn\n');
+      const setup = await t.services.jobs.readFile(job.id, 'setup');
+      assert.equal(setup.text, '[vespiary] setup: npm ci\n');
       const result = await t.services.jobs.readResult(job.id);
       assert.equal(result, '# Done\n');
       await assert.rejects(t.services.jobs.readResult('j_missing'), {

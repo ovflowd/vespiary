@@ -1,4 +1,6 @@
-import { FAILURE_TAIL } from './constants.mjs';
+import { readTail } from '#core/fs.mjs';
+
+import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
 /** @import { JobStatus, TrackedJob } from './types.d.ts' */
 
@@ -56,7 +58,8 @@ const describeExit = (status, tail) => {
  * @param {TrackedJob} item - The job
  * @param {JobStatus | null} status - Its status, or null when the wrapper died
  * without one
- * @param {string} stderrTail - The end of the agent's stderr
+ * @param {string} stderrTail - The end of the agent's stderr, or of the setup
+ * log when setup failed
  * @returns {string} The failure
  */
 export const describeFailure = (item, status, stderrTail) => {
@@ -75,8 +78,52 @@ export const describeFailure = (item, status, stderrTail) => {
   }
 
   if (status.reason === 'setup-error') {
-    return `${status.error ?? 'the setup command failed'}${withTail}`;
+    const said = shortTail(
+      stderrTail
+        .split('\n')
+        .filter(line => !line.startsWith('[vespiary] '))
+        .join('\n')
+    );
+
+    return `${status.error ?? 'the setup command failed'}${said ? `: ${said}` : ''}`;
   }
 
   return describeExit(status, tail);
+};
+
+/**
+ * The last lines of a log, as much as a failure quotes.
+ *
+ * @param {string} path - The log
+ * @returns {Promise<{ text: string }>} Its last lines
+ */
+const tail = path =>
+  readTail(path, STDERR_TAIL.lines, { maxBytes: STDERR_TAIL.maxBytes });
+
+/**
+ * The end of the log a failure quotes: the setup log when setup failed, or
+ * when the wrapper died without a status before setup finished, else the
+ * agent's stderr.
+ *
+ * @param {{ setup: string, stderr: string }} files - The job's files
+ * @param {JobStatus | null} status - Its status, or null when the wrapper died
+ * without one
+ * @returns {Promise<{ text: string }>} The log's last lines
+ */
+export const failureLog = async (files, status) => {
+  if (status?.reason === 'setup-error') {
+    return tail(files.setup);
+  }
+
+  if (status === null) {
+    const setup = await tail(files.setup);
+    const last = setup.text.trimEnd().split('\n').at(-1) ?? '';
+    const finished =
+      last.startsWith('[vespiary] ') && !last.startsWith('[vespiary] setup: ');
+    if (last && !finished) {
+      return setup;
+    }
+  }
+
+  return tail(files.stderr);
 };

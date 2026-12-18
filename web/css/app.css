@@ -2914,3 +2914,198 @@ svg.brand-icon {
 .integration-group + .integration-group {
   margin-top: 0.75rem;
 }
+
+/* Job page (pages/job.mjs). The title, then one line with the breadcrumb
+   and the id on the left and the state and actions on the right, centred on
+   each other so the chip, badge and buttons share a line. */
+.page-header.job-header {
+  display: block;
+}
+.job-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 0.4rem;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--muted);
+}
+.breadcrumb-sep {
+  color: var(--muted);
+}
+.job-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.job-header-actions > .badge {
+  margin-inline-end: 0;
+}
+/* An id with its copy button, as one chip. */
+.id-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--control-sm);
+  padding-inline-start: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.id-chip > code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  background: none;
+}
+.id-chip > button.copy-compact {
+  height: calc(var(--control-sm) - 2px);
+  min-height: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+/* A copy button that shows only its icon, beside a value in a line of
+   text. */
+button.copy-compact {
+  flex: none;
+  width: var(--control-sm);
+  min-width: var(--control-sm);
+  padding: 0;
+  color: var(--muted);
+}
+button.copy-compact:hover {
+  color: var(--text);
+}
+
+/* A long path or branch on one line: the start gives way to an ellipsis,
+   the end stays in view (components/long-value.mjs). */
+.long-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.long-value-text {
+  display: flex;
+  min-width: 0;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.875em;
+  user-select: text;
+}
+/* The start keeps room for its ellipsis, so a cut value always shows one. */
+.long-value-start {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.long-value-end {
+  flex: none;
+  max-width: calc(100% - 3ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.long-value-end:only-child {
+  max-width: 100%;
+}
+/* Small enough to keep the line as tall as the text beside it. */
+.long-value > button.copy-compact {
+  width: 1.6rem;
+  min-width: 1.6rem;
+  height: 1.5rem;
+  min-height: 0;
+}
+/* A value with a note after it, such as a branch and its base. */
+.value-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.4rem;
+  min-width: 0;
+}
+
+/* Cards side by side keep their own heights, top-aligned, instead of the
+   shorter one stretching into an empty box. */
+.grid.pair.top {
+  align-items: start;
+}
+
+/* A card that opens and closes, such as a job's prompt: its summary reads
+   as the card's header, with a chevron and, while closed, the first line of
+   what it holds. The focus ring goes round the card, not the full-width
+   summary line. */
+details.disclosure-card {
+  padding: 0;
+}
+details.disclosure-card > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+details.disclosure-card > summary::-webkit-details-marker {
+  display: none;
+}
+details.disclosure-card > summary:focus-visible {
+  outline: none;
+}
+details.disclosure-card:has(> summary:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+details.disclosure-card > summary > svg.icon {
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+details.disclosure-card[open] > summary > svg.icon {
+  transform: none;
+}
+.disclosure-title {
+  flex: none;
+  font-weight: 700;
+}
+details.disclosure-card[open] > summary {
+  padding-bottom: 0.75rem;
+}
+.disclosure-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+details.disclosure-card[open] > summary > .disclosure-preview {
+  display: none;
+}
+details.disclosure-card > :not(summary) {
+  margin: 0 1.1rem 1rem;
+}
+
+/* A job file's tab with nothing in it. */
+.log-empty {
+  margin: 0;
+  padding: 1rem 0 0.25rem;
+}

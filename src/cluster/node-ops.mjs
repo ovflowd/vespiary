@@ -1,5 +1,6 @@
 import { notFound } from '#core/errors.mjs';
 import { pathExists, readFrom, readTailOrGzipped } from '#core/fs.mjs';
+import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { VERSION } from '#core/version.mjs';
 import { nodeJanitorOps } from '#janitor/registry.mjs';
 import { nodeCiOps } from '#runners/github/node-ops.mjs';
@@ -8,7 +9,7 @@ import { TUNNEL_LOG_BYTES } from './constants.mjs';
 import { nodeFileShare } from './files/node.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { TunnelHandlers } from './types.d.ts' */
+/** @import { JobFileKind, TunnelHandlers } from './types.d.ts' */
 
 /** Lines a `logs` call returns when it names neither a tail nor an offset. */
 const DEFAULT_TAIL = 200;
@@ -77,13 +78,13 @@ export const createNodeOps = ctx => {
      * The tail of a job file, or what was appended since an offset. Only
      * jobs whose folder exists here, that is jobs this node ran.
      *
-     * @param {{ jobId: string, kind: 'output' | 'log', tail?: number, offset?: number }}
+     * @param {{ jobId: string, kind: JobFileKind, tail?: number, offset?: number }}
      * params - The job, which file, and a tail or an offset
      * @returns {Promise<object>} The text, with the file size or new offset
      */
     async logs(params) {
       const files = ctx.paths.job(params.jobId);
-      const path = params.kind === 'output' ? files.output : files.stderr;
+      const path = files[JOB_LOG_FILE[params.kind]];
       const known = await pathExists(files.dir);
 
       if (!known) {

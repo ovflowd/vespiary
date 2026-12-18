@@ -9,20 +9,27 @@ import { ADMIN, READ, READ_OR_OWN_JOB } from '../roles.mjs';
 
 const OWN_JOB = "A job's own `agent` token may read it too.";
 
+const JOB_FILE_IDS = {
+  output: 'getJobOutput',
+  log: 'getJobLog',
+  setup: 'getJobSetupLog',
+};
+
 /**
- * The output and the log share their shape.
+ * The output and the logs share their shape.
  *
- * @param {'output' | 'log'} file - Which file
+ * @param {'output' | 'log' | 'setup'} file - Which file
  * @param {string} summary - What it reads
+ * @param {string} [what] - What the file holds, before the shared text
  * @returns {Operation} The operation
  */
-const jobFile = (file, summary) => ({
+const jobFile = (file, summary, what = '') => ({
   method: 'GET',
   path: `${V1}/jobs/:id/${file}`,
-  id: file === 'output' ? 'getJobOutput' : 'getJobLog',
+  id: JOB_FILE_IDS[file],
   tag: 'Jobs',
   summary,
-  description: `The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
+  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
   roles: READ_OR_OWN_JOB,
   projects: 'scoped',
   params: idParams,
@@ -57,7 +64,16 @@ Counting costs one extra query per call, and a second one for a page asked for w
     params: idParams,
   },
   jobFile('output', "Read a job's output"),
-  jobFile('log', "Read a job's stderr log"),
+  jobFile(
+    'log',
+    "Read a job's stderr log",
+    "The agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. "
+  ),
+  jobFile(
+    'setup',
+    "Read a job's setup log",
+    "The project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. "
+  ),
   {
     method: 'GET',
     path: `${V1}/jobs/:id/result`,

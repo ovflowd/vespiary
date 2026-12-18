@@ -87,7 +87,7 @@ export const readStatus = async (paths, item) => {
 
 /**
  * A retry starts clean: the previous attempt's status, pidfile, result and stop
- * request must not be read as this one's. Its output and stderr are kept next
+ * request must not be read as this one's. Its output, stderr and setup logs are kept next
  * to the new ones as `<file>.<attempt>`.
  *
  * @param {Paths} paths - The daemon's paths
@@ -107,7 +107,7 @@ export const resetAttempt = async (paths, job) => {
   }
 
   const previous = Math.max(1, job.attempts);
-  for (const file of [files.output, files.stderr]) {
+  for (const file of [files.output, files.stderr, files.setup]) {
     const exists = await pathExists(file);
     if (exists) {
       await rename(file, `${file}.${previous}`);

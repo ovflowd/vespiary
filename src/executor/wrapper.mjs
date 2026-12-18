@@ -74,34 +74,62 @@ const clearDirectory = async dir => {
 };
 
 /**
+ * How a setup command ended, for the last line of its log.
+ *
+ * @param {ChildExit} result - How it exited
+ * @param {string | null} timedOut - Why it was stopped, when it timed out
+ * @param {number} ms - How long it ran
+ * @returns {string} The line
+ */
+const setupEnding = (result, timedOut, ms) => {
+  const after = `after ${(ms / 1000).toFixed(1)} s`;
+  if (result.spawnError) {
+    return `could not run the setup command: ${result.spawnError}`;
+  }
+
+  if (timedOut) {
+    return timedOut;
+  }
+
+  return result.code === null
+    ? `setup stopped by ${result.signal} ${after}`
+    : `setup exited with code ${result.code} ${after}`;
+};
+
+/**
  * The project's setup command, run in the worktree with only the variables the
- * launch allows. Its marker is written once it succeeded, so a later attempt in
- * the same worktree skips it.
+ * launch allows. Its output goes to its own log, `setup.log`, so the agent's
+ * stderr holds only the agent's. Its marker is written once it succeeded, so a
+ * later attempt in the same worktree skips it.
  *
  * @param {WrapperRun} run - The launch
  * @param {Supervisor} supervisor - Runs the command and stops it
- * @param {FileHandle} stderr - Where its output goes
  * @returns {Promise<string | null>} Why it failed, or null
  */
-const runSetup = async (run, supervisor, stderr) => {
+const runSetup = async (run, supervisor) => {
   const setup = /** @type {NonNullable<LaunchSpec['setup']>} */ (
     run.spec.setup
   );
-  await stderr.write(`[vespiary] setup: ${setup.command}\n`);
+  await using log = await open(run.files.setup, 'a', run.mode);
+  await log.write(`[vespiary] setup: ${setup.command}\n`);
   /** @type {string | null} */
   let timedOut = null;
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
     supervisor.kill();
   }, setup.timeoutMs);
+  const startedAt = Date.now();
   const result = await supervisor.run('/bin/sh', ['-c', setup.command], {
     cwd: run.spec.cwd,
     env: Object.fromEntries(
       Object.entries(run.env).filter(([name]) => setup.env.includes(name))
     ),
-    stdio: ['ignore', stderr.fd, stderr.fd],
+    stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);
+  await log.write(
+    `[vespiary] ${setupEnding(result, timedOut, Date.now() - startedAt)}\n`
+  );
 
   if (result.spawnError) {
     return `could not run the setup command: ${result.spawnError}`;
@@ -224,7 +252,7 @@ const runChildren = async (run, collector) => {
   );
   let setupError = null;
   if (spec.setup) {
-    setupError = await runSetup(run, supervisor, stderr);
+    setupError = await runSetup(run, supervisor);
   }
 
   /** @type {ChildExit} */

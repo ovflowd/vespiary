@@ -1,6 +1,8 @@
 import { accountEnv, tomlString } from '../utils.mjs';
 import {
+  CODEX_APPROVAL_FLAGS,
   CODEX_CONFIG_KEYS,
+  CODEX_EXEC_APPROVAL,
   CODEX_FLAGS,
   CODEX_TOKEN_ENV,
   CODEX_TUI_APPROVAL,
@@ -101,6 +103,27 @@ const commonFlags = opts => {
 };
 
 /**
+ * `extraArgs` without the flags that set an approval policy, with their
+ * values: an exec run never asks.
+ *
+ * @param {string[]} args - The configured extra arguments
+ * @returns {string[]} The arguments an exec run gets
+ */
+const withoutApprovalFlags = args => {
+  const kept = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (CODEX_APPROVAL_FLAGS.includes(arg)) {
+      index++;
+    } else if (!CODEX_APPROVAL_FLAGS.some(flag => arg.startsWith(`${flag}=`))) {
+      kept.push(arg);
+    }
+  }
+
+  return kept;
+};
+
+/**
  * `codex exec --json` with the prompt on stdin, resuming a session when given
  * one.
  *
@@ -120,7 +143,13 @@ const execInvocation = (opts, sessionId) => {
     args.push(CODEX_FLAGS.outputLastMessage, opts.resultFile);
   }
 
-  args.push(...opts.settings.extraArgs);
+  // After extraArgs: the last `-c` wins, and `-c` beats a profile and
+  // config.toml.
+  args.push(
+    ...withoutApprovalFlags(opts.settings.extraArgs),
+    CODEX_FLAGS.config,
+    `${CODEX_CONFIG_KEYS.approvalPolicy}=${tomlString(CODEX_EXEC_APPROVAL)}`
+  );
 
   if (sessionId) {
     args.push(CODEX_FLAGS.resume, sessionId);
