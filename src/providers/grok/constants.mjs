@@ -2,14 +2,17 @@ import { OPENCODE_PANE_HINTS } from '../opencode/constants.mjs';
 import { capabilities } from '../utils.mjs';
 
 /**
- * Grok Build (`grok`, xai-org/grok-build), xAI's official coding agent CLI.
- * Flags checked against its user guide (`docs/user-guide/14-headless-mode.md`,
- * `07-mcp-servers.md`, `10-hooks.md`, `22-permissions-and-safety.md`,
- * 2026-12). Headless mode never reads stdin, so the prompt goes in with
- * `--prompt-file`. `--trust` grants folder trust, without which Grok loads no
- * project instructions (the orchestrator's AGENTS.md) at startup; it also
- * enables the folder's MCP servers, hooks and permission rules, so only the
- * orchestrator's own directory gets it, never a job's checkout.
+ * Grok Build (`grok`), xAI's official coding agent CLI. Flags checked against
+ * the user guide built into the npm build `@xai-official/grok` 1.0.112
+ * (`14-headless-mode.md`, `07-mcp-servers.md`, `22-permissions-and-safety.md`),
+ * 2026-12. Grok Build 2 (2.x) has not been checked: docs.grok.com's
+ * reference for it lists neither `--prompt-file`, `--permission-mode` nor
+ * `--trust`. The prompt goes in with `--prompt-file`, since a prompt on the
+ * command line would show in `ps`. `--trust` grants folder trust, without
+ * which Grok loads no project instructions (the orchestrator's AGENTS.md) at
+ * startup; it also enables the folder's MCP servers, hooks and permission
+ * rules, so only the orchestrator's own directory gets it, never a job's
+ * checkout.
  */
 export const GROK_FLAGS = Object.freeze({
   promptFile: '--prompt-file',
@@ -40,6 +43,16 @@ export const GROK_MCP_CONFIG = `# Written by Vespiary: its MCP server, with URL 
 url = "\${${GROK_MCP_ENV.url}}"
 headers = { "Authorization" = "Bearer \${${GROK_MCP_ENV.token}}" }
 `;
+
+/**
+ * The `end` stop reasons of a turn that finished, in snake_case. Any other
+ * one is a failure: 1.0.112's guide lists `max_turn_requests`, `refusal`,
+ * `cancelled`, `hook_blocked` and `hook_stopped` besides these, and asks
+ * consumers to read a reason they don't know as not a success. `max_tokens`
+ * cut only the last reply short; Grok's own `json` output reports it as a
+ * success too.
+ */
+export const GROK_SUCCESS_STOP_REASONS = new Set(['end_turn', 'max_tokens']);
 
 /** Where Grok Build reads MCP servers from, inside GROK_HOME. */
 export const GROK_CONFIG_FILE = 'config.toml';

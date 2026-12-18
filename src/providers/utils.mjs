@@ -7,6 +7,7 @@ import { MAX_DETAIL_LENGTH } from './constants.mjs';
  *   CredentialEnvFor,
  *   PaneHints,
  *   UsageEntry,
+ *   UsageReport,
  * } from './types.d.ts'
  */
 
@@ -131,6 +132,37 @@ export const modelUsageEntries = modelUsage => {
       costUsd: value?.costUSD,
     })
   );
+};
+
+/**
+ * A run's totals from the final event Claude Code and Grok Build print: per
+ * model when it has `modelUsage`, else one entry from its `usage` and
+ * `total_cost_usd`.
+ *
+ * @param {Record<string, any>} event - The final event (`result`, `end` or
+ * `error`)
+ * @returns {UsageReport | undefined} The total report, if the event has usage
+ */
+export const runTotalUsage = event => {
+  const perModel = modelUsageEntries(event.modelUsage);
+  if (perModel) {
+    return { scope: 'total', entries: perModel };
+  }
+
+  if (!event.usage || typeof event.usage !== 'object') {
+    return undefined;
+  }
+
+  return {
+    scope: 'total',
+    entries: [
+      usageEntry({
+        ...messageUsageFields(event.usage),
+        reasoningTokens: event.usage.reasoning_tokens,
+        costUsd: money(event.total_cost_usd),
+      }),
+    ],
+  };
 };
 
 /**

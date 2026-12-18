@@ -67,6 +67,11 @@ Known issue: writing a job's changes back to a Samba project can still follow a 
 - Each shared dashboard component has a story in a Storybook catalog (`node --run storybook`, for
   development only: the dashboard still has no build step). CI renders every story in light and
   dark, at a phone and a desktop width, and fails on an axe violation.
+- Grok: a run that ran out of turns, was blocked or stopped by a hook, or ended with a stop reason
+  Vespiary doesn't know now fails the job instead of passing, and a failed run's spend counts. Older
+  builds' PascalCase stop reasons (`EndTurn`) read as their snake_case names. Checked against the
+  npm build 1.0.112's own guide; Grok Build 2 (2.x), which `--method native` installs, is
+  unverified.
 - Guided sign-in: a Claude code pasted before Claude Code drew its input field could be lost. The
   link still shows at once, but the code box, and `accounts login`'s paste prompt, wait until the
   CLI asks for the code. Sign-ins and orchestrators now each paste through a tmux buffer of their
