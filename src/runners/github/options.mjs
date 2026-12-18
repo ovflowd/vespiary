@@ -222,7 +222,7 @@ export const refuseRegistrationMove = (pool, options) => {
     key => options[key] !== pool.options[key]
   );
 
-  if (pool.kind !== 'github' || moved.length === 0) {
+  if (moved.length === 0) {
     return;
   }
 

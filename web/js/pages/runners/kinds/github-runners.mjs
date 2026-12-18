@@ -1,16 +1,19 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../../components/buttons.mjs';
+import { ActionsCell } from '../../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   DataTable,
-  Entry,
   StateBadge,
   Time,
-} from '../../components/ui.mjs';
-import { bytes, DASH, duration } from '../../lib/format.mjs';
-import { html } from '../../lib/html.mjs';
+} from '../../../components/ui.mjs';
+import { api } from '../../../lib/api.mjs';
+import { bytes, DASH, duration } from '../../../lib/format.mjs';
+import { useResource } from '../../../lib/hooks.mjs';
+import { html } from '../../../lib/html.mjs';
+import { DrainButton } from '../slots.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup } from '../../../types.d.ts' */
+/** @import { UnitsProps } from '../types.d.ts' */
 
 /**
  * A link to a job on GitHub. The daemon builds it from validated parts;
@@ -56,53 +59,37 @@ const credentialText = pool => {
 };
 
 /**
- * A GitHub pool's scope, runner, problems and warnings.
+ * What a GitHub pool's card shows besides the node and desired state: its
+ * scope, labels, runner version, credential and problems.
  *
- * @param {{ pool: any }} props - The pool
- * @returns {Markup} The key-value list
+ * @param {any} pool - The pool
+ * @returns {[string, Markup][]} The facts
  */
-export const GithubFacts = ({ pool }) => {
+export const githubFacts = pool => {
   const status = pool.status ?? {};
   const until = status.runner?.deprecatesAt;
 
-  return html`<dl class="kv small">
-      <${Entry} term="Node">${pool.nodeId}<//>
-      <${Entry} term="Scope"><code>${pool.options.scope}</code><//>
-      <${Entry} term="Group">${pool.options.group}<//>
-      <${Entry} term="Labels"
-        >${(pool.options.labels ?? []).join(', ') || DASH}<//
-      >
-      <${Entry} term="Jobs">${status.busy ?? 0} of ${pool.instances} runners<//>
-      <${Entry} term="Runner"
-        >${status.runner?.version ?? 'not cached yet'}${
-          until ? html` (no jobs after <${Time} at=${until} />)` : ''
-        }<//
-      >
-      <${Entry} term="Credential">${credentialText(pool)}<//>
-      <${Entry} term="Problems"
-        >${(status.problems ?? []).join(', ') || 'none'}<//
-      >
-      <${Entry} term="Seen"><${Time} at=${pool.observedAt} /><//>
-      ${
-        status.lastError
-          ? html`<${Entry} term="Last error"
-              ><code>${status.lastError}</code><//
-            >`
-          : null
-      }
-    </dl>
-    ${(pool.warnings ?? []).map(
-      (/** @type {string} */ warning) =>
-        html`<p class="small"><${Badge} tone="warn">loosened<//> ${warning}</p>`
-    )}`;
+  return [
+    ['Scope', html`<code>${pool.options.scope}</code>`],
+    ['Group', pool.options.group],
+    ['Labels', (pool.options.labels ?? []).join(', ') || DASH],
+    ['Jobs', `${status.busy ?? 0} of ${pool.instances} runners`],
+    [
+      'Runner',
+      html`${status.runner?.version ?? 'not cached yet'}${
+        until ? html` (no jobs after <${Time} at=${until} />)` : ''
+      }`,
+    ],
+    ['Credential', credentialText(pool)],
+    ['Problems', (status.problems ?? []).join(', ') || 'none'],
+  ];
 };
 
 /**
  * A GitHub pool's runners: each slot's runner, its job with a link, how
- * long it has run and its memory, with drain and stop.
+ * long it has run and its memory, with drain and cancel.
  *
- * @param {{ pool: any, run: (action: any, slot?: number) => Promise<void> }}
- * props - The pool, and how to run an action
+ * @param {UnitsProps} props - The pool and how to run an action
  * @returns {Markup} The table
  */
 export const GithubRunnerTable = ({ pool, run }) =>
@@ -120,32 +107,18 @@ export const GithubRunnerTable = ({ pool, run }) =>
         <td><${JobLink} job=${status.job} /></td>
         <td>${ranFor(status.job)}</td>
         <td>${status.memoryBytes ? bytes(status.memoryBytes) : DASH}</td>
-        <td class="actions-cell">
-          <div class="row-actions">
-            ${
-              slot.desired === 'running'
-                ? html`<${ActionButton}
-                    class="small"
-                    onClick=${() => run('drain', slot.n)}
-                    >Drain<//
-                  >`
-                : html`<${ActionButton}
-                    class="small"
-                    onClick=${() => run('start', slot.n)}
-                    >Enable<//
-                  >`
-            }
-            ${
-              status.state === 'busy'
-                ? html`<${ActionButton}
-                    class="small danger"
-                    onClick=${() => run('stop', slot.n)}
-                    >Cancel job<//
-                  >`
-                : null
-            }
-          </div>
-        </td>
+        <${ActionsCell}>
+          <${DrainButton} slot=${slot} run=${run} />
+          ${
+            status.state === 'busy'
+              ? html`<${ActionButton}
+                  class="small danger"
+                  onClick=${() => run('stop', slot.n)}
+                  >Cancel job<//
+                >`
+              : null
+          }
+        <//>
       </tr>`;
     })}
   <//>`;
@@ -156,7 +129,7 @@ export const GithubRunnerTable = ({ pool, run }) =>
  * @param {{ jobs: any[] }} props - The jobs, newest first
  * @returns {Markup} The table
  */
-export const JobHistory = ({ jobs }) =>
+const JobHistory = ({ jobs }) =>
   jobs.length === 0
     ? html`<p class="small">No jobs yet.</p>`
     : html`<${DataTable}
@@ -176,3 +149,18 @@ export const JobHistory = ({ jobs }) =>
             </tr>`
         )}
       <//>`;
+
+/**
+ * A GitHub pool's recent jobs, from the pool's own route.
+ *
+ * @param {{ pool: any }} props - The pool
+ * @returns {Markup} The history
+ */
+export const GithubJobs = ({ pool }) => {
+  const detail = useResource(
+    signal => api.get(`/runners/${encodeURIComponent(pool.name)}`, { signal }),
+    [pool.name, pool.observedAt]
+  );
+
+  return html`<${JobHistory} jobs=${detail.data?.jobs ?? []} />`;
+};

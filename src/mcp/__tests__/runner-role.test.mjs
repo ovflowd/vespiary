@@ -268,4 +268,41 @@ describe('the runner MCP role', () => {
     await next.close();
     assert.equal(fresh.data.messages.length, 0);
   });
+
+  it('names as peers the busy sessions and running standalone slots of pools with MCP, by their kind', async () => {
+    const node = d.daemon.ctx.nodeId;
+    const pools = [
+      { kind: 'codex', name: 'servers' },
+      { kind: 'github', name: 'ci', options: { scope: 'org:acme' } },
+    ];
+    /** @type {[string, number, string][]} */
+    const states = [
+      ['pool', 2, 'busy'],
+      ['servers', 1, 'running'],
+      ['ci', 1, 'busy'],
+    ];
+
+    for (const pool of pools) {
+      await d.services.runners.addPool({ node, instances: 1, ...pool });
+    }
+
+    for (const [name, n, state] of states) {
+      const pool = await d.services.runners.getPool(name);
+      await d.services.runners.recordSlotStatus(pool.id, n, { state });
+    }
+
+    const peers = await call(one, 'runner_peers');
+    assert.equal(peers.isError, false, peers.text);
+    assert.deepEqual(peers.data.peers.toSorted(), ['pool/2', 'servers/1']);
+
+    const servers = await d.services.runners.getPool('servers');
+    await d.services.runners.updatePool(servers.id, { mcp: false });
+    const without = await call(one, 'runner_peers');
+    assert.deepEqual(without.data.peers, ['pool/2'], 'no MCP, no inbox');
+
+    for (const { name } of pools) {
+      const pool = await d.services.runners.getPool(name);
+      await d.services.runners.removePool(pool.id);
+    }
+  });
 });

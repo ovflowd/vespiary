@@ -5,7 +5,7 @@ import { conflict, invalid, unavailable } from '#core/errors.mjs';
 import { isNotFound, readTextFile } from '#core/fs.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 
-import { kindOptions } from '../kinds.mjs';
+import { kindOptions, requireKindEnabled } from '../kinds.mjs';
 import {
   ALIVE,
   LOGIN_CODE_TTL_MS,
@@ -13,6 +13,7 @@ import {
   LOGIN_SHOW_TIMEOUT_MS,
   PAIR_TIMEOUT_MS,
 } from './constants.mjs';
+import { codexKind } from './kind.mjs';
 import { CODEX_DEVICE_FLOW } from './login-state.mjs';
 import {
   codexLayout,
@@ -74,11 +75,7 @@ export const codexTarget = async (ctx, deps, target) => {
 
   const settings = await ctx.services.settings.get('runners');
 
-  if (!settings.codex.enabled) {
-    throw conflict(
-      'Codex runners are experimental and off: vespiary config set runners.codex.enabled true'
-    );
-  }
+  requireKindEnabled(codexKind, settings, `cannot reach ${pool.name}`);
 
   if (pool.nodeId !== ctx.nodeId) {
     throw conflict(

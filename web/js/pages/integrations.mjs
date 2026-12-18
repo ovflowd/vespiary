@@ -16,8 +16,9 @@ import { RemotesPanel } from './projects/remotes-panel.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /**
- * The CI section: GitHub Actions runner pools as integrations. Their slots,
- * jobs and logs stay on the Runners page.
+ * The CI section: GitHub Actions runner pools as integrations, each tested
+ * with its credential. They are added and configured on the Runners page,
+ * where their slots, jobs and logs are too.
  *
  * @returns {Markup} The panel
  */
@@ -25,8 +26,9 @@ const CiPanel = () =>
   html`<div class="stack">
     <p class="muted">
       GitHub Actions runner pools register with a GitHub integration from the
-      Git section. Slots, jobs and logs are on the
-      <a href=${href('/runners')}>Runners</a> page.
+      Git section. Add and configure them on the
+      <a href=${href('/runners')}>Runners</a> page, where their slots, jobs and
+      logs are too.
     </p>
     <${IntegrationsList} group="ci" />
     <${CliHint}

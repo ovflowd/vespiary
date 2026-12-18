@@ -29,6 +29,25 @@ Each release's notes are its section of this file (see
   line in the orchestrator's session; its usage windows then come from jobs and headless turns
   only.
 
+- The Runners page treats every runner kind alike, and adds (**Add pool**) and configures
+  (**Configure**) pools of any kind with the options of `vespiary runners add|set`, GitHub Actions
+  pools included: scope, group, labels, work folder, limits, the public, internal, persistent and
+  classic-token opt-ins, and a git account or an App or token of their own. Removing a pool there
+  can delete its stored secret too. Each kind now says how its pools behave (what ends live work,
+  what a removal or a shrink costs), `GET /api/v1/runners` lists that under `kinds`, and the API,
+  the CLI and the dashboard confirm the same things in the same words. A pool of a kind this
+  Vespiary does not know, added by a newer member of the cluster, is listed and can be removed once
+  stopped, instead of failing every list. The Integrations page's CI section sends you to the
+  Runners page to add GitHub Actions pools, and the pool form links back to Integrations for the
+  git accounts and the credential test. `runner_peers` names only sessions that can read a message,
+  no longer GitHub Actions runners or pools with MCP off.
+- A runner pool option set to `null` (`--option key=` in the CLI) takes its default again, so a
+  GitHub pool's memory and CPU limits can be cleared. A pool's label must be one word, as the
+  vendor gets it as a flag: one with a space was stored, then refused by every reconcile.
+  `vespiary runners set` and the dashboard send a new secret before the other changes, so a secret
+  the server refuses leaves the pool as it was, and say when a running Claude pool keeps its old
+  environment secret until the orchestrator restarts.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

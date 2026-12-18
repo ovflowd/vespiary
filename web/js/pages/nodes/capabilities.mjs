@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { confirmAction } from '../../components/dialog.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -10,7 +11,7 @@ import { toast, toastError } from '../../lib/toast.mjs';
 /** Every capability, in the order the API keeps them, with what it means. */
 const CAPABILITIES = /** @type {const} */ ([
   ['agents', 'Agents', 'Leases and runs agent jobs'],
-  ['runners', 'Runners', 'Hosts Claude, Codex and GitHub Actions runners'],
+  ['runners', 'Runners', 'Hosts runner pools of any kind'],
   ['files', 'Files', 'Shares folders its own config names'],
 ]);
 
@@ -28,15 +29,16 @@ const confirmNoAgents = node =>
   });
 
 /**
- * Where a runner node's pools are managed, and why Codex sign-in and
- * pairing are not.
+ * Where a runner node's pools are managed, and what only the node itself
+ * can do.
  *
  * @returns {Markup} The note
  */
 const RunnersNote = () =>
   html`<p class="muted small">
-    Pools are managed on the Runners page. Codex sign-in and pairing run as the
-    instance's user, so they start from this node's own dashboard, or
+    Pools are added and managed on the
+    <a href=${href('/runners')}>Runners</a> page. Instances that sign in one by
+    one (Codex) do it as their own user, from this node's own dashboard or
     <code>vespiary runners login</code> and <code>pair</code> there.
   </p>`;
 

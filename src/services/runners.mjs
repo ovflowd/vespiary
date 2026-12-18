@@ -1,13 +1,10 @@
-import { z } from 'zod';
-
-import { slug } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { DESIRED_STATES, MAX_SLOTS } from '#runners/constants.mjs';
-import { refuseRegistrationMove } from '#runners/github/options.mjs';
-import { kindOptions, RUNNER_KIND_IDS, runnerKind } from '#runners/kinds.mjs';
+import { DESIRED_STATES } from '#runners/constants.mjs';
+import { kindOptions, runnerKind } from '#runners/kinds.mjs';
 
+import { addPoolSchema, updatePoolSchema } from './runner-schemas.mjs';
 import {
   listSlots,
   recordSlotStatus,
@@ -33,6 +30,7 @@ import {
   toJson,
 } from './utils.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -52,24 +50,6 @@ import {
  *   ServiceDeps,
  * } from './types.d.ts'
  */
-
-export const addPoolSchema = z.strictObject({
-  node: z.string().min(1).max(100),
-  kind: z.enum(RUNNER_KIND_IDS),
-  name: slug.optional(),
-  instances: z.number().int().min(1).max(MAX_SLOTS),
-  label: z.string().trim().min(1).max(64).nullable().optional(),
-  mcp: z.boolean().default(true),
-  secret: z.string().min(1).max(16_384).optional(),
-  options: z.record(z.string(), z.unknown()).default({}),
-});
-
-export const updatePoolSchema = z.strictObject({
-  instances: z.number().int().min(1).max(MAX_SLOTS).optional(),
-  label: z.string().trim().min(1).max(64).nullable().optional(),
-  mcp: z.boolean().optional(),
-  options: z.record(z.string(), z.unknown()).optional(),
-});
 
 /**
  * Maps a `runner_pools` row.
@@ -267,7 +247,8 @@ const addPool = async (deps, input) => {
 };
 
 /**
- * Changes a pool's size, label, MCP access or kind options.
+ * Changes a pool's size, label, MCP access or kind options. Options merge
+ * into the stored ones; one set to null takes its default again.
  *
  * @param {RunnersDeps} deps - The store, transactor and clock
  * @param {string} idOrName - The pool
@@ -283,7 +264,7 @@ const updatePool = async (deps, idOrName, patch) => {
       : kindOptions(pool.kind, { ...pool.options, ...data.options });
   const instances = data.instances ?? pool.instances;
 
-  refuseRegistrationMove(pool, options);
+  runnerKind(pool.kind).checkChange?.(pool, options);
 
   await deps.tx.run(async () => {
     await deps.store.run(

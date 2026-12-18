@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
+import { LIVE_SLOT_STATES } from '../constants.mjs';
 import { CODEX_MIN_VERSION } from './constants.mjs';
 
-/** @import { KindArgsInput, RunnerKind } from '../types.d.ts' */
+/**
+ * @import {
+ *   KindArgsInput,
+ *   RunnerKind,
+ *   RunnersSettings,
+ * } from '../types.d.ts'
+ */
 
 /**
  * How an instance's server runs:
@@ -37,12 +44,44 @@ export const codexKind = {
   provider: 'codex',
   experimental: true,
   shape: 'standalone',
+  manifest: 'own',
   serves: 'its paired devices cannot reach this host',
   repeatAlerts: false,
   minVersion: CODEX_MIN_VERSION,
   title: 'Codex remote control (one ChatGPT login per instance, experimental)',
   options: codexOptions,
   mcp: true,
+  unit: 'instance',
+  work: 'Codex turn',
+  // A running server may be in the middle of turns at any time.
+  liveStates: [...LIVE_SLOT_STATES, 'running', 'degraded'],
+  // Turns run inside the server, so whatever stops it ends them.
+  endingActions: ['stop', 'drain', 'restart'],
+  restartLabel: 'Restart',
+  // The server reads its launch, config and MCP access when it starts.
+  restartForOptions: true,
+  slotLogsOnly: false,
+  // Each instance signs in to ChatGPT on its own.
+  secret: null,
+  signIn:
+    'sign each instance in to ChatGPT with vespiary runners login <pool>/<n>',
+  removal:
+    "Its node resets every instance: their ChatGPT logins, Codex threads and files are deleted, and their MCP tokens are revoked. Paired devices lose access; revoke them in the Codex app's device list too.",
+  shrinkResets: 'their ChatGPT login, paired devices and files are deleted',
+  /**
+   * Why a Codex pool cannot be added or started: it is experimental and
+   * off until `runners.codex.enabled`.
+   *
+   * @param {RunnersSettings} settings - The runners section
+   * @returns {string | null} The reason, or null when it can
+   */
+  disabled(settings) {
+    return settings.codex.enabled
+      ? null
+      : 'Codex runners are experimental and off (vespiary config set runners.codex.enabled true; docs/runners.md)';
+  },
+  ending:
+    'ends the Codex turns of {n} running instance(s): the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once, and paired devices lose the instance until it runs again',
   /**
    * Codex has no orchestrator.
    *

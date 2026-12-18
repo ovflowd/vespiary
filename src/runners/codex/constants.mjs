@@ -59,9 +59,4 @@ export const LOGIN_CODE_TTL_MS = 15 * MINUTE_MS;
 export const MCP_TOKEN_ENV = 'VESPIARY_MCP_TOKEN';
 
 /** systemd unit states in which the process exists or is about to. */
-export const ALIVE = new Set([
-  'active',
-  'activating',
-  'deactivating',
-  'reloading',
-]);
+export { ALIVE_UNIT_STATES as ALIVE } from '../constants.mjs';

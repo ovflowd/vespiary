@@ -1,48 +1,16 @@
+import {
+  endingText,
+  endsLiveWork,
+  liveSlots,
+  restarts,
+  runnerKind,
+} from '#runners/kinds.mjs';
+
 /** @import { CommandContext } from '../types.d.ts' */
 
-/** Slot states that hold a live session; a running Codex server may too. */
-const LIVE_STATES = ['busy', 'starting', 'stopping'];
-const CODEX_LIVE_STATES = [...LIVE_STATES, 'running', 'degraded'];
-
 /**
- * How many slots of a pool hold live work: all of them, one, or those
- * above a size.
- *
- * @param {any} pool - The pool with its slots
- * @param {{ slot?: number, above?: number }} [which] - One slot, or the
- * slots above a number
- * @returns {number} The count
- */
-const liveCount = (pool, which = {}) => {
-  const states = pool.kind === 'codex' ? CODEX_LIVE_STATES : LIVE_STATES;
-
-  return pool.slots.filter(
-    (/** @type {any} */ item) =>
-      (which.slot === undefined || item.n === which.slot) &&
-      item.n > (which.above ?? 0) &&
-      states.includes(item.status?.state)
-  ).length;
-};
-
-/**
- * Whether an action ends live work, as the API decides (`endsLiveWork`):
- * a stop always; for Codex also a drain, a restart, and a start of a
- * failed pool, since turns run inside the server.
- *
- * @param {any} pool - The pool
- * @param {string} action - The action
- * @returns {boolean} Whether to ask first
- */
-const endsLiveWork = (pool, action) =>
-  action === 'stop' ||
-  (pool.kind === 'codex' &&
-    (action === 'drain' ||
-      action === 'restart' ||
-      (action === 'start' && pool.status?.state === 'failed')));
-
-/**
- * Asks before shrinking a Codex pool, which stops and resets the instances
- * it drops. Other changes pass without a question.
+ * Asks before shrinking a pool whose kind resets the slots it drops (Codex:
+ * their login and paired devices). Other changes pass without a question.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} pool - The pool as it is
@@ -50,20 +18,22 @@ const endsLiveWork = (pool, action) =>
  * @returns {Promise<boolean>} Whether the change needs `force`
  */
 export const confirmShrink = async (ctx, pool, instances) => {
+  const kind = runnerKind(pool.kind);
+
   if (
-    pool.kind !== 'codex' ||
+    kind.shrinkResets === null ||
     instances === undefined ||
     instances >= pool.instances
   ) {
     return false;
   }
 
-  const live = liveCount(pool, { above: instances });
+  const live = liveSlots(pool.kind, pool.slots, { above: instances });
   const ends =
-    live > 0 ? `, and Codex turns running on ${live} of them end` : '';
+    live > 0 ? `, and the ${kind.work}s running on ${live} of them end` : '';
 
   await ctx.confirm(
-    `Instances ${instances + 1} to ${pool.instances} of ${pool.name} stop and are reset: their ChatGPT login, paired devices and files are deleted${ends}. Go on?`
+    `${pool.name} drops ${kind.unit}s ${instances + 1} to ${pool.instances}, which stop and are reset: ${kind.shrinkResets}${ends}. Go on?`
   );
 
   return true;
@@ -71,7 +41,7 @@ export const confirmShrink = async (ctx, pool, instances) => {
 
 /**
  * Asks before an action that ends live work (`endsLiveWork`), naming what
- * ends. A restart reaches every instance, whatever slot was named.
+ * ends. A restart reaches every slot, whatever slot was named.
  *
  * @param {CommandContext} ctx - The command context
  * @param {any} pool - The pool as it is
@@ -80,76 +50,91 @@ export const confirmShrink = async (ctx, pool, instances) => {
  * @returns {Promise<boolean>} Whether the action needs `force`
  */
 export const confirmEnding = async (ctx, pool, { action, slot, target }) => {
-  const restart =
-    action === 'restart' ||
-    (action === 'start' && pool.status?.state === 'failed');
-  const live = liveCount(pool, restart ? {} : { slot });
+  const live = liveSlots(
+    pool.kind,
+    pool.slots,
+    restarts(pool, action) ? {} : { slot }
+  );
 
   if (!endsLiveWork(pool, action) || live === 0) {
     return false;
   }
 
-  /** @type {Record<string, string>} */
-  const questions = {
-    codex: `${action} ends the Codex turns of ${live} running instance(s) of ${pool.name} (the app-server lets them finish for up to 5 minutes, the foreground mode ends them at once). Go on?`,
-    github: `${live} running workflow job(s) on ${target} are cancelled now. Stop anyway?`,
-  };
-  const question = questions[pool.kind];
-
   await ctx.confirm(
-    question ??
-      `${live} live session(s) on ${target} end now and lose uncommitted work. Stop anyway?`
+    `${action} ${target} ${endingText(runnerKind(pool.kind), live)}. Go on?`
   );
 
   return true;
 };
 
 /**
- * What to say after a change a running Codex instance reads only when it
- * starts: its launch, its other options, or its MCP access. Its turns run
- * inside the server, so Vespiary never restarts it for that by itself.
+ * What to say after a change a running pool reads only when it starts: its
+ * options; for a kind whose slots are long-running servers (Codex) its MCP
+ * access, which other kinds hand out per session; and a new secret its kind
+ * reads only then (Claude's orchestrator). Vespiary never restarts a pool
+ * for that by itself, since a restart may end live work.
  *
  * @param {any} pool - The pool as it was
  * @param {{ mcp?: boolean, options?: Record<string, unknown> }} patch - The
  * change
+ * @param {boolean} [secret] - Whether a new secret was stored
  * @returns {string | null} The note, or null when none is due
  */
-export const codexRestartNote = (pool, patch) => {
-  if (
-    pool.kind !== 'codex' ||
-    (patch.mcp === undefined && patch.options === undefined)
-  ) {
+export const restartNote = (pool, patch, secret = false) => {
+  const kind = runnerKind(pool.kind);
+  const atStart = kind.restartForOptions;
+  const what = [
+    atStart && patch.options !== undefined ? 'options' : null,
+    atStart && patch.mcp !== undefined && kind.shape === 'standalone'
+      ? 'MCP access'
+      : null,
+    secret && kind.secret?.readAtStart ? kind.secret.label : null,
+  ].filter(item => item !== null);
+
+  if (pool.desired !== 'running' || what.length === 0) {
     return null;
   }
 
-  const live = liveCount(pool);
+  const asks = endsLiveWork(pool, 'restart')
+    ? ` (it asks first, since running ${kind.work}s end)`
+    : '';
+  const last = what.pop();
+  const listed = what.length > 0 ? `${what.join(', ')} and ${last}` : last;
 
-  return live > 0
-    ? `${live} running instance(s) of ${pool.name} keep the old options and MCP access until they restart: vespiary runners restart ${pool.name} (it asks first, since running turns end)`
-    : null;
+  return `${pool.name} keeps its old ${listed} until it restarts: vespiary runners restart ${pool.name}${asks}`;
 };
 
 /**
- * Changes a pool, asking first when a shrink resets Codex instances, and
- * says when running Codex instances need a restart to see the change.
+ * Changes a pool, asking first when a shrink resets slots, and says when a
+ * running pool needs a restart to see the change. A new secret goes before
+ * the change, once the shrink is agreed: one the server refuses leaves the
+ * pool as it was, never a GitHub pool that stopped using its git account
+ * without a credential of its own.
  *
  * @param {CommandContext} ctx - The command context
  * @param {{ get(path: string): Promise<any>, patch(path: string,
- * body: unknown): Promise<any> }} client - The daemon
+ * body: unknown): Promise<any>, put(path: string, body: unknown):
+ * Promise<any> }} client - The daemon
  * @param {string} pool - The pool's name or id
- * @param {{ instances?: number, mcp?: boolean,
- * options?: Record<string, unknown> }} patch - The change
+ * @param {{ patch: { instances?: number, mcp?: boolean,
+ * options?: Record<string, unknown> }, secret?: string }} change - The
+ * change, and the new secret if one was given
  * @returns {Promise<{ body: any, note: string | null }>} The pool after the
  * change, and the note to show
  */
-export const patchPool = async (ctx, client, pool, patch) => {
+export const patchPool = async (ctx, client, pool, { patch, secret }) => {
   const path = `/runners/${encodeURIComponent(pool)}`;
   const current = await client.get(path);
   const force = await confirmShrink(ctx, current, patch.instances);
+
+  if (secret !== undefined) {
+    await client.put(`${path}/secret`, { secret });
+  }
+
   const body = await client.patch(
     `${path}${force ? '?force=true' : ''}`,
     patch
   );
 
-  return { body, note: codexRestartNote(current, patch) };
+  return { body, note: restartNote(current, patch, secret !== undefined) };
 };

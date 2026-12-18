@@ -21,6 +21,7 @@ import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createRunnerFiles } from '../../files.mjs';
+import { requireKindEnabled, runnerKind } from '../../kinds.mjs';
 import { createReconciler } from '../../reconciler.mjs';
 import { watchRunners } from '../../watch.mjs';
 import {
@@ -39,7 +40,6 @@ import {
   codexUnit,
 } from '../manifest.mjs';
 import { codexPoolState, instanceState } from '../reconciler.mjs';
-import { requireCodexEnabled } from '../routes.mjs';
 import { isAuthError } from '../status.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -201,15 +201,16 @@ describe('codex runner reconciler', () => {
     const disabledSeen = await statusOf(pool.id);
 
     assert.equal(disabledSeen.pool, 'disabled');
-    await assert.rejects(
-      requireCodexEnabled(ctx, 'codex', 'cannot add'),
+    const settings = await t.services.settings.get('runners');
+    assert.throws(
+      () => requireKindEnabled(runnerKind('codex'), settings, 'cannot add'),
       /experimental and off/
     );
     await assert.rejects(
       codexTarget(ctx, deps, { pool: 'codex' }),
       /experimental and off/
     );
-    await requireCodexEnabled(ctx, 'claude', 'never refused');
+    requireKindEnabled(runnerKind('claude'), settings, 'never refused');
   });
 
   it('writes flags, config and a runner token, and fails without a login', async () => {

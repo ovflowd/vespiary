@@ -1,6 +1,10 @@
 import { runsAgents } from '#services/nodes.mjs';
 
-import { STARTUP_GRACE_MS } from '../constants.mjs';
+import {
+  ALIVE_UNIT_STATES,
+  INACTIVE_UNIT,
+  STARTUP_GRACE_MS,
+} from '../constants.mjs';
 import { ciUnit } from '../manifest.mjs';
 import {
   JOB_HISTORY,
@@ -34,17 +38,6 @@ export { newGithubMemo };
  */
 /** @import { GithubMemo } from './pass.mjs' */
 /** @import { GithubSlotStatus } from './types.d.ts' */
-
-/** A unit systemd does not know, or that never ran. */
-const INACTIVE = {
-  activeState: 'inactive',
-  subState: 'dead',
-  mainPid: 0,
-  result: 'success',
-};
-
-/** Unit states in which the runner exists or is about to. */
-const ALIVE = new Set(['active', 'activating', 'deactivating', 'reloading']);
 
 /** Pool states that count as down for the alert. */
 const BAD = new Set(['down', 'failed', 'degraded', 'blocked']);
@@ -178,7 +171,7 @@ const observeSlot = async (pass, slot, unit, restart) => {
     : null;
   next.activeState = unit.activeState;
 
-  if (ALIVE.has(unit.activeState)) {
+  if (ALIVE_UNIT_STATES.has(unit.activeState)) {
     await superviseAlive(pass, { slot, next, effective, usable });
 
     return next;
@@ -221,7 +214,9 @@ const removeStale = async (pass, statuses) => {
  */
 const poolState = (pass, slots) => {
   const { pool } = pass;
-  const alive = slots.some(slot => ALIVE.has(String(slot.activeState)));
+  const alive = slots.some(slot =>
+    ALIVE_UNIT_STATES.has(String(slot.activeState))
+  );
   const serving = slots.some(slot => ['idle', 'busy'].includes(slot.state));
   const settling = SETTLING[pool.desired];
 
@@ -424,7 +419,7 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
   }
 
   for (const slot of slots) {
-    const unit = states.get(ciUnit(slot.n)) ?? INACTIVE;
+    const unit = states.get(ciUnit(slot.n)) ?? INACTIVE_UNIT;
     const next = await observeSlot(pass, slot, unit, restart);
 
     results.push({ n: slot.n, status: next });

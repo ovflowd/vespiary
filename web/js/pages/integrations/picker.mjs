@@ -20,21 +20,24 @@ import { GROUP_TITLES } from './sections.mjs';
 const LOCAL_KINDS = new Set(['ollama', 'mlx']);
 
 /**
- * How to connect a kind the dashboard has no form for: GitHub Actions pools
- * need the slots installed as root first, and a local runtime only a model.
+ * How to connect a kind whose form is elsewhere: GitHub Actions pools are
+ * added on the Runners page once the slots are installed as root, and a
+ * local runtime needs only a model.
  *
  * @param {{ kind: any, onDone: () => void }} props - The kind and the close
  * handler
  * @returns {Markup} The instructions
  */
-const CliOnly = ({ kind, onDone }) =>
+const AddedElsewhere = ({ kind, onDone }) =>
   html`<div class="stack">
     ${
       kind.group === 'ci'
         ? html`<p>
-            Install the runner slots on a node as root, then add a pool that
-            registers with a GitHub integration. Its live state is on the
-            <a href=${href('/runners')}>Runners</a> page.
+            Install the runner slots on a node as root, then add the pool with
+            <strong>Add pool</strong> on the
+            <a href=${href('/runners')}>Runners</a> page, where it picks a
+            GitHub integration from the Git section or takes an App or token of
+            its own. Its slots, jobs and logs are there too.
           </p>`
         : html`<p>
             ${kind.label} runs on each node. Set the model it serves, here or
@@ -75,7 +78,7 @@ const ConnectForm = ({ kind, channelIds, onDone }) => {
   }
 
   if (kind.group === 'ci' || LOCAL_KINDS.has(kind.kind)) {
-    return html`<${CliOnly} kind=${kind} onDone=${onDone} />`;
+    return html`<${AddedElsewhere} kind=${kind} onDone=${onDone} />`;
   }
 
   if (kind.group === 'agent') {

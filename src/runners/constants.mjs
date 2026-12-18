@@ -29,6 +29,22 @@ export const ORCHESTRATOR_UNIT = 'vespiary-runner-orchestrator';
 export const SLOT_UNIT = 'vespiary-runner';
 export const RUNNERS_SLICE = 'vespiary-runners.slice';
 
+/** systemd unit states in which the process exists or is about to. */
+export const ALIVE_UNIT_STATES = new Set([
+  'active',
+  'activating',
+  'deactivating',
+  'reloading',
+]);
+
+/** A unit systemd does not know, or that never ran. */
+export const INACTIVE_UNIT = Object.freeze({
+  activeState: 'inactive',
+  subState: 'dead',
+  mainPid: 0,
+  result: 'success',
+});
+
 /** Pool and slot desired states. */
 export const DESIRED_STATES = /** @type {const} */ ([
   'running',
@@ -43,6 +59,23 @@ export const RUNNER_ACTIONS = /** @type {const} */ ([
   'restart',
   'drain',
 ]);
+
+/**
+ * Slot states that hold a session or job, or are about to: what a stop
+ * ends.
+ */
+export const LIVE_SLOT_STATES = /** @type {const} */ ([
+  'busy',
+  'starting',
+  'stopping',
+]);
+
+/**
+ * A flag the units pass to a vendor binary, such as a pool's label: a plain
+ * word, as `runner-run` splits the daemon's flags on whitespace and refuses
+ * anything a shell or systemd would read.
+ */
+export const PLAIN_WORD = /^[\w./:@%+=,-]+$/;
 
 /** The `accountRef` prefix of requests runner sessions post. */
 export const RUNNER_REF_PREFIX = 'runner:';
