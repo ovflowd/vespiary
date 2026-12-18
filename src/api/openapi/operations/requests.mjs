@@ -41,6 +41,7 @@ export const REQUEST_OPERATIONS = [
     summary: 'List requests',
     description: 'By status, newest first, paged with `before` and `limit`.',
     roles: READ,
+    projects: 'scoped',
     query: listQuery,
   },
   {
@@ -50,6 +51,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Read a request and its replies',
     roles: READ,
+    projects: 'scoped',
     params: idParams,
   },
   {
@@ -96,6 +98,7 @@ export const REQUEST_OPERATIONS = [
     summary: 'List approvals',
     description: 'By state, newest first.',
     roles: READ,
+    projects: 'scoped',
     query: approvalsQuery,
   },
   {
@@ -105,6 +108,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Read an approval',
     roles: READ,
+    projects: 'scoped',
     params: refParams,
   },
   {

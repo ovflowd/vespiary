@@ -17,9 +17,11 @@ import {
   bindOperations,
   clampLimit,
   fromJson,
+  jobInProjects,
   num,
   parseInput,
   toJson,
+  whereClause,
 } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -231,21 +233,21 @@ const create = async (deps, input, origin = {}) => {
  * Lists approvals, newest first.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ state?: Approval['state'], limit?: number }} [query] - A state
- * filter and how many at most
+ * @param
+ * {{ state?: Approval['state'], limit?: number, projectIds?: readonly string[] | null }}
+ * [query] - A state filter, how many at most, and the projects a person may
+ * read: an approval tied to no job is of no project
  * @returns {Promise<Approval[]>} The approvals
  */
 const list = async ({ store }, query = {}) => {
-  const [sql, params] = query.state
-    ? [
-        'SELECT * FROM approvals WHERE state = ? ORDER BY id DESC LIMIT ?',
-        [query.state, clampLimit(query.limit)],
-      ]
-    : [
-        'SELECT * FROM approvals ORDER BY id DESC LIMIT ?',
-        [clampLimit(query.limit)],
-      ];
-  const rows = await store.all(sql, params);
+  const { where, params } = whereClause([
+    query.state && ['state = ?', query.state],
+    jobInProjects('job_id', query.projectIds),
+  ]);
+  const rows = await store.all(
+    `SELECT * FROM approvals ${where} ORDER BY id DESC LIMIT ?`,
+    [...params, clampLimit(query.limit)]
+  );
 
   return rows.map(toApproval);
 };
@@ -544,12 +546,18 @@ const findByMessage = async ({ store }, channelId, messageId) => {
  * How many approvals are pending and not yet expired.
  *
  * @param {ServiceDeps} deps - The store and clock
+ * @param {{ projectIds?: readonly string[] | null }} [query] - Only those of
+ * jobs of these projects
  * @returns {Promise<number>} The count
  */
-const countPending = async ({ store, clock }) => {
+const countPending = async ({ store, clock }, query = {}) => {
+  const { where, params } = whereClause([
+    ["state = 'pending' AND expires_at > ?", clock.now()],
+    jobInProjects('job_id', query.projectIds),
+  ]);
   const row = await store.get(
-    "SELECT COUNT(*) AS n FROM approvals WHERE state = 'pending' AND expires_at > ?",
-    [clock.now()]
+    `SELECT COUNT(*) AS n FROM approvals ${where}`,
+    params
   );
 
   return Number(row?.n ?? 0);

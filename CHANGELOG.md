@@ -128,13 +128,11 @@ Each release's notes are its section of this file (see
   passkey of an `approver`, `member` or `observer` you invited is now limited: make them an owner
   to give them everything back. In a cluster, upgrade every member before you invite anyone who is
   not an owner: a member still on an older version treats every passkey session as an admin.
-- Where the dashboard and chat differ: reads are not limited to a person's projects, so someone
-  limited to one project still sees every job, approval and request (chat hides the others), and
-  `queue` also queues new jobs directly, where chat sends new work through the orchestrator. Such a
-  job may not pin an account, a node, a parent job or metadata, which only an owner sets (403). A
-  request someone who is not an owner posts has a priority of at most 0 and no MCP session, as in
-  chat. They can't manage their own passkeys or sessions, or add a passkey for a new device, without
-  an owner's invite.
+- Where the dashboard and chat differ: `queue` also queues new jobs directly, where chat sends new
+  work through the orchestrator. Such a job may not pin an account, a node, a parent job or
+  metadata, which only an owner sets (403). A request someone who is not an owner posts has a
+  priority of at most 0 and no MCP session, as in chat. They can't manage their own passkeys or
+  sessions, or add a passkey for a new device, without an owner's invite.
 - `GET /api/v1/people` and `GET /api/v1/people/:id` give chat identities (phone numbers and account
   ids) to an admin only, as MCP's `list_people` does; anyone else, an `observer` token included, gets
   `platforms` instead of `identities`.
@@ -176,6 +174,24 @@ Each release's notes are its section of this file (see
   the helper and its last run, and warns while agent jobs run as the daemon's user, which could start
   the helper without an approval ([updates](docs/updates.md#system-packages),
   [security](docs/security.md#system-package-upgrades)).
+
+- A person whose permissions limit them to some projects reads only those on the dashboard too, as
+  in chat: the queue and the job history (their totals, filters and queue positions included), job
+  pages with their logs, output, live log, result, usage and load, approvals, usage and cost, the
+  Overview's counters and activity, Projects with their file remotes and write-backs, the executor's
+  running jobs and the live event stream. A job, project or approval outside them answers 404, so
+  its title and even its id are not confirmed, and so do the queue and approval actions on one. Of
+  requests they read only their own, since requests belong to no project and the orchestrator's
+  answers may mention any; a request posted from the dashboard now records its person, so the
+  orchestrator checks their permissions on the work it queues for it, as it does for chat. What
+  covers every project is refused to them (403): the Orchestrator page and its board, the daily
+  brief, housekeeping reports, `/metrics`, the git overview and project mappings, integrations and
+  people. MCP reads every project, so their session can't call `/mcp` and they can't connect an MCP
+  client with OAuth; a client they connected before they were limited stops at its next token
+  refresh. Their open event stream ends once their permissions change, and the browser reconnects
+  under the new ones. Owners and anyone whose permissions name no project read everything, as
+  before. The API reference says which reads are cut to a person's projects and which are refused
+  ([security](docs/security.md#the-dashboard)).
 
 ## 0.3.0-rc.2 (2026-12-18)
 

@@ -4,6 +4,7 @@ import { Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
+import { isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
@@ -64,7 +65,11 @@ export const ApprovalsPage = () => {
   const state = query.get('state') ?? '';
   const header = html`<${PageHeader}
     title="Approvals"
-    description="Actions that wait for a person to agree. Approve or deny here, or answer in the chat group with the ref."
+    description=${
+      isProjectLimited()
+        ? 'Actions of your projects’ jobs that wait for a person to agree. Approve or deny here, or answer in the chat group with the ref.'
+        : 'Actions that wait for a person to agree. Approve or deny here, or answer in the chat group with the ref.'
+    }
   />`;
 
   if (ref) {

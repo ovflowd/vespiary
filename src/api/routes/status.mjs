@@ -4,9 +4,10 @@ import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
-import { mountRoutes } from '../helpers.mjs';
+import { readScope, requestPosterOf } from '../auth/scope.mjs';
+import { authOf, mountRoutes } from '../helpers.mjs';
 
-/** @import { FastifyInstance } from 'fastify' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /**
@@ -50,14 +51,46 @@ const nodesSummary = nodes => ({
 });
 
 /**
+ * What of the orchestrator's state a caller limited to some projects reads:
+ * its state and session, not why it failed or stopped, which may name any
+ * project.
+ */
+const PLAIN_STATE = new Set([
+  'state',
+  'previous',
+  'orchestratorId',
+  'nodeId',
+  'provider',
+  'model',
+  'mode',
+  'accountId',
+]);
+
+/**
+ * An orchestrator state's data as a caller reads it.
+ *
+ * @param {Record<string, unknown>} data - The state event's data
+ * @param {boolean} limited - Whether the caller is limited to some projects
+ * @returns {Record<string, unknown>} The data
+ */
+const stateData = (data, limited) =>
+  limited
+    ? Object.fromEntries(
+        Object.entries(data).filter(([key]) => PLAIN_STATE.has(key))
+      )
+    : data;
+
+/**
  * Every configured orchestrator's newest state, so a failure of one is seen
- * without it standing in for the others.
+ * without it standing in for the others; a caller limited to some projects
+ * is not told why.
  *
  * @param {RouteContext['services']} services - Settings and the event log
+ * @param {boolean} limited - Whether the caller is limited to some projects
  * @returns {Promise<Record<string, unknown>[]>} One entry per orchestrator,
  * `main` first
  */
-const fleetSummary = async services => {
+const fleetSummary = async (services, limited) => {
   const section = await services.settings.get('orchestrator');
   const fleet = [];
   for (const spec of orchestratorSpecs(section)) {
@@ -67,8 +100,8 @@ const fleetSummary = async services => {
       enabled: spec.enabled,
       state: event ? String(event.data.state ?? 'unknown') : 'unknown',
       at: event?.at ?? null,
-      error: event?.data.error ?? null,
-      reason: event?.data.reason ?? null,
+      error: limited ? null : (event?.data.error ?? null),
+      reason: limited ? null : (event?.data.reason ?? null),
     });
   }
 
@@ -78,21 +111,31 @@ const fleetSummary = async services => {
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * approvals, today's usage, the cluster and the hold on the store's files.
+ * A caller limited to some projects counts the jobs, approvals and usage of
+ * those, and its own requests, and is not told why an orchestrator failed.
  *
  * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<Record<string, unknown>>} The status
  */
-const getStatus = async ctx => {
+const getStatus = async (ctx, request) => {
   const { services, clock, nodeId } = ctx;
   const now = clock.now();
-  const counts = await services.jobs.counts();
-  const openRequests = await services.requests.countOpen();
-  const pendingApprovals = await services.approvals.countPending();
+  const auth = authOf(request);
+  const projectIds = await readScope(services, auth);
+  const counts = await services.jobs.counts({ projectIds });
+  const openRequests = await services.requests.countOpen({
+    personId: requestPosterOf(auth),
+  });
+  const pendingApprovals = await services.approvals.countPending({
+    projectIds,
+  });
   const usageToday = await services.usage.totals({
     since: startOfUtcDay(now),
+    projectIds,
   });
   const orchestrator = await services.eventsLog.orchestratorState();
-  const orchestrators = await fleetSummary(services);
+  const orchestrators = await fleetSummary(services, projectIds !== null);
   const usageLimited = await services.kv.get(
     USAGE_LIMITED_KV.namespace,
     USAGE_LIMITED_KV.key
@@ -112,7 +155,7 @@ const getStatus = async ctx => {
     orchestrator: {
       ...(orchestrator
         ? {
-            ...orchestrator.data,
+            ...stateData(orchestrator.data, projectIds !== null),
             at: orchestrator.at,
             nodeId: orchestrator.nodeId,
           }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
 import { audit, validate } from '#api/helpers.mjs';
 import { conflict } from '#core/errors.mjs';
 
@@ -114,13 +114,17 @@ const runPass = async (ctx, deps, request) => {
  * @returns {void}
  */
 const registerRoutes = (app, { ctx, run }) => {
-  app.get('/janitor/report', { preHandler: requireRead() }, async request => {
-    const query = validate(reportQuery, request.query, 'query');
-    const nodeId = await janitorNodeId(ctx, query.node);
-    const report = await nodeReport(ctx, nodeId);
+  app.get(
+    '/janitor/report',
+    { preHandler: requireWholeRead() },
+    async request => {
+      const query = validate(reportQuery, request.query, 'query');
+      const nodeId = await janitorNodeId(ctx, query.node);
+      const report = await nodeReport(ctx, nodeId);
 
-    return { report };
-  });
+      return { report };
+    }
+  );
   app.post('/janitor/run', { preHandler: requireAdmin() }, async request => {
     const body = validate(runBody, request.body, 'body');
     const nodeId = await janitorNodeId(ctx, body.node);

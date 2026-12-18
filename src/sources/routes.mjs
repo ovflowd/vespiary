@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { readScope, visibleProject } from '#api/auth/scope.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { audit, authOf, mountRoutes, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
@@ -52,17 +53,44 @@ const withoutSecrets = body => {
 };
 
 /**
+ * The projects using a remote, by name: those the caller may read about.
+ *
+ * @param {SourcesRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {string} id - The remote's id
+ * @returns {Promise<string[]>} The project names
+ */
+const usersOf = async (ctx, request, id) => {
+  const usedBy = await ctx.services.fileRemotes.usedBy(id);
+  const scope = await readScope(ctx.services, authOf(request));
+
+  if (scope === null) {
+    return usedBy;
+  }
+
+  const projects = await ctx.services.projects.list();
+  const visible = new Set(
+    projects
+      .filter(project => scope.includes(project.id))
+      .map(project => project.name)
+  );
+
+  return usedBy.filter(name => visible.has(name));
+};
+
+/**
  * Every file remote, and the projects using each.
  *
  * @param {SourcesRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<{ remotes: unknown[] }>} The remotes
  */
-const listRemotes = async ctx => {
+const listRemotes = async (ctx, request) => {
   const remotes = await ctx.services.fileRemotes.list();
   const withUsers = [];
 
   for (const remote of remotes) {
-    const usedBy = await ctx.services.fileRemotes.usedBy(remote.id);
+    const usedBy = await usersOf(ctx, request, remote.id);
 
     withUsers.push({ ...remote, usedBy });
   }
@@ -80,7 +108,7 @@ const listRemotes = async ctx => {
 const getRemote = async (ctx, request) => {
   const { id } = validate(remoteParams, request.params, 'params');
   const remote = await ctx.services.fileRemotes.get(id);
-  const usedBy = await ctx.services.fileRemotes.usedBy(remote.id);
+  const usedBy = await usersOf(ctx, request, remote.id);
 
   return { ...remote, usedBy };
 };
@@ -256,7 +284,7 @@ const testRemote = async (ctx, request) => {
  */
 const fileProject = async (ctx, request) => {
   const { id } = validate(remoteParams, request.params, 'params');
-  const project = await ctx.services.projects.get(id);
+  const project = await visibleProject(ctx.services, authOf(request), id);
 
   if (!isFileProject(project)) {
     throw invalid(`project ${project.name} is not a file project`);
@@ -300,7 +328,8 @@ const pullProject = async (ctx, request) => {
 };
 
 /**
- * Writes back to file remotes, newest first.
+ * Writes back to file remotes, newest first; of the caller's projects, when
+ * it is limited to some.
  *
  * @param {SourcesRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -308,16 +337,19 @@ const pullProject = async (ctx, request) => {
  */
 const listWrites = async (ctx, request) => {
   const query = validate(writesQuery, request.query, 'query');
+  const auth = authOf(request);
+  const projectIds = await readScope(ctx.services, auth);
   let projectId;
 
   if (query.project) {
-    const project = await ctx.services.projects.get(query.project);
+    const project = await visibleProject(ctx.services, auth, query.project);
 
     projectId = project.id;
   }
 
   const writes = await ctx.services.sourceWrites.list({
     projectId,
+    projectIds,
     states: query.state ? [query.state] : undefined,
     limit: query.limit,
   });

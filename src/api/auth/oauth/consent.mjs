@@ -1,5 +1,6 @@
 import { randomToken } from '#core/ids.mjs';
 
+import { isProjectLimited } from '../scope.mjs';
 import {
   CODE_TTL_MS,
   DEFAULT_OAUTH_ROLE,
@@ -23,6 +24,13 @@ import { issuerOf, resourceOf } from './site.mjs';
 /** What the person is told when a consent answer finds no request. */
 const EXPIRED =
   'This page expired or was answered already: start again from the application.';
+
+/**
+ * What a person limited to some projects is told: an MCP client reads every
+ * project, so they may not connect one.
+ */
+const LIMITED =
+  'Your permissions limit you to some projects, and an MCP client reads all of them: ask an owner to connect it.';
 
 /** What each role may do, as the consent page says it. */
 const ROLE_TEXT = {
@@ -58,7 +66,8 @@ const requestedRole = scope => {
  * The roles a dashboard session may give a client: any for an admin (an
  * owner's passkey), only `observer` for anyone else, who reads on the
  * dashboard too. A client's role does not follow its person's permissions:
- * MCP's `operator` reaches more than any of them gives.
+ * MCP's `operator` reaches more than any of them gives, and a person limited
+ * to some projects is refused before this (`LIMITED`).
  *
  * @param {Auth} auth - The signed-in person
  * @returns {readonly OAuthRole[]} The roles the page offers
@@ -302,6 +311,10 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     return signInPage(reply, { client, again: request.url });
   }
 
+  if (isProjectLimited(request.auth)) {
+    return sendError(reply, 403, LIMITED);
+  }
+
   const id = randomToken(18);
   const grantable = grantableRoles(request.auth);
   const asked = requestedRole(query.scope);
@@ -386,6 +399,10 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
 
   if (!form) {
     return sendError(reply, 400, EXPIRED);
+  }
+
+  if (isProjectLimited(auth)) {
+    return sendError(reply, 403, LIMITED);
   }
 
   const pending = await store.takeRequest(form.request ?? '');

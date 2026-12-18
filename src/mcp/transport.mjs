@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
+import { isProjectLimited } from '#api/auth/scope.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
 import {
   forbidden,
@@ -80,7 +81,8 @@ const socketCaller = (request, auth) => {
 };
 
 /**
- * Throws unless the caller may use MCP.
+ * Throws unless the caller may use MCP. A dashboard session whose person is
+ * limited to some projects may not: its tools read every project.
  *
  * @param {FastifyRequest} request - The request
  * @returns {Auth} The caller
@@ -94,6 +96,12 @@ const mcpCaller = request => {
 
   if (!(/** @type {readonly Role[]} */ (MCP_ROLES).includes(auth.role))) {
     throw forbidden(`role ${auth.role} cannot use MCP`);
+  }
+
+  if (isProjectLimited(auth)) {
+    throw forbidden(
+      `${auth.personName ?? 'this person'} is limited to some projects, and MCP reads all of them`
+    );
   }
 
   return auth.via === 'socket' ? socketCaller(request, auth) : auth;

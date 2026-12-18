@@ -23,6 +23,7 @@ import {
 } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -236,7 +237,11 @@ export const UsagePage = () => {
 
   return html`<${PageHeader}
       title="Usage"
-      description="Tokens and cost by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
+      description=${
+        isProjectLimited()
+          ? "Tokens and cost of your projects' jobs by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
+          : "Tokens and cost by provider, account, model, day, job or node, and how much of each subscription's usage limits is left."
+      }
     >
       <${UsagePickers} by=${by} since=${since} />
     <//>

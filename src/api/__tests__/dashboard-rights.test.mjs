@@ -174,11 +174,9 @@ describe('dashboard rights', () => {
       ...job,
       project: 'api',
     });
-    assert.equal(theirs.status, 403);
-    assert.match(
-      theirs.body.error.message,
-      /Sam may not change the queue in api/
-    );
+    // A project out of Sam's is one Sam cannot see, as if it did not exist.
+    assert.equal(theirs.status, 404);
+    assert.match(theirs.body.error.message, /project api not found/);
     const other = await d.services.queue.enqueue(
       { ...job, project: 'api' },
       { by: 'cli' }
@@ -189,7 +187,7 @@ describe('dashboard rights', () => {
       `/api/v1/jobs/${other.id}/cancel`,
       {}
     );
-    assert.equal(cancelOther.status, 403);
+    assert.equal(cancelOther.status, 404);
     const parked = await send(
       headers,
       'POST',

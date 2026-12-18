@@ -64,6 +64,25 @@ export const DEFAULT_TAIL_LINES = 200;
 /** Events replayed per page before a stream goes live. */
 export const REPLAY_PAGE = 500;
 
+/**
+ * How many pages of `REPLAY_PAGE` events `GET /events/recent` reads back for
+ * a caller limited to some projects before it answers with fewer.
+ */
+export const RECENT_SCAN_PAGES = 4;
+
+/**
+ * The jobs, approvals and requests whose project or person one event stream
+ * of such a caller remembers.
+ */
+export const EVENT_SCOPE_CACHE = 5000;
+
+/**
+ * How often, at most, an open event stream of such a caller reads its
+ * person's permissions again, and closes once they changed, so the browser
+ * reconnects under the new ones.
+ */
+export const EVENT_SCOPE_RECHECK_MS = 15_000;
+
 /** The longest `?wait` an approval request may hold the response. */
 export const MAX_APPROVAL_WAIT_SEC = 3600;
 

@@ -14,3 +14,8 @@ export const ForAPerson = {};
 
 /** @type {StoryObj<typeof NoAccess>} */
 export const WithoutAPerson = { args: { title: 'Security', person: null } };
+
+/** @type {StoryObj<typeof NoAccess>} */
+export const LimitedToSomeProjects = {
+  args: { title: 'Orchestrator', reason: 'projects' },
+};

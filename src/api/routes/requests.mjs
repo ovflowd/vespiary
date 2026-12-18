@@ -8,6 +8,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
+import { requestPosterOf, visibleRequest } from '../auth/scope.mjs';
 import {
   actorOf,
   audit,
@@ -39,7 +40,8 @@ export const replyBody = z.strictObject({
 });
 
 /**
- * Requests by status, newest first, paged with `before` and `limit`.
+ * Requests by status, newest first, paged with `before` and `limit`; the
+ * caller's own only, when it is limited to some projects.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -47,7 +49,10 @@ export const replyBody = z.strictObject({
  */
 const listRequests = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const requests = await ctx.services.requests.list(query);
+  const requests = await ctx.services.requests.list({
+    ...query,
+    personId: requestPosterOf(authOf(request)),
+  });
 
   return { requests };
 };
@@ -62,7 +67,7 @@ const listRequests = async (ctx, request) => {
 const getRequest = (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.services.requests.get(id);
+  return visibleRequest(ctx.services, authOf(request), id);
 };
 
 /**
@@ -86,6 +91,7 @@ const postRequest = async (ctx, request, reply) => {
     priority: capped ? Math.min(body.priority, 0) : body.priority,
     sessionId: nonOwner ? null : body.sessionId,
     source: auth.via === 'web' ? 'web' : 'cli',
+    personId: auth.via === 'web' ? (auth.personId ?? null) : null,
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
   });

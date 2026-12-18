@@ -13,6 +13,7 @@ import {
   PATHS,
 } from './oauth/constants.mjs';
 import { hasAction, refusal, sessionRole } from './rights.mjs';
+import { isProjectLimited } from './scope.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -281,6 +282,30 @@ export const requireAction = (action, ...roles) => {
  * @returns {PreHandler} The preHandler
  */
 export const requireRead = () => requireRole(...READ_ROLES);
+
+/**
+ * Fastify preHandler allowing the read roles, but not a dashboard session
+ * whose person is limited to some projects: for reads that cover every
+ * project and cannot be cut to some, such as the board, the orchestrators
+ * and the brief, which may mention any of them.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireWholeRead = () => {
+  const read = requireRead();
+
+  return async request => {
+    await read(request);
+
+    const auth = request.auth;
+
+    if (isProjectLimited(auth)) {
+      throw forbidden(
+        `${auth?.personName ?? 'this person'} is limited to some projects, and this covers all of them`
+      );
+    }
+  };
+};
 
 /**
  * Fastify preHandler allowing admins only.

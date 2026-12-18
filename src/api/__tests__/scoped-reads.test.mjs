@@ -1,0 +1,673 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { createDefaultModules } from '#src/modules.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { FAKE_PRIVATE_KEY } from '#test/remote.mjs';
+
+import {
+  EVENT_SCOPE_RECHECK_MS,
+  SESSION_COOKIE_INSECURE,
+} from '../constants.mjs';
+import { OPERATIONS } from '../openapi/operations/index.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { Operation } from '../openapi/types.d.ts' */
+
+/**
+ * The reads that name no job or project, each with why, so a person limited
+ * to some projects reads them as anyone else does. Every other read says in
+ * its operation whether it is `scoped` to the person's projects or `whole`
+ * and refused to them; a new read must be one of the three.
+ *
+ * @type {Record<string, string>}
+ */
+const GLOBAL = {
+  'GET /api/docs': 'the API reference',
+  'GET /api/docs/openapi.json': 'the API reference',
+  'GET /api/docs/redoc.standalone.js': 'the API reference',
+  'GET /api/docs/reference.mjs': 'the API reference',
+  'GET /api/v1/accounts': 'provider accounts, which belong to no project',
+  'GET /api/v1/accounts/:id': 'a provider account',
+  'GET /api/v1/accounts/:id/login': "a provider account's sign-in",
+  'GET /api/v1/cluster/info': 'this node',
+  'GET /api/v1/cluster/status': 'the nodes and how busy each is',
+  'GET /api/v1/git/accounts': 'git accounts, which belong to no project',
+  'GET /api/v1/git/doctor': 'checks of git accounts and keys',
+  'GET /api/v1/git/profiles': 'signing profiles',
+  'GET /api/v1/integrations/kinds': 'the kinds an integration can be',
+  'GET /api/v1/messaging/channels': 'chat channels',
+  'GET /api/v1/messaging/channels/:id': 'a chat channel',
+  'GET /api/v1/messaging/channels/:id/status': "a chat channel's connection",
+  'GET /api/v1/messaging/platforms': 'the chat platforms',
+  'GET /api/v1/nodes': 'the nodes and how busy each is',
+  'GET /api/v1/nodes/:id': 'a node',
+  'GET /api/v1/nodes/:id/live': "a node's health",
+  'GET /api/v1/nodes/:id/samples': "a node's load",
+  'GET /api/v1/providers': 'the agent CLIs',
+  'GET /api/v1/providers/:id': 'an agent CLI',
+  'GET /api/v1/providers/:id/models': "an agent CLI's models",
+  'DELETE /mcp': 'ends an MCP session, which they cannot open',
+  'GET /api/v1/security/gate': "the gate's rules",
+  'POST /api/v1/security/gate/check':
+    'what the gate would decide on a command, which names no job',
+  'GET /api/v1/security/signer': 'the commit signer',
+  'GET /api/v1/settings': 'the settings',
+  'GET /api/v1/settings/:section': 'a settings section',
+  'GET /api/v1/settings/schema': 'the settings schema',
+  'GET /api/v1/updates': 'versions of Vespiary and the agent CLIs',
+  'GET /api/v1/usage/limits': "accounts' usage windows",
+};
+
+/** The reads that stream until the caller leaves; checked on their own. */
+const STREAMS = new Set(['GET /api/v1/events']);
+
+/** What every out-of-scope fixture is named after, so a leak is found. */
+const SECRET = 'bravo';
+
+/** @type {TestDaemon} */
+let d;
+
+/** The last caller's host, one per request so no rate limit is shared. */
+let host = 0;
+
+/**
+ * The fixtures: a project each person may read and one only some may, each
+ * with a job, an approval, usage and a request; a job of the first whose
+ * parent is of the other; and a file project of the other with a gate
+ * approval and a write back.
+ */
+const ids = {
+  alpha: '',
+  bravo: '',
+  alphaJob: '',
+  bravoJob: '',
+  childJob: '',
+  alphaApproval: '',
+  bravoApproval: '',
+  gateApproval: '',
+  looseApproval: '',
+  ownRequest: '',
+  otherRequest: '',
+  filesProject: '',
+  write: '',
+  moving: '',
+};
+
+/** @type {Record<string, Record<string, string>>} */
+const sessions = {};
+
+/**
+ * The headers of a dashboard session of a new person.
+ *
+ * @param {string} name - The person's name
+ * @param {any} person - Their roles and permissions
+ * @returns {Promise<{ id: string, headers: Record<string, string> }>} The
+ * person's id and the session's headers
+ */
+const sessionOf = async (name, person) => {
+  const created = await d.services.people.create({ name, ...person });
+  await d.services.webSessions.addCredential({
+    id: `cred-${name}`,
+    userLabel: `${name}'s laptop`,
+    personId: created.id,
+    publicKey: new Uint8Array([1]),
+  });
+  const session = await d.services.webSessions.create({
+    credentialId: `cred-${name}`,
+    ttlMs: 3_600_000,
+  });
+
+  return {
+    id: created.id,
+    headers: { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` },
+  };
+};
+
+/**
+ * What a read that is not a GET sends: an MCP call that lists the queue, or
+ * a command for the gate to judge.
+ *
+ * @type {Record<string, unknown>}
+ */
+const BODIES = {
+  'POST /mcp': {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'queue_list', arguments: {} },
+  },
+  'POST /api/v1/security/gate/check': { command: 'ls' },
+};
+
+/**
+ * Sends a request as a session: a GET from a host of its own, anything else
+ * from this host, with the page's own origin, as the dashboard would.
+ *
+ * @param {Record<string, string>} headers - The session's headers
+ * @param {string} url - The path
+ * @param {{ method?: 'GET' | 'POST' | 'DELETE', body?: unknown }} [options]
+ * - The method and the JSON body
+ * @returns {Promise<{ status: number, text: string, body: any }>} The answer
+ */
+const get = async (headers, url, options = {}) => {
+  const method = options.method ?? 'GET';
+  const changes = method !== 'GET';
+  const response = await d.daemon.server.app.inject({
+    method,
+    url,
+    headers: {
+      ...headers,
+      ...(changes && {
+        host: 'localhost',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-11-25',
+      }),
+    },
+    ...(options.body !== undefined && {
+      payload: JSON.stringify(options.body),
+    }),
+    remoteAddress: changes ? '127.0.0.1' : `198.51.100.${(++host % 250) + 1}`,
+  });
+  const text = response.body;
+  const json = (response.headers['content-type'] ?? '')
+    .toString()
+    .includes('json');
+
+  return {
+    status: response.statusCode,
+    text,
+    body: json && text ? JSON.parse(text) : text,
+  };
+};
+
+before(async () => {
+  d = await startTestDaemon({
+    modules: createDefaultModules().map(module => ({
+      name: module.name,
+      ...(module.routes && { routes: module.routes.bind(module) }),
+      ...(module.rootRoutes && { rootRoutes: module.rootRoutes.bind(module) }),
+    })),
+  });
+
+  for (const name of ['alpha', SECRET]) {
+    const project = await d.services.projects.create({
+      name,
+      sourceKind: 'path',
+      source: `/srv/${name}`,
+    });
+    const job = await d.services.queue.enqueue(
+      { project: name, title: `${name} job title`, prompt: 'p' },
+      { by: 'cli' }
+    );
+    const approval = await d.services.approvals.create({
+      kind: 'test',
+      summary: `${name} approval summary`,
+      requestedBy: 'agent',
+      jobId: job.id,
+    });
+    await d.services.usage.record({
+      jobId: job.id,
+      provider: 'claude',
+      role: 'swarm',
+      inputTokens: name === 'alpha' ? 10 : 1000,
+      costUsd: name === 'alpha' ? 1 : 100,
+    });
+    const key = name === 'alpha' ? 'alpha' : 'bravo';
+    ids[key] = project.id;
+    ids[`${key}Job`] = job.id;
+    ids[`${key}Approval`] = approval.ref;
+  }
+
+  const child = await d.services.queue.enqueue(
+    {
+      project: 'alpha',
+      title: 'alpha follow-up',
+      prompt: 'p',
+      parentId: ids.bravoJob,
+    },
+    { by: 'cli' }
+  );
+  ids.childJob = child.id;
+  const remote = await d.services.fileRemotes.create({
+    name: 'files',
+    kind: 'sftp',
+    host: 'files.example',
+    user: 'deploy',
+    privateKey: FAKE_PRIVATE_KEY,
+  });
+  const files = await d.services.projects.create({
+    name: `${SECRET}-site`,
+    sourceKind: 'sftp',
+    remote: 'files',
+    source: 'www',
+  });
+  ids.filesProject = files.id;
+  const gate = await d.services.approvals.create({
+    kind: 'gate',
+    summary: `rm -rf /srv/${SECRET}`,
+    requestedBy: 'token:agent',
+    jobId: ids.bravoJob,
+  });
+  ids.gateApproval = gate.ref;
+  const write = await d.services.sourceWrites.create({
+    projectId: files.id,
+    remoteId: remote.id,
+    jobId: ids.bravoJob,
+    nodeId: d.daemon.ctx.nodeId,
+    approvalId: gate.id,
+    baseCommit: 'a'.repeat(40),
+    headCommit: 'b'.repeat(40),
+    target: { host: 'files.example', root: `/srv/${SECRET}` },
+    changes: [{ path: `${SECRET}.html`, action: 'modify' }],
+    skipped: [],
+  });
+  ids.write = write.id;
+  await d.services.eventsLog.append('orchestrator.state', {
+    data: {
+      state: 'failed',
+      orchestratorId: 'main',
+      error: `${SECRET} would not build`,
+      reason: `stopped over ${SECRET}`,
+    },
+  });
+
+  const loose = await d.services.approvals.create({
+    kind: 'test',
+    summary: `${SECRET} approval of no job`,
+    requestedBy: 'orchestrator',
+  });
+  ids.looseApproval = loose.ref;
+  await d.services.usage.record({
+    provider: 'claude',
+    role: 'orchestrator',
+    inputTokens: 5000,
+    costUsd: 500,
+  });
+  await d.services.board.set(`${SECRET} is on the board`, { by: 'test' });
+
+  const scoped = await sessionOf('Sam', {
+    roles: ['member'],
+    permissions: {
+      actions: ['ask', 'request', 'queue', 'approve'],
+      projects: ['alpha'],
+    },
+  });
+  const member = await sessionOf('Max', { roles: ['member'] });
+  const moving = await sessionOf('Kim', {
+    roles: ['member'],
+    permissions: { actions: ['ask'], projects: ['alpha'] },
+  });
+  const owner = await sessionOf('Olga', { roles: ['owner'] });
+  sessions.scoped = scoped.headers;
+  sessions.member = member.headers;
+  sessions.owner = owner.headers;
+  sessions.moving = moving.headers;
+  ids.moving = moving.id;
+
+  const own = await d.services.requests.post({
+    text: 'alpha own request',
+    source: 'web',
+    fromLabel: 'passkey:Sam',
+    personId: scoped.id,
+  });
+  const other = await d.services.requests.post({
+    text: `${SECRET} request of someone else`,
+    source: 'web',
+    fromLabel: 'passkey:Max',
+    personId: member.id,
+  });
+  ids.ownRequest = own.id;
+  ids.otherRequest = other.id;
+});
+
+after(() => d.stop());
+
+/**
+ * Every route the daemon serves, as `METHOD /pattern`.
+ *
+ * @returns {Set<string>} The routes
+ */
+const served = () =>
+  new Set(
+    d.daemon.server.routes.flatMap(({ method, url }) =>
+      [method].flat().map(one => `${one} ${url}`)
+    )
+  );
+
+/**
+ * What an observer, and so anyone signed in, may call besides a person
+ * action: what the API reference documents with the `observer` role, and the
+ * daemon serves. Besides the GETs, that is MCP and the gate's dry run.
+ *
+ * @returns {Operation[]} The operations
+ */
+const reads = () => {
+  const routes = served();
+
+  return OPERATIONS.filter(
+    op =>
+      op.method !== 'OPTIONS' &&
+      op.roles.includes('observer') &&
+      routes.has(`${op.method} ${op.path}`)
+  );
+};
+
+/**
+ * A concrete path for a read: an out-of-scope id where the route names a
+ * job, project, approval or request, `x0` elsewhere.
+ *
+ * @param {string} path - The route pattern
+ * @param {'alpha' | 'bravo'} which - Whose fixtures to name
+ * @returns {string} The path
+ */
+const pathFor = (path, which) => {
+  const ofAlpha = which === 'alpha';
+  const named = [
+    ['/jobs/:id', ofAlpha ? ids.alphaJob : ids.bravoJob],
+    ['/projects/:id', ofAlpha ? ids.alpha : ids.bravo],
+    ['/approvals/:ref', ofAlpha ? ids.alphaApproval : ids.bravoApproval],
+    ['/requests/:id', ofAlpha ? ids.ownRequest : ids.otherRequest],
+  ];
+  let concrete = path;
+
+  for (const [pattern, id] of named) {
+    concrete = concrete.replace(
+      /** @type {string} */ (pattern),
+      /** @type {string} */ (pattern).replace(/:\w+$/, String(id))
+    );
+  }
+
+  return concrete.replaceAll(/:\w+/g, 'x0');
+};
+
+/**
+ * What of the out-of-scope fixtures an answer mentions, besides what the
+ * caller named itself: a 404 may say which id it did not find.
+ *
+ * @param {string} text - The answer
+ * @param {string} [asked] - The path the caller asked for
+ * @returns {string[]} The fixtures it names
+ */
+const leaks = (text, asked = '') => {
+  const secrets = [
+    SECRET,
+    ids.bravo,
+    ids.bravoJob,
+    ids.bravoApproval,
+    ids.gateApproval,
+    ids.looseApproval,
+    ids.otherRequest,
+    ids.filesProject,
+    ids.write,
+  ];
+
+  return secrets.filter(
+    secret => text.includes(secret) && !asked.includes(secret)
+  );
+};
+
+/**
+ * Whether a path names an out-of-scope fixture.
+ *
+ * @param {string} path - The route pattern
+ * @returns {boolean} True for a job, project, approval or request route
+ */
+const namesOne = path =>
+  /\/(jobs|projects|requests)\/:id|\/approvals\/:ref/.test(path);
+
+describe('reads of a person limited to some projects', () => {
+  it('gives every read a decision: scoped, refused, or naming no project', () => {
+    const undecided = reads()
+      .map(op => `${op.method} ${op.path}`)
+      .filter(key => {
+        const op = OPERATIONS.find(
+          item => `${item.method} ${item.path}` === key
+        );
+
+        return !op?.projects && !Object.hasOwn(GLOBAL, key);
+      });
+    assert.deepEqual(undecided, []);
+    const stale = Object.keys(GLOBAL).filter(key => !served().has(key));
+    assert.deepEqual(stale, []);
+  });
+
+  it('never names a project, job, approval or request out of their scope', async () => {
+    const reached = [];
+
+    for (const op of reads()) {
+      const key = `${op.method} ${op.path}`;
+
+      if (STREAMS.has(key)) {
+        continue;
+      }
+
+      const path = pathFor(op.path, 'bravo');
+      const answer = await get(sessions.scoped, path, {
+        method: /** @type {'GET' | 'POST' | 'DELETE'} */ (op.method),
+        body: BODIES[key],
+      });
+      const named = leaks(answer.text, path);
+
+      if (named.length > 0) {
+        reached.push(`${key} answered ${answer.status} naming ${named}`);
+      }
+
+      if (op.projects === 'whole' && answer.status !== 403) {
+        reached.push(`${key} answered ${answer.status}, not 403`);
+      }
+
+      if (op.projects === 'scoped' && namesOne(op.path)) {
+        if (answer.status !== 404) {
+          reached.push(`${key} answered ${answer.status}, not 404`);
+        }
+      }
+    }
+
+    assert.ok(reached.length === 0, reached.join('\n'));
+  });
+
+  it("reads their own project's jobs, approvals, usage and requests", async () => {
+    const failed = [];
+
+    for (const op of reads()) {
+      if (op.projects !== 'scoped' || !namesOne(op.path)) {
+        continue;
+      }
+
+      const answer = await get(sessions.scoped, pathFor(op.path, 'alpha'));
+
+      // A job file or result the test never wrote is missing either way, and
+      // only a file project has a snapshot.
+      if (
+        answer.status !== 200 &&
+        !/output|log|result|snapshot/.test(op.path)
+      ) {
+        failed.push(`${op.path} answered ${answer.status}`);
+      }
+    }
+
+    assert.deepEqual(failed, []);
+    const jobs = await get(sessions.scoped, '/api/v1/jobs');
+    assert.deepEqual(
+      jobs.body.jobs.map((/** @type {any} */ job) => job.id).toSorted(),
+      [ids.alphaJob, ids.childJob].toSorted()
+    );
+    assert.equal(jobs.body.total, 2);
+    const queue = await get(sessions.scoped, '/api/v1/queue');
+    assert.deepEqual(
+      queue.body.jobs.map((/** @type {any} */ job) => [job.id, job.position]),
+      [
+        [ids.alphaJob, 1],
+        [ids.childJob, 2],
+      ]
+    );
+    const child = await get(sessions.scoped, `/api/v1/jobs/${ids.childJob}`);
+    assert.equal(child.body.parentId, null, 'its parent is of the other');
+    const approvals = await get(sessions.scoped, '/api/v1/approvals');
+    assert.deepEqual(
+      approvals.body.approvals.map((/** @type {any} */ item) => item.ref),
+      [ids.alphaApproval]
+    );
+    const requests = await get(sessions.scoped, '/api/v1/requests');
+    assert.deepEqual(
+      requests.body.requests.map((/** @type {any} */ item) => item.id),
+      [ids.ownRequest]
+    );
+    const usage = await get(sessions.scoped, '/api/v1/usage?by=job');
+    assert.deepEqual(
+      usage.body.rows.map((/** @type {any} */ row) => row.key),
+      [ids.alphaJob]
+    );
+    assert.equal(usage.body.totals.costUsd, 1);
+    const status = await get(sessions.scoped, '/api/v1/status');
+    assert.equal(status.body.jobs.queued, 2);
+    assert.equal(status.body.orchestrator.state, 'failed');
+    assert.equal(status.body.orchestrator.error, undefined);
+    assert.equal(status.body.orchestrators[0]?.error, null);
+    assert.equal(status.body.approvals.pending, 1);
+    assert.equal(status.body.requests.open, 1);
+    assert.equal(status.body.usage.today.costUsd, 1);
+    const overview = await get(sessions.scoped, '/api/v1/metrics/overview');
+    assert.equal(overview.body.jobs.queued, 2);
+    assert.equal(overview.body.approvalsPending, 1);
+    const projects = await get(sessions.scoped, '/api/v1/projects');
+    assert.deepEqual(
+      projects.body.projects.map((/** @type {any} */ item) => item.name),
+      ['alpha']
+    );
+    const filtered = await get(
+      sessions.scoped,
+      `/api/v1/jobs?project=${SECRET}`
+    );
+    assert.equal(filtered.status, 404);
+    assert.equal(filtered.body.error.code, 'E_NOT_FOUND');
+  });
+
+  it('hears only of the events about their projects', async () => {
+    const recent = await get(
+      sessions.scoped,
+      '/api/v1/events/recent?limit=100'
+    );
+    const subjects = recent.body.events.map(
+      (/** @type {any} */ event) => event.subject?.id
+    );
+    assert.ok(subjects.includes(ids.alphaJob), 'its job is in the feed');
+    assert.deepEqual(leaks(recent.text), []);
+
+    const marker = await d.services.eventsLog.maxId();
+    const response = await d.httpFetch(`/api/v1/events?since=${marker}`, {
+      headers: sessions.scoped,
+    });
+    assert.equal(response.status, 200);
+    const late = await d.services.queue.enqueue(
+      { project: SECRET, title: `${SECRET} late job`, prompt: 'p' },
+      { by: 'cli' }
+    );
+    await d.services.eventsLog.append('alert', {
+      data: { level: 'warn', kind: 'test', text: `${SECRET} alert` },
+    });
+    const mine = await d.services.queue.enqueue(
+      { project: 'alpha', title: 'alpha late job', prompt: 'p' },
+      { by: 'cli' }
+    );
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (response.body)
+      .pipeThrough(
+        /** @type {TransformStream<Uint8Array, string>} */ (
+          new TextDecoderStream()
+        )
+      )
+      .getReader();
+    let text = '';
+
+    while (!text.includes(mine.id)) {
+      const { value, done } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      text += value;
+    }
+
+    await reader.cancel();
+    assert.match(text, /alpha late job/);
+    assert.ok(!text.includes(late.id), 'the other job is not streamed');
+    assert.ok(!text.includes(SECRET), 'nor the alert');
+    await d.services.queue.cancel(late.id, { by: 'cli' });
+    await d.services.queue.cancel(mine.id, { by: 'cli' });
+
+    await d.services.jobs.remove({ ids: [late.id, mine.id] }, { by: 'cli' });
+    const recentDeleted = await get(
+      sessions.scoped,
+      '/api/v1/events/recent?limit=5&types=job.updated'
+    );
+    const [deleted] = recentDeleted.body.events;
+    assert.deepEqual(deleted?.data.jobIds, [mine.id], 'hears of its own');
+    assert.equal(deleted?.data.deleted, 1);
+    assert.deepEqual(leaks(recentDeleted.text), []);
+  });
+
+  it(
+    'ends their stream once their permissions change',
+    { timeout: 10_000 },
+    async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const since = await d.services.eventsLog.maxId();
+      const response = await d.httpFetch(`/api/v1/events?since=${since}`, {
+        headers: sessions.moving,
+      });
+      assert.equal(response.status, 200);
+      await d.services.people.update(ids.moving, {
+        permissions: { actions: ['ask'], projects: ['alpha', SECRET] },
+      });
+      t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
+      const late = await d.services.queue.enqueue(
+        { project: 'alpha', title: 'alpha after the change', prompt: 'p' },
+        { by: 'cli' }
+      );
+      const text = await response.text();
+      assert.ok(!text.includes(late.id), 'the stream ended instead');
+      await d.services.queue.cancel(late.id, { by: 'cli' });
+    }
+  );
+
+  it('refuses them MCP, which reads every project, but not owners', async () => {
+    const body = BODIES['POST /mcp'];
+    const refused = await get(sessions.scoped, '/mcp', {
+      method: 'POST',
+      body,
+    });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(leaks(refused.text), []);
+    const owner = await get(sessions.owner, '/mcp', { method: 'POST', body });
+    assert.equal(owner.status, 200, owner.text);
+    assert.match(owner.text, /bravo job title/);
+  });
+
+  it('leaves owners and people of every project reading everything', async () => {
+    for (const who of ['owner', 'member']) {
+      const headers = /** @type {Record<string, string>} */ (sessions[who]);
+      const jobs = await get(headers, '/api/v1/jobs');
+      const listed = new Set(
+        jobs.body.jobs.map((/** @type {any} */ job) => job.id)
+      );
+      assert.ok(listed.has(ids.alphaJob), who);
+      assert.ok(listed.has(ids.bravoJob), who);
+      const other = await get(headers, `/api/v1/jobs/${ids.bravoJob}`);
+      assert.equal(other.status, 200, who);
+      const board = await get(headers, '/api/v1/board');
+      assert.equal(board.status, 200, who);
+      const approvals = await get(headers, '/api/v1/approvals');
+      assert.equal(approvals.body.approvals.length, 4, who);
+      const child = await get(headers, `/api/v1/jobs/${ids.childJob}`);
+      assert.equal(child.body.parentId, ids.bravoJob, who);
+      const requests = await get(headers, '/api/v1/requests');
+      assert.equal(requests.body.requests.length, 2, who);
+      const usage = await get(headers, '/api/v1/usage');
+      assert.equal(usage.body.totals.costUsd, 601, who);
+    }
+  });
+});

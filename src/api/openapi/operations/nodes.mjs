@@ -129,6 +129,7 @@ const NODES = [
     description:
       'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.',
     roles: READ,
+    projects: 'scoped',
   },
   {
     method: 'GET',
@@ -139,6 +140,7 @@ const NODES = [
     description:
       "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
     roles: READ,
+    projects: 'whole',
     query: reportQuery,
   },
   {
@@ -161,6 +163,7 @@ const NODES = [
     description:
       'What the dashboard and `vespiary metrics` show for the node that answers.',
     roles: READ,
+    projects: 'scoped',
   },
   {
     method: 'GET',

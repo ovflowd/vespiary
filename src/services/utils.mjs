@@ -113,6 +113,45 @@ export const toBuffer = value =>
 export const sqlList = values => `(${values.map(() => '?').join(', ')})`;
 
 /**
+ * A condition keeping rows whose project is one of `projectIds`: none at all
+ * for an empty list, every row when there is no list.
+ *
+ * @param {string} column - The project id column
+ * @param {readonly string[] | null | undefined} projectIds - The projects
+ * @returns {SqlCondition} The condition, or nothing to check
+ */
+export const inProjects = (column, projectIds) => {
+  if (!projectIds) {
+    return null;
+  }
+
+  return projectIds.length > 0
+    ? [`${column} IN ${sqlList(projectIds)}`, ...projectIds]
+    : ['1 = 0'];
+};
+
+/**
+ * A condition keeping rows whose job belongs to one of `projectIds`, as
+ * `inProjects` does; a row of no job belongs to no project.
+ *
+ * @param {string} column - The job id column
+ * @param {readonly string[] | null | undefined} projectIds - The projects
+ * @returns {SqlCondition} The condition, or nothing to check
+ */
+export const jobInProjects = (column, projectIds) => {
+  if (!projectIds) {
+    return null;
+  }
+
+  return projectIds.length > 0
+    ? [
+        `${column} IN (SELECT id FROM jobs WHERE project_id IN ${sqlList(projectIds)})`,
+        ...projectIds,
+      ]
+    : ['1 = 0'];
+};
+
+/**
  * Joins the conditions that apply into a WHERE clause, so optional filters
  * need no bookkeeping.
  *

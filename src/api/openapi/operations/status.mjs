@@ -27,8 +27,9 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Show the instance at a glance',
     description:
-      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell.",
+      "This node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`).",
     roles: READ,
+    projects: 'scoped',
   },
   {
     method: 'GET',
@@ -39,6 +40,7 @@ export const STATUS_OPERATIONS = [
     description:
       "The whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
     roles: READ,
+    projects: 'whole',
   },
   {
     method: 'PUT',
@@ -60,6 +62,7 @@ export const STATUS_OPERATIONS = [
     description:
       'Grouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
     roles: READ,
+    projects: 'scoped',
     query: usageQuery(DOCS_CLOCK),
   },
   {
@@ -100,8 +103,9 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Follow the events',
     description:
-      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets.',
+      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.',
     roles: READ,
+    projects: 'scoped',
     query: streamQuery,
     headers: [
       {
@@ -121,6 +125,7 @@ export const STATUS_OPERATIONS = [
     description:
       'Newest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.',
     roles: READ,
+    projects: 'scoped',
     query: recentQuery,
   },
 ];

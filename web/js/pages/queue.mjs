@@ -18,7 +18,7 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import {
@@ -500,7 +500,11 @@ export const QueuePage = () => {
 
   return html`<${PageHeader}
       title="Queue"
-      description="Jobs for the swarm, in the order they will run."
+      description=${
+        isProjectLimited()
+          ? 'Jobs of your projects, in the order they will run.'
+          : 'Jobs for the swarm, in the order they will run.'
+      }
     >
       <${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />
       <${ActionButton}

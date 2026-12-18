@@ -185,6 +185,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'List projects',
     roles: READ,
+    projects: 'scoped',
   },
   {
     method: 'GET',
@@ -194,6 +195,7 @@ const PROJECTS = [
     summary: 'Read a project',
     description: 'By id or name.',
     roles: READ,
+    projects: 'scoped',
     params: idParams,
   },
   {
@@ -245,6 +247,7 @@ const PEOPLE = [
       'Chat identities are phone numbers and account ids, so only an admin gets `identities`; anyone else gets ' +
       '`platforms`, the chat platforms that reach the person.',
     roles: READ,
+    projects: 'whole',
   },
   {
     method: 'GET',
@@ -255,6 +258,7 @@ const PEOPLE = [
     description:
       'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.',
     roles: READ,
+    projects: 'whole',
     params: idParams,
   },
   {

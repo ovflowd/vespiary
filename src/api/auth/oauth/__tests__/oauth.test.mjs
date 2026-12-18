@@ -978,6 +978,78 @@ describe('OAuth for /mcp', () => {
     assert.match(removed.body.error_description, /was removed/);
   });
 
+  it('ends the grant of a person limited to some projects since, and refuses them consent', async () => {
+    const project = await createProject(d.services, 'scoped-demo');
+    const member = await d.services.people.create({
+      name: 'Member',
+      roles: ['member'],
+    });
+    await d.services.webSessions.addCredential({
+      id: 'cred-member',
+      userLabel: 'desk',
+      personId: member.id,
+      publicKey: new Uint8Array([3]),
+    });
+    const session = await d.services.webSessions.create({
+      credentialId: 'cred-member',
+      ttlMs: 3_600_000,
+    });
+    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+    const clientId = await addClient('Member Client');
+    const pair = pkce();
+    const page = await fetch(
+      authorizeUrl(clientId, { code_challenge: pair.challenge }),
+      { headers: { cookie: theirs } }
+    );
+    const html = await page.text();
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    const answered = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({ request: id, decision: 'approve', role: 'observer' }),
+      headers: {
+        ...form({}).headers,
+        cookie: theirs,
+        origin: browserOrigin(page, html, '/oauth/authorize'),
+      },
+    });
+    assert.equal(answered.status, 302);
+    await answered.body?.cancel();
+    const back = new URL(answered.headers.get('location') ?? '');
+    const issued = await token({
+      grant_type: 'authorization_code',
+      code: back.searchParams.get('code') ?? '',
+      code_verifier: pair.verifier,
+      client_id: clientId,
+    });
+    assert.equal(issued.body.scope, 'observer');
+
+    await d.services.people.update(member.id, {
+      permissions: {
+        actions: ['ask'],
+        projects: [project.name],
+        chats: ['dm'],
+        channels: null,
+      },
+    });
+    const limited = await token({
+      grant_type: 'refresh_token',
+      refresh_token: issued.body.refresh_token,
+      client_id: clientId,
+    });
+    assert.equal(limited.status, 400);
+    assert.equal(limited.body.error, 'invalid_grant');
+    assert.match(limited.body.error_description, /limited to some projects/);
+
+    const refused = await fetch(authorizeUrl(clientId), {
+      headers: { cookie: theirs },
+    });
+    const text = await refused.text();
+    assert.equal(refused.status, 403);
+    assert.match(text, /limit you to some projects/);
+    assert.doesNotMatch(text, /name="request"/);
+  });
+
   it('revokes the whole grant when a used code or refresh token comes back', async () => {
     const first = await signInClient();
     const replayed = await token({

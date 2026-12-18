@@ -3,7 +3,8 @@ import { stat } from 'node:fs/promises';
 import { invalid } from '#core/errors.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { readScope, visibleProject } from '../auth/scope.mjs';
+import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -46,15 +47,21 @@ const assertFolder = async (config, source) => {
 };
 
 /**
- * Every project, for readers.
+ * Every project, for readers; the caller's, when it is limited to some.
  *
  * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<{ projects: unknown[] }>} The projects
  */
-const listProjects = async ctx => {
+const listProjects = async (ctx, request) => {
   const projects = await ctx.services.projects.list();
+  const scope = await readScope(ctx.services, authOf(request));
 
-  return { projects };
+  return {
+    projects: scope
+      ? projects.filter(project => scope.includes(project.id))
+      : projects,
+  };
 };
 
 /**
@@ -67,7 +74,7 @@ const listProjects = async ctx => {
 const getProject = (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return ctx.services.projects.get(id);
+  return visibleProject(ctx.services, authOf(request), id);
 };
 
 /**

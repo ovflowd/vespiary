@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 
-import { requireRead, requireRole } from '../auth/guard.mjs';
+import { requireRole, requireWholeRead } from '../auth/guard.mjs';
 import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
@@ -50,7 +50,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/board',
-    preHandler: requireRead(),
+    preHandler: requireWholeRead(),
     handler: getBoard,
   },
   {

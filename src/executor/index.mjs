@@ -1,4 +1,6 @@
 import { requireRead } from '#api/auth/guard.mjs';
+import { visibleJobItems } from '#api/auth/scope.mjs';
+import { authOf } from '#api/helpers.mjs';
 
 import { createExecutor } from './executor.mjs';
 
@@ -45,21 +47,34 @@ export const createExecutorModule = (options = {}) => {
     },
 
     /**
-     * Serves the executor's status at `/executor`.
+     * Serves the executor's status at `/executor`: of the running jobs, only
+     * those of a caller's projects when it is limited to some.
      *
      * @param {FastifyInstance} app - The API's Fastify instance
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {
-      app.get('/executor', { preHandler: requireRead() }, async () => {
+      app.get('/executor', { preHandler: requireRead() }, async request => {
         if (!executor) {
           return { nodeId: ctx.nodeId, running: false, jobs: [] };
         }
 
         const status = await executor.status();
+        const auth = authOf(request);
+        const jobs = await visibleJobItems(ctx.services, auth, status.jobs);
+        const deferred = await visibleJobItems(
+          ctx.services,
+          auth,
+          status.deferred.map(id => ({ id }))
+        );
 
-        return { ...status, running: true };
+        return {
+          ...status,
+          jobs,
+          deferred: deferred.map(item => item.id),
+          running: true,
+        };
       });
     },
   };

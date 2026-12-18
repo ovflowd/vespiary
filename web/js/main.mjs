@@ -8,7 +8,7 @@ import { Empty, Loading, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
-import { pageAllowed } from './lib/rights.mjs';
+import { pageRefusal } from './lib/rights.mjs';
 import { location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { trackStatus } from './lib/status.mjs';
@@ -117,12 +117,17 @@ const ROUTES = [
 const resolve = path => {
   for (const [pattern, title, page] of ROUTES) {
     const params = match(pattern, path);
-    if (params && !pageAllowed(path)) {
+    const refused = params ? pageRefusal(path) : null;
+    if (refused) {
       const person = authState.value?.user?.person?.name ?? null;
 
       return {
         title,
-        view: html`<${NoAccess} title=${title} person=${person} />`,
+        view: html`<${NoAccess}
+          title=${title}
+          person=${person}
+          reason=${refused}
+        />`,
       };
     }
 

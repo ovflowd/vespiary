@@ -20,6 +20,7 @@ import {
   clampLimit,
   forUpdate,
   fromJson,
+  inProjects,
   parseInput,
   sqlList,
   toJson,
@@ -60,8 +61,8 @@ const get = async ({ store }, id) => {
 };
 
 /**
- * The WHERE conditions of a job query: states, project, parent, creator and
- * the page cursors.
+ * The WHERE conditions of a job query: states, projects, ids, parent,
+ * creator and the page cursors.
  *
  * @param {JobsDeps} deps - The projects
  * @param {JobQuery} query - The filters and cursors
@@ -74,7 +75,7 @@ const conditionsOf = async ({ projects }, query) => {
       ? undefined
       : [query.state].flat().filter(state => JOB_STATES.includes(state));
 
-  if (states?.length === 0) {
+  if (states?.length === 0 || query.ids?.length === 0) {
     return null;
   }
 
@@ -89,6 +90,8 @@ const conditionsOf = async ({ projects }, query) => {
   return [
     states && [`state IN ${sqlList(states)}`, ...states],
     projectId && ['project_id = ?', projectId],
+    inProjects('project_id', query.projectIds),
+    query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
     query.parentId && ['parent_id = ?', query.parentId],
     query.createdBy && ['created_by = ?', query.createdBy],
     query.before && ['id < ?', query.before],
@@ -180,12 +183,18 @@ const page = async (deps, query = {}) => {
  * How many jobs are in each state.
  *
  * @param {ServiceDeps} deps - The store
+ * @param {{ projectIds?: readonly string[] | null }} [query] - Only jobs of
+ * these projects
  * @returns {Promise<Record<JobState, number>>} Counts by state, 0 for
  * states without jobs
  */
-const counts = async ({ store }) => {
+const counts = async ({ store }, query = {}) => {
+  const { where, params } = whereClause([
+    inProjects('project_id', query.projectIds),
+  ]);
   const rows = await store.all(
-    'SELECT state, COUNT(*) AS n FROM jobs GROUP BY state'
+    `SELECT state, COUNT(*) AS n FROM jobs ${where} GROUP BY state`,
+    params
   );
   const byState = /** @type {Record<JobState, number>} */ (
     Object.fromEntries(JOB_STATES.map(state => [state, 0]))
@@ -451,16 +460,21 @@ const remove = async (deps, input, actor) => {
 
   return deps.tx.run(async () => {
     const rows = await deps.store.all(
-      `SELECT id FROM jobs ${where}${forUpdate(deps.store)}`,
+      `SELECT id, project_id FROM jobs ${where}${forUpdate(deps.store)}`,
       params
     );
     const deleted = rows.map(row => /** @type {string} */ (row.id));
 
     await deleteRows(deps, deleted);
 
+    // The jobs can no longer be looked up, so the event names their projects
+    // for the streams of people limited to some.
     if (deleted.length > 0) {
+      const listed = rows.slice(0, CLEAR_EVENT_IDS);
+
       await deps.tx.append('job.updated', null, {
-        jobIds: deleted.slice(0, CLEAR_EVENT_IDS),
+        jobIds: listed.map(row => row.id),
+        projectIds: listed.map(row => row.project_id),
         deleted: deleted.length,
         by: actor.by,
       });

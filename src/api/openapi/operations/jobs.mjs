@@ -24,6 +24,7 @@ const jobFile = (file, summary) => ({
   summary,
   description: `The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
   roles: READ_OR_OWN_JOB,
+  projects: 'scoped',
   params: idParams,
   query: tailQuery,
   produces: ['text', 'sse'],
@@ -41,6 +42,7 @@ export const JOB_OPERATIONS = [
 
 Counting costs one extra query per call, and a second one for a page asked for with \`before\` or \`after\`.`,
     roles: READ,
+    projects: 'scoped',
     query: listQuery,
   },
   {
@@ -51,6 +53,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     summary: 'Read a job',
     description: `\`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
+    projects: 'scoped',
     params: idParams,
   },
   jobFile('output', "Read a job's output"),
@@ -63,6 +66,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     summary: "Read a job's result report",
     description: `The agent's \`result.md\`. Any node serves a succeeded job's result, up to 64 KB. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
+    projects: 'scoped',
     params: idParams,
     produces: 'markdown',
   },
@@ -74,6 +78,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     summary: "Report a job's token usage",
     description: `In total and per model. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
+    projects: 'scoped',
     params: idParams,
   },
   {
@@ -84,6 +89,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     summary: "Read a job's CPU and memory samples",
     description: OWN_JOB,
     roles: READ_OR_OWN_JOB,
+    projects: 'scoped',
     params: idParams,
     query: samplesQuery,
   },

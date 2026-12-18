@@ -44,6 +44,23 @@ const ADMIN_PAGES = [
   '/setup',
 ];
 
+/**
+ * The pages a person limited to some projects does not open, as chat shows
+ * them nothing of other projects: the orchestrators and their board take
+ * work from every project and may mention any of them.
+ */
+const WHOLE_PAGES = ['/orchestrator'];
+
+/**
+ * Whether a path is one of some pages or under one.
+ *
+ * @param {string[]} pages - The pages
+ * @param {string} path - The path
+ * @returns {boolean} True when it is
+ */
+const under = (pages, path) =>
+  pages.some(page => path === page || path.startsWith(`${page}/`));
+
 /** What the signed-in caller may do, from `GET /auth/state`. */
 export const rights = computed(() => authState.value?.user?.rights ?? NONE);
 
@@ -56,15 +73,48 @@ export const rights = computed(() => authState.value?.user?.rights ?? NONE);
 export const isAdmin = () => rights.value.admin;
 
 /**
+ * Whether the signed-in caller reads only some projects: the dashboard shows
+ * it their jobs, approvals and usage, and its own requests.
+ *
+ * @param {Rights} [current] - The rights to check, the caller's by default
+ * @returns {boolean} True when its person's permissions name projects
+ */
+export const isProjectLimited = (current = rights.value) =>
+  !current.admin && current.projects !== null;
+
+/**
+ * Why a page is closed to the signed-in caller: `owner` for an owner's page,
+ * `projects` for one that covers every project when the caller reads only
+ * some, null when it is open.
+ *
+ * @param {string} path - The page's path, such as `/settings/dashboard`
+ * @param {Rights} [current] - The rights to check, the caller's by default
+ * @returns {'owner' | 'projects' | null} The reason, or null
+ */
+export const pageRefusal = (path, current = rights.value) => {
+  if (current.admin) {
+    return null;
+  }
+
+  if (under(ADMIN_PAGES, path)) {
+    return 'owner';
+  }
+
+  return isProjectLimited(current) && under(WHOLE_PAGES, path)
+    ? 'projects'
+    : null;
+};
+
+/**
  * Whether a page is open to the signed-in caller.
  *
  * @param {string} path - The page's path, such as `/settings/dashboard`
  * @param {Rights} [current] - The rights to check, the caller's by default
- * @returns {boolean} False for an owner's page and anyone else
+ * @returns {boolean} False for an owner's page and anyone else, and for a
+ * page of every project and someone limited to some
  */
 export const pageAllowed = (path, current = rights.value) =>
-  current.admin ||
-  !ADMIN_PAGES.some(page => path === page || path.startsWith(`${page}/`));
+  pageRefusal(path, current) === null;
 
 /**
  * Whether a project is among those a caller's actions are limited to.

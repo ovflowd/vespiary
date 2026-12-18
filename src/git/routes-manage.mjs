@@ -422,11 +422,12 @@ const listMappings = async ctx => {
 /**
  * The account, device sign-in, profile and mapping routes.
  *
- * @param {{ admin: RouteSpec<GitRouteContext>['preHandler'], read: RouteSpec<GitRouteContext>['preHandler'] }}
- * guards - The admin and read preHandlers
+ * @param {{ admin: RouteSpec<GitRouteContext>['preHandler'], read: RouteSpec<GitRouteContext>['preHandler'], whole: RouteSpec<GitRouteContext>['preHandler'] }}
+ * guards - The admin and read preHandlers, and the read one that keeps out
+ * a person limited to some projects, for reads that name every project
  * @returns {RouteSpec<GitRouteContext>[]} The routes
  */
-export const manageRoutes = ({ admin, read }) =>
+export const manageRoutes = ({ admin, read, whole }) =>
   /** @type {const} */ ([
     ['GET', '/git/accounts', read, listAccounts],
     ['POST', '/git/accounts', admin, addAccount],
@@ -442,7 +443,7 @@ export const manageRoutes = ({ admin, read }) =>
     ['PATCH', '/git/profiles/:id', admin, updateProfile],
     ['DELETE', '/git/profiles/:id', admin, removeProfile],
     ['POST', '/git/profiles/:id/check', admin, checkProfileRoute],
-    ['GET', '/git/mappings', read, listMappings],
+    ['GET', '/git/mappings', whole, listMappings],
     ['PUT', '/git/mappings/:project', admin, setMapping],
     ['DELETE', '/git/mappings/:project', admin, removeMapping],
   ]).map(([method, url, preHandler, handler]) => ({

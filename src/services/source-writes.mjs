@@ -6,8 +6,10 @@ import {
   bindOperations,
   clampLimit,
   fromJson,
+  inProjects,
   sqlList,
   toJson,
+  whereClause,
 } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -123,31 +125,21 @@ const create = async (deps, input) => {
  * Lists writes, newest first.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ projectId?: string, nodeId?: string, states?: WriteState[], limit?: number }}
- * [query] - Filters and how many at most
+ * @param
+ * {{ projectId?: string, projectIds?: readonly string[] | null, nodeId?: string, states?: WriteState[], limit?: number }}
+ * [query] - Filters, the projects a person may read, and how many at most
  * @returns {Promise<SourceWrite[]>} The writes
  */
 const list = async ({ store }, query = {}) => {
-  const conditions = [];
-  /** @type {string[]} */
-  const params = [];
-
-  if (query.projectId) {
-    conditions.push('project_id = ?');
-    params.push(query.projectId);
-  }
-
-  if (query.nodeId) {
-    conditions.push('node_id = ?');
-    params.push(query.nodeId);
-  }
-
-  if (query.states?.length) {
-    conditions.push(`state IN ${sqlList(query.states)}`);
-    params.push(...query.states);
-  }
-
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const { where, params } = whereClause([
+    query.projectId && ['project_id = ?', query.projectId],
+    inProjects('project_id', query.projectIds),
+    query.nodeId && ['node_id = ?', query.nodeId],
+    query.states?.length && [
+      `state IN ${sqlList(query.states)}`,
+      ...query.states,
+    ],
+  ]);
   const rows = await store.all(
     `SELECT * FROM source_writes ${where} ORDER BY id DESC LIMIT ?`,
     [...params, clampLimit(query.limit)]
