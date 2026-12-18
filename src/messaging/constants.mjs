@@ -243,3 +243,21 @@ export const ATTACHMENT_FILE_MODE = 0o600;
 
 /** At most this many people are mentioned on one notification. */
 export const MAX_MENTIONED = 32;
+
+/** The dashboard's own chat channel, which no setting lists. */
+export const WEB_CHANNEL_ID = 'web';
+
+/** An upload no message took within this long is deleted. */
+export const WEB_UPLOAD_PENDING_MS = HOUR_MS;
+
+/** Uploads one person may hold before sending them. */
+export const WEB_PENDING_UPLOADS = 50;
+
+/** Messages one person may send from the dashboard per hour. */
+export const WEB_MESSAGES_PER_HOUR = 120;
+
+/** Files one message may carry. */
+export const WEB_MESSAGE_FILES = 10;
+
+/** The longest message the dashboard sends. */
+export const WEB_MESSAGE_CHARS = 8000;

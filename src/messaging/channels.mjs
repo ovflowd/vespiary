@@ -17,7 +17,11 @@ import {
   restartDelay,
   statusOf,
 } from './channel-runtime.mjs';
-import { CHANNEL_KV_PREFIX, PLATFORM_STOP_MS } from './constants.mjs';
+import {
+  CHANNEL_KV_PREFIX,
+  PLATFORM_STOP_MS,
+  WEB_CHANNEL_ID,
+} from './constants.mjs';
 import { routeInbound } from './inbound.mjs';
 import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
 import { createScopedKv } from './scoped-kv.mjs';
@@ -79,12 +83,18 @@ export class ChannelSet {
   }
 
   /**
-   * Every running channel.
+   * Every running channel. The dashboard chat comes last, so a private
+   * message goes there only for someone no other channel reaches.
    *
    * @returns {ChannelRuntime[]} The runtimes, in start order
    */
   all() {
-    return [...this.#runtimes.values()];
+    const all = [...this.#runtimes.values()];
+
+    return [
+      ...all.filter(runtime => runtime.id !== WEB_CHANNEL_ID),
+      ...all.filter(runtime => runtime.id === WEB_CHANNEL_ID),
+    ];
   }
 
   /**
@@ -519,6 +529,9 @@ export class ChannelSet {
       log: log.child({ channel: config.id, platform: config.platform }),
       paths: ctx.paths,
       lib: options.libs?.[config.platform],
+      webChat: ctx.services.webChat,
+      events: ctx.events,
+      clock: ctx.clock,
     });
     platform.on('status', info => {
       if (runtime.platform === platform) {

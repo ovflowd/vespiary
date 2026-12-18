@@ -25,6 +25,9 @@ export const streamQuery = z.object({
   types: queryList,
 });
 
+/** Events about one person's dashboard chat, for their sessions only. */
+const PRIVATE_PREFIX = 'webchat.';
+
 export const recentQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   types: queryList,
@@ -197,6 +200,29 @@ const callerFilter = (auth, scope) => {
 };
 
 /**
+ * What a caller may hear of a live event: a dashboard chat event only when it
+ * is about their own thread, whoever they are (admins included), and any
+ * other event as `filter` says. Chat events are never stored, so a replay
+ * never meets one.
+ *
+ * @param {Auth} auth - The caller
+ * @param {EventFilter | null} filter - What they may hear of other events
+ * @returns {EventFilter} The filter
+ */
+const liveFilter = (auth, filter) => async event => {
+  if (event.type.startsWith(PRIVATE_PREFIX)) {
+    const own =
+      auth.via === 'web' &&
+      Boolean(auth.personId) &&
+      event.data.personId === auth.personId;
+
+    return own ? event : null;
+  }
+
+  return heard(filter, event);
+};
+
+/**
  * Sends the stored events after `since`, page by page, as the caller may hear
  * of them.
  *
@@ -321,7 +347,11 @@ const streamEvents = async (ctx, request, reply) => {
     request.log.warn({ err: error }, 'event scope lookup failed');
     stream.close();
   };
-  const send = liveSender(stream, { filter, holds }, fail);
+  const send = liveSender(
+    stream,
+    { filter: liveFilter(auth, filter), holds },
+    fail
+  );
 
   closeWhenAccessEnds(stream, holds, fail);
 

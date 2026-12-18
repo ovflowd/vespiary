@@ -28,6 +28,7 @@ import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createUsageWindowsService } from './usage-windows.mjs';
 import { createUsageService } from './usage.mjs';
+import { createWebChatService } from './web-chat.mjs';
 import { createWebSessionsService } from './web-sessions.mjs';
 
 /** @import { Store } from '#store/types.d.ts' */
@@ -78,6 +79,7 @@ export const createServices = options => {
     }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
+    webChat: createWebChatService(deps),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),

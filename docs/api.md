@@ -357,27 +357,34 @@ The orchestrator agents: their state, tmux panes and sessions, and the list of t
 
 Chat channels on Telegram, Discord, Slack and WhatsApp: setup, pairing, messages and the daily brief.
 
-| Route                                     | Who          | What                                     |
-| ----------------------------------------- | ------------ | ---------------------------------------- |
-| `GET /messaging/platforms`                | read         | List the chat platforms                  |
-| `GET /messaging/channels`                 | read         | List chat channels                       |
-| `POST /messaging/channels`                | admin        | Add a chat channel                       |
-| `GET /messaging/channels/:id`             | read         | Read a chat channel                      |
-| `PATCH /messaging/channels/:id`           | admin        | Change a chat channel                    |
-| `DELETE /messaging/channels/:id`          | admin        | Remove a chat channel                    |
-| `GET /messaging/channels/:id/status`      | read         | Read a channel's connection status       |
-| `POST /messaging/channels/:id/group`      | admin        | Point a channel at a group               |
-| `POST /messaging/channels/:id/test`       | admin        | Send a test message to a channel's group |
-| `POST /messaging/channels/:id/pair`       | admin        | Open a pairing window                    |
-| `GET /messaging/channels/:id/qr`          | admin        | Read the current pairing QR code         |
-| `GET /messaging/channels/:id/groups`      | admin        | List the groups the bot can post in      |
-| `GET /messaging/channels/:id/members`     | admin        | List the members of a channel's group    |
-| `POST /messaging/channels/:id/connect`    | admin        | Connect a channel                        |
-| `POST /messaging/channels/:id/disconnect` | admin        | Disconnect a channel                     |
-| `POST /messaging/channels/:id/logout`     | admin        | Log a channel out                        |
-| `POST /messaging/notify`                  | orchestrator | Send a message                           |
-| `GET /messaging/brief`                    | read         | Preview the daily brief                  |
-| `POST /messaging/brief`                   | admin        | Send the daily brief now                 |
+| Route                                     | Who          | What                                         |
+| ----------------------------------------- | ------------ | -------------------------------------------- |
+| `GET /messaging/platforms`                | read         | List the chat platforms                      |
+| `GET /messaging/channels`                 | read         | List chat channels                           |
+| `POST /messaging/channels`                | admin        | Add a chat channel                           |
+| `GET /messaging/channels/:id`             | read         | Read a chat channel                          |
+| `PATCH /messaging/channels/:id`           | admin        | Change a chat channel                        |
+| `DELETE /messaging/channels/:id`          | admin        | Remove a chat channel                        |
+| `GET /messaging/channels/:id/status`      | read         | Read a channel's connection status           |
+| `POST /messaging/channels/:id/group`      | admin        | Point a channel at a group                   |
+| `POST /messaging/channels/:id/test`       | admin        | Send a test message to a channel's group     |
+| `POST /messaging/channels/:id/pair`       | admin        | Open a pairing window                        |
+| `GET /messaging/channels/:id/qr`          | admin        | Read the current pairing QR code             |
+| `GET /messaging/channels/:id/groups`      | admin        | List the groups the bot can post in          |
+| `GET /messaging/channels/:id/members`     | admin        | List the members of a channel's group        |
+| `POST /messaging/channels/:id/connect`    | admin        | Connect a channel                            |
+| `POST /messaging/channels/:id/disconnect` | admin        | Disconnect a channel                         |
+| `POST /messaging/channels/:id/logout`     | admin        | Log a channel out                            |
+| `POST /messaging/notify`                  | orchestrator | Send a message                               |
+| `GET /messaging/brief`                    | read         | Preview the daily brief                      |
+| `POST /messaging/brief`                   | admin        | Send the daily brief now                     |
+| `GET /messaging/web/messages`             | may ask      | Read your dashboard chat                     |
+| `POST /messaging/web/messages`            | may ask      | Write to the orchestrator from the dashboard |
+| `POST /messaging/web/read`                | may ask      | Mark your dashboard chat read                |
+| `GET /messaging/web/commands`             | may ask      | List the chat commands you may run           |
+| `PUT /messaging/web/uploads`              | may ask      | Attach a file to your next message           |
+| `GET /messaging/web/uploads/:id`          | may ask      | Download a file of your dashboard chat       |
+| `DELETE /messaging/web/uploads/:id`       | may ask      | Take a file off before sending it            |
 
 ### Integrations
 

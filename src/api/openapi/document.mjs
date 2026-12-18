@@ -194,6 +194,10 @@ export const whoMayCall = op => {
     return 'No sign-in needed.';
   }
 
+  if (op.sessionOnly) {
+    return `A dashboard session only, whose person may \`${op.action ?? 'ask'}\` or \`request\`; tokens and the socket are refused.`;
+  }
+
   const roles = op.roles.map(role => `\`${role}\``).join(', ');
   const loopback = op.loopback
     ? ', or no token at all from a client on this host'

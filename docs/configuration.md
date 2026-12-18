@@ -258,6 +258,8 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
 | `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                   |
 | `messaging.rateLimit.perHour`       | `30`                                                                            | Messages per hour a channel posts to its group                                           |
+| `messaging.web.enabled`             | `true`                                                                          | The dashboard's own chat                                                                 |
+| `messaging.web.retentionDays`       | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
 The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
 alerts and approvals never wait.

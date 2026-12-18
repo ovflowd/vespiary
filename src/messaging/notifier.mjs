@@ -5,6 +5,7 @@ import {
   DELIVERY_RETRY_MS,
   DM_CONTEXT_NAMESPACE,
   DM_CONTEXT_STORED_CHARS,
+  WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { identityOn } from './model.mjs';
 import { retryAt, sendToGroup } from './notifier-group.mjs';
@@ -116,7 +117,12 @@ const dmOn = async (deps, runtime, person, message) => {
   let sent;
 
   try {
-    sent = await runtime.platform.sendDm({ to: platformId, text });
+    sent = await runtime.platform.sendDm({
+      to: platformId,
+      text,
+      kind: message.kind,
+      ref: message.ref,
+    });
   } catch (error) {
     if (hasErrorCode(error, 'E_FORBIDDEN')) {
       deps.log.info(
@@ -143,6 +149,24 @@ const dmOn = async (deps, runtime, person, message) => {
 };
 
 /**
+ * The channels that may reach a person privately: the dashboard chat only for
+ * someone no chat app reaches, so a refused DM still falls back to a group
+ * mention for everyone else.
+ *
+ * @param {Person} person - The recipient
+ * @param {ChannelRuntime[]} runtimes - The channels, in order
+ * @returns {ChannelRuntime[]} Those to try
+ */
+const privateRoutes = (person, runtimes) => {
+  const apps = runtimes.filter(runtime => runtime.id !== WEB_CHANNEL_ID);
+  const reached = apps.some(runtime =>
+    identityOn(person, runtime.config.platform)
+  );
+
+  return reached ? apps : runtimes;
+};
+
+/**
  * Sends a message privately to one person, on the first channel that reaches
  * them.
  *
@@ -156,7 +180,7 @@ const dmOn = async (deps, runtime, person, message) => {
 const dmPerson = async (deps, person, message, runtimes) => {
   let failed = false;
 
-  for (const runtime of runtimes) {
+  for (const runtime of privateRoutes(person, runtimes)) {
     const outcome = await dmOn(deps, runtime, person, message);
 
     if (outcome === 'sent') {

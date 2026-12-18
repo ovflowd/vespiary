@@ -36,12 +36,12 @@ const ModalBody = ({ header, children, onSubmit }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean }}
+ * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean, class?: string }}
  * props - Whether it is open, its title, close handler, content, width
  * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
- * small buttons beside the title, and `focusTitle` to focus the title on
- * open instead of the first control, for a dialog whose first control is a
- * link or a copy button that should not look picked
+ * small buttons beside the title, `focusTitle` to focus the title on open
+ * instead of the first control, for a dialog whose first control is a link
+ * or a copy button that should not look picked, and extra classes
  * @returns {Markup} The dialog element
  */
 export const Modal = ({
@@ -53,6 +53,7 @@ export const Modal = ({
   onSubmit,
   actions,
   focusTitle,
+  class: extra,
 }) => {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const titleId = usePrefixedId('dialog');
@@ -94,7 +95,7 @@ export const Modal = ({
 
   return html`<dialog
     ref=${ref}
-    class=${classes(wide && 'wide', wide === 'full' && 'full')}
+    class=${classes(wide && 'wide', wide === 'full' && 'full', extra)}
     aria-labelledby=${titleId}
     onClose=${() => open && onClose()}
     onCancel=${cancel}

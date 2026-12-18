@@ -28,6 +28,7 @@ const BODY_LIMITS = Object.freeze({
   discord: 1700,
   slack: 3600,
   memory: 3600,
+  web: 8000,
 });
 
 /**
@@ -41,6 +42,7 @@ const MESSAGE_LIMITS = Object.freeze({
   discord: 1900,
   slack: 39_000,
   memory: 3900,
+  web: 12_000,
 });
 
 /**

@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { channelSchema } from '#config/sections/messaging.mjs';
 
+import { WEB_MESSAGE_CHARS, WEB_MESSAGE_FILES } from '../constants.mjs';
+
 const secretKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/);
 const pairingFormat = z.enum(['raw', 'svg', 'terminal']).default('raw');
 
@@ -39,4 +41,25 @@ export const testBody = z.strictObject({
 
 export const groupBody = z.strictObject({
   group: z.string().trim().min(1).max(300).nullable(),
+});
+
+export const webMessagesQuery = z.strictObject({
+  after: z.coerce.number().int().min(0).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export const webMessageBody = z.strictObject({
+  text: z.string().max(WEB_MESSAGE_CHARS).default(''),
+  uploads: z
+    .array(z.string().min(1).max(64))
+    .max(WEB_MESSAGE_FILES)
+    .default([]),
+});
+
+export const webReadBody = z.strictObject({
+  messageId: z.number().int().min(0),
+});
+
+export const webUploadParams = z.strictObject({
+  id: z.string().min(1).max(64),
 });

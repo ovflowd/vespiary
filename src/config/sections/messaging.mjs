@@ -103,5 +103,11 @@ export const messagingSchema = z
     rateLimit: z
       .strictObject({ perHour: positiveInt.max(10_000).default(30) })
       .prefault({}),
+    web: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        retentionDays: positiveInt.max(3650).default(90),
+      })
+      .prefault({}),
   })
   .prefault({});

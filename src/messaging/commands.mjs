@@ -228,3 +228,15 @@ export const dispatchChatCommand = async (ctx, command) => {
     return answerFor(error);
   }
 };
+
+/**
+ * The commands a person may run, as `/help` lists them.
+ *
+ * @param {CommandContext['person']} person - Who asks
+ * @returns {{ name: string, usage: string, help: string }[]} Each command's
+ * name, usage and one-line help
+ */
+export const commandsFor = person =>
+  Object.entries(COMMANDS)
+    .filter(([, spec]) => mayRun(person, spec))
+    .map(([name, spec]) => ({ name, usage: spec.usage, help: spec.help }));

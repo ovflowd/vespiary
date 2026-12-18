@@ -33,6 +33,7 @@ import { isOwner, isTrusted, platformLabel } from './model.mjs';
  *   Inbound,
  *   PlatformAttachment,
  *   RouterDeps,
+ *   StoredAttachment,
  * } from './types.d.ts'
  */
 
@@ -91,6 +92,29 @@ const voiceNote = async (deps, sent, file) => {
 };
 
 /**
+ * Stores an attachment, unless the dashboard chat stored and checked it
+ * already.
+ *
+ * @param {RouterDeps} deps - Settings, paths and clock
+ * @param {PlatformAttachment} attachment - What the platform announced
+ * @returns {Promise<StoredAttachment>} The stored file, or why it was refused
+ */
+const keep = (deps, attachment) => {
+  if (attachment.stored) {
+    return Promise.resolve({ ok: true, file: attachment.stored });
+  }
+
+  const settings = deps.hub.messagingSettings().attachments;
+
+  return storeAttachment(attachment, {
+    maxBytes: settings.maxBytes,
+    types: settings.types,
+    dir: deps.paths.files,
+    at: deps.clock.now(),
+  });
+};
+
+/**
  * Stores one attachment, or explains why it was not taken.
  *
  * @param {RouterDeps} deps - Router dependencies
@@ -112,13 +136,7 @@ const collectOne = async (deps, sent, attachment) => {
     return `[attachment from ${person.name} discarded: only owners and approvers can send files]`;
   }
 
-  const settings = deps.hub.messagingSettings().attachments;
-  const stored = await storeAttachment(attachment, {
-    maxBytes: settings.maxBytes,
-    types: settings.types,
-    dir: deps.paths.files,
-    at: deps.clock.now(),
-  });
+  const stored = await keep(deps, attachment);
 
   if (!stored.ok) {
     await replyTo(

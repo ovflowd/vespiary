@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { z } from 'zod';
 
 import type { Settings } from '#config/types.d.ts';
+import type { EventBus } from '#core/events.mjs';
 import type { Paths } from '#core/types.d.ts';
 import type { Person, PersonAction, Services } from '#services/types.d.ts';
 
@@ -16,7 +17,8 @@ export type PlatformName =
   | 'telegram'
   | 'discord'
   | 'slack'
-  | 'memory';
+  | 'memory'
+  | 'web';
 
 export type ChannelStatus =
   | 'connecting'
@@ -56,6 +58,8 @@ export interface PlatformAttachment {
   name: string | null;
   /** Rejects with E_INVALID `too_large` past `maxBytes`. */
   download(maxBytes: number): Promise<Buffer>;
+  /** A file the dashboard chat stored and checked already: kept as is. */
+  stored?: Attachment;
 }
 
 export interface Sender {
@@ -180,6 +184,12 @@ export interface DirectMessage {
   to: string;
   text: string;
   chatId?: string | null;
+  /** What it is, for a platform that shows more than text (the dashboard). */
+  kind?: string;
+  /** The approval it announces. */
+  ref?: string | null;
+  /** The request it answers. */
+  requestId?: string | null;
 }
 
 export interface ReactionRequest {
@@ -241,6 +251,11 @@ export interface PlatformOptions {
   paths: Paths;
   /** Library surface override (tests inject fakes here). */
   lib?: any;
+  /** The dashboard chat's transcript, which only its adapter uses. */
+  webChat?: Services['webChat'];
+  /** The event bus, which tells the dashboard of new chat messages. */
+  events?: EventBus;
+  clock?: Clock;
 }
 
 export type PlatformFactory = (options: PlatformOptions) => Platform;
@@ -464,6 +479,7 @@ export interface Router {
 export interface MessagingRouteContext {
   services: Services;
   clock: Clock;
+  paths: Paths;
   /** The running hub; throws E_UNAVAILABLE on a node that does not lead. */
   hub(): Hub;
   /** The running hub, or null on a node that does not lead. */

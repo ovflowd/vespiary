@@ -60,6 +60,11 @@ export interface Operation {
    * role is refused (`/environment`).
    */
   socketOnly?: boolean;
+  /**
+   * Answers only a dashboard session with a person: a token of an allowed
+   * role, or the socket, is refused (`/messaging/web/*`).
+   */
+  sessionOnly?: boolean;
   params?: z.ZodType;
   query?: z.ZodType;
   /** Request headers the route reads, besides the sign-in's. */

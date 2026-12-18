@@ -12,6 +12,7 @@ import * as eventLevels from './011_event_levels.mjs';
 import * as requestClosed from './012_request_closed.mjs';
 import * as identityNames from './013_identity_names.mjs';
 import * as gitCliAccounts from './014_git_cli_accounts.mjs';
+import * as webChat from './015_web_chat.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -31,4 +32,5 @@ export const MIGRATIONS = [
   requestClosed,
   identityNames,
   gitCliAccounts,
+  webChat,
 ];

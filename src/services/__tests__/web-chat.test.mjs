@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createEventBus } from '#core/events.mjs';
+import { createPlatform } from '#messaging/platforms/web.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+for (const driver of DRIVERS) {
+  describe(`web chat service (${driver})`, () => {
+    /** @type {Awaited<ReturnType<typeof createTestServices>>} */
+    let t;
+    /** @type {string} */
+    let personId;
+
+    beforeEach(async () => {
+      t = await createTestServices({ driver });
+      const person = await t.services.people.create({
+        name: 'Max',
+        roles: ['owner'],
+      });
+      personId = person.id;
+    });
+    afterEach(() => t.cleanup());
+
+    /**
+     * Records an upload of the person.
+     *
+     * @param {string} path - Where it is stored
+     * @returns {ReturnType<typeof t.services.webChat.addUpload>} The upload
+     */
+    const addUpload = path =>
+      t.services.webChat.addUpload({
+        personId,
+        kind: 'image',
+        path,
+        mime: 'image/png',
+        size: 3,
+        original: 'a.png',
+      });
+
+    it('keeps a thread in order and counts the answers not read', async () => {
+      const asked = await t.services.webChat.append({
+        personId,
+        direction: 'in',
+        kind: 'text',
+        text: 'hi',
+      });
+      await t.services.webChat.append({
+        personId,
+        direction: 'out',
+        kind: 'approval',
+        text: 'approve?',
+        parts: [{ type: 'approval', ref: 'K7Q2' }],
+      });
+
+      const all = await t.services.webChat.list(personId);
+      assert.deepEqual(
+        all.map(message => message.text),
+        ['hi', 'approve?']
+      );
+      assert.deepEqual(all[1]?.parts, [{ type: 'approval', ref: 'K7Q2' }]);
+
+      const after = await t.services.webChat.list(personId, {
+        after: asked.id,
+      });
+      assert.equal(after.length, 1);
+
+      const state = await t.services.webChat.readState(personId);
+      assert.deepEqual(state, { readId: 0, unread: 1 });
+    });
+
+    it('attaches an upload to one message only, in one transaction', async () => {
+      const upload = await addUpload('/tmp/a.png');
+      const posted = await t.services.webChat.post({
+        personId,
+        text: 'look',
+        uploadIds: [upload.id],
+      });
+      assert.equal(posted.message.parts[0]?.type, 'image');
+      const pending = await t.services.webChat.pendingUploads(personId);
+      assert.equal(pending, 0);
+
+      await assert.rejects(
+        t.services.webChat.post({
+          personId,
+          text: 'again',
+          uploadIds: [upload.id],
+        }),
+        { code: 'E_INVALID' }
+      );
+      const thread = await t.services.webChat.list(personId);
+      assert.equal(thread.length, 1, 'the refused message was not kept');
+    });
+
+    it('prunes unsent uploads and old messages, and goes with the person', async () => {
+      await addUpload('/tmp/pending.png');
+      await t.services.webChat.append({
+        personId,
+        direction: 'in',
+        kind: 'text',
+        text: 'old',
+      });
+
+      const later = Date.now() + 1000;
+      const paths = await t.services.webChat.prune({
+        before: later,
+        pendingBefore: later,
+      });
+      assert.deepEqual(paths, ['/tmp/pending.png']);
+      const left = await t.services.webChat.list(personId);
+      assert.deepEqual(left, []);
+
+      await addUpload('/tmp/kept.png');
+      await t.services.people.create({ name: 'Ola', roles: ['owner'] });
+      await t.services.people.remove(personId);
+      const known = await t.services.webChat.uploadPaths();
+      assert.equal(known.size, 0);
+    });
+
+    it('turns an approval notice into an approval part', async () => {
+      const events = createEventBus();
+      /** @type {any[]} */
+      const heard = [];
+      events.on('webchat.message', event => heard.push(event.data));
+      const platform = createPlatform(
+        /** @type {any} */ ({ webChat: t.services.webChat, events })
+      );
+
+      await platform.start();
+      await platform.sendDm({
+        to: personId,
+        text: 'Approval needed',
+        kind: 'approval',
+        ref: 'K7Q2',
+      });
+
+      const [message] = await t.services.webChat.list(personId);
+      assert.equal(message?.kind, 'approval');
+      assert.deepEqual(message?.parts, [{ type: 'approval', ref: 'K7Q2' }]);
+      assert.deepEqual(heard, [{ personId, messageId: message?.id }]);
+    });
+  });
+}

@@ -1,3 +1,7 @@
+import {
+  WEB_MESSAGES_PER_HOUR,
+  WEB_PENDING_UPLOADS,
+} from '#messaging/constants.mjs';
 import { notifySchema } from '#messaging/model.mjs';
 import { identityNamesBody } from '#messaging/routes/identity-names.mjs';
 import {
@@ -8,6 +12,10 @@ import {
   patchBody,
   qrQuery,
   testBody,
+  webMessageBody,
+  webMessagesQuery,
+  webReadBody,
+  webUploadParams,
 } from '#messaging/routes/schemas.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -16,6 +24,21 @@ import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
 /** @import { Operation } from '../types.d.ts' */
 
 const CHANNELS = `${V1}/messaging/channels`;
+
+const WEB = `${V1}/messaging/web`;
+
+const WEB_LIVE =
+  'Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).';
+
+/**
+ * Who may use the dashboard chat: a dashboard session whose person may ask
+ * or request, never a token or the socket.
+ */
+const WEB_CALLER = /** @type {const} */ ({
+  roles: ADMIN,
+  action: 'ask',
+  sessionOnly: true,
+});
 
 const LIVE =
   'Runs on the cluster leader, which holds the connections; another node answers 503.';
@@ -230,5 +253,84 @@ export const CHAT_OPERATIONS = [
     roles: ADMIN,
     body: 'none',
     status: 202,
+  },
+  {
+    method: 'GET',
+    path: `${WEB}/messages`,
+    id: 'listWebChatMessages',
+    tag: 'Chat',
+    summary: 'Read your dashboard chat',
+    description: `The newest messages, or those after \`after\`, oldest first, with the last one read and how many answers came since. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    query: webMessagesQuery,
+  },
+  {
+    method: 'POST',
+    path: `${WEB}/messages`,
+    id: 'sendWebChatMessage',
+    tag: 'Chat',
+    summary: 'Write to the orchestrator from the dashboard',
+    description: `Goes the way a private chat message does: commands answer at once, anything else becomes a request. \`uploads\` are ids from the upload route; only owners and approvers may send files. 429 past ${WEB_MESSAGES_PER_HOUR} messages an hour. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    body: webMessageBody,
+    status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${WEB}/read`,
+    id: 'markWebChatRead',
+    tag: 'Chat',
+    summary: 'Mark your dashboard chat read',
+    description: `Up to \`messageId\`; it never moves back. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    body: webReadBody,
+  },
+  {
+    method: 'GET',
+    path: `${WEB}/commands`,
+    id: 'listWebChatCommands',
+    tag: 'Chat',
+    summary: 'List the chat commands you may run',
+    description: "As `/help` lists them, for the composer's suggestions.",
+    ...WEB_CALLER,
+  },
+  {
+    method: 'PUT',
+    path: `${WEB}/uploads`,
+    id: 'uploadWebChatFile',
+    tag: 'Chat',
+    summary: 'Attach a file to your next message',
+    description: `The \`application/octet-stream\` body, with its \`Content-Length\`, up to \`messaging.attachments.maxBytes\`. Its type is detected from the content and must be one of \`messaging.attachments.types\`. Owners and approvers only, checked before the body is read; 409 while you have ${WEB_PENDING_UPLOADS} files waiting. An upload no message takes within the hour is deleted. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    headers: [
+      {
+        name: 'X-File-Name',
+        description: 'The file name, percent-encoded.',
+      },
+    ],
+    body: 'binary',
+    status: 201,
+  },
+  {
+    method: 'GET',
+    path: `${WEB}/uploads/:id`,
+    id: 'getWebChatFile',
+    tag: 'Chat',
+    summary: 'Download a file of your dashboard chat',
+    description: `Yours only; another person's answers 404. PNG, JPEG, GIF and WebP images come inline, anything else as a download, never sniffed. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    params: webUploadParams,
+    produces: 'binary',
+  },
+  {
+    method: 'DELETE',
+    path: `${WEB}/uploads/:id`,
+    id: 'deleteWebChatFile',
+    tag: 'Chat',
+    summary: 'Take a file off before sending it',
+    description: `Deletes one of your uploads that no message took; a sent one answers 404. ${WEB_LIVE}`,
+    ...WEB_CALLER,
+    params: webUploadParams,
+    status: 204,
   },
 ];

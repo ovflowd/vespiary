@@ -79,7 +79,12 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
     header: false,
   });
 
-  await platform.sendDm({ to: platformId, chatId: reply.chatId, text });
+  await platform.sendDm({
+    to: platformId,
+    chatId: reply.chatId,
+    text,
+    requestId: reply.requestId,
+  });
 
   if (person) {
     await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
