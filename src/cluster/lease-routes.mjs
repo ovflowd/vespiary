@@ -139,6 +139,8 @@ const leaseJob = async (ctx, request) => {
     gpuCapacity: body.gpuCapacity,
     labels: node.labels,
     projects: body.projects,
+    unavailable: body.unavailable,
+    signedOut: body.signedOut,
     providerLimits: body.providerLimits,
     requestId: body.requestId,
     noFileProjects: true,

@@ -4,6 +4,7 @@ import { enc, choice, intArg } from '../arguments.mjs';
 import { JOB_MOVES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { projectFilter, withPosition } from '../jobs.mjs';
+import { parseProviderSpec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -172,6 +173,19 @@ export const registerQueueChanges = (io, queue) => {
     .description('reorder a queued job');
 
   bind(io, clientOptions(move), moveJob);
+
+  const model = queue
+    .command('model')
+    .argument('<id>', JOB_ID)
+    .argument('<provider[:model]>', 'new target', parseProviderSpec)
+    .description('change a queued job’s provider and model');
+  bind(io, clientOptions(model), async (ctx, id, spec) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/model`, spec);
+    ctx.out.result(job, () =>
+      ctx.out.success(`${job.id} ${job.provider} ${job.model ?? 'default'}`)
+    );
+  });
 
   const prio = queue
     .command('prio')

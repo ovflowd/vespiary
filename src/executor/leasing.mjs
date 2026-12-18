@@ -4,6 +4,7 @@ import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
+import { accountReasons } from '#services/queue/fallbacks.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { installed, isolatedBudget } from './controls.mjs';
@@ -136,6 +137,37 @@ const availableSlots = async (runtime, budget) => {
 };
 
 /**
+ * A satellite cannot see the primary's policy. Send exclusions for all
+ * providers, without credentials or raw detector diagnostics.
+ * @param {ExecutorRuntime} runtime - The executor
+ */
+export const nodeAvailability = async runtime => {
+  const { services } = runtime.ctx;
+  const providers = await services.settings.get('providers');
+  const accounts = await services.accounts.list({ enabled: true });
+  const reasons = new Map();
+  await accountReasons(services.accounts, reasons);
+  await Promise.all(
+    PROVIDER_IDS.map(async id => {
+      if (!providers[id].enabled || !runsProviderJobs(process.platform, id)) {
+        reasons.set(id, 'is disabled');
+        return;
+      }
+      const { detected, login } = await runtime.detector.status(id, providers, {
+        accounts,
+        home: runtime.paths.home,
+      });
+      if (detected.installed === false || detected.local?.running === false) {
+        reasons.set(id, 'is unavailable');
+      } else if (login.authenticated === false) {
+        reasons.set(id, 'is signed out');
+      }
+    })
+  );
+  return Object.fromEntries(reasons);
+};
+
+/**
  * Leases jobs until this node is full or the queue has nothing it may run. One
  * pass at a time.
  *
@@ -166,6 +198,7 @@ export const fill = async runtime => {
     let slots = await availableSlots(runtime, budget);
     const limits = await providerLimits(runtime);
     waitingForMemory.delete(services);
+    const unavailable = await nodeAvailability(runtime);
     while (flags.running && tracked.size + deferred.size < limit) {
       if (slots <= 0) {
         waitingForMemory.add(services);
@@ -176,6 +209,7 @@ export const fill = async runtime => {
         capacity: limit,
         gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
         labels: runtime.ctx.config.cluster.labels,
+        unavailable,
         providerLimits: limits,
       });
       if (!job) {

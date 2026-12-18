@@ -885,7 +885,8 @@
                       {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 200
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -1331,6 +1332,87 @@
                 },
                 "required": [
                   "to"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "queue"
+      }
+    },
+    "/api/v1/jobs/{id}/model": {
+      "post": {
+        "operationId": "setJobModel",
+        "tags": [
+          "Queue"
+        ],
+        "summary": "Set a job's model",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "opencode",
+                      "grok",
+                      "copilot",
+                      "perplexity",
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "provider"
                 ],
                 "additionalProperties": false
               }
@@ -3124,7 +3206,9 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
@@ -3244,7 +3328,9 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "minLength": 1
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
                                 },
                                 {
                                   "type": "null"
@@ -3317,12 +3403,23 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
                           }
                         ]
+                      },
+                      "fallbacks": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 220
+                        }
                       },
                       "maxConcurrentJobs": {
                         "default": 3,
@@ -3400,6 +3497,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3446,6 +3553,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3493,6 +3610,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3527,6 +3654,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3568,7 +3705,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3582,6 +3721,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3614,7 +3763,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3628,6 +3779,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3653,7 +3814,9 @@
                           "model": {
                             "default": "sonar-pro",
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           }
                         },
                         "additionalProperties": false
@@ -3662,6 +3825,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3689,7 +3862,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3718,6 +3893,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3745,7 +3930,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -4795,7 +4982,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4866,7 +5084,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4977,7 +5226,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5089,7 +5369,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5201,7 +5512,38 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5387,7 +5729,38 @@
                     "propertyNames": {
                       "type": "string"
                     },
-                    "additionalProperties": {}
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -7608,8 +7981,8 @@
         "tags": [
           "Providers"
         ],
-        "summary": "List a local runtime's models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
+        "summary": "List known and preferred provider models",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nConfigured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
         "parameters": [
           {
             "name": "id",
@@ -8798,7 +9171,9 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -13700,6 +14075,50 @@
                       "maxLength": 100
                     }
                   },
+                  "unavailable": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "is disabled",
+                        "is unavailable",
+                        "is signed out",
+                        "has no enabled accounts",
+                        "hit its weekly limit",
+                        "has no account outside cooldown or usage limits"
+                      ]
+                    }
+                  },
+                  "signedOut": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    }
+                  },
                   "providerLimits": {
                     "type": "object",
                     "propertyNames": {
@@ -14098,6 +14517,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "modelRejected": {
+                    "type": "boolean"
                   },
                   "retryable": {
                     "type": "boolean"

@@ -80,9 +80,9 @@ export const PROVIDER_OPERATIONS = [
     path: `${V1}/providers/:id/models`,
     id: 'listProviderModels',
     tag: 'Providers',
-    summary: "List a local runtime's models",
+    summary: 'List known and preferred provider models',
     description:
-      'The models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
+      'Configured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
     roles: READ,
     params: idParams,
     query: detectQuery,

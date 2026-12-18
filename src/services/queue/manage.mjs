@@ -5,6 +5,7 @@ import {
   MAX_JOB_ATTEMPTS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
+import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -29,6 +30,8 @@ import {
   whereClause,
 } from '../utils.mjs';
 import { linkWork } from './continuation.mjs';
+import { initialMetadata } from './metadata.mjs';
+import { defaultModel } from './model.mjs';
 import {
   endRank,
   jobSubject,
@@ -48,7 +51,7 @@ export const enqueueSchema = z.strictObject({
   kind: z.enum(['agent', 'review']).default('agent'),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
-  model: z.string().min(1).max(200).nullable().optional(),
+  model: modelId.nullable().optional(),
   accountId: z.string().min(1).nullable().optional(),
   mode: z.enum(['rw', 'ro']).optional(),
   baseRef: z.string().min(1).max(200).nullable().optional(),
@@ -105,6 +108,9 @@ export const enqueue = async (deps, input, actor) => {
     data.kind === 'review' ? swarm.review.provider : undefined;
   const provider = data.provider ?? kindProvider ?? swarm.provider;
 
+  if (data.model === undefined) {
+    data.model = await defaultModel(deps, project.providerOverrides, provider);
+  }
   await tx.run(async () => {
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
     await linkWork(deps, project.id, data);
@@ -125,7 +131,7 @@ export const enqueue = async (deps, input, actor) => {
         data.kind,
         data.parentId ?? null,
         provider,
-        data.model ?? (provider === swarm.provider ? swarm.model : null),
+        data.model ?? null,
         data.accountId ?? null,
         data.mode,
         data.baseRef ?? project.defaultBranch,
@@ -138,7 +144,7 @@ export const enqueue = async (deps, input, actor) => {
         actor.by,
         now,
         now,
-        toJson(data.metadata),
+        toJson(initialMetadata(data.metadata)),
       ]
     );
     await tx.append(
@@ -309,7 +315,7 @@ export const releaseHold = (row, options) => {
     metadata.runnerHold
   );
 
-  if (!hold || hold.released) {
+  if (!hold || hold.released === true) {
     return metadata;
   }
 

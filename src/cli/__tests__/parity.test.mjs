@@ -618,6 +618,10 @@ describe('CLI parity with the dashboard', () => {
       );
       await run(['queue', 'ls'], { check: true });
       await run(['queue', 'move', second.id, 'top'], { check: true });
+      await run(['providers', 'models', 'codex'], { check: true });
+      await run(['queue', 'model', second.id, 'codex:gpt-5.5'], {
+        check: true,
+      });
       await run(['queue', 'prio', second.id, '5'], { check: true });
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });

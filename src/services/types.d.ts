@@ -360,6 +360,7 @@ export interface ApprovalsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;
   leaseTtlMs: number;

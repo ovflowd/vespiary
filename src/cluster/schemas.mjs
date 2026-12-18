@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { NODE_CAPABILITIES } from '#config/constants.mjs';
+import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
@@ -33,6 +33,20 @@ export const leaseBody = z.strictObject({
   gpuCapacity: z.number().int().min(0).max(1000).nullable().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   projects: z.array(z.string().min(1).max(100)).max(500).optional(),
+  unavailable: z
+    .partialRecord(
+      z.enum(PROVIDER_IDS),
+      z.enum([
+        'is disabled',
+        'is unavailable',
+        'is signed out',
+        'has no enabled accounts',
+        'hit its weekly limit',
+        'has no account outside cooldown or usage limits',
+      ])
+    )
+    .optional(),
+  signedOut: z.array(z.enum(PROVIDER_IDS)).max(PROVIDER_IDS.length).optional(),
   providerLimits: z
     .record(z.string().min(1).max(32), z.number().int().min(0).max(1000))
     .optional(),
@@ -63,6 +77,7 @@ export const completeBody = z.strictObject({
 export const failBody = z.strictObject({
   ...leaseRef,
   error: z.string().min(1).max(4000),
+  modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),
   exitCode: z.number().int().nullable().optional(),
   usageLimited: z

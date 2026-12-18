@@ -422,6 +422,15 @@ const namesOne = path =>
   /\/(jobs|projects|requests|writes)\/:id|\/approvals\/:ref/.test(path);
 
 describe('reads of a person limited to some projects', () => {
+  it('hides cross-project parents on model changes', async () => {
+    const result = await get(
+      sessions.scoped,
+      `/api/v1/jobs/${ids.childJob}/model`,
+      { method: 'POST', body: { provider: 'codex', model: 'test' } }
+    );
+    assert.equal(result.status, 200);
+    assert.equal(result.body.parentId, null);
+  });
   it('gives every read a decision: scoped, refused, or naming no project', () => {
     const undecided = reads()
       .map(op => `${op.method} ${op.path}`)

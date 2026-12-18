@@ -210,6 +210,14 @@ export const printJob = (out, job, names) => {
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],
+    ...(typeof job.metadata?.fallback?.reason === 'string'
+      ? [
+          /** @type {[string, unknown]} */ ([
+            'fallback',
+            job.metadata.fallback.reason,
+          ]),
+        ]
+      : []),
     ['mode', job.mode],
     ['priority', job.priority],
     ...position,

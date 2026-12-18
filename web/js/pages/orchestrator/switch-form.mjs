@@ -5,9 +5,9 @@ import {
   CheckField,
   FormActions,
   SelectField,
-  TextField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ModelPicker } from '../../components/model-picker.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -64,11 +64,11 @@ const SwitchFields = ({ draft, set }) => {
         onChange=${(/** @type {string} */ value) => set('provider', value)}
         options=${providerOptions(nodes, draft.provider)}
       />
-      <${TextField}
+      <${ModelPicker}
+        provider=${draft.provider}
         label="Model"
         value=${draft.model ?? ''}
         onInput=${(/** @type {string} */ value) => set('model', value)}
-        placeholder="provider default"
       />
       <${SelectField}
         label="Mode"
@@ -126,7 +126,12 @@ export const SwitchForm = ({ id, status, onSaved }) => {
    * @param {string} key - The field
    * @param {unknown} value - Its new value
    */
-  const set = (key, value) => setDraft({ ...draft, [key]: value });
+  const set = (key, value) =>
+    setDraft({
+      ...draft,
+      ...(key === 'provider' ? { model: '' } : {}),
+      [key]: value,
+    });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${SwitchFields} draft=${draft} set=${set} />

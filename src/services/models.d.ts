@@ -91,6 +91,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  signedOut?: string[];
+  unavailable?: Record<string, string>;
   /**
    * Most jobs of a provider the node runs at once, such as one per GPU for a
    * local model; a provider at its limit is skipped, not the whole node.
@@ -106,6 +108,7 @@ export interface LeaseRequest {
 }
 
 export interface JobFailure {
+  modelRejected?: boolean;
   error: string;
   retryable?: boolean;
   exitCode?: number | null;

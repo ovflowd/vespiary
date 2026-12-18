@@ -50,7 +50,9 @@ export const createServices = options => {
   const git = createGitService(deps, { secrets: secretsService });
   const projectDeps = { ...deps, paths, git, secretsService };
   const projects = createProjectsService(projectDeps);
-  const queue = createQueueService(deps, { settings, projects }, options.queue);
+  const accounts = createAccountsService(deps, { secrets: secretsService });
+  const services = { settings, projects, accounts };
+  const queue = createQueueService(deps, services, options.queue);
   const approvals = createApprovalsService(
     deps,
     { settings },
@@ -59,10 +61,8 @@ export const createServices = options => {
   const people = withAccessFeed(log, createPeopleService(deps));
 
   return {
-    settings,
+    ...services,
     secrets: secretsService,
-    accounts: createAccountsService(deps, { secrets: secretsService }),
-    projects,
     git,
     queue,
     jobs: createJobsService({ ...deps, paths }, { projects }),

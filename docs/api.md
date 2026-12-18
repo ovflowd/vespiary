@@ -184,6 +184,7 @@ The queue in the order it runs, and the controls that queue, move, park and canc
 | `POST /jobs/:id/retry`    | may queue               | Retry a job                             |
 | `POST /jobs/:id/rerun`    | orchestrator, may queue | Queue a finished job again as a new job |
 | `POST /jobs/:id/move`     | may queue               | Move a job up or down the queue         |
+| `POST /jobs/:id/model`    | may queue               | Set a job's model                       |
 | `POST /jobs/:id/priority` | may queue               | Set a job's priority                    |
 
 ### Jobs
@@ -259,30 +260,30 @@ Encrypted values other settings refer to as `secret:<id>`. Values go in, never o
 
 The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
-| Route                           | Who   | What                                |
-| ------------------------------- | ----- | ----------------------------------- |
-| `GET /login-tools`              | read  | Check sign-in CLIs on this node     |
-| `POST /login-tools/:id`         | admin | Install a missing sign-in CLI       |
-| `GET /providers`                | read  | List the providers                  |
-| `GET /providers/:id`            | read  | Read a provider                     |
-| `GET /providers/:id/models`     | read  | List a local runtime's models       |
-| `GET /models/catalogue`         | read  | Search the local model catalogue    |
-| `GET /models`                   | read  | List the nodes' local models        |
-| `POST /models/pull`             | admin | Pull a local model onto a node      |
-| `POST /models/remove`           | admin | Remove a local model from a node    |
-| `GET /accounts`                 | read  | List provider accounts              |
-| `GET /accounts/:id`             | read  | Read a provider account             |
-| `POST /accounts`                | admin | Add a provider account              |
-| `PATCH /accounts/:id`           | admin | Change a provider account           |
-| `DELETE /accounts/:id`          | admin | Remove a provider account           |
-| `POST /accounts/:id/test`       | admin | Check an account's credentials      |
-| `GET /accounts/:id/login`       | read  | Show how to sign an account in      |
-| `POST /accounts/:id/login`      | admin | Start a guided sign-in              |
-| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in |
-| `GET /login-sessions/:id`       | admin | Follow a guided sign-in             |
-| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code  |
-| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in  |
-| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in             |
+| Route                           | Who   | What                                     |
+| ------------------------------- | ----- | ---------------------------------------- |
+| `GET /login-tools`              | read  | Check sign-in CLIs on this node          |
+| `POST /login-tools/:id`         | admin | Install a missing sign-in CLI            |
+| `GET /providers`                | read  | List the providers                       |
+| `GET /providers/:id`            | read  | Read a provider                          |
+| `GET /providers/:id/models`     | read  | List known and preferred provider models |
+| `GET /models/catalogue`         | read  | Search the local model catalogue         |
+| `GET /models`                   | read  | List the nodes' local models             |
+| `POST /models/pull`             | admin | Pull a local model onto a node           |
+| `POST /models/remove`           | admin | Remove a local model from a node         |
+| `GET /accounts`                 | read  | List provider accounts                   |
+| `GET /accounts/:id`             | read  | Read a provider account                  |
+| `POST /accounts`                | admin | Add a provider account                   |
+| `PATCH /accounts/:id`           | admin | Change a provider account                |
+| `DELETE /accounts/:id`          | admin | Remove a provider account                |
+| `POST /accounts/:id/test`       | admin | Check an account's credentials           |
+| `GET /accounts/:id/login`       | read  | Show how to sign an account in           |
+| `POST /accounts/:id/login`      | admin | Start a guided sign-in                   |
+| `DELETE /accounts/:id/login`    | admin | Cancel an account's running sign-in      |
+| `GET /login-sessions/:id`       | admin | Follow a guided sign-in                  |
+| `GET /login-sessions/:id/qr`    | admin | Draw a sign-in's link as a QR code       |
+| `POST /login-sessions/:id/code` | admin | Paste a code into a guided sign-in       |
+| `DELETE /login-sessions/:id`    | admin | Cancel a guided sign-in                  |
 
 ### Projects
 

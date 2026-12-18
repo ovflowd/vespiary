@@ -3,12 +3,14 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
+import { PreferredModels } from '../../components/model-picker.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -241,6 +243,7 @@ export const IntegrationItem = ({
         >Test<//
       >
       ${setUp ? null : html`<a class="button small" href=${href(manage)}><${Icon} name="settings" />Manage</a>`}
+      ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
       <${RemoveAction} item=${item} reload=${reload} />
     </div>
   <//>`;

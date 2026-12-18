@@ -9,6 +9,7 @@ import type { JobCapacity } from '#executor/types.d.ts';
 import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
+  JobFailure,
   LeasedJob,
   NodeCapability,
   NodeInfo,
@@ -141,6 +142,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  signedOut?: string[];
+  unavailable?: Record<string, string>;
   /** Most jobs of a provider the node runs at once (local models) */
   providerLimits?: Record<string, number>;
 }
@@ -152,11 +155,7 @@ export interface CompleteResult {
   metadata?: Record<string, unknown>;
 }
 
-export interface Failure {
-  error: string;
-  retryable?: boolean;
-  exitCode?: number | null;
-}
+export type Failure = JobFailure;
 
 export interface RemoteQueueClient {
   remote: true;

@@ -100,9 +100,9 @@ The rest are groups of subcommands:
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
-  `review`
+  `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `rerun`, `move`, `prio`,
-  `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
+  `model`, `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
   and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
 - `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
@@ -128,7 +128,7 @@ The rest are groups of subcommands:
   sign-in, whoever started it.
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
-  account, roles): `ls`, `show`, and `models` for a local runtime's models
+  account, roles): `ls`, `show`, and `models` for configured or locally installed models
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`, `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
@@ -240,6 +240,32 @@ the page as JSON, or with `--follow` one entry per line, each shaped as `GET /lo
 vespiary logs --category alerts --since 7d
 vespiary logs --level error --follow
 ```
+
+## Job models and fallback order
+
+```sh
+vespiary config set providers.codex.preferredModels '["gpt-5.5","gpt-5.4"]'
+vespiary queue model j_123 ollama:qwen3:8b
+vespiary swarm fallbacks set codex:gpt-5.5 grok ollama:qwen3:8b
+vespiary swarm show
+```
+
+Use `queue add --provider provider:model` for a new job or **Model** on a queued row.
+An explicit model wins over the project's `providerOverrides` (for example
+`{"codex":{"model":"gpt-5.5"}}`), then the first preferred model, the matching swarm model
+and the provider default. Edit preferences in Settings → Providers or on an agent's
+Integrations card. A star marks preferred suggestions.
+
+A confirmed model rejection tries the remaining preferred models before the fallback
+list, within the job's attempt limit. A rerun keeps the original model, including a CLI default.
+
+Settings → Swarm lists fallback targets in order. The executing node reports unavailable
+CLIs, runtimes and accounts. The primary applies its order and skips providers until their
+usage limits reset. When a provider is signed out or its
+accounts are cooling down or out of usage, the queue tries the first eligible alternative.
+A bare provider uses its defaults. The job records the switch and reason in
+`metadata.fallback`. Pinned jobs keep their account. Run `vespiary swarm fallbacks set`
+without targets to turn fallback off.
 
 ## Examples
 
