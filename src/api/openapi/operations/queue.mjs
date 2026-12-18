@@ -50,7 +50,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'List the queue',
     description:
-      'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age.',
+      'Leased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue.',
     roles: READ,
     projects: 'scoped',
     query: listQuery,

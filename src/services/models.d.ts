@@ -69,6 +69,8 @@ export interface JobQuery {
   ids?: readonly string[];
   parentId?: string;
   createdBy?: string;
+  /** Text the title, prompt, id or branch contains, ignoring case. */
+  q?: string;
   before?: string;
   after?: string;
   limit?: number;

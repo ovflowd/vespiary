@@ -107,6 +107,17 @@ describe('MCP for people: the operator role and its tools', () => {
       [job.id]
     );
     assert.match(listed.text, /Jobs 1 to 1 of 1/);
+    const searched = await ok(observer, 'jobs_list', { search: 'OLD WORK' });
+    assert.deepEqual(
+      searched.data.jobs.map((/** @type {any} */ item) => item.id),
+      [job.id]
+    );
+    const missed = await ok(observer, 'queue_list', {
+      state: ['cancelled'],
+      search: 'new work',
+    });
+    assert.deepEqual(missed.data.jobs, []);
+    assert.equal(missed.text, 'No jobs match the search "new work".');
     const both = await call(observer, 'jobs_list', { before: 'a', after: 'b' });
     assert.match(both.text, /before or after, not both/);
 

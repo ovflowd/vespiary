@@ -120,6 +120,21 @@ for (const driver of DRIVERS) {
       assert.equal(listed[0]?.id, leased.id);
     });
 
+    it('searches the queue and keeps the positions of the whole queue', async () => {
+      for (const title of ['lint', 'Build docs', 'test', 'build site']) {
+        await enqueue(title);
+      }
+
+      const found = await t.services.queue.list({ q: 'BUILD' });
+      assert.deepEqual(
+        found.map(job => [job.title, job.position]),
+        [
+          ['Build docs', 2],
+          ['build site', 4],
+        ]
+      );
+    });
+
     it('moves jobs up, down, to the top and to the bottom', async () => {
       const a = await enqueue('a');
       const b = await enqueue('b');

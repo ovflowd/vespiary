@@ -130,6 +130,36 @@ export const inProjects = (column, projectIds) => {
     : ['1 = 0'];
 };
 
+/** The columns a job search looks in. */
+const JOB_SEARCH_COLUMNS = ['title', 'prompt', 'id', 'branch'];
+
+/**
+ * A condition keeping jobs whose title, prompt, id or branch contains `text`,
+ * ignoring case; `%`, `_` and `\` in it match themselves. Both sides are
+ * lowered by the database; the sqlite store replaces its ASCII-only LOWER
+ * with one that folds every letter, as postgres does.
+ *
+ * @param {string | undefined} text - The search text
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+export const jobSearch = text => {
+  const needle = text?.trim();
+
+  if (!needle) {
+    return null;
+  }
+
+  const pattern = `%${needle.replaceAll(/[\\%_]/g, '\\$&')}%`;
+  const clauses = JOB_SEARCH_COLUMNS.map(
+    column => `LOWER(${column}) LIKE LOWER(?) ESCAPE '\\'`
+  );
+
+  return [
+    `(${clauses.join(' OR ')})`,
+    ...JOB_SEARCH_COLUMNS.map(() => pattern),
+  ];
+};
+
 /**
  * A condition keeping rows whose job belongs to one of `projectIds`, as
  * `inProjects` does; a row of no job belongs to no project.

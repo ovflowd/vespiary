@@ -1,30 +1,47 @@
-import { SelectField } from '../../components/fields.mjs';
+import { SearchField, SelectField } from '../../components/fields.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { html } from '../../lib/html.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { filterChange, MAX_SEARCH } from './query.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
  * Changes one filter in the URL, back on the first page of the history.
  *
- * @param {string} key - `project` or `state`
- * @returns {(value: string) => void} The select's change handler
+ * @param {'project' | 'state' | 'q'} key - The filter
+ * @returns {(value: string) => void} The field's change handler
  */
-const filterBy = key => value =>
-  setQuery({ [key]: value, before: null, after: null });
+const filterBy = key => value => setQuery(filterChange(key, value));
 
 /**
- * The project and state filters of the queue, kept in the URL, with a summary
- * of what they match at the end of the row.
+ * @typedef {object} QueueFiltersProps
+ * @property {any[]} projects - Projects to pick from
+ * @property {string} project - The picked project
+ * @property {string} state - The picked state
+ * @property {string[]} states - The states of the view
+ * @property {string} q - The search
+ * @property {{ current: HTMLInputElement | null }} [searchRef] - Receives the
+ * search input
+ * @property {Markup} [children] - What to show at the end of the row
+ */
+
+/**
+ * The project, state and search filters of the queue, kept in the URL, with
+ * a summary of what they match at the end of the row.
  *
- * @param
- * {{ projects: any[], project: string, state: string, states: string[], children?: Markup }}
- * props - Projects to pick from, the picked project and state, the states of
- * the view, and what to show at the end of the row
+ * @param {QueueFiltersProps} props - The filters and what they offer
  * @returns {Markup} The filter row
  */
-export const QueueFilters = ({ projects, project, state, states, children }) =>
+export const QueueFilters = ({
+  projects,
+  project,
+  state,
+  states,
+  q,
+  searchRef,
+  children,
+}) =>
   html`<${FilterBar} summary=${children}>
     <${SelectField}
       label="Project"
@@ -40,5 +57,13 @@ export const QueueFilters = ({ projects, project, state, states, children }) =>
       value=${state}
       onChange=${filterBy('state')}
       options=${states.map(item => ({ value: item, label: item || 'Any' }))}
+    />
+    <${SearchField}
+      label="Search jobs"
+      value=${q}
+      onChange=${filterBy('q')}
+      placeholder="Title, prompt, id or branch"
+      maxLength=${MAX_SEARCH}
+      inputRef=${searchRef}
     />
   <//>`;

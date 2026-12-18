@@ -88,3 +88,45 @@ export const ActionsOutsideATable = {
       <button type="button" class="small danger">Cancel</button>
     <//>`,
 };
+
+/**
+ * Rows to pick, as the queue's history offers them: some picked, so the box
+ * heading the column shows a partial selection.
+ *
+ * @type {StoryObj<typeof DataTable>}
+ */
+export const WithSelection = {
+  args: {
+    card: true,
+    columns: [
+      {
+        label: html`<input
+          type="checkbox"
+          aria-label="Select every job on this page"
+          indeterminate=${true}
+        />`,
+        class: 'select-cell',
+      },
+      ...COLUMNS,
+    ],
+  },
+  render: args =>
+    html`<${DataTable} ...${args}>
+      ${JOBS.map(
+        (job, index) =>
+          html`<tr>
+            <td class="select-cell">
+              <input
+                type="checkbox"
+                checked=${index === 0}
+                aria-label=${`Select ${job.title}`}
+              />
+            </td>
+            <th scope="row">${job.title}</th>
+            <td><${StateBadge} state=${job.state} /></td>
+            <td class="num">${job.tokens.toLocaleString('en')}</td>
+            <td><${Time} at=${Date.now() - (index + 1) * 7 * MINUTE} /></td>
+          </tr>`
+      )}
+    <//>`,
+};

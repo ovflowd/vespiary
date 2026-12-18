@@ -95,6 +95,11 @@ const openDatabase = path => {
 
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA synchronous = FULL');
+  // The built-in LOWER folds ASCII only, and postgres folds every letter, so
+  // a search ignoring case would differ between the stores outside ASCII.
+  db.function('lower', { deterministic: true }, text =>
+    text === null ? null : String(text).toLowerCase()
+  );
 
   return db;
 };

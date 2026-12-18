@@ -19,6 +19,7 @@ import {
   forUpdate,
   fromJson,
   inProjects,
+  jobSearch,
   num,
   parseInput,
   prioritySchema,
@@ -178,13 +179,15 @@ export const enqueue = async (deps, input, actor) => {
  * The queue view: jobs a node holds first, then queued jobs in scheduling
  * order, then parked ones; queued jobs carry their 1-based position. With
  * `projectIds` it is the queue of those projects alone, positions included,
- * so it tells nothing of the jobs of others.
+ * so it tells nothing of the jobs of others. A search keeps the positions
+ * the jobs have in the whole queue.
  *
  * @param {QueueDeps} deps - The store and projects
  * @param
- * {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null }}
+ * {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string }}
  * [query] - States (default queued, leased, running and parked), a project,
- * and the projects a person may read
+ * the projects a person may read, and text the title, prompt, id or branch
+ * contains
  * @returns {Promise<(Job & { position?: number })[]>} The jobs
  */
 export const list = async (deps, query = {}) => {
@@ -202,6 +205,7 @@ export const list = async (deps, query = {}) => {
     [`state IN ${sqlList(states)}`, ...states],
     projectId && ['project_id = ?', projectId],
     inProjects('project_id', query.projectIds),
+    jobSearch(query.q),
   ]);
   const rows = await deps.store.all(
     `SELECT * FROM jobs ${where}

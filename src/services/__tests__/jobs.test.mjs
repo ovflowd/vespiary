@@ -132,6 +132,100 @@ for (const driver of DRIVERS) {
       assert.equal(none, 0);
     });
 
+    it('searches title, prompt, id and branch, ignoring case of any letter and LIKE wildcards', async () => {
+      const project = await createProject(t.services);
+      const other = await createProject(t.services, 'other');
+      /**
+       * Queues a job and finishes it.
+       *
+       * @param {{ title: string, prompt?: string, branch?: string }} input -
+       * The job
+       * @returns {Promise<string>} Its id
+       */
+      const add = async input => {
+        const job = await t.services.queue.enqueue(
+          { project: project.name, prompt: 'p', ...input },
+          { by: 'a' }
+        );
+        await t.store.run('UPDATE jobs SET state = ? WHERE id = ?', [
+          'succeeded',
+          job.id,
+        ]);
+
+        return job.id;
+      };
+      const deploy = await add({ title: 'Deploy the Site' });
+      const prompted = await add({ title: 'x', prompt: 'please DEPLOY it' });
+      const branched = await add({ title: 'y', branch: 'feat/deploy-fix' });
+      const percent = await add({ title: '100% done' });
+      const underscore = await add({ title: 'snake_case' });
+      const accented = await add({ title: 'Über café' });
+      await add({ title: '100 done', prompt: 'snakeXcase' });
+      await t.services.queue.enqueue(
+        { project: other.name, title: 'deploy elsewhere', prompt: 'p' },
+        { by: 'a' }
+      );
+      /**
+       * The ids of the finished jobs of the project matching a search.
+       *
+       * @param {JobQuery} query - The search and more filters
+       * @returns {Promise<string[]>} Their ids, oldest first
+       */
+      const ids = async query => {
+        const listed = await t.services.jobs.list({
+          state: 'succeeded',
+          project: project.name,
+          ...query,
+        });
+
+        return listed.map(job => job.id).toSorted();
+      };
+
+      /** @type {[string, string[]][]} */
+      const cases = [
+        ['deploy', [deploy, prompted, branched]],
+        ['  DePlOy  ', [deploy, prompted, branched]],
+        ['%', [percent]],
+        ['e_c', [underscore]],
+        [deploy.toUpperCase(), [deploy]],
+        ['über', [accented]],
+        ['CAFÉ', [accented]],
+        ['nothing like it', []],
+      ];
+      for (const [q, expected] of cases) {
+        const found = await ids({ q });
+        assert.deepEqual(found, expected.toSorted(), q);
+      }
+      const blank = await ids({ q: '   ' });
+      assert.equal(blank.length, 7);
+
+      const first = await t.services.jobs.page({
+        state: 'succeeded',
+        q: 'deploy',
+        limit: 2,
+      });
+      assert.equal(first.total, 3);
+      const next = await t.services.jobs.page({
+        state: 'succeeded',
+        q: 'deploy',
+        limit: 2,
+        before: first.jobs.at(-1)?.id,
+      });
+      assert.deepEqual(
+        next.jobs.map(job => job.id),
+        [deploy]
+      );
+      assert.equal(next.offset, 2);
+      const scoped = await t.services.jobs.list({
+        q: 'deploy',
+        projectIds: [other.id],
+      });
+      assert.deepEqual(
+        scoped.map(job => job.title),
+        ['deploy elsewhere']
+      );
+    });
+
     it('deletes finished jobs with their results and samples, never queued ones', async () => {
       const project = await createProject(t.services);
       const other = await createProject(t.services, 'other');

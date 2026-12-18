@@ -18,6 +18,7 @@ import {
   audit,
   authOf,
   idParams,
+  jobSearchQuery,
   mountRoutes,
   validate,
 } from '../helpers.mjs';
@@ -29,6 +30,7 @@ import {
 export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
+  q: jobSearchQuery,
 });
 
 export const clearBody = z.strictObject({

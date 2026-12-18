@@ -27,6 +27,8 @@ export const HISTORY_STATES = /** @type {const} */ ([
   'failed',
   'cancelled',
 ]);
+/** The longest text a job search looks for. */
+export const MAX_JOB_SEARCH = 200;
 /**
  * The branch the executor names a job's work after when the job asks for none,
  * and the one it falls back to when that name is taken. Reruns need them too,

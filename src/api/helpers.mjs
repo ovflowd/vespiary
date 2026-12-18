@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { unauthenticated } from '#core/errors.mjs';
+import { MAX_JOB_SEARCH } from '#services/constants.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { MAX_ID_LENGTH, MAX_SAMPLES } from './constants.mjs';
@@ -128,6 +129,12 @@ export const queryList = z
           .map(item => item.trim())
           .filter(Boolean)
   );
+
+/**
+ * Text a job's title, prompt, id or branch contains, as `?q`; blank searches
+ * nothing.
+ */
+export const jobSearchQuery = z.string().trim().max(MAX_JOB_SEARCH).optional();
 
 /** `?since` and `?limit` for the time series of samples. */
 export const samplesQuery = z.object({

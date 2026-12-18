@@ -60,6 +60,10 @@ const registerListing = (io, jobs) => {
     .option('--state <states>', 'comma-separated states', list)
     .option('--project <name>', 'only this project')
     .option(
+      '--search <text>',
+      'only jobs whose title, prompt, id or branch contains this'
+    )
+    .option(
       '--limit <n>',
       'how many (default 50)',
       intArg({ min: 1, max: 1000 })
@@ -81,6 +85,7 @@ const registerListing = (io, jobs) => {
     const body = await client.get('/jobs', {
       state: ctx.opts.state,
       project: ctx.opts.project,
+      q: ctx.opts.search,
       limit: ctx.opts.limit ?? DEFAULT_LIMIT,
       before: ctx.opts.before,
       after: ctx.opts.after,

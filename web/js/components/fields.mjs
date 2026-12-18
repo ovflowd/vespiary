@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
@@ -137,6 +137,125 @@ export const SelectField = props =>
         )}
       </select>`}
   <//>`;
+
+/** Quiet time after the last keystroke before a SearchField applies. */
+export const SEARCH_DELAY_MS = 300;
+
+/**
+ * @typedef {object} SearchFieldProps
+ * @property {Markup} label - Visible label
+ * @property {string} value - The search that applies, such as the one in the
+ * URL
+ * @property {(value: string) => void} onChange - Receives the trimmed text
+ * once typing pauses, and at once when the clear button empties it
+ * @property {string} [placeholder] - Placeholder text
+ * @property {number} [delayMs] - The pause, `SEARCH_DELAY_MS` by default
+ * @property {number} [maxLength] - The longest text the input takes
+ * @property {{ current: HTMLInputElement | null }} [inputRef] - Receives the
+ * input, for focusing it from elsewhere
+ */
+
+/**
+ * What a search input shows, applied once typing pauses. A `value` changed
+ * from outside, such as by going back in the history, replaces what is typed.
+ *
+ * @param {string} value - The search that applies
+ * @param {(value: string) => void} onChange - Applies a trimmed search
+ * @param {number} delayMs - The pause
+ * @returns {{ text: string, setText: (text: string) => void, clear: () => void }}
+ * What is typed, its setter, and a clear that applies at once
+ */
+const useDebouncedSearch = (value, onChange, delayMs) => {
+  const [text, setText] = useState(value);
+  const applied = useRef(value);
+
+  useEffect(() => {
+    if (value !== applied.current) {
+      applied.current = value;
+      setText(value);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    const next = text.trim();
+    if (next === applied.current) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      applied.current = next;
+      onChange(next);
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  /** Empties the search and applies that at once. */
+  const clear = () => {
+    setText('');
+    applied.current = '';
+    onChange('');
+  };
+
+  return { text, setText, clear };
+};
+
+/**
+ * A search input in a Field that applies as typing pauses, with a button that
+ * clears it at once.
+ *
+ * @param {SearchFieldProps} props - Label, value, change handler, timing and
+ * limits
+ * @returns {Markup} The field
+ */
+export const SearchField = ({
+  label,
+  value,
+  onChange,
+  placeholder,
+  delayMs = SEARCH_DELAY_MS,
+  maxLength,
+  inputRef,
+}) => {
+  const { text, setText, clear } = useDebouncedSearch(value, onChange, delayMs);
+  /** @type {{ current: HTMLInputElement | null }} */
+  const ownInput = useRef(null);
+  const input = inputRef ?? ownInput;
+  /** Empties the field and hands focus back to it. */
+  const clearAndFocus = () => {
+    clear();
+    input.current?.focus();
+  };
+
+  return html`<${Field} label=${label}>
+    ${(/** @type {Record<string, any>} */ wiring) =>
+      html`<div class="search-input">
+        <input
+          ...${wiring}
+          ref=${input}
+          type="search"
+          value=${text}
+          placeholder=${placeholder}
+          maxlength=${maxLength}
+          autocomplete="off"
+          spellcheck=${false}
+          onInput=${(/** @type {Event} */ event) => setText(valueOf(event))}
+        />
+        ${
+          text
+            ? html`<button
+                type="button"
+                class="ghost icon small"
+                aria-label="Clear the search"
+                onClick=${clearAndFocus}
+              >
+                <${Icon} name="close" />
+              </button>`
+            : null
+        }
+      </div>`}
+  <//>`;
+};
 
 /**
  * A checkbox with its label and hint. A disabled one says why in its hint.

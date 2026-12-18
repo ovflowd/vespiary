@@ -31,6 +31,7 @@ import {
   audit,
   authOf,
   idParams,
+  jobSearchQuery,
   mountRoutes,
   queryFlag,
   samplesQuery,
@@ -53,6 +54,7 @@ export const listQuery = z
       .transform(value => (value === undefined ? undefined : [value].flat())),
     project: z.string().min(1).optional(),
     parent: z.string().min(1).optional(),
+    q: jobSearchQuery,
     before: z.string().min(1).optional(),
     after: z.string().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(MAX_JOB_PAGE).optional(),
@@ -136,7 +138,7 @@ const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
 };
 
 /**
- * Jobs filtered by state, project and parent, paged with `before` (older) or
+ * Jobs filtered by state, project, parent and search text, paged with `before` (older) or
  * `after` (newer) and `limit`, with how many match and how many of those are
  * newer than the page; of the caller's projects only, when it is limited to
  * some, and naming no parent out of them.
@@ -160,6 +162,7 @@ const listJobs = async (ctx, request) => {
     project: query.project,
     projectIds,
     parentId: query.parent,
+    q: query.q,
     before: query.before,
     after: query.after,
     limit: query.limit,
