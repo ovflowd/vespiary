@@ -27,7 +27,14 @@ import { rootFor, spend, usedBytes } from './roots.mjs';
 /** @import { FileHandle } from 'node:fs/promises' */
 /** @import { ShareState, SharedRoot } from './types.d.ts' */
 
-const INBOX = new Set(['inbox']);
+/**
+ * @typedef {{ part: string, root: SharedRoot & { real: string }, name: string, size: number, sha256: string, spent?: boolean }}
+ * LandingDrop - A checked drop; `spent` when its bytes already counted
+ * against the daily budget
+ */
+
+/** The modes a drop may land in. */
+export const INBOX = new Set(['inbox']);
 
 // Windows has neither flag. There O_EXCL still refuses a planted link when a
 // file is created (a first chunk, the inbox copy), but opening an existing
@@ -333,23 +340,19 @@ const forgetCommits = state => {
 };
 
 /**
- * Checks a staged part's size and sha256 and copies it into the inbox, all
- * through one handle opened without following a symlink, so the file checked
- * is the file copied. The part is read twice, once to check it and once to
- * copy it: checking first keeps a bad drop from touching the inbox or the
- * daily budget, and hashing the copy catches a part changed in between.
+ * Opens a staged part without following a symlink and checks its size and
+ * sha256. A part whose bytes do not match is removed.
  *
- * @param {ShareState} state - The share
- * @param {{ part: string, root: SharedRoot & { real: string }, name: string, size: number, sha256: string }}
- * drop - The staged part, the inbox root, the wanted name, and the size and
- * sha256 it must have
- * @returns {Promise<{ name: string, path: string }>} Where it landed
+ * @param {string} part - The part's path
+ * @param {{ size: number, sha256: string }} expected - The size and sha256
+ * it must have
+ * @returns {Promise<FileHandle>} The open part, which the caller closes
  */
-const landPart = async (state, drop) => {
+export const openCheckedPart = async (part, expected) => {
   let source;
 
   try {
-    source = await open(drop.part, constants.O_RDONLY | NOFOLLOW);
+    source = await open(part, constants.O_RDONLY | NOFOLLOW);
   } catch {
     throw conflict('the staged drop is incomplete');
   }
@@ -357,31 +360,57 @@ const landPart = async (state, drop) => {
   try {
     const staged = await source.stat();
 
-    if (!staged.isFile() || staged.size !== drop.size) {
+    if (!staged.isFile() || staged.size !== expected.size) {
       throw conflict('the staged drop is incomplete');
     }
 
     const sha256 = await sha256Of(source);
 
-    if (sha256 !== drop.sha256) {
-      await rm(drop.part, { force: true });
+    if (sha256 !== expected.sha256) {
+      await rm(part, { force: true });
 
       throw conflict('the staged drop does not match its sha256');
     }
 
+    return source;
+  } catch (error) {
+    await source.close();
+
+    throw error;
+  }
+};
+
+/**
+ * Checks a staged part's size and sha256 and copies it into the inbox, all
+ * through one handle opened without following a symlink, so the file checked
+ * is the file copied. The part is read twice, once to check it and once to
+ * copy it: checking first keeps a bad drop from touching the inbox or the
+ * daily budget, and hashing the copy catches a part changed in between.
+ *
+ * @param {ShareState} state - The share
+ * @param {LandingDrop} drop - The staged part, the inbox root, the wanted
+ * name, and the size and sha256 it must have
+ * @returns {Promise<{ name: string, path: string }>} Where it landed
+ */
+const landPart = async (state, drop) => {
+  const source = await openCheckedPart(drop.part, drop);
+
+  try {
     const used = await usedBytes(state, drop.root.real);
 
     if (used + drop.size > state.limits.inboxQuotaBytes) {
       throw conflict(`root ${drop.root.name} is over its quota`);
     }
 
-    spend(state, drop.size);
+    if (!drop.spent) {
+      spend(state, drop.size);
+    }
 
     const landed = await createOnly(state, {
       source,
       dir: drop.root.real,
       name: drop.name,
-      sha256,
+      sha256: drop.sha256,
     });
 
     return landed;
@@ -391,17 +420,46 @@ const landPart = async (state, drop) => {
 };
 
 /**
+ * Lands a checked drop in its inbox, removes its part and marks the new file
+ * as foreign.
+ *
+ * @param {ShareState} state - The share
+ * @param {LandingDrop} drop - The staged part, the inbox root, the wanted
+ * name, and the size and sha256 it must have
+ * @returns {Promise<Record<string, unknown>>} The name it got, its size,
+ * sha256 and whether it was marked as foreign
+ */
+export const landDrop = async (state, drop) => {
+  const landed = await landPart(state, drop);
+
+  await rm(drop.part, { force: true });
+
+  const marked = await markForeign(state, landed.path);
+
+  return {
+    root: drop.root.name,
+    name: landed.name,
+    size: drop.size,
+    sha256: drop.sha256,
+    marked,
+  };
+};
+
+/**
  * Turns a staged drop into a new file in an inbox root after checking its
- * size and sha256. Never overwrites: a clash gets `name (n).ext`. A commit
- * resent for the same drop answers what the first one did.
+ * size and sha256, or hands it to `finish` (which holds it for the person on
+ * the node). Never overwrites: a clash gets `name (n).ext`. A commit resent
+ * for the same drop answers what the first one did.
  *
  * @param {ShareState} state - The share
  * @param {{ root: string, upload: string, name: string, size: number, sha256: string }}
  * params - The inbox, the drop's id, its name, size and sha256
+ * @param {(state: ShareState, drop: LandingDrop) => Promise<Record<string, unknown>>}
+ * [finish] - What becomes of the checked drop
  * @returns {Promise<Record<string, unknown>>} The name it got, its size,
- * sha256 and whether it was marked as foreign
+ * sha256 and whether it was marked as foreign or held
  */
-export const commitDrop = async (state, params) => {
+export const commitDrop = async (state, params, finish = landDrop) => {
   forgetCommits(state);
 
   const done = state.commits.get(params.upload);
@@ -412,25 +470,13 @@ export const commitDrop = async (state, params) => {
 
   const root = await rootFor(state, params.root, INBOX);
   const name = checkDropName(params.name, state.deny, state.platform);
-  const part = partOf(state, params.upload);
-  const landed = await landPart(state, {
-    part,
+  const result = await finish(state, {
+    part: partOf(state, params.upload),
     root,
     name,
     size: params.size,
     sha256: params.sha256,
   });
-
-  await rm(part, { force: true });
-
-  const marked = await markForeign(state, landed.path);
-  const result = {
-    root: root.name,
-    name: landed.name,
-    size: params.size,
-    sha256: params.sha256,
-    marked,
-  };
 
   state.commits.set(params.upload, { at: state.clock.now(), result });
 

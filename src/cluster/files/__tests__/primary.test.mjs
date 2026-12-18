@@ -58,6 +58,7 @@ const sharedFolders = async dir => {
     ],
     deny: [],
     limits: { ...FILE_LIMITS },
+    confirm: { drops: false, fetches: false },
   };
 };
 
@@ -476,6 +477,7 @@ describe('node files on the primary', () => {
       outboxFetch: /** @type {const} */ ('auto'),
       writes: /** @type {const} */ ('ask'),
       disabledRoots: ['off'],
+      queueWhileAsleep: true,
     };
 
     assert.equal(fetchAccess(policy, { root: 'a', mode: 'outbox' }), 'auto');

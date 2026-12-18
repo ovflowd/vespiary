@@ -9,7 +9,14 @@ import {
   MAX_LS_DEPTH,
   READABLE_MODES,
 } from './constants.mjs';
-import { commitDrop, writeChunk } from './drops.mjs';
+import { commitDrop, landDrop, writeChunk } from './drops.mjs';
+import {
+  acceptHold,
+  holdDrop,
+  listHolds,
+  rejectHold,
+  requireAllowedFetch,
+} from './held.mjs';
 import {
   describeRoot,
   resolveIn,
@@ -21,14 +28,17 @@ import {
   walk,
 } from './roots.mjs';
 
-export { sha256File } from './roots.mjs';
+export { shareState, sha256File } from './roots.mjs';
 
 /**
  * @import {
  *   FileEntry,
+ *   FileHolds,
  *   FileShare,
  *   FileShareOptions,
+ *   Hold,
  *   ShareState,
+ *   SharedRoot,
  * } from './types.d.ts'
  */
 
@@ -87,6 +97,21 @@ const manifest = async state => {
 };
 
 /**
+ * Lets a fetch from a `read` root go on only once the person on the node
+ * allowed it, when the node's config asks them.
+ *
+ * @param {ShareState} state - The share
+ * @param {SharedRoot} root - The root
+ * @param {{ rel: string, size: number, mtime: number }} file - The file
+ * @returns {Promise<void>}
+ */
+const allowedFetch = async (state, root, file) => {
+  if (root.mode === 'read' && state.confirm.fetches) {
+    await requireAllowedFetch(state, { root: root.name, ...file });
+  }
+};
+
+/**
  * Lists a folder in a root.
  *
  * @param {ShareState} state - The share
@@ -133,6 +158,13 @@ const statEntry = async (state, params) => {
   let sha256 = null;
 
   if (params.hash && type === 'file' && info.size <= root.maxFileBytes) {
+    // A hash is what a fetch is approved for, so it waits for the person on
+    // the node too: they allow it before anyone on the primary is asked.
+    await allowedFetch(state, root, {
+      rel: target.rel,
+      size: info.size,
+      mtime: info.mtimeMs,
+    });
     sha256 = await sha256File(target.real);
   }
 
@@ -181,6 +213,12 @@ const readChunk = async (state, params) => {
       );
     }
 
+    await allowedFetch(state, root, {
+      rel: target.rel,
+      size: opened.size,
+      mtime: info.mtimeMs,
+    });
+
     const wanted = params.length ?? FILE_CHUNK_BYTES;
     const length = Math.max(
       0,
@@ -213,11 +251,10 @@ const readChunk = async (state, params) => {
  *
  * @param {FileShareOptions} options - The config, the user's home, staging
  * and audit paths, Vespiary's own paths and the capability check
+ * @param {ShareState} [state] - Its state, when the holds share it
  * @returns {FileShare} The share's tunnel handlers
  */
-export const createFileShare = options => {
-  const state = shareState(options);
-
+export const createFileShare = (options, state = shareState(options)) => {
   /**
    * Runs an op once file sharing is on, and records it.
    *
@@ -307,9 +344,70 @@ export const createFileShare = options => {
      * @param {any} params - The inbox, the drop, its name and hash
      * @returns {Promise<object>} The name it got
      */
-    'files.commit': params => served('put', params, commitDrop),
+    'files.commit': params =>
+      served('put', params, (current, commit) =>
+        commitDrop(current, commit, current.confirm.drops ? holdDrop : landDrop)
+      ),
   };
 };
+
+/**
+ * The person on the node's side of the share: the drops and fetches that
+ * wait for them, to accept or reject. Never a tunnel op, so the primary can
+ * neither see nor answer them: only this node's own API, CLI and dashboard
+ * reach them.
+ *
+ * @param {ShareState} state - The share's state
+ * @returns {FileHolds} The holds
+ */
+export const createFileHolds = state => ({
+  /**
+   * What waits for the person on this node.
+   *
+   * @returns {Promise<Hold[]>} The holds, oldest first
+   */
+  list: () => listHolds(state),
+
+  /**
+   * Lands a held drop or allows a held fetch, while sharing is on.
+   *
+   * @param {string} id - The hold
+   * @returns {Promise<Record<string, unknown>>} What it became
+   */
+  async accept(id) {
+    const enabled = await state.options.enabled();
+
+    if (!enabled) {
+      throw forbidden('file sharing is off on this node');
+    }
+
+    const accepted = await acceptHold(state, id);
+
+    await record(state, { op: 'accept', ...auditFields(accepted, accepted) });
+
+    return accepted;
+  },
+
+  /**
+   * Deletes a held drop or refuses a held fetch.
+   *
+   * @param {string} id - The hold
+   * @returns {Promise<Hold>} The hold that went
+   */
+  async reject(id) {
+    const hold = await rejectHold(state, id);
+
+    await record(state, {
+      op: 'reject',
+      root: hold.root,
+      path: hold.path,
+      size: hold.size,
+      result: 'rejected',
+    });
+
+    return hold;
+  },
+});
 
 /**
  * What the audit log keeps of an op: where, how much and the hash, never
@@ -324,5 +422,5 @@ const auditFields = (params, answer) => ({
   path: answer?.rel ?? answer?.path ?? answer?.name ?? params.path,
   size: answer?.size,
   sha256: answer?.sha256 ?? undefined,
-  result: 'ok',
+  result: answer?.held ? 'held' : 'ok',
 });

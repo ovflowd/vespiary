@@ -10,7 +10,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { fileTypeFromFile } from 'file-type';
 
@@ -244,12 +244,14 @@ const push = async (ask, drop) => {
 
 /**
  * Drops a staged file into a node's inbox root; the node checks the sha256
- * and creates a new file, never overwriting one.
+ * and creates a new file, never overwriting one, or holds it for the person
+ * on the node.
  *
  * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
  * @param {AskNode} ask - Asks the node
- * @param {{ root: string, name: string, sha256: string }} params - The
- * inbox, the name and the staged file's sha256
+ * @param {{ root: string, name: string, sha256: string, staged?: string }}
+ * params - The inbox, the name, the staged file's sha256, and where it is
+ * staged when not under its sha256 (a queued drop)
  * @returns {Promise<any>} The name the node gave it, its size and sha256
  */
 export const putFile = async (ctx, ask, params) => {
@@ -257,7 +259,7 @@ export const putFile = async (ctx, ask, params) => {
     throw invalid('bad sha256');
   }
 
-  const staged = join(stagingDir(ctx), params.sha256);
+  const staged = params.staged ?? join(stagingDir(ctx), params.sha256);
   const current = await sha256File(staged).catch(() => null);
 
   if (current !== params.sha256) {
@@ -278,3 +280,40 @@ export const putFile = async (ctx, ask, params) => {
 
   return landed;
 };
+
+/**
+ * Moves a staged file out of the way of later stagings of the same content,
+ * for a drop that waits in the queue.
+ *
+ * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
+ * @param {{ sha256: string, id: string }} drop - The staged content and the
+ * queued drop's id
+ * @returns {Promise<{ path: string, size: number }>} Where it waits
+ */
+export const keepStaged = async (ctx, drop) => {
+  const staged = join(stagingDir(ctx), drop.sha256);
+  const current = await sha256File(staged).catch(() => null);
+
+  if (current !== drop.sha256) {
+    throw conflict('the file to send is no longer staged as approved');
+  }
+
+  const path = queuedFile(ctx, drop.id);
+  const info = await lstat(staged);
+
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await copyFile(staged, path);
+  await rm(staged, { force: true });
+
+  return { path, size: info.size };
+};
+
+/**
+ * Where a queued drop's bytes wait.
+ *
+ * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
+ * @param {string} id - The queued drop
+ * @returns {string} The path
+ */
+export const queuedFile = (ctx, id) =>
+  join(ctx.paths.files, 'staging', 'queued', id);

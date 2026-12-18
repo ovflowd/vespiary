@@ -1,7 +1,8 @@
 # Design: unified nodes
 
 Status: step 1 built (capabilities); step 2's tunnel, reverse proxy and `nodes add` built,
-packaging macOS/Windows nodes still to come; step 3 (file sharing) built, see its build notes.
+packaging macOS/Windows nodes still to come; step 3 (file sharing) built, with confirmation on
+the node, drops queued while a node sleeps and janitor expiry; see its build notes.
 
 A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
 **capabilities**, each optional and each switched on or off later without joining again:
@@ -120,8 +121,29 @@ What the first build of file sharing does, and where it differs from the plan ab
   path or name and sha256, and spent once. Admins on the CLI, API and dashboard act at once.
 - The primary's narrowing is a per-node policy in the store's kv (`node-files`): `outboxFetch`
   (`auto`, `ask`, `deny`), `readFetch` and `writes` (`ask`, `deny`), `disabledRoots`.
-- Not yet: local confirmation on the node (a dialog the primary can't forge), `queueWhileAsleep`
-  for drops, expiry of `files/nodes/` by the janitor, and forwarding between PostgreSQL members.
+- Local confirmation on the node is `files.confirm` in its config: `drops` (on unless the config
+  turns it off) holds every drop, `fetches` (off unless turned on) holds fetches from `read`
+  roots. A held drop is checked against its sha256, counted against the day's budget and the inbox
+  quota, and kept in `files/staging/held/` until the person on the node accepts or rejects it with
+  `vespiary nodes files held|accept|reject`, `/api/v1/files/held` or the node's own dashboard. No
+  tunnel op reaches these, so the primary can't forge the answer. A held fetch fails with
+  `E_CONFLICT` at the hash the approval would be bound to, before anyone on the primary is asked;
+  an allowed fetch stays allowed for 25 hours (the longest approval wait, and an hour) while the
+  file is unchanged, kept in the daemon's memory only. Each hold is decided once: a decision first
+  renames its record. Holds go after a week, and the janitor sweeps the ones nobody listed. The
+  hold protects only a node where nothing from the primary runs as the daemon's user.
+  There is no desktop dialog: a node without a desktop session (or a Windows or macOS one without
+  a packaged daemon yet) still has its CLI, and a notification can come with the desktop daemon.
+- `queueWhileAsleep` is in the primary's per-node policy, on by default: a drop for a satellite
+  whose tunnel is down waits under `files/staging/queued/` (and in the kv namespace
+  `node-files-queue`) for up to a week. The member that queued it keeps the bytes and alone sends
+  it, checked again against the node, its policy, its root and the requester, once the node's
+  tunnel to that member is back (it looks every 30 seconds). Admins list and cancel queued drops
+  (`vespiary nodes files queue|unqueue`); one being sent can't be cancelled.
+- The janitor expires copies fetched into `files/nodes/` after `janitor.nodeFilesRetentionDays`
+  (30, at most 7 under pressure and 2 at critical), files staged for drops that were never sent,
+  and the bytes of queued drops the queue no longer knows.
+- Not yet: forwarding between PostgreSQL members.
 
 ## Security model
 

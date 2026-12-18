@@ -275,6 +275,31 @@ describe('dashboard rights', () => {
 });
 
 describe('lockout guards', () => {
+  it('keeps held files and queued drops to owners', async () => {
+    const owner = await signIn('Ophelia', { roles: ['owner'] });
+    const member = await signIn('Mira', { roles: ['member'] });
+    const scoped = await signIn('Sol', {
+      roles: ['member'],
+      permissions: { actions: ['queue', 'approve'], projects: ['site'] },
+    });
+    /** @type {[string, string, unknown?][]} */
+    const routes = [
+      ['GET', '/api/v1/files/held'],
+      ['POST', '/api/v1/files/held/drop-aaaaaaaaaaaaaaaa/accept', {}],
+      ['POST', '/api/v1/files/held/drop-aaaaaaaaaaaaaaaa/reject', {}],
+      ['GET', '/api/v1/nodes/n_any/files/queue'],
+      ['DELETE', '/api/v1/nodes/n_any/files/queue/aaaaaaaaaaaaaaaa'],
+    ];
+    for (const [method, url, body] of routes) {
+      for (const who of [member, scoped]) {
+        const answer = await send(who.headers, method, url, body);
+        assert.equal(answer.status, 403, `${method} ${url}`);
+      }
+    }
+    const held = await send(owner.headers, 'GET', '/api/v1/files/held');
+    assert.equal(held.status, 200);
+  });
+
   it('never takes the owner role from the last owner', async () => {
     const people = await d.services.people.list();
     for (const person of people.filter(item => item.roles.includes('owner'))) {

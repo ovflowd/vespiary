@@ -1,0 +1,558 @@
+import assert from 'node:assert/strict';
+import {
+  mkdir,
+  mkdtempDisposable,
+  readdir,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { nodeFileTools } from '#mcp/tools/node-files.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { createClusterModule } from '../../index.mjs';
+import { getTunnelHub } from '../../tunnel-hub.mjs';
+import { FILE_LIMITS, FILES_QUEUE_NS, QUEUE_MS } from '../constants.mjs';
+import { createNodeFiles } from '../primary.mjs';
+import { asleep, deliverQueued, enqueueDrop, listQueued } from '../queue.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { FilesConfig } from '../types.d.ts' */
+
+const silent = createLogger({ level: 'silent' });
+const tools = Object.fromEntries(nodeFileTools.map(tool => [tool.name, tool]));
+const BY = { actor: 'test', via: 'token' };
+
+/**
+ * Folders to share in a temp dir: an inbox and a read root.
+ *
+ * @param {string} dir - The temp dir
+ * @param {FilesConfig['confirm']} confirm - What the person confirms
+ * @returns {Promise<FilesConfig>} The node's `files` config
+ */
+const sharedFolders = async (dir, confirm) => {
+  for (const name of ['Inbox', 'Docs']) {
+    await mkdir(join(dir, name), { recursive: true });
+  }
+
+  await writeFile(join(dir, 'Docs', 'plan.md'), '# plan');
+
+  return {
+    roots: [
+      { name: 'inbox', path: join(dir, 'Inbox'), mode: 'inbox' },
+      { name: 'docs', path: join(dir, 'Docs'), mode: 'read' },
+    ],
+    deny: [],
+    limits: { ...FILE_LIMITS },
+    confirm,
+  };
+};
+
+/**
+ * Runs a tool as the orchestrator and returns its structured data, or the
+ * error code.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} name - The tool
+ * @param {Record<string, unknown>} args - Its input
+ * @returns {Promise<any>} The data, or `{ code }` when it threw
+ */
+const run = async (d, name, args) => {
+  const tool = tools[name];
+  const call = /** @type {any} */ ({
+    ctx: d.daemon.ctx,
+    services: d.services,
+    auth: { role: 'orchestrator', actor: 'orchestrator' },
+    actor: { by: 'orchestrator' },
+    log: silent,
+  });
+
+  try {
+    const done = await tool.run(tool.input.parse(args), call);
+
+    return { ...done.data, text: done.text };
+  } catch (error) {
+    return { code: /** @type {any} */ (error).code };
+  }
+};
+
+/**
+ * Reads a JSON answer from the daemon's API as an admin.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} path - Under /api/v1
+ * @param {any} [init] - The request
+ * @returns {Promise<{ status: number, body: any }>} The status and body
+ */
+const call = async (d, path, init) => {
+  const response = await d.adminFetch(`/api/v1${path}`, init);
+  const body = await response.json();
+
+  return { status: response.status, body };
+};
+
+describe('what waits for the person on a node', () => {
+  /** @type {TestDaemon} */
+  let d;
+  /** @type {AsyncDisposable & { path: string }} */
+  let dir;
+  /** @type {string} */
+  let nodeId;
+
+  before(async () => {
+    dir = await mkdtempDisposable(join(tmpdir(), 'vsp-held-'));
+    const files = await sharedFolders(dir.path, { drops: true, fetches: true });
+
+    d = await startTestDaemon({ files, modules: [createClusterModule()] });
+    nodeId = d.daemon.ctx.nodeId;
+    await d.services.nodes.setCapabilities(
+      nodeId,
+      { enable: ['files'], disable: [] },
+      { by: 'test' }
+    );
+  });
+
+  after(async () => {
+    await d.stop();
+    await dir[Symbol.asyncDispose]();
+  });
+
+  it('holds an admin drop until it is accepted on the node', async () => {
+    const put = await call(
+      d,
+      `/nodes/${nodeId}/files/content?root=inbox&name=held.txt`,
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: 'wait for me',
+      }
+    );
+
+    assert.equal(put.status, 200);
+    assert.equal(put.body.held, true);
+    const empty = await readdir(join(dir.path, 'Inbox'));
+
+    assert.deepEqual(empty, []);
+
+    const held = await call(d, '/files/held');
+
+    assert.equal(held.body.node, nodeId);
+    assert.equal(held.body.holds.length, 1);
+    const [hold] = held.body.holds;
+    const accepted = await call(d, `/files/held/${hold.id}/accept`, {
+      method: 'POST',
+      body: {},
+    });
+
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.hold.name, 'held.txt');
+    const text = await readFile(join(dir.path, 'Inbox', 'held.txt'), 'utf8');
+
+    assert.equal(text, 'wait for me');
+    const missing = await call(d, `/files/held/${hold.id}/reject`, {
+      method: 'POST',
+      body: {},
+    });
+
+    assert.equal(missing.status, 404);
+
+    const audit = await d.services.audit.list({ limit: 50 });
+    const actions = audit.map((/** @type {any} */ row) => row.action);
+
+    assert.ok(actions.includes('node.files.accept'));
+  });
+
+  it('tells the orchestrator its drop waits on the node', async () => {
+    const outgoing = join(d.daemon.ctx.paths.files, 'outgoing');
+
+    await mkdir(outgoing, { recursive: true });
+    await writeFile(join(outgoing, 'report.txt'), 'the report');
+
+    const args = { node: nodeId, root: 'inbox', source: 'outgoing/report.txt' };
+    const asked = await run(d, 'node_put', args);
+
+    await d.services.approvals.decide(asked.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+
+    const sent = await run(d, 'node_put', { ...args, approval_ref: asked.ref });
+
+    assert.equal(sent.status, 'held');
+    assert.match(sent.text, /until someone on/);
+
+    const held = await call(d, '/files/held');
+    const hold = held.body.holds.find(
+      (/** @type {any} */ h) => h.path === 'report.txt'
+    );
+    const rejected = await call(d, `/files/held/${hold.id}/reject`, {
+      method: 'POST',
+      body: {},
+    });
+
+    assert.equal(rejected.body.hold.kind, 'drop');
+  });
+
+  it('asks the person on the node before anyone approves a fetch', async () => {
+    const args = { node: nodeId, root: 'docs', path: 'plan.md' };
+    const first = await run(d, 'node_fetch', args);
+
+    assert.equal(first.code, 'E_CONFLICT');
+    const pending = await d.services.approvals.list({ state: 'pending' });
+
+    assert.equal(pending.length, 0, 'nobody on the primary was asked yet');
+
+    const held = await call(d, '/files/held');
+    const hold = held.body.holds.find(
+      (/** @type {any} */ h) => h.kind === 'fetch'
+    );
+
+    await call(d, `/files/held/${hold.id}/accept`, {
+      method: 'POST',
+      body: {},
+    });
+    const asked = await run(d, 'node_fetch', args);
+
+    assert.equal(asked.status, 'pending');
+  });
+});
+
+/**
+ * A daemon with a satellite that is asleep and shares files.
+ *
+ * @returns {Promise<TestDaemon>} The daemon
+ */
+const withSleepy = async () => {
+  const d = await startTestDaemon({ modules: [createClusterModule()] });
+
+  await d.services.nodes.register({
+    id: 'n_sleepy',
+    name: 'sleepy',
+    role: 'satellite',
+    version: '0.3.0',
+    capabilities: ['files'],
+  });
+
+  return d;
+};
+
+/**
+ * Queues bytes for the sleepy node.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} text - The content, also the name
+ * @param {any} [by] - Who asks
+ * @returns {Promise<any>} The queued drop
+ */
+const queue = async (d, text, by = BY) => {
+  const files = createNodeFiles(d.daemon.ctx);
+  const staged = await files.stageBytes(Buffer.from(text));
+  const queued = await files.put(
+    'sleepy',
+    { root: 'inbox', name: `${text}.txt`, sha256: staged.sha256 },
+    by
+  );
+
+  return queued;
+};
+
+/**
+ * A context on a member, at a time.
+ *
+ * @param {number} at - The time
+ * @returns {any} The context
+ */
+const member = at => ({
+  nodeId: 'n_membera',
+  config: { cluster: { mode: 'member' } },
+  clock: { now: () => at },
+});
+
+describe('drops queued for a node that is asleep', () => {
+  it("queues the orchestrator's drop for a node that is asleep", async () => {
+    await using d = await withSleepy();
+    const outgoing = join(d.daemon.ctx.paths.files, 'outgoing');
+
+    await mkdir(outgoing, { recursive: true });
+    await writeFile(join(outgoing, 'late.txt'), 'later');
+
+    const args = { node: 'sleepy', root: 'inbox', source: 'outgoing/late.txt' };
+    const asked = await run(d, 'node_put', args);
+
+    await d.services.approvals.decide(asked.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+
+    const sent = await run(d, 'node_put', { ...args, approval_ref: asked.ref });
+
+    assert.equal(sent.status, 'queued');
+    assert.match(sent.text, /sleepy is asleep/);
+    const [entry] = await listQueued(d.daemon.ctx);
+
+    assert.equal(entry.by.via, 'mcp');
+    assert.equal(entry.member, d.daemon.ctx.nodeId);
+  });
+
+  it('sends a drop only from the member that queued it', async () => {
+    await using d = await withSleepy();
+    const queued = await queue(d, 'mine');
+    /** @type {string[]} */
+    const sent = [];
+    const deliver = async (/** @type {any} */ entry) => {
+      sent.push(entry.id);
+
+      return { name: entry.name };
+    };
+    const other = /** @type {any} */ ({ ...d.daemon.ctx, nodeId: 'n_memberb' });
+
+    await deliverQueued(other, deliver, () => true);
+    assert.deepEqual(sent, [], 'its bytes are not on the other member');
+    const late = { ...other, clock: { now: () => Date.now() + QUEUE_MS + 1 } };
+
+    await deliverQueued(late, deliver, () => true);
+    const kept = await listQueued(d.daemon.ctx);
+
+    assert.equal(kept.length, 1, 'only its member expires it');
+
+    await deliverQueued(d.daemon.ctx, deliver, () => true);
+    assert.deepEqual(sent, [queued.id]);
+  });
+
+  it('counts a satellite on another member as awake while it heartbeats', async () => {
+    await using d = await withSleepy();
+    const node = await d.services.nodes.get('n_sleepy');
+    const now = Date.now();
+    assert.equal(asleep(member(node.lastSeenAt + 1000), node), false);
+    assert.equal(asleep(member(node.lastSeenAt + 120_000), node), true);
+    assert.ok(now >= node.lastSeenAt);
+  });
+
+  it('drops a queued drop whose requester lost the right to drop', async () => {
+    await using d = await withSleepy();
+    const token = await d.services.tokens.create({
+      label: 'dropper',
+      role: 'admin',
+    });
+    const scoped = await d.services.tokens.create({
+      label: 'orchestrator-x',
+      role: 'orchestrator',
+      scope: 'orchestrator:x',
+    });
+
+    await queue(d, 'revoked', {
+      actor: 'token:dropper',
+      via: 'token',
+      tokenId: token.id,
+    });
+    await queue(d, 'rotated', {
+      actor: 'token:orchestrator:x',
+      via: 'mcp',
+      tokenId: scoped.id,
+      scope: 'orchestrator:x',
+    });
+    await d.services.tokens.revoke(token.id);
+    await d.services.tokens.revokeScope('orchestrator:x');
+    await d.services.tokens.create({
+      label: 'orchestrator-x',
+      role: 'orchestrator',
+      scope: 'orchestrator:x',
+    });
+    /** @type {string[]} */
+    const sent = [];
+
+    await deliverQueued(
+      d.daemon.ctx,
+      async entry => {
+        sent.push(entry.name);
+
+        return { name: entry.name };
+      },
+      () => true
+    );
+    assert.deepEqual(
+      sent,
+      ['rotated.txt'],
+      'a restarted orchestrator keeps its drops'
+    );
+    const left = await listQueued(d.daemon.ctx);
+
+    assert.deepEqual(left, []);
+    const audit = await d.services.audit.list({ limit: 20 });
+
+    assert.ok(
+      audit.some(
+        (/** @type {any} */ row) =>
+          row.action === 'node.files.put' &&
+          /may no longer drop files/.test(row.data.error ?? '')
+      )
+    );
+  });
+
+  it('refuses to cancel a drop that is being sent', async () => {
+    await using d = await withSleepy();
+    const queued = await queue(d, 'busy');
+    const [entry] = await listQueued(d.daemon.ctx);
+
+    await d.services.kv.set(FILES_QUEUE_NS, queued.id, {
+      ...entry,
+      sendingAt: Date.now(),
+    });
+    const cancel = await call(d, `/nodes/sleepy/files/queue/${queued.id}`, {
+      method: 'DELETE',
+    });
+
+    assert.equal(cancel.status, 409);
+    assert.match(cancel.body.error.message, /already being delivered/);
+  });
+
+  it('queues, lists, cancels and expires drops for a satellite that is away', async () => {
+    await using d = await startTestDaemon({
+      modules: [createClusterModule()],
+    });
+    await d.services.nodes.register({
+      id: 'n_sleepy',
+      name: 'sleepy',
+      role: 'satellite',
+      version: '0.3.0',
+      capabilities: ['files'],
+    });
+    const files = createNodeFiles(d.daemon.ctx);
+    const put = async (/** @type {string} */ text) => {
+      const staged = await files.stageBytes(Buffer.from(text));
+      const queued = await files.put(
+        'sleepy',
+        { root: 'inbox', name: `${text}.txt`, sha256: staged.sha256 },
+        BY
+      );
+
+      return queued;
+    };
+
+    const first = await put('one');
+
+    assert.equal(first.queued, true);
+    assert.equal(first.size, 3);
+    const listed = await call(d, '/nodes/sleepy/files/queue');
+
+    assert.deepEqual(
+      listed.body.drops.map((/** @type {any} */ drop) => drop.name),
+      ['one.txt']
+    );
+
+    const cancelled = await call(d, `/nodes/sleepy/files/queue/${first.id}`, {
+      method: 'DELETE',
+    });
+
+    assert.equal(cancelled.body.drop.name, 'one.txt');
+    const unknown = await call(d, '/nodes/sleepy/files/queue/nope', {
+      method: 'DELETE',
+    });
+
+    assert.equal(unknown.status, 404);
+
+    await put('two');
+    const late = {
+      ...d.daemon.ctx,
+      clock: { now: () => Date.now() + QUEUE_MS + 1 },
+    };
+
+    await deliverQueued(/** @type {any} */ (late), async () => {
+      throw new Error('never sent');
+    });
+    const left = await listQueued(d.daemon.ctx);
+
+    assert.deepEqual(left, []);
+    const queuedDir = await readdir(
+      join(d.daemon.ctx.paths.files, 'staging', 'queued')
+    );
+
+    assert.deepEqual(queuedDir, []);
+
+    await files.setPolicy('sleepy', { queueWhileAsleep: false });
+    await assert.rejects(
+      put('three'),
+      /** @param {any} error */ error => error.code === 'E_UNAVAILABLE'
+    );
+
+    const audit = await d.services.audit.list({ limit: 50 });
+    const actions = new Set(audit.map((/** @type {any} */ row) => row.action));
+
+    assert.ok(actions.has('node.files.unqueue'));
+    assert.ok(actions.has('node.files.put'), 'an expired drop is audited');
+  });
+
+  it('sends a queued drop over the tunnel once the node is back', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-wake-'));
+    await using primary = await startTestDaemon({
+      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+    });
+    const created = await primary.services.tokens.create({
+      label: 'files-wake',
+      role: 'node',
+    });
+    const shared = await sharedFolders(dir.path, {
+      drops: false,
+      fetches: false,
+    });
+    await using satellite = await startTestDaemon({
+      env: {
+        VESPIARY_CLUSTER_MODE: 'satellite',
+        VESPIARY_PRIMARY_URL: primary.url,
+        VESPIARY_NODE_TOKEN: created.token,
+        VESPIARY_NODE_NAME: 'laptop',
+      },
+      files: shared,
+      modules: [
+        createClusterModule({ satellite: { intervalMs: 50, retryMinMs: 50 } }),
+      ],
+    });
+    const nodeId = satellite.daemon.ctx.nodeId;
+    const hub = getTunnelHub(primary.daemon.ctx);
+
+    await waitUntil(() => Boolean(hub?.connected(nodeId)), {
+      what: 'the tunnel',
+    });
+    await primary.services.nodes.setCapabilities(
+      nodeId,
+      { enable: ['files'], disable: [] },
+      { by: 'test' }
+    );
+    await waitUntil(
+      async () => {
+        const self = await satellite.services.nodes.get(nodeId);
+
+        return self.capabilities.includes('files');
+      },
+      { what: 'the satellite to mirror files' }
+    );
+
+    const files = createNodeFiles(primary.daemon.ctx);
+    const staged = await files.stageBytes(Buffer.from('woke up'));
+    const node = await files.sharingNode('laptop');
+
+    await enqueueDrop(primary.daemon.ctx, node, {
+      root: 'inbox',
+      name: 'morning.txt',
+      sha256: staged.sha256,
+      by: BY,
+    });
+    await deliverQueued(primary.daemon.ctx, entry => files.deliver(entry));
+
+    const text = await readFile(join(dir.path, 'Inbox', 'morning.txt'), 'utf8');
+
+    assert.equal(text, 'woke up');
+    const left = await listQueued(primary.daemon.ctx);
+
+    assert.deepEqual(left, []);
+  });
+});

@@ -34,6 +34,7 @@ describe('drop commit', () => {
       },
       home: dir.path,
       stagingDir,
+      heldDir: join(dir.path, 'held'),
       auditFile: join(dir.path, 'audit.jsonl'),
       protectedPaths: [],
       clock: createManualClock(Date.now()),

@@ -133,6 +133,31 @@ export const COMMIT_MEMORY_MS = 60 * 60 * 1000;
 /** Staged parts of drops older than this are removed. */
 export const STALE_PART_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * What the node asks its own person to confirm before it acts, when its
+ * config says nothing: every drop, and no fetch.
+ */
+export const CONFIRM_DEFAULTS = Object.freeze({ drops: true, fetches: false });
+
+/** How long a held drop or fetch waits for the person on the node. */
+export const HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * How long a fetch the person on the node allowed stays allowed, while the
+ * file is unchanged: the longest an approval on the primary waits
+ * (`approvals.timeoutSec`, a day at most), and an hour more.
+ */
+export const ALLOWED_FETCH_MS = 25 * 60 * 60 * 1000;
+
 /** The quarantine command on macOS, and how long it may take. */
 export const XATTR_COMMAND = '/usr/bin/xattr';
 export const XATTR_TIMEOUT_MS = 5_000;
+
+/** How long the primary keeps a drop for a node that is asleep. */
+export const QUEUE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How often the primary looks for queued drops whose node is back. */
+export const DELIVER_EVERY_MS = 30_000;
+
+/** Where the primary keeps the drops that wait for their node, in its kv. */
+export const FILES_QUEUE_NS = 'node-files-queue';

@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { sqliteFiles } from '#store/sqlite-files.mjs';
 
 import { FILE_LIMITS } from './constants.mjs';
-import { createFileShare } from './share.mjs';
+import { createFileHolds, createFileShare, shareState } from './share.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { FileShare, FilesConfig } from './types.d.ts' */
+/** @import { FileHolds, FileShare, FilesConfig } from './types.d.ts' */
 
-/** @type {WeakMap<ModuleContext['config'], FileShare>} */
+/** @typedef {Pick<ModuleContext, 'config' | 'services' | 'paths' | 'nodeId' | 'clock' | 'log'>} ShareContext */
+
+/** @type {WeakMap<ModuleContext['config'], { share: FileShare, holds: FileHolds }>} */
 const shares = new WeakMap();
 
 /** @type {FilesConfig} */
@@ -39,25 +41,26 @@ export const protectedPathsOf = ctx => {
 };
 
 /**
- * This node's file share, one per daemon so its daily budget and finished
- * drops outlive a single call. It serves only what the node's own config
- * names, and only while the store says the node has `files`.
+ * This node's file share and its holds, one per daemon so its daily budget
+ * and finished drops outlive a single call. It serves only what the node's
+ * own config names, and only while the store says the node has `files`.
  *
- * @param {Pick<ModuleContext, 'config' | 'services' | 'paths' | 'nodeId' | 'clock' | 'log'>}
- * ctx - The node's module context
- * @returns {FileShare} The share's handlers
+ * @param {ShareContext} ctx - The node's module context
+ * @returns {{ share: FileShare, holds: FileHolds }} The tunnel handlers and
+ * the holds
  */
-export const nodeFileShare = ctx => {
+const nodeShare = ctx => {
   const known = shares.get(ctx.config);
 
   if (known) {
     return known;
   }
 
-  const share = createFileShare({
+  const options = {
     config: ctx.config.files ?? NOTHING_SHARED,
     home: homedir(),
     stagingDir: join(ctx.paths.files, 'staging', 'drops'),
+    heldDir: join(ctx.paths.files, 'staging', 'held'),
     auditFile: join(ctx.paths.logs, 'files-audit.jsonl'),
     protectedPaths: protectedPathsOf(ctx),
     clock: ctx.clock,
@@ -74,9 +77,31 @@ export const nodeFileShare = ctx => {
 
       return self.capabilities.includes('files');
     },
-  });
+  };
+  const state = shareState(options);
+  const made = {
+    share: createFileShare(options, state),
+    holds: createFileHolds(state),
+  };
 
-  shares.set(ctx.config, share);
+  shares.set(ctx.config, made);
 
-  return share;
+  return made;
 };
+
+/**
+ * This node's file share: the handlers its primary calls over the tunnel.
+ *
+ * @param {ShareContext} ctx - The node's module context
+ * @returns {FileShare} The share's handlers
+ */
+export const nodeFileShare = ctx => nodeShare(ctx).share;
+
+/**
+ * The drops and fetches waiting for the person on this node. Only this
+ * node's own API reaches them, never its tunnel.
+ *
+ * @param {ShareContext} ctx - The node's module context
+ * @returns {FileHolds} The holds
+ */
+export const nodeFileHolds = ctx => nodeShare(ctx).holds;

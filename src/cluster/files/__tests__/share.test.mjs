@@ -5,6 +5,7 @@ import {
   mkdtempDisposable,
   readFile,
   readdir,
+  stat as statFile,
   symlink,
   utimes,
   writeFile,
@@ -15,10 +16,10 @@ import { describe, it } from 'node:test';
 
 import { createManualClock } from '#test/clock.mjs';
 
-import { FILE_LIMITS } from '../constants.mjs';
-import { createFileShare } from '../share.mjs';
+import { ALLOWED_FETCH_MS, FILE_LIMITS, HOLD_MS } from '../constants.mjs';
+import { createFileHolds, createFileShare, shareState } from '../share.mjs';
 
-/** @import { FileShare, FilesConfig } from '../types.d.ts' */
+/** @import { FileHolds, FileShare, FilesConfig } from '../types.d.ts' */
 
 const isWindows = process.platform === 'win32';
 
@@ -67,8 +68,9 @@ const link = async (target, path, kind) => {
  * A node's folders in a temp dir: a fake home with an outbox, an inbox, a
  * read root, Vespiary's home, and a secret outside every root.
  *
- * @param {{ limits?: Partial<FilesConfig['limits']>, enabled?: boolean, extraRoots?: FilesConfig['roots'] }}
- * [options] - Limits, whether `files` is on and more roots
+ * @param {{ limits?: Partial<FilesConfig['limits']>, enabled?: boolean, extraRoots?: FilesConfig['roots'], confirm?: FilesConfig['confirm'] }}
+ * [options] - Limits, whether `files` is on, more roots and what the
+ * person on the node confirms (nothing unless asked)
  * @returns {Promise<any>} The share and its paths, disposable
  */
 const setup = async (options = {}) => {
@@ -110,21 +112,28 @@ const setup = async (options = {}) => {
     ],
     deny: ['*.private'],
     limits: { ...FILE_LIMITS, ...options.limits },
+    confirm: options.confirm ?? { drops: false, fetches: false },
   };
   const auditFile = join(vespiary, 'logs', 'files-audit.jsonl');
-  /** @type {FileShare} */
-  const share = createFileShare({
+  const shareOptions = {
     config,
     home,
     stagingDir: join(vespiary, 'files', 'staging', 'drops'),
+    heldDir: join(vespiary, 'files', 'staging', 'held'),
     auditFile,
     protectedPaths: [vespiary],
     clock,
     enabled: async () => state.enabled,
-  });
+  };
+  const shared = shareState(shareOptions);
+  /** @type {FileShare} */
+  const share = createFileShare(shareOptions, shared);
+  /** @type {FileHolds} */
+  const holds = createFileHolds(shared);
 
   return {
     share,
+    holds,
     state,
     clock,
     home,
@@ -613,5 +622,297 @@ describe('file share drops', () => {
     const got6 = await readdir(staging);
 
     assert.deepEqual(got6, []);
+  });
+});
+
+describe('file share holds', () => {
+  it('holds every drop and no fetch when the config says nothing', () => {
+    const shared = shareState({
+      config: { roots: [], deny: [], limits: { ...FILE_LIMITS } },
+      home: tmpdir(),
+      stagingDir: '',
+      heldDir: '',
+      auditFile: '',
+      protectedPaths: [],
+      clock: createManualClock(Date.now()),
+      enabled: async () => true,
+    });
+
+    assert.deepEqual(shared.confirm, { drops: true, fetches: false });
+  });
+
+  it('holds a drop, then lands it on accept', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+    const data = Buffer.from('for the person');
+    const answer = await drop(node.share, { name: 'note.txt', data });
+
+    assert.equal(answer.held, true);
+    assert.equal(answer.marked, false);
+    const empty = await readdir(node.inbox);
+
+    assert.deepEqual(empty, []);
+
+    const again = await drop(node.share, { name: 'note.txt', data });
+
+    assert.deepEqual(again, answer, 'a resent commit holds nothing twice');
+
+    const holds = await node.holds.list();
+
+    assert.equal(holds.length, 1);
+    assert.equal(holds[0].kind, 'drop');
+    assert.equal(holds[0].path, 'note.txt');
+    assert.equal(holds[0].sha256, sha(data));
+
+    const landed = await node.holds.accept(holds[0].id);
+
+    assert.equal(landed.name, 'note.txt');
+    const text = await readFile(join(node.inbox, 'note.txt'), 'utf8');
+
+    assert.equal(text, 'for the person');
+    const after = await node.holds.list();
+
+    assert.deepEqual(after, []);
+    await rejectsWith(node.holds.accept(holds[0].id), 'E_NOT_FOUND');
+    await rejectsWith(node.holds.accept('../../etc'), 'E_INVALID');
+
+    const audit = await readFile(node.auditFile, 'utf8');
+
+    assert.match(audit, /"op":"accept"/);
+  });
+
+  it('deletes a rejected drop, and keeps held bytes within the quota', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+      limits: { inboxQuotaBytes: 10 },
+    });
+
+    await drop(node.share, { name: 'a.txt', data: Buffer.from('123456') });
+    await rejectsWith(
+      drop(node.share, {
+        name: 'b.txt',
+        data: Buffer.from('123456'),
+        upload: 'upload-0002',
+      }),
+      'E_CONFLICT'
+    );
+
+    const [held] = await node.holds.list();
+    const gone = await node.holds.reject(held.id);
+
+    assert.equal(gone.path, 'a.txt');
+    const left = await readdir(join(node.vespiary, 'files', 'staging', 'held'));
+
+    assert.deepEqual(left, []);
+    const audit = await readFile(node.auditFile, 'utf8');
+
+    assert.match(audit, /"op":"reject"/);
+  });
+
+  it('accepts nothing while file sharing is off, and forgets holds after a week', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+
+    await drop(node.share, { name: 'a.txt', data: Buffer.from('a') });
+    const [held] = await node.holds.list();
+
+    node.state.enabled = false;
+    await rejectsWith(node.holds.accept(held.id), 'E_FORBIDDEN');
+    node.clock.advance(HOLD_MS + 1);
+    const expired = await node.holds.list();
+
+    assert.deepEqual(expired, []);
+  });
+
+  it('serves a read root only once the person on the node allows the file', async () => {
+    const dir = await mkdtempDisposable(join(tmpdir(), 'vsp-papers-'));
+    await using node = await setup({
+      confirm: { drops: false, fetches: true },
+      extraRoots: [{ name: 'papers', path: dir.path, mode: 'read' }],
+    });
+    await using _dir = dir;
+    await writeFile(join(dir.path, 'notes.md'), '# notes');
+    const stat = () =>
+      node.share['files.stat']({
+        root: 'papers',
+        path: 'notes.md',
+        hash: true,
+      });
+
+    await rejectsWith(stat(), 'E_CONFLICT');
+    await rejectsWith(
+      node.share['files.read']({ root: 'papers', path: 'notes.md', offset: 0 }),
+      'E_CONFLICT'
+    );
+    const plain = await node.share['files.stat']({
+      root: 'papers',
+      path: 'notes.md',
+    });
+
+    assert.equal(plain.sha256, null, 'a stat without a hash never waits');
+    const outbox = await node.share['files.read']({
+      root: 'outbox',
+      path: 'hello.txt',
+      offset: 0,
+    });
+
+    assert.equal(outbox.eof, true, 'an outbox never waits');
+
+    const holds = await node.holds.list();
+
+    assert.equal(holds.length, 1, 'asking twice holds once');
+    assert.equal(holds[0].kind, 'fetch');
+    await node.holds.accept(holds[0].id);
+    const allowed = await stat();
+
+    assert.equal(allowed.sha256, sha('# notes'));
+    const chunk = await node.share['files.read']({
+      root: 'papers',
+      path: 'notes.md',
+      offset: 0,
+    });
+
+    assert.equal(Buffer.from(chunk.data, 'base64').toString(), '# notes');
+
+    const later = new Date(Date.now() + 60_000);
+
+    await utimes(join(dir.path, 'notes.md'), later, later);
+    await rejectsWith(stat(), 'E_CONFLICT');
+    const [changed] = await node.holds.list();
+
+    await node.holds.accept(changed.id);
+    await stat();
+    node.clock.advance(ALLOWED_FETCH_MS + 1);
+    await rejectsWith(stat(), 'E_CONFLICT');
+  });
+
+  it('refuses a hold that expired, even unlisted', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+
+    await drop(node.share, { name: 'old.txt', data: Buffer.from('old') });
+    const held = await readdir(join(node.vespiary, 'files', 'staging', 'held'));
+    const id = /** @type {string} */ (
+      held.find(name => name.endsWith('.json'))
+    ).replace(/\.json$/, '');
+
+    node.clock.advance(HOLD_MS + 1);
+    await rejectsWith(node.holds.accept(id), 'E_NOT_FOUND');
+    const inbox = await readdir(node.inbox);
+
+    assert.deepEqual(inbox, []);
+  });
+
+  it('decides a drop once when two decisions race', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+
+    await drop(node.share, { name: 'a.txt', data: Buffer.from('a') });
+    const [first] = await node.holds.list();
+    const accepts = await Promise.allSettled([
+      node.holds.accept(first.id),
+      node.holds.accept(first.id),
+    ]);
+
+    assert.deepEqual(accepts.map(outcome => outcome.status).toSorted(), [
+      'fulfilled',
+      'rejected',
+    ]);
+    const once = await readdir(node.inbox);
+
+    assert.deepEqual(once, ['a.txt']);
+
+    await drop(node.share, {
+      name: 'b.txt',
+      data: Buffer.from('b'),
+      upload: 'upload-0002',
+    });
+    const [second] = await node.holds.list();
+    const [accepted, rejected] = await Promise.allSettled([
+      node.holds.accept(second.id),
+      node.holds.reject(second.id),
+    ]);
+    const landed = await readdir(node.inbox);
+
+    assert.notEqual(accepted.status, rejected.status, 'one decision wins');
+    assert.equal(
+      landed.includes('b.txt'),
+      accepted.status === 'fulfilled',
+      'a rejected drop never lands'
+    );
+  });
+
+  it('holds drops one at a time against the quota, and refunds a drop it could not keep', async () => {
+    await using node = await setup({
+      confirm: { drops: true, fetches: false },
+      limits: { inboxQuotaBytes: 10 },
+    });
+    const both = await Promise.allSettled([
+      drop(node.share, { name: 'a.txt', data: Buffer.from('123456') }),
+      drop(node.share, {
+        name: 'b.txt',
+        data: Buffer.from('654321'),
+        upload: 'upload-0002',
+      }),
+    ]);
+
+    assert.deepEqual(both.map(outcome => outcome.status).toSorted(), [
+      'fulfilled',
+      'rejected',
+    ]);
+
+    await using other = await setup({
+      confirm: { drops: true, fetches: false },
+    });
+    // A file where the held folder should be: the drop can't be kept.
+    await mkdir(join(other.vespiary, 'files', 'staging'), { recursive: true });
+    await writeFile(join(other.vespiary, 'files', 'staging', 'held'), 'x');
+    await assert.rejects(
+      drop(other.share, { name: 'c.txt', data: Buffer.from('ccc') })
+    );
+    const manifest = await other.share['files.roots']({});
+
+    assert.equal(manifest.usedToday, 0);
+  });
+
+  it('never takes a fetch as allowed from a file on disk', async () => {
+    const dir = await mkdtempDisposable(join(tmpdir(), 'vsp-forged-'));
+    await using node = await setup({
+      confirm: { drops: false, fetches: true },
+      extraRoots: [{ name: 'papers', path: dir.path, mode: 'read' }],
+    });
+    await using _dir = dir;
+    await writeFile(join(dir.path, 'notes.md'), '# notes');
+    const id = `fetch-${sha('papers\0notes.md').slice(0, 32)}`;
+    const real = await statFile(join(dir.path, 'notes.md'));
+    const heldDir = join(node.vespiary, 'files', 'staging', 'held');
+
+    await mkdir(heldDir, { recursive: true });
+    await writeFile(
+      join(heldDir, `${id}.json`),
+      JSON.stringify({
+        id,
+        kind: 'fetch',
+        root: 'papers',
+        path: 'notes.md',
+        size: real.size,
+        sha256: null,
+        mtime: real.mtimeMs,
+        at: Date.now(),
+        allowedUntil: Date.now() + 1e9,
+      })
+    );
+    await rejectsWith(
+      node.share['files.stat']({
+        root: 'papers',
+        path: 'notes.md',
+        hash: true,
+      }),
+      'E_CONFLICT'
+    );
   });
 });

@@ -343,6 +343,68 @@ describe('janitor', () => {
     assert.ok(auditGz);
   });
 
+  it('expires files fetched from nodes, stale drop staging and orphaned queued drops', async () => {
+    const files = t.paths.files;
+    const fetched = join(files, 'nodes', 'n_laptop');
+    const puts = join(files, 'staging', 'puts');
+    const queued = join(files, 'staging', 'queued');
+    const held = join(files, 'staging', 'held');
+    for (const dir of [fetched, puts, queued, held]) {
+      await mkdir(dir, { recursive: true });
+    }
+    const paths = {
+      oldFetch: join(fetched, '1-old.pdf'),
+      newFetch: join(fetched, '2-new.pdf'),
+      leftover: join(fetched, '.3-half.pdf.part'),
+      oldStaged: join(puts, 'a'.repeat(64)),
+      newStaged: join(puts, 'b'.repeat(64)),
+      orphan: join(queued, 'orphanqueueid000'),
+      waiting: join(queued, 'waitingqueueid00'),
+      oldHeld: join(held, 'drop-oldoldoldoldoldold.part'),
+      newHeld: join(held, 'drop-newnewnewnewnewnew.part'),
+    };
+    for (const path of Object.values(paths)) {
+      await writeFile(path, 'bytes');
+    }
+    await age(paths.oldFetch, now - 31 * DAY);
+    await age(paths.newFetch, now - 29 * DAY);
+    await age(paths.leftover, now - 2 * DAY);
+    await age(paths.oldStaged, now - 3 * DAY);
+    await age(paths.orphan, now - 2 * DAY);
+    await age(paths.waiting, now - 2 * DAY);
+    await age(paths.oldHeld, now - 9 * DAY);
+    await age(paths.newHeld, now - 2 * DAY);
+    await t.services.kv.set('node-files-queue', 'waitingqueueid00', {});
+
+    const report = await run({ apply: true });
+    const whats = new Set(report.actions.map(action => action.what));
+    assert.ok(whats.has('node-file'));
+    assert.ok(whats.has('staged-drop'));
+    assert.ok(whats.has('queued-drop'));
+    assert.ok(whats.has('held-drop'));
+    /** @type {Record<string, boolean>} */
+    const left = {};
+    for (const [name, path] of Object.entries(paths)) {
+      left[name] = await exists(path);
+    }
+    assert.deepEqual(left, {
+      oldFetch: false,
+      newFetch: true,
+      leftover: false,
+      oldStaged: false,
+      newStaged: true,
+      orphan: false,
+      waiting: true,
+      oldHeld: false,
+      newHeld: true,
+    });
+
+    await age(paths.newFetch, now - 8 * DAY);
+    await run({ apply: true, deps: deps({ usedPct: 80 }) });
+    const underPressure = await exists(paths.newFetch);
+    assert.equal(underPressure, false, 'kept at most 7 days under pressure');
+  });
+
   it("runs nothing an agent planted in a worktree's git dir", async () => {
     const dir = t.paths.worktree('demo', jobs.clean);
     const gitDir = join(repo, '.git', 'worktrees', jobs.clean);

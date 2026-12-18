@@ -3,11 +3,13 @@ import { createReadStream } from 'node:fs';
 import { z } from 'zod';
 
 import { requireAdmin } from '#api/auth/guard.mjs';
-import { audit, idParams, queryFlag, validate } from '#api/helpers.mjs';
+import { audit, authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import { MAX_LS_DEPTH } from './constants.mjs';
 import { createNodeFiles } from './primary.mjs';
+import { requesterOf } from './requester.mjs';
+import { waitingFileRoutes } from './waiting-routes.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -46,6 +48,7 @@ export const policyBody = z.strictObject({
   outboxFetch: z.enum(['auto', 'ask', 'deny']).optional(),
   writes: z.enum(['ask', 'deny']).optional(),
   disabledRoots: z.array(rootName).max(32).optional(),
+  queueWhileAsleep: z.boolean().optional(),
 });
 
 /**
@@ -153,7 +156,8 @@ const download = async (ctx, request, reply) => {
 };
 
 /**
- * Drops the request body into a node's inbox root as a new file.
+ * Drops the request body into a node's inbox root as a new file, or queues
+ * it for a satellite that is asleep.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -170,14 +174,15 @@ const upload = async (ctx, request) => {
   const files = createNodeFiles(ctx);
   const node = await files.sharingNode(id);
   const staged = await files.stageBytes(request.body);
-  const landed = await files.put(node.id, {
-    root: query.root,
-    name: query.name,
-    sha256: staged.sha256,
-  });
+  const auth = authOf(request);
+  const landed = await files.put(
+    node.id,
+    { root: query.root, name: query.name, sha256: staged.sha256 },
+    requesterOf(auth, auth.via)
+  );
 
   await audit(ctx.services, request, {
-    action: 'node.files.put',
+    action: landed.queued ? 'node.files.queue' : 'node.files.put',
     target: node.id,
     data: landed,
   });
@@ -209,7 +214,8 @@ const setPolicy = async (ctx, request) => {
 /**
  * Admin routes for the files nodes share: what they share, listing,
  * fetching to the caller (through the primary's staging), dropping into an
- * inbox, and the primary's narrowing. Admins act at once and every fetch and
+ * inbox, the primary's narrowing, the drops queued for nodes that are away
+ * and what waits for the person on this node. Admins act at once and every fetch and
  * drop is audited; the orchestrator goes through its MCP tools and their
  * approvals instead.
  *
@@ -261,6 +267,7 @@ export const nodeFileRoutes = () => {
       preHandler: admin,
       handler: setPolicy,
     },
+    ...waitingFileRoutes(admin),
   ];
 };
 

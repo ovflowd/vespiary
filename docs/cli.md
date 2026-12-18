@@ -143,7 +143,8 @@ The rest are groups of subcommands:
   `nodes add <name> [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`, and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
-  `policy` ([cluster.md](cluster.md#file-sharing))
+  `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
+  `held`, `accept` and `reject` (drops and fetches that wait for you) ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
   ([runners.md](runners.md#codex-remote-control-experimental)). GitHub Actions pools:
@@ -188,7 +189,8 @@ Most dashboard pages match the group of the same name. The others:
 - Overview: `status`, `nodes ls` and `events`.
 - Nodes: `nodes` (Add node is `nodes add`), `janitor --node <id>` for a node's Housekeeping,
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
-  `nodes files ... <node>` for its Files.
+  `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
+  and `nodes files held|accept|reject` on the node itself for what waits for you there).
 - Updates: `updates ls|check|apply|cancel`.
 - Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for

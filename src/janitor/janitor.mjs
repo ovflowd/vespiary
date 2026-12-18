@@ -4,7 +4,8 @@
  * at most every 8 h), `pressure` from there (every run, shorter ages),
  * `critical` from `janitor.diskCriticalPct` (default 90 %; shortest ages,
  * docker prune of everything unused). It never touches data, keys or job
- * results (except the files of a job deleted from the history), nor anything
+ * results (except the files of a job deleted from the history; files fetched
+ * from nodes are copies, kept `janitor.nodeFilesRetentionDays`), nor anything
  * in use: a worktree is removed only when `git status`
  * finds it clean, so dirty trees stay, and a HEAD on no branch or tag (commits
  * nothing else references) is kept too; branches stay in the repository.
@@ -23,6 +24,7 @@ import {
 import { pruneDocker } from './docker.mjs';
 import { busyPaths, diskUsage } from './files.mjs';
 import { cleanJobDirs, cleanLogDir } from './job-files.mjs';
+import { cleanNodeFiles } from './node-files.mjs';
 import { pruneTables } from './tables.mjs';
 import { byLevel } from './utils.mjs';
 import { cleanWorktrees } from './worktrees.mjs';
@@ -119,6 +121,7 @@ const runSteps = async (pass, { deps, settings, leader }) => {
   await cleanWorktrees(pass, deps.git);
   await cleanJobDirs(pass);
   await cleanLogDir(pass);
+  await cleanNodeFiles(pass);
 
   if (settings.docker.enabled) {
     await pruneDocker(pass, {
@@ -163,7 +166,7 @@ const reclaimable = (actions, apply) =>
  * The state a full pass's steps share, with ages and retention picked for the
  * level.
  *
- * @param {Omit<JanitorPass, 'idleMs' | 'retentionDays' | 'record'>} base - What
+ * @param {Omit<JanitorPass, 'idleMs' | 'retentionDays' | 'nodeFilesDays' | 'record'>} base - What
  * the pass works on
  * @param {{ settings: JanitorSettings, actions: JanitorAction[] }} report - The
  * settings, and the actions list it fills
@@ -174,6 +177,10 @@ const createPass = (base, { settings, actions }) => ({
   idleMs: byLevel(settings.worktreeIdleHours, base.level) * HOUR_MS,
   retentionDays: Math.min(
     settings.logRetentionDays,
+    byLevel(LOG_RETENTION_CAP_DAYS, base.level)
+  ),
+  nodeFilesDays: Math.min(
+    settings.nodeFilesRetentionDays,
     byLevel(LOG_RETENTION_CAP_DAYS, base.level)
   ),
   /**

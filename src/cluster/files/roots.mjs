@@ -6,8 +6,10 @@ import { resolve } from 'node:path';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
 
 import {
+  CONFIRM_DEFAULTS,
   DEFAULT_DENY,
   FILE_LIMITS,
   MAX_LS_DEPTH,
@@ -116,7 +118,26 @@ export const shareState = options => {
     limits: { ...FILE_LIMITS, ...config.limits },
     budget: { day: -1, bytes: 0 },
     commits: new Map(),
+    fetchHolds: new Map(),
+    holding: createKeyedLocks(),
+    confirm: { ...CONFIRM_DEFAULTS, ...config.confirm },
   };
+};
+
+/**
+ * Gives bytes back to today's budget, for a transfer that did not happen
+ * after all.
+ *
+ * @param {ShareState} state - The share
+ * @param {number} bytes - The bytes counted before
+ * @returns {void}
+ */
+export const refund = (state, bytes) => {
+  const { budget } = state;
+
+  if (budget.day === Math.floor(state.clock.now() / DAY_MS)) {
+    budget.bytes = Math.max(0, budget.bytes - bytes);
+  }
 };
 
 /**
