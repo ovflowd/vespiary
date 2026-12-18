@@ -592,13 +592,15 @@ daemon user's dotfiles, or start processes outside their own unit. Every job run
 user, though, so a job can read another job's files, including its token. A `path` project's setup
 command also runs as the agent user.
 
-The agent unit restricts setuid and setgid bits (`RestrictSUIDSGID=yes`). The daemon's unit can't:
-the daemon sets the setgid bit on the directories it shares with the agent user, so new entries keep
-its group, and under that setting the chmod fails and no isolated job starts. So the daemon and the
-orchestrator may create setuid or setgid files owned by `vespiary`. Both units have
-`NoNewPrivileges=yes`, so neither they nor jobs gain anything by running one, but another local user
-who can reach such a file could run it as `vespiary`. On a shared machine, keep other users out of
-the `vespiary` group.
+Only the GitHub Actions runner units restrict setuid and setgid bits (`RestrictSUIDSGID=yes`). The
+daemon's unit can't: the daemon sets the setgid bit on the directories it shares with the agent
+user, so new entries keep its group, and under that setting the chmod fails and no isolated job
+starts. The agent, Claude runner and Codex units can't either: its seccomp filter makes bubblewrap
+0.13's mount calls fail with "Function not implemented", and Codex and Claude Code sandbox their
+commands with bubblewrap. So the daemon, the orchestrator and jobs may create setuid or setgid files
+owned by their user. Every unit has `NoNewPrivileges=yes`, so nothing running in them gains anything
+by running one, but another local user who can reach such a file could run it as that user. On a
+shared machine, keep other users out of the `vespiary` group.
 
 Two things are up to you:
 

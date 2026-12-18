@@ -31,7 +31,6 @@ IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
 InaccessiblePaths=-/var/lib/vespiary-runners/orders -/var/lib/vespiary-runners/config/orchestrator
 NoNewPrivileges=yes
 PrivateTmp=yes
-RestrictSUIDSGID=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 LockPersonality=yes

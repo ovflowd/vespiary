@@ -31,7 +31,6 @@ ReadWritePaths=/var/lib/vespiary-runners/orders
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16
 NoNewPrivileges=yes
 PrivateTmp=yes
-RestrictSUIDSGID=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 LockPersonality=yes

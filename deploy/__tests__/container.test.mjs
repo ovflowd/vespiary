@@ -381,7 +381,7 @@ describe('systemd units', () => {
     const daemon = directives(daemonText);
     const agent = directives(agentText);
     assert.equal(daemon.get('RestrictSUIDSGID'), undefined);
-    assert.deepEqual(agent.get('RestrictSUIDSGID'), ['yes']);
+    assert.equal(agent.get('RestrictSUIDSGID'), undefined);
   });
 
   it('the system unit runs as the vespiary user with no new privileges', async () => {
