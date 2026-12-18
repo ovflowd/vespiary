@@ -2576,7 +2576,7 @@ button.live-indicator:hover {
   flex: none;
   width: 1.6rem;
   height: 1.6rem;
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  border-radius: 50%;
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.8rem;
