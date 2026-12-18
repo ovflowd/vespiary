@@ -187,7 +187,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/approvals-dark.png">
-        <img src="assets/screenshots/approvals-light.png" alt="The Approvals page: a queue clear an MCP client asked for, nine minutes from its deadline, and a write-back to a file remote listing every file it changes or deletes, each saying what approving does">
+        <img src="assets/screenshots/approvals-light.png" alt="The Approvals page: a queue clear an MCP client asked for, under an hour from its deadline, and a write-back to a file remote listing every file it changes or deletes, each saying what approving does">
       </picture>
       <p align="center">Approvals</p>
     </td>
@@ -203,7 +203,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/nodes-dark.png">
-        <img src="assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with CPU, memory, disk, tunnel, labels, running jobs, CPU history, capabilities, and each node's Info, Update, Housekeeping and Files">
+        <img src="assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with CPU, memory, disk, tunnel, labels, running jobs, CPU history, capabilities, and each node's Info, Update, Housekeeping, Files and Drain, plus Remove on satellites">
       </picture>
       <p align="center">Nodes</p>
     </td>
@@ -219,7 +219,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/updates-dark.png">
-        <img src="assets/screenshots/updates-light.png" alt="The Updates page: the updates available on each node, with an Update button for agent CLIs and the commands for system packages">
+        <img src="assets/screenshots/updates-light.png" alt="The Updates page: the updates available on each node, with an Update button for agent CLIs and the apt commands for system tools, and the system packages apt can upgrade on this node, with Apply, which asks for an approval, and the last system upgrade on another node">
       </picture>
       <p align="center">Updates</p>
     </td>
@@ -228,7 +228,7 @@ Every page, with fictional demo data. The pictures follow your light or dark the
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/projects-import-dark.png">
-        <img src="assets/screenshots/projects-import-light.png" alt="The Import a project dialog: one search box, chips for each GitHub, GitLab, Gitea and SSH key account and the file remotes, and the repositories of every account in one list, each with its host's icon, visibility, account, default branch and last update">
+        <img src="assets/screenshots/projects-import-light.png" alt="The Import a project dialog: one search box, chips for each GitHub, GitLab and Gitea account and the file remotes, a notice that the Gitea account could not list its repositories (its token was refused) with Fix in Integrations and Try again, and the repositories of the other accounts in one list, each with its host's icon, visibility, account, default branch and last update">
       </picture>
       <p align="center">Import a project</p>
     </td>
@@ -248,6 +248,23 @@ Every page, with fictional demo data. The pictures follow your light or dark the
       </picture>
       <p align="center">Add an integration</p>
     </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-chat-dark.png">
+        <img src="assets/screenshots/integrations-chat-light.png" alt="Integrations, Chat tab: a Telegram group, a Slack channel and a paired WhatsApp group, each connected with its account, group, what it does and since when, and their actions, next to a disabled Discord server with Enable">
+      </picture>
+      <p align="center">Chat channels</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/people-dark.png">
+        <img src="assets/screenshots/people-light.png" alt="The People page: a card for each person with their roles, aliases, description, permissions and chat identities, and under Dashboard passkeys each passkey with when it was last used, or an invite link still waiting">
+      </picture>
+      <p align="center">People</p>
+    </td>
+    <td width="50%"></td>
   </tr>
 </table>
 
