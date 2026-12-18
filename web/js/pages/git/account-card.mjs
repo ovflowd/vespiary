@@ -12,9 +12,9 @@ import { CheckBadge } from './shared.mjs';
 const METHODS = /** @type {Record<string, string>} */ ({
   'github-app': 'GitHub App',
   token: 'token',
-  oauth: 'device sign-in',
+  oauth: 'device code (own app)',
   ssh: 'SSH key',
-  cli: 'CLI sign-in',
+  cli: 'device code',
 });
 
 /**
