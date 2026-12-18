@@ -9,6 +9,7 @@ import {
   samplesQuery,
   validate,
 } from '../helpers.mjs';
+import { JOIN_ROUTES } from './node-join.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -170,10 +171,12 @@ const ROUTES = [
     preHandler: requireAdmin(),
     handler: removeNode,
   },
+  ...JOIN_ROUTES,
 ];
 
 /**
- * Cluster nodes: reads, samples, draining, capabilities and removal.
+ * Cluster nodes: reads, samples, draining, capabilities, removal, and the
+ * tokens new nodes join with.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

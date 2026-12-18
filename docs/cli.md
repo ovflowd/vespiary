@@ -138,10 +138,12 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
-- `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`,
+- `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
+  (a `node` token and the command that joins a machine, printed once:
+  `nodes add <name> [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `drain`, `undrain`, `rm`, and
-  `files` for the folders nodes share: `list`, `roots`, `ls`, `stat`, `fetch`, `put`, `policy`
-  ([cluster.md](cluster.md#file-sharing))
+  `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
+  `policy` ([cluster.md](cluster.md#file-sharing))
 - `runners`, [remote runners](runners.md): `ls`, `show`, `add`, `set`, `start`, `stop`, `restart`,
   `drain`, `rm`, `logs`, `doctor`, and for the experimental Codex kind `login` and `pair`
   ([runners.md](runners.md#codex-remote-control-experimental)). GitHub Actions pools:
@@ -159,7 +161,7 @@ The rest are groups of subcommands:
   (`vespiary security check git push --force`)
 - `signer`, the optional [commit signer](security.md#commit-signing): `status`, `setup`
 - `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
-  pass `--apply`
+  pass `--apply`; `--node <id or name>` for another node, a satellite through its tunnel
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
   ([updates.md](updates.md)): `ls` (the updates available, and what could not be checked; `--all`
   for every version), `check`, `apply`, `cancel`
@@ -181,7 +183,9 @@ Most dashboard pages match the group of the same name. The others:
 - Setup wizard: `init`, then `setup-code`. Its provider step is `orchestrator use` and
   `swarm use|max-jobs`.
 - Overview: `status`, `nodes ls` and `events`.
-- Nodes: `nodes`, and `janitor` for disk cleanup.
+- Nodes: `nodes` (Add node is `nodes add`), `janitor --node <id>` for a node's Housekeeping,
+  `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
+  `nodes files ... <node>` for its Files.
 - Updates: `updates ls|check|apply|cancel`.
 - Job: `jobs logs <id> -f` and `jobs result|usage|samples <id>`.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_TAIL_LINES } from '#api/constants.mjs';
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { knownErrorCode, VespiaryError } from '#core/errors.mjs';
+import { passSchema, reportSchema } from '#janitor/schemas.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
 import {
@@ -35,15 +36,27 @@ export const TUNNEL_REQUESTS = Object.freeze({
 });
 
 /**
- * What the primary may ask a node. Every op is safe to send twice: the reads
- * change nothing, a file chunk is written at its own offset, and a node
- * answers a resent commit with the first one's result.
+ * What every node with a tunnel answers, from the first release that had
+ * one. A node announces anything newer in its hello (`ops`), and the primary
+ * never sends an op a node did not announce: an older node closes its tunnel
+ * on an op it does not know.
  */
-export const TUNNEL_OPS = /** @type {const} */ ([
+export const BASE_TUNNEL_OPS = /** @type {const} */ ([
   'health',
   'status',
   'logs',
   ...FILE_OPS,
+]);
+
+/**
+ * What the primary may ask a node. Every op is safe to send twice: the reads
+ * change nothing, a file chunk is written at its own offset, and a node
+ * answers a resent commit or janitor run with the first one's result.
+ */
+export const TUNNEL_OPS = /** @type {const} */ ([
+  ...BASE_TUNNEL_OPS,
+  'janitor.report',
+  'janitor.run',
 ]);
 
 const frameId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -91,6 +104,15 @@ export const nodeFrame = z.union([
     type: z.literal('hello'),
     session: z.string().min(8).max(100),
     version: z.string().min(1).max(64),
+    // What the node answers beyond `BASE_TUNNEL_OPS`, sent only to a primary
+    // that serves `TUNNEL_OPS_FEATURE`: an older one refuses the field.
+    // Anything this primary does not know is dropped, never refused, so a
+    // newer node's longer list still opens its tunnel; the frame's size
+    // bounds the list.
+    ops: z
+      .array(z.unknown())
+      .transform(names => TUNNEL_OPS.filter(op => names.includes(op)))
+      .optional(),
   }),
   request,
   response,
@@ -131,6 +153,8 @@ export const OP_PARAMS = Object.freeze({
       'pass tail or offset, not both'
     ),
   ...FILE_OP_PARAMS,
+  'janitor.report': z.strictObject({}),
+  'janitor.run': passSchema.extend({ runId: z.string().min(8).max(100) }),
 });
 
 /** What each op answers, checked on the primary before anyone sees it. */
@@ -158,6 +182,8 @@ export const OP_RESULTS = Object.freeze({
     offset: z.number().int().min(0).optional(),
   }),
   ...FILE_OP_RESULTS,
+  'janitor.report': z.strictObject({ report: reportSchema.nullable() }),
+  'janitor.run': z.strictObject({ report: reportSchema }),
 });
 
 /**

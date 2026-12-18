@@ -91,8 +91,17 @@ export const TUNNEL_CALL_TIMEOUT_MS = 15_000;
 export const GIT_GRANTS_FEATURE = 'git-grants';
 
 /**
+ * The primary takes the ops a node answers in its tunnel hello, and sends a
+ * node only ops it announced or every node knows.
+ */
+export const TUNNEL_OPS_FEATURE = 'tunnel-ops';
+
+/**
  * What this primary serves beyond the base satellite API, so a newer
  * satellite skips what an older primary lacks instead of calling a route it
  * does not have (over the tunnel, an unknown route closes the tunnel).
  */
-export const PRIMARY_FEATURES = Object.freeze([GIT_GRANTS_FEATURE]);
+export const PRIMARY_FEATURES = Object.freeze([
+  GIT_GRANTS_FEATURE,
+  TUNNEL_OPS_FEATURE,
+]);

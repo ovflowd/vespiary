@@ -406,21 +406,22 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 
 The machines of a cluster, their health and capabilities, and the executor and janitor of the node that answers.
 
-| Route                           | Who   | What                                   |
-| ------------------------------- | ----- | -------------------------------------- |
-| `GET /nodes`                    | read  | List the nodes                         |
-| `GET /nodes/:id`                | read  | Read a node                            |
-| `GET /nodes/:id/samples`        | read  | Read a node's resource samples         |
-| `GET /nodes/:id/live`           | read  | Ask a node how it is                   |
-| `POST /nodes/:id/drain`         | admin | Drain a node                           |
-| `POST /nodes/:id/undrain`       | admin | Undrain a node                         |
-| `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off |
-| `DELETE /nodes/:id`             | admin | Forget a node                          |
-| `GET /executor`                 | read  | Read this node's executor              |
-| `GET /janitor/report`           | read  | Read this node's last disk report      |
-| `POST /janitor/run`             | admin | Run the janitor on this node           |
-| `GET /metrics/overview`         | read  | Read host and job metrics              |
-| `GET /environment`              | admin | Read what this node's daemon runs with |
+| Route                           | Who   | What                                                 |
+| ------------------------------- | ----- | ---------------------------------------------------- |
+| `GET /nodes`                    | read  | List the nodes                                       |
+| `GET /nodes/:id`                | read  | Read a node                                          |
+| `GET /nodes/:id/samples`        | read  | Read a node's resource samples                       |
+| `GET /nodes/:id/live`           | read  | Ask a node how it is                                 |
+| `POST /nodes/:id/drain`         | admin | Drain a node                                         |
+| `POST /nodes/:id/undrain`       | admin | Undrain a node                                       |
+| `PATCH /nodes/:id/capabilities` | admin | Switch a node's capabilities on or off               |
+| `DELETE /nodes/:id`             | admin | Forget a node                                        |
+| `POST /nodes/join-tokens`       | admin | Create a token for a new node, with its join command |
+| `GET /executor`                 | read  | Read this node's executor                            |
+| `GET /janitor/report`           | read  | Read a node's last disk report                       |
+| `POST /janitor/run`             | admin | Run the janitor on a node                            |
+| `GET /metrics/overview`         | read  | Read host and job metrics                            |
+| `GET /environment`              | admin | Read what this node's daemon runs with               |
 
 ### Files
 

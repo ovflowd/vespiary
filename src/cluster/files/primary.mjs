@@ -1,5 +1,6 @@
-import { forbidden, notFound, unavailable } from '#core/errors.mjs';
+import { forbidden, unavailable } from '#core/errors.mjs';
 
+import { nodeByRef } from '../node-ref.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
 import { nodeFileShare } from './node.mjs';
 import { FILE_OP_PARAMS } from './protocol.mjs';
@@ -24,24 +25,6 @@ export const DEFAULT_FILES_POLICY = Object.freeze({
 const FILE_CALL_TIMEOUT_MS = 60_000;
 
 /**
- * A node by id, or by name for humans and the orchestrator.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {string} ref - The node id or name
- * @returns {Promise<NodeInfo>} The node
- */
-const nodeByRef = async (ctx, ref) => {
-  const nodes = await ctx.services.nodes.list();
-  const node = nodes.find(one => one.id === ref || one.name === ref);
-
-  if (!node) {
-    throw notFound(`node ${ref} not found`);
-  }
-
-  return node;
-};
-
-/**
  * A node that may share files: it exists and has `files`.
  *
  * @param {ModuleContext} ctx - The module context
@@ -60,13 +43,16 @@ const sharingNode = async (ctx, ref) => {
 
 /**
  * How to ask one node a file op: this node answers itself, a satellite over
- * its tunnel.
+ * its tunnel. Members hold no tunnels to each other, so another member's
+ * files are reached from that member.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {string} nodeId - The node
+ * @param {NodeInfo} node - The node
  * @returns {AskNode} The asker
  */
-const askerFor = (ctx, nodeId) => async (op, params) => {
+const askerFor = (ctx, node) => async (op, params) => {
+  const nodeId = node.id;
+
   if (nodeId === ctx.nodeId) {
     const parsed = FILE_OP_PARAMS[op].parse(params);
     const answer = await nodeFileShare(ctx)[op](parsed);
@@ -74,11 +60,17 @@ const askerFor = (ctx, nodeId) => async (op, params) => {
     return answer;
   }
 
+  if (node.role !== 'satellite') {
+    throw unavailable(
+      `node ${node.name} is a member of the cluster: its files are reached from its own dashboard or CLI`
+    );
+  }
+
   const hub = getTunnelHub(ctx);
 
   if (!hub?.connected(nodeId)) {
     throw unavailable(
-      `node ${nodeId} is not connected: it may be asleep or offline`
+      `node ${node.name} is not connected: it may be asleep or offline`
     );
   }
 
@@ -119,7 +111,7 @@ const openRoot = async (ctx, ref, root) => {
     throw forbidden(`root ${root} is disabled on the primary`);
   }
 
-  return { node, ask: askerFor(ctx, node.id) };
+  return { node, ask: askerFor(ctx, node) };
 };
 
 /**
@@ -144,7 +136,7 @@ const listShares = async ctx => {
     let error = null;
 
     try {
-      manifest = await askerFor(ctx, node.id)('files.roots', {});
+      manifest = await askerFor(ctx, node)('files.roots', {});
     } catch (caught) {
       error = /** @type {Error} */ (caught).message;
     }
@@ -239,7 +231,7 @@ export const createNodeFiles = ctx => ({
    */
   async roots(ref) {
     const node = await sharingNode(ctx, ref);
-    const manifest = await askerFor(ctx, node.id)('files.roots', {});
+    const manifest = await askerFor(ctx, node)('files.roots', {});
     const policy = await policyOf(ctx, node.id);
 
     return { node: node.id, name: node.name, manifest, policy };

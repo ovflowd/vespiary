@@ -1,7 +1,7 @@
 import { WebSocketServer } from 'ws';
 
 import { createFailureThrottle } from '#api/auth/throttle.mjs';
-import { isVespiaryError, unavailable } from '#core/errors.mjs';
+import { conflict, isVespiaryError, unavailable } from '#core/errors.mjs';
 
 import {
   STALE_AFTER_MS,
@@ -18,7 +18,12 @@ import {
   tunnelStillValid,
 } from './tunnel-auth.mjs';
 import { createCallBook } from './tunnel-calls.mjs';
-import { errorResponse, nodeFrame, parseFrame } from './tunnel-protocol.mjs';
+import {
+  BASE_TUNNEL_OPS,
+  errorResponse,
+  nodeFrame,
+  parseFrame,
+} from './tunnel-protocol.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
@@ -43,11 +48,19 @@ import { errorResponse, nodeFrame, parseFrame } from './tunnel-protocol.mjs';
  * @property {Logger} log - The hub's log
  * @property {TunnelHubOptions['inject']} inject - Runs an API request
  * @property {Map<string, NodeTunnel>} tunnels - The open tunnel of each node
- * @property {Map<string, { session: string, closedAt: number }>} closed - The
- * last session of each node whose tunnel dropped
+ * @property {Map<string, ClosedTunnel>} closed - The last session of each
+ * node whose tunnel dropped, with what it announced
  * @property {CallBook} calls - The primary's calls waiting on nodes
  * @property {number} pingMs - The ping interval, told to nodes
  * @property {number} helloMs - How long a tunnel may take to say hello
+ */
+
+/**
+ * @typedef {object} ClosedTunnel
+ * @property {string} session - The node's session
+ * @property {number} closedAt - When its tunnel dropped
+ * @property {string} version - Its Vespiary version
+ * @property {TunnelOp[] | null} ops - The ops it announced
  */
 
 /** Close codes in the private range, so a node can tell them apart. */
@@ -195,13 +208,25 @@ const onFrame = (state, tunnel, frame) => {
 };
 
 /**
+ * Whether a node answers an op: every node knows the base ops, newer ones
+ * only when it announced them.
+ *
+ * @param {{ ops: TunnelOp[] | null }} tunnel - The node's tunnel, or its last
+ * @param {TunnelOp} op - The op
+ * @returns {boolean} True when the op may be sent
+ */
+const answers = (tunnel, op) =>
+  /** @type {readonly string[]} */ (BASE_TUNNEL_OPS).includes(op) ||
+  (tunnel.ops?.includes(op) ?? false);
+
+/**
  * Makes a socket the node's tunnel once it said hello, replacing an older
  * one of the same node, and sends it the calls waiting for it.
  *
  * @param {HubState} state - The hub
  * @param {{ ws: WebSocket, peer: TunnelPeer }} conn - The socket and its node
- * @param {{ session: string, version: string }} hello - The node's session
- * and version
+ * @param {{ session: string, version: string, ops?: TunnelOp[] }} hello - The
+ * node's session, version and the known ops it announced
  * @returns {NodeTunnel} The tunnel
  */
 const register = (state, { ws, peer }, hello) => {
@@ -219,6 +244,9 @@ const register = (state, { ws, peer }, hello) => {
     peer,
     session: hello.session,
     version: hello.version,
+    // The hello's schema kept only the ops this primary knows. A node that
+    // announced none predates announcing, and answers only `BASE_TUNNEL_OPS`.
+    ops: hello.ops ?? null,
     since: state.ctx.clock.now(),
     alive: true,
     requests: 0,
@@ -253,6 +281,8 @@ const unregister = (state, tunnel) => {
   state.closed.set(tunnel.nodeId, {
     session: tunnel.session,
     closedAt: state.ctx.clock.now(),
+    version: tunnel.version,
+    ops: tunnel.ops,
   });
   state.log.info({ nodeId: tunnel.nodeId }, 'node tunnel down');
 };
@@ -368,6 +398,64 @@ const upgrade = async (state, { wss, throttle }, { req, socket, head }) => {
 };
 
 /**
+ * A node's tunnel, for status views.
+ *
+ * @param {HubState} state - The hub
+ * @param {string} nodeId - The node
+ * @returns {TunnelInfo} Whether it is up, since when, its version and what
+ * it answers beyond the base ops (null for an older node)
+ */
+const tunnelInfo = (state, nodeId) => {
+  const tunnel = state.tunnels.get(nodeId);
+
+  if (tunnel) {
+    const { since, version, ops } = tunnel;
+
+    return { connected: true, since, version, ops };
+  }
+
+  return {
+    connected: false,
+    since: null,
+    version: null,
+    ops: state.closed.get(nodeId)?.ops ?? null,
+  };
+};
+
+/**
+ * Asks a node something over its tunnel, or over the next one when it
+ * dropped within the grace period. An op the node never announced is not
+ * sent: an older node would close its tunnel on it.
+ *
+ * @param {HubState} state - The hub
+ * @param {{ nodeId: string, op: TunnelOp, params: Record<string, unknown>, graceMs: number, timeoutMs?: number }}
+ * call - The node, the op, its parameters, the grace period and the timeout
+ * @returns {Promise<any>} The node's answer, checked against the op
+ */
+const callNode = (state, { nodeId, op, params, graceMs, timeoutMs }) => {
+  const recent = state.closed.get(nodeId);
+  const resumable =
+    recent !== undefined && state.ctx.clock.now() - recent.closedAt < graceMs;
+  const tunnel = state.tunnels.get(nodeId) ?? (resumable ? recent : undefined);
+
+  if (!tunnel) {
+    return Promise.reject(
+      unavailable(`node ${nodeId} has no tunnel to this node`)
+    );
+  }
+
+  if (!answers(tunnel, op)) {
+    return Promise.reject(
+      conflict(
+        `node ${nodeId} runs Vespiary ${tunnel.version}, which does not answer ${op}: update it`
+      )
+    );
+  }
+
+  return state.calls.call(nodeId, op, params, timeoutMs);
+};
+
+/**
  * The shared state of a new hub.
  *
  * @param {ModuleContext} ctx - The module context
@@ -460,15 +548,10 @@ export const createTunnelHub = (ctx, options) => {
      * A node's tunnel, for status views.
      *
      * @param {string} nodeId - The node
-     * @returns {TunnelInfo} Whether it is up, since when, and its version
+     * @returns {TunnelInfo} Whether it is up, since when, its version and
+     * what it answers beyond the base ops (null for an older node)
      */
-    info(nodeId) {
-      const tunnel = tunnels.get(nodeId);
-
-      return tunnel
-        ? { connected: true, since: tunnel.since, version: tunnel.version }
-        : { connected: false, since: null, version: null };
-    },
+    info: nodeId => tunnelInfo(state, nodeId),
 
     /**
      * Asks a node something over its tunnel.
@@ -479,19 +562,8 @@ export const createTunnelHub = (ctx, options) => {
      * @param {{ timeoutMs?: number }} [callOptions] - The timeout
      * @returns {Promise<any>} The node's answer, checked against the op
      */
-    call(nodeId, op, params = {}, callOptions = {}) {
-      const recent = state.closed.get(nodeId);
-      const resumable =
-        recent !== undefined && ctx.clock.now() - recent.closedAt < graceMs;
-
-      if (!tunnels.has(nodeId) && !resumable) {
-        return Promise.reject(
-          unavailable(`node ${nodeId} has no tunnel to this node`)
-        );
-      }
-
-      return state.calls.call(nodeId, op, params, callOptions.timeoutMs);
-    },
+    call: (nodeId, op, params = {}, callOptions = {}) =>
+      callNode(state, { nodeId, op, params, graceMs, ...callOptions }),
 
     /**
      * Closes every tunnel and fails the calls still waiting.

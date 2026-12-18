@@ -1,8 +1,12 @@
+import { examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatBytes, formatPercent, formatTime } from '../format.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io, Output } from '../types.d.ts' */
+
+const NODE_OPTION =
+  'another node, by id or name: a satellite over its tunnel, a member from the shared store (see vespiary nodes ls)';
 
 /** @type {Column[]} */
 const ACTION_COLUMNS = [
@@ -22,7 +26,7 @@ const ACTION_COLUMNS = [
  */
 const printJanitorReport = (out, report) => {
   if (!report) {
-    out.info('no janitor pass has run on this node yet');
+    out.info('no janitor pass has run on that node yet');
 
     return;
   }
@@ -54,11 +58,12 @@ export const registerJanitorCommands = (io, program) => {
     .description('disk cleanup of worktrees, job logs and old rows');
   const report = janitor
     .command('report')
-    .description('the last pass on this node');
+    .option('--node <id>', NODE_OPTION)
+    .description('the last pass on a node (default: this one)');
 
   bind(io, clientOptions(report), async ctx => {
     const client = await ctx.client();
-    const body = await client.get('/janitor/report');
+    const body = await client.get('/janitor/report', { node: ctx.opts.node });
 
     ctx.out.result(body, data => printJanitorReport(ctx.out, data.report));
   });
@@ -67,13 +72,21 @@ export const registerJanitorCommands = (io, program) => {
     .command('run')
     .option('--apply', 'delete and compress for real (default: dry run)')
     .option('--full', 'a full pass even when the disk is not under pressure')
+    .option('--node <id>', NODE_OPTION)
     .description('run a pass now');
+
+  examples(run, [
+    'vespiary janitor run',
+    'vespiary janitor run --node gpu-box',
+    'vespiary janitor run --node gpu-box --apply',
+  ]);
 
   bind(io, clientOptions(run), async ctx => {
     const client = await ctx.client();
     const body = await client.post('/janitor/run', {
       apply: Boolean(ctx.opts.apply),
       full: Boolean(ctx.opts.full),
+      node: ctx.opts.node,
     });
 
     ctx.out.result(body, data => printJanitorReport(ctx.out, data.report));

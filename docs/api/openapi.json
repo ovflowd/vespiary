@@ -11032,6 +11032,86 @@
         ]
       }
     },
+    "/api/v1/nodes/join-tokens": {
+      "post": {
+        "operationId": "createNodeJoinToken",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Create a token for a new node, with its join command",
+        "description": "Roles: `admin`.\n\nA `node` token labelled `name`, audited as `token.create`, and the `vespiary init --join` command for the new machine, with the token in it, one option a line. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[\\w.-]+$"
+                  },
+                  "ttlSec": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "capabilities": {
+                    "default": [
+                      "agents"
+                    ],
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "agents",
+                        "runners",
+                        "files"
+                      ]
+                    }
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/executor": {
       "get": {
         "operationId": "getExecutor",
@@ -11067,8 +11147,20 @@
         "tags": [
           "Nodes"
         ],
-        "summary": "Read this node's last disk report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.",
+        "summary": "Read a node's last disk report",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -11096,8 +11188,8 @@
         "tags": [
           "Nodes"
         ],
-        "summary": "Run the janitor on this node",
-        "description": "Roles: `admin`.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then.",
+        "summary": "Run the janitor on a node",
+        "description": "Roles: `admin`.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already.",
         "requestBody": {
           "required": false,
           "content": {
@@ -11112,6 +11204,11 @@
                   "full": {
                     "default": false,
                     "type": "boolean"
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
                 },
                 "additionalProperties": false

@@ -1,4 +1,5 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { joinTokenBody } from '#api/routes/node-join.mjs';
 import {
   contentQuery,
   lsQuery,
@@ -6,7 +7,7 @@ import {
   putQuery,
   statQuery,
 } from '#cluster/files/routes.mjs';
-import { runBody } from '#janitor/index.mjs';
+import { reportQuery, runBody } from '#janitor/index.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -108,6 +109,18 @@ const NODES = [
     status: 204,
   },
   {
+    method: 'POST',
+    path: `${V1}/nodes/join-tokens`,
+    id: 'createNodeJoinToken',
+    tag: 'Nodes',
+    summary: 'Create a token for a new node, with its join command',
+    description:
+      'A `node` token labelled `name`, audited as `token.create`, and the `vespiary init --join` command for the new machine, with the token in it, one option a line. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).',
+    roles: ADMIN,
+    body: joinTokenBody,
+    status: 201,
+  },
+  {
     method: 'GET',
     path: `${V1}/executor`,
     id: 'getExecutor',
@@ -122,17 +135,20 @@ const NODES = [
     path: `${V1}/janitor/report`,
     id: 'getJanitorReport',
     tag: 'Nodes',
-    summary: "Read this node's last disk report",
+    summary: "Read a node's last disk report",
+    description:
+      "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
     roles: READ,
+    query: reportQuery,
   },
   {
     method: 'POST',
     path: `${V1}/janitor/run`,
     id: 'runJanitor',
     tag: 'Nodes',
-    summary: 'Run the janitor on this node',
+    summary: 'Run the janitor on a node',
     description:
-      'A dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then.',
+      'A dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already.',
     roles: ADMIN,
     body: runBody,
   },

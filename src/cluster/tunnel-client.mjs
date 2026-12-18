@@ -212,10 +212,11 @@ const onFrame = (state, ws, node, frame) => {
  *
  * @param {ClientState} state - The client
  * @param {TunnelStart} node - This node
+ * @param {boolean} announce - Whether to name its ops in the hello
  * @returns {Promise<{ welcomed: boolean, error: unknown }>} Whether the
  * primary welcomed it, and why it failed
  */
-const connectOnce = (state, node) =>
+const connectOnce = (state, node, announce) =>
   new Promise(resolve => {
     const ws = new WebSocket(state.url, {
       headers: {
@@ -253,6 +254,7 @@ const connectOnce = (state, node) =>
           type: 'hello',
           session: state.session,
           version: VERSION,
+          ...(announce ? { ops: Object.keys(node.handlers) } : {}),
         })
       );
     });
@@ -310,6 +312,23 @@ const logFailure = (node, { error, failures }) => {
 };
 
 /**
+ * Whether the next hello names this node's ops. A failed answer names none,
+ * which every primary takes.
+ *
+ * @param {TunnelStart} node - This node
+ * @returns {Promise<boolean>} True to name them
+ */
+const whetherToAnnounce = async node => {
+  try {
+    const takes = await node.announce?.();
+
+    return takes === true;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Connects until stopped, backing off from `retryMinMs` to `retryMaxMs`
  * after failures.
  *
@@ -324,7 +343,10 @@ const loop = async (state, node, signal) => {
   let failures = 0;
 
   while (!signal.aborted) {
-    const outcome = await connectOnce(state, node);
+    // Asked before every hello: the primary may have been upgraded or
+    // downgraded while the tunnel was down.
+    const announce = await whetherToAnnounce(node);
+    const outcome = await connectOnce(state, node, announce);
 
     failures = outcome.welcomed ? 0 : failures + 1;
 

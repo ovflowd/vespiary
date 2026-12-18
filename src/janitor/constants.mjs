@@ -79,3 +79,9 @@ export const FIRST_RUN_DELAY_MS = 10 * 60_000;
 
 /** The least time between two disk alerts of one node. */
 export const ALERT_COOLDOWN_MS = 6 * 3_600_000;
+
+/**
+ * How long the primary waits for a satellite's pass over its tunnel: a pass
+ * runs git in every idle worktree and may prune Docker.
+ */
+export const JANITOR_CALL_TIMEOUT_MS = 10 * 60_000;

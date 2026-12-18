@@ -9,6 +9,7 @@ import {
   MAX_BACKOFF_STEPS,
   RETRY_MAX_MS,
   RETRY_MIN_MS,
+  TUNNEL_OPS_FEATURE,
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
 import { createNodeOps } from './node-ops.mjs';
@@ -119,6 +120,26 @@ const heartbeat = async (ctx, client, log) => {
 };
 
 /**
+ * Whether the primary takes a node's ops in its tunnel hello: an older one
+ * closes the tunnel on a field it does not know. Asked again before every
+ * hello, since a tunnel that dropped because the primary restarted often
+ * reconnects before the next heartbeat would tell this node it was upgraded.
+ * When the primary cannot be asked, the last answer stands.
+ *
+ * @param {RemoteQueueClient} client - The primary's client
+ * @returns {Promise<boolean>} True when it says it does
+ */
+export const primaryTakesOps = async client => {
+  try {
+    await client.info();
+  } catch {
+    // The last join or heartbeat's answer stands.
+  }
+
+  return client.supports(TUNNEL_OPS_FEATURE) === true;
+};
+
+/**
  * Runs rounds until aborted, waiting the delay each round asks for.
  *
  * @param {() => Promise<number>} round - Runs one round and returns the
@@ -190,6 +211,12 @@ export const createSatelliteAgent = (ctx, options) => {
           nodeId: ctx.nodeId,
           handlers: createNodeOps(ctx),
           log,
+          /**
+           * Whether to name this node's ops in the next hello.
+           *
+           * @returns {Promise<boolean>} True when the primary takes them
+           */
+          announce: () => primaryTakesOps(client),
           ...options.tunnel,
         });
       }

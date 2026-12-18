@@ -1,6 +1,6 @@
 # Design: unified nodes
 
-Status: step 1 built (capabilities); step 2's tunnel and reverse proxy built, `nodes add` and
+Status: step 1 built (capabilities); step 2's tunnel, reverse proxy and `nodes add` built,
 packaging macOS/Windows nodes still to come; step 3 (file sharing) built, see its build notes.
 
 A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
@@ -33,8 +33,10 @@ and a VM that only hosts runners are the same thing with different capabilities.
 
 ## Joining (step 2)
 
-`vespiary nodes add <name> [--capabilities agents,files]` on the primary creates a `node` token
-bound up front to a new node id and prints the one command to run on the machine. The node agent
+`vespiary nodes add <name> [--capabilities agents,files]` on the primary, or Add node on the
+Nodes page, creates a `node` token and prints the one command to run on the machine, once. As
+built, the token is not bound up front: the first node that joins with it binds it, as any node
+token does, since the joining machine picks its own node id. The node agent
 is the same package on all three platforms. On Windows it runs only the `files` capability, and
 on macOS `files` and `agents` for local-model jobs only (built later, for MLX). `runners` stays
 Linux-only because the runner supervisor relies on systemd and POSIX users, and other providers'

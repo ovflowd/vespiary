@@ -436,6 +436,29 @@ describe('node files on the primary', () => {
     assert.match(listed.text, /outbox \(outbox\)/);
   });
 
+  it('tells a member, reached from its own dashboard, from a satellite that is offline', async () => {
+    for (const [id, role] of /** @type {const} */ ([
+      ['n_filesmember', 'member'],
+      ['n_filessat', 'satellite'],
+    ])) {
+      await d.services.nodes.register({
+        id,
+        name: id.slice(2),
+        role,
+        version: '0.3.0',
+        capabilities: ['files'],
+      });
+    }
+    const member = await d.adminFetch('/api/v1/nodes/filesmember/files');
+    assert.equal(member.status, 503);
+    const memberBody = await member.json();
+    assert.match(memberBody.error.message, /filesmember is a member/);
+    const satellite = await d.adminFetch('/api/v1/nodes/filessat/files');
+    assert.equal(satellite.status, 503);
+    const satelliteBody = await satellite.json();
+    assert.match(satelliteBody.error.message, /filessat is not connected/);
+  });
+
   it('keeps the approval kinds to Vespiary itself', async () => {
     await assert.rejects(
       d.services.approvals.create({
