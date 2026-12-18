@@ -12,7 +12,6 @@ import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
-import { refToId } from '#services/secrets.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -32,6 +31,10 @@ import {
 const cliSecretSchema = z.strictObject({
   cli: z.enum(['gh', 'glab']),
   dir: z.string().regex(/^[a-f0-9]{32}$/),
+  owner: z.string().optional(),
+  refreshedAt: z.number().optional(),
+  expiresAt: z.number().optional(),
+  failed: z.boolean().optional(),
   accessToken: z.string().min(1),
 });
 
@@ -197,7 +200,7 @@ export const parseCliSecret = value => {
  * @param {string} path - The path
  * @returns {Promise<boolean>} True when it does
  */
-const exists = async path => {
+export const exists = async path => {
   try {
     await stat(path);
 
@@ -250,14 +253,7 @@ const glabToken = async (bin, host, env) => {
     return password;
   }
 
-  const stored = await runCommand(
-    bin,
-    ['config', 'get', 'token', '--host', host],
-    { env, timeoutMs: CLI_TOKEN_TIMEOUT_MS }
-  );
-
-  checkTokenCommand('glab', bin, env, stored);
-  return stored.code === 0 ? stored.stdout.trim() : '';
+  return '';
 };
 
 /**
@@ -270,10 +266,15 @@ const glabToken = async (bin, host, env) => {
  * @returns {Promise<string>} The token, or '' when gh gave none
  */
 const ghToken = async (bin, host, env) => {
-  await runCommand(bin, ['auth', 'status', '--hostname', host], {
+  const status = await runCommand(bin, ['auth', 'status', '--hostname', host], {
     env,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
+  checkTokenCommand('gh', bin, env, status);
+  if (status.code !== 0) {
+    return '';
+  }
+
   const result = await runCommand(bin, ['auth', 'token', '--hostname', host], {
     env,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
@@ -299,45 +300,6 @@ export const readCliToken = async ({ cli, host, dir, bin, env }) => {
   if (!TOKEN_PATTERN.test(token)) {
     throw invalid(
       `${cli} has no token for ${host} in this sign-in: sign the account in again`
-    );
-  }
-
-  return token;
-};
-
-/**
- * The token of a `cli` account: read from its gh or glab on the node that
- * signed it in, which refreshes it, and kept in the account's secret for the
- * nodes that did not. The secret changes in place, so the last test stays.
- *
- * @param {{ services: Pick<Services, 'secrets'>, host: HostDeps }} deps
- * - Secrets, the home and the binaries
- * @param {GitAccountRecord} account - A `cli` account
- * @param {string} value - Its stored secret
- * @returns {Promise<string>} The token
- */
-export const cliAccountToken = async (deps, account, value) => {
-  const secret = parseCliSecret(value);
-  if (!deps.host.home) {
-    return secret.accessToken;
-  }
-
-  const dir = cliLoginDir(deps.host.home, secret.dir);
-  const here = await exists(dir);
-  if (!here) {
-    return secret.accessToken;
-  }
-
-  const token = await readCliToken({
-    cli: secret.cli,
-    host: account.host,
-    dir,
-    bin: deps.host[secret.cli],
-  });
-  if (token !== secret.accessToken && account.secretRef) {
-    await deps.services.secrets.update(
-      refToId(account.secretRef),
-      JSON.stringify({ ...secret, accessToken: token })
     );
   }
 
@@ -464,6 +426,7 @@ export const sweepCliLogins = async (services, home) => {
  * @property {LoginFlow} flow - How its output is read
  * @property {LoginTerminal} terminal - The running CLI
  * @property {Promise<unknown>} [checking] - The poll reading it now
+ * @property {{id:string,dir:string}} [expected] - Login generation when sign-in started
  * @property {boolean} [stored] - Whether an account now uses its login
  */
 

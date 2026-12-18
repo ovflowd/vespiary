@@ -11,7 +11,7 @@ import {
   clearDefaults,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
-import { refToId } from './secrets.mjs';
+import { decrypt, refToId } from './secrets.mjs';
 import { parseInput, toFlag, toJson } from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -84,12 +84,18 @@ export const createAccount = async (deps, input) => {
   const data = parseInput(accountCreate, input, 'git account');
   const id = newId(ID_PREFIX.gitAccount);
   const now = deps.clock.now();
-  const existing = await findAccountRow(deps, data.label);
-  if (existing) {
-    throw conflict(`git account ${data.label} already exists`);
-  }
-
   await deps.tx.run(async () => {
+    // SQLite already serializes writers. PostgreSQL needs a lock even for a missing label.
+    if (deps.store.driver === 'postgres') {
+      await deps.store.get('SELECT pg_advisory_xact_lock(hashtext(?))', [
+        `git.account.${data.label}`,
+      ]);
+    }
+    const existing = await findAccountRow(deps, data.label);
+    if (existing) {
+      throw conflict(`git account ${data.label} already exists`);
+    }
+
     const secret = await deps.secretsService.create({
       kind: `git-${data.method}`,
       label: `git account ${data.label}`,
@@ -128,23 +134,37 @@ export const createAccount = async (deps, input) => {
 };
 
 /**
+ * Only a replacement sign-in may change a CLI credential or its destination.
+ *
+ * @param {GitAccountRecord} account - Current account
+ * @param {import('zod').input<typeof accountUpdate>} data - Changes
+ * @param {string} [expectedDir] - Sign-in generation
+ * @returns {void}
+ */
+const checkCliUpdate = (account, data, expectedDir) => {
+  if (
+    account.method === 'cli' &&
+    expectedDir === undefined &&
+    (data.apiUrl !== undefined || data.secret !== undefined)
+  ) {
+    throw conflict('sign in again to change a CLI login or its API endpoint');
+  }
+};
+
+/**
  * Changes an account; a new secret replaces the stored one in place.
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
  * transactor, clock and secrets
  * @param {string} idOrLabel - The account
  * @param {import('zod').input<typeof accountUpdate>} patch - What changes
+ * @param {string} [expectedDir] - Random CLI login generation at sign-in start
  * @returns {Promise<GitAccountRecord>} The account
  */
-export const updateAccount = async (deps, idOrLabel, patch) => {
+export const updateAccount = async (deps, idOrLabel, patch, expectedDir) => {
   const data = parseInput(accountUpdate, patch, 'git account change');
   const account = await getAccount(deps, idOrLabel);
-  if (data.secret !== undefined) {
-    if (account.secretRef) {
-      await deps.secretsService.update(refToId(account.secretRef), data.secret);
-    }
-  }
-
+  checkCliUpdate(account, data, expectedDir);
   /** @type {Record<string, SqlValue | undefined>} */
   const columns = {
     label: data.label,
@@ -161,7 +181,7 @@ export const updateAccount = async (deps, idOrLabel, patch) => {
     ([, value]) => value !== undefined
   );
   await deps.tx.run(async () => {
-    await deps.store.run(
+    const result = await deps.store.run(
       `UPDATE git_accounts SET ${[...set.map(([key]) => `${key} = ?`), 'updated_at = ?'].join(', ')} WHERE id = ?`,
       [
         ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
@@ -169,6 +189,22 @@ export const updateAccount = async (deps, idOrLabel, patch) => {
         account.id,
       ]
     );
+    if (expectedDir !== undefined) {
+      // The update holds the account row lock until the secret replacement commits.
+      const current = await deps.secretsService.resolve(account.secretRef);
+      if (
+        !result.changes ||
+        account.id !== idOrLabel ||
+        account.method !== 'cli' ||
+        !current ||
+        JSON.parse(current)?.dir !== expectedDir
+      ) {
+        throw conflict('the git login changed during sign-in');
+      }
+    }
+    if (data.secret !== undefined && account.secretRef) {
+      await deps.secretsService.update(refToId(account.secretRef), data.secret);
+    }
     if (data.isDefault) {
       await clearDefaults(deps, 'git_accounts', account);
     }
@@ -254,4 +290,60 @@ export const removeAccount = async (deps, idOrLabel, options) => {
   if (account.secretRef) {
     await deps.secretsService.remove(refToId(account.secretRef));
   }
+};
+
+/**
+ * Read the encrypted login and its destination in one statement. Reject a
+ * stale caller before handing out a credential for a different endpoint.
+ *
+ * @param {ServiceDeps} deps - Store and master key
+ * @param {GitAccountRecord} account - Intended destination
+ * @returns {Promise<string>} The matching login
+ */
+export const cliSnapshot = async (deps, account) => {
+  const row = await deps.store.get(
+    `SELECT s.*, a.host, a.host_type, a.api_url, a.secret_ref
+     FROM git_accounts a JOIN secrets s ON a.secret_ref = 'secret:' || s.id
+     WHERE a.id = ? AND a.method = 'cli'`,
+    [account.id]
+  );
+  if (
+    !row ||
+    row.host !== account.host ||
+    row.host_type !== account.hostType ||
+    row.api_url !== account.apiUrl ||
+    row.secret_ref !== account.secretRef
+  ) {
+    throw conflict('the git login changed, retry');
+  }
+  return decrypt(deps, row).toString('utf8');
+};
+
+/**
+ * Lock the account before comparing its encrypted login with the one read
+ * before calling the CLI. A concurrent sign-in must win over an old refresh.
+ *
+ * @param {ServiceDeps & { secretsService: SecretsService }} deps - Store and secrets
+ * @param {GitAccountRecord} account - The account being refreshed
+ * @param {string} previous - Original login
+ * @param {{next:string,expiresAt:number|null}} update - New login and deadline
+ * @returns {Promise<void>}
+ */
+export const refreshCliSecret = async (
+  deps,
+  account,
+  previous,
+  { next, expiresAt }
+) => {
+  await deps.tx.run(async () => {
+    const result = await deps.store.run(
+      "UPDATE git_accounts SET expires_at = ? WHERE id = ? AND method = 'cli'",
+      [expiresAt, account.id]
+    );
+    const current = await deps.secretsService.resolve(account.secretRef);
+    if (!result.changes || !account.secretRef || current !== previous) {
+      throw conflict('the git login changed during refresh, retry');
+    }
+    await deps.secretsService.update(refToId(account.secretRef), next);
+  });
 };

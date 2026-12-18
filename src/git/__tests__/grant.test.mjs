@@ -9,6 +9,7 @@ import {
   releaseGrants,
   resolveProject,
 } from '#git/grant.mjs';
+import { mintInstallationToken } from '#git/minting.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -221,7 +222,10 @@ describe('git grants', () => {
     const grant = await buildGrant(
       {
         services: t.services,
-        host: { fetch: host.fetch, now: Date.now },
+        host: {
+          fetch: host.fetch,
+          now: () => Date.parse('2026-12-17T12:00:00Z'),
+        },
         log: silent,
       },
       { jobId: 'j_ro', projectId: t.projectId, purpose: 'job', mode: 'ro' }
@@ -483,4 +487,68 @@ describe('git grants', () => {
       GH_HOST: 'github.example.com',
     });
   });
+});
+
+it('rechecks the CLI deadline after audit before dispatch to a satellite', async () => {
+  await using t = await withProject();
+  let now = Date.now();
+  const expiresAt = now + 120_000;
+  await t.services.git.createAccount({
+    label: 'shared',
+    method: 'cli',
+    host: 'github.com',
+    hostType: 'github',
+    isDefault: true,
+    expiresAt,
+    secret: JSON.stringify({
+      cli: 'gh',
+      dir: 'a'.repeat(32),
+      accessToken: 'fake-shared-token',
+      owner: 'alpha',
+      refreshedAt: now,
+      expiresAt,
+    }),
+  });
+  const services = {
+    ...t.services,
+    audit: {
+      ...t.services.audit,
+      record: async () => {
+        now += 60_000;
+        return 'fake-audit-id';
+      },
+    },
+  };
+  await assert.rejects(
+    buildGrant(
+      { services, host: { fetch, now: () => now }, log: silent },
+      {
+        jobId: 'j_delivery',
+        projectId: t.projectId,
+        purpose: 'job',
+        mode: 'ro',
+      }
+    ),
+    /alpha.*last refreshed/
+  );
+});
+
+it('rejects a GitHub installation response reflecting its App JWT', async () => {
+  await assert.rejects(
+    mintInstallationToken(
+      {
+        now: Date.now,
+        fetch: async (url, init) =>
+          url.endsWith('/installation')
+            ? Response.json({ id: 7 })
+            : Response.json(
+                { token: init?.headers?.authorization?.slice(7) },
+                { status: 201 }
+              ),
+      },
+      { apiUrl: 'https://api.github.com', appId: '123', privateKey: APP_KEY },
+      { path: 'acme/web', permissions: { contents: 'read' } }
+    ),
+    { code: 'E_INVALID' }
+  );
 });

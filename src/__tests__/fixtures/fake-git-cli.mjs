@@ -125,7 +125,7 @@ const printToken = () => {
  */
 const credential = () => {
   const request = readFileSync(0, 'utf8');
-  if (!existsSync(tokenFile) || !/host=gitlab\.com/.test(request)) {
+  if (!existsSync(tokenFile) || !request.includes('host=')) {
     return 1;
   }
 

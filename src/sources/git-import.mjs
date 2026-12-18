@@ -8,6 +8,7 @@ import { expectOk, hostRequest } from '#git/http.mjs';
 import { accountView, assertJobTools } from '#git/job-tools.mjs';
 import {
   appJwt,
+  mintedToken,
   mintInstallationToken,
   revokeInstallationToken,
 } from '#git/minting.mjs';
@@ -109,8 +110,9 @@ const appRepos = async (deps, account) => {
         body: { permissions: { metadata: 'read' } },
       }
     );
-    const token = String(
-      expectOk(minted, 'mint a listing token').body?.token ?? ''
+    const token = mintedToken(
+      expectOk(minted, 'mint a listing token').body?.token,
+      jwt
     );
 
     try {
@@ -147,11 +149,11 @@ const fetchRepos = async (deps, account) => {
     return appRepos(deps, account);
   }
 
-  const { token } = await httpsToken(deps, account);
+  const { token, apiHost } = await httpsToken(deps, account);
 
   return listRepos(
     {
-      fetch: deps.host.fetch,
+      fetch: apiHost.fetch,
       base: /** @type {string} */ (apiBase(account)),
       auth: authHeader(account, token),
     },
@@ -243,23 +245,26 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
  * @param {import('#git/credentials.mjs').CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {{ host: string, path: string }} repo - The repository
- * @returns {Promise<Transport>} The credential
+ * @returns {Promise<{transport: Transport, checkCurrent?:()=>Promise<void>}>} The credential
  */
 export const transportFor = async (deps, account, repo) => {
   if (account.method === 'ssh') {
     const privateKey = await accountSecret(deps.services, account);
 
-    return { kind: 'ssh', host: repo.host, privateKey };
+    return { transport: { kind: 'ssh', host: repo.host, privateKey } };
   }
 
   const token = await httpsToken(deps, account, { repo: repo.path });
 
   return {
-    kind: 'https',
-    host: repo.host,
-    username: httpsUsername(account),
-    password: token.token,
-    expiresAt: token.expiresAt,
+    checkCurrent: token.checkCurrent,
+    transport: {
+      kind: 'https',
+      host: repo.host,
+      username: httpsUsername(account),
+      password: token.token,
+      expiresAt: token.expiresAt,
+    },
   };
 };
 
@@ -287,10 +292,11 @@ const lsRemoteBranches = async (deps, account, url) => {
     throw invalid(`${url} is not on ${account.host}, ${account.label}'s host`);
   }
 
-  const transport = await transportFor(deps, account, repo);
+  const { transport, checkCurrent } = await transportFor(deps, account, repo);
   const prepared = await prepareTransport(deps.home, transport);
 
   try {
+    await checkCurrent?.();
     const result = await runCommand(
       deps.host.git ?? 'git',
       ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/heads/*'],
@@ -380,9 +386,9 @@ export const repoBranches = async (deps, idOrLabel, repo) => {
      */
     release = () => revokeInstallationToken(deps.host, apiUrl, minted.token);
   } else {
-    const { token } = await httpsToken(deps, account);
+    const { token, apiHost } = await httpsToken(deps, account);
     api = {
-      fetch: deps.host.fetch,
+      fetch: apiHost.fetch,
       base: /** @type {string} */ (apiBase(account)),
       auth: authHeader(account, token),
     };

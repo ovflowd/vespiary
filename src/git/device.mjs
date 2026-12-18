@@ -223,9 +223,12 @@ const claimWrite = (manager, session) => {
  * @returns {Promise<void>}
  */
 const pollCli = async (manager, session, run) => {
-  const outcome = await checkCliLogin(manager, session.input, run, () =>
-    claimWrite(manager, session)
-  );
+  const outcome = await checkCliLogin(manager, session.input, run, {
+    /** Check before contacting the host. */
+    wanted: () => stillWaiting(manager, session),
+    /** Exclude cancellation once verification succeeds. */
+    claim: () => claimWrite(manager, session),
+  });
   if (session.state !== 'waiting') {
     return;
   }
@@ -353,11 +356,8 @@ const schedule = (manager, session) => {
     return;
   }
 
-  session.timer = setTimeout(
-    () => void poll(manager, session),
-    session.intervalMs
-  );
-  session.timer.unref();
+  const delay = session.intervalMs;
+  session.timer = setTimeout(() => void poll(manager, session), delay).unref();
 };
 
 /**
@@ -589,6 +589,9 @@ const stop = manager => {
     }
 
     if (session.cli) {
+      if (!session.saving) {
+        session.state = 'cancelled';
+      }
       void releaseCli(manager.log, session.cli, { keep: false });
       session.cli = null;
     }

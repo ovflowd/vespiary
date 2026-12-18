@@ -8,6 +8,7 @@ import {
   removeCliLoginDir,
   startCliLogin,
 } from './cli-login.mjs';
+import { cliExpiry } from './cli-tokens.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -68,9 +69,44 @@ export const openCliLogin = async (deps, input, waitMs) => {
     );
   }
 
+  let dir;
+  if (existing) {
+    dir = await cliLoginName(deps.services, existing);
+  }
+  if (existing && !dir) {
+    throw conflict('cannot verify the current login generation');
+  }
   const shown = await startCliLogin(deps.host, input, { waitMs });
 
+  if (existing && dir) {
+    shown.run.expected = { id: existing.id, dir };
+  }
   return shown;
+};
+
+/**
+ * Check the generation before verifying the new sign-in's own token.
+ *
+ * @param {CliSessionDeps['services']} services - Accounts and secrets
+ * @param {DeviceStart} input - Sign-in destination
+ * @param {CliRun} run - Pending login
+ * @returns {Promise<void>}
+ */
+const checkGeneration = async (services, input, run) => {
+  const existing = await accountNamed(services, input);
+  if (existing?.id !== run.expected?.id) {
+    throw conflict('the git login changed during sign-in');
+  }
+
+  if (existing && existing.method !== 'cli') {
+    throw conflict('the git login changed during sign-in');
+  }
+  if (existing) {
+    const dir = await cliLoginName(services, existing);
+    if (dir !== run.expected?.dir) {
+      throw conflict('the git login changed during sign-in');
+    }
+  }
 };
 
 /**
@@ -80,38 +116,45 @@ export const openCliLogin = async (deps, input, waitMs) => {
  * @param {CliSessionDeps} deps - The accounts and the home
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - The CLI that signed in
- * @param {{token:string,claim:()=>boolean}} grant - Token and write claim
- * @returns {Promise<string|null>} The account id unless cancelled
+ * @param {{token:string,wanted:()=>boolean,claim:()=>boolean}} verification - Token and session guard
+ * @returns {Promise<string|null>} The account id or cancellation
  */
 const storeCliLogin = async (
   { services, host },
   input,
   run,
-  { token, claim }
+  { token, wanted, claim }
 ) => {
-  const existing = await accountNamed(services, input);
-  if (existing && existing.method !== 'cli') {
-    throw conflict(
-      `git account ${input.label} was added meanwhile and is not a gh or glab sign-in`
-    );
+  await checkGeneration(services, input, run);
+  if (!wanted()) {
+    return null;
   }
-
+  const apiUrl = input.apiUrl ?? null;
+  const expiresAt = await cliExpiry(host, { ...input, apiUrl }, token);
   const secret = JSON.stringify({
+    owner: host.nodeId ?? 'local',
+    refreshedAt: host.now(),
+    expiresAt,
     cli: run.cli,
     dir: run.name,
     accessToken: token,
   });
-  let old;
-  if (existing) {
-    old = await cliLoginName(services, existing);
-  }
   if (!claim()) {
     return null;
   }
-  if (existing) {
-    const updated = await services.git.updateAccount(existing.id, { secret });
+  if (run.expected) {
+    const old = run.expected.dir;
+    const updated = await services.git.updateAccount(
+      run.expected.id,
+      {
+        secret,
+        apiUrl,
+        expiresAt,
+      },
+      run.expected.dir
+    );
     run.stored = true;
-    if (host.home && old && old !== run.name) {
+    if (host.home && old !== run.name) {
       await removeCliLoginDir(cliLoginDir(host.home, old));
     }
 
@@ -122,8 +165,9 @@ const storeCliLogin = async (
     label: input.label,
     host: input.host,
     hostType: input.hostType,
-    apiUrl: input.apiUrl ?? null,
+    apiUrl,
     method: 'cli',
+    expiresAt,
     secret,
     isDefault: input.isDefault ?? false,
   });
@@ -144,16 +188,16 @@ const storeCliLogin = async (
  * @param {CliSessionDeps} deps - The accounts, the home and the binaries
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - Its CLI
- * @param {() => boolean} wanted - Whether the sign-in still waits
+ * @param {{wanted:()=>boolean,claim:()=>boolean}} guard - Check the session and claim the write
  * @returns {Promise<CliOutcome>} The outcome
  */
-export const checkCliLogin = async (deps, input, run, wanted) => {
+export const checkCliLogin = async (deps, input, run, guard) => {
   // A poll asked for while the timer's runs would store the account twice.
   if (run.checking) {
     return { state: 'waiting' };
   }
 
-  const pending = settleCliLogin(deps, input, run, wanted);
+  const pending = settleCliLogin(deps, input, run, guard);
   run.checking = pending;
   try {
     const outcome = await pending;
@@ -170,10 +214,10 @@ export const checkCliLogin = async (deps, input, run, wanted) => {
  * @param {CliSessionDeps} deps - The accounts, the home and the binaries
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - Its CLI
- * @param {() => boolean} wanted - Whether the sign-in still waits
+ * @param {{wanted:()=>boolean,claim:()=>boolean}} guard - Check the session and claim the write
  * @returns {Promise<CliOutcome>} The outcome
  */
-const settleCliLogin = async (deps, input, run, wanted) => {
+const settleCliLogin = async (deps, input, run, guard) => {
   const exit = await run.terminal.exit();
   if (!exit) {
     return { state: 'waiting' };
@@ -197,7 +241,7 @@ const settleCliLogin = async (deps, input, run, wanted) => {
     });
     const accountId = await storeCliLogin(deps, input, run, {
       token,
-      claim: wanted,
+      ...guard,
     });
     if (!accountId) {
       return { state: 'waiting' };

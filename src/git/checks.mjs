@@ -1,6 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
+import { cliHealth } from './cli-tokens.mjs';
 import {
   EXPIRY_WARNING_MS,
   PROBE_TIMEOUT_MS,
@@ -197,12 +198,12 @@ const testApp = async (deps, account, repos) => {
  * What was found
  */
 const testToken = async (deps, account, served) => {
-  const { token } = await httpsToken(deps, account);
-  const user = await whoami(deps.host, account, token);
+  const { token, apiHost } = await httpsToken(deps, account);
+  const user = await whoami(apiHost, account, token);
   /** @type {NonNullable<GitCheck['repos']>} */
   const results = [];
   for (const repo of served.repos) {
-    const access = await repoAccess(deps.host, account, token, repo.path);
+    const access = await repoAccess(apiHost, account, token, repo.path);
     results.push({ repo: repo.path, ...access, canWrite: access.ok });
   }
 
@@ -325,8 +326,19 @@ export const testAccount = async (deps, idOrLabel) => {
   let expiresAt;
   try {
     const found = await probeAccount(deps, account, served);
-    ({ expiresAt } = found);
+    if (account.method === 'cli') {
+      delete found.expiresAt;
+    } else {
+      ({ expiresAt } = found);
+    }
     check = summarize(found, { now, served: served.repos.length });
+    if (account.method === 'cli') {
+      const problem = await cliHealth(deps.services, account, now);
+      if (problem && check.status !== 'fail') {
+        check.status = 'warn';
+        check.detail += `, ${problem}`;
+      }
+    }
   } catch (error) {
     check = {
       status: 'fail',

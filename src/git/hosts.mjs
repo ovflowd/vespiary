@@ -99,14 +99,61 @@ export const ownerRepo = path => {
  * @param {string | null} header - The header
  * @returns {number | null} The time in ms, or null
  */
-const githubExpiry = header => {
-  if (!header) {
+export const githubExpiry = header => {
+  if (
+    !header ||
+    !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?: UTC|Z)$/u.test(
+      header
+    )
+  ) {
     return null;
   }
 
   const parsed = Date.parse(header.replace(' UTC', 'Z').replace(' ', 'T'));
 
   return Number.isNaN(parsed) ? null : parsed;
+};
+
+/**
+ * Validate host identity before using it as a username or proof of login.
+ * @param {unknown} name - Host login
+ * @param {string} token - Credential to exclude
+ * @param {HostType} type - Host family
+ * @returns {string} Valid login
+ */
+export const checkedLogin = (name, token, type) => {
+  const pattern =
+    type === 'github'
+      ? /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/iu
+      : /^[a-z\d_][a-z\d_.-]{0,254}$/iu;
+  if (typeof name !== 'string' || !pattern.test(name) || name.includes(token)) {
+    throw invalid('invalid host identity');
+  }
+  return name;
+};
+
+/**
+ * @param {unknown} scopes - Parsed scopes
+ * @param {string} token - Credential to exclude
+ * @returns {string[]|null} Valid scopes
+ */
+const checkedScopes = (scopes, token) => {
+  if (scopes === null || scopes === undefined) {
+    return null;
+  }
+  if (
+    !Array.isArray(scopes) ||
+    scopes.length > 256 ||
+    scopes.some(
+      scope =>
+        typeof scope !== 'string' ||
+        !/^[a-z\d_:-]{1,100}$/iu.test(scope) ||
+        scope.includes(token)
+    )
+  ) {
+    throw invalid('invalid host scopes');
+  }
+  return scopes;
 };
 
 /**
@@ -130,7 +177,7 @@ const gitlabTokenInfo = async (deps, account, token) => {
     );
     const scopes = info.status === 200 ? info.body?.scope : null;
 
-    return { scopes: Array.isArray(scopes) ? scopes : null, expiresAt: null };
+    return { scopes: checkedScopes(scopes, token), expiresAt: null };
   }
 
   const self = await hostRequest(
@@ -142,7 +189,7 @@ const gitlabTokenInfo = async (deps, account, token) => {
   const expires = known ? self.body?.expires_at : null;
 
   return {
-    scopes: known ? (self.body?.scopes ?? null) : null,
+    scopes: known ? checkedScopes(self.body?.scopes, token) : null,
     expiresAt: expires ? Date.parse(`${expires}T00:00:00Z`) : null,
   };
 };
@@ -163,8 +210,11 @@ const gitlabWhoami = async (deps, account, token) => {
   const info = await gitlabTokenInfo(deps, account, token);
 
   return {
-    login: String(user.body?.username ?? ''),
-    userId: user.body?.id === undefined ? null : String(user.body.id),
+    login: checkedLogin(user.body?.username, token, account.hostType),
+    userId:
+      Number.isSafeInteger(user.body?.id) && user.body.id > 0
+        ? String(user.body.id)
+        : null,
     ...info,
   };
 };
@@ -191,16 +241,19 @@ export const whoami = async (deps, account, token) => {
   expectOk(user, 'GET /user');
   const scopes = user.headers.get('x-oauth-scopes');
 
+  if (scopes?.includes(token)) {
+    throw invalid('invalid host scopes');
+  }
   return {
-    login: String(user.body?.login ?? ''),
-    userId: user.body?.id === undefined ? null : String(user.body.id),
-    scopes:
-      scopes === null
-        ? null
-        : scopes
-            .split(',')
-            .map(scope => scope.trim())
-            .filter(Boolean),
+    login: checkedLogin(user.body?.login, token, account.hostType),
+    userId:
+      Number.isSafeInteger(user.body?.id) && user.body.id > 0
+        ? String(user.body.id)
+        : null,
+    scopes: checkedScopes(
+      scopes === '' ? [] : scopes?.split(',').map(scope => scope.trim()),
+      token
+    ),
     expiresAt: githubExpiry(
       user.headers.get('github-authentication-token-expiration')
     ),
@@ -222,15 +275,25 @@ const gitlabAccess = async (deps, base, { token, path }) => {
     { token }
   );
   if (response.status !== 200) {
-    return { ok: false, detail: hostError(response) };
+    return {
+      ok: false,
+      detail:
+        response.status >= 400
+          ? hostError(response)
+          : `HTTP ${response.status}`,
+    };
   }
 
   const permissions = response.body?.permissions ?? {};
-  const level = Math.max(
-    Number(permissions.project_access?.access_level ?? 0),
-    Number(permissions.group_access?.access_level ?? 0)
+  const levels = ['project_access', 'group_access'].map(
+    key => permissions[key]?.access_level ?? 0
   );
-
+  if (
+    levels.some(level => !Number.isInteger(level) || level < 0 || level > 60)
+  ) {
+    throw invalid('invalid access level');
+  }
+  const level = Math.max(...levels);
   return level >= 30
     ? { ok: true, detail: `access level ${level}` }
     : { ok: false, detail: `access level ${level}, needs Developer (30)` };
@@ -264,7 +327,13 @@ export const repoAccess = async (deps, account, token, path) => {
     { auth: authHeader(account, token) }
   );
   if (response.status !== 200) {
-    return { ok: false, detail: hostError(response) };
+    return {
+      ok: false,
+      detail:
+        response.status >= 400
+          ? hostError(response)
+          : `HTTP ${response.status}`,
+    };
   }
 
   return response.body?.permissions?.push !== true

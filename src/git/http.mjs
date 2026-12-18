@@ -6,6 +6,7 @@ import { HOST_TIMEOUT_MS } from './constants.mjs';
 
 /**
  * @typedef {object} HostRequest
+ * @property {boolean} [verifyEndpoint] - Refuse redirected verification
  * @property {string} [method] - GET by default
  * @property {string | null} [token] - Sent as a bearer token
  * @property {string} [auth] - A whole Authorization header instead
@@ -19,6 +20,33 @@ import { HOST_TIMEOUT_MS } from './constants.mjs';
  * @property {any} body - The parsed JSON body, or null
  * @property {Headers} headers - The response headers
  */
+
+/**
+ * Discard errors that echo a credential before a check can store them.
+ *
+ * @param {string} text - Host response
+ * @param {string | undefined} credential - The authorization credential
+ * @param {number} status - HTTP status
+ * @returns {any} Parsed response or null
+ */
+const responseBody = (text, credential, status) => {
+  let parsed;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (
+    credential &&
+    status >= 300 &&
+    JSON.stringify(parsed).includes(JSON.stringify(credential).slice(1, -1))
+  ) {
+    parsed = null;
+  }
+
+  return parsed;
+};
 
 /**
  * Calls a host's API and parses its JSON answer. A network failure or a
@@ -52,7 +80,9 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
     body = JSON.stringify(request.body);
   }
 
+  const credential = headers.authorization?.split(' ')[1];
   let response;
+  let text;
   try {
     response = await fetchFn(url, {
       redirect: 'error',
@@ -61,7 +91,20 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
       body,
       signal: AbortSignal.timeout(HOST_TIMEOUT_MS),
     });
+    if (
+      request.verifyEndpoint &&
+      (response.redirected || !['', new URL(url).href].includes(response.url))
+    ) {
+      throw new Error('unexpected verification endpoint');
+    }
+    text = await response.text();
   } catch (error) {
+    if (credential) {
+      throw new VespiaryError(
+        'E_UNAVAILABLE',
+        `${new URL(url).host} did not answer`
+      );
+    }
     throw new VespiaryError(
       'E_UNAVAILABLE',
       `${new URL(url).host} did not answer: ${error instanceof Error ? error.message : String(error)}`,
@@ -69,13 +112,7 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
     );
   }
 
-  const text = await response.text();
-  let parsed;
-  try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    parsed = null;
-  }
+  const parsed = responseBody(text, credential, response.status);
 
   return { status: response.status, body: parsed, headers: response.headers };
 };
