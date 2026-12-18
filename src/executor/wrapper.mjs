@@ -22,6 +22,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
+import { reviewInvocation } from './review-install.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
@@ -115,16 +116,28 @@ const runSetup = async (run, supervisor) => {
   await log.write(`[vespiary] setup: ${setup.command}\n`);
   /** @type {string | null} */
   let timedOut = null;
+  let invocation = {
+    command: '/bin/sh',
+    args: ['-c', setup.command],
+    env: Object.fromEntries(
+      Object.entries(run.env).filter(([name]) => setup.env.includes(name))
+    ),
+  };
+  if (setup.reviewInstall) {
+    invocation = await reviewInvocation(
+      run.spec.cwd,
+      run.files.scratch,
+      run.env.PATH ?? ''
+    );
+  }
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
     supervisor.kill();
   }, setup.timeoutMs);
   const startedAt = Date.now();
-  const result = await supervisor.run('/bin/sh', ['-c', setup.command], {
+  const result = await supervisor.run(invocation.command, invocation.args, {
     cwd: run.spec.cwd,
-    env: Object.fromEntries(
-      Object.entries(run.env).filter(([name]) => setup.env.includes(name))
-    ),
+    env: invocation.env,
     stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);

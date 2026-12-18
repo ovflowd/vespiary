@@ -67,6 +67,70 @@ for (const driver of DRIVERS) {
       assert.equal(queued?.data.title, 'first');
     });
 
+    it('pins a branchless parent and keeps an explicit parent over a destination owner', async () => {
+      const commit = 'a'.repeat(40);
+      const parent = await enqueue('parent', { metadata: { commit } });
+      const review = await enqueue('review', {
+        kind: 'review',
+        parentId: parent.id,
+        baseRef: 'main',
+      });
+      assert.equal(review.baseRef, commit);
+      assert.equal(review.metadata.reviewCommit, commit);
+      assert.equal(review.mode, 'ro');
+      await enqueue('owner', { branch: 'other' });
+      const fix = await enqueue('fix', {
+        parentId: parent.id,
+        branch: 'other',
+      });
+      assert.equal(fix.metadata.fixOf, parent.id);
+      assert.equal(fix.metadata.fixCommit, commit);
+      assert.equal(fix.branch, 'other');
+    });
+
+    it('rejects writable parent reviews and explicit review destinations', async () => {
+      const parent = await enqueue('parent');
+      const review = { kind: 'review', parentId: parent.id };
+      const branch = 'review-output';
+      for (const options of [
+        { mode: 'rw', branch },
+        { mode: 'rw' },
+        { branch },
+      ]) {
+        await assert.rejects(
+          enqueue('review', { ...review, ...options }),
+          /read-only.*output branch/
+        );
+      }
+      await expectOrder(['parent']);
+    });
+
+    it('links branch continuations and review blockers to the reviewed job', async () => {
+      const work = await enqueue('work', {
+        metadata: { commit: 'b'.repeat(40) },
+        branch: 'feature',
+        baseRef: 'main',
+      });
+      const review = await enqueue('review', {
+        kind: 'review',
+        mode: 'ro',
+        parentId: work.id,
+      });
+      assert.equal(review.baseRef, work.metadata.commit);
+      for (const options of [
+        { branch: 'feature' },
+        { parentId: review.id },
+        { baseRef: 'feature' },
+      ]) {
+        const fix = await enqueue('fix', options);
+        assert.equal(fix.parentId, work.id);
+        assert.equal(fix.metadata.fixOf, work.id);
+        assert.equal(fix.metadata.fixBranch, 'feature');
+        assert.equal(fix.branch, null);
+        assert.equal(fix.baseRef, 'main');
+      }
+    });
+
     it('validates input and the project', async () => {
       await assert.rejects(enqueue(''), { code: 'E_INVALID' });
       await assert.rejects(
@@ -388,7 +452,7 @@ for (const driver of DRIVERS) {
       const parent = await enqueue('parent');
       const child = await enqueue('child', {
         mode: 'rw',
-        kind: 'review',
+        kind: 'agent',
         parentId: parent.id,
       });
       await t.services.queue.cancel(parent.id, by);
@@ -405,7 +469,7 @@ for (const driver of DRIVERS) {
       assert.equal(copy.branch, null);
       assert.equal(copy.parentId, null);
       assert.equal(copy.mode, 'rw');
-      assert.equal(copy.kind, 'review');
+      assert.equal(copy.kind, 'agent');
 
       const fallback = await enqueue('fallback', { mode: 'rw' });
       const second = await t.services.queue.lease({ nodeId: 'n1' });

@@ -325,7 +325,7 @@ export const prepare = async (runtime, item) => {
     detected,
   });
   await writeAgentFiles(runtime, item, invocation);
-  const setup = await setupSpec(runtime, { jobId: job.id, project, workspace });
+  const setup = await setupSpec(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   await writeLaunchSpec(runtime, item, {
     invocation,

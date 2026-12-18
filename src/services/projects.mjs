@@ -84,6 +84,7 @@ const remoteFolder = z
 const fields = {
   defaultBranch: gitRef.nullable().optional(),
   setupCommand: z.string().min(1).max(4000).nullable().optional(),
+  reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   providerOverrides: z.record(z.string(), z.unknown()).optional(),
@@ -138,6 +139,7 @@ const toProject = row => ({
   source: row.source,
   defaultBranch: row.default_branch ?? null,
   setupCommand: row.setup_command ?? null,
+  reviewInstall: fromFlag(row.review_install),
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
   providerOverrides: fromJson(row.provider_overrides, {}),
@@ -211,6 +213,8 @@ const changedColumns = data => {
     source: data.source,
     default_branch: data.defaultBranch,
     setup_command: data.setupCommand,
+    review_install:
+      data.reviewInstall === undefined ? undefined : toFlag(data.reviewInstall),
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
@@ -306,8 +310,8 @@ const create = async (deps, input) => {
     }
 
     await store.run(
-      `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, push_branches, labels,
-         provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
+         provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.name,
@@ -315,6 +319,7 @@ const create = async (deps, input) => {
         data.source,
         data.defaultBranch ?? null,
         data.setupCommand ?? null,
+        toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
         toJson(data.providerOverrides ?? {}),

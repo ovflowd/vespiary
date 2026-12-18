@@ -826,7 +826,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4775,6 +4775,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -4842,6 +4845,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "reviewInstall": {
+                        "type": "boolean"
                       },
                       "pushBranches": {
                         "type": "boolean"
@@ -4950,6 +4956,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "reviewInstall": {
+                        "type": "boolean"
                       },
                       "pushBranches": {
                         "type": "boolean"
@@ -5060,6 +5069,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5168,6 +5180,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "reviewInstall": {
+                        "type": "boolean"
                       },
                       "pushBranches": {
                         "type": "boolean"
@@ -5351,6 +5366,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "reviewInstall": {
+                    "type": "boolean"
                   },
                   "pushBranches": {
                     "type": "boolean"

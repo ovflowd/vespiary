@@ -65,6 +65,166 @@ const project = source =>
   });
 
 describe('job workspaces', () => {
+  it('pins a detached review even when the branch moves and rejects a missing commit', async t => {
+    const { source, manager } = await setup(t);
+    const reviewCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['commit', '--allow-empty', '-m', 'later']);
+    const review = job('j_review', {
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      baseRef: 'main',
+      metadata: { reviewCommit },
+    });
+    const tree = await manager.prepare(review, project(source));
+    assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), reviewCommit);
+    assert.equal(git(tree.cwd, ['branch', '--show-current']), '');
+    await writeFile(join(tree.cwd, 'README.md'), 'previous attempt');
+    await assert.rejects(
+      manager.prepare(review, project(source)),
+      /tracked changes/
+    );
+    git(tree.cwd, ['commit', '-am', 'drift']);
+    await assert.rejects(
+      manager.prepare(review, project(source)),
+      /expected detached/
+    );
+    await assert.rejects(
+      manager.prepare(
+        {
+          ...review,
+          id: 'j_missing',
+          metadata: { reviewCommit: 'f'.repeat(40) },
+        },
+        project(source)
+      ),
+      /unavailable/
+    );
+  });
+
+  it('reports unsaved edits on detached HEAD without committing them', async t => {
+    const { source, manager } = await setup(t);
+    const review = job('j_detached', { mode: 'ro', kind: 'review' });
+    const workspace = await manager.prepare(review, project(source));
+    const finalize = () =>
+      manager.finalize({
+        workspace,
+        job: review,
+        push: true,
+        gitUser: { name: 'test', email: null },
+        signing: null,
+        pushEnv: {},
+      });
+    const clean = await finalize();
+    assert.equal(clean.error, null);
+    await writeFile(join(workspace.cwd, 'edit'), 'unsaved');
+    const result = await finalize();
+    assert.match(result.error ?? '', /Detached HEAD.*uncommitted changes/);
+    assert.equal(result.committed, false);
+    assert.equal(result.pushed, false);
+    assert.equal(git(workspace.cwd, ['status', '--porcelain']), '?? edit');
+  });
+
+  it('ignores a merged stale local ref and rejects divergent source tips', async t => {
+    const { source, manager } = await setup(t);
+    const remote = {
+      ...project(source),
+      sourceKind: /** @type {const} */ ('git'),
+      source: `file://${source}`,
+    };
+    const clone = await manager.prepare(job('j_first'), remote);
+    git(clone.cwd, ['branch', 'feature']);
+    git(source, ['branch', 'base']);
+    git(source, ['commit', '--allow-empty', '-m', 'unmerged']);
+    git(source, ['branch', 'feature']);
+    const fixCommit = git(source, ['rev-parse', 'HEAD']);
+    const fix = job('j_fix', {
+      baseRef: 'base',
+      metadata: { fixOf: 'j_first', fixBranch: 'feature', fixCommit },
+    });
+    const tree = await manager.prepare(fix, remote);
+    assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), fixCommit);
+    const retry = await manager.prepare(
+      { ...fix, branch: tree.branch, attempts: 1 },
+      remote
+    );
+    assert.equal(retry.created, false);
+    await assert.rejects(
+      manager.prepare({ ...fix, branch: 'other' }, remote),
+      /cannot verify/
+    );
+    git(clone.cwd, ['commit', '--allow-empty', '-m', 'diverged']);
+    git(clone.cwd, ['branch', '-f', 'feature', 'HEAD']);
+    await assert.rejects(
+      manager.prepare({ ...fix, id: 'j_diverged' }, remote),
+      /divergent/
+    );
+  });
+
+  it('refuses occupied fix destinations including checked out branches', async t => {
+    const { source, manager } = await setup(t);
+    git(source, ['branch', 'feature']);
+    git(source, ['branch', 'occupied']);
+    for (const branch of ['occupied', 'main']) {
+      const fix = job('j_fix', {
+        branch,
+        metadata: { fixOf: 'j_work', fixBranch: 'feature' },
+      });
+      await assert.rejects(manager.prepare(fix, project(source)), /occupied/);
+    }
+  });
+
+  it('forks retained work and uses main once it includes the work', async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    const original = await manager.prepare(job('j_work'), repo);
+    git(original.cwd, ['commit', '--allow-empty', '-m', 'work']);
+    const tip = git(original.cwd, ['rev-parse', 'HEAD']);
+    const fix = await manager.prepare(
+      job('j_fix', { branch: original.branch }),
+      repo
+    );
+    assert.equal(fix.branch, 'vespiary/j_fix');
+    assert.equal(git(fix.cwd, ['rev-parse', 'HEAD']), tip);
+    assert.equal(
+      git(original.cwd, ['branch', '--show-current']),
+      original.branch
+    );
+
+    git(source, ['merge', '--ff-only', tip]);
+    git(source, ['commit', '--allow-empty', '-m', 'later']);
+    const later = await manager.prepare(
+      job('j_later', {
+        metadata: { fixOf: 'j_work', fixBranch: original.branch },
+      }),
+      repo
+    );
+    assert.equal(later.branch, 'vespiary/j_later');
+    assert.equal(
+      git(later.cwd, ['rev-parse', 'HEAD']),
+      git(source, ['rev-parse', 'main'])
+    );
+  });
+
+  it('continues a remote branch on a node without the original worktree', async t => {
+    const { source, manager } = await setup(t);
+    git(source, ['commit', '--allow-empty', '-m', 'work']);
+    git(source, ['branch', 'feature']);
+    git(source, ['branch', 'base', 'HEAD~1']);
+    const fix = await manager.prepare(
+      job('j_remote', {
+        baseRef: 'base',
+        metadata: { fixOf: 'j_work', fixBranch: 'feature' },
+      }),
+      { ...project(source), sourceKind: 'git', source: `file://${source}` }
+    );
+    assert.equal(fix.branch, 'vespiary/j_remote');
+    assert.equal(
+      git(fix.cwd, ['rev-parse', 'HEAD']),
+      git(source, ['rev-parse', 'feature'])
+    );
+  });
+
   it('runs a project that is a folder inside a repository in that folder of the worktree', async t => {
     const { source, manager } = await setup(t);
     await mkdir(join(source, 'pkg'));

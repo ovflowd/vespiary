@@ -28,6 +28,7 @@ import {
   toJson,
   whereClause,
 } from '../utils.mjs';
+import { linkWork } from './continuation.mjs';
 import {
   endRank,
   jobSubject,
@@ -70,27 +71,6 @@ export const enqueueSchema = z.strictObject({
 });
 
 /**
- * Rejects a parent job id that does not exist.
- *
- * @param {QueueDeps} deps - The store
- * @param {string | null | undefined} parentId - The parent job id
- * @returns {Promise<void>}
- */
-const assertParentExists = async ({ store }, parentId) => {
-  if (!parentId) {
-    return;
-  }
-
-  const parent = await store.get('SELECT id FROM jobs WHERE id = ?', [
-    parentId,
-  ]);
-
-  if (!parent) {
-    throw invalid(`parent job ${parentId} not found`);
-  }
-};
-
-/**
  * The labels a job needs: its own, its project's, and the GPU label when it
  * asked for the GPU.
  *
@@ -126,7 +106,8 @@ export const enqueue = async (deps, input, actor) => {
   const provider = data.provider ?? kindProvider ?? swarm.provider;
 
   await tx.run(async () => {
-    await assertParentExists(deps, data.parentId);
+    data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
+    await linkWork(deps, project.id, data);
 
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
@@ -146,7 +127,7 @@ export const enqueue = async (deps, input, actor) => {
         provider,
         data.model ?? (provider === swarm.provider ? swarm.model : null),
         data.accountId ?? null,
-        data.mode ?? swarm.defaultMode,
+        data.mode,
         data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
         toJson(jobLabels(data, project.labels)),

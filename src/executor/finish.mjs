@@ -208,8 +208,7 @@ const releaseGit = async (runtime, item) => {
 };
 
 /**
- * Commits and pushes what a successful read-write job left, recording the
- * outcome in `metadata`.
+ * Saves writable branches and reports unsaved detached changes in metadata.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -219,14 +218,28 @@ const releaseGit = async (runtime, item) => {
  */
 const saveBranch = async (runtime, item, metadata) => {
   const { workspace, job } = item.state;
-  if (!workspace || job.mode !== 'rw') {
+  if (
+    !workspace ||
+    (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
+  ) {
     return;
   }
 
   const settings = await runtime.ctx.services.settings.get('executor');
   let git;
   try {
-    git = await commitAndPush(runtime, item, settings);
+    if (workspace.branch) {
+      git = await commitAndPush(runtime, item, settings);
+    } else {
+      git = await runtime.workspaces.finalize({
+        workspace,
+        job,
+        push: false,
+        gitUser: settings.gitUser,
+        signing: null,
+        pushEnv: {},
+      });
+    }
   } catch (error) {
     git = {
       commit: null,
@@ -239,20 +252,22 @@ const saveBranch = async (runtime, item, metadata) => {
   if (git.error) {
     git.error = scrubText(git.error);
   }
-  Object.assign(metadata, {
-    repositoryIdentity: workspace.repositoryIdentity ?? null,
-    commit: git.commit,
-    commits: git.commits,
-    committed: git.committed,
-    pushed: git.pushed,
-    pushSkipped:
-      item.state.localBranches && !git.error && git.commits > 0
-        ? 'project-disabled'
-        : null,
-    // Null, not absent: completing merges into the old metadata, so a clean
-    // run must overwrite the error an earlier one left.
-    gitError: git.error,
-  });
+  if (job.mode === 'rw') {
+    Object.assign(metadata, {
+      repositoryIdentity: workspace.repositoryIdentity ?? null,
+      commit: git.commit,
+      commits: git.commits,
+      committed: git.committed,
+      pushed: git.pushed,
+      pushSkipped:
+        item.state.localBranches && !git.error && git.commits > 0
+          ? 'project-disabled'
+          : null,
+    });
+  }
+  // Null, not absent: completing merges into the old metadata, so a clean
+  // run must overwrite the error an earlier one left.
+  metadata.gitError = git.error;
 
   if (git.error) {
     await alert(

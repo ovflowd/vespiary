@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -312,7 +312,61 @@ describe('executor lifecycle', () => {
     assert.equal(done.pushError, null);
   });
 
-  it('runs a read-only job in a detached worktree and makes no commit', async t => {
+  it('refuses a tracked workspace node_modules link before npm can delete sibling files', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const sibling = h.paths.job('j_sibling').dir;
+    await mkdir(sibling, { recursive: true });
+    const marker = join(sibling, 'marker');
+    await writeFile(marker, 'kept');
+    await writeFile(join(source, 'package.json'), '{"workspaces":["pkg"]}');
+    await writeFile(
+      join(source, 'package-lock.json'),
+      '{"lockfileVersion":3,"packages":{"":{},"pkg":{"name":"pkg"},"node_modules/pkg":{"resolved":"pkg","link":true}}}'
+    );
+    await mkdir(join(source, 'pkg'));
+    await writeFile(join(source, 'pkg/package.json'), '{"name":"pkg"}');
+    await symlink(sibling, join(source, 'pkg/node_modules'));
+    git(source, ['add', '-f', '.']);
+    git(source, ['commit', '-m', 'linked workspace']);
+    const project = await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      source,
+    });
+    t.mock.method(h.services.projects, 'get', async () => ({
+      ...project,
+      reviewInstall: true,
+    }));
+    const review = await h.services.queue.enqueue(
+      {
+        project: 'local',
+        title: 'Review',
+        prompt: 'Review',
+        kind: 'review',
+        mode: 'ro',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, review.id, [
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+    const content = await readFile(marker, 'utf8');
+    assert.equal(content, 'kept');
+    assert.match(done.error ?? '', /unsafe review install input/);
+  });
+
+  it('records unsaved detached edits on the completed review', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -325,6 +379,63 @@ describe('executor lifecycle', () => {
       name: 'local',
       sourceKind: 'path',
       source,
+      setupCommand: 'echo unsaved > edit',
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'local',
+        title: 'Review',
+        prompt: 'Read only.',
+        provider: 'claude',
+        kind: 'review',
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+    ]);
+    assert.match(done.pushError ?? '', /Detached HEAD.*uncommitted changes/);
+    assert.equal(done.metadata.commit, undefined);
+  });
+
+  it('installs dev dependencies for a read-only review in a detached worktree and makes no commit', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    await writeFile(
+      join(source, 'package.json'),
+      JSON.stringify({ devDependencies: { checker: 'file:checker' } })
+    );
+    await writeFile(
+      join(source, 'package-lock.json'),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { devDependencies: { checker: 'file:checker' } },
+          checker: { version: '1.0.0', dev: true },
+          'node_modules/checker': { resolved: 'checker', link: true },
+        },
+      })
+    );
+    await mkdir(join(source, 'checker'));
+    await writeFile(
+      join(source, 'checker/package.json'),
+      '{"name":"checker","version":"1.0.0"}'
+    );
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'local dependency']);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'path',
+      reviewInstall: true,
+      source,
     });
     const job = await h.services.queue.enqueue(
       {
@@ -333,6 +444,7 @@ describe('executor lifecycle', () => {
         prompt: 'Read only.',
         provider: 'claude',
         mode: 'ro',
+        kind: 'review',
       },
       { by: 'test' }
     );
@@ -345,6 +457,12 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.commit, undefined);
     const worktree = h.paths.worktree('local', job.id);
+    const installed = await pathExists(
+      join(worktree, 'node_modules/checker/package.json')
+    );
+    assert.ok(installed);
+    const shared = await pathExists(join(source, 'node_modules'));
+    assert.equal(shared, false);
     assert.equal(
       git(worktree, ['rev-parse', 'HEAD']),
       git(source, ['rev-parse', 'main'])
