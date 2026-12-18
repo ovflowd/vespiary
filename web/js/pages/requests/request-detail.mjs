@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField, TextField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import {
   Badge,
@@ -15,6 +16,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { setQuery } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -45,16 +47,19 @@ const Replies = ({ replies }) => {
 };
 
 /**
- * Replies to a request, optionally closing it.
+ * Replies to a request. An open one can be closed with the reply; a closed one
+ * stays closed.
  *
- * @param {{ id: string, onSent: () => Promise<void> }} props - The request, and
- * what to do after a reply
+ * @param {{ id: string, closed: boolean, onSent: (closed: boolean) => Promise<void> | void }}
+ * props - The request, whether it is closed, and what to do after a reply,
+ * told whether the reply closed it
  * @returns {Markup} The form
  */
-const ReplyForm = ({ id, onSent }) => {
+export const ReplyForm = ({ id, closed, onSent }) => {
   const [text, setText] = useState('');
   const [close, setClose] = useState(false);
   const [busy, setBusy] = useState(false);
+  const closing = close && !closed;
 
   /** @param {SubmitEvent} event - The form's submit */
   const reply = async event => {
@@ -69,12 +74,12 @@ const ReplyForm = ({ id, onSent }) => {
     try {
       await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
         text: text.trim(),
-        close,
+        close: closing,
       });
-      toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
+      toast(closing ? 'Replied and closed.' : 'Reply sent.', 'ok');
       setText('');
       setClose(false);
-      await onSent();
+      await onSent(closing);
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     } finally {
@@ -89,14 +94,22 @@ const ReplyForm = ({ id, onSent }) => {
       onInput=${setText}
       multiline=${true}
       rows=${4}
-      hint="Delivered to where the request came from (same chat, DM stays DM)."
+      hint=${
+        closed
+          ? 'Delivered to where the request came from (same chat, DM stays DM). The request stays closed unless you reopen it.'
+          : 'Delivered to where the request came from (same chat, DM stays DM).'
+      }
     />
-    <div class="row between">
-      <${CheckField}
-        label="Close the request"
-        checked=${close}
-        onChange=${setClose}
-      />
+    <div class=${closed ? 'row end' : 'row between'}>
+      ${
+        closed
+          ? null
+          : html`<${CheckField}
+              label="Close the request"
+              checked=${close}
+              onChange=${setClose}
+            />`
+      }
       <button
         type="submit"
         class="primary"
@@ -110,7 +123,62 @@ const ReplyForm = ({ id, onSent }) => {
 };
 
 /**
- * One request: who sent it, its text, the replies and a reply box.
+ * A request as GET /requests/:id returns it: who sent it, its text, the
+ * replies and a reply box; Close while open, or who closed it and Reopen.
+ *
+ * @param
+ * {{ data: any, onClose: () => Promise<void>, onReopen: () => Promise<void>, onReplied: (closed: boolean) => Promise<void> | void }}
+ * props - The request, and what Close, Reopen and a reply do
+ * @returns {Markup} The card
+ */
+export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
+  const closed = data.status === 'closed';
+  const actions = closed
+    ? html`<${StateBadge} state="closed" />${
+          isAdmin()
+            ? html`<${ActionButton} class="small" onClick=${onReopen}>
+                <${Icon} name="refresh" />Reopen
+              <//>`
+            : null
+        }`
+    : isAdmin() &&
+      html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
+
+  return html`<${Card} title=${data.title} actions=${actions}>
+    <p class="muted small">
+      From ${data.fromLabel} via
+      ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
+      <${Time} at=${data.createdAt} />
+      ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
+    </p>
+    ${
+      closed
+        ? html`<p class="muted small">
+            Closed${data.closedBy ? ` by ${data.closedBy}` : ''}${
+              data.closedAt ? html` · <${Time} at=${data.closedAt} />` : null
+            }
+          </p>`
+        : null
+    }
+    <${Markdown} text=${data.text} />
+    <hr />
+    <h3>Replies</h3>
+    <${Replies} replies=${data.replies} />
+    ${
+      isAdmin()
+        ? html`<${ReplyForm}
+            key=${data.id}
+            id=${data.id}
+            closed=${closed}
+            onSent=${onReplied}
+          />`
+        : null
+    }
+  <//>`;
+};
+
+/**
+ * One request, loaded and kept current.
  *
  * @param {{ id: string, onChanged: () => void }} props - The request, and what
  * to do after a change
@@ -132,6 +200,21 @@ export const RequestDetail = ({ id, onChanged }) => {
   const closeRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/close`, {});
     toast('Request closed.', 'ok');
+    setQuery({ status: 'closed' });
+    await changed();
+  };
+  /** @param {boolean} closed - Whether the reply closed the request */
+  const replied = async closed => {
+    if (closed) {
+      setQuery({ status: 'closed' });
+    }
+    await changed();
+  };
+  /** Reopens a closed request. */
+  const reopenRequest = async () => {
+    await api.post(`/requests/${encodeURIComponent(id)}/reopen`, {});
+    toast('Request reopened.', 'ok');
+    setQuery({ status: null });
     await changed();
   };
 
@@ -146,23 +229,10 @@ export const RequestDetail = ({ id, onChanged }) => {
     />`;
   }
 
-  const actions =
-    data.status === 'open'
-      ? isAdmin() &&
-        html`<${ActionButton} class="small" onClick=${closeRequest}>Close<//>`
-      : html`<${StateBadge} state="closed" />`;
-
-  return html`<${Card} title=${data.title} actions=${actions}>
-    <p class="muted small">
-      From ${data.fromLabel} via
-      ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
-      <${Time} at=${data.createdAt} />
-      ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
-    </p>
-    <${Markdown} text=${data.text} />
-    <hr />
-    <h3>Replies</h3>
-    <${Replies} replies=${data.replies} />
-    ${isAdmin() ? html`<${ReplyForm} id=${id} onSent=${changed} />` : null}
-  <//>`;
+  return html`<${RequestView}
+    data=${data}
+    onClose=${closeRequest}
+    onReopen=${reopenRequest}
+    onReplied=${replied}
+  />`;
 };

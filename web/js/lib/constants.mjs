@@ -219,6 +219,7 @@ export const EVENT_TYPES = [
   'request.posted',
   'request.replied',
   'request.closed',
+  'request.reopened',
   'approval.requested',
   'approval.decided',
   'approval.expired',

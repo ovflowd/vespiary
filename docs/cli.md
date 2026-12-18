@@ -110,7 +110,7 @@ The rest are groups of subcommands:
   with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
   does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
   and `rm --all [--project <name>] [--state <states>]` every one that matches
-- `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `add`
+- `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `reopen`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,

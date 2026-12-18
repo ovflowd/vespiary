@@ -84,6 +84,54 @@ describe('requests service', () => {
     assert.equal(count, 1);
   });
 
+  it('keeps who closed a request, and reopens it without reopening on a reply', async () => {
+    const posted = await t.services.requests.post({
+      text: 'deploy',
+      source: 'web',
+      fromLabel: 'a',
+    });
+    assert.equal(posted.closedAt, null);
+    t.clock.advance(1000);
+    await t.services.requests.close(posted.id, { by: 'owner' });
+    const closed = await t.services.requests.get(posted.id);
+    assert.equal(closed.closedBy, 'owner');
+    assert.equal(closed.closedAt, t.clock.now());
+
+    t.clock.advance(1000);
+    await t.services.requests.reply(posted.id, 'one more thing', {
+      by: 'other',
+      close: true,
+    });
+    const replied = await t.services.requests.get(posted.id);
+    assert.equal(replied.status, 'closed');
+    assert.equal(replied.closedBy, 'owner', 'a reply keeps the first close');
+    assert.equal(t.eventsOf('request.closed').length, 1);
+
+    const reopened = await t.services.requests.reopen(posted.id, {
+      by: 'owner',
+    });
+    assert.equal(reopened.status, 'open');
+    assert.equal(reopened.closedAt, null);
+    assert.equal(reopened.closedBy, null);
+    assert.deepEqual(t.eventsOf('request.reopened')[0]?.data, {
+      requestId: posted.id,
+      by: 'owner',
+    });
+    await assert.rejects(t.services.requests.reopen(posted.id, { by: 'x' }), {
+      code: 'E_CONFLICT',
+    });
+    await assert.rejects(t.services.requests.reopen('rq_none', { by: 'x' }), {
+      code: 'E_NOT_FOUND',
+    });
+
+    await t.services.requests.reply(posted.id, 'done', {
+      by: 'orchestrator',
+      close: true,
+    });
+    const again = await t.services.requests.get(posted.id);
+    assert.equal(again.closedBy, 'orchestrator');
+  });
+
   it('lists open requests nobody answered for a while', async () => {
     const old = await t.services.requests.post({
       text: 'old',

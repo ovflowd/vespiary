@@ -73,6 +73,8 @@ const toRequest = row => ({
   repliesSeen: Number(row.replies_seen),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
+  closedAt: num(row.closed_at),
+  closedBy: row.closed_by ?? null,
 });
 
 /**
@@ -294,9 +296,11 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
       'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
       [replyId, id, body, options.by, now]
     );
+    const closing = Boolean(options.close) && row.status === 'open';
+
     await store.run(
-      `UPDATE requests SET updated_at = ?${options.close ? ", status = 'closed'" : ''} WHERE id = ?`,
-      [now, id]
+      `UPDATE requests SET updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?" : ''} WHERE id = ?`,
+      closing ? [now, now, options.by, id] : [now, id]
     );
     await tx.append(
       'request.replied',
@@ -314,7 +318,7 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
       }
     );
 
-    if (options.close && row.status === 'open') {
+    if (closing) {
       await tx.append(
         'request.closed',
         { kind: 'request', id },
@@ -334,15 +338,17 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
 };
 
 /**
- * Closes an open request.
+ * Closes an open request, or reopens a closed one, recording who closed it.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} id - The request id
- * @param {Actor} actor - Who closed it
- * @returns {Promise<HumanRequest>} The closed request
+ * @param {Actor} actor - Who changed it
+ * @param {'open' | 'closed'} status - Its new status
+ * @returns {Promise<HumanRequest>} The request
  */
-const close = async (deps, id, actor) => {
+const setStatus = async (deps, id, actor, status) => {
   const { store, tx, clock } = deps;
+  const closing = status === 'closed';
 
   await tx.run(async () => {
     const row = await store.get('SELECT status FROM requests WHERE id = ?', [
@@ -353,16 +359,18 @@ const close = async (deps, id, actor) => {
       throw notFound(`request ${id} not found`);
     }
 
-    if (row.status === 'closed') {
-      throw conflict(`request ${id} is already closed`);
+    if (row.status === status) {
+      throw conflict(`request ${id} is already ${status}`);
     }
 
+    const now = clock.now();
+
     await store.run(
-      "UPDATE requests SET status = 'closed', updated_at = ? WHERE id = ?",
-      [clock.now(), id]
+      'UPDATE requests SET status = ?, updated_at = ?, closed_at = ?, closed_by = ? WHERE id = ?',
+      [status, now, closing ? now : null, closing ? actor.by : null, id]
     );
     await tx.append(
-      'request.closed',
+      closing ? 'request.closed' : 'request.reopened',
       { kind: 'request', id },
       { requestId: id, by: actor.by }
     );
@@ -370,6 +378,26 @@ const close = async (deps, id, actor) => {
 
   return get(deps, id);
 };
+
+/**
+ * Closes an open request.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} id - The request id
+ * @param {Actor} actor - Who closed it
+ * @returns {Promise<HumanRequest>} The closed request
+ */
+const close = (deps, id, actor) => setStatus(deps, id, actor, 'closed');
+
+/**
+ * Reopens a closed request, so the orchestrator picks it up again.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} id - The request id
+ * @param {Actor} actor - Who reopened it
+ * @returns {Promise<HumanRequest>} The reopened request
+ */
+const reopen = (deps, id, actor) => setStatus(deps, id, actor, 'open');
 
 /**
  * Records that the poster has read the first `count` replies (MCP
@@ -520,6 +548,7 @@ export const createRequestsService = deps =>
     listOpen,
     reply,
     close,
+    reopen,
     markRepliesSeen,
     mine,
     unanswered,
