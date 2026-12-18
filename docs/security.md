@@ -138,28 +138,36 @@ Samba share. What holds:
   a job finishes with changes, Vespiary files a `source.write` approval in its own words, listing
   the files added, changed and deleted; nobody else can file that kind. Nothing can turn this off.
   Each line says `delete:`, `add:` or `change:` and shows the path as code, so Markdown in a name
-  never becomes a link or makes a delete look like an add. Every delete is listed, first, and a
-  delete that does not fit in the approval is held back, so nothing is deleted that the approver
-  was not shown (a chat announcement shows the first 400 characters; the dashboard and `vespiary
-  approvals` show the whole list). The approval records the server and folder; a write whose remote
-  or project folder changed afterwards fails unwritten. A denied or expired approval leaves the
-  remote untouched and the job's branch in place, and removing the project denies its pending
-  writes and withdraws their approvals.
+  never becomes a link or makes a delete look like an add; a long folder or title is cut inside its
+  code span, never through it. Every delete is listed, first, and a delete that does not fit in the
+  approval is held back, so nothing is deleted that the approver was not shown. Added and changed
+  files are listed up to 20, then counted; the Projects page's Write-backs tab and `vespiary
+  projects writes --json` list every one. A chat announcement shows only the first 400 characters,
+  so a write back whose list is longer can be denied from chat but approved only on the dashboard
+  or with `vespiary approvals approve`: a `yes` or a 👍 on it is refused. The approval records the
+  server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
+  denied or expired approval leaves the remote untouched and the job's branch in place, and
+  removing the project denies its pending writes and withdraws their approvals.
 - **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
   these is a conflict, after which nothing is written: a file the job touched that changed there
-  since the snapshot; a path at or under a link, device or unsafe name the pull left out; a link or
-  anything else where the job adds a file or folder, looked up on the server itself, since sftp
-  never copies a link and the pull cannot show it (a Capistrano-style `current -> ../releases/r1`
-  would otherwise take the write out of the project's folder); and a new name that differs only by
-  case or Unicode form from one there, which a case-insensitive server would replace. A project's
-  writes are applied one at a time, so two approved writes cannot both pass the check before either
-  writes. Every file goes to a temporary name beside its target, then all are renamed into place,
-  then the deletes run; a failed upload removes the temporary files and replaces nothing, but a
-  failure while files are being renamed can leave part of the write in place (the write ends
-  `failed` and raises an alert, as a conflict does). A replaced file keeps its mode, so a 0600
-  secret stays 0600; its owner and group become the login user's. Samba resolves links on the
-  server, inside the share, and has no modes to keep. Symbolic links a job made and excluded
-  paths, whose remote copy is never compared, are never written.
+  since the snapshot; a path at or under a link, device, unsafe name or unreadable file the pull
+  left out; a link or anything else where the job adds a file or folder, looked up on the server
+  itself, since sftp never copies a link and the pull cannot show it (a Capistrano-style
+  `current -> ../releases/r1` would otherwise take the write out of the project's folder); on
+  Samba, a link anywhere on the way to a path the job touches, found with smbclient's `readlink`,
+  since Samba follows links on the server, anywhere in the share, and the pull shows them as
+  ordinary folders and files; and a new name that differs only by case or Unicode form from one
+  there, which a case-insensitive server would replace. A file smbclient may not open (another
+  user's, or one a Windows server holds open) is left out of the snapshot and never written over.
+  A project's writes are applied one at a time, also across the members of a cluster, which take
+  a lease on the project in the store, so two approved writes cannot both pass the check before
+  either writes. A changed file is written over in place, as `put`, `scp` and smbclient do, so it
+  keeps its owner, group, mode, ACLs and hard links, and changing it takes write permission on the
+  file only, not its folder; only an execute bit the job turned on or off is changed (not on
+  Samba). Reading the file while it is written shows part of it, and a failed upload stops the
+  write before any delete, but leaves the files before it written (the write ends `failed` and
+  raises an alert, as a conflict does). Symbolic links a job made and excluded paths, whose remote
+  copy is never compared, are never written.
 - **Pinned host keys.** An SSH remote is unusable until an admin pins its host key, after comparing
   the fingerprint `ssh-keyscan` saw with the server's own. ssh runs with only that key known
   (`StrictHostKeyChecking=yes`, a known_hosts file holding the pin, no user or system ssh config,

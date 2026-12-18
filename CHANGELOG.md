@@ -69,6 +69,17 @@ Each release's notes are its section of this file (see
 - `vespiary init` no longer calls file sharing "coming soon" when it asks a joining node's
   capabilities (`--capabilities agents,runners,files`).
 
+- Writing a job's changes back to a file project no longer follows a link on a Samba share out of
+  the project's folder: Samba follows links itself, so every part of every path a write touches is
+  looked up with smbclient's `readlink` first, and a link stops the write as a conflict. A file
+  smbclient may not read is left out of the snapshot and never written over. Changed files are
+  written over in place, so they keep their owner, group, mode, ACLs and hard links, where they
+  used to become a new file of the login user's (on Samba a 0600 file became 0744). A project's
+  writes are applied one at a time across a cluster's members too. The Write-backs tab lists every
+  file of a write, and the approval points there past its first 20; a long project folder no longer
+  breaks the approval's Markdown; and a write back whose list a chat announcement cuts can be
+  denied from chat but approved only on the dashboard or with `vespiary approvals approve`.
+
 ## 0.3.0-rc.1 (2026-12-18)
 
 A pre-release of 0.3.0, for trying the changes since 0.2.0 before the final release.

@@ -11,7 +11,6 @@ import { transportOf } from './transports.mjs';
  *   ExtractReport,
  *   FileChange,
  *   RemoteOp,
- *   RemoteStat,
  *   SourceGit,
  * } from './types.d.ts'
  */
@@ -198,13 +197,51 @@ export const pulledConflicts = async (input, { tree, kinds, report }) => {
 };
 
 /**
- * What the remote itself says about the paths a write puts, which a pull
- * cannot show: sftp never copies a link, so a link where the job adds a file
- * or a folder (`current -> ../releases/r1`) is invisible in the pull, and a
- * write would go through it. For each file the job adds, the first part of
- * its path the pull does not hold is looked up; anything there is a
- * conflict. Each file the job modifies is looked up for its mode, which the
- * new copy keeps.
+ * The paths of a write the remote is asked about, which a pull cannot show.
+ * sftp never copies a link, so a link where the job adds a file or a folder
+ * (`current -> ../releases/r1`) is missing from the pull; Samba follows one
+ * on the server, anywhere in the share, so the pull shows it as an ordinary
+ * folder or file. For each file the job adds, the first part of its path the
+ * pull does not hold is asked about; each file it modifies is, for its mode;
+ * and where the server follows links, every part the pull holds of every
+ * path the job touches.
+ *
+ * @param {FileChange[]} changes - The changes
+ * @param {Map<string, 'dir' | 'file'>} kinds - What the pull holds
+ * @param {boolean} resolvesLinks - Whether the server follows links itself
+ * @returns {Set<string>} The paths to look up
+ */
+const pathsToAsk = (changes, kinds, resolvesLinks) => {
+  /** @type {Set<string>} */
+  const asked = new Set();
+
+  for (const change of changes) {
+    const parts = prefixes(change.path);
+    const missing = parts.findIndex(path => !kinds.has(path));
+    const held = missing === -1 ? parts : parts.slice(0, missing);
+
+    if (resolvesLinks) {
+      for (const path of held) {
+        asked.add(path);
+      }
+    } else if (change.action === 'modify' && missing === -1) {
+      asked.add(change.path);
+    }
+
+    if (change.action !== 'delete' && missing !== -1) {
+      asked.add(/** @type {string} */ (parts[missing]));
+    }
+  }
+
+  return asked;
+};
+
+/**
+ * What the remote itself says about the paths a write goes through (see
+ * pathsToAsk). Anything now where the pull held nothing is a conflict, and so
+ * is a path the pull held that is no longer what it saw: a link, gone, or
+ * something the server would not say. Each file the job modifies keeps its
+ * mode, which is returned where the transport can tell it.
  *
  * @param {RemoteOp} op - The tools, the remote and the run files
  * @param {{ changes: FileChange[], kinds: Map<string, 'dir' | 'file'>, timeoutMs: number }}
@@ -213,51 +250,37 @@ export const pulledConflicts = async (input, { tree, kinds, report }) => {
  * The conflicting paths, and the current mode of each modified file
  */
 export const remoteConflicts = async (op, { changes, kinds, timeoutMs }) => {
-  /** @type {Map<string, string[]>} */
-  const unseen = new Map();
-  const modified = [];
-
-  for (const change of changes) {
-    if (change.action === 'delete') {
-      continue;
-    }
-
-    const missing = prefixes(change.path).find(path => !kinds.has(path));
-
-    if (missing !== undefined) {
-      unseen.set(missing, [...(unseen.get(missing) ?? []), change.path]);
-    } else if (change.action === 'modify') {
-      modified.push(change.path);
-    }
-  }
-
-  const asked = [...unseen.keys(), ...modified];
+  const transport = transportOf(op.remote.kind);
+  const asked = pathsToAsk(changes, kinds, transport.resolvesLinks === true);
   /** @type {Map<string, number>} */
   const modes = new Map();
 
-  if (asked.length === 0) {
+  if (asked.size === 0) {
     return { conflicts: [], modes };
   }
 
-  const stats = await transportOf(op.remote.kind).inspect(op, asked, timeoutMs);
+  const stats = await transport.inspect(op, [...asked], timeoutMs);
+  const conflicts = changes
+    .filter(change =>
+      prefixes(change.path).some(path => {
+        if (!asked.has(path)) {
+          return false;
+        }
 
-  if (!stats) {
-    return { conflicts: [], modes };
-  }
+        const stat = stats.get(path);
 
-  const conflicts = [...unseen]
-    .filter(([path]) => stats.has(path))
-    .flatMap(([, dependants]) => dependants);
+        return kinds.has(path)
+          ? stat?.type !== kinds.get(path)
+          : stat !== undefined;
+      })
+    )
+    .map(change => change.path);
 
-  for (const path of modified) {
-    const stat = stats.get(path);
+  for (const change of changes) {
+    const mode = stats.get(change.path)?.mode;
 
-    // The pull just saw a regular file here: anything else, or nothing, is
-    // a change on the remote since.
-    if (stat?.type === 'file') {
-      modes.set(path, stat.mode);
-    } else {
-      conflicts.push(path);
+    if (change.action === 'modify' && mode !== undefined) {
+      modes.set(change.path, mode);
     }
   }
 

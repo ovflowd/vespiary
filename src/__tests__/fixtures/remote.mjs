@@ -60,7 +60,8 @@ const bin = tool => [process.execPath, FAKE, tool];
  * A fake server folder and the tools that reach it: every tool is
  * `fake-remote.mjs`, run by this Node.js.
  *
- * @param {{ fail?: string }} [options] - A tool that should fail to connect
+ * @param {{ fail?: string, locked?: string[] }} [options] - A tool that
+ * should fail to connect, and server paths smbclient may not open
  * @returns {Promise<{ dir: string, log: string, tools: SourceTools, calls: () => Promise<{ tool: string, args: string[], env: string[] }[]>, [Symbol.asyncDispose]: () => Promise<void> }>}
  * The server folder, the call log and the tools
  */
@@ -77,6 +78,9 @@ export const createFakeRemote = async (options = {}) => {
     FAKE_PASSWORD,
     FAKE_REMOTE_LOG: log,
     ...(options.fail ? { FAKE_REMOTE_FAIL: options.fail } : {}),
+    ...(options.locked
+      ? { FAKE_REMOTE_LOCKED: JSON.stringify(options.locked) }
+      : {}),
   };
 
   return {

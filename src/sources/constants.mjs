@@ -52,6 +52,16 @@ export const WRITE_SWEEP_MS = MINUTE_MS;
 /** How long a write may sit in `applying` before a sweep retries it. */
 export const APPLYING_STALE_MS = 30 * MINUTE_MS;
 
+/**
+ * The store lease a node holds on a project's writes while it applies one,
+ * so the nodes of a cluster apply them one at a time. Renewed every third of
+ * it; a node that dies holding it blocks the others this long.
+ */
+export const WRITE_LEASE_MS = 5 * MINUTE_MS;
+
+/** The prefix of that lease's name, before the project id. */
+export const WRITE_LEASE_PREFIX = 'source-write:';
+
 /** The repository listing is cached this long per Git account. */
 export const REPO_CACHE_MS = 10 * MINUTE_MS;
 

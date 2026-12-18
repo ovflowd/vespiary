@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-
 /** @import { RemoteStat, WriteOp } from './types.d.ts' */
 
 /**
@@ -25,26 +23,13 @@ export const parentFolders = paths => {
 };
 
 /**
- * A temporary name beside a target, renamed into place once written, so a
- * reader never sees half a file.
- *
- * @param {string} path - The target's relative path
- * @returns {string} The temporary path
- */
-const temporaryName = path =>
-  `${path}.vespiary-${randomBytes(6).toString('hex')}.tmp`;
-
-/**
- * The puts of a write, each with its temporary name, and its deletes.
+ * The puts and the deletes of a write, each in their order.
  *
  * @param {WriteOp[]} ops - The puts and deletes
- * @returns {{ puts: (WriteOp & { tmp: string })[], deletes: WriteOp[] }}
- * The puts with a temporary relative path, and the deletes
+ * @returns {{ puts: WriteOp[], deletes: WriteOp[] }} The two lists
  */
-export const planWrite = ops => ({
-  puts: ops
-    .filter(entry => entry.action === 'put')
-    .map(entry => ({ ...entry, tmp: temporaryName(entry.path) })),
+export const splitWrite = ops => ({
+  puts: ops.filter(entry => entry.action === 'put'),
   deletes: ops.filter(entry => entry.action === 'delete'),
 });
 

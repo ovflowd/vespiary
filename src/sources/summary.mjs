@@ -40,7 +40,7 @@ const changeLine = change =>
  * bullet like an add's. Every delete is listed, first: a delete that does
  * not fit is held back, moved to `skipped`, so nothing is deleted that the
  * approver was not shown. Added and modified files are listed up to
- * SUMMARY_FILES, then counted.
+ * SUMMARY_FILES, then counted, with where the whole list is.
  *
  * @param {ChangeSet} set - The change set
  * @param {number} maxChars - Room for the list
@@ -89,7 +89,10 @@ export const describeChanges = (set, maxChars) => {
     .filter(change => add(changeLine(change), budget));
 
   if (shown.length < puts.length) {
-    add(`… and ${puts.length - shown.length} more added or changed`, maxChars);
+    add(
+      `… and ${puts.length - shown.length} more added or changed, every one listed under Write-backs on the Projects page`,
+      maxChars
+    );
   }
 
   for (const skipped of set.skipped.slice(0, SUMMARY_FILES)) {

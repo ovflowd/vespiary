@@ -127,8 +127,8 @@ export interface RemoteEntry {
 /** What a remote path is itself: a link is never followed. */
 export interface RemoteStat {
   type: RemoteEntry['type'];
-  /** Permission bits, 0 to 0o777. */
-  mode: number;
+  /** Permission bits, 0 to 0o777, where the transport can tell. */
+  mode?: number;
 }
 
 export interface ExtractLimits {
@@ -148,11 +148,17 @@ export interface WriteOp {
   path: string;
   /** The local file to upload, for a put. */
   local?: string;
-  /** A put's permission bits, set before it replaces the file it changes. */
+  /** Permission bits a put sets once written: a job turned execute on or off. */
   mode?: number;
 }
 
 export interface Transport {
+  /**
+   * The server follows links itself (Samba), so a pull shows a linked
+   * folder or file as an ordinary one: every path a write goes through is
+   * looked up.
+   */
+  resolvesLinks?: boolean;
   list(op: RemoteOp, path: string): Promise<RemoteEntry[]>;
   /** Copies the remote root into `dest`, which must not exist yet. */
   pull(
@@ -160,15 +166,12 @@ export interface Transport {
     dest: string,
     limits: ExtractLimits & { timeoutMs: number }
   ): Promise<ExtractReport | void>;
-  /**
-   * What each path is, for the paths that exist; null where the transport
-   * cannot tell (Samba).
-   */
+  /** What each path is, for the paths that exist. */
   inspect(
     op: RemoteOp,
     paths: string[],
     timeoutMs: number
-  ): Promise<Map<string, RemoteStat> | null>;
+  ): Promise<Map<string, RemoteStat>>;
   write(op: RemoteOp, ops: WriteOp[], timeoutMs: number): Promise<void>;
 }
 

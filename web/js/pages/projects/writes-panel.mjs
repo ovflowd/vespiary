@@ -12,6 +12,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { writeLines } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -47,6 +48,32 @@ const OutcomeCell = ({ write }) => {
 };
 
 /**
+ * How many files a write changes, opening to every one of them and what it
+ * leaves out: an approval lists only the first.
+ *
+ * @param {{ write: any }} props - The write
+ * @returns {Markup} The cell
+ */
+const FilesCell = ({ write }) => {
+  const lines = writeLines(write);
+
+  return lines.length === 0
+    ? html`<span class="muted">0</span>`
+    : html`<details>
+        <summary>${write.changes.length}</summary>
+        <ul class="small">
+          ${lines.map(
+            line =>
+              html`<li>
+                ${line.verb}: <code>${line.path}</code>
+                ${line.note ? html` <span class="muted">${line.note}</span>` : null}
+              </li>`
+          )}
+        </ul>
+      </details>`;
+};
+
+/**
  * One write back in the table.
  *
  * @param {{ write: any, names: Map<string, string> }} props - The write, and
@@ -62,7 +89,7 @@ const WriteRow = ({ write, names }) =>
         ><code class="small">${write.jobId}</code></a
       >
     </td>
-    <td>${write.changes.length}</td>
+    <td><${FilesCell} write=${write} /></td>
     <td><${OutcomeCell} write=${write} /></td>
     <td><${Time} at=${write.updatedAt} /></td>
   </tr>`;

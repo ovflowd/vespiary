@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 
 import { INSPECT_BATCH, PROBE_TIMEOUT_MS } from './constants.mjs';
 import { parseLongLines, parseLongListing } from './listing.mjs';
@@ -16,7 +16,7 @@ import {
   octal,
   parentFolders,
   pick,
-  planWrite,
+  splitWrite,
 } from './write-plan.mjs';
 
 /**
@@ -110,7 +110,9 @@ const sftp = /** @type {Transport} */ ({
   /**
    * What each path is, from listings of the folders they are in: the
    * listing shows a link as a link, where `ls` of the path itself would list
-   * the folder it points to.
+   * the folder it points to. Every folder asked about was in the pull, so a
+   * listing that shows nothing, not even `.`, failed: the paths in it are
+   * then `other`, which no check takes for absent.
    *
    * @param {RemoteOp} op - The tools, the remote and the run files
    * @param {string[]} paths - Relative paths
@@ -119,12 +121,14 @@ const sftp = /** @type {Transport} */ ({
    */
   async inspect(op, paths, timeoutMs) {
     const folders = [...new Set(paths.map(folderOf))];
-    // `-`: a folder that is gone lists nothing rather than ending the batch.
+    // `-n` has sftp print each line itself, with numeric ids, rather than
+    // pass on the server's own format. `-`: a folder that is gone lists
+    // nothing rather than ending the batch.
     const out = await sftpBatch(
       op,
       folders.map(
         folder =>
-          `-ls -la ${quoteCommandArg(joinRemote(op.remote.root, folder))}`
+          `-ls -lan ${quoteCommandArg(joinRemote(op.remote.root, folder))}`
       ),
       { what: 'check', timeoutMs }
     );
@@ -134,7 +138,19 @@ const sftp = /** @type {Transport} */ ({
     const seen = new Map();
 
     for (const [index, folder] of folders.entries()) {
-      for (const entry of parseLongLines(listings[index] ?? '')) {
+      const entries = parseLongLines(listings[index] ?? '');
+
+      if (entries.length === 0) {
+        for (const path of paths) {
+          if (folderOf(path) === folder) {
+            seen.set(path, { type: 'other' });
+          }
+        }
+
+        continue;
+      }
+
+      for (const entry of entries) {
         const name = entry.name.split('/').pop() ?? '';
 
         seen.set(folder ? `${folder}/${name}` : name, {
@@ -148,8 +164,10 @@ const sftp = /** @type {Transport} */ ({
   },
 
   /**
-   * Writes every file to a temporary name, then renames them all into
-   * place, then deletes. A failed batch removes the temporary files left.
+   * Writes every file over its target in place, so it keeps its owner,
+   * group, mode, ACLs and hard links, then deletes, in one batch that stops
+   * at the first command that fails: a failed upload deletes nothing, but
+   * the files before it stay written.
    *
    * @param {RemoteOp} op - The tools, the remote and the run files
    * @param {WriteOp[]} ops - The puts and deletes
@@ -158,7 +176,7 @@ const sftp = /** @type {Transport} */ ({
    */
   async write(op, ops, timeoutMs) {
     const root = op.remote.root;
-    const { puts, deletes } = planWrite(ops);
+    const { puts, deletes } = splitWrite(ops);
     const lines = [];
 
     // `-` lets a batch go on when the folder exists already.
@@ -167,43 +185,21 @@ const sftp = /** @type {Transport} */ ({
     }
 
     for (const entry of puts) {
-      const tmp = quoteCommandArg(joinRemote(root, entry.tmp));
-      lines.push(`put ${quoteCommandArg(entry.local ?? '')} ${tmp}`);
+      // Without `-p`, sftp gives a new file the local mode, less the
+      // server's umask, and leaves an existing one's alone.
+      const target = quoteCommandArg(joinRemote(root, entry.path));
+      lines.push(`put ${quoteCommandArg(entry.local ?? '')} ${target}`);
 
       if (entry.mode !== undefined) {
-        lines.push(`chmod ${octal(entry.mode)} ${tmp}`);
+        lines.push(`chmod ${octal(entry.mode)} ${target}`);
       }
-    }
-
-    for (const entry of puts) {
-      lines.push(
-        // posix-rename where the server offers it: replaces the target.
-        `rename ${quoteCommandArg(joinRemote(root, entry.tmp))} ${quoteCommandArg(joinRemote(root, entry.path))}`
-      );
     }
 
     for (const entry of deletes) {
       lines.push(`rm ${quoteCommandArg(joinRemote(root, entry.path))}`);
     }
 
-    try {
-      await sftpBatch(op, lines, { what: 'write', timeoutMs });
-    } catch (error) {
-      const cleanup = puts.map(
-        entry => `-rm ${quoteCommandArg(joinRemote(root, entry.tmp))}`
-      );
-
-      try {
-        await sftpBatch(op, cleanup, {
-          what: 'cleanup',
-          timeoutMs: PROBE_TIMEOUT_MS,
-        });
-      } catch {
-        // The write's own error says more; a temporary file may stay.
-      }
-
-      throw error;
-    }
+    await sftpBatch(op, lines, { what: 'write', timeoutMs });
   },
 });
 
@@ -311,6 +307,8 @@ const scp = /** @type {Transport} */ ({
 
   /**
    * What each path is, from `ls -ld`, which shows a link or a folder itself.
+   * A missing path prints nothing; a line that does not parse fails the
+   * check rather than pass for one.
    *
    * @param {RemoteOp} op - The tools, the remote and the run files
    * @param {string[]} paths - Relative paths
@@ -328,15 +326,24 @@ const scp = /** @type {Transport} */ ({
           .map(path => [joinRemote(op.remote.root, path), path])
       );
       const quoted = [...byRemote.keys()].map(quoteShellArg).join(' ');
-      // A missing path is only a message on stderr; `|| :` keeps the exit
-      // status for ssh's own failures.
+      // `-n`: numeric ids, so an owner name with a space cannot shift the
+      // fields. A missing path is only a message on stderr; `|| :` keeps the
+      // exit status for ssh's own failures.
       const out = await remoteShell(
         op,
-        `LC_ALL=C ls -ld -- ${quoted} 2>/dev/null || :`,
+        `LC_ALL=C ls -ldn -- ${quoted} 2>/dev/null || :`,
         { what: 'check', timeoutMs }
       );
+      const lines = out.split('\n').filter(line => line.trim() !== '');
+      const entries = parseLongLines(out);
 
-      for (const entry of parseLongLines(out)) {
+      if (entries.length !== lines.length) {
+        throw unavailable(
+          `check on ${op.remote.name} failed: ls printed a line it could not read`
+        );
+      }
+
+      for (const entry of entries) {
         const path = byRemote.get(entry.name);
 
         if (path !== undefined) {
@@ -349,9 +356,11 @@ const scp = /** @type {Transport} */ ({
   },
 
   /**
-   * Copies every file to a temporary name, then renames them all into place
-   * and deletes in one command line. A failure removes the temporary files
-   * left.
+   * Copies every file over its target in place, as scp does without `-p`,
+   * so it keeps its owner, group, mode, ACLs and hard links; then changes
+   * the modes a job changed and deletes, in one command line. A failed copy
+   * stops the write: nothing is deleted, but the files before it stay
+   * written.
    *
    * @param {RemoteOp} op - The tools, the remote and the run files
    * @param {WriteOp[]} ops - The puts and deletes
@@ -360,7 +369,7 @@ const scp = /** @type {Transport} */ ({
    */
   async write(op, ops, timeoutMs) {
     const root = op.remote.root;
-    const { puts, deletes } = planWrite(ops);
+    const { puts, deletes } = splitWrite(ops);
     const folders = parentFolders(puts.map(entry => entry.path));
 
     if (folders.length > 0) {
@@ -373,51 +382,32 @@ const scp = /** @type {Transport} */ ({
       });
     }
 
-    const tmps = puts.map(entry => quoteShellArg(joinRemote(root, entry.tmp)));
+    for (const entry of puts) {
+      await scpCopy(
+        op,
+        [entry.local ?? '', scpTarget(op, joinRemote(root, entry.path))],
+        { what: 'write', timeoutMs }
+      );
+    }
 
-    try {
-      for (const entry of puts) {
-        await scpCopy(
-          op,
-          [entry.local ?? '', scpTarget(op, joinRemote(root, entry.tmp))],
-          { what: 'write', timeoutMs }
-        );
-      }
+    const commands = [
+      ...puts.flatMap(entry =>
+        entry.mode === undefined
+          ? []
+          : [
+              `chmod ${octal(entry.mode)} -- ${quoteShellArg(joinRemote(root, entry.path))}`,
+            ]
+      ),
+      ...deletes.map(
+        entry => `rm -f -- ${quoteShellArg(joinRemote(root, entry.path))}`
+      ),
+    ];
 
-      const commands = [
-        ...puts.flatMap((entry, index) =>
-          entry.mode === undefined
-            ? []
-            : [`chmod ${octal(entry.mode)} -- ${tmps[index]}`]
-        ),
-        ...puts.map(
-          (entry, index) =>
-            `mv -f -- ${tmps[index]} ${quoteShellArg(joinRemote(root, entry.path))}`
-        ),
-        ...deletes.map(
-          entry => `rm -f -- ${quoteShellArg(joinRemote(root, entry.path))}`
-        ),
-      ];
-
-      if (commands.length > 0) {
-        await remoteShell(op, commands.join(' && '), {
-          what: 'write',
-          timeoutMs,
-        });
-      }
-    } catch (error) {
-      if (tmps.length > 0) {
-        try {
-          await remoteShell(op, `rm -f -- ${tmps.join(' ')}`, {
-            what: 'cleanup',
-            timeoutMs: PROBE_TIMEOUT_MS,
-          });
-        } catch {
-          // The write's own error says more; a temporary file may stay.
-        }
-      }
-
-      throw error;
+    if (commands.length > 0) {
+      await remoteShell(op, commands.join(' && '), {
+        what: 'write',
+        timeoutMs,
+      });
     }
   },
 });

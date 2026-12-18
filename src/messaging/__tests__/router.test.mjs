@@ -44,6 +44,36 @@ async function announced(harness, summary = 'git push origin main') {
   return { approval, messageId: message.messageId };
 }
 
+/**
+ * A write back whose change list is longer than a chat announcement shows,
+ * announced in the group.
+ * @param {Harness} harness
+ */
+async function announcedWrite(harness) {
+  const lines = Array.from(
+    { length: 20 },
+    (_, index) => `delete: \`data/report-${index}.csv\``
+  );
+  const approval = await harness.services.approvals.create(
+    {
+      kind: 'source.write',
+      summary: [
+        'Write back to `nas:docs` for project site (job j1, `tidy`)',
+        '0 to add or change, 20 to delete',
+        ...lines,
+      ].join('\n'),
+      requestedBy: 'vespiary',
+    },
+    { system: true }
+  );
+  await harness.settle();
+  const message = harness
+    .sent()
+    .find(item => item.type === 'group' && item.text.includes(approval.ref));
+  assert.ok(message?.type === 'group', 'approval announced in the group');
+  return { approval, messageId: message.messageId, text: message.text };
+}
+
 describe('messaging router', () => {
   beforeEach(async () => {
     h = await createHarness();
@@ -151,6 +181,25 @@ describe('messaging router', () => {
       const approved = await h.services.approvals.get(first.approval.id);
       assert.equal(approved.state, 'approved');
       const denied = await h.services.approvals.get(second.approval.id);
+      assert.equal(denied.state, 'denied');
+    });
+
+    it('never approves a write back whose list chat cut, but denies it', async () => {
+      const { approval, text } = await announcedWrite(h);
+      assert.match(text, /This list is cut here/);
+      assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
+      assert.doesNotMatch(text, /report-19/, 'the cut is at a line');
+
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const pending = await h.services.approvals.get(approval.id);
+      assert.equal(pending.state, 'pending');
+      assert.match(
+        groupTexts(h).at(-1) ?? '',
+        /Not decided: .*lists more files than a chat message shows/
+      );
+
+      await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
+      const denied = await h.services.approvals.get(approval.id);
       assert.equal(denied.state, 'denied');
     });
 
@@ -313,6 +362,13 @@ describe('messaging router', () => {
       await h.react({ from: PHONES.alice, messageId, emoji: '❤️' });
       await h.react({ from: PHONES.carol, messageId, emoji: '\u{1F44D}' });
       await h.react({ from: PHONES.stranger, messageId, emoji: '\u{1F44D}' });
+      const stored = await h.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'pending');
+    });
+
+    it('never approves a cut write back with a thumbs up', async () => {
+      const { approval, messageId } = await announcedWrite(h);
+      await h.react({ from: PHONES.alice, messageId, emoji: '\u{1F44D}' });
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
     });

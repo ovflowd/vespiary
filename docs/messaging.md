@@ -113,7 +113,9 @@ Vespiary checks each message in this order:
    `approve` permission for the approval's project (owners and approvers by default), only for a
    pending approval that has not expired, and only in the group unless `messaging.approvals.inDm`
    is on. To ignore reactions, set `messaging.approvals.reactions` off
-   (`vespiary messaging approvals --reactions off`).
+   (`vespiary messaging approvals --reactions off`). A file project's write back whose change list
+   is longer than the announcement shows can only be denied here: approve it on the dashboard or
+   with `vespiary approvals approve`, where the whole list can be read.
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project] confirm`,
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
