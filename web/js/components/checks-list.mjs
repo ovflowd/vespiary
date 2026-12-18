@@ -27,15 +27,21 @@ const STATUS_LOOKS = Object.freeze({
 
 /**
  * What a row offers to fix its check: a command with a copy button, or a
- * link.
+ * link. Every row's button reads "Copy", so its accessible name says which
+ * check's fix it copies.
  *
- * @param {{ action: CheckAction }} props - The action
+ * @param {{ action: CheckAction, name: string }} props - The action and the
+ * check's name
  * @returns {Markup} The action
  */
-const RowAction = ({ action }) =>
+const RowAction = ({ action, name }) =>
   'command' in action
     ? html`<div class="check-action">
-        <${CopyValue} value=${action.command} label="Copy" />
+        <${CopyValue}
+          value=${action.command}
+          label="Copy"
+          name=${`Copy fix for ${name}`}
+        />
       </div>`
     : html`<div class="check-action">
         <a href=${action.href}>${action.label}</a>
@@ -57,7 +63,7 @@ const CheckRow = ({ check }) => {
     <div class="check-body">
       <span class="check-name">${check.name}</span>
       ${check.message ? html`<span class="check-message">${check.message}</span>` : null}
-      ${check.action ? html`<${RowAction} action=${check.action} />` : null}
+      ${check.action ? html`<${RowAction} action=${check.action} name=${check.name} />` : null}
     </div>
   </li>`;
 };

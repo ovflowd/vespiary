@@ -107,13 +107,16 @@ export const SubmitButton = ({ busy, disabled, icon, children }) =>
   </button>`;
 
 /**
- * Copies a text to the clipboard and says so for a moment.
+ * Copies a text to the clipboard and says so for a moment. `name` is the
+ * accessible name when several buttons share one short label, so a screen
+ * reader hears which value each copies; it starts with the label, so a
+ * spoken command for the visible text still works.
  *
- * @param {{ text: string, label?: string }} props - What to copy and the button
- * text
+ * @param {{ text: string, label?: string, name?: string }} props - What to
+ * copy, the button text, and the accessible name when the text is not enough
  * @returns {Markup} The button
  */
-export const CopyButton = ({ text, label = 'Copy' }) => {
+export const CopyButton = ({ text, label = 'Copy', name }) => {
   const [copied, setCopied] = useState(false);
   /** Copies the text, or explains that the browser refused. */
   const copy = async () => {
@@ -135,6 +138,7 @@ export const CopyButton = ({ text, label = 'Copy' }) => {
     class="small"
     onClick=${copy}
     aria-live="polite"
+    aria-label=${name && !copied ? name : undefined}
   >
     <${Icon} name=${copied ? 'check' : 'copy'} />${copied ? 'Copied' : label}
   </button>`;
@@ -145,11 +149,13 @@ export const CopyButton = ({ text, label = 'Copy' }) => {
  * `link` shows a URL as a link that opens in a new tab, without handing the
  * page a window reference or this page's address.
  *
- * @param {{ value: string, label?: string, link?: boolean }} props - The
- * value, the button text, and whether the value is a link
+ * @param
+ * {{ value: string, label?: string, name?: string, link?: boolean }}
+ * props - The value, the button text, its accessible name when the text is
+ * not enough, and whether the value is a link
  * @returns {Markup} The value and its button
  */
-export const CopyValue = ({ value, label = 'Copy', link }) =>
+export const CopyValue = ({ value, label = 'Copy', name, link }) =>
   html`<div class="secret-once">
     ${
       link
@@ -161,7 +167,7 @@ export const CopyValue = ({ value, label = 'Copy', link }) =>
             >${value}</a
           >`
         : html`<code>${value}</code>`
-    }<${CopyButton} text=${value} label=${label} />
+    }<${CopyButton} text=${value} label=${label} name=${name} />
   </div>`;
 
 /**

@@ -11,6 +11,10 @@ Each release's notes are its section of this file (see
   an owner's page. The GitHub Actions pools' integration cards, with **Test**, stay under CI on
   the All section.
 
+- Each Copy button in a list of checks (Runners, Git → Checks) now tells a screen reader which
+  check's fix it copies, as in "Copy fix for polkit rule", instead of every one being named "Copy".
+  The visible label stays Copy.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
