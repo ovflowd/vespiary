@@ -429,7 +429,7 @@ for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
-message when `messaging.approvals.inDm` is on. The dashboard and its chat cards require the same
+message when `messaging.approvals.inDm` is on. Web chat cards link to the Approvals page, which requires the same
 `approve` permission for the project. CLI admins may decide through the same service.
 No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A

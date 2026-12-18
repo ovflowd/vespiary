@@ -8,6 +8,8 @@ import {
 import { internalNotifySchema } from './outbox.mjs';
 import { createSharedRunner } from './utils.mjs';
 
+const RECOVERY = 'messaging-outbox-recovery';
+
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -92,6 +94,37 @@ const announcesClosedApproval = async (deps, entry) => {
 };
 
 /**
+ * Retain undelivered legacy DMs for recovery, including on expiry.
+ * @param {Services} services - Store access
+ * @param {string} key - Outbox key
+ * @param {OutboxEntry} entry - Original entry
+ * @param {Set<string>} done - Successful deliveries including this attempt
+ */
+const finishEntry = async (services, key, entry, done) => {
+  // Migration 017 pins names without adding a role snapshot.
+  // A deleted or unreachable recipient must not count as a successful send.
+  const { message } = entry;
+  if (
+    message.dm &&
+    !message.recipientRoles &&
+    message.recipientIds?.some(
+      id => !done.has(`dm:${id}`) && !done.has(`web:${id}`)
+    )
+  ) {
+    await services.kv.set(
+      OUTBOX_NAMESPACE,
+      key,
+      { ...entry, done: [...done] },
+      { encrypt: true }
+    );
+    await services.kv.set(RECOVERY, key, 'audience');
+    return;
+  }
+
+  await services.kv.delete(OUTBOX_NAMESPACE, key);
+};
+
+/**
  * Delivers one outbox entry once it is due: it is deleted once fully delivered
  * (or no longer wanted), otherwise kept with a later retry.
  *
@@ -103,9 +136,10 @@ const announcesClosedApproval = async (deps, entry) => {
 const drainEntry = async (deps, key, entry) => {
   const { services, clock } = deps;
   const now = clock.now();
+  const done = new Set(entry.done);
 
   if (expired(deps, entry, now)) {
-    await services.kv.delete(OUTBOX_NAMESPACE, key);
+    await finishEntry(services, key, entry, done);
 
     return;
   }
@@ -117,16 +151,15 @@ const drainEntry = async (deps, key, entry) => {
   const closed = await announcesClosedApproval(deps, entry);
 
   if (closed) {
-    await services.kv.delete(OUTBOX_NAMESPACE, key);
+    await finishEntry(services, key, entry, done);
 
     return;
   }
 
-  const done = new Set(entry.done);
   const result = await deps.deliver(entry.message, done);
 
   if (!result.pending) {
-    await services.kv.delete(OUTBOX_NAMESPACE, key);
+    await finishEntry(services, key, entry, done);
 
     return;
   }
@@ -161,8 +194,7 @@ const drainOnce = async deps => {
       return;
     }
 
-    const recovery = 'messaging-outbox-recovery';
-    const held = await services.kv.get(recovery, key);
+    const held = await services.kv.get(RECOVERY, key);
     if (held) {
       continue;
     }
@@ -171,7 +203,7 @@ const drainOnce = async deps => {
     try {
       entry = await services.kv.get(OUTBOX_NAMESPACE, key);
     } catch {
-      await services.kv.set(recovery, key, 'unreadable');
+      await services.kv.set(RECOVERY, key, 'unreadable');
       continue;
     }
     if (entry === undefined) {
@@ -183,16 +215,17 @@ const drainOnce = async deps => {
       !Array.isArray(entry.done) ||
       !Number.isFinite(entry.createdAt)
     ) {
-      await services.kv.set(recovery, key, 'invalid');
+      await services.kv.set(RECOVERY, key, 'invalid');
       continue;
     }
     const message = parsed.data;
     if (
       !message.recipientIds ||
+      (message.dm && !message.recipientIds.length) ||
       (!message.recipientRoles && message.to.some(item => /role:/i.test(item)))
     ) {
       await services.kv.set(OUTBOX_NAMESPACE, key, entry, { encrypt: true });
-      await services.kv.set(recovery, key, 'audience');
+      await services.kv.set(RECOVERY, key, 'audience');
       continue;
     }
     await drainEntry(deps, key, { ...entry, message });

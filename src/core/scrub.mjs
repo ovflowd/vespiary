@@ -8,11 +8,11 @@ const JSON_SECRET =
 const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 
 /** `token <value>`, as GitHub's authorization header has it. */
-const TOKEN_HEADER = /\b(token)\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi;
+const TOKEN_HEADER = /\b(token|authorization)\s+[\w.~+/-][\w.~+/=-]{7,}/gi;
 
 /** `NAME=value` where the name looks like a credential's. */
 const SECRET_ASSIGNMENT =
-  /\b(\w*(?:token|secret|key|password|passwd|credential)\w*)=[^\s&;,]+/gi;
+  /\b(\w*(?:token|secret|key|password|passwd|credential|authorization|cookie)\w*)\s*=\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s&;,]+)/gi;
 
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
@@ -32,14 +32,14 @@ const KNOWN_TOKENS =
 export const scrubText = (text, max = Infinity) => {
   const clean = text
     .replaceAll(JSON_SECRET, '$1"[redacted]"')
+    .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]')
     .replaceAll(HEADER, '$1: $2[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')
     .replaceAll(TELEGRAM_BOT, '/bot[redacted]')
     .replaceAll(KNOWN_TOKENS, '[redacted]')
     .replaceAll(BEARER, '$1 [redacted]')
-    .replaceAll(TOKEN_HEADER, '$1 [redacted]')
-    .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');
+    .replaceAll(TOKEN_HEADER, '$1 [redacted]');
 
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 };

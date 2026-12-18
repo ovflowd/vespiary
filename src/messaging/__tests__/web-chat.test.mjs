@@ -317,6 +317,52 @@ describe('dashboard chat', () => {
     assert.equal(replies[0]?.requestId, request.id);
   });
 
+  it('drops a reply when another person aliases the deleted poster ID', async () => {
+    const poster = await signIn('DeletedPoster');
+    const request = await d.services.requests.post({
+      source: 'web',
+      personId: poster.id,
+      fromLabel: 'DeletedPoster',
+      text: 'Private question',
+    });
+    await d.services.people.remove(poster.id);
+    const other = await d.services.people.create({
+      name: 'OtherPoster',
+      aliases: [poster.id],
+    });
+    await d.services.requests.reply(request.id, 'Private reply', {
+      by: 'orchestrator',
+    });
+    await module.hub()?.sweepReplies();
+    const rows = await d.services.webChat.list(other.id);
+    assert.deepEqual(rows, []);
+    const waiting = await d.services.requests.undeliveredReplies();
+    assert.ok(!waiting.some(row => row.requestId === request.id));
+  });
+
+  it('refuses typed web decisions on another person’s approval', async () => {
+    const reviewer = await signIn('WebReviewer', { roles: ['owner'] });
+    const approval = await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'Check',
+      requestedBy: 'bot',
+    });
+    for (const answer of ['yes', '/deny']) {
+      const posted = await send(reviewer.headers, 'POST', '/messages', {
+        json: { text: `${answer} ${approval.ref}` },
+      });
+      assert.equal(posted.status, 201);
+      await threadUntil(
+        reviewer.id,
+        rows =>
+          rows.filter(row => row.text.includes('Open the Approvals page'))
+            .length === (answer === 'yes' ? 1 : 2)
+      );
+      const current = await d.services.approvals.get(approval.ref);
+      assert.equal(current.state, 'pending');
+    }
+  });
+
   it('is for dashboard sessions only, and for people who may ask', async () => {
     const anonymous = await send({}, 'GET', '/messages');
     assert.equal(anonymous.status, 401);

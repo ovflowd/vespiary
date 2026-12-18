@@ -40,7 +40,7 @@ describe('notifications', () => {
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
-    await notify(h, { kind: 'alert', text: 'disk almost full', to: ['all'] });
+    await notify(h, { kind: 'alert', text: 'disk almost full' });
     const [first, second] = groups(h);
     assert.deepEqual(first?.mentions, [
       { platformId: PHONES.bob, name: 'Bob' },
@@ -85,8 +85,17 @@ describe('notifications', () => {
       text: 'Which branch?',
       to: ['carol', 'bob'],
     });
-    assert.equal(dms(h).length, 1);
+    assert.deepEqual(
+      dms(h)
+        .map(dm => dm.to)
+        .toSorted(),
+      [PHONES.carol, PHONES.bob].toSorted()
+    );
+    for (const dm of dms(h)) {
+      assert.match(dm.text, /Which branch/);
+    }
     const [group] = groups(h);
+    assert.doesNotMatch(group?.text ?? '', /Which branch/);
     assert.match(group?.text ?? '', /Also sent to Carol as a private message/);
     assert.deepEqual(group?.mentions, [
       { platformId: PHONES.bob, name: 'Bob' },

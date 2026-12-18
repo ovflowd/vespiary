@@ -48,7 +48,7 @@ const personOf = async (services, personId) => {
   }
 
   try {
-    return await services.people.get(personId);
+    return await services.people.get(personId, { byId: true });
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       return null;
@@ -157,6 +157,9 @@ const deliver = async (deps, reply) => {
   }
 
   const person = await personOf(services, reply.personId);
+  if (reply.personId && !person) {
+    return 'drop';
+  }
   if (reply.source === 'web' && platform.platform !== 'web') {
     return 'later';
   }

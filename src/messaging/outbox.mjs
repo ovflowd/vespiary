@@ -83,7 +83,7 @@ export const prepareNotification = async (services, message) => {
       if (person) {
         named.add(person.id);
         ids.add(person.id);
-      } else if (!['all', 'none'].includes(selector)) {
+      } else {
         throw notFound('unknown notification recipient');
       }
     }

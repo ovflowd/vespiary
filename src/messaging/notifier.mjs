@@ -387,6 +387,14 @@ export const createNotifier = deps => ({
     const privately = await deliverToPreferrers(deps, delivery);
     const rest = delivery.people.filter(person => !privately.includes(person));
 
+    // A neutral group receipt cannot carry the question to the other addressees.
+    if (message.kind === 'question' && done.has('private-copy')) {
+      await deliverPrivately(deps, {
+        ...delivery,
+        people: rest.filter(person => !person.preferDm),
+      });
+    }
+
     for (const runtime of delivery.runtimes) {
       await sendToGroup(deps, { delivery, runtime, privately, rest });
     }

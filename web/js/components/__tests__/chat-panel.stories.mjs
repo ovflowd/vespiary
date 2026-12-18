@@ -19,7 +19,7 @@ import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
 import { WebChatCard } from '../chat/web-card.mjs';
-import { ConfirmHost, Modal } from '../dialog.mjs';
+import { Modal } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ChatFile, ChatMessage } from '../../types.d.ts' */
@@ -210,27 +210,20 @@ const REFUSED_FILES = [
 ];
 
 /**
- * Serves a pending approval and reflects decisions on the next read.
+ * Serves a pending approval.
  *
  * @returns {() => void} Puts the real fetch back
  */
 const fakeApprovals = () => {
   const real = globalThis.fetch;
 
-  let approval = PENDING_DEPLOY;
-  globalThis.fetch = async (input, init) => {
+  globalThis.fetch = async input => {
     const url = String(input);
     /** @type {unknown} */
     let body = { jobs: [] };
 
     if (url.includes('/approvals/')) {
-      if (init?.method === 'POST' && /R2DN\/(approve|deny)$/.test(url)) {
-        approval = {
-          ...approval,
-          state: url.endsWith('/approve') ? 'approved' : 'denied',
-        };
-      }
-      body = approval;
+      body = PENDING_DEPLOY;
     } else if (url.includes('/projects')) {
       body = { projects: [{ id: 'p_demo', name: 'acme-web' }] };
     }
@@ -317,44 +310,20 @@ export const PendingApproval = {
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
-export const ApproveNotification = {
+export const ReviewNotification = {
   ...PendingApproval,
-  decorators: [Story => html`<${Story} /><${ConfirmHost} />`],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const approve = await canvas.findByRole('button', { name: 'Approve R2DN' });
-    await userEvent.click(approve);
-    const dialog = await within(document.body).findByRole('dialog', {
-      name: 'Approve R2DN?',
+    const link = await canvas.findByRole('link', {
+      name: 'Review approval R2DN',
     });
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Approve' })
+    await expect(link).toHaveAttribute(
+      'href',
+      expect.stringContaining('/approvals?ref=R2DN')
     );
-    await canvas.findByText(/Approved by/);
-  },
-};
-
-/** @type {StoryObj<typeof ChatPanel>} */
-export const DenyNotification = {
-  ...PendingApproval,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const deny = await canvas.findByRole('button', { name: 'Deny R2DN' });
-    await userEvent.click(deny);
-    await canvas.findByText(/Denied by/);
-  },
-};
-
-/** @type {StoryObj<typeof ChatPanel>} */
-export const NotificationWithoutPermission = {
-  ...PendingApproval,
-  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    for (const name of ['Approve R2DN', 'Deny R2DN']) {
-      const button = await canvas.findByRole('button', { name });
-      await expect(button).toHaveAttribute('aria-disabled', 'true');
-    }
+    await expect(
+      canvas.queryByRole('button', { name: /^(Approve|Deny|Withdraw) R2DN/ })
+    ).toBeNull();
   },
 };
 

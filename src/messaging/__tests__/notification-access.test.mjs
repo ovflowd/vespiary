@@ -137,3 +137,77 @@ it('charges explicit app DMs, refunds failed sends and exempts alerts', async ()
   await h.hub.drainOutbox();
   assert.equal(h.sent().length, 3);
 });
+
+it('quarantines explicit legacy DMs without a pinned audience even after migration', async () => {
+  h = await createHarness();
+  const { kv, people } = h.services;
+  const gone = await people.create({ name: 'Gone' });
+  for (const key of ['empty', 'sealed', 'deleted']) {
+    await kv.set(
+      OUTBOX_NAMESPACE,
+      key,
+      {
+        createdAt: h.clock.now(),
+        attempts: 0,
+        retryAt: 0,
+        done: [],
+        message: {
+          text: 'legacy private',
+          dm: true,
+          to: [key === 'deleted' ? 'Gone' : 'Alice'],
+          ...(key === 'empty' ? { recipientIds: [] } : {}),
+        },
+      },
+      { encrypt: key === 'sealed' }
+    );
+  }
+  await backfill(h.store);
+  await people.remove(gone.id);
+  await h.hub.drainOutbox();
+  for (const key of ['empty', 'sealed', 'deleted']) {
+    const held = await kv.get('messaging-outbox-recovery', key);
+    assert.equal(held, 'audience');
+    const kept = await kv.get(OUTBOX_NAMESPACE, key);
+    assert.equal(kept.message.text, 'legacy private');
+  }
+  assert.deepEqual(h.sent(), []);
+});
+
+it('rejects unknown all and none selectors', async () => {
+  h = await createHarness();
+  for (const selector of ['all', 'none']) {
+    await assert.rejects(
+      enqueueNotification(h.services, { text: 'private', to: [selector] }),
+      { code: 'E_NOT_FOUND' }
+    );
+  }
+});
+
+it('scrubs spaced and quoted credentials before persistence and approval rendering', async () => {
+  h = await createHarness();
+  const text = `password = demo123 "token":"demo123" token abcdefghijklmnop authorization abcdefghijklmnop password="demo secret phrase" passwd = 'demo more words' tail`;
+  const leaked = /demo|secret phrase|more words|abcdefghijklmnop/;
+  const { id } = await enqueueNotification(
+    h.services,
+    { text, to: ['Alice'], dm: true },
+    { now: h.clock.now() }
+  );
+  const stored = await h.services.kv.get(OUTBOX_NAMESPACE, id);
+  assert.doesNotMatch(stored.message.text, leaked);
+  assert.match(stored.message.text, /tail/);
+  const approval = await h.services.approvals.create({
+    requestedBy: 'bot',
+    kind: 'command',
+    summary: 'Review',
+    detail: { command: text },
+  });
+  assert.doesNotMatch(JSON.stringify(approval.detail), leaked);
+  await h.settle();
+  const rendered = h
+    .sent()
+    .filter(item => item.type === 'group')
+    .map(item => item.text)
+    .join('');
+  assert.match(rendered, /tail/);
+  assert.doesNotMatch(rendered, leaked);
+});
