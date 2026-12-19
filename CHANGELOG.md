@@ -500,6 +500,9 @@ Each release's notes are its section of this file (see
 - Nodes now shows the Tunnel endpoint, connections, traffic and a link to Tunnel settings
   before the first satellite joins. Run `vespiary nodes tunnel` for the same overview.
 
+- Web chat slides in between navigation and the page and remembers whether you left it
+  open. Below 760 pixels it fills the screen.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

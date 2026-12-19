@@ -1,4 +1,4 @@
-import { chatAvailable, chatOpen } from '../../lib/chat.mjs';
+import { chatAvailable, toggleChat } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
@@ -32,7 +32,7 @@ export const WebChatCard = () => {
             <button
               type="button"
               onClick=${() => {
-                chatOpen.value = true;
+                toggleChat(true);
               }}
             >
               <${Icon} name="chat" />Open chat
