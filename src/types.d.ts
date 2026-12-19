@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 
-import type { ApiServer } from '#api/types.d.ts';
+import type { ApiServer, RouteContext } from '#api/types.d.ts';
 import type { BootstrapConfig } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Clock, Paths, Secrets } from '#core/types.d.ts';
@@ -46,7 +46,7 @@ export interface Module {
    */
   stop?(): Promise<void>;
   /** Mounted under /api/v1. */
-  routes?(app: FastifyInstance, ctx: ModuleContext): Promise<void>;
+  routes?(app: FastifyInstance, ctx: RouteContext): Promise<void>;
   /** Mounted at / (dashboard, /mcp, /metrics). */
   rootRoutes?(app: FastifyInstance, ctx: ModuleContext): Promise<void>;
 }

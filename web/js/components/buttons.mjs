@@ -115,7 +115,7 @@ export const SubmitButton = ({ busy, disabled, icon, children }) =>
  * Copies a text to the clipboard, and says for a moment that it did. When the
  * browser refuses, a toast says to copy it by hand.
  *
- * @param {string} text - What to copy
+ * @param {string | (() => string)} text - What to copy
  * @returns {[boolean, () => Promise<void>]} Whether it was just copied, and
  * the copy
  */
@@ -124,7 +124,9 @@ const useCopy = text => {
   /** Copies the text, or explains that the browser refused. */
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(
+        typeof text === 'function' ? text() : text
+      );
       setCopied(true);
       setTimeout(() => setCopied(false), COPIED_MS);
     } catch {
@@ -147,7 +149,7 @@ const useCopy = text => {
  * icon, with the label in a tooltip and as the name, for a value set in a
  * line of text.
  *
- * @param {{ text: string, label?: string, name?: string, compact?: boolean }}
+ * @param {{ text: string | (() => string), label?: string, name?: string, compact?: boolean }}
  * props - What to copy, the button text, the accessible name when the text
  * is not enough, and whether to show the icon alone
  * @returns {Markup} The button

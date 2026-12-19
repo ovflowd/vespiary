@@ -176,11 +176,12 @@ const lookup = async ({ store, clock }, idHash) => {
  * @param {string} idHash - The session id's SHA-256, hex
  * @returns {Promise<boolean>} Whether the session existed
  */
-const revokeByHash = async ({ store }, idHash) => {
+const revokeByHash = async ({ store, events }, idHash) => {
   const result = await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [
     idHash,
   ]);
 
+  events.revoke(`session:${idHash}`);
   return result.changes > 0;
 };
 
@@ -200,8 +201,9 @@ const revoke = (deps, sessionId) =>
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<number>} How many sessions ended
  */
-const revokeAll = async ({ store }) => {
+const revokeAll = async ({ store, events }) => {
   const result = await store.run('DELETE FROM web_sessions');
+  events.revoke('sessions');
 
   return result.changes;
 };

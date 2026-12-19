@@ -40,7 +40,7 @@ const registerRoutes = async (app, { ctx, modules, streams }) => {
       await registerCoreRoutes(api, { ...ctx, streams });
 
       for (const module of modules) {
-        await module.routes?.(api, ctx);
+        await module.routes?.(api, { ...ctx, streams });
       }
     },
     { prefix: '/api/v1' }

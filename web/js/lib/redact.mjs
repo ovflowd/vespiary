@@ -70,6 +70,25 @@ const MASK = 1;
 const REMOVE = 2;
 const USERINFO = 3;
 
+/**
+ * @param {string} text - Unmodified input view
+ * @param {number} start - Value offset
+ * @param {number} covered - End of the preceding mask
+ * @param {boolean} pane - Match shell assignments across rows
+ * @returns {number} End of the assignment to mask
+ */
+const assignmentEnd = (text, start, covered, pane) => {
+  // Nested unquoted keys share a suffix. Visit and mark it only once.
+  let end = Math.max(covered, valueEnd(text, start));
+  if (pane && start >= covered) {
+    end = Math.max(end, shellWord(text, start).end);
+  }
+  while (end < text.length && !/\s/u.test(text[end])) {
+    end++;
+  }
+  return end;
+};
+
 /** @param {string} text - Unmodified input view
  * @param {Uint8Array} spans - Per-character union
  */
@@ -192,6 +211,24 @@ const shellHeaders = (text, spans) => {
 };
 
 const cookiePair = /[ \t]+[^\s;=]+=[^\s]*/y;
+const option =
+  /--(?:password|passwd|token|secret|api-key|apikey|auth|bearer|authorization|cookie|key)\b(?:[ \t]*=[ \t]*|\s+)/gi;
+
+/**
+ * @param {string} text - Printable command
+ * @param {Uint8Array} spans - Per-character union
+ */
+const shellOptions = (text, spans) => {
+  let covered = 0;
+  for (const match of text.matchAll(option)) {
+    const start = match.index + match[0].length;
+    if (start >= covered) {
+      covered = shellWord(text, start).end;
+      spans.fill(MASK, start, covered);
+    }
+  }
+};
+
 const schemeValue =
   /(?:bearer|basic|token|digest|negotiate|ntlm|oauth2?|apikey|aws4-hmac-sha256)[ \t]+[^\s&;,]+/iy;
 
@@ -252,8 +289,9 @@ const sensitiveAssignment = (key, separator) =>
 /** @param {string} text - Unmodified input view
  * @param {Uint8Array} spans - Per-character union
  * @param {Uint8Array} removed - URL delimiters
+ * @param {boolean} pane - Match shell assignments across rows
  */
-const assignments = (text, spans, removed) => {
+const assignments = (text, spans, removed, pane) => {
   const keys = /\b([\w-]+)(?:["']?[ \t]*([=:])[ \t]*)?/g;
   let covered = 0;
   for (const match of text.matchAll(keys)) {
@@ -272,12 +310,7 @@ const assignments = (text, spans, removed) => {
       spans.fill(MASK, start, quoted);
       continue;
     }
-    let end = valueEnd(text, start);
-    // Nested unquoted keys share a suffix. Visit and mark it only once.
-    end = Math.max(end, covered);
-    while (end < text.length && !/\s/u.test(text[end])) {
-      end++;
-    }
+    let end = assignmentEnd(text, start, covered, pane);
     if (header && /^cookie$/i.test(key)) {
       cookiePair.lastIndex = end;
       while (text[end - 1] === ';' && cookiePair.test(text)) {
@@ -302,14 +335,16 @@ const credentials = [
 /**
  * Each rule sees the same text. A dense span union avoids sorting matches.
  * @param {string} text - Input view
+ * @param {boolean} pane - Match shell assignments across rows
  * @returns {Uint8Array} Rendering action at each offset
  */
-const collect = text => {
+const collect = (text, pane) => {
   const spans = new Uint8Array(text.length);
   const removed = new Uint8Array(text.length);
   urls(text, removed);
   shellHeaders(text, spans);
-  assignments(text, spans, removed);
+  shellOptions(text, spans);
+  assignments(text, spans, removed, pane);
   for (const match of text.matchAll(known)) {
     spans.fill(MASK, match.index, match.index + match[0].length);
   }
@@ -349,15 +384,16 @@ export const awaitsCredential = line =>
 /**
  * Union the original and terminal-cleaned matches before emitting any text.
  * @param {unknown} value - Provider or log text
+ * @param {{pane?: boolean}} [options] - Scan terminal rows together
  * @returns {string} Redacted text
  */
-export const redactText = value => {
+export const redactText = (value, { pane = false } = {}) => {
   if (typeof value !== 'string') {
     return '';
   }
   const { text, offsets } = printableText(value);
-  const spans = collect(text);
-  const raw = offsets && collect(value);
+  const spans = collect(text, pane);
+  const raw = offsets && collect(value, pane);
   let result = '';
   let masked = false;
   let line = '';
@@ -366,7 +402,7 @@ export const redactText = value => {
     if (action === REMOVE) {
       continue;
     }
-    if (action === MASK) {
+    if (action === MASK && text[i] !== '\n') {
       if (!masked) {
         line += '[redacted]';
       }

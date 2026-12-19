@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { parseSse } from '#cli/sse.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -127,6 +128,103 @@ describe('orchestrator module routes', () => {
     ]);
   });
 
+  it('masks manual and CLI snapshots at both route prefixes', async () => {
+    const original = tmux.state.pane;
+    tmux.state.pane = "--password hunter42\nTOKEN='first\nsecond'";
+    try {
+      for (const prefix of ['orchestrator', 'orchestrators/main']) {
+        const response = await daemon.adminFetch(`/api/v1/${prefix}/pane`);
+        assert.equal(response.status, 200);
+        const body = await response.text();
+        assert.match(body, /\[redacted\]/);
+        assert.doesNotMatch(body, /hunter42|first|second/);
+      }
+    } finally {
+      tmux.state.pane = original;
+    }
+  });
+
+  it('streams masked ANSI output and only replaces the changed tail', async () => {
+    const { token, id } = await daemon.services.tokens.create({
+      label: 'pane',
+      role: 'admin',
+    });
+    const original = tmux.state.pane;
+    tmux.state.pane = '\x1b[32mClaude\x1b[0m\nTOKEN=hidden';
+    const controller = new AbortController();
+    try {
+      const response = await daemon.httpFetch(
+        '/api/v1/orchestrators/main/pane/stream',
+        {
+          token,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(6000),
+          ]),
+        }
+      );
+      assert.equal(response.status, 200);
+      assert.ok(response.body);
+      const events = parseSse(response.body);
+      const first = await events.next();
+      assert.deepEqual(JSON.parse(first.value.data), {
+        mode: 'tmux',
+        columns: 132,
+        keep: 0,
+        lines: ['\x1b[32mClaude\x1b[0m', 'TOKEN=[redacted]'],
+      });
+      tmux.state.pane = '\x1b[32mClaude\x1b[0m\nReady';
+      const next = await events.next();
+      assert.deepEqual(JSON.parse(next.value.data), {
+        mode: 'tmux',
+        columns: 132,
+        keep: 1,
+        lines: ['Ready'],
+      });
+      await daemon.services.tokens.revoke(id);
+      tmux.state.pane = 'after revocation';
+      const closed = await events.next();
+      assert.equal(closed.done, true);
+    } finally {
+      controller.abort();
+      tmux.state.pane = original;
+    }
+  });
+
+  it('shares the per-principal limit across pane route prefixes', async () => {
+    const { token } = await daemon.services.tokens.create({
+      label: 'consoles',
+      role: 'admin',
+    });
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(6000),
+    ]);
+    try {
+      for (const prefix of [
+        'orchestrator',
+        'orchestrators/main',
+        'orchestrator',
+      ]) {
+        const response = await daemon.httpFetch(
+          `/api/v1/${prefix}/pane/stream`,
+          { token, signal }
+        );
+        assert.equal(response.status, 200);
+      }
+      const refused = await daemon.httpFetch(
+        '/api/v1/orchestrators/main/pane/stream',
+        { token, signal }
+      );
+      assert.equal(refused.status, 429);
+      const message = await refused.text();
+      assert.match(message, /Too many live console streams/);
+    } finally {
+      controller.abort();
+    }
+  });
+
   it('refuses to type into a dialog and validates the body', async () => {
     tmux.state.pane = DIALOG_PANE;
     const blocked = await post('/orchestrator/nudge', {});
@@ -156,6 +254,10 @@ describe('orchestrator module routes', () => {
       token: observerToken,
     });
     assert.equal(pane.status, 403);
+    const stream = await daemon.httpFetch('/api/v1/orchestrator/pane/stream', {
+      token: observerToken,
+    });
+    assert.equal(stream.status, 403);
     const start = await daemon.httpFetch('/api/v1/orchestrator/start', {
       method: 'POST',
       token: observerToken,

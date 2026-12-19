@@ -68,15 +68,19 @@ const readPaneState = async (run, pane) => {
       '-p',
       '-t',
       pane,
-      '#{pane_dead} #{pane_dead_status}',
+      '#{pane_width} #{pane_dead} #{pane_dead_status}',
     ]);
   } catch {
     return null;
   }
 
-  const [dead, status] = text.trim().split(' ');
+  const [width, dead, status] = text.trim().split(' ');
 
-  return { dead: dead === '1', exitStatus: status ? Number(status) : null };
+  return {
+    columns: Number(width),
+    dead: dead === '1',
+    exitStatus: status ? Number(status) : null,
+  };
 };
 
 /**
@@ -181,11 +185,20 @@ export const createTmux = (options = {}) => {
     /**
      * The pane's text.
      *
-     * @param {{ lines?: number }} [options] - How many lines of history
+     * @param {{ lines?: number, ansi?: boolean }} [options] - How many lines of history
      * @returns {Promise<string>} The snapshot
      */
-    capture: ({ lines = PANE_LINES } = {}) =>
-      run(['capture-pane', '-p', '-J', '-t', pane, '-S', `-${lines}`]),
+    capture: ({ lines = PANE_LINES, ansi = false } = {}) =>
+      run([
+        'capture-pane',
+        '-p',
+        '-J',
+        ...(ansi ? ['-e'] : []),
+        '-t',
+        pane,
+        '-S',
+        `-${lines}`,
+      ]),
 
     /**
      * Types text as is, without pressing Enter.

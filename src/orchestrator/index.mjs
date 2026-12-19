@@ -340,7 +340,7 @@ export const createOrchestratorModule = (options = {}) => {
      * exist.
      *
      * @param {FastifyInstance} app - The API server
-     * @param {ModuleContext} ctx - The module context
+     * @param {import('#api/types.d.ts').RouteContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {

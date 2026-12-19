@@ -1049,6 +1049,8 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(h.tmux.sessions.length, 0);
     const pane = await h.orchestrator.pane();
     assert.match(pane.text, /^prompt: AUTOMATIC RESUME/);
+    assert.match(pane.text, /--password \[redacted\]/);
+    assert.doesNotMatch(pane.text, /hunter42/);
     assert.match(pane.text, /\[tool list_requests\]/);
     assert.match(
       pane.text,
@@ -1536,7 +1538,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     Object.assign(h.tmux.state, {
       dead: true,
       exitStatus: 1,
-      pane: 'Invalid API key · run /login\n\nPane is dead\n',
+      pane: 'Invalid API key · run /login\n--password hunter42\n\nPane is dead\n',
     });
     h.clock.advance(5000);
     await h.orchestrator.tick();
@@ -1545,7 +1547,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.equal(status.active, true);
     assert.equal(
       status.error,
-      'the session exited right after it started with status 1: Invalid API key · run /login'
+      'the session exited right after it started with status 1: Invalid API key · run /login | --password [redacted]'
     );
     assert.equal(
       h.tmux.state.alive,
@@ -1554,6 +1556,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     );
     const pane = await h.orchestrator.pane();
     assert.match(pane.text, /Invalid API key/);
+    assert.doesNotMatch(pane.text, /hunter42/);
   });
 
   it("reads the chat view of an ended session with that session's provider", async () => {

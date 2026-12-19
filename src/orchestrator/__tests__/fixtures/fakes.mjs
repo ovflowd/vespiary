@@ -60,7 +60,11 @@ export function createFakeTmux() {
     },
     async paneState() {
       return state.alive
-        ? { dead: state.dead, exitStatus: state.dead ? state.exitStatus : null }
+        ? {
+            columns: 132,
+            dead: state.dead,
+            exitStatus: state.dead ? state.exitStatus : null,
+          }
         : null;
     },
     async newSession({ cwd, argv }) {
@@ -222,6 +226,7 @@ process.stdin.on("end", () => {
   const out = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
   out({ type: "session", sessionId: "sess-" + (process.argv[1] || "new") });
   out({ type: "text", text: "prompt: " + input.split("\\n")[0] });
+  out({ type: "text", text: "--password hunter42" });
   out({ type: "tool", name: "list_requests" });
   out({ type: "text", text: "env: " + Object.keys(process.env).filter((name) => /^(VESPIARY_|FAKE_|SECRET)/.test(name)).sort().join(",") });
   out({ type: "usage", usage: { scope: "total", entries: [{ model: "fake-1", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, costUsd: 0.01 }] } });

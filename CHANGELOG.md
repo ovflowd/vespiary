@@ -553,6 +553,10 @@ Each release's notes are its section of this file (see
 - Job transcripts now show compact command summaries. Expand a row to copy the full command
   or reveal long output without scrolling inside a second box.
 
+- Follow the orchestrator in a read-only colour console with scrollback, adjustable text
+  and fullscreen viewing. The server masks credentials in snapshots and live output,
+  shares captures, limits concurrent readers and stops streams when admin access ends.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

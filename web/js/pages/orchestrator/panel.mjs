@@ -113,7 +113,7 @@ const OwnerPanel = ({ item, fleet, board }) => {
       <//>
     </div>
     <${BoardCard} id=${id} board=${board} />
-    <${PaneSnapshot} id=${id} attach=${item.attach} />
+    <${PaneSnapshot} key=${id} id=${id} attach=${item.attach} />
     <${NudgeDialog}
       id=${id}
       open=${nudging}
