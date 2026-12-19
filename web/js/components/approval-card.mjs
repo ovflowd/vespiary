@@ -1,6 +1,8 @@
 import {
   actorOf,
   approvalEffect,
+  decidedWhere,
+  DECISIONS,
   decisionText,
   kindLabel,
   stateLabel,
@@ -24,6 +26,7 @@ import { Markdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { Badge, StateBadge, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 
@@ -90,7 +93,11 @@ const AskedBy = ({ approval }) => {
   const who = actorOf(approval.requestedBy);
 
   return html`Asked by
-    <strong title=${approval.requestedBy}>${who.name}</strong
+    <strong title=${approval.requestedBy}
+      ><${UserLink}
+        personId=${approval.requesterPersonId}
+        actor=${approval.requestedBy}
+        name=${who.name} /></strong
     >${who.role ? ` (${who.role})` : ''} ·
     <${Time} at=${approval.createdAt} />`;
 };
@@ -140,6 +147,17 @@ const Asked = ({ approval, write }) => {
  */
 const Facts = ({ approval, facts }) => {
   const { job, projectName, nodeName } = facts;
+  const verb = DECISIONS[approval.state];
+  const via = decidedWhere(approval);
+  const decision = verb
+    ? html`${verb} by
+        <${UserLink}
+          personId=${approval.deciderPersonId}
+          actor=${approval.decidedBy}
+          name=${actorOf(approval.decidedBy).name}
+          via=${approval.decidedVia}
+        />${via ? ` via ${via}` : ''}`
+    : decisionText(approval);
   const jobLink = approval.jobId
     ? html`<a href=${href(jobPath(approval.jobId))}
         >${job?.title ?? html`<code>${approval.jobId}</code>`}</a
@@ -156,7 +174,7 @@ const Facts = ({ approval, facts }) => {
             >${dateTime(approval.expiresAt)}, then it counts as denied<//
           >`
         : html`<${Entry} term="Decision"
-            >${decisionText(approval)} · <${Time} at=${approval.decidedAt}
+            >${decision} · <${Time} at=${approval.decidedAt}
           /><//>`
     }
   <//>`;

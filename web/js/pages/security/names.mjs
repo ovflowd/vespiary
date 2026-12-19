@@ -1,8 +1,10 @@
 import { ProjectLink } from '../../components/project-link.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { usePeople } from '../../lib/people.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -22,7 +24,6 @@ const SOURCES = [
   ['j_', signal => api.get('/jobs?limit=200', { signal }), 'jobs', 'title'],
   ['ga_', signal => api.get('/git/accounts', { signal }), 'accounts', 'label'],
   ['p_', signal => api.get('/projects', { signal }), 'projects', 'name'],
-  ['pe_', signal => api.get('/people', { signal }), 'people', 'name'],
   ['t_', signal => api.get('/tokens?all=1', { signal }), 'tokens', 'label'],
 ];
 
@@ -84,11 +85,19 @@ const FIELDS = new Map([
  * Token and passkey actors contain arbitrary labels, even on agent calls.
  *
  * @param {string} value - Actor or approver
+ * @param {string} [action] - Terms receipts also recorded bare person ids
+ * @param {string} [personId] - Authenticated actor behind a label
  * @returns {string | null} Typed principal id
  */
-export const actorId = value => {
-  if (typeof value !== 'string') {
+export const actorId = (value, action, personId) => {
+  if (typeof value !== 'string' || value.startsWith('token:')) {
     return null;
+  }
+  const person =
+    checked(personId, 'pe') ??
+    (action === 'integration.terms' && checked(value, 'pe'));
+  if (person) {
+    return person;
   }
   const match = /^(job|person):(.+)$/.exec(value);
   return match ? checked(match[2], ACTORS.get(match[1])) : null;
@@ -149,6 +158,7 @@ export const dataId = (key, value, action) => {
  * @returns {Names} Labels and visible projects by id
  */
 export const useNames = ids => {
+  const people = usePeople(ids.some(id => id?.startsWith('pe_')));
   const sources = SOURCES.filter(([prefix]) =>
     ids.some(id => id?.startsWith(prefix))
   );
@@ -172,7 +182,16 @@ export const useNames = ids => {
     },
     [sources.map(source => source[0]).join()]
   );
-  return names.data ?? new Map();
+  const result = Object.assign(new Map(names.data), {
+    projects: names.data?.projects,
+  });
+  for (const id of ids) {
+    const person = id && people?.get(id);
+    if (person) {
+      result.set(person.id, person.name);
+    }
+  }
+  return result;
 };
 
 const KINDS = new Map([
@@ -195,12 +214,29 @@ export const referenceName = (id, names) =>
   id ? names.get(id) || KINDS.get(id.slice(0, id.indexOf('_'))) : undefined;
 
 /**
- * Link a job, request or Git account while retaining the original reference.
+ * @param {string} id - Validated reference id
+ * @returns {string|undefined} Destination of a record link
+ */
+const referencePath = id => {
+  if (id.startsWith('j_')) {
+    return jobPath(id);
+  }
+  if (id.startsWith('ga_')) {
+    return '/integrations/git';
+  }
+  if (id.startsWith('r_')) {
+    return `/requests/${encodeURIComponent(id)}`;
+  }
+  return undefined;
+};
+
+/**
+ * Link a known record while retaining the original reference.
  *
- * @param {{value: string | null, id: string | null, names: Names, evidence?: boolean}} props - A reference and its lookup table
+ * @param {{value: string | null, id: string | null, names: Names, evidence?: boolean, via?:string}} props - A reference and its lookup table
  * @returns {Markup} The name or original text
  */
-export const Reference = ({ value, id, names, evidence }) => {
+export const Reference = ({ value, id, names, evidence, via }) => {
   if (!value) {
     return DASH;
   }
@@ -208,18 +244,18 @@ export const Reference = ({ value, id, names, evidence }) => {
     return value;
   }
   const name = referenceName(id, names);
-  let path;
-  if (id.startsWith('j_')) {
-    path = jobPath(id);
-  } else if (id.startsWith('ga_')) {
-    path = '/integrations/git';
-  } else if (id.startsWith('r_')) {
-    path = `/requests/${encodeURIComponent(id)}`;
-  }
+  const path = referencePath(id);
 
   /** @type {Markup} */
   let label = name ?? value;
-  if (path) {
+  if (id.startsWith('pe_')) {
+    label = html`<${UserLink}
+      personId=${id}
+      name=${via && !names.has(id) ? value : label}
+      actor=${via ? value : null}
+      via=${via}
+    />`;
+  } else if (path) {
     label = html`<a href=${href(path)}>${label}</a>`;
   } else if (id.startsWith('p_')) {
     label = html`<${ProjectLink}

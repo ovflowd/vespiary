@@ -62,7 +62,7 @@ for (const driver of DRIVERS) {
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 16), [
+      assert.deepEqual(first.slice(review + 1, review + 17), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
@@ -78,6 +78,7 @@ for (const driver of DRIVERS) {
         '029_effort',
         '030_audit_publication',
         '031_chat_projects',
+        '032_actor_people',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -85,6 +86,22 @@ for (const driver of DRIVERS) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
         assert.equal(row?.n, 0, table);
       }
+    });
+
+    it('adds actor links after audit publication and chat projects', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const previous = await migrate(store, {
+        migrations: MIGRATIONS.slice(0, 31),
+      });
+      assert.deepEqual(previous.slice(-2), [
+        '030_audit_publication',
+        '031_chat_projects',
+      ]);
+      const applied = await migrate(store);
+      assert.equal(applied[0], '032_actor_people');
+      await store.all('SELECT publication, actor_person_id FROM audit');
+      await store.all('SELECT decider_person_id FROM approvals');
     });
 
     it('upgrades the serial queue schema with the account migrations in order', async () => {

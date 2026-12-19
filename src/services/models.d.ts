@@ -38,6 +38,7 @@ export interface Job {
   attempts: number;
   maxAttempts: number;
   createdBy: string;
+  requesterPersonId?: string;
   createdAt: number;
   updatedAt: number;
   startedAt: number | null;
@@ -209,6 +210,8 @@ export interface Approval {
   summary: string;
   detail: Record<string, unknown>;
   requestedBy: string;
+  requesterPersonId?: string;
+  deciderPersonId?: string;
   sessionId: string | null;
   jobId: string | null;
   state: 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled';
@@ -367,6 +370,7 @@ export interface UsageQuery {
 }
 
 export interface AuditEntry {
+  actorPersonId?: string;
   id: string;
   at: number;
   actor: string;

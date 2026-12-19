@@ -3,6 +3,7 @@ import { href, jobPath } from '../lib/router.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Card, Empty } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /**
  * Render reference text literally, including markdown and links.
@@ -17,8 +18,8 @@ export const MemoryList = ({ projects = [], items, editable, edit, change }) =>
               <div class="stack">
                 <div class="row between small muted">
                   <span
-                    >${item.pinned ? 'Pinned · ' : ''}${item.source} ·
-                    ${item.status}</span
+                    >${item.pinned ? 'Pinned · ' : ''}${item.source}${item.author ? html` by <${UserLink} actor=${item.author} via="web" />` : null}
+                    · ${item.status}</span
                   >
                   <${Tooltip} content=${`Used in ${item.uses} jobs`}
                     ><span tabindex="0">${item.uses} jobs</span><//

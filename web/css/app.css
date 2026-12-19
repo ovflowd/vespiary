@@ -385,6 +385,18 @@ hr {
     justify-content: center;
   }
 }
+.user-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.user-link:not(.footer-who) .avatar {
+  width: 1.65em;
+  height: 1.65em;
+  font-size: 0.8em;
+}
 .footer-who,
 button.footer-who,
 button.footer-who:hover {

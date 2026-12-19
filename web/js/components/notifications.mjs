@@ -18,9 +18,10 @@ import { ProjectLink } from './project-link.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { pendingReviews, reviewExisting } from './terms.mjs';
 import { ErrorNotice } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,projectId?:string,read:boolean,account?:any,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,requestedBy?:string,requesterPersonId?:string,projectId?:string,read:boolean,account?:any,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 export const notificationTotals = observable({ count: 0, critical: 0 });
@@ -96,7 +97,7 @@ const timing = row =>
  */
 const details = (row, project) =>
   html`<p class="small muted">
-    ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectId} onClick=${toggle} /> · `}${row.detail}${timing(row)}
+    ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectId} onClick=${toggle} /> · `}${row.detail}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} onClick=${toggle} />` : null}${timing(row)}
   </p>`;
 
 /**

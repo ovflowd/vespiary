@@ -4,6 +4,7 @@ import { ActionButton, CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -108,10 +109,7 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
         class="security-name"
         title=${session.person?.id ? `${name} (${session.person.id})` : name}
       >
-        <span class="avatar" aria-hidden="true"
-          >${Array.from(name)[0]?.toUpperCase()}</span
-        >
-        <strong class="truncate">${name}</strong>
+        <${UserLink} personId=${session.person?.id} name=${name} via="web" />
         ${session.current && html`<${Badge} plain tone="info" title="this browser">this browser<//>`}
       </div>
     </th>

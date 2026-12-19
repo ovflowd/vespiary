@@ -33,6 +33,14 @@ import {
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
+ * Keep recorded actors separate from people named in the action's data.
+ * @param {any} entry - Audit row
+ * @returns {string|null} Stable identity, if recorded
+ */
+const auditActorId = entry =>
+  actorId(entry.actor, entry.action, entry.actorPersonId);
+
+/**
  * What the details of an entry say before its data: who did it, through
  * which surface, when, and to what.
  *
@@ -44,8 +52,9 @@ const EntryFacts = ({ entry, names }) =>
     <${Entry} term="Actor">
       <${Reference}
         evidence
-        id=${actorId(entry.actor)}
+        id=${auditActorId(entry)}
         value=${entry.actor}
+        via=${entry.via}
         names=${names}
       />
       <span class="muted">via ${entry.via}</span>
@@ -73,8 +82,9 @@ const AuditRow = ({ entry, names }) =>
     </td>
     <td data-label="Who" class="small">
       <${Reference}
-        id=${actorId(entry.actor)}
+        id=${auditActorId(entry)}
         value=${entry.actor}
+        via=${entry.via}
         names=${names}
       />
       <div class="muted">${entry.via}</div>
@@ -244,7 +254,7 @@ const AuditHistory = ({ query: key, restart }) => {
 export const AuditTable = ({ entries, busy, paging }) => {
   const names = useNames(
     entries.flatMap(entry => [
-      actorId(entry.actor),
+      auditActorId(entry),
       targetId(entry),
       ...Object.entries(entry.data ?? {}).map(([key, value]) =>
         dataId(key, value, entry.action)

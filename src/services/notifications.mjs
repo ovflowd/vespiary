@@ -74,6 +74,28 @@ const collect = async fetch => {
 };
 
 /**
+ * Attribute pending approvals in the owner's inbox.
+ * @param {import('./types.d.ts').Approval} a - A visible approval
+ * @param {boolean} admin - Whether the caller can open People
+ * @returns {Item} The notice
+ */
+const approvalNotice = (a, admin) => {
+  const row = item('approval', a.id, [
+    a.summary,
+    a.kind,
+    a.createdAt,
+    `/approvals?ref=${encodeURIComponent(a.ref)}`,
+    'warning',
+    a.ref,
+  ]);
+  if (admin) {
+    row.requestedBy = a.requestedBy;
+    row.requesterPersonId = a.requesterPersonId;
+  }
+  return row;
+};
+
+/**
  * Apply visibility before merging, ordering or counting.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
@@ -93,16 +115,7 @@ const derive = async (s, scope, now) => {
   ]);
   const rows = approvals
     .filter(a => a.expiresAt > now)
-    .map(a =>
-      item('approval', a.id, [
-        a.summary,
-        a.kind,
-        a.createdAt,
-        `/approvals?ref=${encodeURIComponent(a.ref)}`,
-        'warning',
-        a.ref,
-      ])
-    );
+    .map(a => approvalNotice(a, scope.admin));
   for (const r of requests) {
     rows.push(
       item('request', r.id, [

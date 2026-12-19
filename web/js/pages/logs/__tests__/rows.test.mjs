@@ -375,7 +375,23 @@ describe('log messages', () => {
       subject: null,
       data: {},
     });
-    assert.equal(toRow(login, labels).description, 'Person “Robin” signed in');
+    const result = toRow(login, labels);
+    assert.equal(result.description, 'Person “Robin” signed in');
+    assert.deepEqual(result.parts?.[0], {
+      text: 'Person “Robin”',
+      personId: person,
+      actor: `person:${person}`,
+      via: 'api',
+    });
+    const terms = entry({
+      ...login,
+      type: 'integration.terms',
+      actor: { name: person, via: 'web' },
+    });
+    assert.ok(references(terms).includes(person));
+    assert.ok(
+      !references(entry({ ...terms, type: 'auth.login' })).includes(person)
+    );
     for (const kind of ['passkey', 'token']) {
       const record = entry({
         ...login,

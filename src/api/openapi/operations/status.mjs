@@ -48,7 +48,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'List personal notifications and action counts',
     description:
-      'Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.',
+      'Admins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.',
     roles: READ,
     projects: 'scoped',
     query: notificationQuery,
@@ -126,7 +126,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, most recently published first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },
@@ -156,7 +156,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the log',
     description:
-      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.',
+      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.',
     roles: READ,
     projects: 'scoped',
     query: logsQuery(DOCS_CLOCK),

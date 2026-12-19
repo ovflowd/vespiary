@@ -69,6 +69,7 @@ export const toJob = row => ({
   attempts: Number(row.attempts),
   maxAttempts: Number(row.max_attempts),
   createdBy: row.created_by,
+  ...(row.requester_id && { requesterPersonId: row.requester_id }),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
   startedAt: num(row.started_at),

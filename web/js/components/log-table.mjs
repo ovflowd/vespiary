@@ -3,10 +3,11 @@ import { navigate } from '../lib/router.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
 import { DataTable, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-/** @typedef {string | {text:string, href:string} | {text:string,href?:never,project:import('./project-link.mjs').Project}} Part */
+/** @typedef {string | {text:string, href:string} | {text:string,personId:string,href?:never,actor?:string,via?:string} | {text:string,href?:never,project:import('./project-link.mjs').Project}} Part */
 
 /**
  * One line of the log as the table shows it.
@@ -51,9 +52,18 @@ const renderPart = part => {
   if (typeof part === 'string') {
     return part;
   }
-  return 'project' in part
-    ? html`<${ProjectLink} project=${part.project} />`
-    : html`<a href=${part.href}>${part.text}</a>`;
+  if ('project' in part) {
+    return html`<${ProjectLink} project=${part.project} />`;
+  }
+  if ('personId' in part) {
+    return html`<${UserLink}
+      personId=${part.personId}
+      actor=${part.actor}
+      via=${part.via}
+      name=${part.text}
+    />`;
+  }
+  return html`<a href=${part.href}>${part.text}</a>`;
 };
 
 /**

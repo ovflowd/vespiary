@@ -6,6 +6,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -237,6 +238,11 @@ export const jobTimeline = (job, now = Date.now()) => {
       kind: 'queued',
       label: 'Created',
       text: `By ${job.createdBy}`,
+      content: html`By
+        <${UserLink}
+          actor=${job.createdBy}
+          personId=${job.requesterPersonId}
+        />`,
       // The date stays in view, as before the timeline: the relative time on
       // the left alone would leave it to a tooltip.
       note: dateTime(job.createdAt),

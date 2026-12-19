@@ -28,6 +28,9 @@ const context = (entry, names) => {
   const { type, data: d, subject } = entry;
   const id = subjectId(subject) ?? '';
   const by = d.by ? who(d.by, names) : '';
+  const personId = dataId('personId', d.personId);
+  const via = type === 'messaging.inbound' ? 'chat' : d.source;
+  const text = label(names, personId) || d.from || 'Someone';
   const event = /** @type {LiveEvent} */ (/** @type {unknown} */ (entry));
   const line = describeEvent({ ...event, data: { ...d, by } });
   return {
@@ -44,7 +47,7 @@ const context = (entry, names) => {
       names,
       d.title
     ),
-    person: label(names, dataId('personId', d.personId)) || d.from || 'Someone',
+    person: personId ? { text, personId, via } : text,
     request: label(names, dataId('requestId', d.requestId ?? id)) || 'Request',
     account: label(names, dataId('accountId', d.accountId)),
     project: projectPart(names, dataId('projectId', d.projectId)),
@@ -119,12 +122,13 @@ const templates = new Map([
     'request.posted',
     ({ request, person, d }) => [
       (typeof d.title === 'string' && d.title) || request,
-      ` · From ${person}`,
+      ' · From ',
+      person,
     ],
   ],
   [
     'request.replied',
-    ({ by, request, person }) => [`${by || person} replied to ${request}`],
+    ({ by, request, person }) => [by || person, ` replied to ${request}`],
   ],
   ['request.closed', ({ author, request }) => [request + author]],
   ['request.reopened', ({ author, request }) => [request + author]],
@@ -218,7 +222,7 @@ const templates = new Map([
   ],
   [
     'messaging.inbound',
-    ({ person, d }) => [`${person} sent a message via ${d.platform}`],
+    ({ person, d }) => [person, ` sent a message via ${d.platform}`],
   ],
   [
     'messaging.notify',
@@ -226,7 +230,7 @@ const templates = new Map([
       (typeof d.text === 'string' && d.text) || `Notification sent${author}`,
     ],
   ],
-  ['webchat.message', ({ person }) => [`Chat message for ${person}`]],
+  ['webchat.message', ({ person }) => ['Chat message for ', person]],
   [
     'janitor.pass',
     ({ d }) => {

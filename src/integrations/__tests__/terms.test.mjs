@@ -5,6 +5,7 @@ import { createTestServices } from '#test/services.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import {
+  currentReceipt,
   issueTerms,
   requireTerms,
   recordTerms,
@@ -64,10 +65,16 @@ for (const kind of Object.keys(TERMS)) {
     const stored = await services.kv.get('integration.terms', `${kind}:sample`);
     const update = await services.eventsLog.latest('integration.terms');
     assert.deepEqual(update?.data, { kind });
+    const item = { kind, ref: 'sample' };
+    const owner = await currentReceipt(services, item, true);
+    const reader = await currentReceipt(services, item, false);
+    assert.deepEqual(reader, { kind, person: 'Rae', at: stored.at, version });
+    assert.deepEqual(owner, { ...reader, personId: auth.personId });
     assert.equal(stored.person, 'Rae');
     assert.equal(stored.version, version);
     const [entry] = await services.audit.list({ action: 'integration.terms' });
     assert.equal(entry.actor, 'p1');
+    assert.equal(entry.actorPersonId, auth.personId);
     assert.equal(entry.data.kind, kind);
     assert.equal(entry.data.version, version);
     assert.ok(entry.at);

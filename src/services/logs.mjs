@@ -355,7 +355,11 @@ const fromAudit = row => {
     severity: level,
     nodeId: null,
     subject: row.target ? { kind: 'target', id: scrubText(row.target) } : null,
-    actor: { name: scrubActor(row.actor), via: scrubText(row.via, Infinity) },
+    actor: {
+      name: scrubActor(row.actor),
+      ...(row.actor_person_id && { personId: row.actor_person_id }),
+      via: scrubText(row.via, Infinity),
+    },
     data: publicEventData(fromJson(row.data, {})),
   };
 };

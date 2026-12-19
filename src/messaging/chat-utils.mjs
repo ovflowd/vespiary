@@ -127,6 +127,7 @@ export const notOpen = approval => {
 export const auditChat = async ({ services }, { runtime, person }, entry) => {
   await services.audit.record({
     actor: `chat:${person.name}`,
+    actorPersonId: person.id,
     via: runtime.config.platform,
     action: entry.action,
     target: entry.target,

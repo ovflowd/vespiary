@@ -87,6 +87,7 @@ export const ChannelsPanel = () => {
 export const MessagingPage = () => {
   const channels = location.value.query.get('tab') === 'channels';
   const platforms = useChatPlatforms();
+  const selected = location.value.query.get('person');
 
   useEffect(() => {
     if (channels) {
@@ -102,5 +103,6 @@ export const MessagingPage = () => {
         ><${Icon} name="messaging" />Chat channels</a
       >
     <//>
-    <${PeoplePanel} platforms=${platforms} />`;
+    <h2 class="sr-only">${selected ? 'Person profile' : 'People directory'}</h2>
+    <${PeoplePanel} platforms=${platforms} selected=${selected} />`;
 };

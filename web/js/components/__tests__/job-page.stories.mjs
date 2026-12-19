@@ -3,7 +3,7 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { JobFileTabs, ResultBody } from '../../pages/job.mjs';
-import { JobDetailsCard } from '../../pages/job/job-details.mjs';
+import { JobDetailsCard, JobTimeline } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
 import { JobActions } from '../job-actions.mjs';
@@ -67,6 +67,20 @@ The total rounded each line before summing. It now sums in cents and rounds once
 export default {
   title: 'Pages/Job',
   component: JobHeader,
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const RequestedBy = {
+  render: () =>
+    html`<${JobTimeline}
+      job=${{ ...JOB, createdBy: 'passkey:Laptop', requesterPersonId: 'person_story' }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Claudio' })).toHaveAttribute(
+      'href',
+      '#/people?person=person_story'
+    );
+  },
 };
 
 /** @type {StoryObj<typeof JobHeader>} */

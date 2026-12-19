@@ -24,6 +24,7 @@ const toEntry = row => ({
   id: row.id,
   at: Number(row.at),
   actor: scrubActor(row.actor),
+  ...(row.actor_person_id && { actorPersonId: row.actor_person_id }),
   via: scrubText(row.via, Infinity),
   action: scrubText(row.action, Infinity),
   target: row.target ? scrubText(row.target, Infinity) : (row.target ?? null),
@@ -35,7 +36,7 @@ const toEntry = row => ({
  * anything under a key that looks like a credential is masked.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {{ actor: string, via: string, action: string,
+ * @param {{ actor: string, actorPersonId?: string | null, via: string, action: string,
  * target?: string | null, data?: unknown }} entry - Who did what, through
  * which surface, to what
  * @returns {Promise<string>} The entry's id
@@ -44,11 +45,12 @@ const record = async ({ store, clock }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
   await store.run(
-    'INSERT INTO audit (id, at, actor, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO audit (id, at, actor, actor_person_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [
       id,
       clock.now(),
       scrubActor(entry.actor),
+      entry.actorPersonId ?? null,
       scrubText(entry.via, Infinity),
       scrubText(entry.action, Infinity),
       entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),

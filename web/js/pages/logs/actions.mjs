@@ -209,7 +209,7 @@ const grant = ({ actor, subject, data }, names) => {
  * @returns {{name:Part,link?:string}} Display target
  */
 const auditTarget = ({ type, subject, data }, names) => {
-  const target = typeof subject?.id === 'string' ? subject.id : '';
+  const target = subject?.id;
   const id = targetId({ action: type, target }) ?? '';
   const name =
     label(names, id) ||
@@ -221,6 +221,9 @@ const auditTarget = ({ type, subject, data }, names) => {
   }
   if (id.startsWith('p_')) {
     return { name: projectPart(names, id) ?? name ?? '(unavailable)' };
+  }
+  if (id.startsWith('pe_')) {
+    return { name: { text: name || 'a person', personId: id } };
   }
   if (id.startsWith('r_')) {
     return { name: name || 'a request', link: href(`/requests/${id}`) };
@@ -234,12 +237,13 @@ const auditTarget = ({ type, subject, data }, names) => {
 /**
  * Audit targets that use a section, a node or an approval reference.
  * @param {string} type - Action code
- * @param {string} target - Original target
+ * @param {string|undefined} rawTarget - Original target
  * @param {string} name - Any recorded name
  * @param {Names} names - Available names
  * @returns {{name:string,link?:string}} Display target
  */
-const otherTarget = (type, target, name, names) => {
+const otherTarget = (type, rawTarget, name, names) => {
+  const target = typeof rawTarget === 'string' ? rawTarget : '';
   const family = type.split('.')[0];
   if (family === 'node' || family === 'updates' || family === 'login-tool') {
     return {
@@ -331,8 +335,13 @@ export const auditMessage = (entry, names) => {
     };
   }
   const [before, after] = phrase.split('@');
+  const raw = actor?.name ?? '';
+  const personId = actorId(raw, type, actor?.personId);
+  const text = who(raw, names);
   /** @type {Part[]} */
-  const parts = [`${who(actor?.name ?? '', names)} ${before}`];
+  const parts = personId?.startsWith('pe_')
+    ? [{ text, personId, actor: raw, via: actor?.via }, ` ${before}`]
+    : [`${text} ${before}`];
   if (after !== undefined) {
     parts.push(name, after);
   }

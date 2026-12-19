@@ -109,10 +109,14 @@ const poolWarnings = pool => {
  */
 const withSlots = async (ctx, pool) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
-  const acceptance = await currentReceipt(ctx.services, {
-    kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
-    ref: pool.id,
-  });
+  const acceptance = await currentReceipt(
+    ctx.services,
+    {
+      kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
+      ref: pool.id,
+    },
+    true
+  );
 
   return {
     ...pool,

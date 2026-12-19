@@ -96,6 +96,7 @@ export const linkAccount = async (deps, inbound, code) => {
 
   await services.audit.record({
     actor: `chat:${person.name}`,
+    actorPersonId: person.id,
     via: runtime.config.platform,
     action: 'person.link',
     target: person.id,

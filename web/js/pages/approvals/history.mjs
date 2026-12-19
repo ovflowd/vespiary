@@ -14,6 +14,7 @@ import {
   Loaded,
   Time,
 } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {
   actorOf,
@@ -52,13 +53,18 @@ const DECISION_OPTIONS = [
 /**
  * Who an actor is, with their role muted after the name.
  *
- * @param {{ actor: string | null }} props - The actor
+ * @param {{ actor: string | null, personId?:string, via?:string|null }} props - The actor
  * @returns {Markup} The name
  */
-const Who = ({ actor }) => {
+const Who = ({ actor, personId, via }) => {
   const who = actorOf(actor);
 
-  return html`<span title=${actor ?? undefined}>${who.name}</span
+  return html`<span title=${actor ?? undefined}
+      ><${UserLink}
+        actor=${actor}
+        name=${who.name}
+        personId=${personId}
+        via=${via} /></span
     >${who.role ? html` <span class="muted">(${who.role})</span>` : null}`;
 };
 
@@ -79,12 +85,21 @@ const HistoryRow = ({ approval }) => {
       >${' '}<code class="small">${approval.ref}</code>
     </th>
     <td class="small">${headline(approval.summary)}</td>
-    <td><${Who} actor=${approval.requestedBy} /></td>
+    <td>
+      <${Who}
+        actor=${approval.requestedBy}
+        personId=${approval.requesterPersonId}
+      />
+    </td>
     <td>
       ${
         approval.state === 'expired'
           ? html`<span class="muted">nobody</span>`
-          : html`<${Who} actor=${approval.decidedBy} />`
+          : html`<${Who}
+              actor=${approval.decidedBy}
+              personId=${approval.deciderPersonId}
+              via=${approval.decidedVia}
+            />`
       }
       ${via ? html`<span class="muted small"> via ${via}</span>` : null}
     </td>

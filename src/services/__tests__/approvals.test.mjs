@@ -60,6 +60,40 @@ for (const driver of DRIVERS) {
       assert.equal(byRef.id, approval.id);
     });
 
+    it('keeps people distinct from their labels and private token principals', async () => {
+      const { people, approvals } = t.services;
+      const requester = await people.create({ name: 'Rae' });
+      const decider = await people.create({ name: 'Kim' });
+      const pending = await approvals.create({
+        kind: 'test',
+        summary: 'test',
+        requestedBy: 'passkey:Laptop',
+        requesterId: requester.id,
+      });
+      const decision = await approvals.decide(pending.id, {
+        by: 'passkey:Laptop',
+        principal: decider.id,
+        via: 'web',
+        roles: ['owner'],
+        approve: true,
+      });
+      assert.equal(decision.requesterPersonId, requester.id);
+      assert.equal(decision.deciderPersonId, decider.id);
+      assert.equal(decision.decidedBy, 'passkey:Laptop');
+      const token = await approvals.create({
+        kind: 'test',
+        summary: 'test',
+        requestedBy: `token:${requester.id}`,
+        requesterId: 't_service',
+      });
+      assert.equal(token.requesterPersonId, undefined);
+      const withdrawn = await approvals.cancel(token.id, {
+        by: 'passkey:Laptop',
+        personId: decider.id,
+      });
+      assert.equal(withdrawn.deciderPersonId, decider.id);
+    });
+
     it('limits confirmed self-decisions to upgrades in an owner passkey session', async () => {
       for (const [kind, via, role, approve] of /** @type {const} */ ([
         ['git.push', 'web', 'owner', true],

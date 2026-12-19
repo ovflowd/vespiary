@@ -425,11 +425,14 @@ const recordPasskey = async (ctx, request, added) => {
     request.auth?.role === 'admin'
       ? request.auth.actor
       : `passkey:${credential.userLabel}`;
+  const actorPersonId =
+    request.auth?.role === 'admin' ? request.auth.personId : person.id;
   const via = request.auth?.via ?? 'web';
 
   if (added.created) {
     await ctx.services.audit.record({
       actor,
+      actorPersonId,
       via,
       action: 'person.create',
       target: person.id,
@@ -439,6 +442,7 @@ const recordPasskey = async (ctx, request, added) => {
 
   await ctx.services.audit.record({
     actor,
+    actorPersonId,
     via,
     action: 'auth.passkey.add',
     target: credential.id,

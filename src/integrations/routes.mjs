@@ -58,8 +58,11 @@ const list = async (ctx, request) => {
     now: ctx.clock.now(),
   });
 
-  const visible = visibleTo(integrations, authOf(request).role);
-  const items = await Promise.all(visible.map(item => withReceipt(ctx, item)));
+  const { role } = authOf(request);
+  const visible = visibleTo(integrations, role);
+  const items = await Promise.all(
+    visible.map(item => withReceipt(ctx, item, role === 'admin'))
+  );
   return { integrations: items };
 };
 
@@ -73,13 +76,14 @@ const list = async (ctx, request) => {
 const show = async (ctx, request) => {
   const { id } = validate(integrationIdParams, request.params, 'params');
   const found = await getIntegration(ctx.services, id, ctx.clock.now());
-  const [visible] = visibleTo([found], authOf(request).role);
+  const { role } = authOf(request);
+  const [visible] = visibleTo([found], role);
 
   if (!visible) {
     throw notFound(`integration ${id} not found`);
   }
 
-  return withReceipt(ctx, visible);
+  return withReceipt(ctx, visible, role === 'admin');
 };
 
 /**
@@ -211,9 +215,10 @@ export const registerIntegrationRoutes = (app, ctx) => {
 
 /** @param {IntegrationsRouteContext} ctx - Services
  * @param {{kind:string,ref:string}} item - Visible integration
+ * @param {boolean} admin - Whether to include the person id
  */
-const withReceipt = async (ctx, item) => {
-  const acceptance = await currentReceipt(ctx.services, item);
+const withReceipt = async (ctx, item, admin) => {
+  const acceptance = await currentReceipt(ctx.services, item, admin);
   return { ...item, acceptance };
 };
 

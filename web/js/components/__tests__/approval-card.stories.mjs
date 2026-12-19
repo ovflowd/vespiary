@@ -130,10 +130,17 @@ export const Decided = {
   args: {
     approval: approval({
       state: 'denied',
-      decidedBy: 'Robin',
+      decidedBy: 'Claudio',
+      deciderPersonId: 'person_story',
       decidedVia: 'discord:ch_demo',
       decidedAt: Date.now() - 20 * MINUTE,
     }),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Claudio' })).toHaveAttribute(
+      'href',
+      '#/people?person=person_story'
+    );
   },
 };
 

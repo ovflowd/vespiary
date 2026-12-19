@@ -14,6 +14,7 @@ import {
   Loading,
   Time,
 } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { API_BASE } from '../../lib/constants.mjs';
 import { bytes } from '../../lib/format.mjs';
@@ -247,7 +248,10 @@ const RootsTable = ({ roots, open, onOpen }) =>
  * @returns {Markup} The cell's content
  */
 const AskedBy = ({ approval }) =>
-  html`${approval.requestedBy}
+  html`<${UserLink}
+      actor=${approval.requestedBy}
+      personId=${approval.requesterPersonId}
+    />
     ${approval.jobId ? html` for <a href=${href(jobPath(approval.jobId))}>${approval.jobId}</a>` : null}
     <div class="muted"><${Time} at=${approval.createdAt} /></div>`;
 

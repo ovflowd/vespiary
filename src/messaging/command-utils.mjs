@@ -133,6 +133,7 @@ export const jobVisibility = async ctx => {
 export const auditCommand = async (ctx, action, target, data = {}) => {
   await ctx.services.audit.record({
     actor: `chat:${ctx.person.name}`,
+    actorPersonId: ctx.person.id,
     via: ctx.platform,
     action,
     target,

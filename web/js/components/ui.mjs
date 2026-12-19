@@ -257,18 +257,20 @@ export const StateBadge = ({ state }) => {
 /**
  * A moment as relative time that stays current, with the exact time as tooltip.
  *
- * @param {{ at: number | null | undefined }} props - Milliseconds since the
- * epoch
+ * @param {{ at: number | null | undefined, title?: string }} props - Milliseconds since the
+ * epoch and an optional more specific tooltip
  * @returns {Markup} A time element, or "never"
  */
-export const Time = ({ at }) => {
+export const Time = ({ at, title }) => {
   useTick();
 
   if (!at) {
     return html`<span class="muted">never</span>`;
   }
 
-  return html`<time datetime=${new Date(at).toISOString()} title=${dateTime(at)}
+  return html`<time
+    datetime=${new Date(at).toISOString()}
+    title=${title ?? dateTime(at)}
     >${ago(at)}</time
   >`;
 };

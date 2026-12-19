@@ -95,6 +95,7 @@ export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
         }
         await audit.record({
           actor: receipt.personId ?? receipt.person,
+          actorPersonId: receipt.personId,
           via: receipt.via,
           action: 'integration.terms',
           target: kind,
@@ -107,8 +108,9 @@ export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
 
 /** @param {import('#services/types.d.ts').Services} services - Store
  * @param {{kind:string,ref:string}} item - Integration
+ * @param {boolean} admin - Whether the caller can open People
  */
-export const currentReceipt = async (services, item) => {
+export const currentReceipt = async (services, item, admin) => {
   const receipt = await services.kv.get(
     receiptsNamespace,
     `${item.kind}:${item.ref}`
@@ -116,6 +118,7 @@ export const currentReceipt = async (services, item) => {
   return receipt && receipt.version === TERMS[item.kind]?.version
     ? {
         person: receipt.person,
+        ...(admin && receipt.personId && { personId: receipt.personId }),
         at: receipt.at,
         version: receipt.version,
         kind: item.kind,

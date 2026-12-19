@@ -1,5 +1,6 @@
 import { expect, fn, spyOn, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { PersonPasskeys } from '../people/passkeys.mjs';
 import { PasskeyDetails, SessionsTable } from '../sessions-table.mjs';
@@ -12,6 +13,12 @@ export default {
   component: SessionsTable,
   subcomponents: { PasskeyDetails, PersonPasskeys },
   args: { onRevoke: fn() },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      people: [{ ...person, roles: ['owner'] }],
+    });
+    return () => get.mockRestore();
+  },
 };
 
 const now = Date.now();

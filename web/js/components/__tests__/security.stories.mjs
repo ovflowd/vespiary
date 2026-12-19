@@ -323,10 +323,46 @@ export const ScopedTokens = {
 };
 
 /** @type {StoryObj<typeof AuditTable>} */
+export const People = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      people: [{ id: `pe_${job.slice(2)}`, name: 'Rae', roles: ['owner'] }],
+    });
+    return () => get.mockRestore();
+  },
+  args: {
+    entries: [
+      {
+        ...entry,
+        action: 'auth.login',
+        actor: 'passkey:Laptop',
+        actorPersonId: `pe_${job.slice(2)}`,
+        via: 'web',
+        target: null,
+        data: {},
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', { name: 'Rae' });
+    await expect(link).toHaveAttribute(
+      'href',
+      `#/people?person=pe_${job.slice(2)}`
+    );
+    await expect(link).toHaveAccessibleDescription(/owner · Passkey: Laptop/);
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
 export const DuplicatePeople = {
   render: () => html`<${SessionsPanel} />`,
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({
+      people: [0, 1].map(index => ({
+        id: `pe_01ma4x5v3pxxekvtdmf97${index}`,
+        name: 'Alex',
+        roles: ['member'],
+      })),
       sessions: [0, 1].map(index => ({
         id: `session-${index}`,
         person: { id: `pe_01ma4x5v3pxxekvtdmf97${index}`, name: 'Alex' },
@@ -346,6 +382,12 @@ export const DuplicatePeople = {
       await expect(row).toHaveTextContent('Alex');
       const id = `pe_01ma4x5v3pxxekvtdmf97${index}`;
       await expect(row).not.toHaveTextContent(id);
+      await waitFor(() =>
+        expect(row.querySelector('th a')).toHaveAttribute(
+          'href',
+          `#/people?person=${id}`
+        )
+      );
       await expect(
         row.querySelector('th [title]')?.getAttribute('title')
       ).toContain(id);

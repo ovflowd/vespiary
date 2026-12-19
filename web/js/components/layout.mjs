@@ -17,6 +17,7 @@ import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
 import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { initials, UserLink } from './user-link.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
 
@@ -195,22 +196,6 @@ export const Navigation = () =>
   </nav>`;
 
 /**
- * Up to two letters for an avatar: the first and last word's initials.
- *
- * @param {string} name - A person's name, or a passkey's label
- * @returns {string} e.g. `CW` for Claudio Wunder, `?` for nothing
- */
-export const initials = name => {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const letters =
-    words.length > 1
-      ? [words[0]?.[0], words.at(-1)?.[0]]
-      : [...(words[0] ?? '')].slice(0, 2);
-
-  return letters.join('').toUpperCase() || '?';
-};
-
-/**
  * This node: the event stream's state as a dot, its name and version, and
  * its mode and role. The state's word leads the second line unless the
  * stream is live, so the name keeps its room; screen readers always hear it.
@@ -265,28 +250,33 @@ const NodeBlock = () => {
 };
 
 /**
- * Who is signed in, with the passkey in a tooltip, and the theme and
- * sign-out buttons.
- *
- * @returns {Markup} The identity and action rows
+ * @returns {Markup} The signed-in identity and its passkey
  */
-const UserFooter = () => {
+const FooterIdentity = () => {
   const user = authState.value?.user;
   const passkey = actorLabel(user?.actor);
   const name = user?.person?.name ?? passkey;
+  if (user?.person && pageAllowed('/people')) {
+    return html`<${UserLink}
+      personId=${user.person.id}
+      name=${name}
+      actor=${user.actor}
+      footer
+    />`;
+  }
   const who = html`<span class="avatar" aria-hidden="true"
       >${initials(name)}</span
     ><span class="truncate">${name}</span>`;
+  return user?.person && passkey
+    ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
+        <button type="button" class="footer-who">${who}</button>
+      <//>`
+    : html`<span class="footer-who" title=${name}>${who}</span>`;
+};
 
-  return html`<div class="footer-user">
-      ${
-        user?.person && passkey
-          ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
-              <button type="button" class="footer-who">${who}</button>
-            <//>`
-          : html`<span class="footer-who" title=${name}>${who}</span>`
-      }
-    </div>
+/** @returns {Markup} The identity and action rows */
+const UserFooter = () =>
+  html`<div class="footer-user"><${FooterIdentity} /></div>
     <div class="footer-actions">
       <${Bell} />
       ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
@@ -313,7 +303,6 @@ const UserFooter = () => {
         </button>
       <//>
     </div>`;
-};
 
 /**
  * Connection state and this node, then who is signed in with the theme and

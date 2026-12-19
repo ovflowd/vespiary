@@ -95,3 +95,14 @@ export const projectOf = async ({ store }, approval) => {
 
   return row ? { id: row.id, name: row.name } : null;
 };
+
+/**
+ * Only person principals are public. Other principals can be token ids or
+ * arbitrary actor labels on older rows.
+ * @param {unknown} principal - Requester or decision principal
+ * @returns {string|null} Stable person id
+ */
+export const personId = principal =>
+  typeof principal === 'string' && /^pe_[0-9a-hjkmnp-tv-z]{22}$/.test(principal)
+    ? principal
+    : null;

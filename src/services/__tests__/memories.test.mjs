@@ -55,6 +55,7 @@ it('isolates personal memories even from other owners and their jobs', async () 
       { project: project.name, title: 'unit test', prompt: 'run tests' },
       { by: 'same', personId: person.id }
     );
+    assert.equal(job.requesterPersonId, person.id);
     const text = await s.memories.context(job);
     assert.equal(text.includes('orchid'), person === a);
     const issued = await s.tokens.create({
