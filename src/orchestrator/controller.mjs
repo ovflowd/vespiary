@@ -23,7 +23,7 @@ import { HeadlessDriver } from './headless-driver.mjs';
 import { identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { nudgeLine } from './messages.mjs';
-import { viewableCapture } from './pane.mjs';
+import { maskedCapture, viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
@@ -514,11 +514,11 @@ export class Orchestrator {
    * tmux session has ended, what it showed when it exited. The chat view
    * leaves out the CLI's input box and what it shows around it.
    *
-   * @param {{ lines?: number, view?: 'raw' | 'chat' }} [options] - How many
+   * @param {{ lines?: number, ansi?: boolean, view?: 'raw' | 'chat' }} [options] - How many
    * lines of the terminal, and whether to keep only the conversation
-   * @returns {Promise<{ text: string, mode: 'tmux' | 'headless' }>} The text
+   * @returns {Promise<{ text: string, columns?: number, mode: 'tmux' | 'headless' }>} The text
    */
-  async pane(options = {}) {
+  async pane({ lines = PANE_VIEW_LINES, ansi, view } = {}) {
     this.#ensureActive();
     const settings = await this.runtime.orchestratorSettings();
     if (settings.mode === 'headless') {
@@ -528,14 +528,15 @@ export class Orchestrator {
     const state = await this.tmux.paneState();
     let { text, provider } = this.tmuxDriver.exitSnapshot();
     if (state) {
-      const captured = await this.tmux.capture({
-        lines: options.lines ?? PANE_VIEW_LINES,
-      });
-      text = viewableCapture(captured);
+      text = await maskedCapture(this.tmux, lines, ansi);
+      if (ansi) {
+        return { text, columns: state.columns, mode: 'tmux' };
+      }
+      text = viewableCapture(text);
       provider = this.runtime.session?.provider ?? null;
     }
 
-    if (options.view === 'chat') {
+    if (view === 'chat') {
       text = chatViewOf(text, provider, this.runtime.getProvider);
     }
 

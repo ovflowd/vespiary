@@ -33,13 +33,116 @@ const formatFrame = ({ id, event, data }) => {
   ].join('\n');
 };
 
+/** @typedef {{ streams?: Set<SseStream>, stallMs?: number, maxBytes?: number }} Options */
+
+/**
+ * @param {FastifyRequest['raw']} req - Request socket lifecycle
+ * @param {FastifyReply['raw']} res - Response
+ * @param {Options} options - Output bounds
+ * @param {{close:()=>void,ended:()=>boolean}} state - Stream lifecycle
+ */
+const transport = (req, res, options, { close, ended }) => {
+  /** @type {NodeJS.Timeout | undefined} */
+  let stall;
+  const keepalive = setInterval(() => write(': ping\n\n'), SSE_KEEPALIVE_MS);
+  keepalive.unref();
+
+  /** Resume only after Node has flushed the blocked write. */
+  const drain = () => {
+    clearTimeout(stall);
+    stall = undefined;
+  };
+
+  /** Destroy queued output on a timeout or transport failure. */
+  const abort = () => {
+    res.destroy();
+    close();
+  };
+
+  /** Check even if the close event preceded registration. */
+  const closed = () => {
+    if (req.destroyed || res.destroyed || res.writableEnded) {
+      close();
+    }
+    return ended();
+  };
+
+  /** Bound the time spent waiting for a slow client. */
+  const blocked = () => {
+    if (!stall) {
+      stall = setTimeout(abort, options.stallMs ?? 30_000);
+      stall.unref();
+    }
+    return false;
+  };
+
+  /** @param {string} frame - Complete wire frame */
+  const write = frame => {
+    if (closed() || stall || res.writableNeedDrain) {
+      return ended() ? false : blocked();
+    }
+    if (
+      res.writableLength + Buffer.byteLength(frame) >
+      (options.maxBytes ?? 4 * 1024 * 1024)
+    ) {
+      abort();
+      return false;
+    }
+    try {
+      return res.write(frame) || blocked();
+    } catch {
+      abort();
+      return false;
+    }
+  };
+
+  return {
+    write,
+    close,
+    drain,
+    abort,
+    closed,
+    /** Whether the previous frame drained. */
+    ready: () => !closed() && !stall && !res.writableNeedDrain,
+    /** Release timers and queued callbacks. */
+    stop() {
+      clearInterval(keepalive);
+      drain();
+      res.off('drain', drain);
+    },
+  };
+};
+
+/**
+ * Register transport handlers before the first write.
+ * @param {FastifyRequest['raw']} req - Request
+ * @param {FastifyReply['raw']} res - Response
+ * @param {ReturnType<typeof transport>} io - Bounded writer
+ */
+const connect = (req, res, io) => {
+  req.once('close', io.close);
+  req.once('error', io.abort);
+  res.once('close', io.close);
+  res.once('finish', io.close);
+  res.once('error', io.abort);
+  res.on('drain', io.drain);
+  if (!io.closed()) {
+    try {
+      res.writeHead(200, SSE_HEADERS);
+      io.write(': connected\n\n');
+    } catch {
+      io.abort();
+    }
+  }
+};
+
 /**
  * Hijacks the reply and turns it into a text/event-stream with keep-alive
  * comments.
  *
  * @param {FastifyRequest} request - The request, whose close ends the stream
  * @param {FastifyReply} reply - The reply to hijack
- * @param {{ streams?: Set<SseStream> }} [options] - A registry the stream
+ * @param {Options} [options] - A registry the stream
  * joins until closed, so server shutdown can end it
  * @returns {SseStream} The open stream
  */
@@ -48,20 +151,11 @@ export const openSse = (request, reply, options = {}) => {
 
   const res = reply.raw;
 
-  res.writeHead(200, SSE_HEADERS);
-  res.write(': connected\n\n');
-
   /** @type {(() => void)[]} */
   const closers = [];
   let done = false;
-
-  const keepalive = setInterval(
-    () => res.write(': ping\n\n'),
-    SSE_KEEPALIVE_MS
-  );
-
-  keepalive.unref();
-
+  /** Whether cleanup ran. */
+  const ended = () => done;
   /** @type {SseStream} */
   const stream = {
     /**
@@ -70,7 +164,14 @@ export const openSse = (request, reply, options = {}) => {
      * @param {SseEvent} event - The event to send
      * @returns {boolean} False once closed or when the socket buffer is full
      */
-    send: event => !done && res.write(formatFrame(event)),
+    send(event) {
+      if (!io.ready()) {
+        // Ordered event feeds must reconnect and resume instead of losing data.
+        io.abort();
+        return false;
+      }
+      return io.write(formatFrame(event));
+    },
 
     /**
      * Writes a comment line, which clients ignore.
@@ -80,7 +181,7 @@ export const openSse = (request, reply, options = {}) => {
      */
     comment(text) {
       if (!done) {
-        res.write(`: ${text.replaceAll(LINE_BREAKS, ' ')}\n\n`);
+        io.write(`: ${text.replaceAll(LINE_BREAKS, ' ')}\n\n`);
       }
     },
 
@@ -95,14 +196,16 @@ export const openSse = (request, reply, options = {}) => {
       }
 
       done = true;
-      clearInterval(keepalive);
+      io.stop();
       options.streams?.delete(stream);
 
       for (const listener of closers.splice(0)) {
         listener();
       }
 
-      res.end();
+      if (!res.destroyed && !res.writableEnded) {
+        res.end();
+      }
     },
 
     /**
@@ -124,12 +227,17 @@ export const openSse = (request, reply, options = {}) => {
      *
      * @returns {boolean} True once closed
      */
-    closed: () => done,
+    closed: () => io.closed(),
+    /** Whether another frame fits. */
+    ready: () => io.ready(),
   };
 
+  const io = transport(request.raw, res, options, {
+    close: stream.close,
+    ended,
+  });
   options.streams?.add(stream);
-  request.raw.on('close', () => stream.close());
-
+  connect(request.raw, res, io);
   return stream;
 };
 

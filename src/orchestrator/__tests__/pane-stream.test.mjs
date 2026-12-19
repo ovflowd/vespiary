@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { it } from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
+
+import { authOfSession } from '#api/auth/rights.mjs';
+import { openSse } from '#api/sse.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import { streamPane } from '../pane-stream.mjs';
+
+/** @import {FastifyRequest, FastifyReply} from 'fastify' */
+/** @import {RouteContext} from '#api/types.d.ts' */
+
+/** Simulate Node accepting the last write before it signals backpressure. */
+const client = (tokenId = 'admin') => {
+  const raw = Object.assign(new EventEmitter(), { destroyed: false });
+  /** @type {string[]} */
+  const writes = [];
+  const response = Object.assign(new EventEmitter(), {
+    writableLength: 0,
+    writableNeedDrain: false,
+    destroyed: false,
+    writableEnded: false,
+    writeHead() {},
+    /** @param {string} frame - Wire output */
+    write(frame) {
+      writes.push(frame);
+      return !this.writableNeedDrain;
+    },
+    end() {
+      this.writableEnded = true;
+    },
+    destroy() {
+      this.destroyed = true;
+    },
+  });
+  const request = /** @type {FastifyRequest} */ (
+    /** @type {unknown} */ ({
+      raw,
+      auth: { role: 'admin', via: 'token', tokenId },
+    })
+  );
+  const reply = /** @type {FastifyReply} */ (
+    /** @type {unknown} */ ({ raw: response, hijack() {} })
+  );
+  return { request, reply, raw, response, writes };
+};
+
+it('removes early disconnects, transport errors and oversized writes', () => {
+  const streams = new Set();
+  for (const reason of ['early', 'error', 'size', 'ended']) {
+    const { request, reply, raw, response, writes } = client();
+    raw.destroyed = reason === 'early';
+    response.writableEnded = reason === 'ended';
+    const stream = openSse(request, reply, { streams, maxBytes: 64 });
+    if (reason === 'error') {
+      raw.emit('error', new Error('lost'));
+    } else if (reason === 'size') {
+      stream.send({ data: 'x'.repeat(65) });
+    } else {
+      assert.equal(writes.length, 0);
+    }
+    assert.ok(stream.closed());
+    assert.equal(streams.size, 0);
+  }
+});
+
+it('pauses heartbeats until drain and destroys a stalled socket after 30 seconds', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const { request, reply, response, writes } = client();
+  const streams = new Set();
+  const stream = openSse(request, reply, { streams });
+  response.writableNeedDrain = true;
+  stream.comment('blocked');
+  t.mock.timers.tick(15000);
+  assert.equal(writes.length, 1);
+  response.writableNeedDrain = false;
+  response.emit('drain');
+  t.mock.timers.tick(15000);
+  assert.equal(writes.length, 2);
+  response.writableNeedDrain = true;
+  stream.comment('blocked');
+  t.mock.timers.tick(29999);
+  assert.equal(writes.length, 2);
+  assert.ok(!stream.closed());
+  t.mock.timers.tick(1);
+  assert.ok(response.destroyed);
+  assert.equal(streams.size, 0);
+});
+
+it('shares a capture, limits admission and revokes before an in-flight frame resolves', async t => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { id } = await fixture.services.tokens.create({
+    label: 'reader',
+    role: 'admin',
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers();
+  let captures = 0;
+  /** Hold a changed frame until access ends. */
+  const capture = async () => {
+    captures++;
+    let text = 'before';
+    if (captures > 2) {
+      text = await pending.promise;
+    }
+    return { text, mode: 'tmux' };
+  };
+  /** @param {ReturnType<typeof client>} c - One connection */
+  const join = c =>
+    streamPane(c.request, c.reply, ctx, { id: 'main', capture });
+  const first = client(id);
+  const second = client(id);
+  await join(first);
+  await join(second);
+  await join(client(id));
+  await assert.rejects(join(client(id)), { code: 'E_RATE_LIMITED' });
+  await fixture.services.settings.update('dashboard', { paneStreamsTotal: 3 });
+  await assert.rejects(join(client('other')), { code: 'E_RATE_LIMITED' });
+  assert.equal(captures, 1);
+  t.mock.timers.tick(800);
+  await flush();
+  assert.equal(captures, 2);
+  assert.deepEqual(first.writes, second.writes);
+  assert.match(second.writes.join(''), /before/);
+  first.raw.emit('close');
+  t.mock.timers.tick(800);
+  assert.equal(captures, 2);
+  t.mock.timers.tick(800);
+  assert.equal(captures, 3);
+  fixture.clock.advance(800);
+  await fixture.services.tokens.revoke(id);
+  pending.resolve('after');
+  await flush();
+  assert.equal(ctx.streams.size, 0);
+  assert.doesNotMatch(second.writes.join(''), /after/);
+  t.mock.timers.tick(5000);
+  assert.equal(captures, 3);
+});
+
+it('ends an owner stream immediately on demotion while idle', async () => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { people, webSessions } = fixture.services;
+  await people.create({ name: 'other', roles: ['owner'] });
+  const person = await people.create({ name: 'reader', roles: ['owner'] });
+  await webSessions.addCredential({
+    id: 'cred',
+    userLabel: 'browser',
+    personId: person.id,
+    publicKey: new Uint8Array([1]),
+  });
+  const { sessionId } = await webSessions.create({
+    credentialId: 'cred',
+    ttlMs: 60000,
+  });
+  const session = await webSessions.verify(sessionId, { ttlMs: 60000 });
+  assert.ok(session);
+  const c = client();
+  c.request.auth = authOfSession(session);
+  await streamPane(c.request, c.reply, ctx, {
+    id: 'main',
+    capture: async () => ({ text: 'start', mode: 'tmux' }),
+  });
+  assert.equal(ctx.streams.size, 1);
+  await people.update(person.id, { roles: ['member'] });
+  assert.equal(ctx.streams.size, 0);
+  assert.ok(c.response.writableEnded);
+});

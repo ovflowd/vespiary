@@ -404,7 +404,7 @@ describe('tmux control', () => {
           throw new Error('no session');
         }
         if (args[0] === 'display-message') {
-          return pane === 'dead' ? '1 3\n' : '0 \n';
+          return pane === 'dead' ? '132 1 3\n' : '132 0 \n';
         }
         return args[0] === 'capture-pane' ? 'pane text' : '';
       },
@@ -417,12 +417,13 @@ describe('tmux control', () => {
     });
     const text = await tmux.capture({ lines: 30 });
     assert.equal(text, 'pane text');
+    await tmux.capture({ lines: 2000, ansi: true });
     await tmux.sendKeys('C-u');
     await tmux.sendLiteral('hello; Enter');
     await tmux.pasteText('line one\nline two');
     pane = 'dead';
     const exited = await tmux.paneState();
-    assert.deepEqual(exited, { dead: true, exitStatus: 3 });
+    assert.deepEqual(exited, { columns: 132, dead: true, exitStatus: 3 });
     const deadAlive = await tmux.hasSession();
     assert.equal(
       deadAlive,
@@ -438,7 +439,7 @@ describe('tmux control', () => {
       '-p',
       '-t',
       '=orch:',
-      '#{pane_dead} #{pane_dead_status}',
+      '#{pane_width} #{pane_dead} #{pane_dead_status}',
     ];
     assert.deepEqual(calls, [
       status,
@@ -466,6 +467,7 @@ describe('tmux control', () => {
         'on',
       ],
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
+      ['capture-pane', '-p', '-J', '-e', '-t', '=orch:', '-S', '-2000'],
       ['send-keys', '-t', '=orch:', 'C-u'],
       ['send-keys', '-t', '=orch:', '-l', 'hello; Enter'],
       ['load-buffer', '-b', 'vespiary-message-orch', '-'],

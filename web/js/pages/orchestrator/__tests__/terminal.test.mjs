@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { paneLines } from '../../../lib/pane-lines.mjs';
 import {
   atEnd,
+  terminalRows,
+  cellWidth,
   MAX_COLUMNS,
   MIN_COLUMNS,
   PIN_SLACK_PX,
   terminalColumns,
-} from '../terminal.mjs';
+} from '../../../lib/terminal.mjs';
 
 describe('orchestrator pane view', () => {
   it('sizes the view for the widest line, counting box-drawing rules once per glyph', () => {
@@ -32,4 +35,70 @@ describe('orchestrator pane view', () => {
       true
     );
   });
+});
+
+it('counts graphemes and wide cells without SGR or surrogate inflation', () => {
+  assert.equal(cellWidth('╭─✻e\u0301界👩‍💻'), 8);
+  assert.equal(terminalColumns(`\x1b[32m${'界'.repeat(68)}\x1b[0m`), 136);
+});
+it('carries colour through a delta and resets emphasis and true colour', () => {
+  const prefix = terminalRows(['\x1b[1;2;4;38;5;196m✻']);
+  const rows = terminalRows(['working\x1b[0;48;2;1;2;3m!\x1b[m'], prefix);
+  assert.deepEqual(rows[1].runs, [
+    {
+      text: 'working',
+      ink: { bold: true, dim: true, underline: true, fg: 'rgb(255 0 0)' },
+    },
+    { text: '!', ink: { bg: 'rgb(1 2 3)' } },
+  ]);
+  assert.deepEqual(rows[1].ink, {});
+});
+it('masks split credentials before rendering, removes OSC links and bounds history', () => {
+  const lines = paneLines(
+    'TOKEN=abc\x1b[31mdef\nAuthorization: Bearer\n\nprivate\n\x1b]8;;https://secret\x07label\x1b]8;;\x07'
+  );
+  assert.deepEqual(lines, [
+    '\x1b[mTOKEN=[redacted]',
+    'Authorization: [redacted]',
+    '',
+    '[redacted]',
+    'label',
+  ]);
+  assert.equal(paneLines('row\n'.repeat(2200)).length, 2000);
+});
+
+it('rechecks continued headers when unchanged lines move', () => {
+  assert.deepEqual(paneLines('Ready\nvalue'), ['Ready', 'value']);
+  assert.deepEqual(paneLines('Bearer\nvalue'), ['Bearer', '[redacted]']);
+});
+
+it('masks complete shell words across SGR, escapes and newlines', () => {
+  for (const name of [
+    'password',
+    'passwd',
+    'token',
+    'secret',
+    'api-key',
+    'apikey',
+    'auth',
+    'bearer',
+    'authorization',
+    'cookie',
+    'key',
+  ]) {
+    assert.deepEqual(paneLines(`--\x1b[32m${name} one\\ tw\x1b[m o`), [
+      `\x1b[m--${name} [redacted] o`,
+    ]);
+  }
+  assert.deepEqual(
+    paneLines(
+      'TOKEN=one\\ two\nTOKEN=left"right tail"\nTOKEN=\'first\nsecond\' ok'
+    ),
+    [
+      'TOKEN=[redacted]',
+      'TOKEN=[redacted]',
+      'TOKEN=[redacted]',
+      '[redacted] ok',
+    ]
+  );
 });

@@ -1,21 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
-import { CheckField } from '../../components/fields.mjs';
-import { Icon } from '../../components/icons.mjs';
-import { LogBox } from '../../components/log-box.mjs';
+import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { atEnd, terminalColumns } from './terminal.mjs';
+import { paneLines } from '../../lib/pane-lines.mjs';
+import { terminalColumns, terminalRows } from '../../lib/terminal.mjs';
 
+/** @import { TerminalRow } from '../../lib/terminal.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 const RAW_ATTACH = 'tmux -L vespiary attach -r -t =vespiary-orchestrator';
-
-/** How often the pane reloads while live. */
-const PANE_REFRESH_MS = 5000;
 
 /**
  * Why there is no pane: a 503 says so in plain words, anything else is an
@@ -34,121 +29,184 @@ const PaneError = ({ error, retry }) =>
         title="No pane snapshot"
       />`;
 
+/** @typedef {{rows:TerminalRow[],columns?:number}} Screen */
+
 /**
- * The pane's text, drawn like the terminal it came from: a tmux snapshot keeps
- * its own line breaks and scrolls sideways rather than wrapping a second time,
- * with a font sized to fit its widest line. Anything else (headless text, or a
- * reply without a mode) has no terminal width, so it wraps. A refresh keeps the view on the latest output unless the
- * user scrolled up to read.
- *
- * @param {{ text: string, mode?: string }} props - The snapshot and the
- * orchestrator's mode
- * @returns {Markup} The view
+ * Start with an independent screen so a reconnect cannot reuse stale rows.
+ * @param {string} id - Orchestrator id
+ * @param {AbortSignal} signal - Visibility or manual pause
+ * @param {(screen:Screen)=>void} display - Render a frame
+ * @param {()=>void} fallback - Switch to manual snapshots
  */
-const PaneText = ({ text, mode }) => {
-  const box = useRef(/** @type {HTMLPreElement | null} */ (null));
-  const pinned = useRef(true);
-  const terminal = mode === 'tmux';
-
-  useLayoutEffect(() => {
-    const view = box.current;
-    if (!view) {
-      return;
-    }
-
-    // Through the CSSOM: the CSP (style-src 'self') blocks style attributes.
-    view.style.setProperty('--cols', String(terminalColumns(text)));
-    if (pinned.current) {
-      view.scrollTop = view.scrollHeight;
-    }
-  }, [text]);
-
-  /** Follows the end again once the user scrolls back down to it. */
-  const onScroll = () => {
-    if (box.current) {
-      pinned.current = atEnd(box.current);
-    }
-  };
-
-  return html`<${LogBox}
-    label="Orchestrator pane (read-only)"
-    text=${text}
-    tall=${true}
-    terminal=${terminal}
-    boxRef=${box}
-    onScroll=${onScroll}
-  />`;
+const follow = (id, signal, display, fallback) => {
+  let rows = /** @type {TerminalRow[]} */ ([]);
+  try {
+    const source = api.stream(
+      `/orchestrators/${encodeURIComponent(id)}/pane/stream`
+    );
+    /** Stop automatic reconnects when the server lacks streaming support. */
+    const failed = () => {
+      if (signal.aborted) {
+        return;
+      }
+      source.close();
+      fallback();
+    };
+    const timeout = setTimeout(failed, 10000);
+    source.addEventListener('error', failed);
+    source.addEventListener('message', event => {
+      if (signal.aborted) {
+        return;
+      }
+      clearTimeout(timeout);
+      try {
+        const { lines, columns, keep } = JSON.parse(event.data);
+        if (
+          !Array.isArray(lines) ||
+          !lines.every(line => typeof line === 'string') ||
+          !Number.isInteger(keep) ||
+          keep < 0 ||
+          keep > rows.length ||
+          keep + lines.length > 2000
+        ) {
+          failed();
+          return;
+        }
+        rows = terminalRows(lines, rows.slice(0, keep));
+        display({
+          rows,
+          columns:
+            Number.isInteger(columns) && columns > 0 ? columns : undefined,
+        });
+      } catch {
+        failed();
+      }
+    });
+    signal.addEventListener('abort', () => {
+      clearTimeout(timeout);
+      source.close();
+    });
+  } catch {
+    fallback();
+  }
 };
 
 /**
- * A read-only snapshot of an orchestrator's tmux pane, refreshed every few
- * seconds. It shows the conversation without the CLI's input box, status line
- * and hints, unless the full screen is asked for.
- *
- * @param {{ id: string, attach?: { socket: string, session: string } }} props
- * - The orchestrator, and where its tmux session lives
- * @returns {Markup} The card
+ * Close the source before switching to snapshots. Never let a stale request
+ * replace a newer frame after switching tabs or resuming.
+ * @param {string} id - Orchestrator id
+ * @param {boolean} active - Expanded and following
+ */
+const usePane = (id, active) => {
+  const [visible, setVisible] = useState(!document.hidden);
+  const [fallback, setFallback] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [screen, setScreen] = useState(/** @type {Screen|null} */ (null));
+  const [error, setError] = useState(/** @type {Error|null} */ (null));
+  useEffect(() => {
+    /** Track background tabs separately from the reader's pause choice. */
+    const change = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, []);
+  useEffect(() => {
+    if (!active || !visible) {
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError(null);
+    if (fallback) {
+      /** Fetch once per manual refresh on servers without a pane stream. */
+      const snapshot = async () => {
+        try {
+          const data = await api.get(
+            `/orchestrators/${encodeURIComponent(id)}/pane?lines=2000`,
+            { signal }
+          );
+          if (signal.aborted) {
+            return;
+          }
+          const text = typeof data === 'string' ? data : data.text;
+          const lines = paneLines(text);
+          setScreen({
+            rows: terminalRows(lines),
+            columns:
+              data.mode === 'tmux'
+                ? terminalColumns(lines.join('\n'))
+                : undefined,
+          });
+        } catch (reason) {
+          if (!signal.aborted) {
+            setError(/** @type {Error} */ (reason));
+          }
+        }
+      };
+      void snapshot();
+      return () => controller.abort();
+    }
+    follow(id, signal, setScreen, () => setFallback(true));
+    return () => controller.abort();
+  }, [active, visible, id, fallback, revision]);
+  return {
+    screen,
+    error,
+    visible,
+    fallback,
+    /** Reload the snapshot. */
+    refresh: () => setRevision(n => n + 1),
+    /** Try streaming again. */
+    retry: () => setFallback(false),
+  };
+};
+
+/**
+ * One owner's live view. A new id starts with an empty local history.
+ * @param {{ id: string, attach?: { socket: string, session: string } }} props - Session and attach target
+ * @returns {Markup} Console card
  */
 export const PaneSnapshot = ({ id, attach }) => {
-  const [live, setLive] = useState(true);
-  const [full, setFull] = useState(false);
-  // A ref rather than a dependency, so switching views keeps the text and the
-  // switch on screen until the other view arrives.
-  const fullRef = useRef(false);
-  const pane = useResource(
-    signal =>
-      api.get(
-        `/orchestrators/${encodeURIComponent(id)}/pane?view=${fullRef.current ? 'raw' : 'chat'}`,
-        { signal }
-      ),
-    [id],
-    { intervalMs: live ? PANE_REFRESH_MS : undefined }
+  const [paused, setPaused] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const { screen, error, visible, fallback, refresh, retry } = usePane(
+    id,
+    !paused && !collapsed
   );
-  /** @param {boolean} value - Whether to show the full screen */
-  const showFull = value => {
-    fullRef.current = value;
-    setFull(value);
-    void pane.reload();
-  };
-  const data = pane.data;
-  const text = typeof data === 'string' ? data : (data?.text ?? '');
-  /** @type {Markup} */
-  let body = null;
-  if (pane.loading) {
-    body = html`<${Loading} />`;
-  } else if (!pane.error) {
-    body = html`<${PaneText} text=${text} mode=${data?.mode} />`;
-  }
-
+  const status = screen ? 'Following live' : 'Connecting…';
+  const actions = html`<span class="small"
+      >${paused || !visible || fallback ? 'Paused' : status}</span
+    >
+    ${
+      fallback
+        ? html`<button type="button" class="small" onClick=${refresh}>
+              Refresh
+            </button>
+            <button type="button" class="small" onClick=${retry}>
+              Retry live
+            </button>`
+        : html`<button
+            type="button"
+            class="small"
+            onClick=${() => setPaused(!paused)}
+          >
+            ${paused ? 'Resume' : 'Pause'}
+          </button>`
+    }`;
   return html`<${Card}
     title=${`Pane of ${id}`}
-    actions=${html`${
-        data?.mode === 'tmux'
-          ? html`<${CheckField}
-              label="Show the full screen"
-              checked=${full}
-              onChange=${showFull}
-            />`
-          : null
-      }
-      <${CheckField}
-        label="Refresh every 5 s"
-        checked=${live}
-        onChange=${setLive}
-      />
-      <${ActionButton} class="small" onClick=${pane.reload}
-        ><${Icon} name="refresh" />Refresh<//
-      >`}
+    actions=${html`<button type="button" class="small" aria-expanded=${!collapsed} onClick=${() => setCollapsed(!collapsed)}>${collapsed ? 'Expand pane' : 'Collapse pane'}</button>`}
   >
-    <${PaneError} error=${pane.error} retry=${pane.reload} />
-    ${body}
-    <p class="muted small pane-note">
-      Read-only snapshot. To type into the session, attach from the server:
-      <code>vespiary orchestrators attach ${id}</code> (or
-      <code
-        >${attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH}</code
-      >
-      to watch without typing).
-    </p>
+    ${
+      !collapsed &&
+      html`<${PaneError} error=${error} retry=${refresh} />
+        ${screen ? html`<${TerminalConsole} ...${screen} actions=${actions} />` : html`<div class="row">${actions}${!error && !paused && html`<${Loading} />`}</div>`}
+        <p class="muted small pane-note">
+          Read-only. To type into the session, attach from the server with
+          <code>vespiary orchestrators attach ${id}</code> or watch with
+          <code
+            >${attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH}</code
+          >.
+        </p>`
+    }
   <//>`;
 };

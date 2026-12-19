@@ -284,12 +284,14 @@ A channel looks like this. [messaging.md](messaging.md) has the setup for each p
 
 ### dashboard
 
-| Key                         | Default    | Meaning                                                                                                  |
-| --------------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
-| `dashboard.rpId`            | `null`     | WebAuthn relying party id: the dashboard's host name or a parent domain. `null` uses the request's host. |
-| `dashboard.rpName`          | `Vespiary` | The name passkey prompts show                                                                            |
-| `dashboard.origins`         | `[]`       | Origins the dashboard is served from, like `https://vespiary.example.com`                                |
-| `dashboard.sessionTtlHours` | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                      |
+| Key                                 | Default    | Meaning                                                                                                  |
+| ----------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `dashboard.rpId`                    | `null`     | WebAuthn relying party id: the dashboard's host name or a parent domain. `null` uses the request's host. |
+| `dashboard.rpName`                  | `Vespiary` | The name passkey prompts show                                                                            |
+| `dashboard.origins`                 | `[]`       | Origins the dashboard is served from, like `https://vespiary.example.com`                                |
+| `dashboard.paneStreamsPerPrincipal` | `3`        | Maximum live consoles per person, API token or local socket principal                                    |
+| `dashboard.paneStreamsTotal`        | `20`       | Maximum live consoles on this server                                                                     |
+| `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                      |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
 Behind a reverse proxy, a Kubernetes ingress or Docker's port mapping, connections don't come from

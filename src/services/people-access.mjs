@@ -14,11 +14,12 @@
  * logged, as the change stands.
  *
  * @param {Logger} log - Where a failing listener is logged
+ * @param {import('#core/events.mjs').EventBus} events - Live session invalidation
  * @param {PeopleOperations} people - The people operations
  * @returns The service, whose `onAccessChange` adds a listener and returns
  * what removes it
  */
-export const withAccessFeed = (log, people) => {
+export const withAccessFeed = (log, events, people) => {
   /** @type {Set<AccessListener>} */
   const listeners = new Set();
 
@@ -54,6 +55,9 @@ export const withAccessFeed = (log, people) => {
     update: async (...args) => {
       const person = await people.update(...args);
 
+      if (!person.roles.includes('owner')) {
+        events.revoke(`person:${person.id}`);
+      }
       await announce(person.id);
 
       return person;
@@ -70,6 +74,7 @@ export const withAccessFeed = (log, people) => {
     remove: async (...args) => {
       const removed = await people.remove(...args);
 
+      events.revoke(`person:${removed.person.id}`);
       await announce(removed.person.id);
 
       return removed;

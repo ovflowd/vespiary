@@ -197,7 +197,7 @@ const get = async ({ store }, id) => {
  * @param {string} id - The token id
  * @returns {Promise<void>}
  */
-const revoke = async ({ store }, id) => {
+const revoke = async ({ store, events }, id) => {
   const result = await store.run(
     'UPDATE api_tokens SET revoked = 1 WHERE id = ?',
     [id]
@@ -206,6 +206,7 @@ const revoke = async ({ store }, id) => {
   if (result.changes === 0) {
     throw notFound(`token ${id} not found`);
   }
+  events.revoke(`token:${id}`);
 };
 
 /**
@@ -215,12 +216,13 @@ const revoke = async ({ store }, id) => {
  * @param {string} scope - The scope
  * @returns {Promise<number>} How many tokens were revoked
  */
-const revokeScope = async ({ store }, scope) => {
+const revokeScope = async ({ store, events }, scope) => {
   const result = await store.run(
     'UPDATE api_tokens SET revoked = 1 WHERE scope = ? AND revoked = 0',
     [scope]
   );
 
+  events.revoke(`scope:${scope}`);
   return result.changes;
 };
 

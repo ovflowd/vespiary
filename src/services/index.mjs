@@ -58,7 +58,7 @@ export const createServices = options => {
     { settings },
     options.approvals
   );
-  const people = withAccessFeed(log, createPeopleService(deps));
+  const people = withAccessFeed(log, events, createPeopleService(deps));
 
   return {
     ...services,

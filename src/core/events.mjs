@@ -12,6 +12,23 @@
  * never breaks delivery to the others.
  */
 export class EventBus {
+  // Session hashes must never reach wildcard listeners or the public feed.
+  /** @type {Set<(key: string) => void>} */
+  #revocations = new Set();
+
+  /** @param {(key: string) => void} listener - Live access invalidation */
+  onRevocation(listener) {
+    this.#revocations.add(listener);
+    return () => this.#revocations.delete(listener);
+  }
+
+  /** @param {string} key - Revoked session, credential or token */
+  revoke(key) {
+    for (const listener of this.#revocations) {
+      listener(key);
+    }
+  }
+
   /** @type {Map<string, Set<EventListener>>} */
   #listeners = new Map();
 
