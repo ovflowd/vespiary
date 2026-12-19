@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { accountState } from '../account-cards.mjs';
+import { accountState } from '../../account-status.mjs';
 import { freeLabel } from '../account-form.mjs';
 
 describe('account form', () => {
@@ -23,17 +23,28 @@ describe('account form', () => {
       enabled: true,
       secret: { set: false },
       lastUsedAt: null,
+      lastErrorClass: null,
       lastError: null,
     };
     assert.equal(accountState(cli).text, 'needs sign-in');
-    assert.equal(accountState({ ...cli, lastUsedAt: 1 }).text, 'signed in');
+    assert.equal(accountState({ ...cli, lastUsedAt: 1 }).text, 'needs sign-in');
+    assert.equal(accountState({ ...cli, lastVerifiedAt: 1 }).text, 'ok');
     assert.equal(
-      accountState({ ...cli, lastUsedAt: 1, lastError: 'not logged in' })
-        .signIn,
-      true
+      accountState({
+        ...cli,
+        lastUsedAt: 1,
+        lastErrorClass: 'auth',
+        lastError: 'not logged in: CODEX_HOME=/accounts/acc_429abc',
+      }).action,
+      'login'
     );
     assert.equal(
-      accountState({ ...cli, authKind: 'api_key', lastError: 'bad key' }).text,
+      accountState({
+        ...cli,
+        authKind: 'api_key',
+        lastErrorClass: 'auth',
+        lastError: 'bad key',
+      }).text,
       'failing'
     );
     assert.equal(accountState({ ...cli, enabled: false }).text, 'disabled');

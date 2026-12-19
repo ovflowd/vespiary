@@ -1,25 +1,4 @@
-import { scrubText } from '#core/scrub.mjs';
-
-import { ACCOUNT_ERROR_MAX } from './constants.mjs';
-
 /** @import { Account, ExhaustedProvider, ServiceDeps } from './types.d.ts' */
-
-/**
- * Rules an account out until a usage limit resets, keeping why. A short rate
- * limit only sets the last error, which the fixed cooldown reads.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {string} id - The account id
- * @param {{ until: number, error: string }} cooldown - When it may be used
- * again, and the error that said so
- * @returns {Promise<void>}
- */
-export const setCooldown = async ({ store, clock }, id, { until, error }) => {
-  await store.run(
-    'UPDATE accounts SET last_error = ?, last_error_at = ?, cooldown_until = ? WHERE id = ?',
-    [scrubText(error, ACCOUNT_ERROR_MAX), clock.now(), until, id]
-  );
-};
 
 /**
  * Whether an account waits for a usage limit to reset.

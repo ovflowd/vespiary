@@ -54,12 +54,38 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
+      const review = first.indexOf('016_review_install');
+      assert.ok(review >= 0);
+      assert.deepEqual(first.slice(review + 1, review + 6), [
+        '017_paging',
+        '018_serial_queue',
+        '019_account_verification',
+        '020_account_failure',
+        '021_credential_revision',
+      ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
       for (const table of TABLES) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
         assert.equal(row?.n, 0, table);
       }
+    });
+
+    it('upgrades the serial queue schema with the account migrations in order', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const queue = MIGRATIONS.findIndex(m => m.id === '018_serial_queue');
+      assert.ok(queue >= 0);
+      await migrate(fresh.store, {
+        migrations: MIGRATIONS.slice(0, queue + 1),
+      });
+      const applied = await migrate(fresh.store);
+      assert.deepEqual(applied.slice(0, 3), [
+        '019_account_verification',
+        '020_account_failure',
+        '021_credential_revision',
+      ]);
+      const repeated = await migrate(fresh.store);
+      assert.deepEqual(repeated, []);
     });
 
     it('commits a transaction and rolls back on error', async () => {

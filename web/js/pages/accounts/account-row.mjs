@@ -1,9 +1,15 @@
+import {
+  useAccountState,
+  AccountStatus,
+  TestButton,
+} from '../../components/account-status.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import { Badge, Time } from '../../components/ui.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
+import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
@@ -53,17 +59,23 @@ const removeAccount = async account => {
  * openers
  * @returns {Markup} The buttons
  */
-const CredentialButtons = ({ account, onReplace, onLogin }) =>
-  html`${
-    canSignIn(account)
-      ? html`<button
-          type="button"
-          class="small"
-          onClick=${() => onLogin(account)}
-          aria-label=${`Sign ${account.label} in`}
-        >
-          <${Icon} name="login" />Sign in
-        </button>`
+const CredentialButtons = ({ account, onReplace, onLogin }) => {
+  const state = useAccountState(account);
+  const signIn = state.action === 'login';
+  return html`${
+    (signIn || state.text === 'ok') && canSignIn(account)
+      ? html`<${Tooltip} content=${signIn ? null : 'Sign in again'}
+          ><button
+            type="button"
+            class=${signIn ? 'small' : 'small icon'}
+            onClick=${() => onLogin(account)}
+            aria-label=${signIn ? `Sign in as ${account.label}` : `Sign in again as ${account.label}`}
+          >
+            <${Icon}
+              name=${signIn ? 'login' : 'refresh'}
+            />${signIn ? 'Sign in' : null}
+          </button><//
+        >`
       : null
   }
   ${
@@ -77,6 +89,7 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
           <${Icon} name="key" />Replace key
         </button>`
   }`;
+};
 
 /**
  * Test, enable/disable, credential and remove buttons of an account.
@@ -87,16 +100,6 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
  */
 const AccountControls = ({ account, reload, onReplace, onLogin }) => {
   const id = encodeURIComponent(account.id);
-  /** Tests the credential and reports the outcome. */
-  const test = async () => {
-    const result = await api.post(`/accounts/${id}/test`, {});
-    toast(
-      result.detail ??
-        (result.ok ? 'The credential works.' : 'The test failed.'),
-      result.ok ? 'ok' : 'danger'
-    );
-    reload();
-  };
   /** Enables or disables the account. */
   const toggle = async () => {
     await api.patch(`/accounts/${id}`, { enabled: !account.enabled });
@@ -109,21 +112,21 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
       reload();
     }
   };
-  return html`<${ActionButton}
-      class="small"
-      onClick=${test}
-      label=${`Test ${account.label}`}
-      >Test<//
-    >
-    <${ActionButton} class="small" onClick=${toggle}
-      >${account.enabled ? 'Disable' : 'Enable'}<//
-    >
+  return html`<${TestButton} account=${account} reload=${reload} compact />
+    <${ActionButton}
+      tooltip
+      class="small icon"
+      onClick=${toggle}
+      label=${`${account.enabled ? 'Disable' : 'Enable'} ${account.label}`}
+      ><${Icon} name=${account.enabled ? 'pause' : 'play'}
+    /><//>
     <${CredentialButtons}
       account=${account}
       onReplace=${onReplace}
       onLogin=${onLogin}
     />
     <${ActionButton}
+      tooltip
       class="small icon danger"
       onClick=${remove}
       label=${`Remove ${account.label}`}
@@ -152,13 +155,17 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
       ${account.secret?.set ? html`<div class="muted mono" title="SHA-256 prefix of the stored value">${account.secret.fingerprint}</div>` : null}
     </td>
     <td>
-      ${account.enabled ? html`<${Badge} tone="ok">enabled<//>` : html`<${Badge}>disabled<//>`}
+      <${AccountStatus}
+        account=${account}
+        reload=${reload}
+        onLogin=${onLogin}
+        badgeOnly
+      />
     </td>
     <td class="num">${account.weight}</td>
-    <td><${UsageWindows} windows=${windows} /></td>
+    <td><${UsageWindows} windows=${windows} compact=${true} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />
-      ${account.lastError ? html` <${Badge} tone="danger" detail=${account.lastError}>last error<//>` : null}
     </td>
     <${ActionsCell}>
       <${AccountControls}

@@ -1,4 +1,4 @@
-import type { Account } from '#services/types.d.ts';
+import type { Account, AccountTestResult } from '#services/types.d.ts';
 
 import type { LoginSpec } from './login-types.d.ts';
 
@@ -521,10 +521,7 @@ export interface KeyCheck {
   headers: (key: string) => Record<string, string>;
 }
 
-export interface TestResult {
-  ok: boolean;
-  detail?: string;
-}
+export type TestResult = AccountTestResult;
 
 export type AccountTester = (
   account: Account,

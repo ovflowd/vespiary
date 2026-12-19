@@ -5,59 +5,27 @@ import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { canSignIn } from '../../lib/login.mjs';
+import { AccountStatus } from '../account-status.mjs';
 import { Icon } from '../icons.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
-import { Badge, Card, ErrorNotice, Loaded } from '../ui.mjs';
+import { Card, ErrorNotice, Loaded } from '../ui.mjs';
 import { AccountForm } from './account-form.mjs';
 
-/** @import { Markup, Tone } from '../../types.d.ts' */
-
-/**
- * Where an account stands, as far as the dashboard can tell: signed in once
- * it has worked, needing a sign-in when it has not or its last run failed
- * and it can sign in here.
- *
- * @param {any} account - An entry of GET /accounts
- * @returns {{ text: string, tone: Tone, signIn: boolean }} The badge, and
- * whether to offer "Sign in"
- */
-export const accountState = account => {
-  const guided = canSignIn(account);
-  if (!account.enabled) {
-    return { text: 'disabled', tone: 'neutral', signIn: false };
-  }
-
-  if (account.lastError) {
-    return guided
-      ? { text: 'needs sign-in', tone: 'warn', signIn: true }
-      : { text: 'failing', tone: 'danger', signIn: false };
-  }
-
-  if (account.lastUsedAt || (account.secret?.set && !guided)) {
-    return { text: 'signed in', tone: 'ok', signIn: false };
-  }
-
-  return guided
-    ? { text: 'needs sign-in', tone: 'warn', signIn: true }
-    : { text: 'not used yet', tone: 'neutral', signIn: false };
-};
+/** @import { Markup } from '../../types.d.ts' */
 
 /**
  * The accounts added so far, as cards: the provider's icon, the label, how
  * it signs in and where it stands, with "Sign in" on those that need it.
  *
- * @param {{ accounts: any[], onSignIn: (account: any) => void }} props - The
+ * @param {{ accounts: any[], reload: () => void, onSignIn: (account: any) => void }} props - The
  * accounts (GET /accounts) and what opens a sign-in
  * @returns {Markup} The cards
  */
-export const AccountCards = ({ accounts, onSignIn }) =>
+export const AccountCards = ({ accounts, onSignIn, reload }) =>
   html`<div class="grid" role="list" aria-label="Accounts">
     ${accounts.map(account => {
-      const state = accountState(account);
-
       return html`<div role="listitem" key=${account.id}>
         <${ItemCard}
           title=${html`<span class="with-icon"
@@ -67,23 +35,9 @@ export const AccountCards = ({ accounts, onSignIn }) =>
             />${account.label}</span
           >`}
           subtitle=${`${providerLabel(account.provider)} · ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}`}
-          aside=${html`<${Badge} tone=${state.tone}>${state.text}<//>`}
+          aside=${html`<${AccountStatus} account=${account} onLogin=${onSignIn} reload=${reload} />`}
         >
           <${LoginTool} id=${account.provider} />
-          ${
-            state.signIn
-              ? html`<div class="row end">
-                  <button
-                    type="button"
-                    class="small"
-                    aria-label=${`Sign ${account.label} in`}
-                    onClick=${() => onSignIn(account)}
-                  >
-                    <${Icon} name="login" />Sign in
-                  </button>
-                </div>`
-              : null
-          }
         <//>
       </div>`;
     })}
@@ -160,7 +114,7 @@ export const ProviderAccounts = ({ provider, onSignIn, onDone, onCancel }) => {
   return html`<div class="stack">
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
     <${Loaded} loading=${accounts.loading} empty=${false} fallback=${null}>
-      ${list.length > 0 ? html`<${AccountCards} accounts=${list} onSignIn=${onSignIn} />` : null}
+      ${list.length > 0 ? html`<${AccountCards} accounts=${list} reload=${accounts.reload} onSignIn=${onSignIn} />` : null}
       <${AddAccount}
         count=${list.length}
         provider=${provider}

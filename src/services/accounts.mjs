@@ -4,12 +4,11 @@ import { accountProviderId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { scrubText } from '#core/scrub.mjs';
 
-import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
+import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
+import { exhausted, limitedNow } from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
-  ACCOUNT_ERROR_MAX,
   ACCOUNT_LABEL_MAX,
   AUTH_KINDS,
   MAX_ACCOUNT_WEIGHT,
@@ -17,15 +16,7 @@ import {
 } from './constants.mjs';
 import { refToId } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
-import {
-  bindOperations,
-  fromFlag,
-  fromJson,
-  num,
-  parseInput,
-  toFlag,
-  toJson,
-} from './utils.mjs';
+import { bindOperations, parseInput, toFlag, toJson } from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -67,45 +58,6 @@ export const updateSchema = z.strictObject({
   weight: weight.optional(),
   limits: limits.optional(),
 });
-
-/**
- * Maps an `accounts` row; the secret shows only whether it is set and its
- * fingerprint.
- *
- * @param {AccountsDeps} deps - The secrets service
- * @param {Row} row - The row
- * @returns {Promise<Account>} The account
- */
-const toAccount = async ({ secretsService }, row) => {
-  /** @type {Account['secret']} */
-  let secretState = { set: false };
-
-  if (row.secret_id) {
-    try {
-      const meta = await secretsService.get(row.secret_id);
-
-      secretState = { set: true, fingerprint: meta.fingerprint };
-    } catch {
-      // A dangling secret id reads as no secret.
-    }
-  }
-
-  return {
-    id: row.id,
-    provider: row.provider,
-    label: row.label,
-    authKind: row.auth_kind,
-    secret: secretState,
-    enabled: fromFlag(row.enabled),
-    weight: Number(row.weight),
-    limits: fromJson(row.limits, {}),
-    createdAt: Number(row.created_at),
-    lastUsedAt: num(row.last_used_at),
-    lastError: scrubText(row.last_error ?? '', ACCOUNT_ERROR_MAX) || null,
-    lastErrorAt: num(row.last_error_at),
-    cooldownUntil: num(row.cooldown_until),
-  };
-};
 
 /**
  * Reads an `accounts` row.
@@ -283,7 +235,10 @@ const credentialChange = async ({ secretsService }, row, value) => {
   }
 
   sets.push(
+    'credential_revision = credential_revision + 1',
+    'last_verified_at = NULL',
     'last_error = NULL',
+    'last_error_class = NULL',
     'last_error_at = NULL',
     'cooldown_until = NULL'
   );
@@ -400,25 +355,6 @@ const markUsed = async ({ store, clock }, id) => {
     clock.now(),
     id,
   ]);
-};
-
-/**
- * Records or clears an account's last error.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {string} id - The account id
- * @param {string | null} error - The error, or null to clear it
- * @returns {Promise<void>}
- */
-const setError = async ({ store, clock }, id, error) => {
-  await store.run(
-    'UPDATE accounts SET last_error = ?, last_error_at = ? WHERE id = ?',
-    [
-      error === null ? null : scrubText(error, ACCOUNT_ERROR_MAX),
-      error === null ? null : clock.now(),
-      id,
-    ]
-  );
 };
 
 /**
@@ -571,7 +507,8 @@ const registerTester = ({ testers }, provider, tester) => {
  * @returns {Promise<{ ok: boolean, detail?: string }>} The test's outcome
  */
 const test = async (deps, id, stage) => {
-  const account = await get(deps, id);
+  const row = await getRow(deps, id);
+  const account = await toAccount(deps, row);
   const tester = deps.testers.get(account.provider);
 
   if (!tester) {
@@ -581,11 +518,11 @@ const test = async (deps, id, stage) => {
   }
 
   const secretValue = await credential(deps, id);
-  const result = await tester(account, secretValue, stage);
-
-  await setError(deps, id, result.ok ? null : (result.detail ?? 'test failed'));
-
-  return result;
+  return verify(deps, account, tester, {
+    value: secretValue,
+    revision: row.credential_revision,
+    stage,
+  });
 };
 
 /**
