@@ -109,10 +109,11 @@ and Back work. In Queue history, the header checkbox selects the current page. *
 includes every matching job across pages. Changing the filters clears the selection.
 
 Chronological streams load ahead as you scroll, with skeleton rows while you wait. This includes
-logs, audit and live activity, job events and transcripts, approval history and request replies.
+logs, audit, job events and transcripts, approval history and request replies.
 Tab reaches the loading control. Scroll up for earlier chat messages and job output.
 Short lists such as active jobs, nodes, projects, integration cards and settings sections show
-everything together.
+everything together. Overview shows the eight latest events, newest first. Choose **View all activity**
+to open Logs.
 
 ## Queue and jobs
 
@@ -146,8 +147,10 @@ and a read-only live console. The console keeps up to 2,000 lines and masks cred
 job transcript. Select text to copy just that selection, or use **Copy all**. To send a message,
 use the separate orchestrator controls.
 
-Use **A−**, **A+** or **Fit** to size the text. Wide panes scroll horizontally. **Show the full
-screen** fills the viewport until you exit or press Escape. Scroll up to read older output and
+**Fit** keeps every tmux column in view as you resize the page. **A−** and **A+** set the
+preferred font size. Turn off **Fit** to use that size even on a narrow screen. Open the console
+icon to copy the commands to attach or watch from the server. **Show the full screen** fills the
+viewport until you exit or press Escape. Choose **Scrollback** to read older output and
 choose **Jump to live** to follow the end again. **Pause** stops updates until you resume. Hiding
 the tab or collapsing the pane also suspends the stream. If streaming is unavailable, use
 **Refresh** for a snapshot or **Retry live** to reconnect.

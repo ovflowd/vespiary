@@ -42,36 +42,32 @@ const readActivity = async (limit, signal) => {
 
 /**
  * Render one fixed-height line without disclosure measurements or row timers.
- * @param {TimelineEntry} entry - A subject or a burst
+ * @param {TimelineEntry} entry - One recent event
  * @returns {Markup} The row
  */
 const row = entry => {
   const { icon, tone } = TIMELINE_KINDS[entry.kind];
-  const step = entry.steps?.at(-1)?.label;
-  const label =
-    entry.steps && entry.steps.length > 1
-      ? `${entry.label} ${step}`
-      : entry.label;
-  const title = [label, entry.text].filter(Boolean).join(' · ');
-  const tooltip = [title, entry.note].filter(Boolean).join(' — ');
-  return html`<li
-    key=${entry.key}
-    class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
-  >
-    <${Marker} icon=${icon} />
-    ${
-      entry.href
-        ? html`<a class="truncate" href=${entry.href} title=${tooltip}
-            >${title}</a
-          >`
-        : html`<span class="truncate" title=${tooltip}>${title}</span>`
-    }
-    <time
-      class="muted nowrap"
-      datetime=${new Date(entry.at).toISOString()}
-      title=${dateTime(entry.at)}
-      >${ago(entry.at)}</time
+  const title = entry.text || entry.label;
+  const tooltip = [entry.label, entry.text, entry.note]
+    .filter(Boolean)
+    .join(' — ');
+  return html`<li key=${entry.key}>
+    <a
+      class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
+      href=${entry.href ?? href('/logs')}
+      title=${tooltip}
     >
+      <${Marker} icon=${icon} />
+      <span class="truncate"
+        >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
+      >
+      <time
+        class="muted nowrap"
+        datetime=${new Date(entry.at).toISOString()}
+        title=${dateTime(entry.at)}
+        >${ago(entry.at)}</time
+      >
+    </a>
   </li>`;
 };
 
@@ -81,10 +77,9 @@ const row = entry => {
  * @param {typeof subscribe} listen - Shared event channel
  * @param {ConnectionState} state - Channel health
  * @param {number} limit - Maximum events retained
- * @returns Current feed and scroll region
+ * @returns Current feed and request state
  */
 const useActivity = (read, listen, state, limit) => {
-  const body = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [feed, setFeed] = useState(emptyFeed);
   const newest = useRef(0);
   const previous = useRef(state);
@@ -94,8 +89,7 @@ const useActivity = (read, listen, state, limit) => {
   useEffect(
     () =>
       listen(ACTIVITY_TYPES, event => {
-        const scrolled = (body.current?.scrollTop ?? 0) > 0;
-        setFeed(current => receiveActivity(current, event, scrolled, limit));
+        setFeed(current => receiveActivity(current, event, limit));
       }),
     [listen, limit]
   );
@@ -104,18 +98,11 @@ const useActivity = (read, listen, state, limit) => {
       const before = newest.current;
       const events = await read(limit, signal);
       if (!signal.aborted) {
-        const reading = (body.current?.scrollTop ?? 0) > 0;
         setFeed(current => {
           // Keep only arrivals racing this request, never pre-drop history.
           const live = current.events.filter(event => event.id > before);
           const merged = mergeActivity(events, live, limit);
-          const head = current.events[0]?.id ?? 0;
-          const missed = merged.filter(event => event.id > head).length;
-          return {
-            events: merged,
-            fresh: current.fresh,
-            count: reading ? current.count + missed : 0,
-          };
+          return { events: merged, fresh: current.fresh };
         });
       }
     },
@@ -128,43 +115,7 @@ const useActivity = (read, listen, state, limit) => {
     previous.current = state;
   }, [state]);
 
-  /** Clear the unseen count when the reader reaches the newest entry. */
-  const scroll = () => {
-    if (body.current?.scrollTop === 0) {
-      setFeed(current => (current.count ? { ...current, count: 0 } : current));
-    }
-  };
-
-  /** Return to the top without waiting for a scroll event. */
-  const jump = () => {
-    body.current?.scrollTo(0, 0);
-    scroll();
-  };
-
-  return { body, feed, recent, scroll, jump };
-};
-
-/**
- * Keep the first surviving row in place as new events displace older ones.
- * @param {{current: HTMLDivElement|null}} body - Scroll region
- * @param {TimelineEntry[]} entries - Newest first
- */
-const useReadingPosition = (body, entries) => {
-  const keys = useRef(/** @type {TimelineEntry['key'][]} */ ([]));
-  useLayoutEffect(() => {
-    const region = body.current;
-    const next = entries.map(entry => entry.key);
-    if (region && region.scrollTop > 0) {
-      // A prepend can replace a folded head, and the total height may stay fixed.
-      const anchor = next.find(key => keys.current.includes(key));
-      const height = region.querySelector('li')?.offsetHeight ?? 0;
-      if (anchor !== undefined) {
-        region.scrollTop +=
-          (next.indexOf(anchor) - keys.current.indexOf(anchor)) * height;
-      }
-    }
-    keys.current = next;
-  }, [entries]);
+  return { feed, recent };
 };
 
 /**
@@ -179,7 +130,7 @@ export const Activity = ({
   limit,
 }) => {
   const [preference] = useState(activityLimit);
-  const { body, feed, recent, scroll, jump } = useActivity(
+  const { feed, recent } = useActivity(
     read,
     listen,
     state,
@@ -191,22 +142,15 @@ export const Activity = ({
       activityTimeline(feed.events, new Set(feed.fresh ? [feed.fresh] : [])),
     [feed.events]
   );
-  useReadingPosition(body, entries);
+
   return html`<${Card}
     title="Live activity"
     class="activity-card"
     actions=${html`<${LiveIndicator} state=${state === 'open' ? 'open' : 'connecting'} />`}
   >
+    <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
     <div class="activity-body">
-      <div
-        class="overview-scroll activity-scroll"
-        ref=${body}
-        tabindex="0"
-        role="region"
-        aria-label="Activity history"
-        onScroll=${scroll}
-      >
-        <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
+      <div>
         <ol
           class="timeline small"
           aria-label="Latest events"
@@ -225,10 +169,7 @@ export const Activity = ({
             : null
         }
       </div>
-      <div class="row between small">
-        <a href=${href('/logs')}>View all</a>
-        ${feed.count ? html`<button type="button" class="small activity-new" onClick=${jump}>${feed.count} new</button>` : null}
-      </div>
+      <a class="small muted" href=${href('/logs')}>View all activity</a>
     </div>
   <//>`;
 };

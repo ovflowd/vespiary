@@ -70,20 +70,21 @@ const readPaneState = async (run, pane) => {
       '-p',
       '-t',
       pane,
-      '#{pane_width} #{pane_dead} #{pane_dead_status}',
+      '#{pane_width} #{pane_height} #{pane_dead} #{pane_dead_status}',
     ]);
   } catch {
     return null;
   }
 
-  if (!/^\d+ [01](?: \d+)?$/u.test(text.trim())) {
+  if (!/^\d+ \d+ [01](?: \d+)?$/u.test(text.trim())) {
     return null;
   }
 
-  const [width, dead, status] = text.trim().split(' ');
+  const [width, height, dead, status] = text.trim().split(' ');
 
   return {
     columns: Number(width),
+    height: Number(height),
     dead: dead === '1',
     exitStatus: status ? Number(status) : null,
   };

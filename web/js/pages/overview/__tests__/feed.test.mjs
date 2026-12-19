@@ -120,30 +120,26 @@ describe('activity feed', () => {
 });
 
 describe('activity timeline', () => {
-  it("folds a job's consecutive events into one entry with its progression", () => {
-    const events = [
-      jobEvent(3, 'job.succeeded', 'j3', { title: 'smoke test job-3' }),
-      jobEvent(2, 'job.started', 'j3', { title: 'smoke test job-3' }),
-      jobEvent(1, 'job.queued', 'j3', { title: 'smoke test job-3' }),
-    ];
-    const [entry, ...rest] = activityTimeline(events);
-    assert.deepEqual(rest, []);
-    assert.ok(entry);
-    assert.equal(entry.label, 'Job');
-    assert.equal(entry.text, 'smoke test job-3');
-    assert.equal(entry.kind, 'finished');
-    assert.equal(entry.at, 3000, 'the time of the latest event');
+  it('keeps eight distinct events even for a burst on one job', () => {
+    const entries = activityTimeline(
+      Array.from({ length: 12 }, (_, i) =>
+        jobEvent(12 - i, 'job.started', 'j1')
+      )
+    );
     assert.deepEqual(
-      entry.steps?.map(step => [step.label, step.at]),
-      [
-        ['queued', 1000],
-        ['started', 2000],
-        ['finished', 3000],
-      ]
+      entries.map(row => row.key),
+      [12, 11, 10, 9, 8, 7, 6, 5]
     );
   });
 
-  it('folds only consecutive events: another job in between starts a new entry', () => {
+  it('uses the merge icon for a landing approval', () => {
+    assert.equal(
+      describeEvent(event(1, 'approval.requested', { kind: 'land' })).kind,
+      'merge'
+    );
+  });
+
+  it('keeps interleaved jobs in order', () => {
     const events = [
       jobEvent(3, 'job.started', 'j1', { title: 'One' }),
       jobEvent(2, 'job.queued', 'j2', { title: 'Two' }),
@@ -205,50 +201,6 @@ describe('activity timeline', () => {
       'Resumed by Demo laptop',
       'Retried by the CLI',
     ]);
-  });
-
-  it('folds a held job that a human resumed, saying who resumed it', () => {
-    const [entry] = activityTimeline([
-      jobEvent(2, 'job.requeued', 'j1', {
-        reason: 'resume',
-        by: 'passkey:Demo laptop',
-      }),
-      jobEvent(1, 'job.parked', 'j1', { title: 'One', reason: 'held' }),
-    ]);
-    assert.deepEqual(
-      entry?.steps?.map(step => [step.label, step.note]),
-      [
-        ['held', undefined],
-        ['requeued', 'Resumed by Demo laptop'],
-      ]
-    );
-    assert.equal(entry?.note, 'Resumed by Demo laptop');
-  });
-
-  it('folds a failed attempt, its retry and the final failure into one entry', () => {
-    const events = [
-      jobEvent(5, 'job.failed', 'j4', { error: 'xcodebuild exited with 65' }),
-      jobEvent(4, 'job.started', 'j4'),
-      jobEvent(3, 'job.requeued', 'j4', { reason: 'retry', availableAt: 3500 }),
-      jobEvent(2, 'job.started', 'j4'),
-      jobEvent(1, 'job.queued', 'j4', { title: 'Update the iOS target' }),
-    ];
-    const [entry, ...rest] = activityTimeline(events);
-    assert.deepEqual(rest, []);
-    assert.equal(entry?.kind, 'failed');
-    assert.equal(entry?.text, 'Update the iOS target');
-    assert.equal(entry?.note, 'xcodebuild exited with 65');
-    assert.equal(entry?.at, 5000);
-    assert.deepEqual(
-      entry?.steps?.map(step => [step.label, step.note]),
-      [
-        ['queued', undefined],
-        ['started', undefined],
-        ['requeued', 'Retries after a failed attempt'],
-        ['started', undefined],
-        ['failed', 'xcodebuild exited with 65'],
-      ]
-    );
   });
 
   it('says why a job failed and when a parked job was only held', () => {
@@ -329,26 +281,6 @@ describe('activity timeline', () => {
     assert.equal(entries[3]?.note, 'Denied by Robin via Discord');
   });
 
-  it("folds an approval's request and decision", () => {
-    const subject = { kind: 'approval', id: 'ap_1' };
-    const [entry] = activityTimeline([
-      event(2, 'approval.decided', { ref: 'K7QF', state: 'approved' }, subject),
-      event(
-        1,
-        'approval.requested',
-        { ref: 'K7QF', summary: 'Deploy' },
-        subject
-      ),
-    ]);
-    assert.equal(entry?.label, 'Approval');
-    assert.equal(entry?.text, 'K7QF: Deploy');
-    assert.equal(entry?.kind, 'approval-approved');
-    assert.deepEqual(
-      entry?.steps?.map(step => step.label),
-      ['requested', 'approved']
-    );
-  });
-
   it('animates in only entries whose latest event arrived live', () => {
     const entries = activityTimeline(
       [
@@ -361,7 +293,7 @@ describe('activity timeline', () => {
     );
     assert.deepEqual(
       entries.map(entry => entry.fresh),
-      [true, true, false]
+      [true, true, false, false]
     );
   });
 });
@@ -389,29 +321,13 @@ describe('security advisory alerts', () => {
 });
 
 describe('bounded activity', () => {
-  it('evicts immediately even while reading and ignores replayed events', () => {
+  it('evicts immediately and ignores replayed events', () => {
     let feed = emptyFeed;
     for (let id = 1; id <= 5000; id++) {
-      feed = receiveActivity(feed, event(id, 'alert'), true, 10);
+      feed = receiveActivity(feed, event(id, 'alert'), 10);
       assert.ok(feed.events.length <= 10);
     }
-    assert.equal(feed.count, 5000);
     assert.equal(feed.events.at(-1)?.id, 4991);
-    assert.equal(receiveActivity(feed, event(5000, 'alert'), true, 10), feed);
-  });
-
-  it('separates bursts interrupted by another kind or a long gap', () => {
-    const jobs = [100, 99, 98, 97, 96, 95, 1].map(id =>
-      jobEvent(id, 'job.started', String(id))
-    );
-    const entries = activityTimeline([
-      ...jobs.slice(0, 3),
-      jobEvent(98, 'job.failed', 'other'),
-      ...jobs.slice(3),
-    ]);
-    assert.deepEqual(
-      entries.map(entry => entry.label),
-      ['3 jobs started', 'Job failed', '3 jobs started', 'Job started']
-    );
+    assert.equal(receiveActivity(feed, event(5000, 'alert'), 10), feed);
   });
 });

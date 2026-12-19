@@ -1,4 +1,4 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
@@ -68,22 +68,22 @@ export const Empty = {
 export const SteadyStream = {
   play: async ({ canvas }) => {
     await canvas.findByText(/Update invoice 30 /);
-    const body = canvas.getByRole('region', { name: 'Activity history' });
+    const body = canvas.getByRole('list', { name: 'Latest events' });
     const height = body.clientHeight;
-    await expect(body.scrollHeight).toBeGreaterThan(height);
+    await expect(body.scrollHeight).toBe(height);
     await expect(body.scrollWidth).toBe(body.clientWidth);
     for (let id = 31; id <= 5030; id++) {
       emit(id);
       if (id % 500 === 30) {
         await canvas.findByText(new RegExp(`Update invoice ${id} `));
-        await expect(canvas.getAllByRole('listitem')).toHaveLength(25);
+        await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
       }
     }
     await expect(body.clientHeight).toBe(height);
     await expect(canvas.getAllByRole('listitem').at(-1)).toHaveTextContent(
-      'Update invoice 5006 '
+      'Update invoice 5023 '
     );
-    await expect(canvas.getByText('View all')).toHaveAttribute(
+    await expect(canvas.getByText('View all activity')).toHaveAttribute(
       'href',
       '#/logs'
     );
@@ -91,23 +91,21 @@ export const SteadyStream = {
 };
 
 /** @type {StoryObj<typeof Activity>} */
-export const Scrolled = {
+export const RowLink = {
   play: async ({ canvas }) => {
-    const row = await canvas.findByText(/Update invoice 24 /);
-    const body = canvas.getByRole('region', { name: 'Activity history' });
-    body.scrollTop = 150;
-    const top = row.getBoundingClientRect().top;
-    emit(31);
-    const pill = await canvas.findByRole('button', { name: '1 new' });
-    await expect(row.getBoundingClientRect().top).toBe(top);
-    await userEvent.click(pill);
-    await expect(body.scrollTop).toBe(0);
-    await expect(pill).not.toBeInTheDocument();
+    const title = await canvas.findByText(/Update invoice 30 /);
+    const link = title.closest('a');
+    await expect(link).toHaveAttribute('href', '#/jobs/30');
+    await expect(link?.querySelector('time')).toBeTruthy();
+    if (link) {
+      await expect(getComputedStyle(link).textDecorationLine).toBe('none');
+      link.focus();
+      await expect(getComputedStyle(link).textDecorationLine).toBe('underline');
+    }
   },
 };
-
 /** @type {StoryObj<typeof Activity>} */
-export const BurstCollapse = {
+export const Burst = {
   args: {
     read: async () =>
       events
@@ -115,8 +113,8 @@ export const BurstCollapse = {
         .map(event => ({ ...event, type: 'job.succeeded', at: now })),
   },
   play: async ({ canvas }) => {
-    await canvas.findByText('12 jobs finished');
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(1);
+    await canvas.findByText(/Update invoice 30 /);
+    await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
   },
 };
 
@@ -165,7 +163,7 @@ export const Reconnected = {
   },
   play: async ({ canvas }) => {
     await canvas.findByText(/Update invoice 30 /);
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(10);
+    await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
     connection.value = 'open';
     await canvas.findByText(/Update invoice 31 /);
     const rows = canvas.getAllByRole('listitem');

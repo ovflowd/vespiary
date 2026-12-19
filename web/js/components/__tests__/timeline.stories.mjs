@@ -425,7 +425,7 @@ export const OldestFirst = {
 };
 
 /**
- * As the Overview shows it: in a card whose title says whether events still
+ * A timeline in a card whose title says whether events still
  * arrive, the newest entry just arrived and sliding in (unless the system
  * asks for reduced motion).
  *
@@ -434,8 +434,7 @@ export const OldestFirst = {
 export const LiveInACard = {
   render: args =>
     html`<${Card}
-      title="Live activity"
-      class="activity-card"
+      title="Event timeline"
       actions=${html`<${LiveIndicator} state="open" />`}
     >
       <${Timeline} ...${args} live=${true} />

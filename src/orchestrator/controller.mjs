@@ -504,7 +504,7 @@ export class Orchestrator {
    *
    * @param {{ lines?: number, ansi?: boolean, view?: 'raw' | 'chat' }} [options] - How many
    * lines of the terminal, and whether to keep only the conversation
-   * @returns {Promise<{ text: string, columns?: number, mode: 'tmux' | 'headless' }>} The text
+   * @returns {Promise<{ text: string, columns?: number,height?:number, mode: 'tmux' | 'headless' }>} The text
    */
   async pane({ lines = PANE_VIEW_LINES, ansi, view } = {}) {
     this.#ensureActive();
@@ -517,10 +517,7 @@ export class Orchestrator {
     let { text, provider } = this.tmuxDriver.exitSnapshot();
     if (state) {
       text = await maskedCapture(this.tmux, lines, ansi);
-      if (ansi) {
-        return { text, columns: state.columns, mode: 'tmux' };
-      }
-      text = viewableCapture(text);
+      text = ansi ? text : viewableCapture(text);
       provider = this.runtime.session?.provider ?? null;
     }
 
@@ -528,7 +525,8 @@ export class Orchestrator {
       text = chatViewOf(text, provider, this.runtime.getProvider);
     }
 
-    return { text, mode: 'tmux' };
+    const { columns, height } = state ?? {};
+    return { text, columns, height, mode: 'tmux' };
   }
 }
 

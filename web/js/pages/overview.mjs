@@ -278,7 +278,7 @@ const RunningJobs = () => {
  * props - The cluster resource and the node count of the status
  * @returns {Markup} The section
  */
-const Hosts = ({ nodes, total }) => {
+export const Hosts = ({ nodes, total }) => {
   /** @type {any[]} */
   const list = nodes.data?.nodes ?? [];
 
@@ -287,12 +287,7 @@ const Hosts = ({ nodes, total }) => {
       <h2 id="hosts-title">Hosts</h2>
       ${total === undefined ? null : html`<${Badge} plain=${true}>${total} ${total === 1 ? 'node' : 'nodes'}<//>`}
     </div>
-    <div
-      class="overview-scroll"
-      role="region"
-      aria-label="Hosts list"
-      tabindex="0"
-    >
+    <div>
       <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
       <${Loaded}
         loading=${nodes.loading}
@@ -301,7 +296,7 @@ const Hosts = ({ nodes, total }) => {
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
         <div class="grid">
-          ${list.map(node => html`<${NodeCard} node=${node} />`)}
+          ${list.map(node => html`<${NodeCard} node=${node} jobLimit=${node.jobCapacity?.limit ?? node.capacity ?? undefined} />`)}
         </div>
       <//>
     </div>

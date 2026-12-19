@@ -201,3 +201,38 @@ export const terminalRows = (lines, prefix = []) => {
 };
 
 /** @typedef {{runs:{text:string,ink:Ink}[],ink:Ink}} TerminalRow */
+
+/**
+ * Restore physical rows after tmux joins soft wraps for redaction.
+ * @param {TerminalRow[]} rows - Joined logical lines
+ * @param {number} columns - Pane width in terminal cells
+ * @returns {TerminalRow[]} Unwrapped screen rows
+ */
+export const screenRows = (rows, columns) =>
+  rows.flatMap(row => {
+    if (row.runs.reduce((n, run) => n + run.text.length, 0) * 2 <= columns) {
+      return [row];
+    }
+    /** @type {TerminalRow[]} */
+    const parts = [];
+    let cells = 0;
+    let part = { runs: /** @type {TerminalRow['runs']} */ ([]), ink: row.ink };
+    for (const { text, ink } of row.runs) {
+      let start = 0;
+      for (const { segment, index } of graphemes.segment(text)) {
+        const width = wide.test(segment) ? 2 : 1;
+        if (cells + width > columns) {
+          if (index > start) {
+            part.runs.push({ text: text.slice(start, index), ink });
+          }
+          parts.push(part);
+          part = { runs: [], ink };
+          start = index;
+          cells = 0;
+        }
+        cells += width;
+      }
+      part.runs.push({ text: text.slice(start), ink });
+    }
+    return parts.length ? [...parts, part] : [row];
+  });

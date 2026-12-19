@@ -5,6 +5,7 @@ import { paneLines } from '../../../lib/pane-lines.mjs';
 import {
   atEnd,
   terminalRows,
+  screenRows,
   cellWidth,
   MAX_COLUMNS,
   MIN_COLUMNS,
@@ -13,6 +14,14 @@ import {
 } from '../../../lib/terminal.mjs';
 
 describe('orchestrator pane view', () => {
+  it('restores joined tmux rows across colour and wide cell boundaries', () => {
+    const rows = screenRows(terminalRows(['ab\x1b[32m界xyz', '']), 4);
+    assert.deepEqual(
+      rows.map(row => row.runs.map(run => run.text).join('')),
+      ['ab界', 'xyz', '']
+    );
+    assert.equal(rows[1]?.runs[0]?.ink.fg, rows[0]?.runs[1]?.ink.fg);
+  });
   it('sizes the view for the widest line, counting box-drawing rules once per glyph', () => {
     const rule = '─'.repeat(120);
     assert.equal(terminalColumns(`short\n${rule}\n> `), 120);

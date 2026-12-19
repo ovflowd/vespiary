@@ -494,7 +494,7 @@ describe('tmux control', () => {
           throw new Error('no session');
         }
         if (args[0] === 'display-message') {
-          return pane === 'dead' ? '132 1 3\n' : '132 0 \n';
+          return pane === 'dead' ? '132 40 1 3\n' : '132 40 0 \n';
         }
         return args[0] === 'capture-pane' ? 'pane text' : '';
       },
@@ -512,7 +512,12 @@ describe('tmux control', () => {
     await tmux.pasteText('line one\nline two');
     pane = 'dead';
     const exited = await tmux.paneState();
-    assert.deepEqual(exited, { columns: 132, dead: true, exitStatus: 3 });
+    assert.deepEqual(exited, {
+      columns: 132,
+      height: 40,
+      dead: true,
+      exitStatus: 3,
+    });
     const deadAlive = await tmux.hasSession();
     assert.equal(
       deadAlive,
@@ -528,7 +533,7 @@ describe('tmux control', () => {
       '-p',
       '-t',
       '=orch:',
-      '#{pane_width} #{pane_dead} #{pane_dead_status}',
+      '#{pane_width} #{pane_height} #{pane_dead} #{pane_dead_status}',
     ];
     assert.deepEqual(calls, [
       status,
