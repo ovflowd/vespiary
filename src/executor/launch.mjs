@@ -239,6 +239,7 @@ const markStarted = async (runtime, item, prepared) => {
     }
 
     await runtime.queue.markRunning(item.id, item.token, {
+      ...(job.agent && { attempt: item.state.attempt }),
       pid: item.pid?.pid ?? null,
       branch: prepared.workspace.branch,
       limits: item.limits,

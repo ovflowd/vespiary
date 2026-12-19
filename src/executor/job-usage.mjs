@@ -8,6 +8,7 @@ import { jobStatusSchema } from './schemas.mjs';
 
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
+const PENDING_USAGE = 'executor-pending-usage';
 const snapshotSchema = jobStatusSchema.pick({ attempt: true, usage: true });
 
 /**
@@ -16,27 +17,71 @@ const snapshotSchema = jobStatusSchema.pick({ attempt: true, usage: true });
  * @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - The leased job
  * @param {JobStatus['usage']} usage - Cumulative counts by model
+ * @param {boolean} [final] - Final status from the wrapper
+ * @returns {Promise<boolean>} False when saved for a retry
  */
-export const saveUsage = async (runtime, item, usage) => {
+export const saveUsage = async (runtime, item, usage, final = false) => {
   if (!usage.length) {
-    return;
+    return true;
   }
   const { state } = item;
-  await runtime.usage.record({
+  const report = {
     jobId: item.id,
     provider: state.job.provider,
     accountId: state.accountId,
     effort: state.effort,
-    role: 'swarm',
+    role: /** @type {const} */ ('swarm'),
     nodeId: runtime.ctx.nodeId,
     snapshot: {
+      ...(state.job.agent && { leaseToken: item.token, final }),
       attempt: state.attempt,
       entries: usage.map(entry => ({
         ...entry,
         model: entry.model ?? state.model,
       })),
     },
-  });
+  };
+  try {
+    await runtime.usage.record(report);
+  } catch (error) {
+    if (!final) {
+      throw error;
+    }
+    // A retry can reuse the job's directory. Keep only the report and its
+    // lease proof, encrypted in the daemon's own store.
+    await runtime.ctx.services.kv.set(PENDING_USAGE, state.attempt, report, {
+      encrypt: true,
+    });
+    runtime.log.warn(
+      { jobId: item.id, err: error },
+      'final usage pending acknowledgement'
+    );
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Retry unacknowledged reports independently of job cleanup and new leases.
+ * @param {ExecutorRuntime} runtime - The executor
+ */
+export const retryUsage = async runtime => {
+  const { kv } = runtime.ctx.services;
+  const keys = await kv.keys(PENDING_USAGE);
+  for (const key of keys) {
+    const report = await kv.get(PENDING_USAGE, key);
+    if (!report || report.nodeId !== runtime.ctx.nodeId) {
+      continue;
+    }
+    await bestEffort(
+      runtime,
+      { what: 'retry final usage', jobId: report.jobId },
+      async () => {
+        await runtime.usage.record(report);
+        await kv.delete(PENDING_USAGE, key);
+      }
+    );
+  }
 };
 
 /**

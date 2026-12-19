@@ -623,6 +623,8 @@ Each release's notes are its section of this file (see
 - Running jobs show live token counts alongside more compact CPU and memory charts.
 - Token totals exclude cache activity and count reasoning once. Subscription usage shows an
   estimated API cost in a tooltip when prices are available.
+- Cancelled satellite jobs now report their final token counts, even when cancellation
+  happens before the first live update.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

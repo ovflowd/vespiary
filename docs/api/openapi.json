@@ -17137,6 +17137,11 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "attempt": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "limits": {
                     "type": "object",
                     "properties": {
@@ -17453,7 +17458,7 @@
           "Cluster"
         ],
         "summary": "Record token usage",
-        "description": "Roles: `node`.",
+        "description": "Roles: `node`.\n\nSnapshots require the original lease token and attempt. After cancellation, only the original node may submit the final snapshot or retry that same report.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17583,6 +17588,14 @@
                         "snapshot": {
                           "type": "object",
                           "properties": {
+                            "leaseToken": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "final": {
+                              "type": "boolean"
+                            },
                             "attempt": {
                               "type": "string",
                               "pattern": "^[\\w.-]{1,80}$"
@@ -17653,6 +17666,7 @@
                             }
                           },
                           "required": [
+                            "leaseToken",
                             "attempt",
                             "entries"
                           ],

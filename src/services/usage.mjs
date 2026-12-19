@@ -1,3 +1,5 @@
+import { hash } from 'node:crypto';
+
 import { z } from 'zod';
 
 import { effort } from '#config/effort.mjs';
@@ -6,6 +8,7 @@ import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { USAGE_GROUPS } from './constants.mjs';
+import { acceptUsage } from './usage-lease.mjs';
 import {
   bindOperations,
   jobInProjects,
@@ -54,6 +57,8 @@ export const usageSchema = z.strictObject({
   ...usageFields,
   snapshot: z
     .strictObject({
+      leaseToken: z.string().min(1).max(200).optional(),
+      final: z.boolean().optional(),
       attempt: z.string().regex(/^[\w.-]{1,80}$/),
       entries: z.array(z.strictObject(usageFields)).min(1).max(1000),
     })
@@ -197,13 +202,23 @@ const record = async (deps, input) => {
 
   // The final model list may shrink or change order. Replace only this
   // attempt's rows atomically, retaining earlier attempts and other nodes.
-  const prefix = `${jobId}:${snapshot.attempt}:`;
+  const nodeId = data.nodeId ?? deps.nodeId;
+  // A retried job may be back on the same satellite when a delayed final
+  // report arrives. Even a reused wrapper id must stay inside its lease.
+  const attempt = snapshot.leaseToken
+    ? hash('sha256', JSON.stringify([snapshot.leaseToken, snapshot.attempt]))
+    : snapshot.attempt;
+  const prefix = `${jobId}:${attempt}:`;
   const start = `${ID_PREFIX.usage}_key_${prefix}`;
   const at = deps.clock.now();
   await deps.tx.run(async () => {
+    const write = await acceptUsage(deps, { ...data, jobId, nodeId, snapshot });
+    if (!write) {
+      return;
+    }
     await deps.store.run(
       'DELETE FROM usage WHERE job_id = ? AND node_id = ? AND substr(id, 1, ?) = ?',
-      [jobId, data.nodeId ?? deps.nodeId, start.length, start]
+      [jobId, nodeId, start.length, start]
     );
     for (const [index, entry] of snapshot.entries.entries()) {
       await insert(deps, { ...data, ...entry, key: `${prefix}${index}`, at });

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { unavailable } from '#core/errors.mjs';
+
 import { LEASE_HEARTBEAT_TIMEOUT_MS } from './constants.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
@@ -51,7 +53,11 @@ const remoteRecorder = (primary, path) => ({
   async record(input) {
     const result = await primary.request('POST', path, { records: [input] });
 
-    return result.ids[0];
+    const id = result?.ids?.[0];
+    if (typeof id !== 'string' || !id) {
+      throw unavailable(`primary did not acknowledge ${path}`);
+    }
+    return id;
   },
 });
 
@@ -82,7 +88,7 @@ const leaseCalls = primary => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */

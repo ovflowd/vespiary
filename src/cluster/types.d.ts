@@ -191,6 +191,7 @@ export interface RemoteQueueClient {
     id: string,
     leaseToken: string,
     info?: {
+      attempt?: string;
       limits?: import('zod').output<
         typeof import('#executor/controls.mjs').launchLimits
       >;

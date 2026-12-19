@@ -53,12 +53,10 @@ const recordUsage = async (runtime, item, status) => {
   }
 
   await item.usageWrite;
-  await bestEffort(runtime, { what: 'record usage', jobId: item.id }, () =>
-    saveUsage(runtime, item, status.usage)
-  );
-
-  item.state.usageRecorded = true;
-  await saveState(runtime.paths, item);
+  item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
+  if (item.state.usageRecorded) {
+    await saveState(runtime.paths, item);
+  }
 };
 
 /**
@@ -434,7 +432,10 @@ export const finish = async (runtime, item) => {
   let recorded = true;
   try {
     const status = await readStatus(runtime.paths, item);
+    // Keep the wrapper status and lease if even the retry store fails.
+    recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);
+    recorded = true;
 
     if (item.stopping === 'cancelled' || item.stopping === 'lost') {
       await releaseGit(runtime, item);
