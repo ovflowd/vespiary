@@ -16,6 +16,7 @@ const parseTurnUsage = usage => {
 
   return {
     type: 'usage',
+    turnCompleted: true,
     usage: {
       scope: 'partial',
       entries: [

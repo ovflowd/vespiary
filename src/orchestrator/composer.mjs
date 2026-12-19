@@ -68,6 +68,29 @@ export const matchesTurn = (turn, text) => {
 export const PROMPT_PREFIX = /^[>❯›][ \t]?/u;
 
 /**
+ * Codex separates transcript blocks with blank rows. A bullet inside a
+ * contiguous paste cannot establish a new composer boundary.
+ * @param {string[]} lines - Terminal rows
+ * @param {number} last - Last apparent prompt marker
+ */
+const codexStart = (lines, last) => {
+  let first = lines.findIndex(line => line.startsWith('›'));
+  let answered = false;
+  for (let i = first + 1; i <= last; i++) {
+    if (lines[i - 1].trim()) {
+      continue;
+    }
+    if (/^[•■⚠]/u.test(lines[i])) {
+      answered = true;
+    } else if (answered && lines[i].startsWith('›')) {
+      first = i;
+      answered = false;
+    }
+  }
+  return first;
+};
+
+/**
  * Codex uses › for its own prompt. A quoted > and lines that look like
  * a second footer above the actual shortcut row are still input.
  * @param {string[]} lines - Terminal rows
@@ -88,16 +111,8 @@ const codexBox = (lines, start) => {
   if (matchesAny([CODEX_KEYS, CODEX_SHORTCUTS], lines[end - 1].trim())) {
     end--;
   }
-  // With the live footer visible, consecutive markers after the last
-  // response can be quoted lines in a single draft.
-  if (end < tail) {
-    const reply = lines.findLastIndex(
-      (line, i) => i < start && /^[•■⚠]/u.test(line)
-    );
-    const first = lines.findIndex(
-      (line, i) => i > reply && line.startsWith('›')
-    );
-    return { start: first, end, framed: false };
+  if (end < tail || /^[•■⚠]/u.test(lines[start - 1] ?? '')) {
+    return { start: codexStart(lines, start), end, framed: false };
   }
   return { start, end, framed: false };
 };

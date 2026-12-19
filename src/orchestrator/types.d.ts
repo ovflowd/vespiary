@@ -147,7 +147,12 @@ export interface GuardState {
   lastBatchAt: number | null;
   waitingSince: Record<string, number>;
   recoveredKeys: string[];
-  outstanding?: { kind: Wake['kind']; input: string };
+  outstanding?: {
+    kind: Wake['kind'];
+    input: string;
+    /** Waiting for the first readable echo, which can include soft wraps. */
+    provisional?: boolean;
+  };
   submission: {
     since: number;
     attempted: boolean;
@@ -322,11 +327,12 @@ export interface Tmux {
   capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
   sendLine: (text: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */
-  pasteText: (text: string) => Promise<void>;
+  pasteText: (text: string, leading?: () => boolean) => Promise<void>;
   sendKeys: (...keys: string[]) => Promise<void>;
 }
 
 export interface TurnResult {
+  completed: boolean;
   exitCode: number | null;
   sessionId: string | null;
   usage: UsageEntry[];

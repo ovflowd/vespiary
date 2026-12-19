@@ -37,6 +37,7 @@ import {
  * each
  * @property {string | null} sessionId - The session the provider reported
  * @property {string | null} error - Why the turn failed, once known
+ * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr
@@ -74,12 +75,11 @@ const applyEvent = (turn, event) => {
     turn.text.push(`[tool ${event.name}]`);
   }
 
-  if (event.type === 'error' && event.message) {
-    turn.providerError = event.message;
-  }
-
-  if (event.type === 'result' && event.isError) {
-    turn.providerError = event.text ?? 'the turn ended in an error';
+  if (event.type === 'error' || event.isError) {
+    const message = event.type === 'error' ? event.message : event.text;
+    turn.providerError = message?.trim() || 'the turn ended in an error';
+  } else if (event.type === 'result' || event.turnCompleted) {
+    turn.completed = true;
   }
 };
 
@@ -267,6 +267,7 @@ export const runHeadlessTurn = async ({
     text: [],
     sessionId: null,
     error: null,
+    completed: false,
     providerError: null,
     signal: null,
     stderr: '',
@@ -294,6 +295,7 @@ export const runHeadlessTurn = async ({
   const error = turnError(turn, exitCode, inputCode);
   return {
     exitCode,
+    completed: turn.completed && error === null,
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),

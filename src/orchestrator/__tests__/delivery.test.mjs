@@ -17,6 +17,7 @@ import {
   submittedLine,
   typedLine,
 } from '../pane.mjs';
+import { createTmux } from '../tmux.mjs';
 import { queuedMessages } from '../wake-events.mjs';
 import { requestKey } from '../wake.mjs';
 import { createHarness, READY_PANE } from './fixtures/fakes.mjs';
@@ -106,6 +107,35 @@ describe('pane delivery', () => {
     'submitting orchestrator input',
     'clearing a stuck nudge',
   ]) {
+    it(`stops when the final capture loses leadership before ${stage}`, async () => {
+      decide(h, 'A777');
+      const { runtime } = h.orchestrator;
+      if (stage === 'clearing a stuck nudge') {
+        runtime.guard.outstanding = { kind: 'nudge', input: nudge };
+        h.tmux.state.pane = `> ${nudge}`;
+        await h.orchestrator.tick();
+        h.clock.advance(MIN);
+      }
+      const check = runtime.stillLeader.bind(runtime);
+      const capture = h.tmux.capture;
+      let armed = false;
+      runtime.stillLeader = reason => {
+        armed = reason === stage;
+        return check(reason);
+      };
+      h.tmux.capture = options => {
+        if (armed) {
+          h.leader.value = false;
+        }
+        return capture(options);
+      };
+      await h.orchestrator.tick();
+      assert.equal(h.leader.value, false);
+      assert.equal(h.tmux.typed.length, Number(stage.startsWith('submitting')));
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+      assert.ok(runtime.decidedApprovals.has('A777'));
+    });
+
     it(`preserves a draft started during the leadership check for ${stage}`, async () => {
       await request(h);
       const { runtime } = h.orchestrator;
@@ -134,6 +164,119 @@ describe('pane delivery', () => {
         count + Number(stage.startsWith('submitting'))
       );
       assert.equal(h.countOf('orchestrator.nudged'), 0);
+    });
+  }
+
+  it('discards a loaded paste if the leadership epoch changed', async () => {
+    /** @type {string[]} */
+    const commands = [];
+    let epoch = 1;
+    h.orchestrator.runtime.ctx.leaderEpoch = () => epoch;
+    h.tmux.pasteText = createTmux({
+      run: async args => {
+        commands.push(args[0]);
+        if (args[0] === 'load-buffer') {
+          epoch++;
+        }
+        return '';
+      },
+    }).pasteText;
+    await h.orchestrator.tmuxDriver.typeLine('one\ntwo');
+    assert.deepEqual(commands, ['load-buffer', 'delete-buffer']);
+    assert.equal(enters(h), 0);
+  });
+
+  for (const echo of ['unchanged', 'wrapped', 'edited then recalled']) {
+    it(`handles a redraw after typing when the nudge is ${echo}`, async () => {
+      const edit = echo === 'edited then recalled';
+      decide(h, 'A777');
+      const send = h.tmux.sendLine;
+      h.tmux.sendLine = async line => {
+        await send(line);
+        h.tmux.captures.push('redrawing');
+        h.tmux.sendLine = send;
+      };
+      await h.orchestrator.tick();
+      const original = h.tmux.state.pane;
+      assert.match(original, /A777/);
+      if (echo === 'wrapped') {
+        const capture = h.tmux.capture;
+        h.tmux.capture = async options => {
+          const pane = await capture(options);
+          return pane.replace('your loop', 'your\n  loop');
+        };
+      }
+      if (edit) {
+        h.tmux.state.pane += '  my edit';
+        await h.orchestrator.tick();
+        h.tmux.state.pane = original;
+      }
+      for (let i = 0; i < 6; i++) {
+        h.clock.advance(MIN);
+        await h.orchestrator.tick();
+      }
+      assert.equal(enters(h), edit ? 0 : 1);
+      assert.equal(h.countOf('orchestrator.nudged'), edit ? 0 : 1);
+      if (edit) {
+        assert.equal(h.tmux.typed.length, 1);
+      }
+    });
+  }
+
+  it('protects a Codex draft quoting both a reply and an empty prompt', async () => {
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    const draft = 'Explain this paste:\n• Done\n›';
+    const pane = fixture('codex-idle-composer').replace(
+      /› .+Ask Codex.*/u,
+      `› ${draft}`
+    );
+    h.tmux.state.pane = pane;
+    decide(h, 'A777');
+    await h.orchestrator.tick();
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(promptInput(pane), draft);
+    assert.ok(h.orchestrator.runtime.decidedApprovals.has('A777'));
+  });
+
+  it('withholds a Codex receipt when a quoted reply follows the nudge', async () => {
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    h.tmux.state.pane = fixture('codex-idle-composer');
+    decide(h, 'A777');
+    h.tmux.sendKeys = async (...keys) => {
+      h.tmux.typed.push(keys);
+      h.tmux.state.pane = h.tmux.state.pane.replace(
+        /› .*A777.*/u,
+        '$&\n• Done\n›'
+      );
+    };
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 1);
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+    assert.ok(h.orchestrator.runtime.decidedApprovals.has('A777'));
+  });
+
+  for (const phrase of [
+    'Press esc to interrupt me while I work.',
+    'Allow this change and rerun the tests.',
+  ]) {
+    it(`wakes despite Claude replying "${phrase}"`, async () => {
+      h.provider.paneHints = createClaudeAdapter().paneHints;
+      h.tmux.state.pane = claude.replace(/⏺ Nothing waits.*/u, `⏺ ${phrase}`);
+      decide(h, 'A777');
+      for (let i = 0; i < 8; i++) {
+        await h.orchestrator.tick();
+        h.clock.advance(MIN);
+      }
+      assert.equal(enters(h), 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 1);
+    });
+
+    it(`submits a manual Claude message containing "${phrase}"`, async () => {
+      h.provider.paneHints = createClaudeAdapter().paneHints;
+      h.tmux.state.pane = claude;
+      await h.orchestrator.nudge({ by: 'admin', text: phrase });
+      assert.equal(enters(h), 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 1);
     });
   }
 
@@ -197,6 +340,13 @@ describe('pane delivery', () => {
       assert.equal(h.countOf('orchestrator.nudged'), 0);
     });
   }
+
+  it('still blocks wakes during live Claude spinners', () => {
+    const hints = createClaudeAdapter().paneHints;
+    for (const name of ['claude-working-spinner', 'claude-working-todos']) {
+      assert.ok(classifyPane(fixture(name), hints).busy);
+    }
+  });
 
   it('still blocks wakes during a live Codex spinner', () => {
     const hints = createCodexAdapter().paneHints;
@@ -499,6 +649,77 @@ describe('durable headless delivery', () => {
   afterEach(async () => {
     await h.close();
   });
+
+  for (const [name, output] of [
+    [
+      'Claude failure without result text',
+      {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['failed'],
+      },
+    ],
+    ['empty output', null],
+    [
+      'initialization alone',
+      { type: 'system', subtype: 'init', session_id: 'started' },
+    ],
+  ]) {
+    for (const work of ['message', 'approval']) {
+      it(`keeps the ${work} after ${name} with exit zero`, async () => {
+        const { headless, runtime } = h.orchestrator;
+        headless.wakeDebounceMs = MIN;
+        h.provider.parseOutputLine = createClaudeAdapter().parseOutputLine;
+        const script = `process.stdin.resume(); process.stdin.on('end', () => {
+          process.stdout.write(${JSON.stringify(output ? JSON.stringify(output) : '')});
+        });`;
+        headless.spawn = (command, args, options) =>
+          spawn(command, ['-e', script], options);
+        if (work === 'message') {
+          await h.orchestrator.nudge({ by: 'admin', text: 'keep me' });
+        } else {
+          decide(h, 'A777');
+        }
+        await h.orchestrator.tick();
+        await finishTurn(h);
+        assert.equal(h.provider.turns.length, 2);
+        assert.equal(headless.lastTurn?.exitCode, 0);
+        const queued = await queuedMessages(runtime);
+        assert.equal(queued.length, Number(work === 'message'));
+        assert.equal(runtime.decidedApprovals.has('A777'), work === 'approval');
+        assert.equal(h.countOf('orchestrator.nudged'), 0);
+        assert.ok(runtime.lastError);
+      });
+    }
+  }
+
+  for (const limited of [true, false]) {
+    it(`retains a queued message on a tmux refusal ${limited ? 'before typing' : 'after Enter'}`, async () => {
+      h.orchestrator.headless.wakeDebounceMs = MIN;
+      await h.orchestrator.nudge({ by: 'admin', text: 'keep me' });
+      await h.services.settings.update('orchestrator', { mode: 'tmux' });
+      await h.orchestrator.restart({ by: 'admin' });
+      h.provider.paneHints = createClaudeAdapter().paneHints;
+      const refusal = fixture('claude-limit-newest').replace('Dec 19', 'Jan 3');
+      h.tmux.state.pane = limited ? refusal : claude;
+      h.tmux.sendKeys = async (...keys) => {
+        h.tmux.typed.push(keys);
+        h.tmux.state.pane = refusal.replace(
+          /^> .*/mu,
+          `> ${String(h.tmux.typed[0])}`
+        );
+      };
+      await h.orchestrator.tick();
+      const messages = await queuedMessages(h.orchestrator.runtime);
+      assert.equal(messages.length, 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+      assert.equal(h.tmux.typed.length, limited ? 0 : 2);
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.typed.length, limited ? 0 : 2);
+      assert.ok(h.orchestrator.runtime.guard.usageLimit);
+    });
+  }
 
   for (const failure of ['EPIPE', 'exit 1']) {
     it(`keeps an admin message queued after ${failure} on resume`, async () => {

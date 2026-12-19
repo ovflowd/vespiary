@@ -1,5 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 
+import { matchesTurn } from './composer.mjs';
 import { MAX_TYPED_LINE } from './constants.mjs';
 import { markTyped } from './guard.mjs';
 import {
@@ -45,8 +46,13 @@ export const typeNudge = async (driver, line) => {
  */
 export const observeInput = (guard, pane) => {
   const input = promptInput(pane);
-  if (input !== null && input !== guard.outstanding?.input) {
-    delete guard.outstanding;
+  const owned = guard.outstanding;
+  if (owned && input !== null) {
+    if (owned.provisional && matchesTurn(input, owned.input)) {
+      guard.outstanding = { kind: owned.kind, input };
+    } else if (input !== owned.input) {
+      delete guard.outstanding;
+    }
   }
   return input;
 };
@@ -54,9 +60,18 @@ export const observeInput = (guard, pane) => {
 /**
  * @param {TmuxDriver} driver - Interactive session
  * @param {PaneHints} hints - Provider patterns
+ * @param {boolean} usageRetry - May type over a previous limit notice
  */
-const reader = (driver, hints) => {
+const reader = (driver, hints, usageRetry) => {
   const { runtime, tmux } = driver;
+  // The store check yields, as does the final capture. Fence the actual
+  // keypress synchronously so neither an edit nor a new term slips through.
+  const epoch = runtime.ctx.leaderEpoch();
+  /** Is this still the term in which the submission began? */
+  const leading = () =>
+    runtime.active &&
+    runtime.ctx.isLeader() &&
+    runtime.ctx.leaderEpoch() === epoch;
   /** Read the current display including scrollback. */
   const capture = async () => {
     const pane = await captureInput(tmux, hints);
@@ -65,18 +80,33 @@ const reader = (driver, hints) => {
   };
   /** @param {string} pane - Captured terminal */
   const classify = pane => classifyPane(pane, hints, runtime.clock.now());
+  /** @param {ReturnType<typeof classify>} view - Current controls */
+  const blocked = view =>
+    blocksTyping(view) || (!usageRetry && view.limited !== null);
   /** @param {string} pane - Captured terminal */
   const idle = pane => {
     const view = classify(pane);
-    return view.ready && !blocksTyping(view) && emptyPrompt(pane);
+    return view.ready && !blocked(view) && emptyPrompt(pane);
   };
   /**
    * @param {string} pane - Snapshot
    * @param {string} input - Expected composer
    */
   const unchanged = (pane, input) =>
-    !blocksTyping(classify(pane)) && promptInput(pane) === input;
-  return { runtime, tmux, capture, classify, idle, unchanged, hints, driver };
+    !blocked(classify(pane)) && promptInput(pane) === input;
+  return {
+    runtime,
+    tmux,
+    capture,
+    classify,
+    idle,
+    unchanged,
+    hints,
+    driver,
+    leading,
+    blocked,
+    usageRetry,
+  };
 };
 
 /** @typedef {ReturnType<typeof reader>} Reader */
@@ -88,30 +118,42 @@ const reader = (driver, hints) => {
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
 const typeText = async (
-  { runtime, tmux, driver, capture, classify, idle },
+  { runtime, tmux, driver, capture, classify, blocked, idle, leading },
   text,
   wake
 ) => {
   const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
 
-  const leading = await runtime.stillLeader('typing into the orchestrator');
-  if (!leading) {
+  const verified = await runtime.stillLeader('typing into the orchestrator');
+  if (!verified) {
     return null;
   }
   const before = await capture();
-  if (!idle(before)) {
+  if (!idle(before) || !leading()) {
     return null;
   }
   if (paste) {
-    await tmux.pasteText(text);
+    await tmux.pasteText(text, leading);
+    if (!leading()) {
+      return null;
+    }
   } else {
     await tmux.sendLine(text);
+  }
+  // A redraw can hide the first echo. Until we see the rendering, only
+  // the literal automatic text can be ours, never an arbitrary paste chip.
+  if (wake) {
+    runtime.guard.outstanding = {
+      kind: wake.kind,
+      input: text,
+      provisional: true,
+    };
   }
   await driver.sleep(driver.typeDelayMs);
   const pasted = await capture();
   const input = promptInput(pasted) ?? '';
   const chip = paste && pasteChip(input) ? input : '';
-  if (blocksTyping(classify(pasted)) || (!chip && !typedLine(pasted, text))) {
+  if (blocked(classify(pasted)) || (!chip && !typedLine(pasted, text))) {
     return null;
   }
 
@@ -127,7 +169,7 @@ const typeText = async (
  * @returns {Promise<{sent:boolean,after:string|null}>} Evidence or latest safe snapshot
  */
 const confirmation = async (
-  { capture, classify, driver, runtime, hints },
+  { capture, classify, driver, runtime, hints, leading, usageRetry },
   { before, text, chip }
 ) => {
   let after = null;
@@ -140,7 +182,12 @@ const confirmation = async (
       continue;
     }
     const view = classify(after);
-    if (view.dialog || view.screen || view.prompt) {
+    if (
+      view.dialog ||
+      view.screen ||
+      view.prompt ||
+      (view.limited && !usageRetry)
+    ) {
       return { sent: false, after: null };
     }
     if (
@@ -150,7 +197,7 @@ const confirmation = async (
       const confirmed = await runtime.stillLeader(
         'recording orchestrator delivery'
       );
-      if (!confirmed) {
+      if (!confirmed || !leading()) {
         return { sent: false, after: null };
       }
       runtime.guard = markTyped(runtime.guard, paneSignature(after));
@@ -168,7 +215,7 @@ const confirmation = async (
  * @returns {Promise<boolean>} Whether the box is ready for typing
  */
 const prepare = async (
-  { runtime, tmux, capture, unchanged, idle, driver },
+  { runtime, tmux, capture, unchanged, idle, driver, leading },
   recover
 ) => {
   /** @param {string} pane - Captured terminal */
@@ -187,12 +234,12 @@ const prepare = async (
     return false;
   }
   if (recover) {
-    const leading = await runtime.stillLeader('clearing a stuck nudge');
-    if (!leading) {
+    const verified = await runtime.stillLeader('clearing a stuck nudge');
+    if (!verified) {
       return false;
     }
     const current = await capture();
-    if (!safe(current)) {
+    if (!safe(current) || !leading()) {
       return false;
     }
     await tmux.sendKeys('C-u');
@@ -208,13 +255,16 @@ const prepare = async (
  * @param {Reader} pane - Terminal
  * @param {string} input - Exact verified contents, including paste chips
  */
-const pressEnter = async ({ runtime, capture, unchanged, tmux }, input) => {
-  const leading = await runtime.stillLeader('submitting orchestrator input');
-  if (!leading) {
+const pressEnter = async (
+  { runtime, capture, unchanged, tmux, leading },
+  input
+) => {
+  const verified = await runtime.stillLeader('submitting orchestrator input');
+  if (!verified) {
     return false;
   }
   const current = await capture();
-  if (!unchanged(current, input)) {
+  if (!unchanged(current, input) || !leading()) {
     return false;
   }
   await tmux.sendKeys('Enter');
@@ -231,7 +281,7 @@ const pressEnter = async ({ runtime, capture, unchanged, tmux }, input) => {
  * @returns {Promise<'sent'|'deferred'|'uncertain'>} Delivery result
  */
 export const submitLine = async (driver, hints, text, wake) => {
-  const pane = reader(driver, hints);
+  const pane = reader(driver, hints, wake?.kind === 'usage');
   const { runtime, unchanged } = pane;
   const prepared = await prepare(pane, wake?.recover);
   if (!prepared) {

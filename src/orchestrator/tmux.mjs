@@ -159,10 +159,15 @@ const probe = async (run, target) => {
  * @param {{ pane: string, buffer: string }} target - The pane, and the
  * session's buffer
  * @param {string} text - The text
+ * @param {() => boolean} [leading] - Check the term after loading the buffer
  * @returns {Promise<void>}
  */
-const pasteThrough = async (run, { pane, buffer }, text) => {
+const pasteThrough = async (run, { pane, buffer }, text, leading) => {
   await run(['load-buffer', '-b', buffer, '-'], text);
+  if (leading && !leading()) {
+    await run(['delete-buffer', '-b', buffer]);
+    return;
+  }
   await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
 };
 
@@ -280,9 +285,10 @@ export const createTmux = (options = {}) => {
      * Pastes text of any length as one paste (see `pasteThrough`).
      *
      * @param {string} text - The text
+     * @param {() => boolean} [leading] - Whether this session still leads
      * @returns {Promise<void>}
      */
-    pasteText: text => pasteThrough(run, { pane, buffer }, text),
+    pasteText: pasteThrough.bind(null, run, { pane, buffer }),
 
     /**
      * Presses keys by name (`Enter`).

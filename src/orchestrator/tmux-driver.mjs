@@ -464,11 +464,11 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
+    const { result, view } = await this.#watch(session, activity);
     const sent = await deliverQueuedToPane(this);
     if (sent) {
       return;
     }
-    const { result, view } = await this.#watch(session, activity);
     for (const action of result.actions) {
       await this.#perform(action, result.state);
     }

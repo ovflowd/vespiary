@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { parseClaudeLine } from '#providers/claude/parser.mjs';
+import { parseCodexLine } from '#providers/codex/parser.mjs';
+import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
+
 import { runHeadlessTurn } from '../headless.mjs';
 
 /** @param {string} line */
@@ -57,6 +61,55 @@ describe('headless turns', () => {
       3,
       'repeated partial reports with one id count once'
     );
+  });
+
+  it('requires a final event even when the child exits successfully', async () => {
+    for (const { parse, event, completed } of [
+      {
+        parse: parseClaudeLine,
+        event: { type: 'result', subtype: 'success' },
+        completed: true,
+      },
+      {
+        parse: parseCodexLine,
+        event: { type: 'turn.completed' },
+        completed: true,
+      },
+      {
+        parse: parseOpencodeLine,
+        event: { type: 'step_finish', part: { reason: 'stop' } },
+        completed: true,
+      },
+      {
+        parse: parseOpencodeLine,
+        event: { type: 'step_finish', part: { reason: 'tool-calls' } },
+        completed: false,
+      },
+    ]) {
+      const result = await runHeadlessTurn({
+        invocation: {
+          command: process.execPath,
+          args: ['-e', 'process.stdin.pipe(process.stdout)'],
+          env: {},
+          stdin: 'prompt',
+        },
+        parseLine: parse,
+        cwd: process.cwd(),
+        prompt: JSON.stringify(event),
+        timeoutMs: 20_000,
+      });
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.completed, completed, JSON.stringify(event));
+    }
+  });
+
+  it('keeps an explicit error even if a success follows it', async () => {
+    const result = await turn(`
+      console.log(JSON.stringify({ type: "error", message: "" }));
+      console.log(JSON.stringify({ type: "result", text: "done" }));
+    `);
+    assert.equal(result.completed, false);
+    assert.ok(result.error);
   });
 
   it('reports an error result, a non-zero exit with its last stderr line, and a missing command', async () => {

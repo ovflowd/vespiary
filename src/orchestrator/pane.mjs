@@ -368,7 +368,14 @@ export const describePrompt = ({ title, options }) => {
  * @returns {PaneView} What the pane shows
  */
 export const classifyPane = (text, hints, now = Date.now()) => {
-  const tail = liveTail(text);
+  const lines = text.split('\n');
+  const box = inputBox(lines);
+  // A framed prompt separates the transcript from editable content.
+  // Keep the marker and status rows so live controls still block typing.
+  if (box?.framed) {
+    lines.splice(box.start, box.end - box.start, lines[box.start][0]);
+  }
+  const tail = liveTail(lines.join('\n'));
   const ready = matchesAny(hints.ready, tail);
   const dialog = matchesAny(hints.dialog, tail);
   const known = namedPrompt(hints, tail, ready);

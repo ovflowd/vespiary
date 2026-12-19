@@ -632,6 +632,11 @@ Each release's notes are its section of this file (see
 - Headless orchestrators keep queued messages if the provider fails to start, resume or read
   the prompt.
 
+- The tmux orchestrator stops typing on leadership changes, protects quoted Codex drafts
+  and recovers from redraws and Claude replies that mention keyboard controls.
+- Queued messages and approvals survive incomplete or failed headless turns. Switching to
+  tmux keeps queued messages when the provider hits its usage limit.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

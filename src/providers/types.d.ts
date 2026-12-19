@@ -92,6 +92,8 @@ export interface ProviderEvent {
   message?: string;
   /** Result: the run ended in an error */
   isError?: boolean;
+  /** The provider reports successful completion through a usage event. */
+  turnCompleted?: boolean;
   sessionId?: string;
   model?: string;
   usage?: UsageReport;

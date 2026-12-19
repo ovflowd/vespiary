@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 
-import { COMMON_BUSY, COMMON_DIALOG } from '../constants.mjs';
 import { capabilities } from '../utils.mjs';
 
 /**
@@ -94,9 +93,17 @@ const CLAUDE_THEME_PICKER = [
  * resets Dec 19, 12am (UTC)" or "⎿  5-hour limit reached ∙ resets 3pm".
  */
 export const CLAUDE_PANE_HINTS = Object.freeze({
-  busy: [...COMMON_BUSY],
+  busy: [
+    /^\s*esc to (?:interrupt|cancel)\s*$/im,
+    /^\s*[·✢✳✶✻✽*] .+\([^()\n]*\besc to (?:interrupt|cancel)\b[^()\n]*\)\s*$/imu,
+  ],
   ready: [/\? for shortcuts/i, /^\s*[>❯]\s*$/m],
-  dialog: [...COMMON_DIALOG, /Do you want to use this API key\?/],
+  dialog: [
+    /^\s*[│┃|]?\s*Do you want to (?:proceed|use this API key)\?/m,
+    /^\s*[│┃|]?\s*❯\s*\d+\.\s*(Yes|No)\b/m,
+    /^\s*[│┃|]?\s*Allow this\b/im,
+    /^(?!\s*[⏺●⎿>❯]).*\(y\/n\)/im,
+  ],
   limited: [
     /^\s*⎿\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
     /^\s*⎿\s+(?:Claude (?:AI )?usage|[\w-]+) limit reached\b/i,

@@ -211,7 +211,9 @@ export class HeadlessDriver {
       onUncertain: this.termination.mark,
     });
 
-    if (result.exitCode === 0 && !result.error && onSuccess) {
+    if (!result.completed) {
+      result.error ??= 'provider exited without confirming turn completion';
+    } else if (onSuccess) {
       await onSuccess().catch(err =>
         runtime.log.error({ err }, 'headless receipt failed')
       );
@@ -347,7 +349,7 @@ export class HeadlessDriver {
     const { runtime } = this;
     try {
       const result = await this.#runTurn(prompt, reason, onSuccess);
-      if (result && !result.error && refs.length) {
+      if (result?.completed && refs.length) {
         await acknowledgeDecisions(runtime, refs);
       }
       return result;
